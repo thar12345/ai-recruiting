@@ -358,18 +358,23 @@ describe("controlled Publish preparation dialog", () => {
     rendered.rerender(<PublishDialog {...value} open={false} />);
     rendered.rerender(<PublishDialog {...value} />);
     await screen.findByRole("checkbox", { name: "Synthetic candidate 501" });
-    expect(
-      screen.getByRole("checkbox", { name: "Select all" }),
-    ).toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(
-      0,
-    );
-    fireEvent.click(await loaded());
-    expect(
-      screen.getByRole("button", { name: "Publish 1 candidate" }),
-    ).toBeEnabled();
+    // Read the reopened pool once, then assert against its live controls.
+    const [selectAll, ...candidates] = screen.getAllByRole("checkbox");
+    const secondCandidate = candidates[1];
+    if (selectAll === undefined || secondCandidate === undefined)
+      throw new Error("Expected the complete reopened candidate pool.");
+    expect(candidates).toHaveLength(501);
+    expect(selectAll).toHaveAccessibleName("Select all");
+    expect(selectAll).toHaveAttribute("aria-disabled", "true");
+    for (const checkbox of [selectAll, ...candidates])
+      expect(checkbox).not.toBeChecked();
+    expect(secondCandidate).toHaveAccessibleName("Synthetic candidate 2");
+    const confirm = confirmButton();
+    fireEvent.click(secondCandidate);
+    expect(confirm).toHaveAccessibleName("Publish 1 candidate");
+    expect(confirm).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
-    expect(confirmButton()).toBeDisabled();
+    expect(confirm).toBeDisabled();
   }, 15000);
   it("caps 501 explicit checkbox events at 500 and re-enables after deselection", async () => {
     renderWithIntl(
@@ -386,29 +391,31 @@ describe("controlled Publish preparation dialog", () => {
     );
     await loaded();
     const checkboxes = screen.getAllByRole("checkbox").slice(1);
+    expect(checkboxes).toHaveLength(501);
+    const first = checkboxes[0];
+    const last = checkboxes[500];
+    if (first === undefined || last === undefined)
+      throw new Error("Expected the complete 501-candidate pool.");
+    expect(first).toHaveAccessibleName("Synthetic candidate 1");
+    expect(last).toHaveAccessibleName("Synthetic candidate 501");
+    // Keep the real 501-event boundary while avoiding repeated accessibility
+    // scans of the entire pool just to read the same footer button.
+    const confirm = confirmButton();
     act(() => {
       for (const checkbox of checkboxes.slice(0, 500))
         fireEvent.click(checkbox);
     });
-    expect(
-      screen.getByRole("button", { name: "Publish 500 candidates" }),
-    ).toBeEnabled();
-    const last = screen.getByRole("checkbox", {
-      name: "Synthetic candidate 501",
-    });
+    expect(confirm).toHaveAccessibleName("Publish 500 candidates");
+    expect(confirm).toBeEnabled();
     expect(last).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(last);
-    expect(
-      screen.getByRole("button", { name: "Publish 500 candidates" }),
-    ).toBeEnabled();
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "Synthetic candidate 1" }),
-    );
+    expect(confirm).toHaveAccessibleName("Publish 500 candidates");
+    expect(confirm).toBeEnabled();
+    fireEvent.click(first);
     expect(last).not.toHaveAttribute("aria-disabled", "true");
     fireEvent.click(last);
-    expect(
-      screen.getByRole("button", { name: "Publish 500 candidates" }),
-    ).toBeEnabled();
+    expect(confirm).toHaveAccessibleName("Publish 500 candidates");
+    expect(confirm).toBeEnabled();
   }, 15000);
   it("keeps an already-open selection visible when current gates change", async () => {
     const value = props();

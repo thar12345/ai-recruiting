@@ -35,6 +35,10 @@ pending intent; the generic dispatcher publishes them and
 event/function remains owned by the feature that introduces its database state
 and user behavior.
 
+A5-01 freezes the future sourcing event names and initial function concurrency
+in this document, but adds none of them to the live registry or route. Its
+request/profile/scoring schemas and manual probe are inert contracts only.
+
 `provena/role-sending.setup.requested.v1` and
 `provena/role-sending.mailbox.requested.v1` are consumed with eight retries and
 four-total/one-per-Role concurrency. The provisioner loads the order intent
@@ -106,7 +110,7 @@ Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
 the merged inactive-campaign launch and ready-mailbox join workers, the release,
 enrollment-control, webhook-processing and redaction workers,
 `reconcile-provider-v1`, the complete registered `reconcile-sending-v1`,
-`provision-role-sending-v1`, and the
+`provision-role-sending-v1`, and
 `execute-provider-command-v1` and `renew-sending-days-v1` Sending workers. Their
 SND-07 runner uses worker-only database doors and the reviewed Instantly
 campaign adapter; missing provider configuration fails closed. Each provider
@@ -170,7 +174,7 @@ The exact registered function IDs are:
 - `stop-enrollment-v1`
 - `process-webhook-inbox-v1`
 - `redact-webhook-payloads-v1`
-- `execute-provider-command-v1`
+- `execute-provider-command-v1` and `execute-provider-command-v1-failure`
 - `renew-sending-days-v1`
 
 This is a checked local/release contract, not evidence that these functions
@@ -217,29 +221,41 @@ Events contain opaque durable IDs and non-sensitive control values only. They ne
 
 Initial registry:
 
-| Event name                                          | `recordId` means                          | Consumer                    |
-| --------------------------------------------------- | ----------------------------------------- | --------------------------- |
-| `provena/outbox.scan.requested.v1`                  | requested Outbox Event or scan request ID | dispatcher                  |
-| `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor             |
-| `provena/company-brain.generate.requested.v1`       | pending Company Brain `app.job_runs.id`   | brain generator             |
-| `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator             |
-| `provena/role-brain.diff.requested.v1`              | Role Brain weekly-diff job                | brain diff generator        |
-| `provena/campaign-copy.draft.requested.v1`          | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
-| `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator          |
-| `provena/strategy-agent.respond.requested.v1`       | Strategy agent turn `app.job_runs.id`     | strategy agent              |
-| `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor           |
-| `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                   |
-| `provena/publication.enrich.requested.v1`           | Campaign Publication Batch                | enrichment workflow         |
-| `provena/provider-command.execute.requested.v1`     | idempotent provider command               | provider command executor   |
-| `provena/role-sending.setup.requested.v1`           | sending domain                            | `provision-role-sending-v1` |
-| `provena/role-sending.mailbox.requested.v1`         | sending inbox                             | `provision-role-sending-v1` |
-| `provena/reply.classify.requested.v1`               | Reply                                     | classifier                  |
-| `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow           |
-| `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | `reconcile-provider-v1`     |
-| `provena/sending.reconcile.requested.v1`            | Provider Connection/cursor                | `reconcile-sending-v1`      |
-| `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery         |
+| Event name                                                        | `recordId` means                          | Consumer                    |
+| ----------------------------------------------------------------- | ----------------------------------------- | --------------------------- |
+| `provena/outbox.scan.requested.v1`                                | requested Outbox Event or scan request ID | dispatcher                  |
+| `provena/webhook.process.requested.v1`                            | Webhook Inbox row                         | inbox processor             |
+| `provena/company-brain.generate.requested.v1`                     | pending Company Brain `app.job_runs.id`   | brain generator             |
+| `provena/role-brain.generate.requested.v1`                        | Role Brain generation request/AI run      | brain generator             |
+| `provena/role-brain.diff.requested.v1`                            | Role Brain weekly-diff job                | brain diff generator        |
+| `provena/campaign-copy.draft.requested.v1`                        | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
+| `provena/strategy.generate.requested.v1`                          | Strategy generation request               | strategy generator          |
+| `provena/strategy-agent.respond.requested.v1`                     | Strategy agent turn `app.job_runs.id`     | strategy agent              |
+| `provena/sourcing-run.execute.requested.v1` (target)              | Sourcing Run                              | sourcing executor           |
+| `provena/sourcing-result.evaluate.requested.v1` (target)          | exact Run result work                     | sourcing evaluator          |
+| `provena/candidate-import.execute.requested.v1` (target)          | exact candidate-import job                | import executor             |
+| `provena/strategy-expansion.generate.requested.v1` (target)       | exact thin-Run proposal job               | expansion generator         |
+| `provena/strategy-feedback-review.generate.requested.v1` (target) | exact pre-run feedback-review job         | feedback-review generator   |
+| `provena/publication.enrich.requested.v1`                         | Campaign Publication Batch                | enrichment workflow         |
+| `provena/provider-command.execute.requested.v1`                   | idempotent provider command               | provider command executor   |
+| `provena/role-sending.setup.requested.v1`                         | sending domain                            | `provision-role-sending-v1` |
+| `provena/role-sending.mailbox.requested.v1`                       | sending inbox                             | `provision-role-sending-v1` |
+| `provena/reply.classify.requested.v1`                             | Reply                                     | classifier                  |
+| `provena/message-draft.generate.requested.v1`                     | Message Draft                             | drafting workflow           |
+| `provena/provider.reconcile.requested.v1`                         | Provider Connection/cursor                | `reconcile-provider-v1`     |
+| `provena/sending.reconcile.requested.v1`                          | Provider Connection/cursor                | `reconcile-sending-v1`      |
+| `provena/recovery.scan.requested.v1`                              | recovery scan record                      | stale-work recovery         |
 
-Outbox event types map one-to-one to a registry entry in checked-in code. Unknown event names or schema versions are dead-lettered with a safe operator task; they are never guessed or silently discarded.
+Every live Outbox event type maps one-to-one to a registry entry in checked-in
+code. Unknown event names or schema versions are dead-lettered with a safe
+operator task; they are never guessed or silently discarded.
+
+The five A5 event names above are the version-1 target contract locked by
+A5-01; they are not yet registered, dispatched, or produced. Their owning A5
+tickets must add the registry entry, SQL allowlist, dedicated mutually exclusive
+dispatcher lane, producer and consumer together. Until then no sourcing or
+scoring event can leave the database, and no paid Crustdata or scoring request is
+reachable from product runtime.
 
 ## Function policy
 
@@ -260,8 +276,11 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
 | `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                  |
 | `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                  |
-| `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                  |
-| `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                 |
+| `execute-sourcing-run-v1` (target)              | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                  |
+| `evaluate-sourcing-result-v1` (target)          | exact Run-result event                              | bulk        | 5       | 4 total; 2 per Role                  |
+| `execute-candidate-import-v1` (target)          | exact candidate-import event                        | bulk        | 5       | 4 total; 1 per Role                  |
+| `generate-strategy-expansion-v1` (target)       | exact thin-Run proposal event                       | bulk        | 5       | 2 total; 1 per Role                  |
+| `generate-strategy-feedback-review-v1` (target) | exact feedback-review event                         | bulk        | 5       | 2 total; 1 per Role                  |
 | `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
 | `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
@@ -666,16 +685,16 @@ the canonical route projects this read capability but does not yet schedule its
 bounded delivery-log inspection. Transport-lag health therefore remains an
 explicit SND-15 residual rather than an inferred healthy state.
 
-| Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
-| ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Crust            | search Strategy/Run, normalized profile snapshot, enrichment result | search 100–500, fetch profile, enrich published person                                                              | query expressiveness, personal/work classification, verifier and event limits |
-| Clay             | same normalized enrichment outcome                                  | fallback enrich only                                                                                                | enable only below locked ~70% Crust cohort threshold                          |
-| Instantly        | campaigns/copy/membership/suppression/messages                      | domain/inbox status, warmup/caps, add leads to fixed step copy, stop, replies/bounces/unsubscribe webhook/reconcile | selected plan supports every required operation and stable IDs/signatures     |
-| HeyReach         | Provena Candidate/message mirror; provider owns manual campaign     | CSV format, read-only reply poll, match by LinkedIn URL, stop/remove if available                                   | reply-send and reliable stop/remove endpoints; manual fallback documented     |
-| Slack            | Submission/decision/messages                                        | cards, actions/modals, thread sync, notification                                                                    | two-workspace Connect compatibility gate                                      |
-| OpenAI           | prompt/input/output/approval provenance                             | Structured Outputs for Brains, strategy, scoring, labels, drafts                                                    | selected model/schema limits, data controls, latency/cost                     |
-| JD extraction    | original URL/text/provenance                                        | hardened fetch/extract                                                                                              | allowlisted protocols, SSRF/DNS rebinding/redirect/MIME/size handling         |
-| Company research | Company Brain version/sources                                       | bounded fixed-schema research                                                                                       | provider selection, citations, timeout/error behavior                         |
+| Adapter          | Canonical Provena ownership                                                      | Required V1 operations                                                                                              | Capability gate before live use                                                                   |
+| ---------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Crust            | search Strategy/Run, normalized professional snapshot; B owns contact enrichment | one bounded indexed search of 100–500; bounded import profile lookup; enrich published person through B only        | A5 mapping/preflight v2 plus fresh endpoint, projection, rate, cost/cardinality and account proof |
+| Clay             | same normalized enrichment outcome                                               | fallback enrich only                                                                                                | enable only below locked ~70% Crust cohort threshold                                              |
+| Instantly        | campaigns/copy/membership/suppression/messages                                   | domain/inbox status, warmup/caps, add leads to fixed step copy, stop, replies/bounces/unsubscribe webhook/reconcile | selected plan supports every required operation and stable IDs/signatures                         |
+| HeyReach         | Provena Candidate/message mirror; provider owns manual campaign                  | CSV format, read-only reply poll, match by LinkedIn URL, stop/remove if available                                   | reply-send and reliable stop/remove endpoints; manual fallback documented                         |
+| Slack            | Submission/decision/messages                                                     | cards, actions/modals, thread sync, notification                                                                    | two-workspace Connect compatibility gate                                                          |
+| OpenAI           | prompt/input/output/approval provenance                                          | Structured Outputs for Brains, strategy, scoring, labels, drafts                                                    | selected model/schema limits, data controls, latency/cost                                         |
+| JD extraction    | original URL/text/provenance                                                     | hardened fetch/extract                                                                                              | allowlisted protocols, SSRF/DNS rebinding/redirect/MIME/size handling                             |
+| Company research | Company Brain version/sources                                                    | bounded fixed-schema research                                                                                       | provider selection, citations, timeout/error behavior                                             |
 
 Provider capability gates choose adapter configuration, not canonical data shape. The fake adapter must implement the same application port so product development can proceed without an external account.
 

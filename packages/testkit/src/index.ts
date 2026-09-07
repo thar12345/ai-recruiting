@@ -93,6 +93,14 @@ export {
   type StrategyAgentFakeScenario,
 } from "./strategy-fakes.ts";
 export {
+  sourcingCrustSearchRequestFixture,
+  sourcingImportResolutionFixtures,
+  sourcingProfessionalProfileFixtures,
+  sourcingReceiptConformanceFixtures,
+  sourcingScoringArithmeticFixtures,
+  sourcingScoringBoundaryFixtures,
+} from "./sourcing-fixtures.ts";
+export {
   FakeWebhookRouter,
   InMemoryWebhookInbox,
   type RoutedObservation,

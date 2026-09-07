@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+import {
+  a5ProfileCanaryPlanV1,
+  a5SearchCanaryPlanV1,
+  parseA5CrustProbeArguments,
+  runA5CrustProbe,
+  type A5CrustProbeDependencies,
+} from "./a5-crustdata-probe-core.ts";
+
+const forbidden = () => {
+  throw new Error("Unexpected external effect");
+};
+const inert: A5CrustProbeDependencies = {
+  createDiscovery: forbidden,
+  loadConfig: forbidden,
+  now: () => 0,
+};
+
+test("preview and both paid plans read no credential and make no request", async () => {
+  const preview = await runA5CrustProbe({ phase: "preview" }, inert);
+  assert.equal(preview.report.code, "preview_no_requests");
+  assert.equal(preview.report.credentialRead, false);
+  assert.equal(preview.report.paidRequestCount, 0);
+
+  const search = await runA5CrustProbe({ phase: "search_canary_plan" }, inert);
+  assert.equal(search.report.code, "search_canary_requires_authorization");
+  assert.equal(search.report.paidRequestCount, 0);
+  assert.deepEqual(search.report.details, a5SearchCanaryPlanV1);
+  assert.deepEqual(a5SearchCanaryPlanV1, {
+    endpoint: "/person/search",
+    apiVersion: "2025-11-01",
+    maximumRequests: 1,
+    maximumReturnedProfiles: 5,
+    estimatedMaximumMilliCredits: 150,
+    automaticPagination: false,
+    automaticReplacement: false,
+    authorizationRequiredBeforeExecution: true,
+  });
+
+  const profile = await runA5CrustProbe(
+    { phase: "profile_canary_plan" },
+    inert,
+  );
+  assert.equal(profile.report.code, "profile_canary_blocked");
+  assert.equal(profile.exitCode, 2);
+  assert.deepEqual(profile.report.details, a5ProfileCanaryPlanV1);
+  assert.equal(a5ProfileCanaryPlanV1.maximumRequests, 0);
+});
+
+test("free mode uses the existing account discovery port and sanitizes receipts", async () => {
+  const apiKeys: string[] = [];
+  const result = await runA5CrustProbe(
+    { phase: "free_discovery" },
+    {
+      loadConfig: () => ({ apiKey: "synthetic-secret-value" }),
+      createDiscovery: (apiKey) => {
+        apiKeys.push(apiKey);
+        return {
+          provider: "crust",
+          discover: async () => ({
+            outcome: "available" as const,
+            value: {
+              personalEmailGranted: true,
+              personalEmailStatusGranted: true,
+              effectiveRateLimitRpm: 15,
+              tokenLimitRpm: null,
+              creditsRemaining: 350,
+            },
+            receipts: [
+              {
+                endpoint: "permissions" as const,
+                httpStatus: 200,
+                metadata: {
+                  creditsUsed: 0,
+                  requestId: "synthetic-private-request-id",
+                  retryAfterMs: null,
+                  rateRemaining: 299,
+                },
+              },
+            ],
+          }),
+        };
+      },
+      now: () => 0,
+    },
+  );
+  assert.deepEqual(apiKeys, ["synthetic-secret-value"]);
+  assert.equal(
+    result.report.code,
+    "free_contact_discovery_complete_search_profile_pending_a5_02",
+  );
+  const output = JSON.stringify(result.report);
+  assert.equal(output.includes("synthetic-secret-value"), false);
+  assert.equal(output.includes("synthetic-private-request-id"), false);
+  assert.match(output, /requestIdPresent/);
+  assert.equal(result.report.paidRequestCount, 0);
+});
+
+test("arguments expose no arbitrary URL, field, key or price override", () => {
+  assert.deepEqual(parseA5CrustProbeArguments([]), { phase: "preview" });
+  assert.deepEqual(parseA5CrustProbeArguments(["--free-discovery"]), {
+    phase: "free_discovery",
+  });
+  assert.deepEqual(parseA5CrustProbeArguments(["--search-canary-plan"]), {
+    phase: "search_canary_plan",
+  });
+  assert.deepEqual(parseA5CrustProbeArguments(["--profile-canary-plan"]), {
+    phase: "profile_canary_plan",
+  });
+  for (const args of [
+    ["--url", "https://example.test"],
+    ["--field", "contact"],
+    ["--api-key", "secret"],
+    ["--max-credits", "100"],
+    ["--free-discovery", "--search-canary-plan"],
+  ])
+    assert.equal(parseA5CrustProbeArguments(args), null);
+});
+
+test("manual entry point defaults to a no-read/no-request preview", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      fileURLToPath(new URL("./a5-crustdata-probe.ts", import.meta.url)),
+      "--dry-run",
+    ],
+    {
+      cwd: fileURLToPath(new URL("../../", import.meta.url)),
+      env: { NODE_OPTIONS: "" },
+      encoding: "utf8",
+      timeout: 10_000,
+    },
+  );
+  assert.equal(result.error, undefined);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /preview_no_requests/);
+  assert.match(result.stdout, /"credentialRead": false/);
+  assert.match(result.stdout, /"paidRequestCount": 0/);
+});

@@ -10,7 +10,7 @@ import {
 } from "./strategy.ts";
 
 export const strategyCrustdataApiVersion = "2025-11-01" as const;
-export const strategyCrustdataContractVerifiedAt = "2026-09-03" as const;
+export const strategyCrustdataContractVerifiedAt = "2026-09-07" as const;
 export const strategyCrustdataPrimaryReferences = Object.freeze([
   "https://docs.crustdata.com/person-docs/search/reference",
   "https://docs.crustdata.com/openapi-specs/2025-11-01/introduction",
@@ -49,6 +49,148 @@ const setPaths = Object.freeze({
   person_country: "basic_profile.location.country",
   person_region: "basic_profile.location.state",
 } as const satisfies Readonly<Record<StrategySetFieldV1, string>>);
+
+export const strategyCrustdataPreflightPolicyVersion = 2 as const;
+
+type FilterCapability = Readonly<{
+  accountFilterGrant: "not_reported_by_permissions_endpoint";
+  autocomplete: "documented" | "not_applicable" | "unverified";
+  execution:
+    | "supported_by_published_registry"
+    | "strategy_requires_compatibility_review";
+  responseEvidence:
+    | "observed_enabled"
+    | "observed_not_entitled"
+    | "published_not_returned"
+    | "unverified";
+  scope: "any_employment" | "current_employment" | "past_employment" | "person";
+}>;
+
+const supported = (
+  scope: FilterCapability["scope"],
+  responseEvidence: FilterCapability["responseEvidence"],
+  autocomplete: FilterCapability["autocomplete"],
+): FilterCapability =>
+  Object.freeze({
+    accountFilterGrant: "not_reported_by_permissions_endpoint",
+    autocomplete,
+    execution: "supported_by_published_registry",
+    responseEvidence,
+    scope,
+  });
+
+/**
+ * Reviewed execution evidence for every A4 leaf field. Account response-field
+ * grants never authorize a filter. A differing autocomplete suggestion is a
+ * repair proposal, not a replacement literal.
+ */
+export const strategyCrustdataFilterCapabilityMatrix = Object.freeze({
+  text: Object.freeze({
+    any_title: supported("any_employment", "observed_enabled", "unverified"),
+    current_role_description: Object.freeze({
+      accountFilterGrant: "not_reported_by_permissions_endpoint",
+      autocomplete: "not_applicable",
+      execution: "strategy_requires_compatibility_review",
+      responseEvidence: "observed_not_entitled",
+      scope: "current_employment",
+    } as const satisfies FilterCapability),
+    current_title: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    headline: supported("person", "observed_enabled", "documented"),
+    past_title: supported("past_employment", "observed_enabled", "documented"),
+    profile_summary: supported(
+      "person",
+      "published_not_returned",
+      "not_applicable",
+    ),
+    skill: supported("person", "published_not_returned", "documented"),
+  } satisfies Readonly<Record<StrategyTextFieldV1, FilterCapability>>),
+  set: Object.freeze({
+    any_company_domain: supported(
+      "any_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    any_company_industry: supported(
+      "any_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    any_company_name: supported(
+      "any_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    any_title: supported("any_employment", "observed_enabled", "unverified"),
+    current_company_domain: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_company_industry: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_company_name: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_company_type: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_title: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    past_company_domain: supported(
+      "past_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    past_company_industry: supported(
+      "past_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    past_company_name: supported(
+      "past_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    past_title: supported("past_employment", "observed_enabled", "documented"),
+    person_city: supported("person", "observed_enabled", "documented"),
+    person_country: supported("person", "observed_enabled", "documented"),
+    person_region: supported("person", "observed_enabled", "documented"),
+  } satisfies Readonly<Record<StrategySetFieldV1, FilterCapability>>),
+  currentCompanyHeadcount: supported(
+    "current_employment",
+    "observed_enabled",
+    "not_applicable",
+  ),
+  currentRoleIsPrimary: supported(
+    "current_employment",
+    "observed_enabled",
+    "not_applicable",
+  ),
+  currentRoleTenure: supported(
+    "current_employment",
+    "observed_enabled",
+    "not_applicable",
+  ),
+  personLocationRadius: supported(
+    "person",
+    "observed_enabled",
+    "not_applicable",
+  ),
+} as const);
 
 /**
  * Data-only mapping handed to A5. It deliberately contains no compiler, client,
@@ -122,11 +264,17 @@ export const strategyCrustdataMappingManifest = Object.freeze({
       apiVersion: "required_exact_match",
       endpointEvidenceScope: "endpoint_response_fields_and_rpm_only",
       endpointPermission: "required",
+      filterPermissionEvidence: "reviewed_published_registry",
       filtersSchemaVersion: 1,
-      indexedLiteral: "required_when_provider_vocabulary_applies",
+      freeTextAutocomplete: "not_required",
+      indexedLiteral:
+        "required_only_for_reviewed_autocomplete_backed_categorical_fields",
       keyPermission: "required",
       mappingContractId: "required_exact_match",
+      preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
       rateLimit: "required",
+      responseFieldDenialEffect: "evidence_unknown_never_filter_removal",
+      suggestionMismatch: "member_confirmed_repair_required",
       unknownOutcome: "fail_before_call",
     } as const),
     setDuplicates: "reject_exact_post_normalization",

@@ -1093,6 +1093,7 @@ export function StrategyAgentPanel({
     Readonly<{ count: number; jobId: string | null }>
   >(() => Object.freeze({ jobId: null as string | null, count: 0 }));
   const [loadingOlder, startLoadingOlder] = useTransition();
+  const [refreshing, startRefresh] = useTransition();
   const wasNearLatestRef = useRef(true);
   const lastMessageIdRef = useRef<string | null>(null);
   const historyIsCurrent =
@@ -1130,7 +1131,7 @@ export function StrategyAgentPanel({
   const pollingPaused = turnActive && pollCount >= maximumVisiblePolls;
 
   useEffect(() => {
-    if (!turnActive || pollingPaused) return;
+    if (!turnActive || pollingPaused || refreshing) return;
     const timeout = setTimeout(() => {
       setPolling((current) =>
         Object.freeze({
@@ -1138,10 +1139,18 @@ export function StrategyAgentPanel({
           jobId: activeJobId,
         }),
       );
-      router.refresh();
+      startRefresh(() => router.refresh());
     }, pollingIntervalMs);
     return () => clearTimeout(timeout);
-  }, [activeJobId, pollCount, pollingPaused, router, turnActive]);
+  }, [
+    activeJobId,
+    pollCount,
+    pollingPaused,
+    refreshing,
+    router,
+    startRefresh,
+    turnActive,
+  ]);
 
   const viewport = useCallback(
     () =>
@@ -1332,9 +1341,10 @@ export function StrategyAgentPanel({
             <AlertDescription className="flex flex-col items-start gap-2">
               <span>{t("polling.pausedDescription")}</span>
               <Button
+                disabled={refreshing}
                 onClick={() => {
                   setPolling(Object.freeze({ count: 0, jobId: activeJobId }));
-                  router.refresh();
+                  startRefresh(() => router.refresh());
                 }}
                 size="sm"
                 type="button"

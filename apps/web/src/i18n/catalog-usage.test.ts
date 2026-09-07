@@ -222,6 +222,12 @@ describe("message catalogue usage", () => {
   it("renders every message somewhere in the app", async () => {
     const catalog: unknown = JSON.parse(await readFile(catalogUrl, "utf8"));
     const matchers = await collectMatchers();
+    const matchersByScope = new Map<string, Matcher[]>();
+    for (const matcher of matchers) {
+      const scoped = matchersByScope.get(matcher.scope);
+      if (scoped === undefined) matchersByScope.set(matcher.scope, [matcher]);
+      else scoped.push(matcher);
+    }
 
     const orphans = leafPaths(catalog, "", []).filter((leaf) => {
       if (
@@ -231,10 +237,21 @@ describe("message catalogue usage", () => {
       ) {
         return false;
       }
-      return !matchers.some((matcher) => {
-        if (!leaf.startsWith(`${matcher.scope}.`)) return false;
-        return matcher.matches(leaf.slice(matcher.scope.length + 1));
-      });
+      // Only scopes ending at a dot in this leaf can match its prefix. Keep
+      // every matcher within those scopes without scanning unrelated scopes
+      // again for every catalogue leaf.
+      for (
+        let boundary = leaf.indexOf(".");
+        boundary !== -1;
+        boundary = leaf.indexOf(".", boundary + 1)
+      ) {
+        const scoped = matchersByScope.get(leaf.slice(0, boundary));
+        if (
+          scoped?.some((matcher) => matcher.matches(leaf.slice(boundary + 1)))
+        )
+          return false;
+      }
+      return true;
     });
 
     expect(orphans).toEqual([]);

@@ -1,10 +1,11 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: mixed current-boundary and future-provider readiness dossier
-- Last verified: 2026-09-04 for the checked A4 Strategy generation, review,
-  confirmation-only agent, and default-off OpenAI adapter paths; 2026-09-03 for
-  A3 Company Brain; 2026-09-02 for the Instantly observation; 2026-08-30
-  elsewhere
+- Last verified: 2026-09-07 for the A5 sourcing request/profile/scoring contracts
+  and inert Crustdata probe; 2026-09-04 for the checked A4 Strategy generation,
+  review, confirmation-only agent, and default-off OpenAI adapter paths;
+  2026-09-03 for A3 Company Brain; 2026-09-02 for the Instantly observation;
+  2026-08-30 elsewhere
 - Scope: Provena OS V1 sourcing, enrichment, outreach, reply sync, and Slack
   approval integrations
 
@@ -114,24 +115,28 @@ stored global connection and mailbox warm-up summary; HeyReach and Slack remain
 placeholders. No Crustdata, Clay, Slack, HeyReach, or Crunchbase adapter is
 activated by these slices.
 
-The rest of this dossier remains implementation input for future provider
-slices and must not be read as evidence that a target integration is wired.
+A5-01 adds only server-safe version-1 request/profile/scoring schemas, synthetic
+conformance fixtures, a complete Strategy-leaf capability matrix and an inert
+manual probe. It does not add an executable compiler, database writer, workflow
+event, production client or feature gate. The rest of this dossier remains
+implementation input for future provider slices and must not be read as evidence
+that a target integration is wired.
 
 ### V1 integration responsibilities
 
-| Product step                   | Canonical state                                                          | Provider role                                                                                                       |
-| ------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Role intake and rubric         | PostgreSQL                                                               | JD URL fetch or pasted text supplies untrusted input; OpenAI may produce a structured draft for human review.       |
-| Company Brain                  | PostgreSQL immutable versions/items with section ownership and citations | The checked OpenAI adapter supplies bounded public-web research; missing or unsupported facts remain unknown.       |
-| Company research refresh       | PostgreSQL monthly job intent plus exact-base immutable reconciliation   | The checked scheduler queues due work; the same worker updates only machine-owned sections and preserves CPL edits. |
-| Future structured company data | Separate provider-neutral contract not implemented by A3                 | Crunchbase remains blocked; deterministic initials replace provider logos until a separately approved slice exists. |
-| Review evidence                | PostgreSQL candidate snapshot captured at surface time                   | Crustdata Search supplies timeline and per-role descriptions; Profile Enrich adds honors/summary for Tier 1 only.   |
-| Person sourcing                | PostgreSQL search run and immutable candidate snapshots                  | Crustdata searches and enriches. Clay is a fallback only.                                                           |
-| Contact eligibility            | PostgreSQL contact points, provenance, suppression, and safety decision  | Crustdata or Clay provides evidence; the provider never decides outbound eligibility.                               |
-| Email campaign                 | PostgreSQL campaign, launch intent, membership, and send ledger          | Instantly executes provider-side warmup and sending.                                                                |
-| LinkedIn campaign              | PostgreSQL campaign/membership/reply cursor                              | HeyReach executes campaign operations and supplies conversations.                                                   |
-| Client approval                | PostgreSQL approval decision and audit trail                             | Slack renders cards and conveys interactions; Slack is not the record of truth.                                     |
-| Durable orchestration          | PostgreSQL outbox/inbox/effect records                                   | Inngest schedules and retries work; its 24-hour dedupe is not permanent idempotency.                                |
+| Product step                   | Canonical state                                                          | Provider role                                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Role intake and rubric         | PostgreSQL                                                               | JD URL fetch or pasted text supplies untrusted input; OpenAI may produce a structured draft for human review.                                        |
+| Company Brain                  | PostgreSQL immutable versions/items with section ownership and citations | The checked OpenAI adapter supplies bounded public-web research; missing or unsupported facts remain unknown.                                        |
+| Company research refresh       | PostgreSQL monthly job intent plus exact-base immutable reconciliation   | The checked scheduler queues due work; the same worker updates only machine-owned sections and preserves CPL edits.                                  |
+| Future structured company data | Separate provider-neutral contract not implemented by A3                 | Crunchbase remains blocked; deterministic initials replace provider logos until a separately approved slice exists.                                  |
+| Review evidence                | PostgreSQL candidate snapshot captured at surface time                   | Crustdata Search supplies the entitled timeline fields; withheld descriptions/summary/skills stay unknown. A6 may add bounded Tier-1 Profile Enrich. |
+| Person sourcing                | PostgreSQL search run and immutable candidate snapshots                  | Crustdata searches and enriches. Clay is a fallback only.                                                                                            |
+| Contact eligibility            | PostgreSQL contact points, provenance, suppression, and safety decision  | Crustdata or Clay provides evidence; the provider never decides outbound eligibility.                                                                |
+| Email campaign                 | PostgreSQL campaign, launch intent, membership, and send ledger          | Instantly executes provider-side warmup and sending.                                                                                                 |
+| LinkedIn campaign              | PostgreSQL campaign/membership/reply cursor                              | HeyReach executes campaign operations and supplies conversations.                                                                                    |
+| Client approval                | PostgreSQL approval decision and audit trail                             | Slack renders cards and conveys interactions; Slack is not the record of truth.                                                                      |
+| Durable orchestration          | PostgreSQL outbox/inbox/effect records                                   | Inngest schedules and retries work; its 24-hour dedupe is not permanent idempotency.                                                                 |
 
 ### Non-negotiable invariants
 
@@ -341,6 +346,16 @@ The documented request contains:
 | post_processing | Can exclude profile URLs or names.                                          |
 | preview         | Premium capability; not required for V1.                                    |
 
+A5 request policy version 1 narrows that provider envelope deliberately. One
+Run sends exactly one indexed request with `limit` 100–500, the fixed
+`crustdata_person_id` ascending sort, the checked professional projection and,
+when present, only bounded `post_processing.exclude_profiles`. It never sends
+`count`, `cursor`, `preview`, natural-language search, `exclude_names`, contact
+fields or a second automatic page. The response cursor is retained as evidence,
+not followed. The exclusion snapshot is bounded at 5,000 Provena identities and
+256 KiB, and dispatch is blocked until a fresh provider exclusion-list maximum
+is proven at least as large as the actual snapshot.
+
 Representative synthetic request:
 
     {
@@ -468,6 +483,14 @@ The data-only mapping manifest and complete full-wire conformance vectors live
 in `packages/contracts/src/strategy-crustdata.ts`; A5 owns any executable
 compiler and network client.
 
+The A5-01 response-alias manifest separately pins the asymmetric names the
+future normalizer must honor: employment `company_id`/`company_name`/
+`company_website_domain` filter concepts return as `crustdata_company_id`/
+`name`/`company_website`, and `position_id` remains an observed provider value
+rather than a Provena-generated identifier. The normalized profile schema is
+strict and contact-free; the raw response envelope tolerates additive metadata
+while retaining its 500-profile ceiling.
+
 P3 review remains provider-independent. An ordinary direct edit replaces one
 Filters or Criteria block, while the bounded hard-exclusion bundle is the sole
 two-block shape and preserves every non-hard Criterion's relative order and
@@ -533,9 +556,12 @@ implementing or activating A5.
 ### Search output versus Profile Enrich
 
 Search returns a lightweight identity/profile/employment/education view. Summary,
-skills, certifications, honors, developer evidence, and some searchable signals
-are not necessarily returned. Use **POST /person/enrich** for the evidence the
-rubric actually displays or scores.
+skills, certifications, honors, developer evidence and some searchable signals
+are not necessarily returned. A normal A5 score uses only the returned
+professional snapshot and explicit availability metadata; it does not silently
+buy Profile Enrich or turn withheld evidence into a negative finding. A6 owns
+bounded Tier-1 Profile Enrich for richer review evidence, while A5 import lookup
+is the explicit per-person exception.
 
 Profile Enrich:
 
@@ -543,7 +569,8 @@ Profile Enrich:
 - defaults to basic_profile and social_handles;
 - can request professional_network, skills, experience, education,
   certifications, honors, dev_platform_profiles, and gated social_posts;
-- returns one match envelope per submitted URL;
+- can return multiple matches for one submitted identifier, so one input URL is
+  not a proved total-result or cost bound;
 - can return an empty matches array with HTTP 200; the formal schema also
   advertises 404; and
 - includes confidence_score for entity matching, not field correctness or email
@@ -593,38 +620,25 @@ the same order of magnitude instead of multiplying it by 300.
 
 What the review card needs, mapped to where it comes from:
 
-| Card element (PRD)                                              | Source                      | Status                                                                              |
-| --------------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------- |
-| Name, headline, current company + tenure (V1-REV-2)             | Search                      | Documented — the lightweight identity/profile view.                                 |
-| Role timeline: company, title, dates, duration (V1-REV-12)      | Search `experience` block   | Documented — the sourcing request already names `experience` in its `fields` array. |
-| **Per-role `description`** (V1-REV-12)                          | Search `experience`, likely | **Unresolved and load-bearing.** See below.                                         |
-| Education (V1-REV-12)                                           | Search `education`          | Documented.                                                                         |
-| Structural signals: founded, promotions, trajectory (V1-REV-13) | Derived from the above      | No provider work — computed from employment history.                                |
-| Profile photo (V1-REV-11)                                       | Search, unconfirmed         | **No image field is named anywhere in Crustdata's documented search output.**       |
-| Company logo (V1-REV-11)                                        | Crunchbase                  | Blocked on the Crunchbase contractual gate; placeholder fallback already specified. |
-| Honors, certifications, summary (V1-REV-13)                     | Profile Enrich              | Documented as absent from Search; Tier 1 only.                                      |
+| Card element (PRD)                                              | Source                    | Status                                                                                               |
+| --------------------------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Name, headline, current company + tenure (V1-REV-2)             | Search                    | Documented — the lightweight identity/profile view.                                                  |
+| Role timeline: company, title, dates, duration (V1-REV-12)      | Search `experience` block | Documented — the sourcing request already names `experience` in its `fields` array.                  |
+| **Per-role `description`** (V1-REV-12)                          | Search `experience`       | Searchable, but withheld on the observed account; store `not_entitled` and show no invented prose.   |
+| Education (V1-REV-12)                                           | Search `education`        | Documented.                                                                                          |
+| Structural signals: founded, promotions, trajectory (V1-REV-13) | Derived from the above    | No provider work — computed from employment history.                                                 |
+| Profile photo (V1-REV-11)                                       | Search when entitled      | Nullable on the observed account; use initials when absent and never make a fill call for the batch. |
+| Company logo (V1-REV-11)                                        | Crunchbase                | Blocked on the Crunchbase contractual gate; placeholder fallback already specified.                  |
+| Honors, certifications, summary (V1-REV-13)                     | Profile Enrich            | Documented as absent from Search; Tier 1 only.                                                       |
 
-Two questions must be answered by a live call before A5/A6 are built, because
-both change what the review queue can show and how good outreach copy can be:
-
-1. **Does Search return per-role `description`, and for past roles or only the
-   current one?** `description` is documented in the filter catalogue beside
-   `current.title`, and the search request already asks for the `experience`
-   block — but the caveat that closes that catalogue says several searchable
-   fields are absent from Search _output_, and ends with the unresolved phrase
-   "and some searchable signals". The doc's explicit not-returned list names
-   summary, skills, certifications, honors, and developer evidence; it does not
-   name role descriptions either way. This matters more than any other open
-   question on the card: a candidate's own "trained 12 BDRs, scaled pipeline to
-   $4M" is both the line that decides a review and the safest possible outreach
-   hook (V1-OUT-29), since it is their claim in their numbers. If it arrives only
-   for the current role, the best material on a senior profile — the job before
-   this one — is invisible, and V1-REV-12 needs rewording.
-2. **Is there a profile image field at all?** If Search carries none, the photo
-   rides the Tier-1 Profile Enrich path rather than forcing a full-batch enrich,
-   and V1-REV-11's placeholder becomes the common case rather than the exception.
-   Confirm presence or absence; do not ship a card designed around a field nobody
-   has seen.
+The selected MCP account's free metadata reports current and past role
+descriptions disabled in Search but enabled in Profile Enrich; its photo field is
+enabled but nullable. This is dated response-entitlement evidence, not proof for
+the workflows-selected key and not a filter grant. A5 therefore keeps
+descriptions in the searchable compatibility matrix while excluding them from
+the unconditional request projection. A5-02 must obtain fresh selected-key
+endpoint/projection proof before a paid call, and A5-15 must calibrate actual
+sparse-profile scoring quality before activation.
 
 ### Personal-email contract
 
@@ -829,8 +843,9 @@ include:
 - CrustdataApiVersion and typed request/response headers;
 - an exact allowlist of filter paths, sortable fields, and field projections;
 - a recursive filter union with value types discriminated by operator;
-- strict outbound PersonSearchRequest validation, including 1–1000 limits,
-  limit/count exclusivity, and cursor/sort invariants;
+- strict outbound PersonSearchRequest validation: the provider permits 1–1000,
+  while A5 contract version 1 permits only 100–500, one fixed sort, no cursor or
+  count, a fixed professional projection and bounded URL exclusions;
 - tolerant inbound PersonSearchResponse with optional/nullable nested fields;
 - PersonEnrichRequest with 1–25 URL and profile-field constraints;
 - a generic match envelope and optional confidence;

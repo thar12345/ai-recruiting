@@ -405,16 +405,52 @@ async function verifyRegisteredFunctions(): Promise<void> {
   throw new Error(failureMessage);
 }
 
-async function invokeFunction(functionId: string): Promise<string> {
-  const deadline = Date.now() + startupTimeoutMilliseconds;
-  while (Date.now() < deadline) {
-    const response = await runInngestApi(
-      `/apps/${encodeURIComponent(workflowsAppId)}/functions/${encodeURIComponent(functionId)}/invoke`,
-      { body: JSON.stringify({ data: {} }), method: "POST" },
-    );
-    const runId = asRecord(response?.data)?.runId;
-    if (typeof runId === "string" && runId.length > 0) return runId;
-    await delay(pollIntervalMilliseconds);
+interface InvokeFunctionDependencies {
+  readonly now: () => number;
+  readonly fetchApi: typeof fetch;
+  readonly wait: (milliseconds: number) => Promise<void>;
+}
+
+const invokeFunctionDependencies: InvokeFunctionDependencies = {
+  now: Date.now,
+  fetchApi: fetch,
+  wait: delay,
+};
+
+export async function invokeFunction(
+  functionId: string,
+  dependencies: InvokeFunctionDependencies = invokeFunctionDependencies,
+): Promise<string> {
+  const deadline = dependencies.now() + startupTimeoutMilliseconds;
+  const body = JSON.stringify({ data: {}, idempotencyKey: randomUUID() });
+  while (dependencies.now() < deadline) {
+    try {
+      const response = await dependencies.fetchApi(
+        `http://127.0.0.1:8288/v2/apps/${encodeURIComponent(workflowsAppId)}/functions/${encodeURIComponent(functionId)}/invoke`,
+        {
+          body,
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: AbortSignal.timeout(5_000),
+        },
+      );
+      // Pinned Inngest 1.44.0 returns the original runId with 409 when the
+      // invoke event already scheduled it. Recover that same invocation;
+      // neither an uncertain response nor a retry may create another run.
+      if (response.ok || response.status === 409) {
+        const envelope = parseJson(await response.text());
+        const runId = asRecord(envelope?.data)?.runId;
+        if (
+          typeof runId === "string" &&
+          /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/u.test(runId) &&
+          runId !== "00000000000000000000000000"
+        )
+          return runId;
+      }
+    } catch {
+      // Reuse the same key after an ambiguous transport response.
+    }
+    await dependencies.wait(pollIntervalMilliseconds);
   }
   throw new Error(failureMessage);
 }
@@ -881,6 +917,10 @@ async function openProviderReconcileFixture() {
   return {
     async verify(): Promise<void> {
       await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
+      // The first sync creates the no-key connections concurrently with health
+      // evaluation. Repeat after they exist so the health cursor and its scoped
+      // cleanup are exercised regardless of which first step won that race.
+      await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
       const rows = await readGlobalConnections(owner);
       for (const row of rows) observedIds.set(row.provider, row.id);
       if (
@@ -938,6 +978,16 @@ async function openProviderReconcileFixture() {
           await owner.query("reset role");
           await owner.query("set local session_replication_role = origin");
           await owner.query("set local role provena_migrator");
+          // Health evaluation owns a fair cursor even with no candidates. It
+          // belongs to this fixture's newly created connection; remove only
+          // that cursor after the workers are quiescent, before its FK parent.
+          await owner.query(
+            `delete from app.integration_sync_cursors
+             where provider_connection_id=any($1::uuid[])
+               and resource_type='mailbox_health_evaluation_v1'
+               and lease_owner is null and lease_expires_at is null`,
+            [ids],
+          );
           await owner.query(
             "delete from app.provider_connections where id=any($1::uuid[])",
             [ids],
@@ -953,6 +1003,7 @@ async function openProviderReconcileFixture() {
           const residue = await owner.query<{ count: string }>(
             `select ((select count(*) from app.provider_connections where id=any($1::uuid[])) +
               (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])) +
+              (select count(*) from app.integration_sync_cursors where provider_connection_id=any($1::uuid[])) +
               (select count(*) from app.enrichment_call_gate))::text as count`,
             [ids],
           );
@@ -964,7 +1015,10 @@ async function openProviderReconcileFixture() {
         }
         if ((await readGlobalConnections(owner)).length !== 0)
           throw new Error(failureMessage);
-      } catch {
+      } catch (caught) {
+        console.error(
+          `Provider reconcile cleanup failed: ${describeCaughtDiagnostic(caught)}.`,
+        );
         failed = true;
       } finally {
         await owner.end().catch(() => {

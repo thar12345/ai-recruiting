@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   strategyCrustdataApiVersion,
   strategyCrustdataConformanceInputSchema,
+  strategyCrustdataFilterCapabilityMatrix,
   strategyCrustdataGeneratedConformanceInputSchema,
   strategyCrustdataGoldenVectorSchema,
   strategyCrustdataGoldenVectors,
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingManifest,
+  strategyCrustdataPreflightPolicyVersion,
   strategyCrustdataRejectedVectorSchema,
   strategyCrustdataRejectedVectors,
   strategyCrustdataWireFilterSchema,
@@ -139,11 +141,17 @@ describe("Strategy Crustdata data-only mapping", () => {
           apiVersion: "required_exact_match",
           endpointEvidenceScope: "endpoint_response_fields_and_rpm_only",
           endpointPermission: "required",
+          filterPermissionEvidence: "reviewed_published_registry",
           filtersSchemaVersion: 1,
-          indexedLiteral: "required_when_provider_vocabulary_applies",
+          freeTextAutocomplete: "not_required",
+          indexedLiteral:
+            "required_only_for_reviewed_autocomplete_backed_categorical_fields",
           keyPermission: "required",
           mappingContractId: "required_exact_match",
+          preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
           rateLimit: "required",
+          responseFieldDenialEffect: "evidence_unknown_never_filter_removal",
+          suggestionMismatch: "member_confirmed_repair_required",
           unknownOutcome: "fail_before_call",
         },
         setDuplicates: "reject_exact_post_normalization",
@@ -164,6 +172,35 @@ describe("Strategy Crustdata data-only mapping", () => {
         strategyCrustdataMappingManifest.valuePolicy.selectedAccountPreflight,
       ),
     ).toBe(true);
+  });
+
+  it("separates published filter support from account response grants", () => {
+    expect(strategyCrustdataPreflightPolicyVersion).toBe(2);
+    expect(
+      Object.keys(strategyCrustdataFilterCapabilityMatrix.text).sort(),
+    ).toEqual(Object.keys(strategyCrustdataMappingManifest.text.fields).sort());
+    expect(
+      Object.keys(strategyCrustdataFilterCapabilityMatrix.set).sort(),
+    ).toEqual(Object.keys(strategyCrustdataMappingManifest.set.fields).sort());
+    expect(
+      Object.values(strategyCrustdataFilterCapabilityMatrix.text).every(
+        ({ accountFilterGrant }) =>
+          accountFilterGrant === "not_reported_by_permissions_endpoint",
+      ),
+    ).toBe(true);
+    expect(
+      strategyCrustdataFilterCapabilityMatrix.text.current_role_description,
+    ).toMatchObject({
+      execution: "strategy_requires_compatibility_review",
+      responseEvidence: "observed_not_entitled",
+      scope: "current_employment",
+    });
+    expect(
+      strategyCrustdataFilterCapabilityMatrix.text.profile_summary,
+    ).toMatchObject({ responseEvidence: "published_not_returned" });
+    expect(strategyCrustdataFilterCapabilityMatrix.text.skill).toMatchObject({
+      responseEvidence: "published_not_returned",
+    });
   });
 
   it("contains every provider-neutral text and set field exactly once", () => {

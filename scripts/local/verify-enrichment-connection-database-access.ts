@@ -7,12 +7,15 @@ import { createEnrichmentDiscoveryProbeRepository } from "../../packages/databas
 import type { EnrichmentQueryExecutor } from "../../packages/database/src/enrichment-repository-values.ts";
 import { cleanUpWithoutOutranking } from "./cleanup-diagnostics.ts";
 
-function client(url: string, name: string) {
+const requestFreshnessMs = 30_000;
+const expiryQueryTimeoutMs = requestFreshnessMs + 15_000;
+
+function client(url: string, name: string, queryTimeoutMs = 15_000) {
   return new Client({
     connectionString: url,
     application_name: name,
     connectionTimeoutMillis: 10_000,
-    query_timeout: 15_000,
+    query_timeout: queryTimeoutMs,
   });
 }
 function execute(client: Client): EnrichmentQueryExecutor {
@@ -27,8 +30,17 @@ function execute(client: Client): EnrichmentQueryExecutor {
       )
     ).rows;
 }
-async function blocked(inspector: Client, waiter: number, blocker: number) {
-  for (let n = 0; n < 200; n++) {
+async function blocked(
+  inspector: Client,
+  waiter: number,
+  blocker: number,
+  deadline?: number,
+) {
+  for (
+    let n = 0;
+    deadline === undefined ? n < 200 : performance.now() < deadline;
+    n++
+  ) {
     if (
       (
         await inspector.query<{ blocked: boolean }>(
@@ -84,6 +96,11 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
   const owner = client(ownerUrl, "provena_crust_probe_owner");
   const first = client(workerUrl, "provena_crust_probe_first");
   const second = client(workerUrl, "provena_crust_probe_second");
+  const expiry = client(
+    workerUrl,
+    "provena_crust_probe_expiry",
+    expiryQueryTimeoutMs,
+  );
   const inspector = client(ownerUrl, "provena_crust_probe_inspector");
   const database = createDatabase(workerUrl, { runtime: "worker" });
   const web = createDatabase(webUrl, { runtime: "web" });
@@ -99,6 +116,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       owner.connect(),
       first.connect(),
       second.connect(),
+      expiry.connect(),
       inspector.connect(),
     ]);
     assert(connected.every((value) => value.status === "fulfilled"));
@@ -169,6 +187,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       ).length,
       1,
     );
+    scenario = "shared observation projection";
     const observation = projectEnrichmentDiscoveryObservation(
       observedSuccess,
       lease.startedAt,
@@ -180,6 +199,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       correlationId,
       observation,
     };
+    scenario = "shared settlement replay";
     assert.deepEqual(
       await database.settleEnrichmentDiscoveryProbe(settlement),
       { outcome: "recorded" },
@@ -188,24 +208,30 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       await database.settleEnrichmentDiscoveryProbe(settlement),
       { outcome: "recorded" },
     );
+    scenario = "shared capability summary";
     const summary = await web.loadEnrichmentConnectionSummary({
       actorMemberId: memberId,
       actorAuthUserId: authId,
     });
+    scenario = "shared capability summary health";
     assert.equal(summary?.health?.status, "connected");
+    scenario = "shared capability summary credits";
     assert.deepEqual(summary?.credits, {
       outcome: "available",
       remaining: null,
     });
     // M7 supplied this reader. An empty ledger is complete zeroes, not an absent
     // figure: nothing here is unknown, so nothing is reported as unavailable.
+    scenario = "shared capability summary figures";
     assert.equal(summary?.figures.outcome, "available");
+    scenario = "shared capability summary attempt count";
     assert.equal(
       summary?.figures.outcome === "available"
         ? summary.figures.operands.counts.attemptCount
         : undefined,
       0,
     );
+    scenario = "shared discovery audit";
     assert.equal(
       (
         await owner.query<{ count: number }>(
@@ -215,6 +241,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       ).rows[0]?.count,
       1,
     );
+    scenario = "shared config ownership";
     assert.equal(
       (
         await owner.query<{ kept: boolean }>(
@@ -308,6 +335,13 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
     );
 
     scenario = "request expires while waiting for connection";
+    const expiryPid = (
+      await expiry.query<{ pid: number }>("select pg_backend_pid() as pid")
+    ).rows[0]?.pid;
+    assert.equal(typeof expiryPid, "number");
+    const expiryPort = createEnrichmentDiscoveryProbeRepository(
+      execute(expiry),
+    );
     await owner.query(
       "update app.provider_connections set status='pending',revoked_at=null,last_error_code=null,config_json='{}' where id=$1::uuid",
       [connectionId],
@@ -317,41 +351,45 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       "select id from app.provider_connections where id=$1::uuid for no key update",
       [connectionId],
     );
-    const oldRequest = (
-      await owner.query<{ at: string }>(
-        "select private.enrichment_timestamp(clock_timestamp()-interval '28 seconds') as at",
-      )
-    ).rows[0]?.at;
-    assert(oldRequest);
-    const old = firstPort.reserveEnrichmentDiscoveryProbe({
+    // Exercise the actual thirty-second policy window. Backdating by twenty-
+    // eight seconds leaves only two seconds for CI to dispatch the query and
+    // can turn this lock-expiry scenario into an already-stale request.
+    const started = performance.now();
+    const oldRequest = await now();
+    const old = expiryPort.reserveEnrichmentDiscoveryProbe({
       probeToken: randomUUID(),
       correlationId,
       requestedAt: oldRequest,
     });
     pending.push(old);
     void old.catch(() => undefined);
-    await blocked(inspector, firstPid!, ownerPid!);
+    await blocked(
+      inspector,
+      expiryPid!,
+      ownerPid!,
+      started + requestFreshnessMs,
+    );
     assert.equal(
       (
         await inspector.query<{ fresh: boolean }>(
-          "select query_start <= $2::timestamptz + interval '30 seconds' as fresh from pg_catalog.pg_stat_activity where pid=$1::integer",
-          [firstPid, oldRequest],
+          "select query_start <= $2::timestamptz + interval '30 seconds' and clock_timestamp() <= $2::timestamptz + interval '30 seconds' as fresh from pg_catalog.pg_stat_activity where pid=$1::integer",
+          [expiryPid, oldRequest],
         )
       ).rows[0]?.fresh,
       true,
-      "the worker query began while its requestedAt was still fresh",
+      "the worker query reached its lock while its requestedAt was still fresh",
     );
     let expired = false;
-    for (let n = 0; n < 300; n++) {
+    while (performance.now() < started + expiryQueryTimeoutMs) {
       expired =
         (
           await owner.query<{ expired: boolean }>(
-            "select clock_timestamp() > $1::timestamptz + interval '30 seconds' as expired",
+            "select date_trunc('milliseconds',clock_timestamp()) > $1::timestamptz + interval '30 seconds' as expired",
             [oldRequest],
           )
         ).rows[0]?.expired === true;
       if (expired) break;
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     assert.equal(
       expired,
@@ -374,6 +412,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
     // on; the cause is what tells a reader which driver error produced it, and
     // discarding it here is why a failure could name a scenario and nothing else.
     failureInFlight = true;
+    console.error(`Synthetic enrichment connection scenario: ${scenario}.`);
     throw new Error(
       `Synthetic enrichment connection verification failed: ${scenario}.`,
       { cause: caught },
@@ -386,6 +425,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       web.close(),
       first.end(),
       second.end(),
+      expiry.end(),
       inspector.end(),
     ]);
     await cleanUpWithoutOutranking(

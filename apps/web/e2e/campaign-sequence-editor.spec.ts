@@ -288,15 +288,15 @@ test.describe("writing a Role's campaign sequence", () => {
     syntheticSession,
   }) => {
     const fixture = await createOutreachFixture(
-      "warming",
+      "published",
       syntheticSession.ids.memberId,
-      { approveRoleBrain: true },
+      { approveRoleBrain: true, memberStatuses: [] },
     );
+    const before = await readCurrentSequenceSteps(fixture.roleId);
+    expect(before.map((step) => step.dayOffset)).toEqual([0, 3, 7]);
     await openEditor(page, fixture.roleId);
-    await stepCard(page, 1).getByLabel(editor.subjectLabel).fill("quick one");
-    await writeStep(page, 1, "First email.", "0");
-    await writeStep(page, 2, "Second email.", "3");
-    await writeStep(page, 3, "Third email.", "3");
+    // Start with valid stored copy and introduce only the duplicate day.
+    await stepCard(page, 3).getByLabel(editor.dayLabel).fill("3");
     await sequenceEditor(page)
       .getByRole("button", { name: editor.save })
       .click();
@@ -304,6 +304,7 @@ test.describe("writing a Role's campaign sequence", () => {
     await expect(stepCard(page, 3)).toContainText(
       "Step 3 is on day 3, the same as step 2. Each step goes out at least a day after the one before it, and no later than day 14.",
     );
+    expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual(before);
   });
 
   // SC12. The editor's lock version is stale, so the save is refused and the

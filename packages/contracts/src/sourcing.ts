@@ -1,0 +1,494 @@
+import { z } from "zod";
+
+import { strategyCrustdataWireFilterSchema } from "./strategy-crustdata.ts";
+
+export const sourcingContractVersion = 1 as const;
+export const sourcingProfileSchemaVersion = 1 as const;
+export const sourcingScoringPolicyVersion = 1 as const;
+export const sourcingThresholdsVersion = 1 as const;
+
+export const sourcingFieldAvailabilities = [
+  "present",
+  "absent",
+  "not_entitled",
+  "not_requested",
+  "unsupported",
+] as const;
+
+export const sourcingFieldAvailabilitySchema = z.enum(
+  sourcingFieldAvailabilities,
+);
+
+export const sourcingEvidenceScopes = [
+  "search",
+  "profile_enrich",
+  "import",
+] as const;
+
+export const sourcingEvidenceScopeSchema = z.enum(sourcingEvidenceScopes);
+
+export const sourcingRunPolicyV1 = Object.freeze({
+  source: "crust_search",
+  requestedBatchSize: Object.freeze({
+    default: 300,
+    minimum: 100,
+    maximum: 500,
+  }),
+  retrieval: Object.freeze({
+    indexedSearchRequests: 1,
+    automaticCursorRequests: 0,
+    automaticBackfillRequests: 0,
+    responseBytesMaximum: 20 * 1024 * 1024,
+    receiptIngestionChunkSize: 50,
+  }),
+  exclusions: Object.freeze({
+    provenaIdentityMaximum: 5_000,
+    serializedRequestBytesMaximum: 256 * 1024,
+    overflowOutcome: "exclusion_capacity_reached",
+    excludeByName: false,
+    providerMaximum: "requires_fresh_capability_evidence",
+  }),
+  searchCost: Object.freeze({
+    milliCreditsPerReturnedProfile: 30,
+    initialReservedMilliCreditsPerRequestedProfile: 30,
+    automaticReplacementRequests: 0,
+    memberAuthorizedReplacementRequestsMaximum: 1,
+  }),
+  completion: Object.freeze({
+    cleanTerminalStatus: "completed",
+    retainedPartialStatus: "partially_completed",
+    closePartialAsStatus: "failed",
+    closePartialFailureCode: "partial_results_retained",
+    cancellationStatus: "cancelled",
+  }),
+  qualifiedTiers: Object.freeze([1, 2] as const),
+  expansionQualifiedCountThreshold: 20,
+  recentContactWindowDays: 90,
+} as const);
+
+export const sourcingScoringPolicyV1 = Object.freeze({
+  scoreMinimum: 0,
+  scoreMaximum: 100,
+  decimalPlaces: 4,
+  positiveMagnitudeWeights: Object.freeze({ 1: 1, 2: 2, 3: 3 }),
+  penaltyMaximumPoints: Object.freeze({ 1: 10, 2: 25, 3: 50 }),
+  denominator: "sum_all_positive_magnitude_weights",
+  unknownPositiveContribution: 0,
+  unknownPenaltyDeduction: 0,
+  notApplicablePositiveContribution: 0,
+  thresholds: Object.freeze({ tier1Minimum: 80, tier2Minimum: 50 }),
+  limitedEvidence: Object.freeze({
+    anyUnknownPositiveCriterion: true,
+    allUnknownRequiresManualReview: true,
+    hiddenByTier3Collapse: false,
+  }),
+} as const);
+
+export const sourcingProfileCanonicalizationV1 = Object.freeze({
+  checksumAlgorithm: "sha256",
+  checksumInput: "canonical_normalized_snapshot_json_without_record_metadata",
+  jsonObjectKeyOrder: "ascending UTF-8 bytes",
+  arrayOrder: "schema_defined_preserved_order",
+  stringNormalization: "trim_stable_nfc",
+} as const);
+
+export const sourcingProfessionalSearchProjectionV1 = Object.freeze([
+  "crustdata_person_id",
+  "basic_profile.name",
+  "basic_profile.headline",
+  "basic_profile.current_title",
+  "basic_profile.location",
+  "professional_network.profile_picture_permalink",
+  "social_handles.professional_network_identifier.profile_url",
+  "experience.employment_details.current",
+  "experience.employment_details.past",
+  "education.schools",
+] as const);
+
+export const sourcingCapabilityGatedSearchProjectionV1 = Object.freeze([
+  "experience.employment_details.current.description",
+  "experience.employment_details.past.description",
+] as const);
+
+/**
+ * Query paths and response property names are not symmetric. These aliases are
+ * data for the A5-06 normalizer; consumers must not guess a response name by
+ * copying a filter path.
+ */
+export const sourcingCrustResponseAliasManifestV1 = Object.freeze({
+  identity: Object.freeze({
+    providerPersonId: "crustdata_person_id",
+    fullName: "basic_profile.name",
+    headline: "basic_profile.headline",
+    photoUrl: "professional_network.profile_picture_permalink",
+    profileUrl: "social_handles.professional_network_identifier.profile_url",
+  }),
+  employment: Object.freeze({
+    positionId: "position_id",
+    filterCompanyProviderId: "company_id",
+    returnedCompanyProviderId: "crustdata_company_id",
+    filterCompanyName: "company_name",
+    returnedCompanyName: "name",
+    filterCompanyDomain: "company_website_domain",
+    returnedCompanyWebsite: "company_website",
+  }),
+} as const);
+
+const canonicalText = (maximum: number) =>
+  z
+    .string()
+    .min(1)
+    .max(maximum)
+    .refine(
+      (value) =>
+        value === value.trim().normalize("NFC") &&
+        !/[\p{Cc}\p{Cs}]/u.test(value),
+      "Text must be trim-stable NFC without control or surrogate code points.",
+    );
+
+const nullableCanonicalText = (maximum: number) =>
+  canonicalText(maximum).nullable();
+
+const httpsUrl = z.url({ protocol: /^https$/u }).max(2_048);
+const linkedInProfileUrl = httpsUrl.refine((value) => {
+  const url = new URL(value);
+  return (
+    (url.hostname === "linkedin.com" || url.hostname === "www.linkedin.com") &&
+    /^\/in\/[A-Za-z0-9_%.-]+\/?$/u.test(url.pathname) &&
+    url.search === "" &&
+    url.hash === ""
+  );
+}, "Expected a canonical HTTPS LinkedIn profile URL.");
+
+const sourceFieldId = z
+  .string()
+  .min(1)
+  .max(160)
+  .regex(
+    /^(?:basic_profile|professional_network|social_handles|employment\.(?:current|past)\.\d{1,3}|education\.\d{1,2})\.[a-z][a-z0-9_]*$/u,
+  );
+
+const truncationSchema = z
+  .object({
+    retainedCodePoints: z.number().int().min(1).max(20_000),
+    originalCodePoints: z.number().int().min(1).max(10_000_000).nullable(),
+  })
+  .strict();
+
+const collectionEvidenceSchema = z
+  .object({
+    originalCount: z.number().int().min(0).max(100_000).nullable(),
+    retainedCount: z.number().int().min(0).max(500),
+    truncated: z.boolean(),
+  })
+  .strict()
+  .superRefine((evidence, context) => {
+    if (
+      evidence.originalCount !== null &&
+      evidence.retainedCount > evidence.originalCount
+    )
+      context.addIssue({
+        code: "custom",
+        message: "A retained collection cannot exceed its observed size.",
+        path: ["retainedCount"],
+      });
+    if (
+      evidence.originalCount !== null &&
+      evidence.truncated !== evidence.retainedCount < evidence.originalCount
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Collection truncation must match its observed counts.",
+        path: ["truncated"],
+      });
+  });
+
+function evidenceValueSchema<T extends z.ZodType>(valueSchema: T) {
+  return z.union([
+    z
+      .object({
+        availability: z.literal("present"),
+        sourceFieldId,
+        truncation: truncationSchema.nullable(),
+        value: valueSchema,
+      })
+      .strict(),
+    z
+      .object({
+        availability: z.enum([
+          "absent",
+          "not_entitled",
+          "not_requested",
+          "unsupported",
+        ]),
+        sourceFieldId,
+        truncation: z.null(),
+        value: z.null(),
+      })
+      .strict(),
+  ]);
+}
+
+const partialDateSchema = z.discriminatedUnion("precision", [
+  z
+    .object({
+      precision: z.literal("year"),
+      value: z.string().regex(/^\d{4}$/u),
+    })
+    .strict(),
+  z
+    .object({
+      precision: z.literal("month"),
+      value: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/u),
+    })
+    .strict(),
+  z.object({ precision: z.literal("day"), value: z.iso.date() }).strict(),
+]);
+
+const nullableTextEvidence = (maximum: number) =>
+  evidenceValueSchema(nullableCanonicalText(maximum));
+
+const locationSchema = z
+  .object({
+    raw: nullableTextEvidence(500),
+    city: nullableTextEvidence(200),
+    region: nullableTextEvidence(200),
+    country: nullableTextEvidence(200),
+  })
+  .strict();
+
+export const sourcingEmploymentEvidenceSchema = z
+  .object({
+    ordinal: z.number().int().min(0).max(999),
+    scope: z.enum(["current", "past"]),
+    positionId: nullableTextEvidence(200),
+    companyProviderId: evidenceValueSchema(z.number().int().positive()),
+    companyName: nullableTextEvidence(500),
+    companyProfessionalNetworkId: nullableTextEvidence(300),
+    companyWebsite: evidenceValueSchema(httpsUrl.nullable()),
+    companyLogoUrl: evidenceValueSchema(httpsUrl.nullable()),
+    title: nullableTextEvidence(500),
+    description: nullableTextEvidence(10_000),
+    startDate: evidenceValueSchema(partialDateSchema.nullable()),
+    endDate: evidenceValueSchema(partialDateSchema.nullable()),
+    isPrimary: evidenceValueSchema(z.boolean()),
+    industries: evidenceValueSchema(z.array(canonicalText(200)).max(50)),
+    companyType: nullableTextEvidence(200),
+    companyHeadcount: evidenceValueSchema(z.number().int().min(0).nullable()),
+  })
+  .strict();
+
+export const sourcingEducationEvidenceSchema = z
+  .object({
+    ordinal: z.number().int().min(0).max(99),
+    school: nullableTextEvidence(500),
+    degree: nullableTextEvidence(500),
+    fieldOfStudy: nullableTextEvidence(500),
+    description: nullableTextEvidence(5_000),
+    startDate: evidenceValueSchema(partialDateSchema.nullable()),
+    endDate: evidenceValueSchema(partialDateSchema.nullable()),
+    logoUrl: evidenceValueSchema(httpsUrl.nullable()),
+  })
+  .strict();
+
+export const sourcingProfessionalProfileSnapshotSchema = z
+  .object({
+    schemaVersion: z.literal(sourcingProfileSchemaVersion),
+    apiVersion: z.literal("2025-11-01"),
+    evidenceScope: sourcingEvidenceScopeSchema,
+    providerPersonId: evidenceValueSchema(z.number().int().positive()),
+    professionalNetworkProfileUrl: evidenceValueSchema(
+      linkedInProfileUrl.nullable(),
+    ),
+    fullName: nullableTextEvidence(500),
+    firstName: nullableTextEvidence(200),
+    lastName: nullableTextEvidence(200),
+    headline: nullableTextEvidence(1_000),
+    profileSummary: nullableTextEvidence(10_000),
+    photoUrl: evidenceValueSchema(httpsUrl.nullable()),
+    location: locationSchema,
+    currentEmployment: z.array(sourcingEmploymentEvidenceSchema).max(50),
+    pastEmployment: z.array(sourcingEmploymentEvidenceSchema).max(100),
+    education: z.array(sourcingEducationEvidenceSchema).max(50),
+    collectionEvidence: z
+      .object({
+        currentEmployment: collectionEvidenceSchema,
+        pastEmployment: collectionEvidenceSchema,
+        education: collectionEvidenceSchema,
+      })
+      .strict(),
+    skills: evidenceValueSchema(z.array(canonicalText(300)).max(500)),
+    honors: evidenceValueSchema(z.array(canonicalText(1_000)).max(100)),
+    certifications: evidenceValueSchema(z.array(canonicalText(1_000)).max(100)),
+  })
+  .strict()
+  .superRefine((profile, context) => {
+    const ids: string[] = [];
+    const collect = (value: unknown): void => {
+      if (Array.isArray(value)) {
+        value.forEach(collect);
+        return;
+      }
+      if (value === null || typeof value !== "object") return;
+      if ("sourceFieldId" in value && typeof value.sourceFieldId === "string")
+        ids.push(value.sourceFieldId);
+      Object.values(value).forEach(collect);
+    };
+    collect(profile);
+    if (new Set(ids).size !== ids.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Every snapshot evidence field ID must be unique.",
+        path: [],
+      });
+    }
+    if (profile.currentEmployment.some((job) => job.scope !== "current")) {
+      context.addIssue({
+        code: "custom",
+        message: "Current employment entries must use current scope.",
+        path: ["currentEmployment"],
+      });
+    }
+    if (profile.pastEmployment.some((job) => job.scope !== "past")) {
+      context.addIssue({
+        code: "custom",
+        message: "Past employment entries must use past scope.",
+        path: ["pastEmployment"],
+      });
+    }
+    for (const [field, retainedCount] of [
+      ["currentEmployment", profile.currentEmployment.length],
+      ["pastEmployment", profile.pastEmployment.length],
+      ["education", profile.education.length],
+    ] as const) {
+      if (profile.collectionEvidence[field].retainedCount !== retainedCount)
+        context.addIssue({
+          code: "custom",
+          message: "Collection evidence must match the retained rows.",
+          path: ["collectionEvidence", field, "retainedCount"],
+        });
+    }
+  });
+
+export const sourcingProfessionalProfileSnapshotRecordSchema = z
+  .object({
+    contentChecksum: z.string().regex(/^[0-9a-f]{64}$/u),
+    observedAt: z.iso.datetime({ offset: true }),
+    snapshot: sourcingProfessionalProfileSnapshotSchema,
+  })
+  .strict();
+
+const projectionSchema = z
+  .array(z.enum(sourcingProfessionalSearchProjectionV1))
+  .length(sourcingProfessionalSearchProjectionV1.length)
+  .superRefine((fields, context) => {
+    if (
+      fields.some(
+        (field, index) =>
+          field !== sourcingProfessionalSearchProjectionV1[index],
+      )
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Search fields must use the exact version-1 projection order.",
+        path: [],
+      });
+  });
+
+export const sourcingCrustSearchRequestSchema = z
+  .object({
+    filters: strategyCrustdataWireFilterSchema,
+    fields: projectionSchema,
+    limit: z.number().int().min(100).max(500),
+    sorts: z.tuple([
+      z
+        .object({
+          field: z.literal("crustdata_person_id"),
+          order: z.literal("asc"),
+        })
+        .strict(),
+    ]),
+    post_processing: z
+      .object({ exclude_profiles: z.array(linkedInProfileUrl).max(5_000) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export const sourcingCrustSearchResponseEnvelopeSchema = z
+  .object({
+    profiles: z.array(z.unknown()).max(500),
+    total_count: z.number().int().min(0).optional(),
+    next_cursor: z.string().min(1).max(16_384).nullable().optional(),
+  })
+  .passthrough();
+
+export const sourcingCriterionAssessmentContractSchema = z
+  .object({
+    criterionId: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
+    effect: z.enum(["positive", "penalty"]),
+    magnitude: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    outcome: z.enum(["matched", "missed", "unknown", "not_applicable"]),
+    fulfillment: z.number().min(0).max(1),
+    severity: z.number().min(0).max(1),
+    explanation: canonicalText(1_000),
+    evidenceFieldIds: z.array(sourceFieldId).max(20),
+  })
+  .strict()
+  .superRefine((assessment, context) => {
+    if (assessment.effect === "positive" && assessment.severity !== 0)
+      context.addIssue({
+        code: "custom",
+        message: "Positive criteria cannot carry penalty severity.",
+        path: ["severity"],
+      });
+    if (assessment.effect === "penalty" && assessment.fulfillment !== 0)
+      context.addIssue({
+        code: "custom",
+        message: "Penalty criteria cannot carry positive fulfillment.",
+        path: ["fulfillment"],
+      });
+    if (
+      assessment.outcome !== "matched" &&
+      (assessment.fulfillment !== 0 || assessment.severity !== 0)
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Only a supported match can contribute or deduct score.",
+        path: ["outcome"],
+      });
+    if (
+      assessment.outcome === "matched" &&
+      assessment.evidenceFieldIds.length === 0
+    )
+      context.addIssue({
+        code: "custom",
+        message: "A matched assessment requires snapshot evidence.",
+        path: ["evidenceFieldIds"],
+      });
+  });
+
+export type SourcingCrustSearchRequest = z.output<
+  typeof sourcingCrustSearchRequestSchema
+>;
+export type SourcingCrustSearchResponseEnvelope = z.output<
+  typeof sourcingCrustSearchResponseEnvelopeSchema
+>;
+export type SourcingCriterionAssessmentContract = z.output<
+  typeof sourcingCriterionAssessmentContractSchema
+>;
+export type SourcingEducationEvidence = z.output<
+  typeof sourcingEducationEvidenceSchema
+>;
+export type SourcingEmploymentEvidence = z.output<
+  typeof sourcingEmploymentEvidenceSchema
+>;
+export type SourcingFieldAvailability = z.output<
+  typeof sourcingFieldAvailabilitySchema
+>;
+export type SourcingProfessionalProfileSnapshot = z.output<
+  typeof sourcingProfessionalProfileSnapshotSchema
+>;
+export type SourcingProfessionalProfileSnapshotRecord = z.output<
+  typeof sourcingProfessionalProfileSnapshotRecordSchema
+>;
