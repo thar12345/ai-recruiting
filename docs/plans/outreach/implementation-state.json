@@ -320,6 +320,15 @@
         "repositoryHandoff": "/private/tmp/provena-pub-07-repository-handoff.md"
       }
     },
+    "PUB-10": {
+      "linear": "PRO-107",
+      "agent": "pub09_enrichment_ui",
+      "path": "/private/tmp/provena-pub-10",
+      "branch": "feat/publish-candidates",
+      "base": "15152c5",
+      "state": "Public Publish Server Action and Members header mount committed; the merged M2 command was previously unreachable by a CPL. Full web suite 1382 tests, all-package typecheck, dependency-cruiser, scoped ESLint/Prettier passed. No migration, no provider call. Playwright/computer-use route acceptance and the Enrichment-refresh criterion are NOT met: no database lease here, and that criterion needs PUB-09/M7.",
+      "head": "1439a2c"
+    },
     "CE-04": {
       "linear": "PRO-113",
       "agent": "sending_context",
