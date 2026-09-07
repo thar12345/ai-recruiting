@@ -62,7 +62,14 @@ export function parseEnrichmentPublicationIntent(
   if (
     !envelope.success ||
     envelope.data.recordId !== input.batchId ||
-    envelope.data.outboxEventId !== input.requestOutboxId
+    envelope.data.outboxEventId !== input.requestOutboxId ||
+    !enrichmentUuid(envelope.data.companyId) ||
+    !enrichmentUuid(envelope.data.roleId) ||
+    !enrichmentUuid(envelope.data.correlationId) ||
+    !(
+      envelope.data.causationId === null ||
+      enrichmentUuid(envelope.data.causationId)
+    )
   )
     return null;
   const initial = `publication.enrich.requested.v1:${input.batchId}`;

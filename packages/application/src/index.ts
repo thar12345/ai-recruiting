@@ -862,6 +862,17 @@ export {
   type RecoverEnrichmentWorkResult,
   type ReserveEnrichmentDeliveryResult,
 } from "./enrichment-recovery.ts";
+export {
+  parseListEnrichmentWorkQuery,
+  parseListEnrichmentWorkResult,
+  parseLoadEnrichmentIntentQuery,
+  parseLoadEnrichmentIntentResult,
+  type EnrichmentIntentReadPort,
+  type ListEnrichmentWorkQuery,
+  type ListEnrichmentWorkResult,
+  type LoadEnrichmentIntentQuery,
+  type LoadEnrichmentIntentResult,
+} from "./enrichment-intent-read.ts";
 
 export {
   resolveCampaignText,

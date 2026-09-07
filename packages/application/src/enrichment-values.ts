@@ -15,7 +15,8 @@ export function enrichmentRecord<const T extends readonly string[]>(
 export function enrichmentUuid(input: unknown): input is string {
   return (
     typeof input === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    // Match PostgreSQL's canonical UUID output before identity/keyset comparisons.
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
       input,
     )
   );

@@ -32,6 +32,24 @@ import {
 } from "./enrichment-work-support.ts";
 
 describe("stored work and policy boundaries", () => {
+  it("requires canonical lowercase claim and state identities", () => {
+    const mixed = "Abcdefab-cdef-4abc-8def-abcdefabcdef";
+    expect(
+      parseClaimEnrichmentAttemptCommand({ ...command, workItemId: mixed }),
+    ).toBeNull();
+    expect(
+      parseClaimEnrichmentAttemptCommand({
+        ...command,
+        expectedClaimToken: mixed,
+      }),
+    ).toBeNull();
+    expect(
+      parseEnrichmentAttemptFence({ ...admitted().fence, attemptId: mixed }),
+    ).toBeNull();
+    expect(
+      parseEnrichmentWorkState({ state: "completed", contactMethodId: mixed }),
+    ).toBeNull();
+  });
   const states: EnrichmentWorkState[] = [
     { state: "queued" },
     {
