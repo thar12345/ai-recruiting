@@ -1,0 +1,79 @@
+{
+  "updated": "2026-09-06",
+  "status": "implementing",
+  "authorized": [
+    "implementation",
+    "commits",
+    "pushes",
+    "PRs",
+    "merge to main after exact-head CI and Database success"
+  ],
+  "notAuthorized": [
+    "hosted release dispatch",
+    "hosted database changes",
+    "provider account changes",
+    "paid orders",
+    "real outreach"
+  ],
+  "baseline": {
+    "commit": "b98890a918d10d0fe581b987b3420a24a4e9fc61",
+    "includedMain": "ff76ef906f6ab425d352858d149227f01fc3d268",
+    "pr": 298,
+    "branch": "docs/outreach-publishing-and-sending-plans",
+    "url": "https://github.com/provena-eng/provena-os/pull/298",
+    "ci": {
+      "CI": 34073788710,
+      "Database": 34073788743,
+      "status": "CI failure: schema-prose generic-api-key finding requires independent review; Database running"
+    }
+  },
+  "tickets": {
+    "PUB-01": {
+      "linear": "PRO-98",
+      "agent": "overview_sending_visuals",
+      "path": "/private/tmp/provena-outreach-publish",
+      "branch": "feat/publish-contracts",
+      "state": "implementing",
+      "base": "b98890a918d10d0fe581b987b3420a24a4e9fc61"
+    },
+    "CE-01": {
+      "linear": "PRO-110",
+      "agent": "sending_context",
+      "path": "/private/tmp/provena-outreach-enrichment",
+      "branch": "feat/enrichment-personal-email-contract",
+      "state": "implementing",
+      "base": "b98890a918d10d0fe581b987b3420a24a4e9fc61"
+    },
+    "SND-01": {
+      "linear": "PRO-122",
+      "agent": "integrated_validator",
+      "path": "/private/tmp/provena-outreach-sending",
+      "branch": "feat/sending-day-policy",
+      "state": "implementing",
+      "base": "b98890a918d10d0fe581b987b3420a24a4e9fc61"
+    }
+  },
+  "leases": {
+    "databaseAndServers": null,
+    "heavyBuild": {
+      "owner": "root",
+      "path": "/private/tmp/provena-outreach-baseline",
+      "purpose": "baseline pnpm check",
+      "session": 62628,
+      "log": "/private/tmp/provena-outreach-baseline-check.log",
+      "status": "waiting for baseline repair commit before rerun"
+    }
+  },
+  "observations": [
+    "Root checkout pnpm check was stopped during formatting because it recursively scanned unrelated pre-existing .claude worktrees; no files were changed. Rerun exact checks in clean detached baseline worktree.",
+    "Manual historical spike scripts are not registered by application/build/test/runtime; do not execute them. New proof tooling must not inherit their historical limits or secret-output/capture behavior.",
+    "Baseline CI scan false positive independently confirmed by the Enrichment agent: call-gate schema-field prose in b98890a line164, not a credential. Added only that historical fingerprint to the existing baseline; current prose reworded without changing the contract.",
+    "Clean baseline pnpm check exposed formatting in two historical manual .mjs spike utilities. Applied installed Prettier and verified each result equals formatting the committed original; syntax checks passed. Full checks must rerun on the repair head."
+  ],
+  "next": [
+    "Complete baseline clean checks, independent source review and CI/Database for PR298",
+    "Review three initial contract tickets, then commit/push PRs with exact bases and dependencies",
+    "Advance migration frontier only after baseline and prerequisite code are accepted"
+  ],
+  "operatorInputs": "docs/plans/outreach/operator-inputs.md"
+}
