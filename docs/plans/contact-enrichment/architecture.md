@@ -160,9 +160,10 @@ Explicitly held/failed batches stop their own pending work and require Retry;
 their later Role batches remain queued rather than overtaking them. A member
 already resolved or blocked never gets new work merely because an event replays.
 
-**Call gate.** Add singleton `app.enrichment_call_gate`, owned by #4, containing
-current permit id/work/token, acquired/expiry times, last release/expiry boundary,
-`next_allowed_at` and shared provider `cooldown_until`. It permits one actual
+**Call gate.** Add singleton `app.enrichment_call_gate`, owned by #4. It stores
+the current permit and work identifiers with their claim token. Acquisition,
+expiration and last-release timestamps accompany `next_allowed_at` and the shared
+provider `cooldown_until`. It permits one actual
 contact-enrich dispatch globally at a time, with at least six seconds between a
 previous permit's release/expiry and the next admission. This deliberately
 conservative implementation bounds client dispatch starts to ten per minute and
