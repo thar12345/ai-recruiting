@@ -2516,7 +2516,8 @@
             "published": "{count, number} with a verified email",
             "nonePublished": "No candidates published yet",
             "findingEmail": "{count, number} still finding an email",
-            "noneEligible": "{count, number} published, none with a verified email — export them to HeyReach"
+            "noneEligible": "{count, number} published, none eligible for email",
+            "noneEligibleWithLinkedIn": "{count, number} published, none eligible for email — export {linkedinCount, number} LinkedIn-only {linkedinCount, plural, one {candidate} other {candidates}} to HeyReach"
           },
           "reasons": {
             "notStarted": "The sending mailbox has not started warming up.",
@@ -2528,7 +2529,7 @@
             "noInbox": "This role has no sending mailbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
-            "noMembers": "No published candidate has a verified email."
+            "noMembers": "No published candidate is eligible for email."
           },
           "feedback": {
             "launched": "The campaign is launched.",
