@@ -455,6 +455,10 @@ export async function verifyEnrichmentDatabaseAccess(
     const e = await seed(owner, fixtures);
     const retryReplayFixture = await seed(owner, fixtures);
     const retryConflictFixture = await seed(owner, fixtures);
+    const connectionBillingFixture = await seed(owner, fixtures);
+    const connectionRevokedFixture = await seed(owner, fixtures);
+    const connectionExpiryFixture = await seed(owner, fixtures);
+    const finalExpiryFixture = await seed(owner, fixtures);
     const works = new Map<string, string>();
     for (const f of fixtures) {
       const intent = await database.loadEnrichmentIntent({
@@ -733,9 +737,151 @@ export async function verifyEnrichmentDatabaseAccess(
       ).rows[0]?.count,
       "0",
     );
+    for (const [fixture, change] of [
+      [connectionBillingFixture, "billing"],
+      [connectionRevokedFixture, "revocation"],
+      [connectionExpiryFixture, "expiry"],
+    ] as const) {
+      scenario = `connection ${change} wins before paid admission`;
+      await owner.query(
+        "update app.provider_connections set status='connected',last_error_code=null,config_json=$2::jsonb where id=$1::uuid",
+        [providerId, JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
+      );
+      await owner.query("begin");
+      // The exact non-key lock taken by M5 config/status writes. PostgreSQL's
+      // FK KEY SHARE alone does not conflict with it; claim must own the row.
+      await owner.query(
+        "select id from app.provider_connections where id=$1::uuid for no key update",
+        [providerId],
+      );
+      const claim = firstRepo.claimEnrichmentAttempt(command(fixture));
+      void claim.catch(() => undefined);
+      await blocked(inspector, firstPid, ownerPid);
+      if (change === "billing") {
+        // Presence is a durable stop even when status/error/proof disagree.
+        await owner.query(
+          "update app.provider_connections set config_json=config_json||'{\"contactEnrichmentBillingV1\":null}'::jsonb where id=$1::uuid",
+          [providerId],
+        );
+      } else if (change === "revocation") {
+        await owner.query(
+          "update app.provider_connections set status='revoked' where id=$1::uuid",
+          [providerId],
+        );
+      } else {
+        await owner.query(
+          "update app.provider_connections set config_json=jsonb_set(config_json,'{contactEnrichmentAdmissionV1,expiresAt}',to_jsonb(private.enrichment_timestamp(clock_timestamp()+interval '50 milliseconds'))) where id=$1::uuid",
+          [providerId],
+        );
+        await owner.query("select pg_sleep(0.1)");
+      }
+      await owner.query("commit");
+      const result = await claim;
+      assert.equal(result.outcome, "resolved");
+      if (result.outcome === "resolved") {
+        assert.equal(
+          result.workState.state,
+          change === "expiry" ? "waiting" : "held",
+        );
+        if (
+          result.workState.state === "waiting" ||
+          result.workState.state === "held"
+        )
+          assert.equal(
+            result.workState.reasonCode,
+            change === "billing"
+              ? "provider_discovery_billed"
+              : change === "expiry"
+                ? "provider_unavailable"
+                : "provider_not_configured",
+          );
+      }
+      assert.equal(
+        (
+          await owner.query<{ count: number }>(
+            "select count(*)::integer as count from app.enrichment_attempts where campaign_membership_id=$1::uuid",
+            [fixture.membershipId],
+          )
+        ).rows[0]?.count,
+        0,
+      );
+      assert.equal(
+        (
+          await owner.query<{ clear: boolean }>(
+            "select permit_id is null as clear from app.enrichment_call_gate where singleton",
+          )
+        ).rows[0]?.clear,
+        true,
+      );
+    }
+    scenario = "proof remains valid at final admission after ledger wait";
+    await owner.query(
+      "update app.provider_connections set status='connected',last_error_code=null,config_json=jsonb_set($2::jsonb,'{contactEnrichmentAdmissionV1,expiresAt}',to_jsonb(private.enrichment_timestamp(clock_timestamp()+interval '2 seconds'))) where id=$1::uuid",
+      [providerId, JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
+    );
+    await owner.query("begin");
+    // Hold the first ledger-read boundary AFTER connection ownership and the
+    // initial successful proof check, without modifying any admitted timestamp.
+    await owner.query(
+      "lock table app.enrichment_attempts in access exclusive mode",
+    );
+    const ledgerWait = firstRepo.claimEnrichmentAttempt(
+      command(finalExpiryFixture),
+    );
+    void ledgerWait.catch(() => undefined);
+    await blocked(inspector, firstPid, ownerPid);
+    assert.equal(
+      (
+        await inspector.query<{ blocked: boolean }>(
+          "select exists(select 1 from pg_locks where pid=$1::integer and locktype='relation' and relation='app.enrichment_attempts'::regclass and mode='AccessShareLock' and not granted) as blocked",
+          [firstPid],
+        )
+      ).rows[0]?.blocked,
+      true,
+    );
+    // Prove the blocked claimant already owns the connection row: otherwise this
+    // could merely be another pre-proof lock wait and would not test the final gate.
+    await assert.rejects(
+      inspector.query(
+        "select id from app.provider_connections where id=$1::uuid for no key update nowait",
+        [providerId],
+      ),
+      (error: unknown) =>
+        error instanceof Error && "code" in error && error.code === "55P03",
+    );
+    await owner.query(
+      "select pg_sleep(greatest(0,extract(epoch from ((config_json#>>'{contactEnrichmentAdmissionV1,expiresAt}')::timestamptz-clock_timestamp())))+0.025) from app.provider_connections where id=$1::uuid",
+      [providerId],
+    );
+    await owner.query("commit");
+    const finalExpired = await ledgerWait;
+    assert.equal(finalExpired.outcome, "resolved");
+    if (finalExpired.outcome === "resolved") {
+      assert.equal(finalExpired.workState.state, "waiting");
+      if (finalExpired.workState.state === "waiting")
+        assert.equal(finalExpired.workState.reasonCode, "provider_unavailable");
+    }
+    assert.equal(
+      (
+        await owner.query<{ count: number }>(
+          "select count(*)::integer as count from app.enrichment_attempts where campaign_membership_id=$1::uuid",
+          [finalExpiryFixture.membershipId],
+        )
+      ).rows[0]?.count,
+      0,
+    );
+    assert.equal(
+      (
+        await owner.query<{ clear: boolean }>(
+          "select permit_id is null as clear from app.enrichment_call_gate where singleton",
+        )
+      ).rows[0]?.clear,
+      true,
+    );
+
     scenario = "real protected adapter with injected provider";
     await owner.query(
-      "update app.provider_connections set config_json=$2::jsonb where id=$1::uuid",
+      "update app.provider_connections set status='connected',last_error_code=null,config_json=$2::jsonb where id=$1::uuid",
       [providerId, JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
     );
     let calls = 0;

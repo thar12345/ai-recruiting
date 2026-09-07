@@ -611,18 +611,21 @@ begin
         pg_catalog.jsonb_build_object('membershipId',work.campaign_membership_id,'generation',work.generation,'outcome','failed','reasonCode','missing_identifier'),now_value);
     return pg_catalog.jsonb_build_object('outcome','resolved','workState',private.enrichment_work_state(work));
   end if;
-  -- The shared gate can wait behind another transaction. Re-read discovery and
-  -- evaluate its expiry only after that lock, immediately before admission.
+  -- The shared gate precedes the global connection row. M5 owns only that row
+  -- and must never acquire the gate behind it. Hold the connection through
+  -- admission so billing/revocation cannot commit between proof and attempt.
   perform private.release_enrichment_permit(null,null,null);
   select * into gate from app.enrichment_call_gate where singleton for update;
   if not found then return pg_catalog.jsonb_build_object('outcome','unavailable'); end if;
+  select * into connection from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global' for update;
   now_value:=pg_catalog.clock_timestamp();
-  select * into connection from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global';
   proof:=private.enrichment_admission_proof(connection.config_json->'contactEnrichmentAdmissionV1',now_value);
   if connection.id is null or connection.status not in ('connected','degraded')
+    or connection.config_json ? 'contactEnrichmentBillingV1'
     or connection.last_error_code in ('provider_authentication_failed','provider_credits_exhausted','provider_not_entitled','provider_discovery_billed')
     or proof->'creditsRemaining'='0'::jsonb then
-    halt_code:=case when proof->'creditsRemaining'='0'::jsonb then 'provider_credits_exhausted'
+    halt_code:=case when connection.config_json ? 'contactEnrichmentBillingV1' then 'provider_discovery_billed'
+      when proof->'creditsRemaining'='0'::jsonb then 'provider_credits_exhausted'
       when connection.last_error_code in ('provider_authentication_failed','provider_credits_exhausted','provider_not_entitled','provider_discovery_billed') then connection.last_error_code else 'provider_not_configured' end;
     update app.campaign_publication_batches set enrichment_halt_code=halt_code,enrichment_halted_at=coalesce(enrichment_halted_at,now_value),enrichment_dispatch_state='held' where id=batch.id;
     update app.enrichment_work_items set state='held',reason_code=halt_code,next_eligible_at=null,updated_at=now_value
@@ -653,9 +656,17 @@ begin
     update app.enrichment_work_items set state='waiting',reason_code=wait_code,next_eligible_at=wait_at,recovery_at=wait_at,updated_at=now_value where id=work.id returning * into work;
     return pg_catalog.jsonb_build_object('outcome','resolved','workState',private.enrichment_work_state(work));
   end if;
-  now_value:=pg_catalog.clock_timestamp();
-  attempt_id:=pg_catalog.gen_random_uuid();token:=pg_catalog.gen_random_uuid();permit_id_value:=pg_catalog.gen_random_uuid();
   select coalesce(max(attempt_number),0)+1 into attempt_number_value from app.enrichment_attempts where campaign_membership_id=member.id and provider='crust';
+  -- Any preceding database read can consume the proof's remaining lifetime.
+  -- Sample after all preflight reads and refuse expiry before writing a permit,
+  -- attempt or provider effect. The held connection prevents concurrent changes.
+  now_value:=pg_catalog.clock_timestamp();
+  if private.enrichment_admission_proof(connection.config_json->'contactEnrichmentAdmissionV1',now_value) is null then
+    update app.enrichment_work_items set state='waiting',reason_code='provider_unavailable',next_eligible_at=now_value+interval '1 minute',
+      recovery_at=now_value+interval '1 minute',updated_at=now_value where id=work.id returning * into work;
+    return pg_catalog.jsonb_build_object('outcome','resolved','workState',private.enrichment_work_state(work));
+  end if;
+  attempt_id:=pg_catalog.gen_random_uuid();token:=pg_catalog.gen_random_uuid();permit_id_value:=pg_catalog.gen_random_uuid();
   update app.enrichment_call_gate set permit_id=permit_id_value,work_item_id=work.id,claim_token=token,
     acquired_at=now_value,expires_at=now_value+pg_catalog.make_interval(secs=>policy.call_permit_seconds) where singleton;
   insert into app.enrichment_attempts(id,campaign_membership_id,candidacy_id,person_id,provider_connection_id,provider,attempt_number,status,
