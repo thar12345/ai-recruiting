@@ -38,10 +38,12 @@ test.describe("stored Outreach Members", () => {
     await expect(rows).toHaveCount(51);
     await expect(rows.nth(1)).toContainText("Zoe blocked newest");
     await expect(card).toContainText("101 members");
+    // Publish became reachable with PUB-10; the rest are still unbuilt.
     await expect(
-      card.getByRole("button", {
-        name: /publish|download|export to|stop|resume/i,
-      }),
+      card.getByRole("button", { name: members.publish.open, exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: /download|export to|stop|resume/i }),
     ).toHaveCount(0);
     await card.getByRole("link", { name: members.nextPage }).click();
     await expect(page).toHaveURL(
@@ -123,7 +125,7 @@ test.describe("stored Outreach Members", () => {
     "review_needed",
     "brain_locked",
   ] as const) {
-    test(`shows the persisted ${scenario} state without a Publish action`, async ({
+    test(`shows the persisted ${scenario} state and offers Publish only on an open gate`, async ({
       page,
       syntheticSession,
     }) => {
@@ -155,8 +157,12 @@ test.describe("stored Outreach Members", () => {
                 ? members.reviewNeeded
                 : sequence.brainLocked.title;
       await expect(card.getByText(expected, { exact: true })).toBeVisible();
-      await expect(card.getByRole("button", { name: /publish/i })).toHaveCount(
-        0,
+      // A gated Role offers no Publish entry: the dialog refuses to open on
+      // any gate but "open", so the card names what is needed instead.
+      await expect(
+        card.getByRole("button", { name: members.publish.open, exact: true }),
+      ).toHaveCount(
+        scenario === "empty_pool" || scenario === "ready_pool" ? 1 : 0,
       );
       await expect(card.getByRole("table")).toHaveCount(0);
     });

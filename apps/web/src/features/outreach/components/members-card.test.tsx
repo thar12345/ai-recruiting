@@ -696,8 +696,8 @@ describe("the real Publish entry", () => {
     expect(mocks.router.refresh).not.toHaveBeenCalled();
   });
 
-  it("offers no Publish entry for an archived Role or a locked Brain", () => {
-    const rendered = renderWithIntl(
+  it("offers no Publish entry for an archived Role", () => {
+    renderWithIntl(
       <MembersCard
         data={data({ archived: true, summary: { kind: "archived", total: 1 } })}
         gate="open"
@@ -706,7 +706,17 @@ describe("the real Publish entry", () => {
     expect(
       screen.queryByRole("button", { name: "Publish candidates" }),
     ).not.toBeInTheDocument();
-    rendered.rerender(<MembersCard data={data()} gate="brain_locked" />);
+  });
+
+  // The dialog refuses to open on any gate but "open", so an entry on a gated
+  // Role would be a control that does nothing when pressed.
+  it.each([
+    "brain_locked",
+    "no_sequence",
+    "review_needed",
+    "unavailable",
+  ] as const)("offers no Publish entry while the gate is %s", (gate) => {
+    renderWithIntl(<MembersCard data={data()} gate={gate} />);
     expect(
       screen.queryByRole("button", { name: "Publish candidates" }),
     ).not.toBeInTheDocument();

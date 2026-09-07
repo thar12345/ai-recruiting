@@ -208,7 +208,13 @@ export function MembersCard({
                 {!locked ? (
                   <MembersRefresher retry={data.status !== "ready"} />
                 ) : null}
-                {data.status === "ready" && !locked && !data.view.archived ? (
+                {/* Only an open gate, because the dialog refuses to open on any
+                    other, and a control that does nothing when pressed is worse
+                    than none. The card body already names what a gated Role
+                    needs first. */}
+                {data.status === "ready" &&
+                !data.view.archived &&
+                gate === "open" ? (
                   <PublishEntry
                     roleId={data.view.roleId}
                     gate={gate}
