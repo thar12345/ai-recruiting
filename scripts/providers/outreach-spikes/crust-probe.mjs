@@ -69,7 +69,8 @@ const note = (line) => {
 
 // ---- key loading: value is held in a closure and never reaches the report or stdout
 function loadKey() {
-  if (process.env.CRUSTDATA_API_KEY) return process.env.CRUSTDATA_API_KEY;
+  const configuredKey = process.env.CRUSTDATA_API_KEY;
+  if (configuredKey) return configuredKey;
   if (!fs.existsSync(envFile)) return undefined;
   for (const raw of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
     const line = raw.trim().replace(/^export\s+/, "");

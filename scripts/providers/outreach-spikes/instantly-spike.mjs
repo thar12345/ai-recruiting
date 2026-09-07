@@ -81,7 +81,8 @@ const stamp = () =>
     .replace(/\.\d+Z$/, "Z");
 
 function loadApiKey() {
-  if (process.env.INSTANTLY_API_KEY) return process.env.INSTANTLY_API_KEY;
+  const configuredKey = process.env.INSTANTLY_API_KEY;
+  if (configuredKey) return configuredKey;
   if (!opt.env) return null;
   for (const line of readFileSync(opt.env, "utf8").split("\n")) {
     const m = /^\s*(?:export\s+)?INSTANTLY_API_KEY\s*=\s*(.*?)\s*$/.exec(line);
