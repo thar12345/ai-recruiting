@@ -104,7 +104,8 @@ function summaryMember(value: unknown): SummaryMember {
   });
 }
 function memberRow(value: unknown): CampaignMemberRow {
-  const row = publicationKeys(value, [
+  const raw = publicationRecord(value);
+  const row = publicationKeys(raw, [
     "membershipId",
     "candidacyId",
     "personId",
@@ -119,8 +120,20 @@ function memberRow(value: unknown): CampaignMemberRow {
     "batchId",
     "batchConfirmedAt",
     "exportedAt",
+    ...(Object.hasOwn(raw, "exportId") ? ["exportId"] : []),
     "otherRoleTitle",
   ]);
+  const exportedAt = publicationNullable(row.exportedAt, publicationDate);
+  // Older schemas omit this optional operand. A malformed identifier cannot
+  // replace a factual export timestamp or erase the mandatory Members read.
+  const exportId =
+    exportedAt !== null &&
+    typeof row.exportId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+      row.exportId,
+    )
+      ? row.exportId
+      : null;
   return Object.freeze({
     ...membershipState({
       status: row.status,
@@ -143,7 +156,8 @@ function memberRow(value: unknown): CampaignMemberRow {
     linkedinOnlyAt: publicationNullable(row.linkedinOnlyAt, publicationDate),
     batchId: publicationUuid(row.batchId),
     batchConfirmedAt: publicationDate(row.batchConfirmedAt),
-    exportedAt: publicationNullable(row.exportedAt, publicationDate),
+    exportedAt,
+    exportId,
     otherRoleTitle: publicationNullable(row.otherRoleTitle, publicationString),
   });
 }

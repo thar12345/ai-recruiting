@@ -27,6 +27,8 @@ export type CampaignMemberRow = CampaignMembershipState &
     batchId: string;
     batchConfirmedAt: Date;
     exportedAt: Date | null;
+    /** Optional associated original artifact identity; absence disables only row download. */
+    exportId?: string | null;
     otherRoleTitle: string | null;
   }>;
 

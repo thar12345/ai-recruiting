@@ -65,6 +65,69 @@ const base = [
   { outcome: "loaded", row, summary: null },
 ];
 
+describe("optional member-associated original export", () => {
+  it.each([
+    undefined,
+    null,
+    "not-an-id",
+    {},
+    id(1).toUpperCase().replace("000000000001", "00000000000F"),
+  ])(
+    "keeps factual Members/timestamps when optional identity is absent or malformed: %j",
+    async (exportId) => {
+      const timestamp = "2026-09-07T12:00:00Z";
+      const { port } = setup([
+        base[0],
+        {
+          ...base[1],
+          row: {
+            ...row,
+            exportedAt: timestamp,
+            ...(exportId === undefined ? {} : { exportId }),
+          },
+        },
+      ]);
+      const result = await port.loadCampaignMembersSnapshot(query);
+      expect(result.outcome).toBe("loaded");
+      if (result.outcome !== "loaded")
+        throw new Error("Expected stored Members");
+      expect(result.snapshot.base.rows[0]).toMatchObject({
+        exportedAt: new Date(timestamp),
+        exportId: null,
+      });
+    },
+  );
+  it("requires a paired timestamp and retains two members' exact distinct file IDs", async () => {
+    const timestamp = "2026-09-07T12:00:00Z";
+    const { port } = setup([
+      { ...base[0], summary: { ...summary, limit: 3, pageCount: 1 } },
+      ...members.map((member, index) => ({
+        outcome: "loaded",
+        summary: null,
+        row: {
+          ...row,
+          ...member,
+          candidacyId: id(20 + index),
+          personId: id(30 + index),
+          exportedAt: index < 2 ? timestamp : null,
+          exportId: id(80 + index),
+        },
+      })),
+    ]);
+    const result = await port.loadCampaignMembersSnapshot({
+      ...query,
+      limit: 3,
+    });
+    expect(result.outcome).toBe("loaded");
+    if (result.outcome !== "loaded") throw new Error("Expected stored Members");
+    expect(result.snapshot.base.rows.map((member) => member.exportId)).toEqual([
+      id(80),
+      id(81),
+      null,
+    ]);
+  });
+});
+
 describe("optional same-snapshot export counts", () => {
   it.each([
     undefined,
@@ -133,18 +196,16 @@ describe("optional same-snapshot export counts", () => {
             exportSummary,
           },
         },
-        ...allMembers
-          .slice(offset, offset + 50)
-          .map((member, n) => ({
-            outcome: "loaded",
-            summary: null,
-            row: {
-              ...row,
-              ...member,
-              candidacyId: id(2000 + offset + n),
-              personId: id(3000 + offset + n),
-            },
-          })),
+        ...allMembers.slice(offset, offset + 50).map((member, n) => ({
+          outcome: "loaded",
+          summary: null,
+          row: {
+            ...row,
+            ...member,
+            candidacyId: id(2000 + offset + n),
+            personId: id(3000 + offset + n),
+          },
+        })),
       ];
       const { port, calls, transaction } = setup(value);
       const result = await port.loadCampaignMembersSnapshot({
