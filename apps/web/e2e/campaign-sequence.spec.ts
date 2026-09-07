@@ -76,7 +76,7 @@ test.describe("the Role's campaign sequence", () => {
       tab
         .locator('[data-slot="card"]')
         .filter({
-          has: tab.getByRole("button", { name: sequence.toggle, exact: true }),
+          has: page.getByRole("button", { name: sequence.toggle, exact: true }),
         })
         .getByText(sequence.brainLocked.title, { exact: true }),
     ).toBeVisible();
