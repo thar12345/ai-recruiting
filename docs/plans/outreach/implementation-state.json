@@ -224,8 +224,9 @@
       "branch": "feat/enrichment-work-contract",
       "path": "/private/tmp/provena-outreach-enrichment",
       "base": "ea9b2a2523fabb3438b08f7b15de6bf27adf9edd",
-      "state": "11-file application contract committed4237213;7-file intent/repository addition under root review. Canonical UUID case policy correction pending. M4 can mint after scoped freeze and ordinary merge actualM3; no DB/server lease yet.",
-      "head": "4237213c8c0ea5724070a0b3c5e1bd0c2b1b965a"
+      "state": "M4source SQL/Prisma/adapter authoring from actualM3+main; canonical UUID lowercase preparation repaired and independently reviewed. No DB/server lease yet.",
+      "head": "a0c0cb305ee3ca98357f8bd0f712e7ea3a50b017",
+      "migration": "20260907053807_contact_enrichment_ledger.sql"
     },
     "PUB-04": {
       "linear": "PRO-101",
@@ -233,8 +234,8 @@
       "branch": "feat/publish-email-launch-gate",
       "path": "/private/tmp/provena-outreach-launch",
       "base": "202504dab868f3bff68ccb8746f4dfc6b8d8daa6",
-      "state": "Reviewed source frozen27e0d4 plus M2 order repair ordinarily merged19e7b4.54pgTAP/2052assertions passed; final foundation running. Combined browser/CUA follows in publication integration.",
-      "head": "19e7b4169d54e8ce086414498a2aedeed7abeef2",
+      "state": "M3 fullfoundation2052assertions passed19e7b4; seven-path G3 copy clarificationaf57 independently reviewed and targetedbrowser passed. AwaitI2completevalidation/main.",
+      "head": "af57abf2474d8c25b8831bb6e90ed8ae8a1b0f55",
       "migration": "20260907051537_launch_requires_verified_email.sql",
       "log": "/private/tmp/provena-pub-04-foundation-final.log"
     },
@@ -244,26 +245,34 @@
       "branch": "feat/publish-candidate-selection",
       "path": "/private/tmp/provena-outreach-sending",
       "base": "121edc1d8e9b5946c41274f4043d0de2337f9e2b",
-      "state": "Implementing controlled selection dialog; no public confirm activation untilPUB10. Explicit500limit and unknown-outcome replay-before-gates clarified; no DB/server lease."
+      "state": "Core selection and provider-free Vite browser harness authored;61focusedtests/typecheck/lint pass before final unknown-result sticky retry repair. Parent I2integration and fullcheck/browser/CUA remain. Public confirm staysunmounted untilPUB10."
+    },
+    "SND-04": {
+      "linear": "PRO-125",
+      "agent": "overview_sending_visuals",
+      "path": "/private/tmp/provena-outreach-launch",
+      "branch": "feat/sending-ledger-contracts",
+      "base": "f6b8161d793e50356c561aa9db767c2b8a37aaa6",
+      "state": "Non-DDL policy/day/window evidence contracts only; M8migration waits actualM7 frontier. NoDB/serverlease."
     }
   },
   "leases": {
     "databaseAndServers": {
-      "owner": "overview_sending_visuals",
-      "path": "/private/tmp/provena-outreach-launch",
-      "purpose": "M3 final foundation at19e7b4; then stopownedstack and transfer to root publication integration for full combined browser/CUA."
+      "owner": "root",
+      "path": "/private/tmp/provena-outreach-publish",
+      "purpose": "Root I2 full check then full Playwright session97811; afterward CUA on owned loopback3199. Shared local Supabase has actual M3. No other reset/server owner."
     },
     "heavyBuild": {
-      "owner": "overview_sending_visuals",
-      "path": "/private/tmp/provena-outreach-launch",
-      "purpose": "M3 final foundation at19e7b4; then stopownedstack and transfer to root publication integration for full combined browser/CUA."
+      "owner": "root",
+      "path": "/private/tmp/provena-outreach-publish",
+      "purpose": "Root I2 full check then full Playwright session97811; afterward CUA on owned loopback3199. Shared local Supabase has actual M3. No other reset/server owner."
     },
     "migration": {
-      "owner": "overview_sending_visuals",
-      "ticket": "PUB-04",
-      "slot": "M3 frozen; M4 next",
-      "pgTAP": [39],
-      "mergeFrontier": "M1 merged; M2 and M3 reviewed source awaiting combined main acceptance. M3 actual51537 at19e7b4. M4 only after CE source freeze and actual parent merge."
+      "owner": "sending_context",
+      "ticket": "CE-03",
+      "slot": "M4",
+      "pgTAP": [40],
+      "mergeFrontier": "M1 merged. M2/M3 reviewed and fullfoundation accepted locally, pending combinedmain. M4 actual53807 minted from explicit a0c0cb3 parent containing actualM3 19e7b4 plus acceptedmain6c4. Sourceworkonly; no DBlease."
     }
   },
   "observations": [
@@ -273,21 +282,21 @@
     "Clean baseline pnpm check exposed formatting in two historical manual .mjs spike utilities. Applied installed Prettier and verified each result equals formatting the committed original; syntax checks passed. Full checks must rerun on the repair head.",
     "Environment verifier found historical spike keys outside reviewed bootstrap entries. Added only exact path/key/process-member entries with wrong-key, neighboring-path and whole-environment negative fixtures; each tool reads its own key once. Independent Publish agent review passed; verifier passed 879 sources and 100 fixtures. No historical script executed.",
     "Clean baseline pnpm check passed in full (session 97011). Final ledger and plus-tag clarification are documentation-only; scoped formatting and diff checks pass. Feature checks acquire the lease next.",
-    "Main advanced to a6ad68b with only A4 Strategy agent concurrency10\u21924, matching test and dated staging rollout docs. No migration/suite drift. Reconcile actual main when baseline/feature PRs merge.",
+    "Main advanced to a6ad68b with only A4 Strategy agent concurrency10→4, matching test and dated staging rollout docs. No migration/suite drift. Reconcile actual main when baseline/feature PRs merge.",
     "PUB-02 shared current-boundary docs were edited by root in the Publish worktree and must be included in its final review/check/commit. Current policy cap15 remains truthful; SND-04/M8 alone changes it to30.",
     "Automatic approval review rejected resetting three root-copied files in the older validation worktree. No file was reset. Created /private/tmp/provena-outreach-baseline-current at250c07d as a safe alternative; original /private/tmp/provena-outreach-baseline remains intact with its three copied repair changes. No user approval needed for remaining work.",
     "Effective main rules are strict up-to-date Verify, PR required, no force push/deletion, zero required human approvals, resolved review threads. Root additionally requires Database success. Read-only legacy protection endpoint returned404; effective rules endpoint confirmed rules. Never use admin/auto merge to bypass these gates.",
     "CI301 and older303 failed the same single exhaustive accounting test at5000ms; split size0..50 into51 cases and retained all1326 size/sent combinations. No timeout increase or reduced coverage. Database both passed.",
     "PUB03 canonical docs authored by root in Publish worktree; explicitly preserve dormant Person-wide enrollment cascade until M11 while M2 Membership projection is Company scoped. Agent final review/check must include four docs.",
     "SND CUA native getApp call stalled1224s and was interrupted; normal320/768/1440 both-theme checks passed and Playwright200%-text regression passed. Native browser zoom remains unverified. Owned harness/temporaryfiles removed and synthetic session revoked; do not repeat stalled native-call route.",
-    "D16 globalpaging defect repaired inM2. Root-only reviewed docs/plans/outreach/member-ordering.md binds M6export\u2192M7currentgenerationfailure\u2192M13preservation replacements of sameprotectedbaseSQL beforeLIMIT; no allMemberhydration/UIresort. Linear PRO104/116/137/106/108 amended. Rootcoordinationdocs notyetintegrated into featurebranches.",
+    "D16 globalpaging defect repaired inM2. Root-only reviewed docs/plans/outreach/member-ordering.md binds M6export→M7currentgenerationfailure→M13preservation replacements of sameprotectedbaseSQL beforeLIMIT; no allMemberhydration/UIresort. Linear PRO104/116/137/106/108 amended. Rootcoordinationdocs notyetintegrated into featurebranches.",
     "Initial CUA reused pre-local-setup build and failedsyntheticsession; rebuiltwithcheckedlocalenvironment. Corrected temporarypreflight verifiesSyntheticOperator instead of assuming an authoredsequence. Finalharness1passed7.8m. Chrome /finish navigationreportedERR_BLOCKED_BY_CLIENT butrequestcompleted andfixtureteardownexit0/portsclosed; viewportreset/aboutblank verified. Initialhangservercleanup repaired in temporaryharnesscloseAllConnections, no productcodechange."
   ],
   "next": [
-    "Complete M3 foundation then transfer local DB/heavy lane to root publication integration",
-    "Run combined full check, Playwright and CUA; fix/review before publishing four-ticket batch and exact CI/Database merge",
-    "CE03 M4 SQL/adapter implementation on actual M3 frontier; PUB06 dialog in parallel without public confirm activation",
-    "Continue all remaining tickets; keep external proof/release needs in operator-inputs.md"
+    "Finish I2 fullcheck/browser/CUA and independent finaldiff review; publish fourticketPR and merge only current-headCI+Databasegreen againstlatestmain",
+    "Integrate PUB06 sourcepreparation after I2; validate required real-component harness, viewport/axe and CUA before acceptance",
+    "Transfer shared DB/server lease to CE03 when rootI2manualbrowser completes and M4source freezes; full foundation/recovery required",
+    "Continue remainingtickets in DAG, including SND04purecontracts while M8waitsM7; externalproof/release needs remainoperator-inputs.md"
   ],
   "operatorInputs": "docs/plans/outreach/operator-inputs.md",
   "integrationBatch": {
@@ -312,10 +321,17 @@
   "publicationIntegrationBatch": {
     "branch": "feat/outreach-publication-integration",
     "path": "/private/tmp/provena-outreach-publish",
-    "head": "d5c6c3007e84aad5bf76b99a649aa341adc90cf7",
+    "head": "0f54c1f",
     "base": "6c4c0efb966888035e643c744257e65388bee2f2",
     "included": ["PUB-03", "PUB-04", "PUB-05", "SND-03"],
-    "status": "Frozen four-ticket intended scope; source plus shared ordering/screen/checkpoint coordination assembled. Full combined check/browser/CUA/review and exactCI/Database required before merge. No PR yet.",
-    "manualResolution": "Retained both reviewed Crust/Instantly boundaries in AGENTS and integration contracts; newest execution ledger retained prior source/review fields. Other code and M3 UI/locale changes auto-merged."
+    "status": "Final full check then full browser running session97811. Independent reviews accepted exact browser API guard, G3 eligibility copy, status wrapping, accurate archived fixture, scoped browser locators,44dead locale deletions and Members authorization inventory. Targeted browser38/39passed before final relative-locator correction; final run required.",
+    "manualResolution": "Retained both reviewed Crust/Instantly boundaries in AGENTS and integration contracts; newest execution ledger retained prior source/review fields. Other code and M3 UI/locale changes auto-merged.",
+    "browserLog": "/private/tmp/provena-outreach-publication-e2e-final.log",
+    "log": "/private/tmp/provena-outreach-publication-check-final.log",
+    "priorEvidence": {
+      "initialBrowser": "143passed/6failed; concrete fixture/locator/200percent badge overflow repaired without skips or timeout changes. Log /private/tmp/provena-outreach-publication-e2e-initial.log",
+      "targetedBrowser": "38passed/1failed; final Sequence card relative has locator corrected01eafc7. Log /private/tmp/provena-outreach-publication-browser-repair.log",
+      "catalogueAuthorization": "Final fullcheck caught44orphan oldfixture locale keys and missing Members action inventory; independently reviewed fix0f54c1f,24closest tests passed. Log /private/tmp/provena-outreach-publication-check-catalogue-inventory-failure.log"
+    }
   }
 }
