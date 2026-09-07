@@ -29,11 +29,11 @@ export function MembersTable({ view }: { view: MembersView }) {
   }
   const previousPage = Math.max(1, Math.min(view.page - 1, view.pageCount));
   return (
-    <div className="min-w-0 space-y-3">
-      <Table className="block table-fixed md:table" role="table">
+    <div className="@container/members min-w-0 space-y-3">
+      <Table className="block table-fixed @2xl/members:table" role="table">
         <TableCaption className="sr-only">{t("tableCaption")}</TableCaption>
         <TableHeader
-          className="sr-only md:not-sr-only md:table-header-group"
+          className="sr-only @2xl/members:not-sr-only @2xl/members:table-header-group"
           role="rowgroup"
         >
           <TableRow role="row">
@@ -46,7 +46,7 @@ export function MembersTable({ view }: { view: MembersView }) {
             <TableHead
               scope="col"
               role="columnheader"
-              className="hidden md:table-cell"
+              className="hidden @2xl/members:table-cell"
             >
               {t("columns.detail")}
             </TableHead>
@@ -55,17 +55,20 @@ export function MembersTable({ view }: { view: MembersView }) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody className="block md:table-row-group" role="rowgroup">
+        <TableBody
+          className="block @2xl/members:table-row-group"
+          role="rowgroup"
+        >
           {view.rows.map((member) => (
             <TableRow
               key={member.id}
               data-membership-id={member.id}
               role="row"
-              className="block py-3 motion-reduce:transition-none md:table-row md:py-0"
+              className="block py-3 motion-reduce:transition-none @2xl/members:table-row @2xl/members:py-0"
             >
               <TableCell
                 role="cell"
-                className="block min-w-0 break-words whitespace-normal md:table-cell"
+                className="block min-w-0 break-words whitespace-normal @2xl/members:table-cell"
               >
                 <p className="font-medium">{member.fullName}</p>
                 {member.title !== null || member.company !== null ? (
@@ -81,24 +84,24 @@ export function MembersTable({ view }: { view: MembersView }) {
               </TableCell>
               <TableCell
                 role="cell"
-                className="block min-w-0 space-y-2 break-words whitespace-normal md:table-cell"
+                className="block min-w-0 space-y-2 break-words whitespace-normal @2xl/members:table-cell"
               >
                 <MemberStatus member={member} />
-                <div className="md:hidden">
+                <div className="@2xl/members:hidden">
                   <MemberDetail member={member} />
                 </div>
               </TableCell>
               <TableCell
                 role="cell"
-                className="hidden min-w-0 break-words whitespace-normal md:table-cell"
+                className="hidden min-w-0 break-words whitespace-normal @2xl/members:table-cell"
               >
                 <MemberDetail member={member} />
               </TableCell>
               <TableCell
                 role="cell"
-                className="block whitespace-normal md:table-cell"
+                className="block whitespace-normal @2xl/members:table-cell"
               >
-                <span className="sr-only md:hidden">
+                <span className="sr-only @2xl/members:hidden">
                   {t("columns.whatNow")}
                 </span>
                 <span className="text-muted-foreground">{t("noAction")}</span>
