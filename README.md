@@ -602,6 +602,16 @@ returns `provider_discovery_billed` if discovery reports a positive charge.
 No paid enrichment, scheduled probe or persisted health update is wired yet.
 Provider-free tests blank this key even when a local environment contains it.
 
+The separate manual `scripts/providers/crustdata-probe.ts` defaults to a
+credential-free preview. Explicit Phase A reuses those bounded account reads;
+paid Phase B stays unavailable until reviewed provider evidence establishes a
+request-side total ceiling of two credits. Current pricing is per matched
+person, so one profile or confirmation alone cannot establish that ceiling.
+The tool can retain only sanitized schema projections with replacement contacts,
+never raw profiles or request identifiers. Neither phase was executed here.
+See the [probe fixture convention](packages/integrations/test/fixtures/crust/observed/README.md)
+and [external proof requirements](docs/plans/outreach/operator-inputs.md).
+
 The workflows app also serves `POST /api/internal/sending-orders`, which the
 web app calls with the shared `INTERNAL_SERVICE_TOKEN` from
 `apps/web/src/lib/workflows/sending-orders-client.ts` to check a sending

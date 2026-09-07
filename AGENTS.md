@@ -435,6 +435,14 @@ per-address status grants must be explicit; partial evidence and unknown
 credits stay distinct from readiness. A reported discovery charge returns
 `provider_discovery_billed` for the future probe owner to halt its cadence.
 Paid enrichment admission, scheduling and health persistence are still absent.
+The manual `scripts/providers/crustdata-probe.ts` tool defaults to preview and
+reads no credential on import. Explicit Phase A uses the same bounded free
+account reads. Paid Phase B remains unavailable before credential loading or
+confirmation because no reviewed request-side bound proves a total cost of at
+most two credits for a response that can match multiple people. The probe
+projects only validated shape, closed status tokens and synthetic replacements;
+raw contacts and request identifiers never enter its output or fixtures. No
+probe was executed for this slice, and no runtime or scheduler calls the tool.
 Other product mutations remain inactive
 until their feature-owned vertical slices land.
 

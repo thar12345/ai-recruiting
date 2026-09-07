@@ -2,6 +2,8 @@ import "server-only";
 
 import {
   unavailableContactEnrichment,
+  type ContactEnrichmentCallContext,
+  type ContactEnrichmentRequest,
   type ContactEnrichmentErrorCode,
   type ContactEnrichmentMetadata,
   type ContactEnrichmentOutcome,
@@ -36,14 +38,22 @@ export type CrustContactEnrichmentOptions = Readonly<{
 }>;
 
 import { readJson, MalformedBodyError, DeadlineError } from "./http.ts";
+import {
+  summarizeCrustProbeResponse,
+  type CrustProbeShape,
+  type CrustContactProbeResult,
+} from "./probe-contract.ts";
 
 /**
  * Exactly one bounded paid dispatch; no SDK, automatic retry, or production wiring.
  * Contract source: https://docs.crustdata.com/person-docs/contact/enrich (2026-09-06).
  * Timeout/reset after dispatch is ambiguous even if fetch rejects before headers.
  */
-export function createCrustContactEnrichment(
+function createCrustContactTransport(
   options: CrustContactEnrichmentOptions,
+  observe?: (
+    input: Readonly<{ body: unknown; profileUrl: string; headers: Headers }>,
+  ) => void,
 ): ContactEnrichmentPort {
   if (!options.apiKey?.trim()) return unavailableContactEnrichment;
   const apiKey = options.apiKey;
@@ -163,6 +173,15 @@ export function createCrustContactEnrichment(
         } else {
           void response.body?.cancel().catch(() => undefined);
         }
+        try {
+          observe?.({
+            body,
+            profileUrl: parsedRequest.profileUrl,
+            headers: response.headers,
+          });
+        } catch {
+          // Proof collection must not change a settled paid outcome or authorize a retry.
+        }
         return finish(
           interpretCrustContactEnrichmentResponse(
             {
@@ -198,3 +217,60 @@ export {
   createCrustAccountDiscovery,
   type CrustAccountDiscoveryOptions,
 } from "./account.ts";
+
+export function createCrustContactEnrichment(
+  options: CrustContactEnrichmentOptions,
+): ContactEnrichmentPort {
+  return createCrustContactTransport(options);
+}
+
+/** Manual proof surface: never returns original contact values or a raw response. */
+export function createCrustContactProbe(
+  options: Omit<CrustContactEnrichmentOptions, "telemetry">,
+) {
+  return Object.freeze({
+    observe: async (
+      request: ContactEnrichmentRequest,
+      context: ContactEnrichmentCallContext,
+    ): Promise<CrustContactProbeResult> => {
+      const observation: {
+        shape: CrustProbeShape | null;
+        httpStatus: number | null;
+      } = { shape: null, httpStatus: null };
+      const adapter = createCrustContactTransport(
+        {
+          ...options,
+          telemetry: (event) => {
+            observation.httpStatus = event.httpStatus;
+          },
+        },
+        (input) => {
+          observation.shape = summarizeCrustProbeResponse(input);
+        },
+      );
+      const outcome = await adapter.enrich(request, context);
+      const { shape, httpStatus } = observation;
+      return Object.freeze({
+        outcome: outcome.outcome,
+        errorCode: outcome.outcome === "accepted" ? null : outcome.errorCode,
+        dispatched: outcome.dispatched,
+        httpStatus,
+        creditsUsed: outcome.metadata.creditsUsed,
+        requestIdPresent:
+          shape === null
+            ? outcome.metadata.requestId === null
+              ? null
+              : true
+            : shape.headerNames.includes("x-request-id"),
+        retryAfterMs: outcome.metadata.retryAfterMs,
+        rateRemaining: outcome.metadata.rateRemaining,
+        shape,
+      });
+    },
+  });
+}
+export type {
+  CrustContactProbeResult,
+  CrustProbeFixture,
+  CrustProbeShape,
+} from "./probe-contract.ts";

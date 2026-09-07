@@ -23,7 +23,7 @@ const personalEmailSchema = z.object({
   status: z.unknown().optional(),
 });
 
-const envelopeSchema = z
+export const contactEnrichmentEnvelopeSchema = z
   .array(
     z.object({
       matched_on: z.string().min(1).max(4096),
@@ -60,7 +60,7 @@ export function parseContactEnrichmentResponse(
   input: unknown,
   requestedProfileUrl: string,
 ): ContactEnrichmentValue | null {
-  const parsed = envelopeSchema.safeParse(input);
+  const parsed = contactEnrichmentEnvelopeSchema.safeParse(input);
   if (!parsed.success) return null;
   const envelope = parsed.data[0];
   if (!envelope) return null;

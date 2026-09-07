@@ -424,6 +424,16 @@ charge. No worker, route, health writer or scheduled probe calls it yet. The
 Contact Enrichment probe ticket owns persistence and stopping the cadence on
 that billing failure; constructing the port authorizes no paid contact request.
 
+The separate manual Crust probe reuses these adapters and the paid adapter's
+bounded transport through a private observation hook. Its public proof result
+contains known schema paths, counts, closed status tokens and replacement
+contacts; arbitrary provider fields and request identifiers are omitted. It
+does not expose raw response capture through the product port. Preview is inert,
+Phase A requires explicit operator invocation, and Phase B remains unavailable
+until reviewed evidence proves the total request cost is at most two credits.
+Retrospective charge headers never authorize a repeat. This slice made no
+provider request and added no worker or cron.
+
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Crust            | search Strategy/Run, normalized profile snapshot, enrichment result | search 100–500, fetch profile, enrich published person                                                              | query expressiveness, personal/work classification, verifier and event limits |
