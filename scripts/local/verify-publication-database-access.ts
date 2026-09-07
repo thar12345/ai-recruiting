@@ -822,6 +822,66 @@ export async function verifyPublicationDatabaseAccess(
     } finally {
       await fresh.close();
     }
+
+    for (const code of ["40001", "40P01"] as const) {
+      scenario = `whole snapshot retries actual Prisma ${code}`;
+      const retryFixture = await seed(owner, fixtures);
+      await publish(first, retryFixture, retryFixture.candidacyIds.slice(0, 1));
+      const handles: CampaignPublicationQueryExecutor[] = [];
+      let sendingReads = 0;
+      const retryingRead = createDatabase(webUrl, {
+        runtime: "web",
+        campaignMembersReaders: {
+          enrichment: (execute) => ({
+            loadEnrichmentMemberFacets: async () => {
+              handles.push(execute);
+              if (handles.length === 1) {
+                await owner.query(
+                  "update app.campaign_memberships set status='blocked',blocked_reason='send_check_blocked' where campaign_id=$1::uuid",
+                  [retryFixture.campaignId],
+                );
+                // No schema object or provider is created: this statement only
+                // raises the exact rollback code through the real Prisma driver.
+                if (code === "40001")
+                  await execute`do $retry$ begin raise exception using errcode='40001',message='Synthetic read retry'; end $retry$`;
+                else
+                  await execute`do $retry$ begin raise exception using errcode='40P01',message='Synthetic read retry'; end $retry$`;
+              }
+              return { kind: "unavailable" };
+            },
+          }),
+          sending: () => ({
+            loadMemberSendingFacets: async () => {
+              sendingReads += 1;
+              return { kind: "unavailable" };
+            },
+          }),
+        },
+      });
+      try {
+        const result = await retryingRead.loadCampaignMembersSnapshot({
+          actorMemberId: retryFixture.memberId,
+          actorAuthUserId: retryFixture.authId,
+          roleId: retryFixture.roleId,
+          offset: 0,
+          limit: 50,
+        });
+        assert.equal(result.outcome, "loaded");
+        if (result.outcome !== "loaded")
+          throw new Error("Retried snapshot unavailable");
+        assert.equal(result.snapshot.base.summary.statusCounts.blocked, 1);
+        assert.equal(
+          result.snapshot.base.summary.statusCounts.pending_enrichment,
+          0,
+        );
+        assert.equal(result.snapshot.buckets.blocked, 1);
+        assert.equal(handles.length, 2);
+        assert.notEqual(handles[0], handles[1]);
+        assert.equal(sendingReads, 1);
+      } finally {
+        await retryingRead.close();
+      }
+    }
   } catch (error) {
     console.error(`Publication database scenario failed: ${scenario}.`);
     throw error;

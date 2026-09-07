@@ -33,6 +33,8 @@ import {
   publicationNullable,
   publicationDate,
   publicationBoolean,
+  isPublicationSerializationFailure,
+  retryPublicationSerialization,
 } from "./publication-values.ts";
 
 type SummaryMember = CampaignMembershipState &
@@ -322,11 +324,21 @@ async function isolated<T>(
     const value = await read();
     await execute`release savepoint publication_read`;
     return { kind: "available", value };
-  } catch {
+  } catch (error) {
     await execute`rollback to savepoint publication_read`;
     await execute`release savepoint publication_read`;
+    if (isPublicationSerializationFailure(error)) throw error;
     return unavailable;
   }
+}
+
+function readSnapshotWithRetries<T>(
+  transaction: CampaignMembersReadTransaction,
+  read: (execute: CampaignPublicationQueryExecutor) => Promise<T>,
+): Promise<T> {
+  // A known rollback discards the entire attempt. Never combine a base read
+  // from one transaction with sibling facets retried in another snapshot.
+  return retryPublicationSerialization(() => transaction(read));
 }
 function validateFacet<
   T extends CampaignMemberEnrichmentFacetRead | CampaignMemberSendingFacetRead,
@@ -390,7 +402,7 @@ export function createCampaignMembersRepository(
           query.limit > 100
         )
           return { outcome: "unavailable" };
-        return await transaction(async (execute) => {
+        return await readSnapshotWithRetries(transaction, async (execute) => {
           const baseRead = await isolated(execute, async () =>
             parseBase(
               await execute`

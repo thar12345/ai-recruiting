@@ -3,7 +3,10 @@ import type {
   CampaignMemberEnrichmentFacetRead,
   CampaignMemberSendingFacetRead,
 } from "@provena/application";
-import type { CampaignMembersOptionalReaderFactories } from "../src/campaign-members-repository.ts";
+import type {
+  CampaignMembersOptionalReaderFactories,
+  CampaignMembersReadTransaction,
+} from "../src/campaign-members-repository.ts";
 import { createCampaignMembersRepository } from "../src/campaign-members-repository.ts";
 import type { CampaignPublicationQueryExecutor } from "../src/campaign-publication-repository.ts";
 const id = (n: number) =>
@@ -99,6 +102,74 @@ function setup(
   };
 }
 describe("one-handle publication snapshot", () => {
+  it.each(["40001", "40P01"])(
+    "restarts the whole snapshot on a proven optional-read rollback %s",
+    async (originalCode) => {
+      const first = setup();
+      const second = setup([
+        base[0],
+        {
+          outcome: "loaded",
+          summary: null,
+          row: { ...row, fullName: "Second complete snapshot" },
+        },
+      ]);
+      let attempts = 0;
+      const handles: CampaignPublicationQueryExecutor[] = [];
+      const transaction: CampaignMembersReadTransaction = async (read) =>
+        read(attempts++ === 0 ? first.execute : second.execute);
+      const port = createCampaignMembersRepository(transaction, {
+        enrichment: (execute) => ({
+          loadEnrichmentMemberFacets: async () => {
+            handles.push(execute);
+            if (handles.length === 1)
+              throw {
+                code: "P2010",
+                meta: { driverAdapterError: { cause: { originalCode } } },
+              };
+            return {
+              kind: "available",
+              value: {
+                members: [],
+                summary: { failedCount: 0, stillFindingCount: 1 },
+              },
+            };
+          },
+        }),
+      });
+      expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          base: { rows: [{ fullName: "Second complete snapshot" }] },
+          enrichment: { kind: "available" },
+        },
+      });
+      expect(attempts).toBe(2);
+      expect(handles).toEqual([first.execute, second.execute]);
+      expect(first.calls).toContain("rollback to savepoint publication_read");
+      expect(
+        first.calls.some((sql) => sql.includes("load_campaign_members(")),
+      ).toBe(true);
+      expect(
+        second.calls.some((sql) => sql.includes("load_campaign_members(")),
+      ).toBe(true);
+    },
+  );
+  it("returns whole-read unavailable after three explicit rollback attempts", async () => {
+    const fixture = setup();
+    const transaction = vi.fn(fixture.transaction);
+    const port = createCampaignMembersRepository(transaction, {
+      sending: () => ({
+        loadMemberSendingFacets: async () => {
+          throw { code: "40P01" };
+        },
+      }),
+    });
+    expect(await port.loadCampaignMembersSnapshot(query)).toEqual({
+      outcome: "unavailable",
+    });
+    expect(transaction).toHaveBeenCalledTimes(3);
+  });
   const enrichmentFacet = () => ({
     generation: 7,
     members: [

@@ -1287,7 +1287,21 @@ begin
       order by other_membership.published_at desc, other_membership.id desc limit 1
     ) as other_role on true
     where membership.campaign_id = campaign_id_value
-    order by membership.published_at desc, membership.id desc offset p_offset limit p_limit;
+    -- D16 ordering belongs before pagination. M2 has only persisted base
+    -- statuses: failed/queued/export refinements must be integrated globally
+    -- when their owning reads arrive, never guessed or sorted on one page.
+    order by batch.confirmed_at desc, batch.id desc,
+      case membership.status
+        when 'blocked' then 0
+        when 'pending_enrichment' then 1
+        when 'linkedin_only' then 2
+        when 'email_eligible' then 3
+        when 'enrolled' then 4
+        when 'completed' then 5
+      end,
+      pg_catalog.lower(pg_catalog.btrim(person.full_name) collate pg_catalog."unicode") collate pg_catalog."C",
+      membership.id
+    offset p_offset limit p_limit;
 end
 $function$;
 
@@ -1366,7 +1380,7 @@ comment on function private.publish_campaign_members(uuid, uuid, uuid, uuid[], t
 
 comment on function private.load_ready_pool(uuid, uuid, uuid) is 'Active-Member Role-scoped Ready pool with normalized suppression observations; read-only snapshot compatible.';
 
-comment on function private.load_campaign_members(uuid, uuid, uuid, integer, integer) is 'Active-Member scoped history page plus independent whole-Role summary operands; archived history remains readable.';
+comment on function private.load_campaign_members(uuid, uuid, uuid, integer, integer) is 'Active-Member scoped history ordered globally by newest batch, persisted status severity, case-insensitive name and stable ID before pagination; independent whole-Role summary operands and archived history remain readable. Future facet refinements require global ordering integration.';
 
 comment on function private.load_campaign_publication_batches(uuid, uuid, uuid) is 'Active-Member scoped immutable publication summaries with current counts and per-Member dismissal; read-only snapshot compatible.';
 

@@ -18,6 +18,7 @@
  */
 export const provenPgCatalogNames: readonly string[] = [
   '"C"',
+  '"unicode"',
   "array_agg",
   "array_append",
   "array_length",
@@ -107,7 +108,6 @@ export const provenPgCatalogNames: readonly string[] = [
   "transaction_timestamp",
   "translate",
   "trunc",
-  '"unicode"',
   "unnest",
   "uuid",
 ];

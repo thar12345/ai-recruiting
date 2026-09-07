@@ -208,6 +208,80 @@ select ok(not (select (row_json->>'dismissed')::boolean from private.load_campai
 select is(private.dismiss_publication_batch_summary(pg_temp.pub_id(38011),pg_temp.pub_id(38002),:'initial_batch'::uuid),'actor_forbidden','dismissal cannot forge an actor pair');
 select lives_ok('set constraints all immediate','all new fixture and publication history passes deferred constraints');
 
+-- D16: global base ordering precedes the 50-row page boundary. These are
+-- synthetic upstream fixtures, not an additional candidate/publication writer.
+set constraints all deferred;
+create temporary table pub_ordering(slot integer primary key, person_id uuid, candidacy_id uuid,
+  member_id uuid, batch_slot integer, status app.campaign_member_status, full_name text) on commit drop;
+insert into pub_ordering
+select n,pg_temp.pub_id(39000+n),null,pg_temp.pub_id(39100+n),
+  case when n=55 then 3 when n=56 then 1 when n=57 then 4 else 2 end,
+  (case when n in(1,2,57) then 'blocked' when n between 3 and 50 then 'pending_enrichment'
+    when n=51 then 'linkedin_only' when n=52 then 'email_eligible' when n=53 then 'enrolled'
+    else 'completed' end)::app.campaign_member_status,
+  case when n=1 then 'Zulu' when n=2 then 'Alpha' when n=3 then ' Same ' when n=4 then 'same'
+    when n between 5 and 50 then 'Pending ' || pg_catalog.lpad((51-n)::text,2,'0')
+    else 'Synthetic ordered Person ' || n end
+from pg_catalog.generate_series(1,57) as slots(n);
+insert into app.people(id,full_name) select person_id,full_name from pub_ordering;
+update pub_ordering as fixture set candidacy_id=opened.candidacy_id from (
+  select fixture.slot,result.candidacy_id from pub_ordering as fixture cross join lateral private.open_candidacy(
+    pg_temp.pub_id(38111),fixture.person_id,'system',null,null,null,null,'publication_fixture',null,now(),null,null) as result
+) as opened where fixture.slot=opened.slot;
+do $approve$ declare fixture record; begin
+  for fixture in select candidacy_id from pub_ordering loop
+    perform private.transition_candidate(fixture.candidacy_id,'cpl_approved','member',pg_temp.pub_id(38011),null,null,null,'review_action',null,null,null,now(),null,null,null);
+  end loop;
+end $approve$;
+insert into app.campaign_publication_batches(id,campaign_id,campaign_version_id,published_by_member_id,
+  idempotency_key,confirmed_at,request_hash)
+select pg_temp.pub_id(39200+n),pg_temp.pub_id(38411),pg_temp.pub_id(38511),pg_temp.pub_id(38011),
+  'synthetic-ordering-' || n,
+  case when n=3 then '2026-09-07T00:00:00Z'::timestamptz when n=4 then '2026-09-05T00:00:00Z'::timestamptz
+    else '2026-09-06T00:00:00Z'::timestamptz end,
+  private.campaign_publication_request_hash(array(select candidacy_id from pub_ordering where batch_slot=n order by candidacy_id))
+from pg_catalog.generate_series(1,4) as batches(n);
+insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,first_seen_at,last_seen_at)
+  select pg_temp.pub_id(39300+slot),person_id,'email','personal','synthetic-ordering@example.test',
+    'synthetic-ordering@example.test','verified',now(),now() from pub_ordering where status='email_eligible';
+insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,
+  status,selected_contact_method_id,published_at,linkedin_only_at,blocked_reason)
+select member_id,pg_temp.pub_id(38411),pg_temp.pub_id(38511),pg_temp.pub_id(39200+batch_slot),candidacy_id,pg_temp.pub_id(38111),person_id,
+  status,case when status='email_eligible' then pg_temp.pub_id(39300+slot) end,
+  -- Deliberately different from batch order: per-row timestamps are not D16's key.
+  '2026-09-08T00:00:00Z'::timestamptz + slot * interval '1 second',
+  case when status='linkedin_only' then now() end,
+  case when status='blocked' then case when slot=1 then 'email_bounced' else 'suppressed' end end
+from pub_ordering;
+do $publish$ declare fixture record; begin
+  for fixture in select candidacy_id,member_id from pub_ordering loop
+    perform private.transition_candidate(fixture.candidacy_id,'published','member',pg_temp.pub_id(38011),null,null,null,
+      'campaign_membership',fixture.member_id,null,null,now(),null,null,null);
+  end loop;
+end $publish$;
+create temporary table pub_first_page as
+  select row_json,ordinality from private.load_campaign_members(pg_temp.pub_id(38011),pg_temp.pub_id(38001),pg_temp.pub_id(38111),0,50)
+    with ordinality where row_json is not null;
+create temporary table pub_second_page as
+  select row_json,ordinality from private.load_campaign_members(pg_temp.pub_id(38011),pg_temp.pub_id(38001),pg_temp.pub_id(38111),50,50)
+    with ordinality where row_json is not null;
+select is((select pg_catalog.array_agg((row_json->>'membershipId')::uuid order by ordinality) from pub_first_page),
+  array[pg_temp.pub_id(39155),pg_temp.pub_id(39102),pg_temp.pub_id(39101)]
+    || array(select pg_temp.pub_id(39100+n) from pg_catalog.generate_series(50,5,-1) as slots(n))
+    || array[pg_temp.pub_id(39103)],
+  'page one globally prioritizes newest batch, blocked including bounced, then normalized pending names');
+select is((select pg_catalog.array_agg((row_json->>'membershipId')::uuid order by ordinality) from pub_second_page),
+  array[pg_temp.pub_id(39104),pg_temp.pub_id(39151),pg_temp.pub_id(39152),pg_temp.pub_id(39153),pg_temp.pub_id(39154),pg_temp.pub_id(39156),pg_temp.pub_id(39157)],
+  'page two continues the tied name by membership ID, then base severity; tied batches stay grouped and older blocked stays last');
+select is((select pg_catalog.array_agg((row_json->>'membershipId')::uuid order by ordinality)
+  from private.load_campaign_members(pg_temp.pub_id(38011),pg_temp.pub_id(38001),pg_temp.pub_id(38111),0,50) with ordinality where row_json is not null),
+  (select pg_catalog.array_agg((row_json->>'membershipId')::uuid order by ordinality) from pub_first_page),
+  'unchanged state preserves exact protected page order across refresh');
+select is((select (summary_json->>'totalMembers')::integer from private.load_campaign_members(
+  pg_temp.pub_id(38011),pg_temp.pub_id(38001),pg_temp.pub_id(38111),50,50) where summary_json is not null),57,
+  'page two retains the full 57-member total rather than counting its visible seven');
+select lives_ok('set constraints all immediate','ordered pagination fixtures retain all membership-source and relational invariants');
+
 -- NUL cannot survive PostgreSQL JSON extraction. Temporarily mark only those
 -- raw source escapes before parsing; exclude marked cases from normalizers and
 -- restore the exact escape in the explicit rejected-input assertions below.
