@@ -908,3 +908,12 @@ Implementation has not started; phase acceptance and dependencies remain above.
 | SND-18     | [PRO-139](https://linear.app/provena-os/issue/PRO-139/snd-18-show-trustworthy-mailbox-health-and-settings-connection)         | Show trustworthy mailbox health and Settings connection evidence            |
 | SND-19     | [PRO-140](https://linear.app/provena-os/issue/PRO-140/snd-19-prove-the-integrated-synthetic-outreach-journey-and-recovery)    | Prove the integrated synthetic Outreach journey and recovery                |
 | SND-20     | [PRO-141](https://linear.app/provena-os/issue/PRO-141/snd-20-close-provider-capability-evidence-and-authorize-release)        | Close provider capability evidence and authorize release separately         |
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.

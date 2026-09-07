@@ -1,5 +1,5 @@
 {
-  "updated": "2026-09-06",
+  "updated": "2026-09-07",
   "status": "implementing",
   "authorized": [
     "implementation",
@@ -148,8 +148,17 @@
       "path": "/private/tmp/provena-outreach-publish",
       "branch": "feat/publish-protected-command",
       "base": "09ece0f597b3b8a0facc3dc591118276d36c96a1",
-      "state": "Localsetup passed; SQL Unicode probe caught Tamil numeric-category mismatch; exact pinned JS L/N predicate under repair; pgTAP/concurrency/foundation pending",
-      "pgTAP": [38, 6]
+      "state": "Final standalone pnpmcheck passed on202504d; independent7pathrepair review clear; complete newSQL/runtime/foundation/recovery pending DBlease. DraftPR309 current202504d.",
+      "pgTAP": [38, 6],
+      "head": "202504dab868f3bff68ccb8746f4dfc6b8d8daa6",
+      "pr": 309,
+      "url": "https://github.com/provena-eng/provena-os/pull/309",
+      "log": "/private/tmp/provena-pub-03-check-final.log",
+      "ci": {
+        "CI": 34083687657,
+        "Database": 34083687659,
+        "status": "running"
+      }
     },
     "CE-12": {
       "linear": "PRO-121",
@@ -176,28 +185,61 @@
       "agent": "integrated_validator",
       "path": "/private/tmp/provena-outreach-sending",
       "base": "1a58b475cbafb38a6fb2ad66c513b97e50a6c07b",
-      "state": "implementing injected campaign/mail/webhook contracts; no production composition or calls",
-      "scope": "/private/tmp/provena-snd-03-preparation.md"
+      "state": "Fullcheck235provider tests and independentreview passed; includes separate minimalA4 async-test synchronization fix. ExactCI/DBrunning.",
+      "scope": "/private/tmp/provena-snd-03-preparation.md",
+      "head": "f2b51485e526f56fefd2bf5536685fffd6e99723",
+      "branch": "feat/sending-provider-contracts",
+      "pr": 311,
+      "url": "https://github.com/provena-eng/provena-os/pull/311",
+      "log": "/private/tmp/provena-snd-03-check-final.log",
+      "ci": {
+        "CI": 34083764332,
+        "Database": 34083764249,
+        "status": "running"
+      }
+    },
+    "PUB-05": {
+      "linear": "PRO-102",
+      "agent": "integrated_validator",
+      "branch": "feat/publish-members-view",
+      "path": "/private/tmp/provena-outreach-sending",
+      "base": "ea9b2a2523fabb3438b08f7b15de6bf27adf9edd",
+      "state": "Implementing Members persisted view/dismissal/refresh and tests; explicit reviewed I307+M2 preparationstack, parentsnotacceptedmainyet. No publicPublish/export/send."
+    },
+    "CE-03": {
+      "linear": "PRO-112",
+      "agent": "sending_context",
+      "branch": "feat/enrichment-work-contract",
+      "path": "/private/tmp/provena-outreach-enrichment",
+      "base": "ea9b2a2523fabb3438b08f7b15de6bf27adf9edd",
+      "state": "Non-DDL application port/command/result schemas+executor contract preparation. M4DDLtimestamp/compatibility gate waits actualM3 and rootlease."
+    },
+    "PUB-04": {
+      "linear": "PRO-101",
+      "agent": "overview_sending_visuals",
+      "branch": "feat/publish-email-launch-gate",
+      "path": "/private/tmp/provena-outreach-launch",
+      "base": "202504dab868f3bff68ccb8746f4dfc6b8d8daa6",
+      "state": "Scoped non-DDL launch gate/count/UI/test preparation; M2 frozen separately forfinalacceptance; noM3timestamp/applyyet."
     }
   },
   "leases": {
     "databaseAndServers": {
-      "owner": "overview_sending_visuals",
-      "path": "/private/tmp/provena-outreach-publish",
-      "purpose": "PUB03 M2 local SQL Unicode/catalog/pgTAP/concurrency validation",
-      "handoff": "SND exact owned stack/harness stopped; volumes preserved; no3100/3199 listeners"
+      "owner": "root",
+      "path": "/private/tmp/provena-outreach-baseline-current",
+      "purpose": "Final fullPW session91646 afternormalCUA/200%-textfix. Temporaryharness finishedexit0, syntheticidentityrevoked;3199/3100released before fullPW."
     },
     "heavyBuild": {
       "owner": "root",
-      "path": "/private/tmp/provena-outreach-sequence-review",
-      "purpose": "final SEQ repair fullcheck52150; then PUB03 foundation when ready"
+      "path": "/private/tmp/provena-outreach-baseline-current",
+      "purpose": "FullPlaywright followed byfinalcombinedpnpmcheck; M2foundationnextDBlease in /private/tmp/provena-outreach-publish atfrozen202504d."
     },
     "migration": {
       "owner": "overview_sending_visuals",
       "ticket": "PUB-03",
       "slot": "M2 preparation",
       "pgTAP": [38, 6],
-      "mergeFrontier": "M1/PUB-02 remains first pending merge; M2 cannot merge before M1"
+      "mergeFrontier": "M1 merged; M2 is first pending. Do not mint M4 before actual M3 frontier."
     }
   },
   "observations": [
@@ -213,13 +255,27 @@
     "Effective main rules are strict up-to-date Verify, PR required, no force push/deletion, zero required human approvals, resolved review threads. Root additionally requires Database success. Read-only legacy protection endpoint returned404; effective rules endpoint confirmed rules. Never use admin/auto merge to bypass these gates.",
     "CI301 and older303 failed the same single exhaustive accounting test at5000ms; split size0..50 into51 cases and retained all1326 size/sent combinations. No timeout increase or reduced coverage. Database both passed.",
     "PUB03 canonical docs authored by root in Publish worktree; explicitly preserve dormant Person-wide enrollment cascade until M11 while M2 Membership projection is Company scoped. Agent final review/check must include four docs.",
-    "SND CUA native getApp call stalled1224s and was interrupted; normal320/768/1440 both-theme checks passed and Playwright200%-text regression passed. Native browser zoom remains unverified. Owned harness/temporaryfiles removed and synthetic session revoked; do not repeat stalled native-call route."
+    "SND CUA native getApp call stalled1224s and was interrupted; normal320/768/1440 both-theme checks passed and Playwright200%-text regression passed. Native browser zoom remains unverified. Owned harness/temporaryfiles removed and synthetic session revoked; do not repeat stalled native-call route.",
+    "D16 globalpaging defect repaired inM2. Root-only reviewed docs/plans/outreach/member-ordering.md binds M6export\u2192M7currentgenerationfailure\u2192M13preservation replacements of sameprotectedbaseSQL beforeLIMIT; no allMemberhydration/UIresort. Linear PRO104/116/137/106/108 amended. Rootcoordinationdocs notyetintegrated into featurebranches.",
+    "Initial CUA reused pre-local-setup build and failedsyntheticsession; rebuiltwithcheckedlocalenvironment. Corrected temporarypreflight verifiesSyntheticOperator instead of assuming an authoredsequence. Finalharness1passed7.8m. Chrome /finish navigationreportedERR_BLOCKED_BY_CLIENT butrequestcompleted andfixtureteardownexit0/portsclosed; viewportreset/aboutblank verified. Initialhangservercleanup repaired in temporaryharnesscloseAllConnections, no productcodechange."
   ],
   "next": [
-    "Merge PUB02/M1 after exact-head CI+Database success; then refresh CE01 on actualmain",
-    "Complete PUB03 Unicode/SQL validation, CE12 fullcheck, SND03 contracts",
-    "Return DB lease for frozen SND02 final fullPlaywright and SEQ-DIFF browser validation",
-    "Continue binding ticket DAG and migration sequence; preserve external activation gates"
+    "Complete integration307 final local fullPlaywright/CUA then exact-head CI/DB recheck and merge without bypass",
+    "Complete M2 rollback/pagination review and final check/foundation/recovery; preserve13migrationorder",
+    "Freeze SND03 then run PUB05 Members UI in parallel with PUB04 M3; CE03 only on explicit actualbase and migrationlease",
+    "Continue all44projecttickets and SEQ-DIFF; keep external proof/release needs in operator-inputs.md"
   ],
-  "operatorInputs": "docs/plans/outreach/operator-inputs.md"
+  "operatorInputs": "docs/plans/outreach/operator-inputs.md",
+  "integrationBatch": {
+    "branch": "feat/outreach-contracts-integration",
+    "path": "/private/tmp/provena-outreach-baseline-current",
+    "base": "a14ed0b0845ab9aadccbefc8fa23ca8c9ae11af4",
+    "head": "26ade0ea0ee6aa1d6c27c6bf942aae8eb5a66a6a",
+    "pr": 307,
+    "included": ["CE-01", "CE-02", "CE-12", "SND-01", "SND-02", "SEQ-DIFF"],
+    "status": "Frozen six-ticket scope. ExactCI/DB green on26ade; fullcheckgreen26ade. Finalnormal CUA journey passed includingreloadv2. Two-file320px/200%text defect reproduced and repaired with12combination regression, independentreviewclear; final fullPlaywright running91646; repair source uncommittedinI+SEQ and requires finalfullcheck/currentCI.",
+    "log": "/private/tmp/provena-outreach-integration-check.log",
+    "browserLog": "/private/tmp/provena-outreach-integration-e2e-final.log",
+    "cuaLog": "/private/tmp/provena-outreach-integration-cua-final.log"
+  }
 }

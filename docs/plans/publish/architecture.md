@@ -892,3 +892,12 @@ Architecture revision 4 is accepted as the delivery-planning baseline. The
 [delivery plan](./plan.md) records tickets and current validation obligations.
 Historical reviews retain their evidence boundaries; no product implementation,
 migration execution or provider activation is implied by this approval.
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.
