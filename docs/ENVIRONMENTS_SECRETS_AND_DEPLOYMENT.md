@@ -135,22 +135,22 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 
 ### `apps/workflows` secrets
 
-| Variable                             | Purpose                                                                  |
-| ------------------------------------ | ------------------------------------------------------------------------ |
-| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL     |
-| `INNGEST_EVENT_KEY`                  | publish typed events                                                     |
-| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                |
-| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                       |
-| `OPENAI_API_KEY`                     | shared workflows-only Brain and independently gated Strategy credential  |
-| `CRUST_API_KEY`                      | Crust search/enrichment credential                                       |
-| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter        |
-| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static         |
-| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                              |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                    |
-| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes |
-| `SENTRY_DSN`                         | workflow error and structured-log destination                            |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                  |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                   |
+| Variable                             | Purpose                                                                           |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL              |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                              |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                         |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                |
+| `OPENAI_API_KEY`                     | shared workflows-only Brain and independently gated Strategy credential           |
+| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust account discovery credential; no runtime caller yet |
+| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                 |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                  |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                       |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                             |
+| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes          |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                                     |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                           |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                            |
 
 Sentry and OTLP export are optional in `local` and `test`; empty local values
 disable export while Pino continues to emit readable logs. In `staging` and
@@ -181,6 +181,21 @@ Security/Legal approval for the account's retention and regional controls, and
 FinOps approval for provider budget alerts and a spend ceiling. `store: false`
 alone is not evidence of zero retention. This repository change sets no hosted
 value and makes no live request.
+
+`CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
+projection as `crustDataApiKey`; it is excluded from web and browser projections.
+The inert Contact Enrichment factory selects unavailable discovery without it.
+The reviewed adapter performs at most two GETs for permissions and credits under
+one ten-second deadline, with no retry or paid contact request. Explicit access
+to the endpoint and both personal-email leaves is required; unknown credits
+remain unknown, and partial evidence never permits paid work. A positive
+discovery charge returns `provider_discovery_billed`; the future scheduled
+probe must persist that stop before another cadence. No route or worker calls
+the factory yet, and no hosted credential or release forwarding is configured
+by this slice. Local/CI provider-free commands explicitly blank the key, including
+when inherited or present in Next.js local files. Hosted placeholder values are
+rejected by configuration validation. Entitlement and approved live proof remain
+the separate [Crust release gate](./plans/outreach/operator-inputs.md).
 
 `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` are build-only inputs
 to the Sentry Next.js plugin. They upload release source maps for the exact

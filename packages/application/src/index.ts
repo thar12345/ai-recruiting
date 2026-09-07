@@ -774,3 +774,13 @@ export type {
   CampaignPublicationBatchRead,
   HeyReachExportHistoryRow,
 } from "./campaign-members.ts";
+
+export {
+  unavailableContactEnrichmentDiscovery,
+  type ContactEnrichmentDiscoveryEndpoint,
+  type ContactEnrichmentDiscoveryReceipt,
+  type ContactEnrichmentAccountAccess,
+  type ContactEnrichmentDiscoveryErrorCode,
+  type ContactEnrichmentDiscoveryOutcome,
+  type ContactEnrichmentDiscoveryPort,
+} from "./contact-enrichment-discovery.ts";

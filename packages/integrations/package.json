@@ -28,6 +28,10 @@
     "./outreach/crust/contract": {
       "types": "./src/outreach/crust/contract.ts",
       "default": "./src/outreach/crust/contract.ts"
+    },
+    "./outreach/crust/account-contract": {
+      "types": "./src/outreach/crust/account-contract.ts",
+      "default": "./src/outreach/crust/account-contract.ts"
     }
   },
   "scripts": {

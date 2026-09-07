@@ -431,7 +431,16 @@ the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
 single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
-or enrichment integration is wired. Other product mutations remain inactive
+or enrichment integration is wired. Contact Enrichment has a tested, inert
+account-discovery factory in `apps/workflows/src/lib/contact-enrichment.ts`:
+the optional workflows-only `CRUSTDATA_API_KEY` selects bounded permissions and
+credits reads, while its absence selects the unavailable port. No worker or
+route calls that factory yet. Endpoint access and both personal-email and
+per-address status grants must be explicit; partial evidence and unknown
+credits stay distinct from readiness. A reported discovery charge returns
+`provider_discovery_billed` for the future probe owner to halt its cadence.
+Paid enrichment admission, scheduling and health persistence are still absent.
+Other product mutations remain inactive
 until their feature-owned vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the

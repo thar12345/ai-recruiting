@@ -25,6 +25,7 @@ describe("web public environment", () => {
     const config = parseWebPublicEnv({
       ...hostedWebPublicEnv,
       DATABASE_URL: "must-not-enter-the-browser-bundle",
+      CRUSTDATA_API_KEY: "synthetic-private-crust-key",
       PATH: "/usr/bin",
     });
 
@@ -39,6 +40,8 @@ describe("web public environment", () => {
     expect(JSON.stringify(config)).not.toContain(
       "must-not-enter-the-browser-bundle",
     );
+    expect(JSON.stringify(config)).not.toContain("synthetic-private-crust-key");
+    expect(JSON.stringify(config)).not.toContain("CRUSTDATA_API_KEY");
     expect(Object.isFrozen(config)).toBe(true);
   });
 
