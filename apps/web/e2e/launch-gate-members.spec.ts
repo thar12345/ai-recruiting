@@ -31,25 +31,33 @@ const cases: readonly Readonly<{
   {
     title: "LinkedIn only",
     statuses: ["linkedin_only"],
-    detail: "1 published, none with a verified email — export them to HeyReach",
+    detail:
+      "1 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
     eligible: false,
   },
   {
-    title: "blocked only",
+    title: "blocked with a retained verified email",
     statuses: ["blocked"],
-    detail: "1 published, none with a verified email — export them to HeyReach",
+    detail: "1 published, none eligible for email",
     eligible: false,
   },
   {
     title: "enrolled only",
     statuses: ["enrolled"],
-    detail: "1 published, none with a verified email — export them to HeyReach",
+    detail: "1 published, none eligible for email",
     eligible: false,
   },
   {
     title: "completed only",
     statuses: ["completed"],
-    detail: "1 published, none with a verified email — export them to HeyReach",
+    detail: "1 published, none eligible for email",
+    eligible: false,
+  },
+  {
+    title: "blocked with a LinkedIn-only subset",
+    statuses: ["blocked", "blocked", "linkedin_only"],
+    detail:
+      "3 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
     eligible: false,
   },
   {
@@ -98,6 +106,9 @@ for (const scenario of cases) {
     await expect(
       gates.getByText(scenario.detail, { exact: true }),
     ).toBeVisible();
+    if (!scenario.statuses.includes("linkedin_only")) {
+      await expect(gates).not.toContainText("HeyReach");
+    }
     await expect(
       gates.getByRole("checkbox", {
         name: launch.gates.warmedInbox,
@@ -158,7 +169,7 @@ for (const scenario of cases) {
 }
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`keeps the full no-verified-email explanation readable in ${colorScheme}`, async ({
+  test(`keeps the full no-eligible-email explanation readable in ${colorScheme}`, async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -178,7 +189,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       exact: true,
     });
     const detail = gates.getByText(
-      "1 published, none with a verified email — export them to HeyReach",
+      "1 published, none eligible for email — export 1 LinkedIn-only candidate to HeyReach",
       { exact: true },
     );
     await expect(detail).toBeVisible();

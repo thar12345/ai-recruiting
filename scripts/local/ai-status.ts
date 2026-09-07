@@ -38,7 +38,7 @@ export const localAiPromptExpectations = Object.freeze([
   expectedPrompt("role_brain_generation", "a2", "1", "luna"),
   expectedPrompt("role_brain_weekly_diff", "a2", "2", "luna"),
   expectedPrompt("company_brain_generation", "a3", "1", "luna"),
-  expectedPrompt("strategy_generation", "a4", "9", "terra"),
+  expectedPrompt("strategy_generation", "a4", "a", "terra"),
   expectedPrompt("strategy_agent_response", "a4", "7", "terra"),
 ]);
 const aiJobTypes = [

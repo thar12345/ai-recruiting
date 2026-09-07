@@ -218,6 +218,11 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
 ]);
 
 const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
+  // The Members refresh owner checks visible overlays and owns one browser timer.
+  [
+    "apps/web/src/features/outreach/components/members-refresher.tsx",
+    new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+  ],
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
@@ -1558,6 +1563,11 @@ function verifyRuleFixtures(): number {
         'window.localStorage.setItem("key", "value"); window.getComputedStyle(document.body);',
     },
     {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source:
+        "window.getComputedStyle(document.body); const timer = window.setInterval(() => {}, 20000); window.clearInterval(timer);",
+    },
+    {
       path: "packages/domain/src/types.ts",
       source:
         "export type RuntimeProcess = typeof process; export type Root = typeof globalThis; export type Callback = Function;",
@@ -1593,6 +1603,30 @@ function verifyRuleFixtures(): number {
   assert.equal(localSupabaseEnvironment.reviewedWholeEnvironmentReads, 1);
 
   const forbiddenFixtures: readonly RuleFixture[] = [
+    {
+      path: "apps/web/src/features/outreach/components/unreviewed-refresher.tsx",
+      source: "window.getComputedStyle(document.body);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/unreviewed-refresher.tsx",
+      source: "window.setInterval(() => {}, 20000);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/unreviewed-refresher.tsx",
+      source: "window.clearInterval(1);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source: 'window.fetch("https://example.test");',
+    },
+    {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source: "const root = window; root.getComputedStyle(document.body);",
+    },
+    {
+      path: "apps/web/src/features/outreach/components/members-refresher.tsx",
+      source: "window.process.env;",
+    },
     {
       path: "scripts/providers/unreviewed-probe-cases.ts",
       source:

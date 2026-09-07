@@ -20,7 +20,7 @@ import {
   normalizeCampaignRedraftFeedback,
 } from "@provena/domain";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
-import { revalidatePath } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -455,6 +455,9 @@ export async function restoreCampaignSequenceVersionAction(
   }
 
   revalidatePath(`/roles/${input.data.roleId}/outreach`);
+  // Revalidation makes the next route read fresh; refresh immediately requests
+  // that new Server Component payload for the tab which submitted the action.
+  refresh();
   return state({
     campaignId: result.campaignId,
     code: result.outcome === "unchanged" ? "unchanged" : "saved",

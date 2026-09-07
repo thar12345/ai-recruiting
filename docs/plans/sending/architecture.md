@@ -666,8 +666,15 @@ cases. A passing accounting test does not satisfy the physical-provider gate.
 - Follow-up subjects serialise as `""` (**inferred**, §1.3.10) — the stored
   model has no follow-up subject; the preview shows `Re:` for display only.
 
-Bulk-add payload per lead: `email`, `first_name`, `last_name` if known,
-`payload: { provena_enrollment_id }` — a plain custom field, not the effect tag.
+Bulk-add request per lead: `email`, `first_name`, `last_name` if known,
+`custom_variables: { provena_enrollment_id }` — a plain custom field, distinct
+from the effect tag. The returned Lead exposes those custom variables under
+read-only `payload`; validate `payload.provena_enrollment_id` on readback.
+This wire-name clarification is **documented**, checked 2026-09-06 against the
+[bulk-add request](https://developer.instantly.ai/api-reference/lead/add-leads-in-bulk-to-a-campaign-or-list),
+[Lead response](https://developer.instantly.ai/api-reference/lead/get-lead) and
+installed SDK `1.0.0-beta.1`. It does not prove round-trip preservation or grant
+ownership: absent or mismatched metadata remains unattributable until reconciled.
 
 ---
 
@@ -1254,3 +1261,12 @@ The staged day-control protocol is selected but still requires provider proof. E
 end-to-end Triage are unmet gates where evidence/capability is absent, not silently
 weakened requirements. Revision 4.1 is the accepted planning baseline;
 provider, pilot and real-send authority remain separate from that acceptance.
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.

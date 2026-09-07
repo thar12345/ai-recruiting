@@ -1,0 +1,541 @@
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  router: { refresh: vi.fn(), prefetch: vi.fn() },
+  search: "",
+  dismissMembersBatchAction: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => mocks.router,
+  usePathname: () => "/roles/00000000-0000-4000-8000-000000000301/outreach",
+  useSearchParams: () => new URLSearchParams(mocks.search),
+}));
+vi.mock("@/features/outreach/members-actions", () => ({
+  dismissMembersBatchAction: mocks.dismissMembersBatchAction,
+}));
+
+import {
+  membersBatchId,
+  memberFixture,
+  membersNow,
+  membersRoleId,
+  membersSnapshot,
+} from "@/test/members-fixture";
+import { renderWithIntl } from "@/test/render-with-intl";
+import {
+  toMembersView,
+  type MembersData,
+  type MembersView,
+} from "../members-view-model";
+import { MembersCard, MembersSkeleton } from "./members-card";
+
+function view(overrides: Partial<MembersView> = {}): MembersView {
+  const initial = toMembersView(
+    membersSnapshot(),
+    { outcome: "unavailable" },
+    membersNow,
+  );
+  return {
+    ...initial,
+    batches:
+      initial.batches.status === "available"
+        ? {
+            ...initial.batches,
+            value: initial.batches.value.map((batch) => ({
+              ...batch,
+              dismissed: true,
+            })),
+          }
+        : initial.batches,
+    ...overrides,
+  };
+}
+function data(overrides: Partial<MembersView> = {}): MembersData {
+  return { status: "ready", view: view(overrides) };
+}
+function advance(milliseconds = 20_000) {
+  act(() => {
+    vi.advanceTimersByTime(milliseconds);
+  });
+}
+
+describe("persisted Members card", () => {
+  beforeEach(() => {
+    mocks.search = "";
+    mocks.dismissMembersBatchAction.mockResolvedValue({
+      status: "success",
+      batchId: membersBatchId,
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders stored identity, four semantic columns and no inactive mutation controls", () => {
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    expect(screen.getByRole("region", { name: "Members" })).toBeVisible();
+    expect(
+      screen.getByRole("table", { name: "Stored candidates in this campaign" }),
+    ).toBeVisible();
+    expect(
+      screen.getAllByRole("columnheader").map((cell) => cell.textContent),
+    ).toEqual(["Candidate", "Status", "Detail", "What now"]);
+    expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
+    expect(screen.getByText("Finding email")).toBeVisible();
+    for (const name of [
+      /publish/i,
+      /export to/i,
+      /download/i,
+      /^stop$/i,
+      /^resume$/i,
+      /retry batch/i,
+    ])
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/taking longer than usual/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/email hit rate/i)).not.toBeInTheDocument();
+  });
+
+  it("renders PS0 no-sequence and PS3 exact review copy without duplicating the Sequence pill", () => {
+    const empty = {
+      ...view(),
+      total: 0,
+      rows: [],
+      pending: false,
+      summary: { kind: "empty" as const, readyCount: 3 },
+    };
+    const rendered = renderWithIntl(
+      <MembersCard
+        data={{ status: "ready", view: empty }}
+        gate="no_sequence"
+      />,
+    );
+    expect(
+      screen.getByText("Draft or write the sequence first."),
+    ).toBeVisible();
+    rendered.rerender(
+      <MembersCard
+        data={{ status: "ready", view: empty }}
+        gate="review_needed"
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Client review needed before publishing — mark the current sequence as client-reviewed first.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Review needed", { exact: true }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([0, 31, null])(
+    "renders the real empty Ready pool count %j",
+    (readyCount) => {
+      renderWithIntl(
+        <MembersCard
+          data={data({
+            total: 0,
+            rows: [],
+            pending: false,
+            summary: { kind: "empty", readyCount },
+          })}
+          gate="open"
+        />,
+      );
+      expect(
+        screen.getByText(
+          readyCount === null
+            ? /Ready pool unavailable/
+            : readyCount === 0
+              ? /No candidates in the Ready pool yet/
+              : /31 CPL-approved candidates are ready to publish/,
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    },
+  );
+
+  it("uses the Sequence card's Brain lock and reveals no member rows or controls", () => {
+    renderWithIntl(<MembersCard data={data()} gate="brain_locked" />);
+    expect(
+      screen.getByText("The Role Brain is not approved yet"),
+    ).toBeVisible();
+    expect(screen.queryByText("Synthetic candidate 1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("keeps archived rows/history readable even with a stale Brain, with no dismissal", () => {
+    renderWithIntl(
+      <MembersCard
+        data={data({ archived: true, summary: { kind: "archived", total: 1 } })}
+        gate="brain_locked"
+      />,
+    );
+    expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
+    expect(
+      screen.getByText(
+        "This Role is archived. Publishing resumes if it is un-archived.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Batches" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Dismiss summary" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders a loading skeleton and an independently retryable failure", () => {
+    const rendered = renderWithIntl(<MembersSkeleton />);
+    expect(screen.getByRole("region", { name: "Members" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    expect(
+      rendered.container.querySelectorAll('[data-slot="skeleton"]'),
+    ).toHaveLength(6);
+    rendered.rerender(
+      <MembersCard data={{ status: "unavailable" }} gate="unavailable" />,
+    );
+    expect(screen.getByText("Members could not be loaded")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("shows Sending status unavailable rather than completed/replied without a facet", () => {
+    const snapshot = membersSnapshot([
+      memberFixture(1, { status: "completed" }),
+    ]);
+    renderWithIntl(
+      <MembersCard
+        data={{
+          status: "ready",
+          view: toMembersView(
+            {
+              ...snapshot,
+              base: { ...snapshot.base, campaignStatus: "launched" },
+            },
+            { outcome: "unavailable" },
+            membersNow,
+          ),
+        }}
+        gate="open"
+      />,
+    );
+    expect(screen.getAllByText("Status unavailable").length).toBeGreaterThan(0);
+    expect(
+      screen.queryByText("Replied", { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Completed · no response"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("preserves page and other query operands without sorting the reader's rows", () => {
+    mocks.search = "membersPage=2&context=kept";
+    const initial = view();
+    const first = initial.rows[0]!;
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          total: 101,
+          page: 2,
+          pageCount: 3,
+          rows: [
+            { ...first, id: "z", fullName: "Zoe" },
+            { ...first, id: "a", fullName: "Ada" },
+          ],
+        })}
+        gate="open"
+      />,
+    );
+    expect(
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[0]?.textContent),
+    ).toEqual([expect.stringContaining("Zoe"), expect.stringContaining("Ada")]);
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
+      "href",
+      `/roles/${membersRoleId}/outreach?membersPage=3&context=kept`,
+    );
+    expect(screen.getByRole("link", { name: "Previous" })).toHaveAttribute(
+      "href",
+      `/roles/${membersRoleId}/outreach?context=kept`,
+    );
+    expect(screen.getByText("Page 2 of 3 · 101 members")).toBeVisible();
+  });
+
+  it("keeps campaign totals and recovery navigation on an empty requested page", () => {
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          total: 101,
+          page: 4,
+          pageCount: 3,
+          rows: [],
+          summary: {
+            kind: "members",
+            total: 101,
+            counts: [{ bucket: "still_finding", count: 101 }],
+            phase: "working",
+          },
+        })}
+        gate="open"
+      />,
+    );
+    expect(screen.getByText("101 members")).toBeVisible();
+    expect(screen.getByText(/No members on this page/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Previous" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("membersPage=3"),
+    );
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
+  it("isolates failed disclosures and retains their open state and focused trigger across refresh", () => {
+    const rendered = renderWithIntl(
+      <MembersCard
+        data={data({ batches: { status: "unavailable" } })}
+        gate="open"
+      />,
+    );
+    const trigger = screen.getByRole("button", { name: "Batches" });
+    fireEvent.click(trigger);
+    trigger.focus();
+    expect(screen.getByText("Batches could not be loaded")).toBeVisible();
+    rendered.rerender(
+      <MembersCard
+        data={data({ batches: { status: "unavailable" } })}
+        gate="open"
+      />,
+    );
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Exports" }));
+    expect(screen.getByText("Exports could not be loaded")).toBeVisible();
+    expect(screen.queryByText("No exports yet")).not.toBeInTheDocument();
+    expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
+  });
+
+  it("dismisses only the newest summary, focuses the heading and preserves named exclusions in Batches", async () => {
+    const initial = view();
+    if (initial.batches.status !== "available")
+      throw new Error("Missing fixture batches");
+    const latest = {
+      ...initial.batches.value[0]!,
+      dismissed: false,
+      exclusions: [
+        {
+          candidacyId: "excluded",
+          fullName: "Saved excluded candidate",
+          reason: "suppressed" as const,
+        },
+      ],
+    };
+    const older = {
+      ...latest,
+      id: "older",
+      exclusions: [],
+      confirmedAt: "2026-09-01T12:00:00.000Z",
+    };
+    const next = data({
+      batches: { status: "available", value: [latest, older] },
+    });
+    renderWithIntl(<MembersCard data={next} gate="open" />);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("complementary", { name: "Latest batch" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("heading", { name: "Members" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Summary dismissed. The batch and its exclusions remain in Batches.",
+    );
+    expect(mocks.dismissMembersBatchAction).toHaveBeenCalledOnce();
+    const posted = mocks.dismissMembersBatchAction.mock.calls[0]?.[1];
+    expect(posted).toBeInstanceOf(FormData);
+    expect(Array.from(posted.keys())).toEqual(["roleId", "batchId"]);
+    fireEvent.click(screen.getByRole("button", { name: "Batches" }));
+    expect(screen.getByText("Saved excluded candidate")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Dismiss summary" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the banner and stored history intact on a dismissal failure", async () => {
+    mocks.dismissMembersBatchAction.mockResolvedValue({
+      status: "error",
+      code: "unavailable",
+    });
+    const initial = toMembersView(
+      membersSnapshot(),
+      { outcome: "unavailable" },
+      membersNow,
+    );
+    renderWithIntl(
+      <MembersCard data={{ status: "ready", view: initial }} gate="open" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText(/The summary could not be dismissed. Try again/),
+      ).toBeVisible(),
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Latest batch" }),
+    ).toBeVisible();
+  });
+
+  it("does not announce old acknowledgements on initial render", () => {
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("retains the dismissal acknowledgement if a refreshed latest batch replaces the submitted banner", async () => {
+    let finish:
+      ((value: { status: "success"; batchId: string }) => void) | undefined;
+    mocks.dismissMembersBatchAction.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const original = toMembersView(
+      membersSnapshot(),
+      { outcome: "unavailable" },
+      membersNow,
+    );
+    const rendered = renderWithIntl(
+      <MembersCard data={{ status: "ready", view: original }} gate="open" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss summary" }));
+    await waitFor(() =>
+      expect(mocks.dismissMembersBatchAction).toHaveBeenCalledOnce(),
+    );
+    if (original.batches.status !== "available")
+      throw new Error("Missing fixture batch");
+    rendered.rerender(
+      <MembersCard
+        data={{
+          status: "ready",
+          view: {
+            ...original,
+            batches: {
+              status: "available",
+              value: [
+                { ...original.batches.value[0]!, id: "newer-batch" },
+                { ...original.batches.value[0]!, dismissed: true },
+              ],
+            },
+          },
+        }}
+        gate="open"
+      />,
+    );
+    await act(async () => {
+      finish?.({ status: "success", batchId: membersBatchId });
+    });
+    expect(screen.getByRole("heading", { name: "Members" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Summary dismissed. The batch and its exclusions remain in Batches.",
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Latest batch" }),
+    ).toBeVisible();
+  });
+
+  it("serializes automatic and manual refresh requests under one card owner", async () => {
+    vi.useFakeTimers();
+    let complete: (() => void) | undefined;
+    mocks.router.refresh.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        complete = resolve;
+      }),
+    );
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    advance();
+    const refresh = screen.getByRole("button", { name: "Refresh members" });
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(refresh);
+    advance(60_000);
+    expect(mocks.router.refresh).toHaveBeenCalledOnce();
+    await act(async () => {
+      complete?.();
+    });
+    expect(refresh).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("polls at 20 seconds, pauses for any open dialog/sheet, then stops without pending members", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(<MembersCard data={data()} gate="open" />);
+    advance(19_999);
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    advance(1);
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(1);
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    document.body.append(overlay);
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(1);
+    overlay.remove();
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+    rendered.rerender(
+      <MembersCard data={data({ pending: false })} gate="open" />,
+    );
+    advance(60_000);
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(2);
+    rendered.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not poll a hidden page, hidden closed overlay, or active dismissal incorrectly", () => {
+    vi.useFakeTimers();
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    advance();
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    const overlay = document.createElement("div");
+    overlay.setAttribute("role", "dialog");
+    overlay.hidden = true;
+    document.body.append(overlay);
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(1);
+    overlay.remove();
+    const mutation = document.createElement("form");
+    mutation.setAttribute("data-members-mutation", "");
+    mutation.setAttribute("aria-busy", "true");
+    document.body.append(mutation);
+    advance();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(1);
+    mutation.remove();
+  });
+
+  it("preserves focused controls, row identity and disclosures on a polling refresh", () => {
+    vi.useFakeTimers();
+    const rendered = renderWithIntl(<MembersCard data={data()} gate="open" />);
+    const row = screen.getByText("Synthetic candidate 1");
+    const trigger = screen.getByRole("button", { name: "Batches" });
+    fireEvent.click(trigger);
+    trigger.focus();
+    advance();
+    rendered.rerender(<MembersCard data={data()} gate="open" />);
+    expect(screen.getByText("Synthetic candidate 1")).toBe(row);
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+  });
+});

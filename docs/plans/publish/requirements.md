@@ -565,10 +565,13 @@ copy as V1-OUT-40. There is no other campaign status that refuses a batch.
 Launch card renders, count members whose status is `email_eligible` — not every
 membership. A campaign whose every member is LinkedIn-only, blocked, enrolled,
 completed or still pending does not launch. The gate row reads the count when met ("22 with a
-verified email"), and when unmet says which of three things is true: nobody has
-been published; members were published but none has resolved yet ("6 still
-finding an email"); or everyone resolved without an email ("8 published, none
-with a verified email — export them to HeyReach").
+verified email"), and when unmet says which state applies: nobody has been
+published; members are still pending ("6 still finding an email"); or none is
+eligible for email ("8 published, none eligible for email"). In the last state,
+HeyReach advice appears only for a positive LinkedIn-only subset and names its
+count ("8 published, none eligible for email — export 3 LinkedIn-only candidates
+to HeyReach"). A blocked member may retain a verified address, and an enrolled
+or completed member does not become eligible again through this copy.
 
 **Rationale.** decisions.md, Publish: "The Launch card's `published_members`
 gate must count email-eligible members, not all." Launching an email campaign
@@ -580,7 +583,7 @@ terminal state (Sending V1-OUT-85), so only still-queued `email_eligible`
 members can carry a re-launch — and they already count.
 
 **Failure.** The refusal `published_members` keeps its name in the command's
-`unmet_gates`. The card's three unmet phrasings are three tested states. The
+`unmet_gates`. The card's unmet phrasings and optional LinkedIn-only subset are tested states. The
 outreach summary read that feeds the card (`published_member_count` today)
 returns counts by status so the card never has to guess.
 
@@ -835,13 +838,20 @@ will not create a duplicate export."** and keeps the key. It does not say
 
 ### G · The Launch gate change
 
-| Id  | Rule                                                                                                                                                                                                                                                                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| G1  | `private.launch_campaign` counts `email_eligible` members for the `published_members` operand. Zero → the gate name is appended to `unmet_gates`, as today.                                                                                                                                |
-| G2  | The outreach summary read returns member counts by status; the domain's `deriveLaunchGates` mirrors the SQL using the same count.                                                                                                                                                          |
-| G3  | The Launch card's row copy: met → "{n} with a verified email"; unmet and nothing published → "No candidates published yet"; unmet with pending → "{p} still finding an email"; unmet, all resolved, none eligible → "{m} published, none with a verified email — export them to HeyReach". |
-| G4  | Launch is refused, not merely disabled, when the count is zero: a forced POST gets `blocked` with `published_members`.                                                                                                                                                                     |
-| G5  | The three other gates (sendable sequence, ready mailbox, client-reviewed exact version) are untouched by this slice. Publish reuses the client-review operand; it does not redefine it.                                                                                                    |
+| Id  | Rule                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | `private.launch_campaign` counts `email_eligible` members for the `published_members` operand. Zero → the gate name is appended to `unmet_gates`, as today.                                                                                                                                                                                                                                                         |
+| G2  | The outreach summary read returns member counts by status; the domain's `deriveLaunchGates` mirrors the SQL using the same count.                                                                                                                                                                                                                                                                                   |
+| G3  | The Launch card's row copy: met → "{n} with a verified email"; unmet and nothing published → "No candidates published yet"; unmet with pending → "{p} still finding an email"; unmet, all resolved, none eligible → "{m} published, none eligible for email". Only when `linkedinOnly > 0`, append " — export {l} LinkedIn-only candidate(s) to HeyReach", using that subset count and the correct singular/plural. |
+| G4  | Launch is refused, not merely disabled, when the count is zero: a forced POST gets `blocked` with `published_members`.                                                                                                                                                                                                                                                                                              |
+| G5  | The three other gates (sendable sequence, ready mailbox, client-reviewed exact version) are untouched by this slice. Publish reuses the client-review operand; it does not redefine it.                                                                                                                                                                                                                             |
+
+**2026-09-07 implementation clarification (G3).** The no-eligible badge describes
+email eligibility, not the absence of verified addresses. It offers HeyReach
+advice only for the actual LinkedIn-only subset, never for all blocked, enrolled
+or completed members. The unchanged `published_members` refusal code is rendered
+as "No published candidate is eligible for email." This is a truthfulness
+correction; all eligibility, gate, publication and export rules remain unchanged.
 
 ### H · Audit and history
 

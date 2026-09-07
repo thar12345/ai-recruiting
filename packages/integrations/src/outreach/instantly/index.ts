@@ -1,6 +1,9 @@
 import "server-only";
 
-import type { SendingInfrastructurePort } from "@provena/application";
+import type {
+  SendingCampaignPort,
+  SendingInfrastructurePort,
+} from "@provena/application";
 
 import { createAccountOperations } from "./accounts.ts";
 import { createBillingOperations } from "./billing.ts";
@@ -12,6 +15,20 @@ import {
 import { createJobOperations } from "./jobs.ts";
 import { createOrderOperations } from "./orders.ts";
 import type { InstantlyTelemetry } from "./telemetry.ts";
+import {
+  createCampaignRunner,
+  type InstantlyCampaignTelemetry,
+} from "./campaign-runner.ts";
+import { createCampaignOperations } from "./campaigns.ts";
+import { createLeadOperations } from "./leads.ts";
+import { createWebhookOperations } from "./webhooks.ts";
+import { createMailOperations } from "./emails.ts";
+
+export { createInstantlyReplySync } from "./emails.ts";
+export type {
+  InstantlyCampaignTelemetry,
+  InstantlyCampaignTelemetryEvent,
+} from "./campaign-runner.ts";
 
 export type {
   InstantlyDurationBucket,
@@ -54,5 +71,28 @@ export function createInstantlySendingInfrastructure(
     ...createOrderOperations(client, execute),
     ...createAccountOperations(client, execute),
     ...createJobOperations(client, execute),
+  });
+}
+
+export type InstantlySendingCampaignOptions = Readonly<{
+  apiKey: string;
+  fetchApi: InstantlyFetch;
+  now?: () => number;
+  telemetry: InstantlyCampaignTelemetry;
+}>;
+
+/** Explicit construction only. No worker/runtime composition selects this adapter;
+ * future mutations require durable effect and claim ownership before entry. */
+export function createInstantlySendingCampaign(
+  options: InstantlySendingCampaignOptions,
+): SendingCampaignPort {
+  const client = createInstantlyClient(options);
+  const execute = createCampaignRunner(options);
+  return Object.freeze({
+    provider: "instantly",
+    ...createCampaignOperations(client, execute),
+    ...createLeadOperations(client, execute),
+    ...createWebhookOperations(client, execute),
+    ...createMailOperations(client, execute),
   });
 }
