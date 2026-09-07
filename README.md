@@ -382,7 +382,11 @@ labelled sample data, contains no links or forms, and every control is disabled.
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
-apply, revoke, and the matching read. The mutually exclusive generic, A2, A3,
+apply, revoke, and the matching read. Applying suppression now writes the
+`suppressed` reason with a blocked dormant Campaign Membership. Membership
+constraints close the reason vocabulary and require bounced selections to be
+cleared; unused per-person copy columns are removed. These changes create no
+Publish command, enrichment worker or send path. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
 server. It also exercises transcript storage, initial Role Brain generation and

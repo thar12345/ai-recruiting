@@ -79,7 +79,6 @@ model ai_runs {
   job_runs                     job_runs?                      @relation(fields: [job_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "ai_runs_job_run_fkey")
   ai_prompt_versions           ai_prompt_versions             @relation(fields: [prompt_version_id, provider], references: [id, provider], onUpdate: NoAction, map: "ai_runs_prompt_version_provider_fkey")
   campaign_copy_drafts         campaign_copy_drafts?
-  campaign_memberships         campaign_memberships[]
   campaign_steps               campaign_steps[]
   campaign_versions            campaign_versions[]
   candidate_evaluations        candidate_evaluations[]
@@ -142,8 +141,6 @@ model campaign_memberships {
   person_id                                                                                                                         String                       @db.Uuid
   status                                                                                                                            campaign_member_status       @default(pending_enrichment)
   selected_contact_method_id                                                                                                        String?                      @db.Uuid
-  personalized_hook                                                                                                                 String?
-  personalization_ai_run_id                                                                                                         String?                      @db.Uuid
   published_at                                                                                                                      DateTime                     @db.Timestamptz(6)
   enrichment_completed_at                                                                                                           DateTime?                    @db.Timestamptz(6)
   linkedin_only_at                                                                                                                  DateTime?                    @db.Timestamptz(6)
@@ -151,7 +148,6 @@ model campaign_memberships {
   campaigns                                                                                                                         campaigns                    @relation(fields: [campaign_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "campaign_memberships_campaign_id_fkey")
   campaign_versions                                                                                                                 campaign_versions            @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_memberships_campaign_version_fkey")
   candidacies                                                                                                                       candidacies                  @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "campaign_memberships_candidacy_id_fkey")
-  ai_runs                                                                                                                           ai_runs?                     @relation(fields: [personalization_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   campaign_publication_batches                                                                                                      campaign_publication_batches @relation(fields: [publication_batch_id, campaign_id, campaign_version_id], references: [id, campaign_id, campaign_version_id], onUpdate: NoAction, map: "campaign_memberships_publication_batch_fkey")
   contact_methods                                                                                                                   contact_methods?             @relation(fields: [selected_contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "campaign_memberships_selected_contact_method_id_fkey")
   enrichment_attempts                                                                                                               enrichment_attempts[]

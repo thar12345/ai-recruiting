@@ -455,6 +455,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 65"]),
     version: "20260906070000",
   }),
+  Object.freeze({
+    filename: "20260907020840_member_blocked_reason.sql",
+    name: "member_blocked_reason",
+    statements: Object.freeze(["select 66"]),
+    version: "20260907020840",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -594,7 +600,7 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260906070000",
+                current_revision: "20260907020840",
                 minimum_runtime_revision: "20260904200000",
               },
             ],
@@ -755,7 +761,7 @@ test("restricts the empty staging exception to the reviewed floor transition", a
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
     floor = "20260904200000";
-    revision = "20260906070000";
+    revision = "20260907020840";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
