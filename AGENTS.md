@@ -246,8 +246,8 @@ seconds while the tab is visible, with automatic refresh paused behind dialogs,
 sheets or a batch-dismissal write. Unavailable enrichment, export and sending
 detail stays labelled unavailable. Archived history is readable without mutation
 controls. No production candidate creation command or Publish button is wired
-yet; the enrichment child worker below has no publication parent or recovery
-scheduler caller yet.
+yet; the enrichment workers below consume only existing canonical publication
+intent and durable work.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
@@ -263,8 +263,15 @@ by the exact ordinal under the work lock, calls the injected provider at most
 once, and atomically settles attempt/effect/contact/membership/permit evidence.
 Profiles, addresses, claim tokens and raw errors do not cross the step result.
 Transport retries and waits re-enter admission; they do not grant a paid retry.
-Interrupted or ambiguous calls remain durable evidence for recovery. The parent
-fanout, scheduled recovery and account-proof writer remain absent. Registration
+Interrupted or ambiguous calls remain durable evidence for recovery.
+`enrich-publication-v1` reloads the exact committed envelope, registers its
+generation and fans out only the complete bounded work set. Each child handoff
+reserves the persisted delivery ordinal, uses it in the SDK step/event identity
+and acknowledges transport afterward. The existing `reconcile-provider-v1`
+runs separate bounded parent/child recovery scans before its Instantly step;
+recovery cannot create business intent or authorize a paid retry. The parent's
+production discovery stays unavailable until the account-proof writer and shared
+billed-discovery stop exist. These workers never clear a batch hold. Registration
 is source behavior, not hosted activation or proof of an end-to-end publication;
 no provider was called for this change and nothing sends email. The detailed
 worker/recovery boundary is in
@@ -512,7 +519,7 @@ per-address status grants must be explicit; partial evidence and unknown
 credits stay distinct from readiness. A reported discovery charge returns
 `provider_discovery_billed` for the future probe owner to halt its cadence.
 Protected paid-call admission and atomic settlement now exist as described
-above. Parent fanout, scheduled recovery, account-proof writes and persisted
+above. Account-proof writes, production parent discovery and persisted
 connection-health updates remain absent.
 The manual `scripts/providers/crustdata-probe.ts` tool defaults to preview and
 reads no credential on import. Explicit Phase A uses the same bounded free

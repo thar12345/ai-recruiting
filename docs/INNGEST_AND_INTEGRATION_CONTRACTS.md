@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. The member-enrichment child and its failure handler are also registered against M4 admission; publication fanout, scheduled enrichment recovery and the account-proof writer remain absent. This registration claims no hosted/provider activation or end-to-end publication acceptance. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. The publication parent, member-enrichment child and child failure handler are also registered against M4 admission, and the existing reconciler consumes bounded enrichment recovery. Production parent discovery and the account-proof writer remain unavailable; actual runtime fault acceptance is still pending. This registration claims no hosted/provider activation or end-to-end publication acceptance. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
 **Last updated:** September 7, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -59,6 +59,9 @@ apps/workflows/src/
     ├── a4-strategy-outbox-dispatcher.ts
     ├── client.ts
     ├── enrich-campaign-member.ts
+    ├── enrich-publication.ts
+    ├── enrichment-delivery.ts
+    ├── enrichment-recovery.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
     ├── generate-strategy.ts
@@ -76,11 +79,12 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 22 registered functions contain the triggerless PII-free canary, the
+The 23 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
-`enrich-campaign-member-v1`, their seven SDK-registered failure handlers, the Company Brain refresh scheduler,
+`enrich-campaign-member-v1`, their seven SDK-registered failure handlers,
+`enrich-publication-v1` without a failure handler, the Company Brain refresh scheduler,
 `reconcile-provider-v1`, and `provision-role-sending-v1`. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
@@ -121,6 +125,7 @@ The exact registered function IDs are:
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
+- `enrich-publication-v1`
 
 This is a checked local/release contract, not evidence that these functions
 were synced to a hosted environment, that an A4 gate or enrichment capability
@@ -210,7 +215,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
 | `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
 | `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item                       |
-| `enrich-publication-v1`                         | publication event                                   | integration | 8       | 10 total; 2 per Company/provider               |
+| `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                            |
 | `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
 | `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
 | `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                                       |
@@ -431,8 +436,8 @@ that billing failure; constructing the port authorizes no paid contact request.
 The registered child worker uses the separate
 [`enrichment-member-provider.ts`](../apps/workflows/src/lib/enrichment-member-provider.ts)
 factory: the existing workflows-only `CRUSTDATA_API_KEY` selects the Crust adapter; without it the
-port is unavailable. Construction makes no request. The parent fanout and
-scheduled recovery consumer are absent, and the M5 proof writer is not wired;
+port is unavailable. Construction makes no request. The parent is registered and
+the existing reconciler consumes recovery, but the M5 proof writer is not wired;
 missing account proof therefore waits without a paid call.
 
 [`enrich-campaign-member-v1`](../apps/workflows/src/inngest/enrich-campaign-member.ts)
@@ -455,12 +460,43 @@ Every persisted wait uses `step.sleepUntil` outside the sensitive operation and 
 new step ID for fresh admission on wake. After 32 waiting cycles the worker
 returns `deferred` with the persisted next-eligible time; it does not fail the
 work or spend a lost-fanout allowance. M4's claimed-wait recovery contract keeps
-it discoverable after that deadline and owns any successor ordinal; the CE05
-scheduled consumer and actual runtime proof remain pending. The registered
+it discoverable after that deadline and owns any successor ordinal; the existing
+reconciler now consumes those reservations. Actual runtime fault proof remains a
+release requirement. The registered
 `onFailure` checks the original request/generation/ordinal again and can fail
 only unadmitted transport work. Processing, stale and possibly paid owners remain
 recovery-owned; its unavailable error is the fixed
 `enrichment_member_failure_unavailable`. No error path dispatches directly.
+
+[`enrich-publication-v1`](../apps/workflows/src/inngest/enrich-publication.ts)
+accepts only the existing strict publication envelope. It reloads and checks
+the canonical Company, Role, batch, outbox, causation and correlation before
+registering the stored generation. It reads at most five keyset pages of 100 work
+items and verifies the complete set before fanout. Initial children reserve
+ordinal 0; per-page DB-only reservation/acknowledgement steps keep 500 individual
+SDK sends within 518 durable steps. Every send step/event ID contains the exact
+work/generation/request/ordinal identity. Reservation owns correlation, and a
+lost acknowledgement is explicitly unknown rather than proof of failed delivery.
+This parent has no `onFailure` handler: canonical missing-parent/child recovery
+belongs to M4. No child event is added to the outbox registry.
+
+The parent's production discovery is the unavailable port. Before a network
+discovery port can replace it, M5/CE06 must install one persisted billed-discovery
+stop and proof writer shared by scheduled and parent checks. Injected discovery
+tests exercise definitive account holds, transient deferral, zero/unknown
+credits and billing observations. No healthy result clears a prior batch hold or
+creates admission proof in the parent.
+
+[`enrichment-recovery.ts`](../apps/workflows/src/inngest/enrichment-recovery.ts)
+runs inside the existing fifteen-minute reconciler, before its unchanged
+Instantly synchronization step. M4 returns separately bounded oldest-first scans
+of 100 batches and 100 work items; the consumer processes both without inferring
+new intent, ordinals, failure or paid-call permission. A recovered parent retains
+its exact original outbox envelope while using a fresh reserved transport ID.
+Processing/ambiguous owners stay with M4 attempt recovery. Database/transport
+failures return controlled summaries, preserve due work and cannot replay an
+already completed Instantly step. Closed counts are the only recovery telemetry;
+actual SQL/Inngest failure-path acceptance remains required before release.
 
 The separate manual Crust probe reuses these adapters and the paid adapter's
 bounded transport through a private observation hook. Its public proof result

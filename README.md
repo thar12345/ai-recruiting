@@ -407,8 +407,8 @@ history. Its per-Member dismissal survives reload and preserves history. Pending
 members refresh every twenty seconds while visible, pausing behind dialogs and
 sheets. Missing sibling details are explicitly unavailable, and archived history
 has no mutation controls. There is still no public Publish action, production candidate
-creation command, publication-enrichment parent or sending path. The registered
-enrichment child is described below. The mutually exclusive generic, A2, A3,
+creation command or sending path. The registered enrichment parent and child
+are described below. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
 server. It also exercises transcript storage, initial Role Brain generation and
@@ -645,9 +645,16 @@ and settles atomically. Provider data and raw errors stay inside that operation;
 waits and transport retries always re-enter admission. The separate
 `lib/enrichment-member-provider.ts` factory selects the Crust adapter only with
 the existing workflows key and otherwise returns the unavailable port. Admission
-requires a fresh explicit account proof; its scheduled writer, publication
-parent, recovery schedule and persisted Settings health projection are not wired
-yet. Missing proof waits without spending or reporting a false miss. This source
+requires a fresh explicit account proof; its scheduled writer and persisted
+Settings health projection are not wired yet. The registered
+`enrich-publication-v1` reloads exact canonical intent, registers its generation
+and fans out the complete bounded IDs-only work set through reserved delivery
+ordinals. The existing reconciler consumes independent bounded parent/child
+recovery scans before its Instantly step. Recovery preserves the original outbox
+intent and cannot directly redispatch a possibly paid attempt. Production parent
+discovery remains unavailable until the shared durable billing stop and proof
+writer are installed; neither a healthy probe nor recovery clears a batch hold.
+Missing proof waits without spending or reporting a false miss. This source
 registration does not activate a hosted provider or establish end-to-end
 publication. See [the worker contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership)
 for ordinal fencing, wait recovery and transport-budget boundaries.
