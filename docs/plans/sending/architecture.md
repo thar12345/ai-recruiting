@@ -1261,3 +1261,12 @@ The staged day-control protocol is selected but still requires provider proof. E
 end-to-end Triage are unmet gates where evidence/capability is absent, not silently
 weakened requirements. Revision 4.1 is the accepted planning baseline;
 provider, pilot and real-send authority remain separate from that acceptance.
+
+## Members ordering implementation clarification — 2026-09-07
+
+[The shared ordering contract](../outreach/member-ordering.md) assigns the
+existing protected base-reader extensions to PUB-07/M6 and CE-07/M7; SND-16/M13
+preserves the composed result. Each database owner sorts before pagination and
+retains M2 authorization/snapshot/summary regressions. PUB-09/PUB-11 consume that
+order without client re-sorting or unbounded all-Member hydration. This preserves
+signed D16 and the thirteen-migration merge order.
