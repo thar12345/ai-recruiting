@@ -930,7 +930,7 @@ export function sourceTypeFor(state: FixturePipelineState): string {
     case "cpl_rejected":
       return "review_action";
     case "published":
-      return "publication_batch";
+      return "campaign_membership";
     case "in_sequence":
       return "sequence_enrollment";
     case "replied":

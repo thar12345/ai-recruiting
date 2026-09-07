@@ -1,0 +1,498 @@
+import type {
+  CampaignMemberRow,
+  CampaignMembersBaseRead,
+  CampaignPublicationBatchRead,
+  CampaignMembersQuery,
+  CampaignMembersSnapshotPort,
+  CampaignMembersOptionalRead,
+  CampaignMemberEnrichmentFacetPort,
+  CampaignMemberSendingFacetPort,
+  CampaignMemberEnrichmentFacetRead,
+  CampaignMemberSendingFacetRead,
+  CampaignMembersFacetQuery,
+  HeyReachExportHistoryRow,
+} from "@provena/application";
+import {
+  campaignMembershipStatuses,
+  parseCampaignMembershipState,
+  parseCampaignPublicationExclusionsV1,
+  projectCampaignMemberBucket,
+  countCampaignMemberBuckets,
+  type CampaignMembershipState,
+  type CampaignMembershipStatus,
+  type CampaignMembersCampaignStatus,
+} from "@provena/domain";
+import type { CampaignPublicationQueryExecutor } from "./campaign-publication-repository.ts";
+import {
+  publicationKeys,
+  publicationRecord,
+  publicationRows,
+  publicationUuid,
+  publicationCount,
+  publicationString,
+  publicationNullable,
+  publicationDate,
+  publicationBoolean,
+} from "./publication-values.ts";
+
+type SummaryMember = CampaignMembershipState &
+  Readonly<{ membershipId: string }>;
+export type CampaignMembersReadTransaction = <T>(
+  read: (execute: CampaignPublicationQueryExecutor) => Promise<T>,
+) => Promise<T>;
+/** Factories are database adapters bound to this handle; never providers or second connections. */
+export type CampaignMembersOptionalReaderFactories = Readonly<{
+  enrichment?: (
+    execute: CampaignPublicationQueryExecutor,
+  ) => CampaignMemberEnrichmentFacetPort;
+  sending?: (
+    execute: CampaignPublicationQueryExecutor,
+  ) => CampaignMemberSendingFacetPort;
+  exports?: (
+    execute: CampaignPublicationQueryExecutor,
+  ) => (
+    query: CampaignMembersFacetQuery,
+  ) => Promise<
+    CampaignMembersOptionalRead<readonly HeyReachExportHistoryRow[]>
+  >;
+}>;
+
+function statusCounts(
+  value: unknown,
+): Readonly<Record<CampaignMembershipStatus, number>> {
+  const row = publicationKeys(value, campaignMembershipStatuses);
+  return Object.freeze({
+    pending_enrichment: publicationCount(row.pending_enrichment),
+    email_eligible: publicationCount(row.email_eligible),
+    linkedin_only: publicationCount(row.linkedin_only),
+    blocked: publicationCount(row.blocked),
+    enrolled: publicationCount(row.enrolled),
+    completed: publicationCount(row.completed),
+  });
+}
+function membershipState(value: unknown): CampaignMembershipState {
+  const state = parseCampaignMembershipState(value);
+  if (state === null) throw new TypeError("Invalid stored membership state.");
+  return state;
+}
+function campaignStatus(value: unknown): CampaignMembersCampaignStatus {
+  if (
+    value !== "draft" &&
+    value !== "ready" &&
+    value !== "launched" &&
+    value !== "paused" &&
+    value !== "archived"
+  )
+    throw new TypeError("Invalid campaign status.");
+  return value;
+}
+function summaryMember(value: unknown): SummaryMember {
+  const row = publicationKeys(value, [
+    "membershipId",
+    "status",
+    "blockedReason",
+  ]);
+  return Object.freeze({
+    membershipId: publicationUuid(row.membershipId),
+    ...membershipState({
+      status: row.status,
+      blockedReason: row.blockedReason,
+    }),
+  });
+}
+function memberRow(value: unknown): CampaignMemberRow {
+  const row = publicationKeys(value, [
+    "membershipId",
+    "candidacyId",
+    "personId",
+    "fullName",
+    "currentTitle",
+    "currentCompanyName",
+    "status",
+    "blockedReason",
+    "publishedAt",
+    "enrichmentCompletedAt",
+    "linkedinOnlyAt",
+    "batchId",
+    "batchConfirmedAt",
+    "exportedAt",
+    "otherRoleTitle",
+  ]);
+  return Object.freeze({
+    ...membershipState({
+      status: row.status,
+      blockedReason: row.blockedReason,
+    }),
+    membershipId: publicationUuid(row.membershipId),
+    candidacyId: publicationUuid(row.candidacyId),
+    personId: publicationUuid(row.personId),
+    fullName: publicationString(row.fullName),
+    currentTitle: publicationNullable(row.currentTitle, publicationString),
+    currentCompanyName: publicationNullable(
+      row.currentCompanyName,
+      publicationString,
+    ),
+    publishedAt: publicationDate(row.publishedAt),
+    enrichmentCompletedAt: publicationNullable(
+      row.enrichmentCompletedAt,
+      publicationDate,
+    ),
+    linkedinOnlyAt: publicationNullable(row.linkedinOnlyAt, publicationDate),
+    batchId: publicationUuid(row.batchId),
+    batchConfirmedAt: publicationDate(row.batchConfirmedAt),
+    exportedAt: publicationNullable(row.exportedAt, publicationDate),
+    otherRoleTitle: publicationNullable(row.otherRoleTitle, publicationString),
+  });
+}
+function parseBase(
+  value: unknown,
+  query: CampaignMembersQuery,
+):
+  | Readonly<{
+      outcome: "loaded";
+      base: CampaignMembersBaseRead;
+      members: readonly SummaryMember[];
+    }>
+  | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }> {
+  const rows = publicationRows(value);
+  const head = publicationKeys(rows[0], ["outcome", "row", "summary"]);
+  if (
+    (head.outcome === "actor_forbidden" || head.outcome === "role_not_found") &&
+    rows.length === 1 &&
+    head.row === null &&
+    head.summary === null
+  )
+    return { outcome: head.outcome };
+  if (head.outcome !== "loaded" || head.row !== null)
+    throw new TypeError("Missing publication summary.");
+  const summary = publicationKeys(head.summary, [
+    "companyId",
+    "roleId",
+    "campaignId",
+    "campaignStatus",
+    "roleArchived",
+    "statusCounts",
+    "totalMembers",
+    "offset",
+    "limit",
+    "pageCount",
+    "members",
+  ]);
+  const members = publicationRows(summary.members).map(summaryMember);
+  const counts = statusCounts(summary.statusCounts);
+  const total = publicationCount(summary.totalMembers);
+  const id = publicationUuid(summary.roleId);
+  const campaignId = publicationNullable(summary.campaignId, publicationUuid);
+  const status = publicationNullable(summary.campaignStatus, campaignStatus);
+  const offset = publicationCount(summary.offset);
+  const limit = publicationCount(summary.limit);
+  const pageCount = publicationCount(summary.pageCount);
+  if (
+    id !== query.roleId ||
+    offset !== query.offset ||
+    limit !== query.limit ||
+    limit < 1 ||
+    limit > 100 ||
+    pageCount !== Math.ceil(total / limit) ||
+    members.length !== total ||
+    new Set(members.map((row) => row.membershipId)).size !== total ||
+    (campaignId === null) !== (status === null) ||
+    (campaignId === null && total !== 0) ||
+    campaignMembershipStatuses.some(
+      (state) =>
+        members.filter((member) => member.status === state).length !==
+        counts[state],
+    )
+  )
+    throw new TypeError("Incoherent publication summary.");
+  const page = rows.slice(1).map((value) => {
+    const row = publicationKeys(value, ["outcome", "row", "summary"]);
+    if (row.outcome !== "loaded" || row.summary !== null)
+      throw new TypeError("Invalid publication page.");
+    return memberRow(row.row);
+  });
+  if (
+    page.length !== Math.min(limit, Math.max(0, total - offset)) ||
+    new Set(page.map((row) => row.membershipId)).size !== page.length ||
+    page.some(
+      (row) =>
+        !members.some(
+          (member) =>
+            member.membershipId === row.membershipId &&
+            member.status === row.status &&
+            member.blockedReason === row.blockedReason,
+        ),
+    )
+  )
+    throw new TypeError("Incoherent publication page.");
+  return {
+    outcome: "loaded",
+    members,
+    base: Object.freeze({
+      companyId: publicationUuid(summary.companyId),
+      roleId: id,
+      campaignId,
+      campaignStatus: status,
+      roleArchived: publicationBoolean(summary.roleArchived),
+      rows: Object.freeze(page),
+      summary: Object.freeze({
+        statusCounts: counts,
+        totalMembers: total,
+        offset,
+        limit,
+        pageCount,
+      }),
+    }),
+  };
+}
+function parseBatches(value: unknown): readonly CampaignPublicationBatchRead[] {
+  const rows = publicationRows(value);
+  const head = publicationKeys(rows[0], ["outcome", "row"]);
+  if (head.outcome !== "loaded" || head.row !== null)
+    throw new TypeError("Invalid publication batch read.");
+  const batches = rows.slice(1).map((value) => {
+    const envelope = publicationKeys(value, ["outcome", "row"]);
+    if (envelope.outcome !== "loaded")
+      throw new TypeError("Invalid publication batch read.");
+    const row = publicationKeys(envelope.row, [
+      "batchId",
+      "confirmedAt",
+      "publishedByName",
+      "publishedCount",
+      "exclusions",
+      "excludedNames",
+      "statusCounts",
+      "dismissed",
+    ]);
+    const exclusions = parseCampaignPublicationExclusionsV1(row.exclusions);
+    if (exclusions === null)
+      throw new TypeError("Invalid publication exclusions.");
+    const names = publicationRows(row.excludedNames).map((value) => {
+      const name = publicationKeys(value, ["candidacyId", "fullName"]);
+      return {
+        candidacyId: publicationUuid(name.candidacyId),
+        fullName: publicationNullable(name.fullName, publicationString),
+      };
+    });
+    if (
+      names.length !== exclusions.excluded.length ||
+      new Set(names.map((row) => row.candidacyId)).size !== names.length ||
+      names.some(
+        (name) =>
+          !exclusions.excluded.some(
+            (item) => item.candidacyId === name.candidacyId,
+          ),
+      )
+    )
+      throw new TypeError("Unscoped exclusion name.");
+    const counts = statusCounts(row.statusCounts);
+    const publishedCount = publicationCount(row.publishedCount);
+    if (
+      publishedCount === 0 ||
+      Object.values(counts).reduce((sum, count) => sum + count, 0) !==
+        publishedCount
+    )
+      throw new TypeError("Incoherent batch counts.");
+    return Object.freeze({
+      batchId: publicationUuid(row.batchId),
+      confirmedAt: publicationDate(row.confirmedAt),
+      publishedByName: publicationNullable(
+        row.publishedByName,
+        publicationString,
+      ),
+      publishedCount,
+      exclusions,
+      excludedNames: Object.freeze(names),
+      statusCounts: counts,
+      dismissed: publicationBoolean(row.dismissed),
+    });
+  });
+  if (new Set(batches.map((batch) => batch.batchId)).size !== batches.length)
+    throw new TypeError("Duplicate publication batch.");
+  return Object.freeze(batches);
+}
+
+const unavailable = Object.freeze({ kind: "unavailable" as const });
+async function isolated<T>(
+  execute: CampaignPublicationQueryExecutor,
+  read: () => Promise<T>,
+): Promise<CampaignMembersOptionalRead<T>> {
+  await execute`savepoint publication_read`;
+  try {
+    const value = await read();
+    await execute`release savepoint publication_read`;
+    return { kind: "available", value };
+  } catch {
+    await execute`rollback to savepoint publication_read`;
+    await execute`release savepoint publication_read`;
+    return unavailable;
+  }
+}
+function validateFacet<
+  T extends CampaignMemberEnrichmentFacetRead | CampaignMemberSendingFacetRead,
+>(
+  facet: CampaignMembersOptionalRead<T>,
+  members: readonly SummaryMember[],
+  kind: "enrichment" | "sending",
+): CampaignMembersOptionalRead<T> {
+  if (facet.kind !== "available") return unavailable;
+  const value = publicationRecord(facet.value);
+  const summary = publicationRecord(value.summary);
+  const ids = new Set<string>();
+  let failedCount = 0;
+  for (const row of publicationRows(value.members)) {
+    const id = publicationUuid(row.membershipId);
+    const base = members.find((member) => member.membershipId === id);
+    if (!base || ids.has(id) || base.status !== row.baseStatus)
+      throw new TypeError("Incoherent publication facet.");
+    if (row.summary !== null) {
+      const projection = projectCampaignMemberBucket({
+        member: { status: base.status, blockedReason: base.blockedReason },
+        campaignStatus: "launched",
+        enrichment: kind === "enrichment" ? row.summary : null,
+        sending: kind === "sending" ? row.summary : null,
+      });
+      if (projection.refinement !== "available")
+        throw new TypeError("Invalid publication refinement.");
+      if (projection.bucket === "failed") failedCount += 1;
+    }
+    ids.add(id);
+  }
+  if (kind === "enrichment") {
+    const pendingCount = members.filter(
+      (member) => member.status === "pending_enrichment",
+    ).length;
+    if (
+      publicationCount(summary.failedCount) !== failedCount ||
+      publicationCount(summary.stillFindingCount) !== pendingCount - failedCount
+    )
+      throw new TypeError("Incoherent enrichment summary counts.");
+  } else publicationNullable(summary.unmatchedReplyCount, publicationCount);
+
+  return facet;
+}
+
+export function createCampaignMembersRepository(
+  transaction: CampaignMembersReadTransaction,
+  factories: CampaignMembersOptionalReaderFactories = {},
+): CampaignMembersSnapshotPort {
+  return {
+    loadCampaignMembersSnapshot: async (query) => {
+      try {
+        publicationUuid(query.actorMemberId);
+        publicationUuid(query.actorAuthUserId);
+        publicationUuid(query.roleId);
+        if (
+          !Number.isSafeInteger(query.offset) ||
+          query.offset < 0 ||
+          !Number.isSafeInteger(query.limit) ||
+          query.limit < 1 ||
+          query.limit > 100
+        )
+          return { outcome: "unavailable" };
+        return await transaction(async (execute) => {
+          const baseRead = await isolated(execute, async () =>
+            parseBase(
+              await execute`
+          select outcome, row_json as "row", summary_json as "summary" from private.load_campaign_members(
+            ${query.actorMemberId}::uuid, ${query.actorAuthUserId}::uuid, ${query.roleId}::uuid, ${query.offset}::integer, ${query.limit}::integer)
+        `,
+              query,
+            ),
+          );
+          if (baseRead.kind === "unavailable")
+            return { outcome: "unavailable" as const };
+          const parsed = baseRead.value;
+          if (parsed.outcome !== "loaded") return parsed;
+          const batches = await isolated(execute, async () =>
+            parseBatches(
+              await execute`
+          select outcome, row_json as "row" from private.load_campaign_publication_batches(
+            ${query.actorMemberId}::uuid, ${query.actorAuthUserId}::uuid, ${query.roleId}::uuid)
+        `,
+            ),
+          );
+          const facetQuery =
+            parsed.base.campaignId === null
+              ? null
+              : { ...query, campaignId: parsed.base.campaignId };
+          const exportsRead =
+            facetQuery && factories.exports
+              ? await isolated(execute, () =>
+                  factories.exports!(execute)(facetQuery),
+                )
+              : unavailable;
+          const enrichmentRead =
+            facetQuery && factories.enrichment
+              ? await isolated(execute, async () =>
+                  validateFacet(
+                    await factories.enrichment!(
+                      execute,
+                    ).loadEnrichmentMemberFacets(facetQuery),
+                    parsed.members,
+                    "enrichment",
+                  ),
+                )
+              : unavailable;
+          const sendingRead =
+            facetQuery && factories.sending
+              ? await isolated(execute, async () =>
+                  validateFacet(
+                    await factories.sending!(execute).loadMemberSendingFacets(
+                      facetQuery,
+                    ),
+                    parsed.members,
+                    "sending",
+                  ),
+                )
+              : unavailable;
+          const exports =
+            exportsRead.kind === "available" ? exportsRead.value : unavailable;
+          const enrichment =
+            enrichmentRead.kind === "available"
+              ? enrichmentRead.value
+              : unavailable;
+          const sending =
+            sendingRead.kind === "available" ? sendingRead.value : unavailable;
+          const buckets = countCampaignMemberBuckets(
+            parsed.members.map((member) => ({
+              membershipId: member.membershipId,
+              projection: projectCampaignMemberBucket({
+                member: {
+                  status: member.status,
+                  blockedReason: member.blockedReason,
+                },
+                campaignStatus: parsed.base.campaignStatus ?? "draft",
+                enrichment:
+                  enrichment.kind === "available"
+                    ? (enrichment.value.members.find(
+                        (row) => row.membershipId === member.membershipId,
+                      )?.summary ?? null)
+                    : null,
+                sending:
+                  sending.kind === "available"
+                    ? (sending.value.members.find(
+                        (row) => row.membershipId === member.membershipId,
+                      )?.summary ?? null)
+                    : null,
+              }),
+            })),
+          );
+          return {
+            outcome: "loaded" as const,
+            snapshot: Object.freeze({
+              base: parsed.base,
+              batches,
+              exports,
+              enrichment,
+              sending,
+              buckets,
+            }),
+          };
+        });
+      } catch {
+        return { outcome: "unavailable" };
+      }
+    },
+  };
+}

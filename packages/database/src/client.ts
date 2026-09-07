@@ -4,6 +4,10 @@ import type {
   CampaignCopyDraftPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
+  PublishCampaignMembersPort,
+  ReadyPoolPort,
+  PublicationBatchDismissalPort,
+  CampaignMembersSnapshotPort,
   CampaignSequencePort,
   CandidatePipelinePort,
   CompanyBrainEditPort,
@@ -107,6 +111,12 @@ import { createStrategyReviewRepository } from "./strategy-review-repository.ts"
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
+import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
+import {
+  createCampaignMembersRepository,
+  type CampaignMembersOptionalReaderFactories,
+} from "./campaign-members-repository.ts";
+
 export type DatabaseRuntime =
   "web-readiness" | "worker-readiness" | "web" | "worker";
 
@@ -120,6 +130,8 @@ export interface CreateDatabaseOptions {
    * nothing about who is calling.
    */
   readonly suppressionActor?: CompanySuppressionActorSession;
+  /** Optional database repositories receive the exact read-only snapshot handle. */
+  readonly campaignMembersReaders?: CampaignMembersOptionalReaderFactories;
 }
 
 export interface Database
@@ -128,6 +140,10 @@ export interface Database
     CampaignCopyDraftPort,
     CampaignCopyDraftStatePort,
     CampaignReviewPort,
+    PublishCampaignMembersPort,
+    ReadyPoolPort,
+    PublicationBatchDismissalPort,
+    CampaignMembersSnapshotPort,
     CampaignSequencePort,
     CandidatePipelinePort,
     CompanyBrainEditPort,
@@ -290,6 +306,23 @@ export function createDatabase(
     query,
     ...values
   ) => client.$queryRaw(query, ...values);
+  const publication = createCampaignPublicationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const campaignMembers = createCampaignMembersRepository(
+    (read) =>
+      client.$transaction(
+        async (transaction) => {
+          await transaction.$executeRaw`set transaction read only`;
+          return read((query, ...values) =>
+            transaction.$queryRaw(query, ...values),
+          );
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      ),
+    options.campaignMembersReaders,
+  );
   const memberAccess = createMemberAccessRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -971,6 +1004,36 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return campaignCopyDraftState.loadCampaignCopyDraftState(...arguments_);
+    },
+    publishCampaignMembers: async (
+      ...arguments_: Parameters<
+        PublishCampaignMembersPort["publishCampaignMembers"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return publication.publishCampaignMembers(...arguments_);
+    },
+    loadReadyPool: async (
+      ...arguments_: Parameters<ReadyPoolPort["loadReadyPool"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return publication.loadReadyPool(...arguments_);
+    },
+    dismissPublicationBatchSummary: async (
+      ...arguments_: Parameters<
+        PublicationBatchDismissalPort["dismissPublicationBatchSummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return publication.dismissPublicationBatchSummary(...arguments_);
+    },
+    loadCampaignMembersSnapshot: async (
+      ...arguments_: Parameters<
+        CampaignMembersSnapshotPort["loadCampaignMembersSnapshot"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return campaignMembers.loadCampaignMembersSnapshot(...arguments_);
     },
     loadCampaignSequence: async (
       ...arguments_: Parameters<CampaignSequencePort["loadCampaignSequence"]>

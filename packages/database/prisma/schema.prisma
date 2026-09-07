@@ -166,18 +166,33 @@ model campaign_memberships {
   @@schema("app")
 }
 
+model campaign_batch_dismissals {
+  batch_id                     String                       @db.Uuid
+  member_id                    String                       @db.Uuid
+  dismissed_at                 DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  campaign_publication_batches campaign_publication_batches @relation(fields: [batch_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                      members                      @relation(fields: [member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([batch_id, member_id])
+  @@index([member_id], map: "campaign_batch_dismissals_member_id_idx")
+  @@schema("app")
+}
+
 model campaign_publication_batches {
-  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  campaign_id            String                 @db.Uuid
-  campaign_version_id    String                 @db.Uuid
-  published_by_member_id String                 @db.Uuid
-  idempotency_key        String
-  confirmed_at           DateTime               @db.Timestamptz(6)
-  created_at             DateTime               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  campaign_memberships   campaign_memberships[]
-  campaigns              campaigns              @relation(fields: [campaign_id], references: [id], onUpdate: NoAction)
-  campaign_versions      campaign_versions      @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_publication_batches_campaign_version_fkey")
-  members                members                @relation(fields: [published_by_member_id], references: [id], onUpdate: NoAction)
+  request_hash              String
+  excluded_json             Json                        @default("{\"schemaVersion\":1,\"excluded\":[]}")
+  campaign_batch_dismissals campaign_batch_dismissals[]
+  id                        String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_id               String                      @db.Uuid
+  campaign_version_id       String                      @db.Uuid
+  published_by_member_id    String                      @db.Uuid
+  idempotency_key           String
+  confirmed_at              DateTime                    @db.Timestamptz(6)
+  created_at                DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  campaign_memberships      campaign_memberships[]
+  campaigns                 campaigns                   @relation(fields: [campaign_id], references: [id], onUpdate: NoAction)
+  campaign_versions         campaign_versions           @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_publication_batches_campaign_version_fkey")
+  members                   members                     @relation(fields: [published_by_member_id], references: [id], onUpdate: NoAction)
 
   @@unique([campaign_id, idempotency_key], map: "campaign_publication_batches_campaign_idempotency_key")
   @@unique([id, campaign_id], map: "campaign_publication_batches_id_campaign_key")
@@ -1064,6 +1079,7 @@ model job_runs {
 }
 
 model members {
+  campaign_batch_dismissals                                               campaign_batch_dismissals[]
   id                                                                      String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   auth_user_id                                                            String?                          @unique @db.Uuid
   email                                                                   String                           @unique @db.Citext

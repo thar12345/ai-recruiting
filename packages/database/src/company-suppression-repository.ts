@@ -1,3 +1,4 @@
+import { retryPublicationSerialization } from "./publication-values.ts";
 import type {
   ApplyCompanySuppressionCommand,
   ApplyCompanySuppressionPortResult,
@@ -107,6 +108,7 @@ export function createCompanySuppressionRepository(
       return Object.freeze({ outcome: "actor_forbidden" as const });
     }
 
+    const actorMemberId = command.actor.memberId;
     const identifiers = command.identifiers.map((identifier) =>
       Object.freeze({
         kind: identifier.kind,
@@ -115,14 +117,15 @@ export function createCompanySuppressionRepository(
       }),
     );
 
-    const result = await execute`
+    const result = await retryPublicationSerialization(
+      () => execute`
       select
         applied.outcome as "outcome",
         applied.suppression_id as "suppressionId",
         applied.stopped_sequence_member_count as "stoppedSequenceMemberCount",
         applied.queued_provider_stop_count as "queuedProviderStopCount"
       from private.apply_company_suppression(
-        ${command.actor.memberId}::uuid,
+        ${actorMemberId}::uuid,
         ${session.authUserId}::uuid,
         ${command.companyId}::uuid,
         ${command.displayName},
@@ -132,7 +135,8 @@ export function createCompanySuppressionRepository(
         ${(command.occurredAt ?? new Date()).toISOString()}::timestamptz,
         ${command.correlationId}::uuid
       ) as applied
-    `;
+    `,
+    );
 
     const row = rows(result).at(0);
     if (row === undefined) throw createError();

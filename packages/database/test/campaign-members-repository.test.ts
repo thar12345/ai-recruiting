@@ -1,0 +1,414 @@
+import { describe, expect, it, vi } from "vitest";
+import type {
+  CampaignMemberEnrichmentFacetRead,
+  CampaignMemberSendingFacetRead,
+} from "@provena/application";
+import type { CampaignMembersOptionalReaderFactories } from "../src/campaign-members-repository.ts";
+import { createCampaignMembersRepository } from "../src/campaign-members-repository.ts";
+import type { CampaignPublicationQueryExecutor } from "../src/campaign-publication-repository.ts";
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const query = {
+  actorMemberId: id(1),
+  actorAuthUserId: id(2),
+  roleId: id(3),
+  offset: 0,
+  limit: 1,
+};
+const counts = {
+  pending_enrichment: 1,
+  email_eligible: 0,
+  linkedin_only: 0,
+  blocked: 1,
+  enrolled: 0,
+  completed: 1,
+};
+const members = [
+  { membershipId: id(10), status: "pending_enrichment", blockedReason: null },
+  { membershipId: id(11), status: "blocked", blockedReason: "email_bounced" },
+  { membershipId: id(12), status: "completed", blockedReason: null },
+];
+const summary = {
+  companyId: id(4),
+  roleId: id(3),
+  campaignId: id(5),
+  campaignStatus: "launched",
+  roleArchived: false,
+  statusCounts: counts,
+  totalMembers: 3,
+  offset: 0,
+  limit: 1,
+  pageCount: 3,
+  members,
+};
+const row = {
+  ...members[0],
+  candidacyId: id(20),
+  personId: id(30),
+  fullName: "Synthetic Person",
+  currentTitle: null,
+  currentCompanyName: null,
+  publishedAt: "2026-09-06T12:00:00Z",
+  enrichmentCompletedAt: null,
+  linkedinOnlyAt: null,
+  batchId: id(40),
+  batchConfirmedAt: "2026-09-06T12:00:00Z",
+  exportedAt: null,
+  otherRoleTitle: null,
+};
+const base = [
+  { outcome: "loaded", row: null, summary },
+  { outcome: "loaded", row, summary: null },
+];
+function setup(
+  baseValue: unknown = base,
+  factories: CampaignMembersOptionalReaderFactories = {},
+) {
+  const calls: string[] = [];
+  let poisoned = false;
+  const execute: CampaignPublicationQueryExecutor = vi.fn(async (sql) => {
+    const statement = sql.join("?").trim();
+    calls.push(statement);
+    if (statement.startsWith("rollback to")) {
+      poisoned = false;
+      return [];
+    }
+    if (poisoned) throw new Error("aborted transaction");
+    if (statement.startsWith("savepoint") || statement.startsWith("release"))
+      return [];
+    if (statement.includes("load_campaign_members(")) return baseValue;
+    if (statement.includes("load_campaign_publication_batches("))
+      return [{ outcome: "loaded", row: null }];
+    if (statement === "fail facet") {
+      poisoned = true;
+      throw new Error("missing optional function");
+    }
+    if (statement === "later facet") return [];
+    throw new Error("unexpected SQL");
+  });
+  const transaction = vi.fn(
+    async <T>(
+      read: (execute: CampaignPublicationQueryExecutor) => Promise<T>,
+    ) => read(execute),
+  );
+  return {
+    port: createCampaignMembersRepository(transaction, factories),
+    transaction,
+    execute,
+    calls,
+  };
+}
+describe("one-handle publication snapshot", () => {
+  const enrichmentFacet = () => ({
+    generation: 7,
+    members: [
+      {
+        membershipId: id(10),
+        baseStatus: "pending_enrichment" as const,
+        attemptCount: 2,
+        summary: {
+          baseStatus: "pending_enrichment" as const,
+          bucket: "failed" as const,
+        },
+      },
+    ],
+    summary: { failedCount: 1, stillFindingCount: 0, currentGeneration: 7 },
+  });
+  const sendingFacet = () => ({
+    authorizationGeneration: 4,
+    members: [
+      {
+        membershipId: id(12),
+        baseStatus: "completed" as const,
+        replyId: id(90),
+        summary: {
+          baseStatus: "completed" as const,
+          bucket: "replied" as const,
+        },
+      },
+    ],
+    summary: { unmatchedReplyCount: null, providerStatus: "unknown" },
+  });
+  it.each([
+    { summary: null },
+    { summary: { failedCount: -1, stillFindingCount: 999 } },
+    { summary: { failedCount: 0, stillFindingCount: 1 } },
+    { summary: { failedCount: 1 } },
+    {
+      members: [
+        {
+          membershipId: id(10),
+          baseStatus: "pending_enrichment",
+          summary: { baseStatus: "pending_enrichment", bucket: "replied" },
+        },
+      ],
+    },
+  ])(
+    "isolates malformed Enrichment minimum contracts and retains later rich Sending fields: %j",
+    async (delta) => {
+      const invalid: CampaignMemberEnrichmentFacetRead = enrichmentFacet();
+      Object.assign(invalid, delta);
+      const later = sendingFacet();
+      const { port, calls } = setup(base, {
+        enrichment: () => ({
+          loadEnrichmentMemberFacets: async () => ({
+            kind: "available",
+            value: invalid,
+          }),
+        }),
+        sending: () => ({
+          loadMemberSendingFacets: async () => ({
+            kind: "available",
+            value: later,
+          }),
+        }),
+      });
+      const result = await port.loadCampaignMembersSnapshot(query);
+      expect(result).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          enrichment: { kind: "unavailable" },
+          sending: { kind: "available", value: later },
+          buckets: { still_finding: 1, failed: 0, replied: 1 },
+        },
+      });
+      expect(calls).toContain("rollback to savepoint publication_read");
+    },
+  );
+  it.each([
+    { summary: null },
+    { summary: { unmatchedReplyCount: -1 } },
+    { summary: { unmatchedReplyCount: Number.MAX_SAFE_INTEGER + 1 } },
+    { summary: {} },
+    {
+      members: [
+        {
+          membershipId: id(12),
+          baseStatus: "completed",
+          summary: { baseStatus: "completed", bucket: "queued" },
+        },
+      ],
+    },
+  ])(
+    "isolates malformed Sending minimum contracts and preserves earlier rich Enrichment fields: %j",
+    async (delta) => {
+      const invalid: CampaignMemberSendingFacetRead = sendingFacet();
+      Object.assign(invalid, delta);
+      const earlier = enrichmentFacet();
+      const { port } = setup(base, {
+        enrichment: () => ({
+          loadEnrichmentMemberFacets: async () => ({
+            kind: "available",
+            value: earlier,
+          }),
+        }),
+        sending: () => ({
+          loadMemberSendingFacets: async () => ({
+            kind: "available",
+            value: invalid,
+          }),
+        }),
+      });
+      expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          enrichment: { kind: "available", value: earlier },
+          sending: { kind: "unavailable" },
+          buckets: { still_finding: 0, failed: 1, status_unavailable: 1 },
+        },
+      });
+    },
+  );
+  it("counts all three members independently of its one visible row", async () => {
+    const { port, transaction } = setup();
+    const result = await port.loadCampaignMembersSnapshot(query);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        base: {
+          rows: [{ membershipId: id(10) }],
+          summary: { totalMembers: 3, pageCount: 3 },
+        },
+        buckets: { still_finding: 1, bounced: 1, status_unavailable: 1 },
+        enrichment: { kind: "unavailable" },
+        sending: { kind: "unavailable" },
+      },
+    });
+  });
+  it("keeps full summary at an empty out-of-range archived page", async () => {
+    const { port } = setup([
+      {
+        outcome: "loaded",
+        row: null,
+        summary: { ...summary, offset: 50, roleArchived: true },
+      },
+    ]);
+    expect(
+      await port.loadCampaignMembersSnapshot({ ...query, offset: 50 }),
+    ).toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        base: { roleArchived: true, rows: [], summary: { totalMembers: 3 } },
+        buckets: { bounced: 1, status_unavailable: 1 },
+      },
+    });
+  });
+  it("rolls back an optional failure before a later reader on the exact same handle", async () => {
+    let firstHandle: CampaignPublicationQueryExecutor | undefined;
+    const { port, execute, calls } = setup(base, {
+      enrichment: (handle) => {
+        firstHandle = handle;
+        return {
+          loadEnrichmentMemberFacets: async () => {
+            await handle`fail facet`;
+            throw new Error("unreachable");
+          },
+        };
+      },
+      sending: (handle) => ({
+        loadMemberSendingFacets: async (scoped) => {
+          expect(handle).toBe(firstHandle);
+          expect(scoped.campaignId).toBe(id(5));
+          await handle`later facet`;
+          return {
+            kind: "available",
+            value: {
+              members: [
+                {
+                  membershipId: id(12),
+                  baseStatus: "completed",
+                  summary: { baseStatus: "completed", bucket: "replied" },
+                },
+              ],
+              summary: { unmatchedReplyCount: 0 },
+            },
+          };
+        },
+      }),
+    });
+    const result = await port.loadCampaignMembersSnapshot(query);
+    expect(firstHandle).toBe(execute);
+    expect(
+      calls.indexOf("rollback to savepoint publication_read"),
+    ).toBeLessThan(calls.indexOf("later facet"));
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        enrichment: { kind: "unavailable" },
+        sending: { kind: "available" },
+        buckets: { replied: 1, status_unavailable: 0, bounced: 1 },
+      },
+    });
+  });
+  it("runs optional readers sequentially and preserves successful later facets", async () => {
+    const order: string[] = [];
+    const { port } = setup(base, {
+      exports: () => async () => {
+        order.push("exports");
+        return { kind: "unavailable" };
+      },
+      enrichment: () => ({
+        loadEnrichmentMemberFacets: async () => {
+          order.push("enrichment");
+          return {
+            kind: "available",
+            value: {
+              members: [
+                {
+                  membershipId: id(10),
+                  baseStatus: "pending_enrichment",
+                  summary: {
+                    baseStatus: "pending_enrichment",
+                    bucket: "failed",
+                  },
+                },
+              ],
+              summary: { failedCount: 1, stillFindingCount: 0 },
+            },
+          };
+        },
+      }),
+      sending: () => ({
+        loadMemberSendingFacets: async () => {
+          order.push("sending");
+          return { kind: "unavailable" };
+        },
+      }),
+    });
+    expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: { buckets: { failed: 1, still_finding: 0 } },
+    });
+    expect(order).toEqual(["exports", "enrichment", "sending"]);
+  });
+  it.each([
+    { members: [members[0], members[0], members[2]] },
+    { totalMembers: 2 },
+    { statusCounts: { ...counts, blocked: 2 } },
+    { roleId: id(99) },
+    { campaignId: null },
+    {
+      members: [
+        ...members,
+        { membershipId: id(13), status: "unrecognized", blockedReason: null },
+      ],
+    },
+  ])("refuses incoherent full-scope operands %#", async (delta) => {
+    const { port } = setup([
+      { outcome: "loaded", row: null, summary: { ...summary, ...delta } },
+      { outcome: "loaded", row, summary: null },
+    ]);
+    expect(await port.loadCampaignMembersSnapshot(query)).toEqual({
+      outcome: "unavailable",
+    });
+  });
+  it("rejects a wrong-base or cross-scope sibling claim without adopting its success", async () => {
+    for (const claimed of [
+      {
+        membershipId: id(10),
+        baseStatus: "completed" as const,
+        summary: {
+          baseStatus: "completed" as const,
+          bucket: "replied" as const,
+        },
+      },
+      {
+        membershipId: id(99),
+        baseStatus: "completed" as const,
+        summary: {
+          baseStatus: "completed" as const,
+          bucket: "replied" as const,
+        },
+      },
+    ]) {
+      const { port } = setup(base, {
+        sending: () => ({
+          loadMemberSendingFacets: async () => ({
+            kind: "available",
+            value: { members: [claimed], summary: { unmatchedReplyCount: 0 } },
+          }),
+        }),
+      });
+      expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          sending: { kind: "unavailable" },
+          buckets: { replied: 0, status_unavailable: 1 },
+        },
+      });
+    }
+  });
+  it.each(["actor_forbidden", "role_not_found"])(
+    "stops before optional reads on %s",
+    async (outcome) => {
+      const { port, calls } = setup([{ outcome, row: null, summary: null }]);
+      expect(await port.loadCampaignMembersSnapshot(query)).toEqual({
+        outcome,
+      });
+      expect(calls.some((sql) => sql.includes("publication_batches"))).toBe(
+        false,
+      );
+    },
+  );
+});

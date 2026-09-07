@@ -169,8 +169,10 @@ describe("evaluateCandidateTransition", () => {
           actor: member,
           from,
           reason: reasonFor(to),
-          sourceId: null,
-          sourceType: "review_action",
+          sourceId:
+            to === "published" ? "22222222-2222-4222-8222-222222222222" : null,
+          sourceType:
+            to === "published" ? "campaign_membership" : "review_action",
           to,
         });
         expect(result).toEqual({
@@ -179,8 +181,12 @@ describe("evaluateCandidateTransition", () => {
             actor: member,
             from,
             reason: reasonFor(to),
-            sourceId: null,
-            sourceType: "review_action",
+            sourceId:
+              to === "published"
+                ? "22222222-2222-4222-8222-222222222222"
+                : null,
+            sourceType:
+              to === "published" ? "campaign_membership" : "review_action",
             to,
           },
         });
@@ -267,8 +273,8 @@ describe("evaluateCandidateTransition", () => {
       actor: { kind: "system" },
       from: "cpl_approved",
       reason: "   ",
-      sourceId: null,
-      sourceType: "publication_batch",
+      sourceId: "22222222-2222-4222-8222-222222222222",
+      sourceType: "campaign_membership",
       to: "published",
     });
 
@@ -278,12 +284,40 @@ describe("evaluateCandidateTransition", () => {
         actor: { kind: "system" },
         from: "cpl_approved",
         reason: null,
-        sourceId: null,
-        sourceType: "publication_batch",
+        sourceId: "22222222-2222-4222-8222-222222222222",
+        sourceType: "campaign_membership",
         to: "published",
       },
     });
   });
+
+  it.each([
+    {
+      sourceType: "publication_batch",
+      sourceId: "22222222-2222-4222-8222-222222222222",
+    },
+    { sourceType: "campaign_membership", sourceId: null },
+    { sourceType: "campaign_membership", sourceId: " " },
+  ])(
+    "refuses publication without a membership source: $sourceType/$sourceId",
+    (source) => {
+      expect(
+        evaluateCandidateTransition({
+          actor: member,
+          from: "cpl_approved",
+          to: "published",
+          reason: null,
+          ...source,
+        }),
+      ).toEqual({
+        ok: false,
+        error: {
+          kind: "validation",
+          code: "candidate_transition_source_required",
+        },
+      });
+    },
+  );
 
   it("requires a source type so every event stays attributable", () => {
     expect(
