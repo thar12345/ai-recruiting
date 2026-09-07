@@ -282,7 +282,10 @@ export function SequencePreview({
           {t("preview.title")}
         </h3>
         {unsaved ? (
-          <Badge variant="warning">
+          <Badge
+            className="h-auto min-h-5 max-w-full whitespace-normal"
+            variant="warning"
+          >
             <PenLineIcon aria-hidden="true" data-icon="inline-start" />
             {t("preview.unsavedMarker")}
           </Badge>
@@ -295,7 +298,10 @@ export function SequencePreview({
 
       {placeholder ? (
         <div className="flex flex-col gap-1">
-          <Badge variant="warning">
+          <Badge
+            className="h-auto min-h-5 max-w-full whitespace-normal"
+            variant="warning"
+          >
             <CircleAlertIcon aria-hidden="true" data-icon="inline-start" />
             {t("preview.placeholderBadge")}
           </Badge>
