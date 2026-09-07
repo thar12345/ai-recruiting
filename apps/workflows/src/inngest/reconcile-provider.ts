@@ -18,6 +18,8 @@ import {
 } from "@provena/database";
 
 import { workflowsLogger } from "../observability";
+import type { EnrichmentDeliveryDatabase } from "./enrichment-delivery";
+import { recoverEnrichmentDeliveries } from "./enrichment-recovery";
 
 /**
  * The reconcile wake carries no schema, on the same terms as the outbox scan:
@@ -45,7 +47,8 @@ export interface ReconcileProviderDependencies {
 
 export type ReconcileProviderDatabase = OperatorAlertPort &
   ProviderEffectStore &
-  SendingSyncDatabaseStore;
+  SendingSyncDatabaseStore &
+  EnrichmentDeliveryDatabase;
 
 const productionDependencies: ReconcileProviderDependencies = Object.freeze({
   correlationId: randomUUID,
@@ -85,6 +88,13 @@ export function createReconcileProvider(
       triggers: [providerReconcileRequestedTrigger, cron("*/15 * * * *")],
     },
     async ({ step }) => {
+      // Independent durable steps: a Crust recovery outage cannot throw into the
+      // existing Instantly retry policy, and an Instantly outage cannot starve it.
+      const enrichment = await recoverEnrichmentDeliveries(
+        database,
+        step,
+        dependencies.correlationId(),
+      );
       const summary = await step.run(
         "sync-sending-infrastructure",
         async (): Promise<SendingSyncCounts> => {
@@ -113,19 +123,34 @@ export function createReconcileProvider(
           }
         },
       );
-      workflowsLogger.info(
-        {
-          ambiguous_count: summary.ambiguous,
-          configured_count: summary.configured,
-          failed_count: summary.failed,
-          identity_patched_count: summary.identityPatched,
-          listed_count: summary.listed,
-          observed_count: summary.observed,
-          probed_count: summary.probed,
-          skipped_count: summary.skipped,
-        },
-        "provider_reconcile_completed",
-      );
+      await step.run("record-provider-reconcile-summary", () => {
+        workflowsLogger.info(
+          {
+            outcome: enrichment.outcome,
+            batches_examined: enrichment.batchesExamined,
+            work_items_examined: enrichment.workItemsExamined,
+            acknowledged_count: enrichment.acknowledged,
+            accepted_ack_unknown_count: enrichment.acceptedAckUnknown,
+            stale_count: enrichment.stale,
+            unavailable_count: enrichment.unavailable,
+          },
+          "enrichment_recovery_completed",
+        );
+        workflowsLogger.info(
+          {
+            ambiguous_count: summary.ambiguous,
+            configured_count: summary.configured,
+            failed_count: summary.failed,
+            identity_patched_count: summary.identityPatched,
+            listed_count: summary.listed,
+            observed_count: summary.observed,
+            probed_count: summary.probed,
+            skipped_count: summary.skipped,
+          },
+          "provider_reconcile_completed",
+        );
+        return null;
+      });
       return summary;
     },
   );

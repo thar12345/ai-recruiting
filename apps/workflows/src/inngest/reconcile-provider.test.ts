@@ -41,6 +41,23 @@ const inboxId = testUuid(0x3302);
 
 /** The worker handle's flat members over the in-memory fakes. */
 class FakeReconcileDatabase implements ReconcileProviderDatabase {
+  recoverEnrichmentWork = vi
+    .fn<ReconcileProviderDatabase["recoverEnrichmentWork"]>()
+    .mockResolvedValue({
+      batchesExamined: 0,
+      workItemsExamined: 0,
+      parentDeliveries: [],
+      childDeliveries: [],
+    });
+  reserveEnrichmentDelivery = vi
+    .fn<ReconcileProviderDatabase["reserveEnrichmentDelivery"]>()
+    .mockResolvedValue({ outcome: "unavailable" });
+  acknowledgeEnrichmentDelivery = vi
+    .fn<ReconcileProviderDatabase["acknowledgeEnrichmentDelivery"]>()
+    .mockResolvedValue({ outcome: "stale" });
+  loadEnrichmentIntent = vi
+    .fn<ReconcileProviderDatabase["loadEnrichmentIntent"]>()
+    .mockResolvedValue({ outcome: "unavailable" });
   readonly alerts = new RecordingOperatorAlerts();
   readonly idempotency = new InMemoryProviderIdempotency();
   readonly store: InMemorySendingSyncStore;
@@ -158,6 +175,7 @@ describe("reconcile provider", () => {
     expect(logged.map(({ message }) => message)).toEqual([
       "sending_sync_probe",
       "sending_sync_completed",
+      "enrichment_recovery_completed",
       "provider_reconcile_completed",
     ]);
     expect(logged[0]?.fields).toEqual({
@@ -244,5 +262,40 @@ describe("reconcile provider", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({ probed: 0 });
+  });
+
+  it("contains enrichment recovery failure without retrying Instantly", async () => {
+    database.recoverEnrichmentWork.mockRejectedValue(
+      new Error("synthetic private driver detail"),
+    );
+    const probe = vi.spyOn(database, "recordProviderConnectionProbe");
+    const result = await run(reconciler(null));
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ probed: 0 });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(
+      logged.find((entry) => entry.message === "enrichment_recovery_completed")
+        ?.fields,
+    ).toMatchObject({ outcome: "unavailable", unavailable_count: 1 });
+    expect(JSON.stringify(logged)).not.toContain("private driver");
+  });
+
+  it("runs the independent recovery scan even when Instantly fails", async () => {
+    const failing = {
+      ...database,
+      recordProviderConnectionProbe: vi
+        .fn()
+        .mockRejectedValue(new Error("offline")),
+    };
+    const result = await run(reconciler(null, failing));
+    expect(result.error).toMatchObject({
+      message: "provider_reconcile_failed",
+    });
+    expect(database.recoverEnrichmentWork).toHaveBeenCalledTimes(1);
+    expect(database.recoverEnrichmentWork).toHaveBeenCalledWith({
+      batchLimit: 100,
+      workItemLimit: 100,
+      correlationId,
+    });
   });
 });
