@@ -711,7 +711,7 @@ async function exercise(
 export async function verifyEnrichmentIntegration(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) {
-    console.error("Synthetic enrichment verification stage: prepare.");
+    console.error("provena_enrichment_runtime_stage:prepare");
     throw new Error(failureMessage);
   }
   const owner = new Client({
@@ -727,7 +727,9 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
   let connected = false;
   let ownsGate = false;
   let failed = false;
-  let stage = "topology";
+  let stage: "topology" | "empty-state" | "exercise" = "topology";
+  let failureStage: "topology" | "empty-state" | "exercise" | "cleanup" | null =
+    null;
   const termination = new AbortController();
   const stop = () => {
     failed = true;
@@ -740,7 +742,6 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
     );
     assert.ok("state" in topology && topology.state === "ready");
     termination.signal.throwIfAborted();
-    stage = "connect";
     await owner.connect();
     connected = true;
     stage = "empty-state";
@@ -766,7 +767,7 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
       termination.signal,
     );
   } catch {
-    console.error(`Synthetic enrichment verification stage: ${stage}.`);
+    failureStage = stage;
     failed = true;
   } finally {
     if (web)
@@ -784,7 +785,6 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
         providerId,
         ownsGate,
       ).catch(() => {
-        console.error("Synthetic enrichment verification stage: cleanup.");
         failed = true;
       });
     if (connected)
@@ -794,5 +794,10 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
     if (!prepared.session.dispose()) failed = true;
     process.removeListener("SIGTERM", stop);
   }
-  if (failed) throw new Error(failureMessage);
+  if (failed) {
+    console.error(
+      `provena_enrichment_runtime_stage:${failureStage ?? "cleanup"}`,
+    );
+    throw new Error(failureMessage);
+  }
 }
