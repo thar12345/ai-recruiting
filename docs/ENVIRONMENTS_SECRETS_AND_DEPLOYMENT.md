@@ -215,8 +215,12 @@ After H4 approval, prompt activation in the verified local project is a narrow
 configuration exception. `pnpm local:ai:prompts -- preview` is read-only. The
 activation form accepts only the checked A4 IDs and changes only their one-way
 lifecycle timestamps under the local lifecycle lock. It neither writes an
-environment file nor enables either A4 switch. New prompt definitions and all
-hosted prompt activation still require reviewed forward migrations. Follow the
+environment file nor enables either A4 switch. New prompt definitions require
+reviewed forward migrations. The verified empty staging upgrade may activate
+the existing reviewed prompts through the
+[staging owner command](../scripts/infrastructure/activate-staging-strategy-prompts.ts),
+with exact content-hash and lifecycle checks; production activation remains a
+separate release decision. Follow the
 exact command, IDs, hashes, evidence and rollback procedure in the
 [A4 provider activation preflight](./OPERATIONS_RUNBOOKS.md#a4-provider-activation-preflight).
 
@@ -643,6 +647,16 @@ For staging and production:
 10. Record release SHA, database window, runtime ranges, prior/candidate
     deployment IDs, Inngest sync result, and neutral canary result in the GitHub
     deployment summary.
+
+Staging first requires successful `CI` and `Database` push runs for the exact
+release SHA. Its hosted provisioner uses migration/runtime verification rather
+than fixture-writing pgTAP tests; the required Database CI job owns fresh-schema
+fixture and inactive-seed assertions. The
+[empty staging contract upgrade](../infrastructure/vercel/README.md#empty-staging-contract-upgrade)
+is a separately selected, staging-only exception to the additive serving-runtime
+preflight. It requires closed Auth and an unused database, supports only the
+reviewed `20260827114317` to `20260904200000` floor change, and recovers forward.
+It neither resets hosted data nor changes the normal production release.
 
 An authenticated synthetic command plus signed fixture callback, inbox/outbox,
 and audit-event evidence arrives with the full-stack feature that owns those

@@ -475,6 +475,13 @@ For every incident:
 
 ## Runbook: failed application release
 
+For an explicitly selected empty staging contract upgrade, use the
+[forward recovery procedure](../infrastructure/vercel/README.md#empty-staging-contract-upgrade).
+The old applications may no longer support the schema. Keep Auth closed, retain
+any promoted candidate and applied migration, and rerun the release after the
+failure is corrected. The ordinary rollback steps below apply to additive
+releases with compatible predecessors.
+
 1. Stop the release before the next deployable when a migration, readiness, sync, or smoke gate fails.
 2. Record Git SHA, schema revision, Vercel deployment IDs, and failing check.
 3. If migration did not apply, fix and rerun the protected release; do not deploy apps expecting it.
