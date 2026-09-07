@@ -121,5 +121,7 @@ static contract test. Read-only hosted emptiness, parameterized query, and
 admission-hook checks passed. PR `296` CI `34069154228` and Database
 `34069154248` passed, followed by both merged-main checks listed above.
 The concurrency follow-up's targeted Strategy-agent suite passed all 13 tests.
-Its complete checks are running in an isolated checkout with the committed
-Supabase defaults; the private local Google configuration and data are preserved.
+Its `pnpm check` passed in an isolated checkout with the committed Supabase
+defaults, including all test suites and both app builds. The private local
+Google configuration and data are preserved. Exact-PR GitHub CI and Database
+checks will provide browser and database/foundation evidence before merge.
