@@ -155,3 +155,7 @@ export {
 } from "./enrichment-repository-values.ts";
 
 export { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
+export {
+  createEnrichmentConnectionRepository,
+  createEnrichmentDiscoveryProbeRepository,
+} from "./enrichment-connection-repository.ts";

@@ -1,3 +1,4 @@
+import { verifyEnrichmentConnectionDatabaseAccess } from "./verify-enrichment-connection-database-access.ts";
 import { randomUUID } from "node:crypto";
 import { verifyEnrichmentDatabaseAccess } from "./verify-enrichment-database-access.ts";
 import { verifyPublicationDatabaseAccess } from "./verify-publication-database-access.ts";
@@ -1576,6 +1577,11 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       localWebDatabaseUrl,
     );
     await verifyEnrichmentDatabaseAccess(
+      resolveLocalDatabaseConnectionUrl(),
+      localWebDatabaseUrl,
+      localWorkerDatabaseUrl,
+    );
+    await verifyEnrichmentConnectionDatabaseAccess(
       resolveLocalDatabaseConnectionUrl(),
       localWebDatabaseUrl,
       localWorkerDatabaseUrl,

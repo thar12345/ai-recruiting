@@ -407,7 +407,8 @@ history. Its per-Member dismissal survives reload and preserves history. Pending
 members refresh every twenty seconds while visible, pausing behind dialogs and
 sheets. Missing sibling details are explicitly unavailable, and archived history
 has no mutation controls. There is still no public Publish action, production candidate
-creation command, enrichment consumer or sending path. The mutually exclusive generic, A2, A3,
+creation command or sending path. The registered enrichment parent and child
+are described below. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
 server. It also exercises transcript storage, initial Role Brain generation and
@@ -627,8 +628,9 @@ Inngest Dev Server shows registered functions, events, runs, retries, steps,
 and output.
 
 The Contact Enrichment discovery factory in
-`apps/workflows/src/lib/contact-enrichment.ts` is tested but has no runtime
-caller. With the optional workflows-only `CRUSTDATA_API_KEY`, it reads Crust's
+`apps/workflows/src/lib/contact-enrichment.ts` is used by the publication parent
+and existing provider reconciler through their shared persisted probe. With the
+optional workflows-only `CRUSTDATA_API_KEY`, it reads Crust's
 permissions and credits through at most two bounded GETs; without it, it returns
 the unavailable port. It requires explicit endpoint, personal-email and
 per-address status grants, preserves partial evidence and unknown credits, and
@@ -637,11 +639,32 @@ Protected admission and settlement now exist in
 `20260907053807_contact_enrichment_ledger.sql`. The database binds work to exact
 publication intent and Retry generations, enforces Membership retry budgets,
 Person spacing and concurrency, and the global call gate. It atomically settles provider-effect evidence with contact selection,
-Membership state and permit release. The application executor is injected and
-has no registered worker caller. Admission requires a fresh explicit account
-proof; its scheduled writer and the persisted Settings health projection are
-not wired yet. Missing proof waits without spending or reporting a false miss.
-No paid runtime path is activated.
+Membership state and permit release. The registered `enrich-campaign-member-v1`
+child consumes the strict IDs-only delivery event. Its sensitive application
+operation checks the delivery, obtains exact-ordinal-fenced admission, calls once
+and settles atomically. Provider data and raw errors stay inside that operation;
+waits and transport retries always re-enter admission. The separate
+`lib/enrichment-member-provider.ts` factory selects the Crust adapter only with
+the existing workflows key and otherwise returns the unavailable port. Admission
+requires a fresh explicit account proof written through
+`20260907085155_provider_connection_probe_crust.sql`. Settings reads the protected
+connection health and known or unknown credits; cohort figures remain unavailable.
+The registered
+`enrich-publication-v1` reloads exact canonical intent, registers its generation
+and fans out the complete bounded IDs-only work set through reserved delivery
+ordinals. The existing reconciler consumes independent bounded parent/child
+recovery scans before its Instantly step. Recovery preserves the original outbox
+intent and cannot directly redispatch a possibly paid attempt. Production parent
+discovery shares a thirty-second lease and fifteen-minute minimum cadence with
+the scheduled probe. A stable request identity cannot dispatch again on replay;
+retained safe evidence can retry settlement independently of Instantly. A positive
+discovery charge persists a stop and clears proof. Admission locks the connection
+after the global call gate, so billing/revocation and proof expiry cannot race
+the admission decision. Neither a healthy probe nor recovery clears a batch hold.
+Missing proof waits without spending or reporting a false miss. This source
+registration does not activate a hosted provider or establish end-to-end
+publication. See [the worker contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership)
+for ordinal fencing, wait recovery and transport-budget boundaries.
 Provider-free tests blank this key even when a local environment contains it.
 
 The separate manual `scripts/providers/crustdata-probe.ts` defaults to a

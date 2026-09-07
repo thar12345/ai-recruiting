@@ -199,3 +199,182 @@ describe("SettingsScreen member allowlist", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("prepared Crust connection card", () => {
+  const health = {
+    provider: "crust" as const,
+    status: "connected" as const,
+    lastHealthCheckAt: "2026-09-07T12:00:00.000Z",
+    lastErrorCode: null,
+  };
+  function crustCard(): HTMLElement {
+    const card = screen
+      .getByText("Crust Data")
+      .closest<HTMLElement>("[data-slot='card']");
+    if (card === null) throw new Error("Missing Crust card");
+    return card;
+  }
+  function renderCrust(
+    enrichment: import("@/features/settings/settings-enrichment-data").SettingsEnrichmentView,
+    sending: SettingsConnectionView | null = connection(),
+    members: null | readonly [] = [],
+  ) {
+    renderWithIntl(
+      <SettingsScreen
+        connection={sending}
+        enrichment={enrichment}
+        currentMemberId={currentMemberId}
+        members={members}
+      />,
+    );
+    return within(crustCard());
+  }
+  const figures = { outcome: "unavailable" as const };
+  it("remains absent until the M5 page supplies its protected read", () => {
+    render(connection());
+    expect(screen.queryByText("Crust Data")).not.toBeInTheDocument();
+  });
+  it("SE1 names no row as not configured, with no invented historical figures", () => {
+    const card = renderCrust({
+      health: { ...health, status: "pending", lastHealthCheckAt: null },
+      credits: { outcome: "available", remaining: null },
+      figures,
+    });
+    expect(card.getByText("Not configured")).toBeInTheDocument();
+    expect(
+      card.getByText("Provena has not checked this connection yet."),
+    ).toBeInTheDocument();
+    expect(
+      card.queryByText("Verified personal email rate"),
+    ).not.toBeInTheDocument();
+    expect(
+      card.queryByText(/No enrichment attempts|0 of 100|0%/),
+    ).not.toBeInTheDocument();
+  });
+  it.each([null, 42, 12.5])(
+    "SE2 shows the observed balance %s while historical figures remain unavailable",
+    (remaining) => {
+      const card = renderCrust({
+        health,
+        credits: { outcome: "available", remaining },
+        figures,
+      });
+      expect(card.getByText("Connected")).toHaveAttribute(
+        "data-variant",
+        "success",
+      );
+      expect(card.getByText(/^Last checked /)).toBeInTheDocument();
+      expect(
+        card.getByText("Enrichment figures are temporarily unavailable."),
+      ).toBeInTheDocument();
+      expect(
+        card.getByText(
+          remaining === null
+            ? "Credits not reported."
+            : `${remaining} credits remaining.`,
+        ),
+      ).toBeInTheDocument();
+      expect(
+        crustCard().querySelector('[aria-live="polite"][aria-atomic="true"]'),
+      ).not.toBeNull();
+      expect(
+        card.queryByText(/No enrichment attempts|0 of 100|0%/),
+      ).not.toBeInTheDocument();
+    },
+  );
+  it.each([
+    [
+      "provider_not_entitled",
+      "Contact enrichment isn't enabled on the account.",
+    ],
+    [
+      "provider_credits_exhausted",
+      "The Crust Data account has no credits left.",
+    ],
+    [
+      "provider_discovery_billed",
+      "Crust Data charged for an account check. Further checks are paused until Provena reviews the charge.",
+    ],
+  ] as const)(
+    "SE3/SE4 renders %s as amber with recovery guidance",
+    (lastErrorCode, reason) => {
+      const card = renderCrust({
+        health: { ...health, status: "degraded", lastErrorCode },
+        credits: { outcome: "available", remaining: 0 },
+        figures,
+      });
+      expect(card.getByText("Degraded")).toHaveAttribute(
+        "data-variant",
+        "warning",
+      );
+      expect(card.getByRole("alert")).toHaveTextContent(reason);
+      expect(card.getByRole("alert")).toHaveTextContent(
+        "Retry the batch from the Role's Outreach tab once this is fixed.",
+      );
+      expect(card.getByText("0 credits remaining.")).toBeInTheDocument();
+      expect(
+        card.queryByText("No enrichment attempts yet."),
+      ).not.toBeInTheDocument();
+    },
+  );
+  it.each([
+    [
+      "provider_authentication_failed",
+      "The provider refused Provena's credential.",
+    ],
+    [
+      "provider_not_configured",
+      "The provider is not configured for this environment.",
+    ],
+  ] as const)(
+    "SE5 preserves disconnected %s in red",
+    (lastErrorCode, reason) => {
+      const card = renderCrust({
+        health: { ...health, status: "disconnected", lastErrorCode },
+        credits: { outcome: "unavailable" },
+        figures,
+      });
+      expect(card.getByText("Disconnected")).toHaveAttribute(
+        "data-variant",
+        "destructive",
+      );
+      expect(card.getByRole("alert")).toHaveTextContent(
+        `${reason} Provena has been notified.`,
+      );
+      expect(card.queryByText("Degraded")).not.toBeInTheDocument();
+    },
+  );
+  it("SE6 keeps an independently readable balance when health and allowlist fail", () => {
+    const card = renderCrust(
+      {
+        health: null,
+        credits: { outcome: "available", remaining: 7 },
+        figures,
+      },
+      connection(),
+      null,
+    );
+    expect(card.getByText("Status unavailable")).toHaveAttribute(
+      "data-variant",
+      "secondary",
+    );
+    expect(card.getByText("7 credits remaining.")).toBeInTheDocument();
+    expect(within(instantlyCard()).getByText("Connected")).toBeInTheDocument();
+    expect(
+      screen.getByText("Member access is temporarily unavailable. Try again."),
+    ).toBeInTheDocument();
+  });
+  it("keeps Crust health readable when Instantly and credit reads fail", () => {
+    const card = renderCrust(
+      { health, credits: { outcome: "unavailable" }, figures },
+      null,
+    );
+    expect(card.getByText("Connected")).toBeInTheDocument();
+    expect(
+      card.getByText("Credits remaining are temporarily unavailable."),
+    ).toBeInTheDocument();
+    expect(
+      within(instantlyCard()).getByText("Status unavailable"),
+    ).toBeInTheDocument();
+  });
+});

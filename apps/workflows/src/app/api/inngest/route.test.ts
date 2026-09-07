@@ -14,6 +14,8 @@ import {
 import { createOpenAIStrategyGenerator } from "@provena/integrations/strategy/openai";
 import { createOpenAIStrategyAgent } from "@provena/integrations/strategy/openai-agent";
 
+vi.mock("server-only", () => ({}));
+
 const strategyAdapterMocks = vi.hoisted(() => ({
   agent: { respond: vi.fn() },
   generator: { generate: vi.fn() },
@@ -142,7 +144,7 @@ import { GET, PUT } from "./route";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 
 describe("Inngest serve route", () => {
-  it("exposes the canary plus the exact isolated A2/A3/A4 jobs, the drafting agent, the provider reconciler, and the sending provisioner in local mode", async () => {
+  it("exposes the canary plus the exact isolated A2/A3/A4 jobs, the drafting agent, the provider reconciler, the sending provisioner, and the publication/member enrichment workers in local mode", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
         headers: { Accept: "application/json" },
@@ -153,7 +155,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 20,
+      function_count: 23,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -185,7 +187,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the twenty function ids the deploy workflows assert", async () => {
+  it("registers exactly the twenty-three function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -221,6 +223,9 @@ describe("Inngest serve route", () => {
         ["provena-workflows-draft-campaign-copy-v1", 1],
         ["provena-workflows-draft-campaign-copy-v1-failure", 1],
         ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
+        ["provena-workflows-enrich-campaign-member-v1", 1],
+        ["provena-workflows-enrich-campaign-member-v1-failure", 1],
+        ["provena-workflows-enrich-publication-v1", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-role-brain-diff-v1", 1],

@@ -2,7 +2,42 @@ import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import test from "node:test";
 
-import { requireAvailableLocalPorts } from "./verify-workflow-runtime.js";
+import {
+  parseEnrichmentIntegrationFailureStage,
+  requireAvailableLocalPorts,
+  waitForCompletedRun,
+} from "./verify-workflow-runtime.js";
+
+test("enrichment diagnostics expose only exact fixed stage markers", () => {
+  for (const stage of [
+    "prepare",
+    "topology",
+    "empty-state",
+    "exercise",
+    "cleanup",
+  ]) {
+    assert.equal(
+      parseEnrichmentIntegrationFailureStage(
+        `provena_enrichment_runtime_stage:${stage}\n`,
+      ),
+      stage,
+    );
+  }
+  for (const value of [
+    "synthetic-private-response",
+    "provena_enrichment_runtime_stage:exercise",
+    "provena_enrichment_runtime_stage:unknown",
+    "provena_enrichment_runtime_stage:exercise synthetic-private-response",
+    "synthetic-private-response provena_enrichment_runtime_stage:exercise",
+  ])
+    assert.equal(parseEnrichmentIntegrationFailureStage(value), null);
+  assert.equal(
+    parseEnrichmentIntegrationFailureStage(
+      "synthetic-private-response\nprovena_enrichment_runtime_stage:cleanup\nsynthetic-stack",
+    ),
+    "cleanup",
+  );
+});
 
 test("the workflow smoke refuses an occupied port without stopping its owner", async () => {
   const owner = createServer();
@@ -19,5 +54,94 @@ test("the workflow smoke refuses an occupied port without stopping its owner", a
     await new Promise<void>((resolve, reject) => {
       owner.close((error) => (error === undefined ? resolve() : reject(error)));
     });
+  }
+});
+
+function completedRun(output?: Readonly<Record<string, unknown>>) {
+  return {
+    data: {
+      status: "COMPLETED",
+      app: { id: "provena-workflows" },
+      function: { id: "reconcile-provider-v1" },
+      ...(output === undefined ? {} : { output }),
+    },
+  };
+}
+
+test("completed status waits for the same run's final output without reinvoking", async () => {
+  let clock = 0;
+  const reads: string[] = [];
+  const finalOutput = { probed: 0, observed: 0 };
+  const states = [
+    { data: { status: "RUNNING" } },
+    completedRun(),
+    completedRun(),
+    completedRun(finalOutput),
+  ];
+  const output = await waitForCompletedRun(
+    "synthetic-run",
+    "reconcile-provider-v1",
+    1_000,
+    {
+      now: () => clock,
+      read: (id) => {
+        reads.push(id);
+        return states.shift();
+      },
+      wait: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    },
+  );
+  assert.deepEqual(output, finalOutput);
+  assert.deepEqual(
+    reads,
+    Array.from({ length: 4 }, () => "synthetic-run"),
+  );
+  assert.equal(clock, 750);
+});
+
+test("missing final output exhausts the original deadline", async () => {
+  let clock = 0;
+  let reads = 0;
+  await assert.rejects(
+    waitForCompletedRun("synthetic-run", "reconcile-provider-v1", 500, {
+      now: () => clock,
+      read: () => {
+        reads++;
+        return completedRun();
+      },
+      wait: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    }),
+  );
+  assert.equal(reads, 2);
+  assert.equal(clock, 500);
+});
+
+test("terminal failures and wrong run identity refuse before another poll", async () => {
+  for (const response of [
+    { data: { status: "FAILED" } },
+    { data: { status: "CANCELLED" } },
+    { data: { ...completedRun().data, app: { id: "other-app" } } },
+    { data: { ...completedRun().data, function: { id: "other-function" } } },
+  ]) {
+    let reads = 0;
+    let waits = 0;
+    await assert.rejects(
+      waitForCompletedRun("synthetic-run", "reconcile-provider-v1", 500, {
+        now: () => 0,
+        read: () => {
+          reads++;
+          return response;
+        },
+        wait: async () => {
+          waits++;
+        },
+      }),
+    );
+    assert.equal(reads, 1);
+    assert.equal(waits, 0);
   }
 });

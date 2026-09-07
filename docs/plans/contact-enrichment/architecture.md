@@ -212,10 +212,17 @@ never upgrading and never acquiring an earlier rank after a later one:
    approval or client tick after a valid Publish; it checks current lifecycle.
 4. Global `app.people FOR NO KEY UPDATE`, in UUID order.
 5. Safety subjects → sending domains/inboxes/ledger → candidacies → contact
-   methods → memberships → enrichment work items → call gate → enrichment
-   attempts → provider-effect idempotency rows → Sending descendants. Audit and
+   methods → memberships → enrichment work items → call gate → global Crust
+   provider connection → enrichment attempts → provider-effect idempotency rows → Sending descendants. Audit and
    outbox inserts last. Skip unused ranks. Existing rows within each table are
    locked in UUID order; the common safety/ledger composite order still applies.
+
+**Engineering clarification — 2026-09-07 (M4/M5).** M4 holds the global Crust
+connection from the post-gate proof check through attempt admission and samples
+fresh time after its lock. M5 takes only the connection and then audit; it never
+takes the gate, batch, Person or other ancestors afterward. The connection lock
+serializes admission against billing/revocation, while the final pre-write
+freshness check refuses a proof that expires during preceding reads.
 
 IDs may be pre-read only to discover this set; authoritative status, suppression,
 selection and ownership predicates are re-read after locking. The Person guard
@@ -461,10 +468,13 @@ Instantly results and grants unchanged. Merge only the caller-owned versioned
 observation keys into `config_json`; preserve sibling Sending webhook keys and a
 revoked row. Crust keys include credits remaining, endpoint/required-field
 entitlement and effective RPM. `private.load_enrichment_connection_summary`
-serves active Members. A separate never-throwing `probe-crust` step in existing
-fifteen-minute `reconcile-provider-v1` has its own bounded deadline and never
-inherits the Instantly step's eight retries or 200-second budget. Free calls are
-still bounded and share discovered provider cooldown information where relevant.
+serves active Members. The shared Crust coordinator and the existing Instantly
+step are scheduled independently in fifteen-minute `reconcile-provider-v1`.
+Crust network observation has its own at-most-ten-second deadline and one durable
+admission; it never inherits Instantly's 200-second budget or repeats HTTP under
+its eight-retry workflow policy. Only retained, content-free settlement/billing
+evidence is retried by the workflow. Either provider can checkpoint while the
+other retries. Free calls share discovered provider cooldown information.
 If discovery becomes billed, stop its fifteen-minute schedule until a reviewed
 daily gate is configured; do not silently incur that charge.
 
@@ -493,6 +503,47 @@ summary through the database repository and renders the existing second
 user-facing copy stays in `apps/web/messages/en.json`. No row reads "Not
 configured" as a synonym for observed disconnected. Figures remain readable when
 health fails independently. No new page, dialog, address list or configuration UI.
+
+**Engineering clarification — 2026-09-07 (CE-06/M5).** Scheduled and parent
+preflight discovery share one durable connection lease and cooldown. Each
+workflow checkpoints its safe token and canonical request time once. Under the
+connection lock, M5 refuses a request older than thirty seconds or more than five
+seconds ahead of the database clock, and refuses any request at or below the
+latest accepted request-time watermark; equal timestamps do not admit another
+call. It retains only that latest token/time, and repeated tokens never admit,
+even after lease expiry or cooldown. Stale or skewed requests defer safely,
+without inventing an account halt or healthy discovery. A new free
+probe owns a 30-second lease around CE-02's at-most-ten-second account read; both
+entry points observe a fifteen-minute minimum cooldown, extended by a validated
+provider reset. A replay cannot dispatch again. An expired unsettled lease
+becomes unknown and clears admission proof; it does not create a permanent
+no-recovery state. Healthy settlement requires the exact current token and an
+unexpired lease under the connection lock. The strictly validated M4 admission
+proof keeps its original observation time and expires within fifteen minutes;
+only full CE-02 success creates it. Partial, malformed, failed and billed
+observations grant no admission. Safe account observations survive as durable
+workflow evidence before settlement retries, so a lost settlement response
+reuses the observation rather than repeating network work.
+
+A validated positive usage receipt also invokes a worker-only monotonic billing
+latch on the canonical global Crust connection, independent of lease validity.
+The receipt contains only the closed CE-02 discovery stage, positive credits and
+correlation/connection IDs. `permissions` names the stage that reads
+`/account/endpoints?path=/person/contact/enrich`; `credits` reads
+`/account/credits`. Neither label adds a provider endpoint. The latch preserves
+its first safe receipt, clears admission proof and refuses both parent and
+scheduled probes until environment-owned review. It never restores health,
+clears a batch hold or grants a new call. There is no issued-token history or
+new discovery ledger.
+
+K1 remains exact: a revoked connection row, including every configuration key,
+is never overwritten. A late positive billing receipt against that row appends
+only a redacted audit and returns revoked. Revocation already blocks all probes.
+Environment-owned reactivation must review that late-billing evidence; the
+application never reads audits as an admission rule. These are implementation
+safety boundaries, not a new operator approval gate for ordinary local work.
+The CE-06 source now includes M5 persistence and shared parent/cron composition;
+actual fault/browser acceptance remains required.
 
 ### 3.6 S6 — bounce invalidation (migration #7)
 

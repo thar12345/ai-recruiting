@@ -1,7 +1,8 @@
 // @vitest-environment node
 
-import { InngestTestEngine } from "@inngest/test";
+import { inngestCheckpoints } from "../test/inngest-checkpoints";
 import { Inngest } from "inngest";
+import type { ContactEnrichmentDiscoveryPort } from "@provena/application";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -41,6 +42,32 @@ const inboxId = testUuid(0x3302);
 
 /** The worker handle's flat members over the in-memory fakes. */
 class FakeReconcileDatabase implements ReconcileProviderDatabase {
+  reserveEnrichmentDiscoveryProbe = vi
+    .fn<ReconcileProviderDatabase["reserveEnrichmentDiscoveryProbe"]>()
+    .mockResolvedValue({ outcome: "unavailable" });
+  settleEnrichmentDiscoveryProbe = vi
+    .fn<ReconcileProviderDatabase["settleEnrichmentDiscoveryProbe"]>()
+    .mockResolvedValue({ outcome: "unavailable" });
+  latchEnrichmentDiscoveryBilling = vi
+    .fn<ReconcileProviderDatabase["latchEnrichmentDiscoveryBilling"]>()
+    .mockResolvedValue({ outcome: "unavailable" });
+  recoverEnrichmentWork = vi
+    .fn<ReconcileProviderDatabase["recoverEnrichmentWork"]>()
+    .mockResolvedValue({
+      batchesExamined: 0,
+      workItemsExamined: 0,
+      parentDeliveries: [],
+      childDeliveries: [],
+    });
+  reserveEnrichmentDelivery = vi
+    .fn<ReconcileProviderDatabase["reserveEnrichmentDelivery"]>()
+    .mockResolvedValue({ outcome: "unavailable" });
+  acknowledgeEnrichmentDelivery = vi
+    .fn<ReconcileProviderDatabase["acknowledgeEnrichmentDelivery"]>()
+    .mockResolvedValue({ outcome: "stale" });
+  loadEnrichmentIntent = vi
+    .fn<ReconcileProviderDatabase["loadEnrichmentIntent"]>()
+    .mockResolvedValue({ outcome: "unavailable" });
   readonly alerts = new RecordingOperatorAlerts();
   readonly idempotency = new InMemoryProviderIdempotency();
   readonly store: InMemorySendingSyncStore;
@@ -110,6 +137,7 @@ describe("reconcile provider", () => {
   function reconciler(
     provider: FakeSendingInfrastructureProvider | null,
     target: ReconcileProviderDatabase = database,
+    discovery?: ContactEnrichmentDiscoveryPort,
   ) {
     return createReconcileProvider(
       new Inngest({ id: "reconcile-provider-test", isDev: true }),
@@ -122,15 +150,17 @@ describe("reconcile provider", () => {
           waits.push(milliseconds);
         },
       },
+      discovery,
     );
   }
 
   async function run(fn: ReturnType<typeof reconciler>) {
-    return new InngestTestEngine({ function: fn }).execute({
+    return inngestCheckpoints({
+      function: fn,
       events: [
         { data: { cron: "*/15 * * * *" }, name: "inngest/scheduled.timer" },
       ],
-    });
+    }).run();
   }
 
   it("records the connection as not configured and touches nothing without a provider", async () => {
@@ -158,6 +188,8 @@ describe("reconcile provider", () => {
     expect(logged.map(({ message }) => message)).toEqual([
       "sending_sync_probe",
       "sending_sync_completed",
+      "enrichment_discovery_completed",
+      "enrichment_recovery_completed",
       "provider_reconcile_completed",
     ]);
     expect(logged[0]?.fields).toEqual({
@@ -238,11 +270,191 @@ describe("reconcile provider", () => {
   });
 
   it("runs from a bare invocation the way the runtime lane calls it", async () => {
-    const result = await new InngestTestEngine({
+    const result = await inngestCheckpoints({
       function: reconciler(null),
-    }).execute();
+    }).run();
 
     expect(result.error).toBeUndefined();
     expect(result.result).toMatchObject({ probed: 0 });
+  });
+
+  it("contains enrichment recovery failure without retrying Instantly", async () => {
+    database.recoverEnrichmentWork.mockRejectedValue(
+      new Error("synthetic private driver detail"),
+    );
+    const probe = vi.spyOn(database, "recordProviderConnectionProbe");
+    const result = await run(reconciler(null));
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ probed: 0 });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(
+      logged.find((entry) => entry.message === "enrichment_recovery_completed")
+        ?.fields,
+    ).toMatchObject({ outcome: "unavailable", unavailable_count: 1 });
+    expect(JSON.stringify(logged)).not.toContain("private driver");
+  });
+
+  it("runs the independent recovery scan even when Instantly fails", async () => {
+    const failing = {
+      ...database,
+      recordProviderConnectionProbe: vi
+        .fn()
+        .mockRejectedValue(new Error("offline")),
+    };
+    const result = await run(reconciler(null, failing));
+    expect(result.error).toMatchObject({
+      message: "provider_reconcile_failed",
+    });
+    expect(database.recoverEnrichmentWork).toHaveBeenCalledTimes(1);
+    expect(database.recoverEnrichmentWork).toHaveBeenCalledWith({
+      batchLimit: 100,
+      workItemLimit: 100,
+      correlationId,
+    });
+  });
+  function discovery(billing = false): ContactEnrichmentDiscoveryPort {
+    const metadata = {
+      creditsUsed: billing ? 1.25 : null,
+      requestId: "synthetic-private-diagnostic",
+      retryAfterMs: null,
+      rateRemaining: null,
+    };
+    return {
+      provider: "crust",
+      discover: vi.fn().mockResolvedValue({
+        outcome: "available",
+        value: {
+          personalEmailGranted: true,
+          personalEmailStatusGranted: true,
+          effectiveRateLimitRpm: null,
+          tokenLimitRpm: null,
+          creditsRemaining: null,
+        },
+        receipts: [
+          { endpoint: "permissions", httpStatus: 200, metadata },
+          {
+            endpoint: "credits",
+            httpStatus: 200,
+            metadata: { ...metadata, creditsUsed: null },
+          },
+        ],
+      }),
+    };
+  }
+  function admitDiscovery() {
+    database.reserveEnrichmentDiscoveryProbe.mockImplementation(
+      async (command) => ({
+        outcome: "admitted",
+        lease: {
+          connectionId: testUuid(0x3399),
+          probeToken: command.probeToken,
+          startedAt: start.toISOString(),
+          expiresAt: new Date(start.valueOf() + 30_000).toISOString(),
+        },
+      }),
+    );
+    database.settleEnrichmentDiscoveryProbe.mockResolvedValue({
+      outcome: "recorded",
+    });
+    database.latchEnrichmentDiscoveryBilling.mockResolvedValue({
+      outcome: "latched",
+    });
+  }
+  async function scheduled(
+    run: ReturnType<typeof inngestCheckpoints>,
+    name: string,
+  ) {
+    for (let n = 0; n < 20; n++) {
+      const pending = await run.discover();
+      if (pending.kind !== "planned")
+        throw new Error("Expected synthetic scheduled steps.");
+      const target = pending.steps.find((step) => step.name === name);
+      if (target) return { pending, target };
+      const next = pending.steps.find(
+        (step) => step.name !== "sync-sending-infrastructure",
+      );
+      if (!next) throw new Error("Expected synthetic Crust progression.");
+      const executed = await run.execute(next.id);
+      if (executed.kind !== "step" || executed.error)
+        throw new Error("Unexpected synthetic intermediate failure.");
+    }
+    throw new Error("Synthetic step was not reached.");
+  }
+  it.each([false, true])(
+    "Instantly checkpoints while Crust %s settlement fails, then retries only retained evidence",
+    async (billing) => {
+      admitDiscovery();
+      const provider = discovery(billing);
+      const sending = vi.spyOn(database, "recordProviderConnectionProbe");
+      const mutation = billing
+        ? database.latchEnrichmentDiscoveryBilling
+        : database.settleEnrichmentDiscoveryProbe;
+      mutation.mockRejectedValueOnce(new Error("synthetic-private-db-error"));
+      const run = inngestCheckpoints({
+        function: reconciler(null, database, provider),
+      });
+      const name = billing
+        ? "latch-crust-discovery-billing"
+        : "settle-crust-discovery-observation";
+      const before = await scheduled(run, name);
+      expect(before.pending.steps.map((step) => step.name)).toContain(
+        "sync-sending-infrastructure",
+      );
+      const failure = await run.execute(before.target.id);
+      expect(failure).toMatchObject({
+        kind: "step",
+        error: expect.objectContaining({
+          message: billing
+            ? "enrichment_discovery_billing_unavailable"
+            : "enrichment_discovery_settlement_unavailable",
+        }),
+      });
+      const independent = await scheduled(run, "sync-sending-infrastructure");
+      expect(independent.pending.steps.map((step) => step.name)).toContain(
+        name,
+      );
+      expect(await run.execute(independent.target.id)).toMatchObject({
+        kind: "step",
+        error: undefined,
+      });
+      expect(sending).toHaveBeenCalledTimes(1);
+      expect((await run.run()).error).toBeUndefined();
+      expect(provider.discover).toHaveBeenCalledTimes(1);
+      expect(database.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+      expect(mutation).toHaveBeenCalledTimes(2);
+      expect(mutation.mock.calls[1]).toEqual(mutation.mock.calls[0]);
+      expect(sending).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("Crust checkpoints while Instantly fails and its retry reuses the observed Crust proof", async () => {
+    admitDiscovery();
+    const provider = discovery();
+    const sending = vi
+      .spyOn(database, "recordProviderConnectionProbe")
+      .mockRejectedValueOnce(new Error("synthetic-database-failure"));
+    const run = inngestCheckpoints({
+      function: reconciler(null, database, provider),
+    });
+    const first = await scheduled(run, "sync-sending-infrastructure");
+    expect(first.pending.steps.map((step) => step.name)).toContain(
+      "checkpoint-crust-probe-correlation",
+    );
+    expect(await run.execute(first.target.id)).toMatchObject({
+      kind: "step",
+      error: expect.objectContaining({ message: "provider_reconcile_failed" }),
+    });
+    const crust = await scheduled(run, "settle-crust-discovery-observation");
+    expect(crust.pending.steps.map((step) => step.name)).toContain(
+      "sync-sending-infrastructure",
+    );
+    expect(await run.execute(crust.target.id)).toMatchObject({
+      kind: "step",
+      error: undefined,
+    });
+    expect(database.settleEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+    expect((await run.run()).error).toBeUndefined();
+    expect(provider.discover).toHaveBeenCalledTimes(1);
+    expect(database.settleEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+    expect(sending).toHaveBeenCalledTimes(2);
   });
 });
