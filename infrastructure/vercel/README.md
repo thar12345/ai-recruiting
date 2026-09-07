@@ -162,6 +162,7 @@ inventory.
 an explicit manual dispatch of `main`, through one non-cancelling
 `release-staging` lock. It:
 
+0. requires successful `CI` and `Database` push runs for its exact `main` SHA;
 1. installs the frozen workspace, verifies both exact Vercel projects,
    requires both apps' Sentry/OTLP configuration, builds protected
    production-target candidates, and uploads release source maps before
@@ -201,6 +202,59 @@ staging dispatch must use `bootstrap_foundation=false` and prove normal
 authenticated readiness. Keep the release manual. Contract/drop migrations,
 production deployment, hosted telemetry/alerting verification, and product
 smoke paths remain separate capabilities.
+
+### Empty staging contract upgrade
+
+The September 6 application requires minimum runtime `20260904200000`, while
+the September 3 staging deployments support only through `20260904040000`.
+The ordinary additive release deliberately refuses this transition. For an
+unused staging environment only, the manual
+`empty_staging_contract_upgrade=true` input supports this specific contract
+transition without resetting data or lowering a recorded floor.
+
+Before dispatch, configure the exact staging Auth origin and callback and the
+checked Before User Created hook. Keep every Auth sign-in provider disabled.
+The release verifies that configuration and refuses any Auth user or identity,
+Member, Company, Role, sending domain/mailbox, job, outbox event, webhook inbox
+entry, or AI run. It checks emptiness again inside the provisioner immediately
+before the migration sequence. This exception is unavailable in production.
+
+Both candidates are built before migration. The usual candidate and canonical
+readiness, exact registry, and canary checks still run. The old serving-runtime
+compatibility checks are replaced by the explicit closed, empty staging
+preflight. Once migrations start, recovery is forward only: retain applied
+migrations and any promoted candidate, keep sign-in closed, correct the failure,
+and rerun the same release. An old incompatible deployment is never presented
+as a usable rollback target. No memberships or product work may be admitted
+until the entire release succeeds.
+
+The corresponding owner commands are
+`pnpm db:hosted:provision -- staging --verify-empty-staging-upgrade` (read-only)
+and `pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade` (the
+protected release's mutation path). They retain exact project, organization,
+region, TLS, checked migration inventory, and runtime-login verification.
+
+Staging fixture tests run in the disposable database of the exact-SHA `Database`
+CI job. The hosted provisioner verifies migration history, schema compatibility,
+and runtime permissions/connections; it does not run fixture-writing pgTAP
+suites against shared staging. Those suites intentionally assert fresh seed
+state, which differs from an environment with activated prompts and admitted
+operators. Production provisioning is unchanged by this staging exception.
+
+When both staging Strategy gates are `1`, the empty upgrade also requires an
+OpenAI key and activates the reviewed generation v5 and agent v2 prompts after
+the applications pass their hosted checks. The
+[staging prompt command](../../scripts/infrastructure/activate-staging-strategy-prompts.ts)
+reuses the local lifecycle planner's exact IDs, versions, schema/template hashes,
+row locks and immutable lifecycle rules. It changes only activation/retirement
+timestamps, refuses retired or mismatched target prompts, and makes no provider
+call. New prompt definitions still require migrations. Ordinary releases do not
+implicitly activate prompts.
+
+After release, admit the requested operators, verify the Google client's exact
+Supabase callback, enable Google alone, and run the feature-owned synthetic
+journey. Release readiness and the infrastructure canary do not prove Google
+login or AI output quality.
 
 ## Inspect without revealing values
 

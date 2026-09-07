@@ -8,8 +8,14 @@ on:
         required: true
         default: false
         type: boolean
+      empty_staging_contract_upgrade:
+        description: Upgrade the empty staging database across the reviewed worker contract; recover forward only
+        required: true
+        default: false
+        type: boolean
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -31,6 +37,23 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Verify exact main CI and Database results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&per_page=100" | \
+            jq --exit-status --arg sha "${GITHUB_SHA}" '
+              [.workflow_runs[] | select(
+                .head_sha == $sha and .head_branch == "main" and .event == "push"
+              )] as $runs |
+              ["CI", "Database"] | all(
+                . as $name |
+                [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+                .status == "completed" and .conclusion == "success"
+              )
+            ' > /dev/null
 
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
@@ -389,7 +412,43 @@ jobs:
           echo "id=${deployment_id}" >> "${GITHUB_OUTPUT}"
           echo "url=${deployment_url}" >> "${GITHUB_OUTPUT}"
 
+      - name: Verify empty staging contract upgrade
+        if: ${{ inputs.empty_staging_contract_upgrade }}
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          test "${BOOTSTRAP_FOUNDATION}" = "false"
+          auth_file="${RUNNER_TEMP}/staging-upgrade-auth.json"
+          umask 077
+          curl --silent --show-error --fail \
+            --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
+            --output "${auth_file}" \
+            "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/config/auth"
+          jq --exit-status '
+            .site_url == "https://provena-web-staging.vercel.app" and
+            .uri_allow_list == "https://provena-web-staging.vercel.app/auth/callback" and
+            .hook_before_user_created_enabled == true and
+            .hook_before_user_created_uri == "pg-functions://postgres/private/before_user_created" and
+            .external_google_enabled == false and
+            .external_email_enabled == false and
+            .external_phone_enabled == false and
+            .external_anonymous_users_enabled == false and
+            ([to_entries[] | select(.key | startswith("external_") and endswith("_enabled")) | .value] | all(. == false))
+          ' "${auth_file}" > /dev/null
+          rm "${auth_file}"
+          pnpm db:hosted:provision -- staging --verify-empty-staging-upgrade
+
       - name: Preflight serving web deployment compatibility
+        if: ${{ !inputs.empty_staging_contract_upgrade }}
         id: previous_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID }}
@@ -479,6 +538,7 @@ jobs:
           echo "runtime_minimum=database-independent" >> "${GITHUB_OUTPUT}"
 
       - name: Preflight serving workflow deployment compatibility
+        if: ${{ !inputs.empty_staging_contract_upgrade }}
         id: previous_workflows_readiness
         env:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
@@ -577,6 +637,7 @@ jobs:
           echo "runtime_minimum=database-independent" >> "${GITHUB_OUTPUT}"
 
       - name: Provision hosted database
+        id: database
         env:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous.outputs.id }}
@@ -588,6 +649,7 @@ jobs:
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
         run: |
           canonical_origin="${VERCEL_WEB_ORIGIN%/}"
           deployment_file="${RUNNER_TEMP}/staging-web-before-database.json"
@@ -598,9 +660,14 @@ jobs:
           jq --exit-status --arg previous_id "${PREVIOUS_DEPLOYMENT_ID}" '
             .id == $previous_id and .readyState == "READY"
           ' "${deployment_file}" > /dev/null
-          pnpm db:hosted:provision -- staging
+          if [[ "${EMPTY_STAGING_UPGRADE}" == "true" ]]; then
+            pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade
+          else
+            pnpm db:hosted:provision -- staging
+          fi
 
       - name: Recheck serving web deployment after migration
+        if: ${{ !inputs.empty_staging_contract_upgrade }}
         env:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_FORMAT: ${{ steps.previous_readiness.outputs.format }}
@@ -675,6 +742,7 @@ jobs:
           fi
 
       - name: Recheck serving workflow deployment after migration
+        if: ${{ !inputs.empty_staging_contract_upgrade }}
         env:
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           PREVIOUS_DEPLOYMENT_FORMAT: ${{ steps.previous_workflows_readiness.outputs.format }}
@@ -1500,8 +1568,23 @@ jobs:
             .schemaRevision == $head
           ' "${response_file}" > /dev/null
 
+      - name: Activate reviewed staging Strategy prompts
+        if: ${{ inputs.empty_staging_contract_upgrade && vars.A4_STRATEGY_GENERATION_AI_ENABLED == '1' && vars.A4_STRATEGY_AGENT_AI_ENABLED == '1' }}
+        env:
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          test -n "${OPENAI_API_KEY}"
+          pnpm exec tsx scripts/infrastructure/activate-staging-strategy-prompts.ts --activate-reviewed
+
       - name: Record deployment evidence
         env:
+          EMPTY_STAGING_UPGRADE: ${{ inputs.empty_staging_contract_upgrade }}
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
@@ -1511,6 +1594,7 @@ jobs:
             echo "### Staging release"
             echo
             echo "- Git SHA: \`${GITHUB_SHA}\`"
+            echo "- Empty staging contract upgrade: ${EMPTY_STAGING_UPGRADE}"
             echo "- Database compatibility window: \`${{ steps.schema.outputs.minimum_runtime }}..${{ steps.schema.outputs.head }}\`"
             echo "- Previous workflow deployment ID: \`${{ steps.previous_workflows.outputs.id }}\`"
             echo "- Previous workflow runtime range: \`${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}..${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}\`"
@@ -1530,8 +1614,20 @@ jobs:
             echo "- Web liveness and readiness: passed"
           } >> "${GITHUB_STEP_SUMMARY}"
 
+      - name: Record empty staging upgrade recovery
+        if: ${{ failure() && inputs.empty_staging_contract_upgrade && steps.database.outcome != 'skipped' }}
+        run: |
+          {
+            echo "### Empty staging upgrade requires forward recovery"
+            echo
+            echo "The database may have advanced beyond the old runtime contract."
+            echo "Preserve applied migrations and any promoted candidate; do not roll back to an incompatible deployment."
+            echo "Keep Auth providers disabled and rerun this exact main revision with the empty staging upgrade input after correcting the failure."
+            echo "All candidate readiness, registry, and canary checks remain required."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
       - name: Restore canonical deployments after failure
-        if: ${{ failure() && steps.previous.outputs.id != '' && steps.previous_workflows.outputs.id != '' }}
+        if: ${{ failure() && !inputs.empty_staging_contract_upgrade && steps.previous.outputs.id != '' && steps.previous_workflows.outputs.id != '' }}
         env:
           INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
           INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}

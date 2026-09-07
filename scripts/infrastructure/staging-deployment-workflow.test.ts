@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -55,6 +56,78 @@ function assertSignedRegistryProbe(source: string): void {
   );
   assert.match(source, /[.]authentication_succeeded == true/u);
 }
+
+test("requires successful push CI and Database runs for the exact main SHA", () => {
+  const gate = step(
+    "Verify exact main CI and Database results",
+    "Set up Node.js",
+  );
+  const query = gate.match(
+    /--arg sha "\$\{GITHUB_SHA\}" '([\s\S]*?)' > \/dev\/null/u,
+  )?.[1];
+  assert.ok(query);
+  const sha = "a".repeat(40);
+  const run = (name: string) => ({
+    name,
+    head_sha: sha,
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    created_at: "2026-09-06T00:00:00Z",
+  });
+  const cases = [
+    { runs: [run("CI"), run("Database")], allowed: true },
+    { runs: [run("CI")], allowed: false },
+    {
+      runs: [run("CI"), { ...run("Database"), conclusion: "failure" }],
+      allowed: false,
+    },
+    {
+      runs: [
+        run("CI"),
+        { ...run("Database"), status: "in_progress", conclusion: null },
+      ],
+      allowed: false,
+    },
+    {
+      runs: [run("CI"), { ...run("Database"), head_sha: "b".repeat(40) }],
+      allowed: false,
+    },
+    {
+      runs: [run("CI"), { ...run("Database"), event: "pull_request" }],
+      allowed: false,
+    },
+    {
+      runs: [
+        run("CI"),
+        run("Database"),
+        {
+          ...run("Database"),
+          created_at: "2026-09-06T01:00:00Z",
+          conclusion: "failure",
+        },
+      ],
+      allowed: false,
+    },
+  ];
+  for (const entry of cases) {
+    const result: SpawnSyncReturns<string> = spawnSync(
+      "jq",
+      ["--exit-status", "--arg", "sha", sha, query],
+      {
+        input: JSON.stringify({ workflow_runs: entry.runs }),
+        encoding: "utf8",
+        shell: false,
+      },
+    );
+    assert.equal(result.status === 0, entry.allowed, result.stderr);
+  }
+  assert.ok(
+    workflow.indexOf("- name: Verify exact main CI and Database results") <
+      workflow.indexOf("- name: Provision hosted database"),
+  );
+});
 
 test("uses curl-compatible long option arguments", () => {
   assert.doesNotMatch(workflow, /--(?:data|header)=/u);
@@ -204,9 +277,70 @@ test("migrates once before cutting over workflows and then web", () => {
     [...indexes].sort((left, right) => left - right),
   );
   assert.equal(
-    workflow.match(/pnpm db:hosted:provision -- staging/gu)?.length,
+    workflow.match(/pnpm db:hosted:provision -- staging\n/gu)?.length,
     1,
   );
+  const provision = step(
+    "Provision hosted database",
+    "Recheck serving web deployment after migration",
+  );
+  assert.match(
+    provision,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+  );
+});
+
+test("requires closed Auth and an empty database before the staging contract exception", () => {
+  assert.match(
+    workflow,
+    /empty_staging_contract_upgrade:[\s\S]*?default: false\n\s+type: boolean/u,
+  );
+  const preflight = step(
+    "Verify empty staging contract upgrade",
+    "Preflight serving web deployment compatibility",
+  );
+  assert.match(
+    preflight,
+    /if: \$\{\{ inputs[.]empty_staging_contract_upgrade \}\}/u,
+  );
+  assert.match(preflight, /test "\$\{GITHUB_REF\}" = "refs\/heads\/main"/u);
+  assert.match(preflight, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
+  for (const key of ["google", "email", "phone", "anonymous_users"]) {
+    assert.ok(preflight.includes(`.external_${key}_enabled == false`));
+  }
+  assert.match(preflight, /[.]hook_before_user_created_enabled == true/u);
+  assert.match(preflight, /all\([.] == false\)/u);
+  assert.match(
+    preflight,
+    /pnpm db:hosted:provision -- staging --verify-empty-staging-upgrade/u,
+  );
+  assert.doesNotMatch(preflight, /--apply-empty-staging-upgrade/u);
+  assert.ok(
+    workflow.indexOf("- name: Verify empty staging contract upgrade") <
+      workflow.indexOf("- name: Provision hosted database"),
+  );
+  for (const name of [
+    "Preflight serving web deployment compatibility",
+    "Preflight serving workflow deployment compatibility",
+    "Recheck serving web deployment after migration",
+    "Recheck serving workflow deployment after migration",
+  ]) {
+    assert.ok(
+      workflow.includes(
+        `- name: ${name}\n        if: \${{ !inputs.empty_staging_contract_upgrade }}`,
+      ),
+    );
+  }
+  assert.match(
+    workflow,
+    /failure\(\) && !inputs[.]empty_staging_contract_upgrade && steps[.]previous[.]outputs[.]id/u,
+  );
+  const recovery = step(
+    "Record empty staging upgrade recovery",
+    "Restore canonical deployments after failure",
+  );
+  assert.match(recovery, /requires forward recovery/u);
+  assert.doesNotMatch(recovery, /vercel.*rollback/u);
 });
 
 test("verifies staged production candidates before either canonical cutover", () => {

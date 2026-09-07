@@ -334,6 +334,12 @@ floor. A contract migration uses its own reviewed revision only through the
 separate contract-release process; never lower a recorded floor to make a
 rollback appear healthy.
 
+The [empty staging upgrade](../infrastructure/vercel/README.md#empty-staging-contract-upgrade)
+implements the specific September 6 worker-contract transition for an unused,
+closed staging target. It preserves migration history and requires forward
+recovery. Staging fixture tests belong to the exact-SHA Database CI run; hosted
+provisioning retains schema, history, runtime-role and connection verification.
+
 ## Local `config.toml` and seeds
 
 Initialize once with the pinned CLI and commit the resulting `supabase/config.toml`. Configure:

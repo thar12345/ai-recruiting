@@ -697,6 +697,134 @@ test("limits the migrator role to the protected migration-state read", async () 
   assert.equal(normalized.at(-1), "commit");
 });
 
+test("restricts the empty staging exception to the reviewed floor transition", async () => {
+  const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
+  let empty: unknown = true;
+  let floor = "20260827114317";
+  let revision = "20260904040000";
+  const queries: string[] = [];
+  Object.defineProperties(Client.prototype, {
+    connect: { configurable: true, value: async () => undefined },
+    end: { configurable: true, value: async () => undefined },
+    query: {
+      configurable: true,
+      value: async (sql: string) => {
+        queries.push(sql);
+        if (sql.includes("to_regclass"))
+          return {
+            rows: [
+              {
+                has_migration_ledger: true,
+                has_revision_table: true,
+                has_state_function: true,
+              },
+            ],
+          };
+        if (sql.includes("from auth.users")) return { rows: [{ empty }] };
+        if (sql.includes("private.current_schema_state"))
+          return {
+            rows: [
+              {
+                current_revision: revision,
+                minimum_runtime_revision: floor,
+              },
+            ],
+          };
+        return { rows: [] };
+      },
+    },
+  });
+  try {
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory),
+    );
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    assert.ok(queries.some((sql) => sql.includes("from app.outbox_events")));
+    assert.ok(queries.some((sql) => sql.includes("from app.members")));
+    for (const nonEmpty of [false, null, "true", 1]) {
+      empty = nonEmpty;
+      await assert.rejects(() =>
+        verifyHostedReleaseCompatibility(config, inventory, true),
+      );
+    }
+    empty = true;
+    floor = "20260904190000";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    floor = "20260904200000";
+    revision = "20260906070000";
+    await assert.doesNotReject(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    const count = queries.length;
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(
+        { ...config, environment: "production" },
+        inventory,
+        true,
+      ),
+    );
+    assert.equal(queries.length, count);
+  } finally {
+    Object.defineProperties(Client.prototype, descriptors);
+  }
+});
+
+test("empty staging preview cannot mutate and production cannot select either exception", async () => {
+  const calls: string[] = [];
+  const dependencies = {
+    loadConfig: () => config,
+    nowMilliseconds: () => 0,
+    provisionAndVerify: async () => {
+      assert.fail("preview must not provision");
+    },
+    readInventory: async () => inventory,
+    runSupabase: (arguments_: readonly string[]) => {
+      calls.push(arguments_.join(" "));
+      assert.equal(arguments_[0], "projects");
+      return { status: 0, stdout: projectOutput() };
+    },
+    stderr: () => undefined,
+    stdout: () => undefined,
+    verifyReleaseCompatibility: async (
+      received: HostedDatabaseProvisioningConfig,
+      receivedInventory: readonly MigrationFile[],
+      emptyStagingUpgrade?: boolean,
+    ) => {
+      assert.equal(received, config);
+      assert.equal(receivedInventory, inventory);
+      assert.equal(emptyStagingUpgrade, true);
+    },
+    waitForSsl: async () => {
+      assert.fail("preview must not alter SSL");
+    },
+  };
+  assert.equal(
+    await runHostedDatabaseProvisioningCli(
+      ["staging", "--verify-empty-staging-upgrade"],
+      dependencies,
+    ),
+    0,
+  );
+  assert.deepEqual(calls, ["projects list --output json"]);
+  for (const flag of [
+    "--verify-empty-staging-upgrade",
+    "--apply-empty-staging-upgrade",
+  ]) {
+    assert.equal(
+      await runHostedDatabaseProvisioningCli(
+        ["production", flag],
+        dependencies,
+      ),
+      2,
+    );
+  }
+  assert.deepEqual(calls, ["projects list --output json"]);
+});
+
 test("runs the complete hosted staging provisioning sequence", async () => {
   const calls: Array<{
     readonly arguments: readonly string[];
@@ -832,10 +960,6 @@ test("runs the complete hosted staging provisioning sequence", async () => {
       arguments: ["db", "push", "--db-url", directUrl, "--skip-vault", "--yes"],
       capture: false,
     },
-    {
-      arguments: ["test", "db", "--db-url", directUrl],
-      capture: false,
-    },
   ]);
   assert.equal(sslWaits, 1);
   assert.deepEqual(pollTimeouts, [10_000, 10_000]);
@@ -880,12 +1004,12 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
     await runHostedDatabaseProvisioningCli(["--", "staging"], dependencies),
     0,
   );
-  assert.equal(calls, 5);
+  assert.equal(calls, 4);
   assert.equal(
     await runHostedDatabaseProvisioningCli(["production"], dependencies),
     0,
   );
-  assert.equal(calls, 10);
+  assert.equal(calls, 9);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(0, 2), [
     "Hosted staging database provisioning passed.",
@@ -904,7 +1028,7 @@ test("accepts both hosted targets and rejects invalid CLI shapes", async () => {
     ),
     2,
   );
-  assert.equal(calls, 10);
+  assert.equal(calls, 9);
   assert.deepEqual(loadedEnvironments, ["staging", "production"]);
   assert.deepEqual(messages.slice(2), [
     "Usage: pnpm db:hosted:provision -- <staging|production>",
@@ -1063,8 +1187,10 @@ test("stops when migration, runtime, or database tests fail", async () => {
   ] as const) {
     let migrationCalls = 0;
     let provisioned = false;
-    const exitCode = await runHostedDatabaseProvisioningCli(["staging"], {
-      loadConfig: () => config,
+    const environment =
+      failurePoint === "database-test" ? "production" : "staging";
+    const exitCode = await runHostedDatabaseProvisioningCli([environment], {
+      loadConfig: () => ({ ...config, environment }),
       nowMilliseconds: () => 0,
       provisionAndVerify: async () => {
         provisioned = true;
