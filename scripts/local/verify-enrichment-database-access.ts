@@ -476,6 +476,7 @@ export async function verifyEnrichmentDatabaseAccess(
     const command = (f: Fixture) => ({
       workItemId: works.get(f.batchId)!,
       expectedGeneration: 0,
+      expectedDeliveryOrdinal: 0,
       expectedClaimToken: null,
       correlationId: randomUUID(),
     });

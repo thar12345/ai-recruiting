@@ -26,6 +26,7 @@ export const later = "2026-09-07T14:00:40.000Z";
 export const command: ClaimEnrichmentAttemptCommand = {
   workItemId: ids.work,
   expectedGeneration: 0,
+  expectedDeliveryOrdinal: 0,
   expectedClaimToken: null,
   correlationId: ids.correlation,
 };
