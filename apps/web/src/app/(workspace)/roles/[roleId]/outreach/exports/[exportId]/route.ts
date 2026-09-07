@@ -2,6 +2,7 @@ import "server-only";
 
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
+import { heyReachExportFileNameV1 } from "@provena/domain";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
@@ -50,19 +51,13 @@ export async function GET(
             ? 403
             : 503,
       );
-    const slug =
-      role.identity.title
-        .normalize("NFKD")
-        .replace(/\p{M}/gu, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/gu, "-")
-        .replace(/^-|-$/gu, "")
-        .slice(0, 80) || "role";
-    const date = original.createdAt.toISOString().slice(0, 10);
     return new Response(result.body.stream(), {
       headers: {
         ...result.headers,
-        "Content-Disposition": `attachment; filename="heyreach-${slug}-${date}.csv"`,
+        "Content-Disposition": `attachment; filename="${heyReachExportFileNameV1(
+          role.identity.title,
+          original.createdAt,
+        )}"`,
         "X-Content-Type-Options": "nosniff",
       },
     });

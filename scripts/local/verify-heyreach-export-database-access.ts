@@ -116,10 +116,9 @@ async function seed(owner: Client, fixtures: Fixture[]): Promise<Fixture> {
         ],
       );
       await owner.query(
-        "insert into app.campaign_memberships(id,company_id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,status,published_at,linkedin_only_at) values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,$8::uuid,'linkedin_only',now(),now())",
+        "insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,status,published_at,linkedin_only_at) values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,'linkedin_only',now(),now())",
         [
           f.membershipIds[n],
-          f.companyId,
           f.campaignId,
           f.versionId,
           f.batchId,

@@ -85,7 +85,7 @@ $function$;
 -- Explicit member scope permits re-export; automatic scopes exclude prior rows.
 create function private.heyreach_export_population(p_campaign_id uuid,p_scope jsonb)
 returns table(membership_id uuid,candidacy_id uuid,person_id uuid,full_name text,
-  first_name text,last_name text,linkedin_url text,company_name text,position text,location text)
+  first_name text,last_name text,linkedin_url text,company_name text,"position" text,location text)
 language sql stable set search_path=''
 as $function$
   select member.id,member.candidacy_id,person.id,person.full_name,
@@ -93,6 +93,7 @@ as $function$
     person.current_company_name,person.current_title,person.country_code
   from app.campaign_memberships as member
   join app.people as person on person.id=member.person_id
+  join app.campaigns as campaign on campaign.id=member.campaign_id and campaign.role_id=member.role_id
   left join lateral (
     select 'https://www.'||private.normalize_linkedin_url(identifier.raw_value) as url
     from app.person_identifiers as identifier
@@ -106,7 +107,7 @@ as $function$
       or (p_scope->>'kind' in ('campaign','batch') and member.status='linkedin_only'
         and (p_scope->>'kind'='campaign' or member.publication_batch_id=(p_scope->>'batchId')::uuid)
         and not exists(select 1 from app.export_rows as row where row.campaign_membership_id=member.id)))
-    and private.find_person_suppression(member.company_id,person.id) is null
+    and private.find_person_suppression(campaign.company_id,person.id) is null
   order by member.id;
 $function$;
 
@@ -264,9 +265,9 @@ begin
     select export_id_value,campaign_record.id,selected.ordinality::integer,membership.candidacy_id,membership.id,selected.value->>'linkedinUrlSnapshot'
     from pg_catalog.jsonb_array_elements(current_members) with ordinality as selected(value,ordinality)
     join app.campaign_memberships as membership on membership.id=(selected.value->>'membershipId')::uuid;
-  insert into app.audit_events(action,resource_type,resource_id,actor_kind,member_id,company_id,role_id,correlation_id,after_json)
-    values('campaign.members_exported','export',export_id_value,'member',p_member_id,company_id_value,p_role_id,p_correlation_id,
-      pg_catalog.jsonb_build_object('exportId',export_id_value,'rowCount',pg_catalog.jsonb_array_length(current_members)));
+  insert into app.audit_events(action,resource_type,resource_id,actor_kind,member_id,correlation_id,after_json,occurred_at)
+    values('campaign.members_exported','export',export_id_value,'member',p_member_id,p_correlation_id,
+      pg_catalog.jsonb_build_object('companyId',company_id_value,'roleId',p_role_id,'exportId',export_id_value,'rowCount',pg_catalog.jsonb_array_length(current_members)),pg_catalog.transaction_timestamp());
   return query select 'created'::text,private.heyreach_export_receipt(export_id_value,scope_value);
 exception when unique_violation then
   -- A fresh artifact identity collision rolls this entire function's writes back.

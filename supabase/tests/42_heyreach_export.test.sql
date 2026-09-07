@@ -54,8 +54,8 @@ update exp_candidates as fixture set candidacy_id=opened.candidacy_id from (
 ) opened where fixture.slot=opened.slot;
 insert into app.person_identifiers(person_id,kind,raw_value,normalized_value,first_seen_at,last_seen_at)
  select person_id,'linkedin_url','HTTPS://www.linkedin.com/in/export-'||slot||'/?source=synthetic','linkedin.com/in/export-'||slot,now(),now() from exp_candidates where slot<>54;
-insert into app.campaign_memberships(id,company_id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,status,published_at,linkedin_only_at)
- select membership_id,pg_temp.exp_id(42020+case when slot=55 then 2 else 1 end),pg_temp.exp_id(42400+case when slot=55 then 2 else 1 end),
+insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publication_batch_id,candidacy_id,role_id,person_id,status,published_at,linkedin_only_at)
+ select membership_id,pg_temp.exp_id(42400+case when slot=55 then 2 else 1 end),
  pg_temp.exp_id(42500+case when slot=55 then 2 else 1 end),pg_temp.exp_id(42600+case when slot=55 then 2 else 1 end),candidacy_id,
  pg_temp.exp_id(42100+case when slot=55 then 2 else 1 end),person_id,'linkedin_only',now(),now() from exp_candidates;
 create function pg_temp.exp_scope(kind text,n integer default null) returns jsonb language sql immutable as $f$
@@ -95,7 +95,7 @@ select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('campaign'),
  from (values('null'::jsonb),('{}'::jsonb),('[null]'::jsonb),('[1]'::jsonb),('[[]]'::jsonb),('[{}]'::jsonb)) s(value);
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('campaign'),45001,46001,pg_temp.exp_members(pg_temp.exp_scope('member',1)))),'stale_selection','a subset cannot commit the full campaign scope');
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',1),45001,46001,
- jsonb_build_array(jsonb_build_object('membershipId',pg_temp.exp_id(44001),'linkedinUrlSnapshot','https://www.linkedin.com/in/changed'))))),'stale_selection','normalized URL must equal the locked snapshot');
+ jsonb_build_array(jsonb_build_object('membershipId',pg_temp.exp_id(44001),'linkedinUrlSnapshot','https://www.linkedin.com/in/changed')))),'stale_selection','normalized URL must equal the locked snapshot');
 select is((select count(*)::integer from app.exports where role_id=pg_temp.exp_id(42101)),0,'refusals create no export');
 select is((select count(*)::integer from app.file_artifacts where bucket='heyreach-exports' and role_id=pg_temp.exp_id(42101)),0,'refusals create no artifact metadata');
 
@@ -140,16 +140,36 @@ select throws_ok(format('update app.file_artifacts set purpose=%L where id=%L','
 select lives_ok(format('update app.file_artifacts set original_filename=%L where id=%L','other-name',pg_temp.exp_id(46099)),'unrelated artifact updates remain governed by their existing workflow');
 select lives_ok(format('delete from app.file_artifacts where id=%L',pg_temp.exp_id(46099)),'unrelated artifact deletion remains unchanged');
 
--- Storage policy helper is evaluated with real authenticated JWT subject.
+-- Storage enforcement is proven through the bucket policies themselves, under a
+-- real authenticated JWT subject. Calling the helper directly proves nothing:
+-- authenticated holds EXECUTE on it but no usage on schema private, so the two
+-- policies are its only reachable callers and each supplies auth.uid() itself.
+-- The original's bytes land before its metadata commit, as the adapter uploads.
+reset role;
+insert into storage.objects(bucket_id,name) values('heyreach-exports',pg_temp.exp_path(46001));
 set local role authenticated;
 select set_config('request.jwt.claim.sub',pg_temp.exp_id(42001)::text,true);
-select ok(private.authorize_heyreach_export_object(pg_temp.exp_id(42001),pg_temp.exp_path(46050),'insert'),'active pair may upload a fresh path before commit');
-select ok(not private.authorize_heyreach_export_object(pg_temp.exp_id(42001),pg_temp.exp_path(46050),'select'),'orphan path is not readable');
-select ok(private.authorize_heyreach_export_object(pg_temp.exp_id(42001),pg_temp.exp_path(46001),'select'),'committed original path is readable');
-select ok(not private.authorize_heyreach_export_object(pg_temp.exp_id(42001),pg_temp.exp_path(46001),'insert'),'committed path is not an insert target');
-select ok(not private.authorize_heyreach_export_object(pg_temp.exp_id(42002),pg_temp.exp_path(46050),'insert'),'forged JWT pair is refused');
-select ok(not private.authorize_heyreach_export_object(pg_temp.exp_id(42001),pg_temp.exp_path(46001),operation),'unsupported operation refuses') from (values('update'),('delete'),('upsert'),(null)) s(operation);
-select ok(not private.authorize_heyreach_export_object(pg_temp.exp_id(42001),value,'insert'),'malformed or cross-Company path refuses') from (values('../escape'),(replace(pg_temp.exp_path(46050),pg_temp.exp_id(42021)::text,pg_temp.exp_id(42022)::text)),(replace(pg_temp.exp_path(46050),'heyreach-v1.csv','other.csv'))) s(value);
+select throws_ok(format('select private.authorize_heyreach_export_object(%L,%L,%L)',pg_temp.exp_id(42001),pg_temp.exp_path(46001),'select'),
+ '42501','permission denied for schema private','the helper is unreachable outside the bucket policies');
+select lives_ok(format('insert into storage.objects(bucket_id,name) values(%L,%L)','heyreach-exports',pg_temp.exp_path(46050)),
+ 'an active pair uploads a fresh path before the metadata commit');
+select throws_ok(format('insert into storage.objects(bucket_id,name) values(%L,%L)','heyreach-exports',value),
+ '42501','new row violates row-level security policy for table "objects"',description)
+ from (values(pg_temp.exp_path(46001),'a committed path is not an insert target'),
+  ('../escape','a traversal-shaped path is refused'),
+  (replace(pg_temp.exp_path(46052),pg_temp.exp_id(42021)::text,pg_temp.exp_id(42022)::text),'a cross-Company path is refused'),
+  (replace(pg_temp.exp_path(46052),'heyreach-v1.csv','other.csv'),'a wrong basename is refused')) s(value,description);
+select is((select count(*)::integer from storage.objects where bucket_id='heyreach-exports' and name=pg_temp.exp_path(46001)),1,'the committed original object is readable');
+select is((select count(*)::integer from storage.objects where bucket_id='heyreach-exports' and name=pg_temp.exp_path(46050)),0,'an unreferenced upload is not readable');
+with overwritten as (update storage.objects set metadata=metadata where bucket_id='heyreach-exports' returning 1)
+ select is((select count(*)::integer from overwritten),0,'an authenticated overwrite matches no object');
+select throws_ok('delete from storage.objects where bucket_id=''heyreach-exports''','P0001',
+ 'Direct deletion from storage tables is not allowed. Use the Storage API instead.','authenticated deletion is refused');
+select set_config('request.jwt.claim.sub',pg_temp.exp_id(42002)::text,true);
+select throws_ok(format('insert into storage.objects(bucket_id,name) values(%L,%L)','heyreach-exports',pg_temp.exp_path(46051)),
+ '42501','new row violates row-level security policy for table "objects"','a revoked Member with an unexpired JWT cannot upload');
+select is((select count(*)::integer from storage.objects where bucket_id='heyreach-exports' and name=pg_temp.exp_path(46001)),0,'a revoked Member reads no committed object');
+select set_config('request.jwt.claim.sub',pg_temp.exp_id(42001)::text,true);
 set local role provena_migrator;
 select is((select outcome from private.load_heyreach_export_download(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42102),:'original_export'::uuid)),'not_found','cross-Role export lookup is content free');
 select is((select descriptor_json->'artifact'->>'objectPath' from private.load_heyreach_export_download(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),:'original_export'::uuid)),pg_temp.exp_path(46001),'download descriptor identifies the original committed artifact');
@@ -159,8 +179,9 @@ select is((select outcome from private.load_heyreach_export_download(pg_temp.exp
 select is((select count(*)::integer from private.load_heyreach_exports(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101)) where row_json is not null),3,'archived history retains every immutable export');
 select is((select outcome from private.load_heyreach_export_candidates(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),pg_temp.exp_scope('campaign'))),'role_not_found','archive blocks a fresh snapshot');
 set local role authenticated;
-select ok(private.authorize_heyreach_export_object(pg_temp.exp_id(42001),pg_temp.exp_path(46001),'select'),'archive permits committed Storage read');
-select ok(not private.authorize_heyreach_export_object(pg_temp.exp_id(42001),pg_temp.exp_path(46050),'insert'),'archive blocks new upload');
+select is((select count(*)::integer from storage.objects where bucket_id='heyreach-exports' and name=pg_temp.exp_path(46001)),1,'archive keeps committed bytes readable');
+select throws_ok(format('insert into storage.objects(bucket_id,name) values(%L,%L)','heyreach-exports',pg_temp.exp_path(46053)),
+ '42501','new row violates row-level security policy for table "objects"','archive blocks a new upload');
 set local role provena_migrator;
 select * from finish();
 rollback;
