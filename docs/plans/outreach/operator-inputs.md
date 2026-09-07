@@ -26,3 +26,10 @@ are possible. The checked operator CLI keeps paid Phase B unavailable until
 reviewed provider/account evidence establishes that bound. A balance read,
 after-response charge check, or operator checkbox is insufficient to enforce it.
 Injected tests can verify the single-dispatch path without claiming live proof.
+
+Implementation clarification, 2026-09-07: review found that signed Launch G3
+copy could recommend exporting a fully blocked pool and could claim no verified
+addresses even when blocked members retained verified contacts. The implementation
+keeps all eligibility, suppression and export rules; its correction describes
+email eligibility and recommends only the actual LinkedIn-only export subset.
+This is a wording correction, not permission to export blocked members or send.
