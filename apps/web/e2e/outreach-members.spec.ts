@@ -157,13 +157,20 @@ test.describe("stored Outreach Members", () => {
                 ? members.reviewNeeded
                 : sequence.brainLocked.title;
       await expect(card.getByText(expected, { exact: true })).toBeVisible();
-      // A gated Role offers no Publish entry: the dialog refuses to open on
-      // any gate but "open", so the card names what is needed instead.
-      await expect(
-        card.getByRole("button", { name: members.publish.open, exact: true }),
-      ).toHaveCount(
-        scenario === "empty_pool" || scenario === "ready_pool" ? 1 : 0,
-      );
+      // PS0/PS1/PS3 keep the entry present and unavailable so the reader can
+      // see what the card is for; PS4 locks the whole card instead.
+      const entry = card.getByRole("button", {
+        name: members.publish.open,
+        exact: true,
+      });
+      if (scenario === "brain_locked") await expect(entry).toHaveCount(0);
+      else {
+        await expect(entry).toBeVisible();
+        // Only a Role with somebody approved and every gate open can publish.
+        if (scenario === "ready_pool")
+          await expect(entry).not.toHaveAttribute("aria-disabled", "true");
+        else await expect(entry).toHaveAttribute("aria-disabled", "true");
+      }
       await expect(card.getByRole("table")).toHaveCount(0);
     });
   }

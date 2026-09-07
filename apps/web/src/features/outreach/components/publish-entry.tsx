@@ -21,12 +21,15 @@ export function PublishEntry({
   gate,
   archived,
   preLaunch,
+  unavailable,
   onPublished,
 }: {
   roleId: string;
   gate: MembersGate;
   archived: boolean;
   preLaunch: boolean;
+  /** Nothing can be published right now; the card body says why. */
+  unavailable: boolean;
   onPublished: (result: PublishedSelection) => void;
 }) {
   const t = useTranslations("Product.Outreach.members.publish");
@@ -35,12 +38,18 @@ export function PublishEntry({
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
+      {/* aria-disabled rather than disabled, the same treatment the pager uses:
+          the entry stays focusable, so a keyboard reader meets it and the card
+          body's sentence beside it, instead of finding nothing at all. */}
       <Button
         type="button"
         size="sm"
         ref={trigger}
-        className="h-auto min-h-7 max-w-full min-w-0 py-1 whitespace-normal"
-        onClick={() => setOpen(true)}
+        aria-disabled={unavailable}
+        className="h-auto min-h-7 max-w-full min-w-0 py-1 whitespace-normal aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        onClick={() => {
+          if (!unavailable) setOpen(true);
+        }}
       >
         <span className="min-w-0 break-words">{t("open")}</span>
       </Button>

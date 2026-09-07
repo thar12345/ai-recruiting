@@ -208,21 +208,24 @@ export function MembersCard({
                 {!locked ? (
                   <MembersRefresher retry={data.status !== "ready"} />
                 ) : null}
-                {/* A control in this header that opens a dialog has to be gated
-                    on whatever that dialog itself requires in order to open, or
-                    it renders dead: pressed, and nothing happens. PublishDialog
-                    requires an unarchived Role and an open gate, so its entry
-                    does too. Withholding the control costs the reader nothing,
-                    because the card body already names what a gated Role needs
-                    first. */}
-                {data.status === "ready" &&
-                !data.view.archived &&
-                gate === "open" ? (
+                {/* A control in this header that opens a dialog is enabled only
+                    when that dialog can act on something; otherwise it is
+                    present and aria-disabled, never enabled-but-inert. Publishing
+                    needs an open gate and a Ready pool with somebody in it, and
+                    the card body beside it already names whichever is missing.
+                    An unknown pool is not an empty one, so it stays enabled and
+                    the dialog reports what it actually finds. */}
+                {data.status === "ready" && !data.view.archived && !locked ? (
                   <PublishEntry
                     roleId={data.view.roleId}
                     gate={gate}
                     archived={data.view.archived}
                     preLaunch={data.view.preLaunch}
+                    unavailable={
+                      gate !== "open" ||
+                      (data.view.summary.kind === "empty" &&
+                        data.view.summary.readyCount === 0)
+                    }
                     onPublished={onPublished}
                   />
                 ) : null}

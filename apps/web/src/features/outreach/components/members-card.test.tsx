@@ -696,30 +696,79 @@ describe("the real Publish entry", () => {
     expect(mocks.router.refresh).not.toHaveBeenCalled();
   });
 
-  it("offers no Publish entry for an archived Role", () => {
-    renderWithIntl(
-      <MembersCard
-        data={data({ archived: true, summary: { kind: "archived", total: 1 } })}
-        gate="open"
-      />,
-    );
+  it.each([
+    [
+      "an archived Role",
+      { archived: true, summary: { kind: "archived" as const, total: 1 } },
+      "open" as const,
+    ],
+    ["a locked Brain", {}, "brain_locked" as const],
+  ])("offers no Publish entry at all for %s", (_name, overrides, gate) => {
+    renderWithIntl(<MembersCard data={data(overrides)} gate={gate} />);
     expect(
       screen.queryByRole("button", { name: "Publish candidates" }),
     ).not.toBeInTheDocument();
   });
 
-  // The dialog refuses to open on any gate but "open", so an entry on a gated
-  // Role would be a control that does nothing when pressed.
-  it.each([
-    "brain_locked",
-    "no_sequence",
-    "review_needed",
-    "unavailable",
-  ] as const)("offers no Publish entry while the gate is %s", (gate) => {
-    renderWithIntl(<MembersCard data={data()} gate={gate} />);
+  // PS0/PS1/PS3: the entry stays present so the reader can see publishing is
+  // what this card is for, and is aria-disabled so it never opens onto a
+  // refusal. The card body carries the reason.
+  it.each(["no_sequence", "review_needed", "unavailable"] as const)(
+    "keeps the Publish entry present but unavailable while the gate is %s",
+    (gate) => {
+      renderWithIntl(<MembersCard data={data()} gate={gate} />);
+      const entry = screen.getByRole("button", { name: "Publish candidates" });
+      expect(entry).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(entry);
+      expect(
+        screen.queryByRole("dialog", { name: "Publish candidates" }),
+      ).not.toBeInTheDocument();
+      expect(mocks.loadReadyPoolAction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the entry unavailable when the Ready pool is known to be empty", () => {
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          total: 0,
+          rows: [],
+          pending: false,
+          summary: { kind: "empty", readyCount: 0 },
+        })}
+        gate="open"
+      />,
+    );
+    const entry = screen.getByRole("button", { name: "Publish candidates" });
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(entry);
     expect(
-      screen.queryByRole("button", { name: "Publish candidates" }),
+      screen.queryByRole("dialog", { name: "Publish candidates" }),
     ).not.toBeInTheDocument();
+  });
+
+  // An unreadable pool is not an empty one; the dialog reports what it finds.
+  it("leaves the entry available when the Ready pool count is unknown", async () => {
+    mocks.loadReadyPoolAction.mockResolvedValue({ outcome: "unavailable" });
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          total: 0,
+          rows: [],
+          pending: false,
+          summary: { kind: "empty", readyCount: null },
+        })}
+        gate="open"
+      />,
+    );
+    const entry = screen.getByRole("button", { name: "Publish candidates" });
+    expect(entry).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(entry);
+    expect(
+      await screen.findByText(
+        "The Ready pool could not be loaded — nothing was published.",
+      ),
+    ).toBeVisible();
   });
 
   it("returns focus to the header entry when the dialog closes", async () => {
