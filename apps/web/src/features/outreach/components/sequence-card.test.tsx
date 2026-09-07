@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // The editor the card now renders reaches the Server Action module, which is
@@ -8,6 +8,12 @@ const actions = vi.hoisted(() => ({
   saveCampaignSequenceAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/sequence-actions", () => actions);
+const navigation = vi.hoisted(() => ({
+  router: { refresh: vi.fn() },
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => navigation.router,
+}));
 const reviewActions = vi.hoisted(() => ({
   pauseCampaignAction: vi.fn(),
   resumeCampaignAction: vi.fn(),
@@ -617,6 +623,35 @@ describe("a draft in flight", () => {
     expect(
       status.getByText(sequence.drafting.inFlightDescription),
     ).toBeVisible();
+  });
+
+  it("refreshes the route until the background draft reaches a terminal state", () => {
+    vi.useFakeTimers();
+    navigation.router.refresh.mockClear();
+    const rendered = renderWithIntl(
+      <SequenceCard preview={previewContext} view={drafting} />,
+    );
+
+    act(() => vi.advanceTimersByTime(6_000));
+    expect(navigation.router.refresh).toHaveBeenCalledTimes(3);
+
+    act(() =>
+      rendered.rerender(
+        <SequenceCard
+          preview={previewContext}
+          view={view({
+            dayOffsets: [0, 3, 7],
+            kind: "unreviewed",
+            stepCount: 3,
+          })}
+        />,
+      ),
+    );
+    act(() => vi.advanceTimersByTime(4_000));
+    expect(navigation.router.refresh).toHaveBeenCalledTimes(3);
+
+    rendered.unmount();
+    vi.useRealTimers();
   });
 
   it("offers no editor while the agent is writing", () => {
