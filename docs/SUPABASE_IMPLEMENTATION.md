@@ -57,8 +57,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 65 uniquely versioned migrations through
-`20260906070000`; the interleaved September 4 sending, A4, campaign, and Role
+The current checked inventory contains 66 uniquely versioned migrations through
+`20260907020840`; the interleaved September 4 sending, A4, campaign, and Role
 Brain recovery migrations retain
 their distinct revision rows.
 
@@ -94,7 +94,8 @@ supabase/
 │   ├── 20260905211702_seed_strategy_agent_prompt_v2.sql
 │   ├── 20260906000000_seed_strategy_generation_prompt_v4.sql
 │   ├── 20260906064416_seed_strategy_generation_prompt_v5.sql
-│   └── 20260906070000_project_role_intake_setup.sql
+│   ├── 20260906070000_project_role_intake_setup.sql
+│   └── 20260907020840_member_blocked_reason.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -407,7 +408,8 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web minimum are `20260906070000`, which includes the
+The checked maximum is `20260907020840`, which adds dormant membership coherence
+and the publication safety phase. The web minimum stays `20260906070000` for the
 persisted Role intake projection. The database runtime floor and worker minimum are
 `20260904200000`. Role Brain diff claims,
 completion, and failure require a stored UUID fence and fixed 120-second lease.
@@ -1146,6 +1148,11 @@ Create the reusable infrastructure foundation in this order:
     persisted hiring-manager, JD, scheduling, Slack-presence, and weekly-target
     fields through the existing active-Member-pair-checked identity read. The
     web runtime requires this revision; no provider or mutation is added.
+32. the dormant membership coherence revision `20260907020840`, closing blocked
+    reasons, requiring a cleared bounced selection, removing unused per-person
+    copy columns and adding the publication safety phase. Existing Company
+    suppression writes a coherent blocked reason; no Publish command, provider
+    consumer or send path is activated. Only the checked maximum advances.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

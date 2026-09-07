@@ -729,7 +729,7 @@ Durable lock rows that serialize suppression and send authorization. Columns: `i
 
 #### `contact_safety_checks`
 
-Proof that suppression and the 90-day contact rule were evaluated at each required gate. Columns: `id`, `company_id`, `role_id`, `person_id`, nullable `candidacy_id`, `phase` (`surface`, `send`), nullable `matched_suppression_id`, nullable `recent_contact_message_id`, `contact_window_days` (default `90`), `outcome` (`allowed`, `blocked`, `overridden`), `checked_identifier_hashes_json` containing only redacted identifier hashes, nullable `override_by_member_id`, nullable `override_reason`, `checked_at`, `correlation_id`. Composite FKs bind Role to Company, any Candidacy to Role/Person, any suppression to Company, and any recent Message to Company/Person; a send-phase check requires a Candidacy. An override is valid only for the recent-contact rule; active suppression cannot be bypassed by this record. Index `(company_id, person_id, checked_at DESC)` and `(candidacy_id, phase, checked_at DESC)`. Send-time checks occur inside the transaction that queues the send; a stale earlier check is never reused.
+Proof that suppression and the 90-day contact rule were evaluated at each required gate. Columns: `id`, `company_id`, `role_id`, `person_id`, nullable `candidacy_id`, `phase` (`surface`, `publish`, `send`), nullable `matched_suppression_id`, nullable `recent_contact_message_id`, `contact_window_days` (default `90`), `outcome` (`allowed`, `blocked`, `overridden`), `checked_identifier_hashes_json` containing only redacted identifier hashes, nullable `override_by_member_id`, nullable `override_reason`, `checked_at`, `correlation_id`. Composite FKs bind Role to Company, any Candidacy to Role/Person, any suppression to Company, and any recent Message to Company/Person; a send-phase check requires a Candidacy. An override is valid only for the recent-contact rule; active suppression cannot be bypassed by this record. Index `(company_id, person_id, checked_at DESC)` and `(candidacy_id, phase, checked_at DESC)`. Send-time checks occur inside the transaction that queues the send; a stale earlier check is never reused.
 
 #### Ninety-day cross-role dedupe
 
@@ -862,14 +862,12 @@ One published Candidacy in a Campaign.
 | `role_id`, `person_id`       | `uuid`                   | Copied ownership/provenance scope                       |
 | `status`                     | `campaign_member_status` | Operational projection                                  |
 | `selected_contact_method_id` | `uuid?`                  | Must be verified personal email before email enrollment |
-| `personalized_hook`          | `text?`                  | Baseline column; **nothing writes it** — see below      |
-| `personalization_ai_run_id`  | `uuid?`                  | Baseline column; **nothing writes it** — see below      |
 | `published_at`               | `timestamptz`            | Required                                                |
 | `enrichment_completed_at`    | `timestamptz?`           | Operational                                             |
 | `linkedin_only_at`           | `timestamptz?`           | Operational                                             |
 | `blocked_reason`             | `text?`                  | Suppression, gate, or provider failure                  |
 
-`personalized_hook` and `personalization_ai_run_id` are precreated baseline columns that no command writes and no read returns. Per-candidate personalization was cut from V1 on 2026-09-05 (PRD V1-OUT-29): one sequence is drafted per Role and every member receives the same body, so a Membership carries no copy of its own. They are kept rather than dropped because the requirement may return, but a slice building on this table should not read them as a contract it has to satisfy.
+The unused `personalized_hook` and `personalization_ai_run_id` columns were removed by `20260907020840_member_blocked_reason`. One sequence is drafted per Role; a Membership carries no copy of its own. The closed blocked reasons are `suppressed`, `send_check_blocked`, `send_check_unavailable`, `lead_rejected` and `email_bounced`. A blocked Membership requires a reason, and `email_bounced` requires its selected Contact Method to be cleared. Other blocked reasons preserve the selection without asserting that the address is safe to send. Company suppression now writes `suppressed` with the blocked status. These constraints create no publication command or enrichment/send path.
 
 Composite FKs bind Campaign to Role, Candidacy to Role/Person, and the selected Contact Method to Person; the publication batch and version must belong to the same Campaign. Indexes: `(campaign_id, status)`, `(candidacy_id)`. Creating a Membership and transitioning the Candidacy to `published` are one transaction. Enrichment starts only from the resulting outbox event.
 
