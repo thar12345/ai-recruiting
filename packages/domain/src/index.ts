@@ -571,6 +571,7 @@ export {
 export {
   addSendingCalendarDays,
   deriveSendingDayAllowance,
+  deriveSendingRampCeiling,
   parseSendingDayPolicy,
   type SendingAllowance,
   type SendingDayPolicy,
@@ -609,3 +610,12 @@ export {
   sendingCopyConformanceContext,
   type SendingCopyConformanceCase,
 } from "./sending/copy-conformance.ts";
+export {
+  parseSendingStoredPolicy,
+  type SendingStoredPolicy,
+} from "./sending/ledger-policy.ts";
+export {
+  deriveSevenDaySendingRates,
+  type SendingLedgerDayEvidence,
+  type SendingSevenDayRates,
+} from "./sending/ledger-evidence.ts";
