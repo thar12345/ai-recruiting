@@ -414,6 +414,26 @@ Each method accepts an internal validated input plus `ProviderCallContext`, retu
 
 ### Adapter ownership
 
+Contact Enrichment's checked discovery port is separate from its paid adapter.
+Its inert workflows factory selects a bounded permissions/credits adapter only
+when `CRUSTDATA_API_KEY` is configured. It makes at most two GETs under one
+ten-second deadline with no retry, validates endpoint and both required leaf
+grants, preserves safe per-call receipts and unknown credits, and returns a
+closed `provider_discovery_billed` failure if a discovery response reports a
+charge. No worker, route, health writer or scheduled probe calls it yet. The
+Contact Enrichment probe ticket owns persistence and stopping the cadence on
+that billing failure; constructing the port authorizes no paid contact request.
+
+The separate manual Crust probe reuses these adapters and the paid adapter's
+bounded transport through a private observation hook. Its public proof result
+contains known schema paths, counts, closed status tokens and replacement
+contacts; arbitrary provider fields and request identifiers are omitted. It
+does not expose raw response capture through the product port. Preview is inert,
+Phase A requires explicit operator invocation, and Phase B remains unavailable
+until reviewed evidence proves the total request cost is at most two credits.
+Retrospective charge headers never authorize a repeat. This slice made no
+provider request and added no worker or cron.
+
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Crust            | search Strategy/Run, normalized profile snapshot, enrichment result | search 100–500, fetch profile, enrich published person                                                              | query expressiveness, personal/work classification, verifier and event limits |

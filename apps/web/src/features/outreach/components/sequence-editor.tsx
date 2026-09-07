@@ -48,6 +48,7 @@ import {
   type SequenceStepField,
 } from "@/features/outreach/components/sequence-step-fields";
 import { resumeCampaignAction } from "@/features/outreach/campaign-review-actions";
+import { RetickReviewDialog } from "@/features/outreach/components/retick-review-dialog";
 import { idleCampaignReviewState } from "@/features/outreach/campaign-review-action-state";
 import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
 import {
@@ -64,6 +65,7 @@ import type {
   CampaignBodyModel,
   CampaignCopyRefusal,
   CampaignSequenceRefusal,
+  CampaignSequenceDiffStep,
 } from "@provena/domain";
 import {
   campaignBodyMaximumCharacters,
@@ -113,6 +115,12 @@ type PostedStep = Readonly<{
   body: string;
   dayOffset: number;
   subject: string;
+}>;
+
+type ResumeReview = Readonly<{
+  fields: Readonly<Record<string, string>>;
+  currentSteps: readonly CampaignSequenceDiffStep[] | null;
+  reviewedSteps: readonly CampaignSequenceDiffStep[] | null;
 }>;
 
 type PositionedEditorStep = Readonly<{
@@ -183,17 +191,24 @@ function ResumeButtons({
   disabled,
   onResume,
   onSaveOnly,
+  buttonRef,
 }: Readonly<{
   disabled: boolean;
   onResume: () => void;
   onSaveOnly: () => void;
+  buttonRef: RefObject<HTMLButtonElement | null>;
 }>) {
   const t = useTranslations("Product.Outreach.sequence");
   const { pending } = useFormStatus();
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button disabled={disabled || pending} onClick={onResume} type="submit">
+      <Button
+        disabled={disabled || pending}
+        onClick={onResume}
+        ref={buttonRef}
+        type="button"
+      >
         {pending ? (
           <LoaderCircleIcon
             aria-hidden="true"
@@ -429,10 +444,8 @@ export function SequenceEditor({
   );
   const [linkHref, setLinkHref] = useState("");
   const savedRange = useRef<Range | null>(null);
-  // Which of the paused card's two buttons was pressed. A ref rather than
-  // state because it is read inside the submission that the press starts, and
-  // a re-render between the two would be a render nobody asked for.
-  const resumeRequested = useRef(false);
+  const resumeButtonRef = useRef<HTMLButtonElement>(null);
+  const [resumeReview, setResumeReview] = useState<ResumeReview | null>(null);
   // One key per submission. A save that refused never claims it, and a save
   // that landed answers a repeat with the version it wrote rather than a
   // second one, so the key is replaced once each attempt has come back.
@@ -502,6 +515,57 @@ export function SequenceEditor({
     return stepPayloadFrom(readBody);
   }
 
+  function reviewBeforeResume(): void {
+    const captured = positioned.map((entry) => {
+      const element = entry.step.bodyRef.current;
+      const normalized =
+        element === null ? null : normalizeCampaignBody(element);
+      return {
+        body: normalized?.ok
+          ? normalized.html
+          : element === null
+            ? ""
+            : serializeEditorMarkup(element),
+        model: normalized?.ok ? normalized.model : null,
+        dayOffset: Number.parseInt(entry.dayOffset.trim(), 10),
+        subject: entry.position === 1 ? subject : "",
+      };
+    });
+    const proposed: CampaignSequenceDiffStep[] = [];
+    for (const step of captured) {
+      if (step.model === null) break;
+      proposed.push({
+        body: step.model,
+        dayOffset: step.dayOffset,
+        subject: step.subject || null,
+      });
+    }
+    const review = view.clientReview;
+    setResumeReview({
+      fields: {
+        roleId: view.roleId,
+        currentVersionId: view.currentVersionId ?? "",
+        lockVersion: view.campaignLockVersion ?? "",
+        idempotencyKey,
+        intent: "resume",
+        steps: JSON.stringify(
+          captured.map(({ body, dayOffset, subject: stepSubject }) => ({
+            body,
+            dayOffset,
+            subject: stepSubject,
+          })),
+        ),
+      },
+      currentSteps: proposed.length === captured.length ? proposed : null,
+      reviewedSteps:
+        review.kind === "current"
+          ? (view.currentVersion?.steps ?? null)
+          : review.kind === "stale"
+            ? (review.reviewedVersion?.steps ?? null)
+            : null,
+    });
+  }
+
   const stepPayload = stepPayloadFrom((step) => bodyMarkup[step.key] ?? "");
 
   // The preview reads the copy in front of the CPL, not the copy on disk: F3
@@ -524,19 +588,26 @@ export function SequenceEditor({
 
   const [state, action, pending] = useActionState(
     async (previous: SequenceMutationState, formData: FormData) => {
+      const resume = formData.get("intent") === "resume";
+      // Intent is local orchestration state, outside the strict save contract.
+      formData.delete("intent");
+      const roleId = formData.get("roleId");
+      if (typeof roleId !== "string")
+        return { status: "error", code: "invalid-request" } as const;
       // The documents are read here rather than remembered: a body nobody has
       // typed into since the page loaded has no captured markup, and reading
       // the DOM during render or in an effect is neither allowed nor honest
       // about when the copy was taken. The hidden field carries the last value
       // the editor saw so the form is complete without this; what is posted is
       // what the documents hold at the moment Save was pressed.
-      formData.set("steps", JSON.stringify(readStepPayload()));
+      // A confirmed Resume posts the captured dialog payload, even if the
+      // editor or its props changed while confirmation was open.
+      if (!resume) formData.set("steps", JSON.stringify(readStepPayload()));
       const result = await saveCampaignSequenceAction(previous, formData);
       setIdempotencyKey(crypto.randomUUID());
+      setResumeReview(null);
       if (result.status === "success") setDirty(false);
 
-      const resume = resumeRequested.current;
-      resumeRequested.current = false;
       if (!resume || result.status !== "success") return result;
 
       // The resume is fenced against the pointers the save just wrote rather
@@ -545,7 +616,7 @@ export function SequenceEditor({
       resumeData.set("campaignId", result.campaignId);
       resumeData.set("clientReviewed", "true");
       resumeData.set("lockVersion", result.lockVersion);
-      resumeData.set("roleId", view.roleId);
+      resumeData.set("roleId", roleId);
       resumeData.set("versionId", result.versionId);
       const resumed = await resumeCampaignAction(
         idleCampaignReviewState,
@@ -777,14 +848,14 @@ export function SequenceEditor({
   }
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <form
         action={action}
         aria-describedby={feedbackId}
         // A named form is a landmark, so the editor is one thing to jump to
         // rather than a run of fields inside the card's disclosure.
         aria-label={t("editor.formLabel")}
-        className="flex flex-col gap-4"
+        className="flex min-w-0 flex-col gap-4"
       >
         <input name="roleId" type="hidden" value={view.roleId} />
         <input
@@ -811,12 +882,11 @@ export function SequenceEditor({
           </p>
           {view.summaryLine.kind === "paused_for_editing" ? (
             <ResumeButtons
-              disabled={!dayOffsetsValid}
-              onResume={() => {
-                resumeRequested.current = true;
-              }}
+              buttonRef={resumeButtonRef}
+              disabled={!dayOffsetsValid || pending}
+              onResume={reviewBeforeResume}
               onSaveOnly={() => {
-                resumeRequested.current = false;
+                setResumeReview(null);
               }}
             />
           ) : (
@@ -970,6 +1040,24 @@ export function SequenceEditor({
           })}
         </p>
       </form>
+
+      <RetickReviewDialog
+        action={action}
+        currentSteps={resumeReview?.currentSteps ?? null}
+        formFields={Object.entries(resumeReview?.fields ?? {}).map(
+          ([name, value]) => (
+            <input key={name} name={name} type="hidden" value={value} />
+          ),
+        )}
+        mode="resume"
+        onOpenChange={(open) => {
+          if (!open && !pending) setResumeReview(null);
+        }}
+        open={resumeReview !== null}
+        pending={pending}
+        returnFocus={resumeButtonRef}
+        reviewedSteps={resumeReview?.reviewedSteps ?? null}
+      />
 
       {/* Outside the form, because nothing in it is editable: the preview is
           a second landmark beside the fields rather than more of them. */}

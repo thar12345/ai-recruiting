@@ -3,7 +3,11 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { createOutreachFixture } from "./outreach-fixture";
+import {
+  createOutreachFixture,
+  readCurrentSequenceSteps,
+  readSequenceVersions,
+} from "./outreach-fixture";
 
 const sequence = englishMessages.Product.Outreach.sequence;
 const launch = englishMessages.Product.Outreach.sending.launch;
@@ -157,8 +161,42 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     await stepCard(sequenceEditor(page), 1)
       .getByRole("textbox", { name: editor.bodyLabel })
       .fill("Hi {first_name}, Warp is hiring two senior SDRs.");
+    const versionsBefore = await readSequenceVersions(fixture.roleId);
+    const copyBefore = await readCurrentSequenceSteps(fixture.roleId);
     await sequenceEditor(page)
       .getByRole("button", { name: sequence.resume.saveAndResume })
+      .click();
+
+    const dialog = page.getByRole("dialog", {
+      name: retick.title,
+      exact: true,
+    });
+    await expect(stepCard(dialog, 1)).toContainText("two senior SDRs");
+    await expect(stepCard(dialog, 1)).toContainText("one senior SDR");
+    await expect(dialog).toContainText(retick.resumeGuidance);
+    expect(await readSequenceVersions(fixture.roleId)).toEqual(versionsBefore);
+    expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual(copyBefore);
+    await expectNoAccessibilityViolations({
+      attachmentName: "campaign-resume-diff-axe-results",
+      page,
+      testInfo,
+    });
+
+    await dialog
+      .getByRole("button", { name: retick.cancel, exact: true })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    const resume = sequenceEditor(page).getByRole("button", {
+      name: sequence.resume.saveAndResume,
+      exact: true,
+    });
+    await expect(resume).toBeFocused();
+    expect(await readSequenceVersions(fixture.roleId)).toEqual(versionsBefore);
+    expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual(copyBefore);
+    await expect(pausedAlert).toBeVisible();
+    await resume.press("Enter");
+    await dialog
+      .getByRole("button", { name: retick.resumeConfirm, exact: true })
       .click();
 
     // The card going back to live is the confirmation: the save and the resume
@@ -168,5 +206,87 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     ).toHaveCount(1);
     // The Launch card is back in its live shape, which carries no gate rows.
     await expect(clientReviewGate(page)).toHaveCount(0);
+    expect(await readSequenceVersions(fixture.roleId)).toHaveLength(
+      versionsBefore.length + 1,
+    );
+    expect((await readCurrentSequenceSteps(fixture.roleId))[0]?.body).toContain(
+      "two senior SDRs",
+    );
+  });
+
+  test("compares against reviewed copy after a save-only edit, and refuses a conflicting confirmed save", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createOutreachFixture(
+      "live",
+      syntheticSession.ids.memberId,
+      { approveRoleBrain: true },
+    );
+    const route = `/roles/${fixture.roleId}/outreach`;
+    await page.goto(route);
+    await page
+      .getByRole("button", { exact: true, name: sequence.toggle })
+      .click();
+    await page
+      .getByRole("button", { exact: true, name: sequence.live.pause })
+      .click();
+    await stepCard(sequenceEditor(page), 1)
+      .getByRole("textbox", { name: editor.bodyLabel })
+      .fill("Hi {first_name}, the saved-only intermediate copy.");
+    await sequenceEditor(page)
+      .getByRole("button", { name: sequence.resume.saveOnly, exact: true })
+      .click();
+    await expect(sequenceEditor(page).getByRole("status")).toContainText(
+      "Saved as version",
+    );
+    await stepCard(sequenceEditor(page), 1)
+      .getByRole("textbox", { name: editor.bodyLabel })
+      .fill("Hi {first_name}, the proposed final copy.");
+    await sequenceEditor(page)
+      .getByRole("button", { name: sequence.resume.saveAndResume, exact: true })
+      .click();
+    const dialog = page.getByRole("dialog", {
+      name: retick.title,
+      exact: true,
+    });
+    await expect(stepCard(dialog, 1)).toContainText("one senior SDR");
+    await expect(stepCard(dialog, 1)).toContainText("proposed final copy");
+    await expect(dialog).not.toContainText("saved-only intermediate copy");
+
+    // A second real editor moves the stored pointer while the first dialog
+    // stays pinned to its original lock and proposed payload.
+    const concurrent = await page.context().newPage();
+    try {
+      await concurrent.goto(route);
+      await stepCard(sequenceEditor(concurrent), 1)
+        .getByRole("textbox", { name: editor.bodyLabel })
+        .fill("Hi {first_name}, the concurrent writer's copy.");
+      await sequenceEditor(concurrent)
+        .getByRole("button", { name: sequence.resume.saveOnly, exact: true })
+        .click();
+      await expect(
+        sequenceEditor(concurrent).getByRole("status"),
+      ).toContainText("Saved as version");
+    } finally {
+      await concurrent.close();
+    }
+    const versionsBeforeConfirm = await readSequenceVersions(fixture.roleId);
+    await dialog
+      .getByRole("button", { name: retick.resumeConfirm, exact: true })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await expect(sequenceEditor(page).getByRole("alert")).toContainText(
+      "saved",
+    );
+    await expect(
+      page.getByText(sequence.paused.alertDescription),
+    ).toBeVisible();
+    expect(await readSequenceVersions(fixture.roleId)).toEqual(
+      versionsBeforeConfirm,
+    );
+    expect((await readCurrentSequenceSteps(fixture.roleId))[0]?.body).toContain(
+      "concurrent writer",
+    );
   });
 });

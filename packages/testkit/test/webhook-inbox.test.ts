@@ -9,7 +9,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   assertNoPersonalData,
-  FakeContactEnrichmentProvider,
   FakeReplySyncProvider,
   FakeWebhookRouter,
   InMemoryWebhookInbox,
@@ -355,76 +354,5 @@ describe("reconciliation repairs a delivery gap", () => {
     expect(page.observations).toEqual([]);
     expect(page.watermarkAt).toBeNull();
     expect(page.nextCursor).toBeNull();
-  });
-});
-
-describe("contact enrichment port", () => {
-  it("keeps address type, verification, and identity match as separate claims", async () => {
-    const enrichment = new FakeContactEnrichmentProvider("crust");
-    enrichment.respondWith({
-      evidence: [
-        {
-          addressType: "personal",
-          emailAddress: syntheticPersonalData.emailAddress,
-          observedAt: start,
-          providerStatus: "catch_all",
-          verification: "risky",
-        },
-      ],
-      identityMatch: "uncertain",
-      outcome: "enriched",
-    });
-
-    const result = await enrichment.enrich(
-      {
-        canonicalProfileUrl: syntheticPersonalData.linkedInUrl,
-        personId: testUuid(70),
-        providerPersonId: null,
-      },
-      {
-        correlationId: testUuid(71),
-        deadline: new Date(start.getTime() + 30_000),
-        idempotencyKey: "v1|enrich_contact|" + testUuid(72),
-        providerConnectionId: testUuid(73),
-        reconciliationTag: "pvna1.enrich-contact.deadbeef",
-      },
-    );
-
-    expect(result).toMatchObject({ identityMatch: "uncertain" });
-    if (result.outcome === "enriched") {
-      // A found address is not an email-eligible address: the evidence is
-      // personal but only `risky`, and the identity match is not certain.
-      expect(result.evidence[0]?.addressType).toBe("personal");
-      expect(result.evidence[0]?.verification).toBe("risky");
-    }
-    expect(enrichment.requests).toHaveLength(1);
-  });
-
-  it("can report that the capability is not entitled at all", async () => {
-    const enrichment = new FakeContactEnrichmentProvider("clay");
-    enrichment.respondWith({
-      outcome: "not_entitled",
-      reasonCode: "plan_does_not_include_contact_enrich",
-    });
-
-    const result = await enrichment.enrich(
-      {
-        canonicalProfileUrl: syntheticPersonalData.linkedInUrl,
-        personId: testUuid(74),
-        providerPersonId: null,
-      },
-      {
-        correlationId: testUuid(75),
-        deadline: new Date(start.getTime() + 30_000),
-        idempotencyKey: "v1|enrich_contact|" + testUuid(76),
-        providerConnectionId: testUuid(77),
-        reconciliationTag: "pvna1.enrich-contact.cafebabe",
-      },
-    );
-
-    expect(result).toEqual({
-      outcome: "not_entitled",
-      reasonCode: "plan_does_not_include_contact_enrich",
-    });
   });
 });

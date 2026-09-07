@@ -12,7 +12,8 @@
     "./workflows-readiness": "./src/workflows-readiness.ts",
     "./provider-free-test": "./src/provider-free-test.ts",
     "./release": "./src/release.ts",
-    "./test": "./src/test.ts"
+    "./test": "./src/test.ts",
+    "./crust-probe": "./src/crust-probe.ts"
   },
   "scripts": {
     "test": "vitest run",
