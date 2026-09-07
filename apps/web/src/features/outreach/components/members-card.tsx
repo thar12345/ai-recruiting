@@ -14,8 +14,10 @@ import type {
   MembersSummary,
   MembersView,
 } from "../members-view-model";
+import type { PublishedSelection } from "../publish-selection-state";
 import { LatestMembersBatch, MembersHistory } from "./members-batches";
 import { MembersRefresher, MembersRefreshProvider } from "./members-refresher";
+import { PublishEntry } from "./publish-entry";
 import { MembersCounts } from "./members-status";
 import { MembersTable } from "./members-table";
 
@@ -164,9 +166,13 @@ export function MembersCard({
   const sequenceT = useTranslations("Product.Outreach.sequence");
   const headingId = useId();
   const [dismissedBatchId, setDismissedBatchId] = useState<string | null>(null);
+  const [published, setPublished] = useState<PublishedSelection | null>(null);
   function onDismissed(batchId: string) {
     setDismissedBatchId(batchId);
     document.getElementById(headingId)?.focus({ preventScroll: true });
+  }
+  function onPublished(result: PublishedSelection) {
+    setPublished(result);
   }
   const phaseVariant =
     data.status === "ready" &&
@@ -198,9 +204,20 @@ export function MembersCard({
                   {t("title")}
                 </h3>
               </CardTitle>
-              {!locked ? (
-                <MembersRefresher retry={data.status !== "ready"} />
-              ) : null}
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {!locked ? (
+                  <MembersRefresher retry={data.status !== "ready"} />
+                ) : null}
+                {data.status === "ready" && !locked && !data.view.archived ? (
+                  <PublishEntry
+                    roleId={data.view.roleId}
+                    gate={gate}
+                    archived={data.view.archived}
+                    preLaunch={data.view.preLaunch}
+                    onPublished={onPublished}
+                  />
+                ) : null}
+              </div>
             </div>
             {data.status === "ready" && !locked ? (
               <>
@@ -227,6 +244,13 @@ export function MembersCard({
             >
               {dismissedBatchId !== null ? (
                 <span key={dismissedBatchId}>{t("dismissedSuccess")}</span>
+              ) : null}
+              {/* The stored batch summary is the visible result; this only says
+                  that the confirmed batch arrived, and counts what committed. */}
+              {published !== null ? (
+                <span key={published.batchId}>
+                  {t("publishedSuccess", { count: published.publishedCount })}
+                </span>
               ) : null}
             </div>
             {data.status !== "ready" ? (
