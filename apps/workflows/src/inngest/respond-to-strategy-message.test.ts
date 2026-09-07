@@ -399,7 +399,7 @@ describe("Strategy agent workflow", () => {
     },
   );
 
-  it("keeps the checked retry and two-level concurrency policy", () => {
+  it("keeps concurrency within staging's five-step plan and serializes each Role", () => {
     const fn = createRespondToStrategyMessage(
       new Inngest({ id: "strategy-agent-policy-test", isDev: true }),
       database(),
@@ -407,7 +407,7 @@ describe("Strategy agent workflow", () => {
     );
 
     expect(fn.opts).toMatchObject({
-      concurrency: [{ limit: 10 }, { key: "event.data.roleId", limit: 1 }],
+      concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
       retries: 5,
     });
   });
