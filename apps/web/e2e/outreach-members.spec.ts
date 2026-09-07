@@ -413,5 +413,47 @@ test.describe("stored Outreach Members", () => {
       body: await card.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
+
+    // Keep action labels inside their controls when enlarged text meets the
+    // card's nested padding, including the smaller latest-batch summary.
+    await card.evaluate((element) => {
+      element.style.maxWidth = "224px";
+    });
+    for (const name of [members.refresh, members.dismissBatch]) {
+      const button = card.getByRole("button", { name, exact: true });
+      await expect(button).toBeVisible();
+      const actionFits = await button.evaluate((element) => {
+        const parent = element.parentElement;
+        if (parent === null) throw new Error("Member action has no container");
+        const bounds = element.getBoundingClientRect();
+        const parentBounds = parent.getBoundingClientRect();
+        const label = element.querySelector("span");
+        if (label === null)
+          throw new Error("Member action has no visible label");
+        const range = element.ownerDocument.createRange();
+        range.selectNodeContents(label);
+        return {
+          buttonFits:
+            bounds.left >= parentBounds.left - 1 &&
+            bounds.right <= parentBounds.right + 1 &&
+            element.scrollWidth <= element.clientWidth + 1,
+          textLinesFit: Array.from(range.getClientRects()).every(
+            (line) =>
+              line.left >= bounds.left - 1 &&
+              line.right <= bounds.right + 1 &&
+              line.top >= bounds.top - 1 &&
+              line.bottom <= bounds.bottom + 1,
+          ),
+        };
+      });
+      expect(actionFits, name).toEqual({
+        buttonFits: true,
+        textLinesFit: true,
+      });
+    }
+    await testInfo.attach("members-narrow-actions-200", {
+      body: await card.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
   });
 });

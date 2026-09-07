@@ -120,8 +120,16 @@ export function LatestMembersBatch({
       >
         <input type="hidden" name="roleId" value={roleId} />
         <input type="hidden" name="batchId" value={batch.id} />
-        <Button type="submit" variant="outline" size="sm" disabled={pending}>
-          {pending ? t("dismissing") : t("dismissBatch")}
+        <Button
+          type="submit"
+          variant="outline"
+          size="sm"
+          className="h-auto min-h-7 max-w-full min-w-0 py-1 whitespace-normal"
+          disabled={pending}
+        >
+          <span className="min-w-0 break-words">
+            {pending ? t("dismissing") : t("dismissBatch")}
+          </span>
         </Button>
         {state.status === "error" ? (
           <p role="alert" className="type-caption text-destructive">
