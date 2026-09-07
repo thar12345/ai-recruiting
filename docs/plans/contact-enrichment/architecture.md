@@ -553,6 +553,22 @@ worker-only, exposed through `invalidateContactMethodForBounce` and
 `ContactInvalidationStore`. Sending calls the application use case after its
 persisted hard-bounce observation; soft bounces do not call it.
 
+**Engineering clarification, 2026-09-07 — persisted hard-bounce evidence.** Sending
+M12 writes `message_delivery_events.status = 'bounced'` with exact closed
+`failure_code = 'hard_bounce'`. M7 reloads that fact and requires its occurrence
+time to equal the supplied observation time, an outbound email message, consistent
+provider/Company/Role/candidacy/Person/campaign association and a persisted
+same-person recipient contact. IDs alone, a soft/unknown/absent marker, inbound
+mail or contradictory identity authorize no invalidation. A provisional
+conversation may lack a provider thread; no execution, step or copy-version
+attribution is required solely to establish an otherwise proven historical
+contact fact. Evidence validation does not require the current selected contact:
+the independent named-member rules below preserve a newer selection or completed
+membership while still invalidating the historical address. M7 and M12 regression
+vectors cover every association mismatch, soft/unknown markers, unresolved
+step/version, completed/new-selection history, exact replay and successive
+own bounces after a shared contact's first invalidation.
+
 Lock Person → contact → all affected memberships in order, across Companies,
 without ancestor locks. Validate evidence association and the same-person
 membership. Three idempotent operations are separate:

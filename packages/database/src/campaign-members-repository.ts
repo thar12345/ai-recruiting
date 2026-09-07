@@ -346,9 +346,22 @@ function validateFacet<
   facet: CampaignMembersOptionalRead<T>,
   members: readonly SummaryMember[],
   kind: "enrichment" | "sending",
+  base: CampaignMembersBaseRead,
 ): CampaignMembersOptionalRead<T> {
   if (facet.kind !== "available") return unavailable;
   const value = publicationRecord(facet.value);
+  const scopeFields = ["companyId", "roleId", "campaignId"] as const;
+  if (scopeFields.some((field) => field in value)) {
+    for (const field of scopeFields) {
+      const identifier = publicationUuid(value[field]);
+      if (
+        !Object.hasOwn(value, field) ||
+        identifier !== identifier.toLowerCase() ||
+        identifier !== base[field]
+      )
+        throw new TypeError("Unscoped publication facet.");
+    }
+  }
   const summary = publicationRecord(value.summary);
   const ids = new Set<string>();
   let failedCount = 0;
@@ -427,7 +440,14 @@ export function createCampaignMembersRepository(
           const facetQuery =
             parsed.base.campaignId === null
               ? null
-              : { ...query, campaignId: parsed.base.campaignId };
+              : Object.freeze({
+                  actorMemberId: query.actorMemberId,
+                  actorAuthUserId: query.actorAuthUserId,
+                  campaignId: parsed.base.campaignId,
+                  pageMembershipIds: Object.freeze(
+                    parsed.base.rows.map((row) => row.membershipId),
+                  ),
+                });
           const exportsRead =
             facetQuery && factories.exports
               ? await isolated(execute, () =>
@@ -443,6 +463,7 @@ export function createCampaignMembersRepository(
                     ).loadEnrichmentMemberFacets(facetQuery),
                     parsed.members,
                     "enrichment",
+                    parsed.base,
                   ),
                 )
               : unavailable;
@@ -455,6 +476,7 @@ export function createCampaignMembersRepository(
                     ),
                     parsed.members,
                     "sending",
+                    parsed.base,
                   ),
                 )
               : unavailable;
