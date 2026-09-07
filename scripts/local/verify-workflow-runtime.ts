@@ -958,6 +958,17 @@ async function verifyRoleBrainDiff(): Promise<void> {
   if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
+/** Only the child verifier's fixed diagnostic labels may leave its stderr. */
+export function parseEnrichmentIntegrationFailureStage(
+  stderr: string,
+): string | null {
+  return (
+    /(?:^|\n)provena_enrichment_runtime_stage:(prepare|topology|empty-state|exercise|cleanup)\r?\n/u.exec(
+      stderr,
+    )?.[1] ?? null
+  );
+}
+
 /** Real enrichment SQL and worker factories; only provider/transport I/O is fake. */
 async function verifyEnrichment(): Promise<void> {
   const child = spawn(
@@ -974,16 +985,30 @@ async function verifyEnrichment(): Promise<void> {
       cwd: repositoryRoot,
       detached: process.platform !== "win32",
       env: providerFreeTestEnvironment(),
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     },
   );
+  let diagnosticTail = "";
+  let failureStage: string | null = null;
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    diagnosticTail = (diagnosticTail + chunk).slice(-2_048);
+    failureStage =
+      parseEnrichmentIntegrationFailureStage(diagnosticTail) ?? failureStage;
+  });
   const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
   if (result === null) {
     await stopChild(child, strategyCleanupTimeoutMilliseconds);
+    if (failureStage !== null)
+      console.error(`Enrichment integration failed at ${failureStage}.`);
     throw new Error(failureMessage);
   }
   const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+  if (exitCode !== 0 || signal !== null) {
+    if (failureStage !== null)
+      console.error(`Enrichment integration failed at ${failureStage}.`);
+    throw new Error(failureMessage);
+  }
 }
 
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
