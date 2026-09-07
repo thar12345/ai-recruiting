@@ -105,8 +105,15 @@ function view(
   return Object.freeze({
     campaignId: "22222222-2222-4222-8222-222222222222",
     campaignLockVersion: "4",
-    clientReview: { kind: "not_reviewed" } as const,
-    clientReviewedVersionId: null,
+    clientReview: paused
+      ? ({
+          kind: "current",
+          reviewedAt: "2026-09-02T15:00:00.000Z",
+          reviewedBy: "Sam Whitfield",
+          versionNumber: 4,
+        } as const)
+      : ({ kind: "not_reviewed" } as const),
+    clientReviewedVersionId: paused ? versionId : null,
     companyBrainPending: false,
     draft: null,
     currentVersion: Object.freeze({
@@ -460,6 +467,22 @@ describe("the sequence editor", () => {
  * one, and what matters is that the resume is fenced against the pointers the
  * save just wrote rather than the ones the page was rendered with.
  */
+async function confirmResume(): Promise<void> {
+  fireEvent.click(
+    within(editorForm()).getByRole("button", {
+      name: sequence.resume.saveAndResume,
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: sequence.retick.title,
+  });
+  expect(actions.saveCampaignSequenceAction).not.toHaveBeenCalled();
+  expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: sequence.retick.resumeConfirm }),
+  );
+}
+
 describe("the paused card's resume", () => {
   beforeEach(() => {
     actions.saveCampaignSequenceAction.mockReset();
@@ -476,9 +499,7 @@ describe("the paused card's resume", () => {
       <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
-    );
+    await confirmResume();
     await waitFor(() =>
       expect(reviewActions.resumeCampaignAction).toHaveBeenCalled(),
     );
@@ -519,9 +540,7 @@ describe("the paused card's resume", () => {
       <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
-    );
+    await confirmResume();
     await waitFor(() =>
       expect(within(editorForm()).getByRole("alert")).toHaveTextContent(
         sequence.review.feedback.conflict,
@@ -538,12 +557,252 @@ describe("the paused card's resume", () => {
       <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
     );
 
+    await confirmResume();
+    await waitFor(() =>
+      expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
+    );
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  });
+
+  it("shows unsaved changes against the still-current reviewed version and cancel writes nothing", async () => {
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+    const body = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    body.textContent = "Proposed role copy.";
+    fireEvent.input(body);
+    const resume = within(editorForm()).getByRole("button", {
+      name: sequence.resume.saveAndResume,
+    });
+    resume.focus();
+    fireEvent.click(resume);
+    const dialog = await screen.findByRole("dialog", {
+      name: sequence.retick.title,
+    });
+    expect(within(dialog).getByText("Step 1.")).toBeVisible();
+    expect(within(dialog).getByText("Proposed role copy.")).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        `${sequence.retick.guidance} ${sequence.retick.resumeGuidance}`,
+      ),
+    ).toBeVisible();
+    expect(actions.saveCampaignSequenceAction).not.toHaveBeenCalled();
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
     fireEvent.click(
-      screen.getByRole("button", { name: sequence.resume.saveAndResume }),
+      within(dialog).getByRole("button", { name: sequence.retick.cancel }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(resume).toHaveFocus());
+    expect(body).toHaveTextContent("Proposed role copy.");
+    expect(actions.saveCampaignSequenceAction).not.toHaveBeenCalled();
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  });
+
+  it("uses the last reviewed version when the stored copy is already stale", async () => {
+    const current = view(undefined, true);
+    renderWithIntl(
+      <SequenceEditor
+        preview={previewContext}
+        view={{
+          ...current,
+          clientReview: {
+            kind: "stale",
+            reviewedAt: "2026-09-01T15:00:00.000Z",
+            reviewedBy: "Sam Whitfield",
+            reviewedVersion: {
+              ...current.currentVersion!,
+              id: "33333333-3333-4333-8333-333333333332",
+              versionNumber: 3,
+              steps: [step(1, 0, "Client approved subject"), step(2, 5, null)],
+            },
+          },
+        }}
+      />,
+    );
+    fireEvent.change(
+      within(stepCard(1)).getByLabelText(sequence.editor.subjectLabel),
+      { target: { value: "Proposed subject" } },
+    );
+    fireEvent.click(
+      within(editorForm()).getByRole("button", {
+        name: sequence.resume.saveAndResume,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: sequence.retick.title,
+    });
+    expect(dialog).toHaveTextContent(
+      "Subject: Client approved subject → Proposed subject",
+    );
+    expect(dialog).toHaveTextContent("Day 5 → day 3");
+    expect(dialog).toHaveTextContent("Step 3 is new");
+    expect(actions.saveCampaignSequenceAction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the confirmed payload and original lock even if the underlying editor and props change", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue(savedState);
+    reviewActions.resumeCampaignAction.mockResolvedValue({
+      status: "success",
+      code: "resumed",
+    });
+    const original = view(undefined, true);
+    const rendered = renderWithIntl(
+      <SequenceEditor preview={previewContext} view={original} />,
+    );
+    const body = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    body.textContent = "Copy shown in confirmation.";
+    fireEvent.input(body);
+    fireEvent.click(
+      within(editorForm()).getByRole("button", {
+        name: sequence.resume.saveAndResume,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: sequence.retick.title,
+    });
+    const captured = dialog.querySelector<HTMLInputElement>(
+      'input[name="steps"]',
+    )?.value;
+    expect(captured).toContain("Copy shown in confirmation.");
+    body.textContent = "Later underlying edit.";
+    fireEvent.input(body);
+    rendered.rerender(
+      <SequenceEditor
+        preview={previewContext}
+        view={{ ...original, campaignLockVersion: "99" }}
+      />,
+    );
+    expect(dialog).not.toHaveTextContent("Later underlying edit.");
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: sequence.retick.resumeConfirm,
+      }),
+    );
+    await waitFor(() =>
+      expect(reviewActions.resumeCampaignAction).toHaveBeenCalledTimes(1),
+    );
+    const [, posted] = actions.saveCampaignSequenceAction.mock.calls[0]!;
+    expect([...posted.keys()].sort()).toEqual([
+      "currentVersionId",
+      "idempotencyKey",
+      "lockVersion",
+      "roleId",
+      "steps",
+    ]);
+    expect(posted.get("steps")).toBe(captured);
+    expect(posted.get("lockVersion")).toBe("4");
+    expect(posted.get("currentVersionId")).toBe(versionId);
+    const [, resumed] = reviewActions.resumeCampaignAction.mock.calls[0]!;
+    expect(resumed.get("versionId")).toBe(savedState.versionId);
+    expect(resumed.get("lockVersion")).toBe(savedState.lockVersion);
+  });
+
+  it("keeps unchanged copy a no-op save and resumes using its exact returned version", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue({
+      ...savedState,
+      code: "unchanged",
+      versionId,
+      lockVersion: "4",
+      versionNumber: 4,
+    });
+    reviewActions.resumeCampaignAction.mockResolvedValue({
+      status: "success",
+      code: "resumed",
+    });
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+    fireEvent.click(
+      within(editorForm()).getByRole("button", {
+        name: sequence.resume.saveAndResume,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: sequence.retick.title,
+    });
+    expect(within(dialog).getByText(sequence.retick.noChanges)).toBeVisible();
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: sequence.retick.resumeConfirm,
+      }),
+    );
+    await waitFor(() =>
+      expect(reviewActions.resumeCampaignAction).toHaveBeenCalled(),
+    );
+    const [, resumed] = reviewActions.resumeCampaignAction.mock.calls[0]!;
+    expect(resumed.get("versionId")).toBe(versionId);
+    expect(resumed.get("lockVersion")).toBe("4");
+  });
+
+  it("cannot resume after a conflicting save", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue({
+      status: "error",
+      code: "conflict",
+      authorName: "Sam Whitfield",
+    });
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+    await confirmResume();
+    await waitFor(() =>
+      expect(within(editorForm()).getByRole("alert")).toHaveTextContent(
+        "Sam Whitfield",
+      ),
+    );
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+  });
+
+  it("submits refused edited markup to the server without displaying stale copy as its review", async () => {
+    actions.saveCampaignSequenceAction.mockResolvedValue({
+      status: "error",
+      code: "refused",
+      bodyRefusals: [
+        {
+          position: 1,
+          refusal: { code: "variable_unknown", variable: "unknown" },
+        },
+      ],
+      shapeRefusals: [],
+    });
+    renderWithIntl(
+      <SequenceEditor preview={previewContext} view={view(undefined, true)} />,
+    );
+    const body = within(stepCard(1)).getByRole("textbox", {
+      name: sequence.editor.bodyLabel,
+    });
+    body.textContent = "Hello {unknown}.";
+    fireEvent.input(body);
+    fireEvent.click(
+      within(editorForm()).getByRole("button", {
+        name: sequence.resume.saveAndResume,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: sequence.retick.title,
+    });
+    expect(
+      within(dialog).getByText(sequence.retick.proposedUnavailable),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByText(sequence.retick.noChanges),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: sequence.retick.resumeConfirm,
+      }),
     );
     await waitFor(() =>
       expect(actions.saveCampaignSequenceAction).toHaveBeenCalled(),
     );
+    expect(
+      actions.saveCampaignSequenceAction.mock.calls[0]![1].get("steps"),
+    ).toContain("{unknown}");
     expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
   });
 });

@@ -113,6 +113,15 @@ permits. Resuming onto copy nobody attested is refused as
 `client_review_required`. Nothing sends, so pausing stops nothing that was
 running.
 
+The paused editor's combined Save, mark reviewed & resume action opens the same
+typed review diff before either command. It compares the captured proposed
+steps with the exact last reviewed version, including unsaved edits while the
+review pointer still equals current. Confirmation pins both copy and the
+original save lock; Cancel writes nothing. A successful save supplies the exact
+version and lock to Resume. A conflicting or refused save never resumes, and a
+successful save followed by a refused Resume is reported as stored copy with the
+campaign still paused. Unpreviewable copy remains subject to server validation.
+
 Beside the editor, the Sequence card previews each step as it will arrive.
 The stored or unsaved body is resolved against the closed variable registry and
 mapped from the sanitiser's document model to elements; a picker across the
