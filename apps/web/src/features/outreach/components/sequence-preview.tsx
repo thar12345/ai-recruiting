@@ -122,7 +122,7 @@ function PreviewHeaderRow({
   return (
     <>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm">{value}</dd>
+      <dd className="min-w-0 text-sm wrap-anywhere">{value}</dd>
     </>
   );
 }
@@ -171,7 +171,7 @@ function PreviewEmail({
         )}
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1">
+      <dl className="grid grid-cols-1 items-baseline gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
         <PreviewHeaderRow
           label={t("preview.from")}
           value={t("preview.senderLine", {
@@ -275,14 +275,17 @@ export function SequencePreview({
   return (
     <section
       aria-labelledby={titleId}
-      className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3"
+      className="flex min-w-0 flex-col gap-3 rounded-md border bg-muted/30 p-3 wrap-anywhere"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium" id={titleId}>
           {t("preview.title")}
         </h3>
         {unsaved ? (
-          <Badge variant="warning">
+          <Badge
+            className="h-auto min-h-5 max-w-full whitespace-normal"
+            variant="warning"
+          >
             <PenLineIcon aria-hidden="true" data-icon="inline-start" />
             {t("preview.unsavedMarker")}
           </Badge>
@@ -295,7 +298,10 @@ export function SequencePreview({
 
       {placeholder ? (
         <div className="flex flex-col gap-1">
-          <Badge variant="warning">
+          <Badge
+            className="h-auto min-h-5 max-w-full whitespace-normal"
+            variant="warning"
+          >
             <CircleAlertIcon aria-hidden="true" data-icon="inline-start" />
             {t("preview.placeholderBadge")}
           </Badge>
@@ -327,7 +333,11 @@ export function SequencePreview({
             variant="outline"
           >
             {context.senders.map((entry) => (
-              <ToggleGroupItem key={entry.id} value={entry.id}>
+              <ToggleGroupItem
+                className="h-auto min-h-7 max-w-full whitespace-normal"
+                key={entry.id}
+                value={entry.id}
+              >
                 {t("preview.senderOption", {
                   name: `${entry.firstName} ${entry.lastName}`,
                   title: entry.title,

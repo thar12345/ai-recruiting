@@ -367,3 +367,38 @@ describe("workflows environment", () => {
     ).toThrow(/OTEL_EXPORTER_OTLP_TRACES_ENDPOINT/);
   });
 });
+
+describe("Crust workflows-only configuration", () => {
+  it.each([undefined, ""])(
+    "leaves absent/blank key %j unconfigured",
+    (value) => {
+      const config = parseWorkflowsEnv({
+        ...localWorkflowsEnv,
+        CRUSTDATA_API_KEY: value,
+      });
+      expect(config.crustDataApiKey).toBeUndefined();
+      expect(Object.keys(config)).not.toContain("crustDataApiKey");
+    },
+  );
+  it("refuses whitespace-only key configuration", () => {
+    expect(() =>
+      parseWorkflowsEnv({ ...localWorkflowsEnv, CRUSTDATA_API_KEY: "  " }),
+    ).toThrow(/CRUSTDATA_API_KEY/);
+  });
+  it("accepts a configured private key without enabling a worker", () => {
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CRUSTDATA_API_KEY: "test-only-crust-key",
+      }).crustDataApiKey,
+    ).toBe("test-only-crust-key");
+  });
+  it("rejects a hosted placeholder without exposing the key", () => {
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CRUSTDATA_API_KEY: "fake-local-only",
+      }),
+    ).toThrow(/CRUSTDATA_API_KEY/);
+  });
+});

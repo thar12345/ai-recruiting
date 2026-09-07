@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import {
   CheckCircle2Icon,
@@ -249,6 +250,7 @@ export function SequenceCard({
 }>) {
   const t = useTranslations("Product.Outreach.sequence");
   const format = useFormatter();
+  const router = useRouter();
   const summaryText = useSummaryText();
   const version = view.currentVersion;
   const hasSteps = version !== null && version.steps.length > 0;
@@ -275,6 +277,24 @@ export function SequenceCard({
     view.summaryLine.kind === "drafting" ||
     view.summaryLine.kind === "paused_for_editing";
   const paused = view.summaryLine.kind === "paused_for_editing";
+
+  // The request action refreshes the route when it queues the work, but the
+  // workflow completes later. Keep loading persisted state while this render
+  // says the draft is in flight; a refreshed terminal state removes the timer.
+  useEffect(() => {
+    if (!drafting) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") router.refresh();
+    };
+    const timer = setInterval(refreshIfVisible, 2_000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
+  }, [drafting, router]);
 
   return (
     <Collapsible className="group/sequence" defaultOpen={opensExpanded}>

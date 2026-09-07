@@ -21,6 +21,7 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   HEALTHCHECK_TOKEN: "preserve",
   INTERNAL_SERVICE_TOKEN: "preserve",
   INSTANTLY_API_KEY: "blank",
+  CRUSTDATA_API_KEY: "blank",
   SENTRY_DSN: "preserve",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "preserve",
   OTEL_EXPORTER_OTLP_HEADERS: "preserve",
@@ -36,6 +37,7 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   A4_STRATEGY_GENERATION_AI_ENABLED: "",
   A4_STRATEGY_AGENT_AI_ENABLED: "",
   INSTANTLY_API_KEY: "",
+  CRUSTDATA_API_KEY: "",
 } as const);
 
 export function providerFreeTestPolicyCovers(

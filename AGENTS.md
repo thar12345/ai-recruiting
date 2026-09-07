@@ -36,8 +36,12 @@ mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes
 the closing itself, and `composeSenderClosing` in `packages/domain` is the one
 function that produces it: the sender's name, then the title and the Company as
-`Head of Talent @ Warp`, with no closing word. The sequence preview is the one
-thing that consumes that composer; no send path does, because nothing sends.
+`Head of Talent @ Warp`, with no closing word. The sequence preview and the
+pure `serializeProviderCampaign` application function consume that composer.
+Preview and serialization share the framework-free copy resolver, while the
+serializer validates canonical copy, leaves only the supported recipient-name
+merge field and enforces post-expansion bounds. It has conformance tests but no
+production send/control consumer; nothing sends.
 
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
@@ -108,6 +112,15 @@ three review columns in one update, which is the only ordering that constraint
 permits. Resuming onto copy nobody attested is refused as
 `client_review_required`. Nothing sends, so pausing stops nothing that was
 running.
+
+The paused editor's combined Save, mark reviewed & resume action opens the same
+typed review diff before either command. It compares the captured proposed
+steps with the exact last reviewed version, including unsaved edits while the
+review pointer still equals current. Confirmation pins both copy and the
+original save lock; Cancel writes nothing. A successful save supplies the exact
+version and lock to Resume. A conflicting or refused save never resumes, and a
+successful save followed by a refused Resume is reported as stored copy with the
+campaign still paused. Unpreviewable copy remains subject to server validation.
 
 Beside the editor, the Sequence card previews each step as it will arrive.
 The stored or unsaved body is resolved against the closed variable registry and
@@ -448,7 +461,24 @@ the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, and `draft-campaign-copy-v1`'s
 single Responses request. Nothing sends email, and no Slack, HeyReach, webhook,
-or enrichment integration is wired. Other product mutations remain inactive
+or enrichment integration is wired. Contact Enrichment has a tested, inert
+account-discovery factory in `apps/workflows/src/lib/contact-enrichment.ts`:
+the optional workflows-only `CRUSTDATA_API_KEY` selects bounded permissions and
+credits reads, while its absence selects the unavailable port. No worker or
+route calls that factory yet. Endpoint access and both personal-email and
+per-address status grants must be explicit; partial evidence and unknown
+credits stay distinct from readiness. A reported discovery charge returns
+`provider_discovery_billed` for the future probe owner to halt its cadence.
+Paid enrichment admission, scheduling and health persistence are still absent.
+The manual `scripts/providers/crustdata-probe.ts` tool defaults to preview and
+reads no credential on import. Explicit Phase A uses the same bounded free
+account reads. Paid Phase B remains unavailable before credential loading or
+confirmation because no reviewed request-side bound proves a total cost of at
+most two credits for a response that can match multiple people. The probe
+projects only validated shape, closed status tokens and synthetic replacements;
+raw contacts and request identifiers never enter its output or fixtures. No
+probe was executed for this slice, and no runtime or scheduler calls the tool.
+Other product mutations remain inactive
 until their feature-owned vertical slices land.
 
 Verify this boundary in the code and `README.md`; update this section and the

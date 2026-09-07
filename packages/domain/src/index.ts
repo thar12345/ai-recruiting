@@ -517,6 +517,18 @@ export {
   type SuppressionSubjectResult,
 } from "./company-suppression.ts";
 export {
+  classifyContactEnrichment,
+  decideContactVerificationWrite,
+  mapContactProviderStatus,
+  selectEnrichedPersonalEmail,
+  type ContactEnrichmentDisposition,
+  type ContactEnrichmentValue,
+  type ContactProviderStatus,
+  type ContactVerification,
+  type ContactVerificationWrite,
+  type PersonalEmailObservation,
+} from "./contact-enrichment.ts";
+export {
   campaignMemberBlockedReasons,
   campaignMembershipStatuses,
   campaignMemberSummaryBuckets,
@@ -555,3 +567,44 @@ export {
   type HeyReachExportRequest,
   type HeyReachExportScope,
 } from "./heyreach-export.ts";
+export {
+  addSendingCalendarDays,
+  deriveSendingDayAllowance,
+  parseSendingDayPolicy,
+  type SendingAllowance,
+  type SendingDayPolicy,
+  type SendingHistoryDay,
+  type SendingModelResult,
+  type SendingModelUnavailableReason,
+} from "./sending/day-policy.ts";
+export {
+  nextSendingWindow,
+  projectSendingExecutionDays,
+  resolveSendingDayWindow,
+  sendingPolicyDayAt,
+  type SendingWindow,
+} from "./sending/calendar.ts";
+export {
+  accountForSendingDay,
+  estimateSendingDrain,
+  type SendingDayAccounting,
+  type SendingDrainHorizon,
+  type SendingExecutionObligation,
+  type SendingPhysicalSend,
+} from "./sending/day-accounting.ts";
+export {
+  checkSendingDayControl,
+  sendingDayProofRequirements,
+  type SendingDayAuthorizationSnapshot,
+  type SendingDayControlCheck,
+  type SendingDayProofRequirement,
+} from "./sending/day-authorization.ts";
+export {
+  deriveSendingStepGapDelays,
+  normalizeSendingRecipientFirstName,
+} from "./sending/copy-policy.ts";
+export {
+  sendingCopyConformanceCases,
+  sendingCopyConformanceContext,
+  type SendingCopyConformanceCase,
+} from "./sending/copy-conformance.ts";
