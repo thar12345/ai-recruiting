@@ -479,6 +479,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 69"]),
     version: "20260907051537",
   }),
+  Object.freeze({
+    filename: "20260907053807_contact_enrichment_ledger.sql",
+    name: "contact_enrichment_ledger",
+    statements: Object.freeze(["select 70"]),
+    version: "20260907053807",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -618,8 +624,8 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260907051537",
-                minimum_runtime_revision: "20260904200000",
+                current_revision: "20260907053807",
+                minimum_runtime_revision: "20260907053807",
               },
             ],
           };
@@ -680,7 +686,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260904200000",
+              minimum_runtime_revision: "20260907053807",
             },
           ],
         };
@@ -721,7 +727,7 @@ test("limits the migrator role to the protected migration-state read", async () 
   assert.equal(normalized.at(-1), "commit");
 });
 
-test("restricts the empty staging exception to the reviewed floor transition", async () => {
+test("does not extend the retired empty-staging floor exception to M4", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let empty: unknown = true;
   let floor = "20260827114317";
@@ -762,6 +768,13 @@ test("restricts the empty staging exception to the reviewed floor transition", a
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory),
     );
+    // The historical exception permits only the old reviewed floor transition;
+    // M4 is a new worker contract and does not inherit that hosted approval.
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    floor = "20260907053807";
+    revision = "20260907053807";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -778,8 +791,8 @@ test("restricts the empty staging exception to the reviewed floor transition", a
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260904200000";
-    revision = "20260907051537";
+    floor = "20260907053807";
+    revision = "20260907053807";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );

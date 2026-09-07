@@ -633,7 +633,15 @@ permissions and credits through at most two bounded GETs; without it, it returns
 the unavailable port. It requires explicit endpoint, personal-email and
 per-address status grants, preserves partial evidence and unknown credits, and
 returns `provider_discovery_billed` if discovery reports a positive charge.
-No paid enrichment, scheduled probe or persisted health update is wired yet.
+Protected admission and settlement now exist in
+`20260907053807_contact_enrichment_ledger.sql`. The database binds work to exact
+publication intent and Retry generations, enforces Membership retry budgets,
+Person spacing and concurrency, and the global call gate. It atomically settles provider-effect evidence with contact selection,
+Membership state and permit release. The application executor is injected and
+has no registered worker caller. Admission requires a fresh explicit account
+proof; its scheduled writer and the persisted Settings health projection are
+not wired yet. Missing proof waits without spending or reporting a false miss.
+No paid runtime path is activated.
 Provider-free tests blank this key even when a local environment contains it.
 
 The separate manual `scripts/providers/crustdata-probe.ts` defaults to a

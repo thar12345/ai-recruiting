@@ -47,6 +47,11 @@ import { prepareLocalSupabaseSession } from "../database/local-supabase-session.
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
 import { localSupabaseIdentity } from "../database/supabase-identity.js";
 
+import {
+  verifyEnrichmentRecoveryFixture,
+  type EnrichmentRecoveryExpectation,
+} from "./enrichment-recovery-fixture.js";
+
 const failureMessage = "Production backup recovery verification failed.";
 const databaseNamePattern = /^provena_recovery_[0-9a-f]{32}$/u;
 
@@ -68,6 +73,7 @@ export interface ProductionBackupRecoveryFixtureExpectation {
     readonly submissionPolicyId: string;
   };
   readonly modernStrategy?: ModernStrategyRecoveryFixtureExpectation;
+  readonly enrichment?: EnrichmentRecoveryExpectation;
 }
 
 export interface ModernStrategyRecoveryFixtureExpectation {
@@ -1835,6 +1841,11 @@ export async function restoreProductionBackupLocally(
           fixtureExpectation.modernStrategy,
         );
       }
+      if (fixtureExpectation?.enrichment !== undefined)
+        await verifyEnrichmentRecoveryFixture(
+          verification,
+          fixtureExpectation.enrichment,
+        );
       await clearRecoveryAuthUserPlaceholders(verification, boundAuthUserIds);
       await verifyProductionBackupSchema(verification, manifest);
       const databaseRows = await readProductionBackupRowCounts(

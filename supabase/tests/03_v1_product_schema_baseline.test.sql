@@ -36,6 +36,9 @@ values
   ('conversations'),
   ('criterion_evaluations'),
   ('enrichment_attempts'),
+  ('enrichment_call_gate'),
+  ('enrichment_policy'),
+  ('enrichment_work_items'),
   ('export_rows'),
   ('exports'),
   ('external_actors'),
@@ -132,7 +135,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 102 accepted product tables'
+  'the application schema contains exactly the 106 accepted product tables'
 );
 
 select is(
@@ -165,7 +168,7 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name <> 'strategy_ai_submission_policies'
+    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
       and not pg_catalog.has_table_privilege(
       'provena_backup',
       relation.oid,
@@ -182,7 +185,7 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name <> 'strategy_ai_submission_policies'
+    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
       and not exists (
       select 1
       from pg_catalog.pg_policy as policy
@@ -1512,6 +1515,8 @@ create temporary table expected_v1_guard_functions (
 insert into expected_v1_guard_functions (signature)
 values
   ('private.enforce_message_draft_lifecycle()'),
+  ('private.guard_enrichment_attempt()'),
+  ('private.guard_enrichment_batch_fields()'),
   ('private.protect_ai_prompt_version()'),
   ('private.protect_job_description_version()'),
   ('private.protect_outbox_event_intent()'),
@@ -1567,7 +1572,7 @@ select is(
     )
   ),
   0,
-  'all eight product-row guards are owner-controlled and unavailable to runtime roles'
+  'all ten product-row guards are owner-controlled and unavailable to runtime roles'
 );
 
 create temporary table expected_v1_immutable_tables (
@@ -1578,7 +1583,6 @@ insert into expected_v1_immutable_tables (table_name)
 values
   ('ai_run_sources'),
   ('audit_events'),
-  ('campaign_publication_batches'),
   ('campaign_steps'),
   ('campaign_versions'),
   ('candidate_evaluations'),
@@ -1631,6 +1635,18 @@ values
     'ai_prompt_versions',
     'ai_prompt_versions_immutable',
     'private.protect_ai_prompt_version()',
+    27
+  ),
+  (
+    'campaign_publication_batches',
+    'campaign_publication_batches_immutable',
+    'private.guard_enrichment_batch_fields()',
+    27
+  ),
+  (
+    'enrichment_attempts',
+    'enrichment_attempt_immutable',
+    'private.guard_enrichment_attempt()',
     27
   ),
   (
@@ -1727,7 +1743,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 36 generic immutable guards and the seven accepted custom guards are installed'
+  'exactly 35 generic immutable guards and the nine accepted custom guards are installed'
 );
 
 set role provena_migrator;

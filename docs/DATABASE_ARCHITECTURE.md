@@ -709,7 +709,40 @@ Email changes do not overwrite old rows. “Use my other email” adds or select
 
 One provider attempt for a published Candidate. Columns: `id`, `campaign_membership_id`, `candidacy_id`, `person_id`, `provider_connection_id`, `provider`, `attempt_number`, `status`, `outcome` (`verified_personal`, `work_only`, `unverified`, `not_found`, `invalid`, `error`), nullable `contact_method_id`, `requested_at`, `completed_at`, `provider_cost_minor`, `currency`, `raw_payload_ref`, `error_code`, `idempotency_key`. Composite FKs bind Membership/Candidacy/Person, Provider Connection/provider, and any Contact Method/Person; UQs are `(campaign_membership_id, provider, attempt_number)` and `(provider_connection_id, idempotency_key)`.
 
-The Clay fallback decision is derived from Crust attempts whose outcome is `verified_personal` over a documented cohort of published memberships. Provider errors are not silently counted as misses.
+Revision `20260907053807_contact_enrichment_ledger` extends admitted Crust
+attempts with work/generation, claim and call-permit identity, dispatch evidence,
+provider request/status/identity-match evidence and separate numeric credits.
+A generated active-Person key prevents overlapping pending/processing attempts
+across Companies. Admitted identity and terminal evidence are immutable; raw
+provider bodies are not stored. A successful settlement updates the attempt,
+provider effect, contact selection, Membership, work item and permit in one
+transaction. Suppression or a later hold cannot be undone by a late success.
+Unknown monetary cost remains null; credits are not money without an explicitly
+configured price and currency.
+
+`enrichment_work_items` retains generation-scoped state, current attempt/claim,
+wait reason and due time, exact transport ordinals/acknowledgements, and bounded
+recovery evidence. Initial work comes only from the canonical publication
+outbox intent. An active-Member Retry creates at most one eligible successor
+under its exact generation and key; it cannot reset admitted-call budgets.
+Protected worker functions take Company/Role/Campaign/batch locks, then sorted
+Person/contact/Membership/work locks before the global gate, attempts and provider effects. Recovery can
+rediscover an unclaimed parent, lost child or abandoned attempt without treating
+an uncertain paid dispatch as permission to send again.
+
+`enrichment_policy` is migration-recreated configuration: ninety-day verified
+personal-contact reuse, five admitted calls per Membership in a rolling twenty-four-hour window,
+sixty-second Person spacing and at least six-second global spacing are the
+stored defaults. `enrichment_call_gate` is exported durable state, including its
+single permit and cooldown; lazy initialization never replaces a restored row.
+Fresh grant proof in the Crust connection is required after acquiring the gate,
+so proof expiry while waiting cannot authorize a call. Its writer is reserved for
+M5 and does not exist yet. The [operations runbook](./OPERATIONS_RUNBOOKS.md#contact-enrichment-ledger-recovery-and-release)
+owns restore and release precautions. The worker consumer is not registered yet.
+
+Provider errors are not counted as misses. Outcome cohorts retain verified
+personal results separately from failed or unknown evidence; an alternate
+provider is outside the accepted Outreach implementation.
 
 #### `company_suppressions`
 
@@ -856,6 +889,12 @@ then commits the batch, Memberships, Membership-sourced pipeline events and one
 IDs-only enrichment intent together. The web Publish action and enrichment
 consumer are not wired yet. Existing synthetic batch hashes are backfilled
 without inventing new operational intent.
+
+M4 adds operational enrichment generation, canonical request, registration,
+dispatch and halt fields. The original publication identity, selection hash and
+exclusions stay immutable; the guard permits only those operational fields to
+change through protected commands. Registration and actual parent claim have
+distinct timestamps, including when Retry precreates work.
 
 `campaign_batch_dismissals` records one acknowledgement per `(batch_id, member_id)`
 with `dismissed_at`, preserving the immutable batch. It is default-deny, read

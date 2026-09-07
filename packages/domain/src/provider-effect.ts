@@ -13,7 +13,7 @@
  * send.
  */
 
-export type OutreachProvider = "heyreach" | "instantly" | "slack";
+export type OutreachProvider = "crust" | "heyreach" | "instantly" | "slack";
 
 /**
  * `accepted` and `confirmed` are separate on purpose. `accepted` means the

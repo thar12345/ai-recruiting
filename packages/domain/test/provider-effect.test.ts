@@ -27,6 +27,22 @@ function fingerprint(
   });
 }
 
+it("derives Crust admission identity from the immutable attempt, preserving other providers", () => {
+  expect(
+    deriveProviderEffectIdentity(
+      fingerprint({ provider: "crust", effectName: "enrich_personal_email" }),
+    ),
+  ).toEqual({
+    ok: true,
+    value: {
+      idempotencyKey: `v1|enrich_personal_email|${subjectId}`,
+      requestFingerprint: `v1|enrich_personal_email|${subjectId}`,
+      reconciliationTag: `pvna1.enrich-personal-email.${subjectId.replaceAll("-", "")}`,
+      scope: "provider_effect:crust",
+    },
+  });
+});
+
 describe("provider effect state machine", () => {
   it("never lets an ambiguous effect be resent", () => {
     expect(providerEffectPermitsCall("ambiguous")).toBe(false);

@@ -321,6 +321,40 @@ function databaseHandle(
     loadCampaignMembersSnapshot: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    registerEnrichmentWork: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    claimEnrichmentAttempt: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    completeEnrichmentAttempt: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    failEnrichmentAttempt: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    failUnadmittedEnrichmentWork: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    haltEnrichmentBatch: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    currentEnrichmentPolicy: vi.fn().mockResolvedValue(null),
+    reserveEnrichmentDelivery: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    acknowledgeEnrichmentDelivery: vi
+      .fn()
+      .mockResolvedValue({ outcome: "stale" }),
+    recoverEnrichmentWork: vi.fn().mockResolvedValue({
+      batchesExamined: 0,
+      workItemsExamined: 0,
+      parentDeliveries: [],
+      childDeliveries: [],
+    }),
+    loadEnrichmentIntent: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+    listEnrichmentWork: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+    retryEnrichmentBatch: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
   } satisfies Database;
 }
 

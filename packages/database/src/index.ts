@@ -142,3 +142,14 @@ export {
   type CampaignMembersReadTransaction,
   type CampaignMembersOptionalReaderFactories,
 } from "./campaign-members-repository.ts";
+
+export {
+  createEnrichmentWorkRepository,
+  createRetryEnrichmentBatchRepository,
+} from "./enrichment-work-repository.ts";
+export { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
+export {
+  EnrichmentRepositoryError,
+  type EnrichmentRepositoryErrorCode,
+  type EnrichmentQueryExecutor,
+} from "./enrichment-repository-values.ts";

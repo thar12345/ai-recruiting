@@ -46,6 +46,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.enrichment_policy",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.schema_revisions",
     },
     {
@@ -57,7 +61,17 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 100);
+  assert.equal(exported.length, 102);
+  for (const name of [
+    "app.enrichment_attempts",
+    "app.enrichment_call_gate",
+    "app.enrichment_work_items",
+  ]) {
+    assert.deepEqual(
+      exported.find((entry) => entry.name === name),
+      { disposition: "exported", name },
+    );
+  }
   assert.deepEqual(
     exported.find(({ name }) => name === "app.campaign_batch_dismissals"),
     {
