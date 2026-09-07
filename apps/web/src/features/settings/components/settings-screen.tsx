@@ -147,24 +147,27 @@ function ConnectionCard({
   const t = useTranslations("Product.Settings.connections");
 
   return (
-    <Card size="sm">
-      <CardHeader>
-        <div className="flex items-start gap-3">
+    <Card size="sm" className="@container/connection min-w-0">
+      <CardHeader className="flex min-w-0 flex-col gap-3 @lg/connection:flex-row @lg/connection:justify-between">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-3 @sm/connection:flex-row">
           <div
             className={cn(
-              "flex size-8 items-center justify-center rounded-lg",
+              "flex size-8 shrink-0 items-center justify-center rounded-lg",
               iconTone(status),
             )}
           >
             {statusIcon(status)}
           </div>
-          <div className="flex flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
             <CardTitle>{name}</CardTitle>
             <CardDescription>{description}</CardDescription>
           </div>
         </div>
-        <CardAction>
-          <Badge variant={badgeVariant(status)}>
+        <CardAction className="max-w-full min-w-0">
+          <Badge
+            variant={badgeVariant(status)}
+            className="h-auto min-h-5 max-w-full min-w-0 wrap-anywhere whitespace-normal"
+          >
             {t(`statuses.${status}`)}
           </Badge>
         </CardAction>
@@ -269,7 +272,10 @@ function EnrichmentConnectionCard({
         aria-atomic="true"
       >
         {health === null ? (
-          <Alert variant="destructive">
+          <Alert
+            variant="destructive"
+            className="@max-sm/connection:flex @max-sm/connection:flex-col @max-sm/connection:gap-2"
+          >
             <CircleAlertIcon />
             <AlertDescription>{t("unavailable")}</AlertDescription>
           </Alert>
@@ -281,7 +287,10 @@ function EnrichmentConnectionCard({
               </p>
             ) : null}
             {health.status === "degraded" ? (
-              <Alert variant="warning">
+              <Alert
+                variant="warning"
+                className="@max-sm/connection:flex @max-sm/connection:flex-col @max-sm/connection:gap-2"
+              >
                 <TriangleAlertIcon />
                 <AlertDescription>
                   {reason} {t("crust.retryBatch")}
@@ -289,7 +298,10 @@ function EnrichmentConnectionCard({
               </Alert>
             ) : null}
             {health.status === "disconnected" ? (
-              <Alert variant="destructive">
+              <Alert
+                variant="destructive"
+                className="@max-sm/connection:flex @max-sm/connection:flex-col @max-sm/connection:gap-2"
+              >
                 <CircleAlertIcon />
                 <AlertDescription>
                   {reason} {t("notified")}
@@ -348,7 +360,7 @@ export function SettingsScreen({
   return (
     <div className="flex min-h-svh flex-col">
       <PageHeader title={t("title")} />
-      <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-4 p-4 sm:p-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>{t("members.title")}</CardTitle>
@@ -371,7 +383,7 @@ export function SettingsScreen({
           </CardContent>
         </Card>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <ConnectionCard
             name={t("connections.instantly.name")}
             description={t("connections.instantly.description")}
@@ -409,10 +421,15 @@ export function SettingsScreen({
                 {connectChannels.map((channel) => (
                   <div
                     key={channel}
-                    className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/50 px-3 py-2"
                   >
-                    <span className="font-medium">{channel}</span>
-                    <Badge variant="outline">
+                    <span className="min-w-0 font-medium wrap-anywhere">
+                      {channel}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className="h-auto min-h-5 max-w-full min-w-0 wrap-anywhere whitespace-normal"
+                    >
                       {t("connections.slack.connect")}
                     </Badge>
                   </div>
@@ -429,9 +446,14 @@ export function SettingsScreen({
                 <p className="text-sm text-muted-foreground">
                   {t("connections.slack.invite.description")}
                 </p>
-                <Button variant="outline">
+                <Button
+                  variant="outline"
+                  className="h-auto min-h-8 min-w-0 whitespace-normal"
+                >
                   <ClipboardIcon data-icon="inline-start" />
-                  {t("connections.slack.invite.copy")}
+                  <span className="min-w-0 wrap-anywhere">
+                    {t("connections.slack.invite.copy")}
+                  </span>
                 </Button>
               </div>
             </div>

@@ -80,6 +80,7 @@ function RemoveMemberButton({
       ref={buttonRef}
       type="submit"
       variant="destructive"
+      className="h-auto min-h-7 max-w-full min-w-0 wrap-anywhere whitespace-normal"
       size="sm"
       disabled={mutationPending || pending}
       aria-label={
@@ -188,7 +189,7 @@ function MemberRows({
         return (
           <li
             key={member.id}
-            className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg bg-muted/50 p-3"
+            className="flex min-w-0 flex-col items-start gap-3 rounded-lg bg-muted/50 p-3 @md/member-allowlist:flex-row @md/member-allowlist:flex-wrap @md/member-allowlist:items-center"
           >
             <Avatar aria-hidden="true">
               {member.avatarUrl === null ? null : (
@@ -200,13 +201,18 @@ function MemberRows({
               )}
               <AvatarFallback>{member.initials}</AvatarFallback>
             </Avatar>
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="flex w-full min-w-0 flex-1 flex-col gap-0.5 @md/member-allowlist:w-auto">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <span className="truncate font-medium">
                   {member.displayName ?? member.email}
                 </span>
                 {current ? (
-                  <Badge variant="outline">{t("members.current")}</Badge>
+                  <Badge
+                    variant="outline"
+                    className="h-auto min-h-5 max-w-full min-w-0 whitespace-normal"
+                  >
+                    {t("members.current")}
+                  </Badge>
                 ) : null}
               </div>
               {member.displayName === null ? null : (
@@ -215,7 +221,11 @@ function MemberRows({
                 </span>
               )}
             </div>
-            <form action={revokeAction} onSubmit={() => onRevoke(member.id)}>
+            <form
+              className="max-w-full min-w-0"
+              action={revokeAction}
+              onSubmit={() => onRevoke(member.id)}
+            >
               <input type="hidden" name="memberId" value={member.id} />
               <input
                 type="hidden"
@@ -316,7 +326,7 @@ export function MemberAllowlist({
   }, [members, revokePending, revokeState]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="@container/member-allowlist flex min-w-0 flex-col gap-4">
       <MemberRows
         currentMemberId={currentMemberId}
         members={members}
@@ -337,7 +347,7 @@ export function MemberAllowlist({
         action={addAction}
         onSubmit={recordSubmittedAdd}
         noValidate
-        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+        className="flex min-w-0 flex-col gap-3 @lg/member-allowlist:flex-row @lg/member-allowlist:items-end"
       >
         <FieldGroup className="min-w-0 flex-1 gap-2">
           <Field
@@ -374,9 +384,15 @@ export function MemberAllowlist({
             ) : null}
           </Field>
         </FieldGroup>
-        <Button type="submit" disabled={mutationPending}>
+        <Button
+          type="submit"
+          disabled={mutationPending}
+          className="h-auto min-h-8 max-w-full min-w-0 whitespace-normal"
+        >
           <PlusIcon data-icon="inline-start" />
-          {addPending ? t("members.form.pending") : t("members.form.submit")}
+          <span className="min-w-0 wrap-anywhere">
+            {addPending ? t("members.form.pending") : t("members.form.submit")}
+          </span>
         </Button>
       </form>
       {visibleAddState.status === "error" &&
