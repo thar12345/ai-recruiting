@@ -9,15 +9,16 @@ allowBuilds:
   "@sentry/cli": true
   "@swc/core": false
   esbuild: true
-  inngest-cli: true
   "prisma@7.10.0": false
   "protobufjs@7.6.6": false
   sharp: false
   unrs-resolver: false
 
 overrides:
-  # Inngest CLI 1.44 accepts the patched archive reader outside its declared range.
-  "inngest-cli@1.44.0>adm-zip": "0.6.0"
+  # Keep transitive runtime and tooling packages above their audited floors.
+  sharp: "0.35.4"
+  js-yaml: "4.3.2"
+  hono: "4.13.5"
   # Prisma 7.10 pins a version affected by GHSA-ggr8-5vv4-36mx.
   "@prisma/config@7.10.0>deepmerge-ts": "8.0.2"
   # Prisma 7.10 bundles a MySQL driver affected by GHSA-3f6p-5ww8-9rcr. Provena is
