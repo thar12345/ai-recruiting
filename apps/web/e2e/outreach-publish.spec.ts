@@ -56,13 +56,19 @@ test.describe("public Publish on the Outreach route", () => {
       )
       .toEqual([readyName]);
     await expect(card.getByText(readyName)).toBeVisible();
+    // Exact, not containment: "Published 1" is a substring of "Published 12",
+    // so a containment match cannot see the number it is here to check.
     await expect(
-      card.getByRole("complementary", { name: members.latestBatch }),
-    ).toContainText("Published 1");
+      card
+        .getByRole("complementary", { name: members.latestBatch })
+        .getByText("Published 1 · Not published 0", { exact: true }),
+    ).toBeVisible();
 
     await page.reload();
     await expect(card.getByText(readyName)).toBeVisible();
-    await expect(card).toContainText("1 member");
+    // Count the rows rather than match the summary sentence: "1 member" is a
+    // substring of "21 members". Header row plus the one member.
+    await expect(card.getByRole("table").getByRole("row")).toHaveCount(2);
   });
 
   test("replays the original request under its own key when the response is lost", async ({
