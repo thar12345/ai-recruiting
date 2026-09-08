@@ -44,8 +44,8 @@ contacted except the drafting model.
 
 ### Success measures
 
-- The `sequence_version` launch gate refuses a campaign with no steps — a hole
-  open in `main` today.
+- The `sequence_version` launch gate continues to refuse a campaign with no
+  sendable steps through `private.campaign_sequence_is_sendable`.
 - A CPL can write, revise, preview and client-review a sequence entirely by
   hand, with the AI switched off or unconfigured.
 - Requesting a draft produces a version or one of six named, visible failure
@@ -57,33 +57,35 @@ contacted except the drafting model.
 
 ## Current evidence
 
-Verified at `56e1717`; the full survey is `architecture.md` §1.
+Verified against `6e52836cfcc022682defa77499e7ca8f5c11b57b`; the original
+survey remains in `architecture.md` §1 as historical design input.
 
-- `app.campaigns`, `app.campaign_versions` and `app.campaign_steps` exist,
-  carry their FK web, and are already immutable through the baseline's trigger
-  list. **No `campaign_steps` row has ever been written** by any command,
-  migration, fixture or seed.
-- The client-review attestation columns and both their constraints already
-  exist on `app.campaigns`.
-- `private.launch_campaign` already emits a `sequence_version` gate, and
-  `launch-card.tsx` already renders the row it feeds — but the gate only tests
-  that `current_version_id` resolves to a row, so an empty version satisfies it.
-- `composeSenderClosing`, the Outreach loader, `OutreachSummaryLine`, the outbox
-  registry and the generic dispatcher are all shipped and reused unchanged.
-- `parse5` is already a dependency of `packages/integrations` and is the only
-  HTML parser in the tree.
+- CS0–CS7 are merged. `private.save_campaign_sequence` appends immutable
+  versions and steps; protected loaders expose the current sequence and version
+  history; restore reuses the same save path and appends rather than rewinds.
+- Client review points to an exact version. Pause and resume are persisted, and
+  save/restore clear launch readiness by advancing the current-version pointer.
+- `private.campaign_sequence_is_sendable` validates the stored step set and is
+  consumed by the launch command and Outreach summary. The earlier empty-version
+  launch hole is closed and must remain closed through M9.C2.
+- The manual editor, sanitiser/document model, conformance tests, per-mailbox
+  preview and `composeSenderClosing` integration are implemented. No send path
+  consumes the sequence yet.
+- Manual draft/redraft, feedback persistence, the registered IDs-only outbox
+  event, worker, controlled failure states and auto-draft on Role Brain approval
+  are implemented. Only the configured drafting-model adapter can contact a
+  provider; nothing sends email.
+- M9.C2 remains unmerged. It is the reviewed forward correction for the audited
+  concurrency, provenance, draft-lease/recovery and lifecycle defects in these
+  existing contracts.
 
-### Known gaps and assumptions
+### Remaining gaps
 
-- **Assumption:** Shivam has agreed to the one-line call added to
-  `private.approve_role_brain` in CS7. Recorded 2026-09-04.
-- **Open:** whether Instantly re-reads edited copy for leads already
-  mid-sequence (`architecture.md` §10.4). Does not block: no slice changes
-  between the two branches, and the affected UI string ships in the form that is
-  true under both.
-- **Unverified:** whether the browser-side and server-side sanitisers can be
-  reconciled (§10.5). CS2 settles it with its conformance table before CS3
-  depends on it.
+- M9.C2 must land in its allocated serial position and pass clean replay plus
+  previous-main upgrade validation before any later correction is admitted.
+- Provider copy behavior for eventual Sending remains owned by the Sending
+  release contract. It does not change the current fact that Campaign/Sequences
+  persists and previews copy but does not send it.
 
 ---
 
@@ -178,6 +180,11 @@ acceptance criterion rather than a separate slice.
 ---
 
 ## Delivery graph
+
+The CS0–CS7 graph and ticket bodies below are historical delivery records. Base
+SHAs, unchecked acceptance boxes and fixture-removal instructions preserve what
+each slice was reviewed against; current completion and remaining work are the
+status and evidence sections above.
 
 ```text
 CS0 ──┬──► CS1 ──► CS3a ──► CS3b ──┬──► CS3c

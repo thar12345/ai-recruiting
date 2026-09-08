@@ -112,9 +112,11 @@ revision literal and all cumulative compatibility/catalogue fixtures, and runs
 both zero-to-head replay and previous-main-to-head upgrade validation. Copying
 another branch's generated schema constants is not integration. Exact-head CI,
 Database and independent review remain mandatory before the next position is
-admitted. Before renaming any pending correction file, release ownership must
-confirm that no persistent environment has applied its old timestamp; this
-planning change performs and claims no such external check.
+admitted. The dated read-only hosted-ledger observation for the four old pending
+timestamps is recorded in [execution-state.md](./execution-state.md). It is
+limited to the sole hosted project observed on 2026-09-08 and is not deployment
+evidence. Release ownership must repeat the check if the environment inventory
+or ledger can have changed before a correction file is renamed.
 
 ## 2. Shared contracts, owned once
 

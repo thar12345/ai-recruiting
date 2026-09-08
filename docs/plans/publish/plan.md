@@ -1,22 +1,23 @@
 # Publish delivery plan
 
-| Field                    | Value                                                                                                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `Active` — implementation is tracked in the shared ledger; M9.C4 is allocated but not merged or live                                              |
-| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                               |
-| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json)              |
-| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                                   |
-| Target branch            | `main` after the accepted planning change; any stacked predecessor is explicitly recorded by root; phase branches below are proposed, not created |
-| Verified repository base | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                                           |
-| Last verified            | `2026-09-08`; migration frontier and pending correction ownership reconciled                                                                      |
-| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                                  |
+| Field                    | Value                                                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Status                   | `Active` — implementation is tracked in the shared ledger; M9.C4 is allocated but not merged or live                                 |
+| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                  |
+| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json) |
+| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                      |
+| Target branch            | `main` after recorded predecessors; historical proposed branches below are not current execution evidence                            |
+| Verified repository base | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                              |
+| Last verified            | `2026-09-08`; migration frontier and pending correction ownership reconciled                                                         |
+| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                     |
 
 The user approved the reviewed Publish 4, Contact Enrichment 4 and Sending 4.1
 architectures as the implementation-planning baseline. The S2 amendment is
 settled. The integrator records that approval in the
 [shared execution plan](../outreach/execution-plan.md); older unsigned status
-lines are not a request to reopen it. This delivery plan has completed integrated review. No phase, provider call, hosted change or product deployment
-has started merely because this document exists.
+lines are not a request to reopen it. This delivery plan has completed integrated
+review. Implemented phases are identified from checked code below; their presence
+in this plan does not prove a hosted deployment or provider call.
 
 ## Outcome
 
@@ -68,25 +69,21 @@ behavior; the [plan lifecycle](../README.md) and
 
 ### Current evidence and limits
 
-| Current claim                                                                                       | Checked evidence                                                                                                                                    | Delivery consequence                                                                                                    |
-| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Publication/member/export tables are foundations, not live product workflows                        | Baseline migration `20260830020852_create_v1_product_schema_baseline.sql`; Publish architecture §1                                                  | No new source of operational state; activate through protected commands with all DDL obligations.                       |
-| Outreach Members is currently fixture-backed                                                        | `apps/web/src/features/roles/components/outreach-screen.tsx`, including `PublishDialog`, `PUBLISHED_RESULTS`, `LIVE_MEMBERS`, `placeholderStateFor` | Replace the region deliberately; do not leave a fixture fallback when stored reads fail.                                |
-| The Outreach route loads sending, sequence and Role identity separately                             | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/outreach/page.tsx`                                                                         | Add a thin Members loader; one failed Members read must not take down unrelated cards.                                  |
-| Existing Published transition replay needs a unique membership source                               | `packages/domain/src/candidate-pipeline.ts`, `packages/database/src/candidate-pipeline-repository.ts`, existing candidate-transition SQL and tests  | M2 changes only the Published source guard, including seed and test callers in the same PR.                             |
-| Existing launch/summary count every membership                                                      | `packages/domain/src/outreach-setup.ts`, `packages/database/src/outreach-sending-repository.ts`, campaign sequence persistence SQL                  | M3 changes both the protected count and typed projection together.                                                      |
-| Storage has a private transcript pattern, but its delete helper is unsuitable for immutable exports | `apps/web/src/server/role-brain-transcript-storage.ts`; Publish architecture §3.7                                                                   | Reuse authenticated access patterns, not cleanup/delete behavior.                                                       |
-| Upstream candidate-producing commands and sibling workflows are not supplied by Publish             | Root README; sibling architectures                                                                                                                  | A synthetic fixture proves this slice without implementing a product candidate writer, Crust adapter, sender or Triage. |
+| Current claim                                                                                                | Checked evidence                                                                                                  | Delivery consequence                                                                                           |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| M1–M3 persist coherent membership publication, protected Members reads and the verified-email Launch operand | Migrations `20260907020840`, `20260907023923`, `20260907051537`; suites 37–39; domain/database adapters           | Preserve replay, suppression and exact-current review behavior. Checked SQL is not hosted deployment evidence. |
+| The Outreach route renders database-backed Members data and explicit unavailable states                      | `outreach/page.tsx`, `members-data.ts`, `members-card.tsx`, and their tests                                       | Do not restore fixture Members or substitute guessed values when a protected read fails.                       |
+| The public Publish dialog/action is mounted and queues registered Enrichment intent                          | `publish-entry.tsx`, `publish-dialog.tsx`, `members-actions.ts`, registered workflow tests and browser acceptance | Publishing calls no provider; candidate supply and Crust entitlement remain separate.                          |
+| M6 persists immutable private HeyReach exports, download descriptors and history                             | `20260907103253_heyreach_export.sql`, suite 42, `heyreach-export-storage.ts`, export actions and route tests      | Preserve fresh non-upsert object identity and committed replay. M9.C4 only corrects the never-exported count.  |
+| Enrichment facets and exact-generation Retry are mounted from persisted state                                | `enrichment-facet.ts`, `enrichment-retry.tsx`, `enrichment-actions.ts` and main's provider-free runtime tests     | Provider unavailable/failed/held states stay explicit; no successful contact is fabricated.                    |
+| Upstream candidate production and final Sending/Triage projections remain outside the completed Publish base | Root README and sibling plans                                                                                     | Synthetic fixtures remain test support only; PUB-11/12 cannot claim those external slices.                     |
 
-Post-main inspection on the full SHA above confirmed the publication/Launch
-count gaps still exist. Main added sequence URL inserts and fixture fields
-(`companyPrimaryDomain`, `jobDescriptionUrl`), persisted intake/Companies reads
-and provider-free test tooling. Preserve those fields and existing
-`36_sequence_link_inserts.test.sql`; no fixture rewrite may regress the sequence
-editor's one-click links. Current schema MIN is `20260828111059`, MAX/WEB_MIN
-`20260906070000`, and WORKER_MIN/MINIMUM_RUNTIME `20260904200000`; each future
-migration advances only its assigned floors. No hosted configuration, provider
-entitlement or production data was inspected.
+Inspection at `6e52836c` confirms M1–M9 are checked into main. Preserve the
+sequence link fields and `36_sequence_link_inserts.test.sql` while integrating
+corrections. Current schema values are MIN `20260828111059`, MAX
+`20260908020000`, MINIMUM_RUNTIME `20260907221500`, WEB_MIN
+`20260907103253`, and WORKER_MIN `20260907221500`. M9.C4 remains pending and
+must not be described as current behavior.
 
 ## Scope and invariants
 
@@ -159,20 +156,20 @@ strictly M1 → M2 → … → M13, so PUB-07 waits for M5 to merge even though 
 functional prerequisite is M2 alone. M4/M5 preparation and disjoint application
 work may proceed while Publish UI work proceeds; DDL/catalogue merges serialize.
 
-| ID     | PR-sized outcome                                            | Proposed branch                   | Required base/prerequisites                                                      | Migration / pgTAP                       | State                         |
-| ------ | ----------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------- |
-| PUB-01 | Pure publication/read/CSV contracts and conformance vectors | `feat/publish-contracts`          | Approved integrated baseline                                                     | —                                       | Planned                       |
-| PUB-02 | Coherent blocked member and suppression foundation          | `feat/publish-blocked-reasons`    | PUB-01; M1 merge slot                                                            | M1 / 37                                 | Planned                       |
-| PUB-03 | Protected Publish/replay and complete base read contract    | `feat/publish-protected-command`  | PUB-02; M2 merge slot                                                            | M2 / 38; existing 06 updated            | Planned                       |
-| PUB-04 | Verified-email Launch operand and compatible summary        | `feat/publish-launch-eligibility` | PUB-03; M3 merge slot                                                            | M3 / 39                                 | Planned                       |
-| PUB-05 | Persisted Members card and read-only unavailable states     | `feat/publish-members-read`       | PUB-03                                                                           | —                                       | Planned                       |
-| PUB-06 | Ready selection and complete dialog interaction             | `feat/publish-selection-dialog`   | PUB-05; PUB-01 contracts                                                         | —                                       | Planned                       |
-| PUB-07 | Immutable export command, Storage and download boundary     | `feat/publish-immutable-export`   | PUB-03; M5 merged for M6 admission                                               | M6 / 42                                 | Planned                       |
-| PUB-08 | Export sheet, history and explicit one-member action        | `fix/publish-heyreach-count`      | PUB-05, PUB-07; M9.C4 follows M9.C3 for its correction                           | M9.C4 correction; existing 42/UI suites | Active; correction not merged |
-| PUB-09 | Enrichment facet and exact-generation Retry integration     | `feat/publish-enrichment-status`  | PUB-05; M4/M7 plus complete consumer/recovery predicates                         | —                                       | Planned                       |
-| PUB-10 | Coherent public Publish action and durable result recovery  | `feat/publish-candidates`         | PUB-04, PUB-06, PUB-09; Enrichment handoff ready                                 | —                                       | Planned                       |
-| PUB-11 | Full Sending facet and truthful dependent controls          | `feat/publish-sending-status`     | PUB-05; M13 full reader/control contract                                         | —                                       | Planned                       |
-| PUB-12 | Integrated acceptance, recovery and operating handoff       | `test/publish-acceptance`         | PUB-04, PUB-08, PUB-10, PUB-11; required external evidence explicitly classified | —                                       | Planned                       |
+| ID     | PR-sized outcome                                            | Proposed branch                   | Required base/prerequisites                                                      | Migration / pgTAP                       | State                           |
+| ------ | ----------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------- |
+| PUB-01 | Pure publication/read/CSV contracts and conformance vectors | `feat/publish-contracts`          | Approved integrated baseline                                                     | —                                       | Done on main                    |
+| PUB-02 | Coherent blocked member and suppression foundation          | `feat/publish-blocked-reasons`    | PUB-01; M1 merge slot                                                            | M1 / 37                                 | Done on main                    |
+| PUB-03 | Protected Publish/replay and complete base read contract    | `feat/publish-protected-command`  | PUB-02; M2 merge slot                                                            | M2 / 38; existing 06 updated            | Done on main                    |
+| PUB-04 | Verified-email Launch operand and compatible summary        | `feat/publish-launch-eligibility` | PUB-03; M3 merge slot                                                            | M3 / 39                                 | Done on main                    |
+| PUB-05 | Persisted Members card and read-only unavailable states     | `feat/publish-members-read`       | PUB-03                                                                           | —                                       | Done on main                    |
+| PUB-06 | Ready selection and complete dialog interaction             | `feat/publish-selection-dialog`   | PUB-05; PUB-01 contracts                                                         | —                                       | Done on main                    |
+| PUB-07 | Immutable export command, Storage and download boundary     | `feat/publish-immutable-export`   | PUB-03; M5 merged for M6 admission                                               | M6 / 42                                 | Done on main                    |
+| PUB-08 | Export sheet, history and explicit one-member action        | `fix/publish-heyreach-count`      | PUB-05, PUB-07; M9.C4 follows M9.C3 for its correction                           | M9.C4 correction; existing 42/UI suites | Active; correction not merged   |
+| PUB-09 | Enrichment facet and exact-generation Retry integration     | `feat/publish-enrichment-status`  | PUB-05; M4/M7 plus complete consumer/recovery predicates                         | —                                       | Done on main                    |
+| PUB-10 | Coherent public Publish action and durable result recovery  | `feat/publish-candidates`         | PUB-04, PUB-06, PUB-09; Enrichment handoff ready                                 | —                                       | Done on main; follow-up pending |
+| PUB-11 | Full Sending facet and truthful dependent controls          | `feat/publish-sending-status`     | PUB-05; M13 full reader/control contract                                         | —                                       | Planned                         |
+| PUB-12 | Integrated acceptance, recovery and operating handoff       | `test/publish-acceptance`         | PUB-04, PUB-08, PUB-10, PUB-11; required external evidence explicitly classified | —                                       | Planned                         |
 
 The pgTAP allocation reflects the completed main integration: existing suite
 36 is occupied, so alignment 3.3 retains planned suites 37–50.
@@ -242,12 +239,12 @@ preparation never authorizes parallel migrations, resets or shared-file edits.
 
 ## Phase details
 
-All **Validation** entries below are planned evidence. Use exact commands and
-preflight from the shared QA runbook, not invented script names. Run the closest
-unit/adapter checks during development; apply the repository's TypeScript/lint/
-boundary and complete foundation/browser gates when the changed surface requires
-them. Playwright assertions and computer-use inspection complement one another;
-a screenshot alone cannot prove database authorization or transaction safety.
+The ticket bodies below are historical acceptance records. Unchecked boxes and
+fixture-removal instructions preserve the contract used to deliver completed
+phases; they do not override the current status table or evidence above. For
+remaining work, use exact commands and preflight from the shared QA runbook.
+Playwright assertions and computer-use inspection complement one another; a
+screenshot alone cannot prove database authorization or transaction safety.
 
 ### PUB-01 — Pin publication, read and CSV contracts
 
@@ -850,12 +847,12 @@ logins; use the QA runbook's full setup/health path. On a runtime without proven
 local Docker support, record the blocker and obtain attributable CI evidence;
 never substitute a hosted database or bypass topology/guard checks.
 
-| Scope                                       | Evidence status                                                                                                                   | Owner / location                                    |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Post-main current-state verification        | Read-only checks completed at `917a6a458f573ace43e35ff43d5eb74c598b0e62` on 2026-09-06; no implementation tests run               | Publish owner, current evidence above               |
-| Plan formatting, whitespace and local links | Passed on 2026-09-06: installed Prettier, whitespace check, 13 local links and twelve consecutive ticket headings/required fields | Publish owner; no implementation acceptance implied |
-| PUB-01…PUB-12 acceptance                    | Not started                                                                                                                       | Assigned phase owner; shared QA evidence index      |
-| External provider/upstream/drawer gates     | Not exercised by this planning task                                                                                               | Named owner in execution-state                      |
+| Scope                                       | Evidence status                                                                                                                                         | Owner / location                                    |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Current-state verification                  | Checked code and migration inventory inspected at `6e52836cfcc022682defa77499e7ca8f5c11b57b` on 2026-09-08; this documentation pass ran no product test | Publish owner, current evidence above               |
+| Plan formatting, whitespace and local links | Passed on 2026-09-06: installed Prettier, whitespace check, 13 local links and twelve consecutive ticket headings/required fields                       | Publish owner; no implementation acceptance implied |
+| PUB phase acceptance                        | PUB-01–07 and PUB-09 are on main; PUB-08's M9.C4 correction and PUB-10 follow-up are pending; PUB-11/12 remain incomplete                               | Current evidence above and shared execution ledger  |
+| External provider/upstream/drawer gates     | Not exercised by this planning task                                                                                                                     | Named owner in execution-state                      |
 
 Before compaction, handoff, interruption or phase exit, update the canonical
 execution-state record with:
@@ -902,7 +899,9 @@ link the successor; do not retain this as a competing architecture authority.
 ## Linear ticket index
 
 Finalized issue links from the [shared Linear map](../outreach/linear-map.json).
-Implementation has not started; phase acceptance and dependencies remain above.
+At `6e52836c`, PUB-01–07, PUB-09 and the base PUB-10 flow are on main. PUB-08's
+M9.C4 count correction and a PUB-10 UI-truthfulness follow-up remain pending;
+PUB-11/12 remain incomplete. The ticket index does not prove deployment.
 
 | Stable key | Linear issue                                                                                                             | Phase title                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |

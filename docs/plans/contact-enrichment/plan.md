@@ -10,7 +10,7 @@
 | Verified repository base       | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                                                        |
 | Last verified                  | 2026-09-08; correction ownership, serial frontier and compatibility floors reconciled                                                                          |
 | Review cadence                 | At integrated review, every branch cut or rebase, and any contract, migration-frontier or external-gate change                                                 |
-| Execution status               | All CE tickets planned; no implementation or validation run is claimed by this document                                                                        |
+| Execution status               | M4–M7 and the provider-free worker/recovery/Retry path are on main; M9.C1 and CE-10/11 acceptance remain pending                                               |
 
 ## Outcome and acceptance boundary
 
@@ -49,22 +49,20 @@ converts a provider error to LinkedIn-only, and buys no contact lookup.
 
 ## Checked starting point and required changes
 
-| Checked evidence                                                                                                                                                      | Consequence for delivery                                                                                                                                                                                                           |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/application/src/outreach-ports.ts`, `packages/testkit/src/provider-fakes.ts`                                                                                | An unused enrichment port and generic fake exist. Replace the port deliberately and add verified contract-shaped fixtures; do not describe the existing fake as observed Crust behavior.                                           |
-| `packages/application/src/provider-effects.ts`, `packages/database/src/provider-effect-repository.ts`, `supabase/migrations/20260903022653_provider_effect_store.sql` | The generic executor settles its own effect and lacks the planned shared claim-token extension. CE-03 adds the completion-delegating sibling and atomic business settlement; Sending M9 later evolves the shared store compatibly. |
-| `packages/integrations/src/outreach/execution.ts` and `outreach/instantly/`                                                                                           | Existing deadline and telemetry patterns are reusable, but generic failures lose enrichment cost/retry metadata. CE owns a typed value-or-failure envelope and dispatch-aware timeout classification.                              |
-| `apps/workflows/src/inngest/reconcile-provider.ts`, `reconcile-provider.test.ts`                                                                                      | Reconciliation currently serves Instantly. Add bounded Crust probe and enrichment recovery steps whose failures cannot replay the existing Instantly step.                                                                         |
-| `packages/contracts/src/outbox-events.ts`, `apps/workflows/src/inngest/outbox-dispatcher.ts`                                                                          | Publish alone adds the initial generic-lane event. The child enrichment event is Inngest-only; no new dispatcher lane.                                                                                                             |
-| `apps/web/src/features/settings/components/settings-screen.tsx` and its tests                                                                                         | Reuse the shipped ConnectionCard and controlled reason mapping; no new settings route or secret form.                                                                                                                              |
-| `scripts/local/verify-workflow-runtime.ts`, `scripts/test/run-provider-free.ts`, `packages/config/src/provider-free-test.ts`                                          | Extend the existing provider-free runtime acceptance lane. No second acceptance runner or test command that inherits real provider credentials.                                                                                    |
-| `supabase/tests/36_sequence_link_inserts.test.sql` on refreshed main                                                                                                  | Existing suite 36 is occupied. The logical thirteen-migration plan remains unchanged; Enrichment's assigned new suites are 40, 41 and 43.                                                                                          |
+| Checked evidence                                                                           | Location / revision                                                                                                             | Consequence for delivery                                                                                  |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| M4/M5/M7 persist admission, settlement, health, bounce invalidation and Members facets     | Migrations `20260907053807`, `20260907085155`, `20260907221500`; suites 40, 41 and 43                                           | M9.C1 corrects these merged contracts and preserves M9's later effect fencing.                            |
+| Strict Crust-shaped contracts and an injected HTTP adapter exist                           | `packages/application/src/contact-enrichment-port.ts` and `packages/integrations/src/outreach/crust/`                           | Synthetic provider-shaped tests do not establish entitlement or a successful live lookup.                 |
+| Registered parent/child delivery and bounded recovery run in provider-free composition     | `enrichment-delivery.ts`, `enrichment-recovery.ts`, route registration tests and `apps/workflows/src/lib/contact-enrichment.ts` | Preserve generation, lease and retry semantics; missing configuration remains controlled.                 |
+| M9 extends the shared effect store with claim-token/generation fencing                     | `20260908020000_provider_campaigns_and_launch_intents.sql` and provider-effect repository/tests                                 | M9.C1 follows M9 rather than replacing an obsolete pre-M9 function body.                                  |
+| Reconciliation contains independently bounded Crust probe/recovery work beside Instantly   | `reconcile-provider.ts`, `enrichment-connection-probe.ts`, `enrichment-recovery.ts` and tests                                   | A failure in one step must not replay or suppress unrelated provider work.                                |
+| Settings and Outreach consume persisted health, figures, facets and exact-generation Retry | Settings connection components plus `enrichment-facet.ts`, `enrichment-retry.tsx`, and actions                                  | Keep unavailable, failed and held truth distinct from a verified miss.                                    |
+| Provider-free integration and browser acceptance exist on main                             | `scripts/local/verify-workflow-runtime.ts`, registered workflow tests, and the browser coverage merged in PR #350               | This proves synthetic execution, not Crust entitlement, hosted deployment or CE-11's complete CPL matrix. |
 
-The baseline relational tables do not make enrichment live. All paths described
-below as new are proposed implementation paths, not evidence that files already
-exist. At branch cut, re-read the root and nearest app instructions and relevant
-installed Next.js guides before changing either app. Check current code again
-when the recorded base changes.
+The baseline relational tables alone do not make enrichment operational, but
+the checked paths above are implemented. At branch cut, re-read the root and
+nearest app instructions and relevant installed Next.js guides before changing
+either app. Check current code again when the recorded base changes.
 
 ### Reviewed post-M9 correctness position
 
@@ -133,13 +131,18 @@ in execution state at branch cut and after every rebase.
 
 Every owned migration includes its protected grants, default-deny RLS,
 constraints/indexes, history/replay rules, Prisma projection, backup/retention
-classification, catalogue assertions and compatibility checks. M4 and M7 advance
-WORKER_MIN; M5 does not. MAX advances at every migration; Enrichment does not
-move WEB_MIN. Relevant catalogue suites 01/02/03 are updated with M4 as alignment
-requires. The shared Company/Person lock order includes triggers and foreign-key
+classification, catalogue assertions and compatibility checks. In the original
+M1–M13 allocation, M4 and M7 advance WORKER_MIN, M5 does not, and Enrichment does
+not move WEB_MIN. The reviewed M9.C1 correction separately raises all cumulative
+floors as alignment 3.3 specifies. Relevant catalogue suites 01/02/03 were updated
+with M4. The shared Company/Person lock order includes triggers and foreign-key
 effects; describe and test those, not just explicit `FOR UPDATE` statements.
 
 ## Delivery tickets
+
+The ticket bodies below preserve the reviewed implementation contract. For
+M4–M7 and their delivered application/worker slices they are historical
+acceptance records, not evidence that implementation remains unstarted.
 
 ### CE-01 — Strict personal-email adapter and realistic fakes
 
@@ -638,18 +641,19 @@ settled product decisions merely because context was compacted.
 
 ## Planning validation and progress
 
-This plan is Active for delivery: its ticket dependency/ownership map passed
-integrated independent review. Implementation has not started. Planning validation consists
-of scoped formatting, whitespace and local-link checks; no implementation,
-migration, provider, hosted or browser acceptance run is represented as done.
-The integration owner records actual results and review findings in execution
-state; finalized Linear links are indexed below. All CE ticket states remain planned until that
-owner records an explicit transition with evidence.
+This plan is Active for delivery. At `6e52836c`, M4–M7, the provider-free
+worker/recovery composition, persisted Settings/Outreach reads and Retry path are
+checked into main. M9.C1 remains an allocated, unmerged correction; CE-10 and the
+complete CE-11 acceptance matrix remain incomplete, and CE-GATE remains external.
+No checked code or synthetic test establishes Crust entitlement or deployment.
+The integration owner records current branch and validation details in execution
+state; finalized Linear identities are indexed below.
 
 ## Linear ticket index
 
 Finalized issue links from the [shared Linear map](../outreach/linear-map.json).
-Implementation has not started; phase acceptance and dependencies remain above.
+The index preserves ticket identity and scope; current completion evidence is the
+checked base and shared execution ledger, not the historical issue wording.
 
 | Stable key | Linear issue                                                                                                      | Phase title                                          |
 | ---------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |

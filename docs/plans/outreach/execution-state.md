@@ -27,7 +27,7 @@ the portable handoff; chat history is not required.
 | Checked-in Outreach migrations   | Main contains logical M1–M9 through `20260908020000`; no hosted application is inferred                                                |
 | Correction delivery frontier     | M9.C1 `021000` → C2 `022000` → C3 `023000` → C4 `024000` → M10 `030000`; all full timestamps begin `20260908`                          |
 | Reserved test suites             | 37–50, after main's existing suite 36                                                                                                  |
-| Hosted / provider changes        | None authorized or performed by this planning task                                                                                     |
+| Hosted / provider changes        | Read-only migration-ledger evidence recorded below; no write, migration application, provider change or deployment                     |
 
 ## Resume and acquire ownership
 
@@ -80,9 +80,22 @@ replay, previous-main upgrade, independent review, and exact-head CI/Database
 before the next position is admitted. M10 retains `20260908030000`; M11 remains
 one `20260908040000` migration. The binding cumulative compatibility floors are
 in [arch-alignment.md](./arch-alignment.md). This documentation commit does not
-rename or apply a migration, inspect a hosted ledger, or make pending behavior
-live. Release ownership must verify no persistent environment has applied an old
-pending timestamp before a correction branch is renamed.
+rename or apply a migration or make pending behavior live.
+
+### Read-only hosted-ledger observation — 2026-09-08
+
+On 2026-09-08, the sole hosted Supabase project was queried read-only. Its
+dashboard labels are `main` and `PRODUCTION`; the operator identifies that
+project as staging, and no official production database exists. The migration
+ledger query returned zero rows for `20260908120000`, `20260908130000`,
+`20260908140000` and `20260908150000`.
+
+This observation establishes only that the four old pending timestamps were
+absent from that one ledger at query time. It does not show that checked-in M1–M9,
+the correction frontier, or any product behavior has been deployed. No hosted
+write or migration application is recorded by this amendment. Release ownership
+must repeat the read-only inventory/ledger check if the environment set or ledger
+may have changed before renaming a pending migration.
 
 ## Execution handoff record
 
