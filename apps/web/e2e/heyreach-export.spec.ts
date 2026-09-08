@@ -213,6 +213,10 @@ test.describe("private original HeyReach exports", () => {
     );
     await expect(sheet).toContainText(exportCopy.formatNote);
     await expect(sheet).toContainText(exportCopy.movesNobody);
+    // axe reports no violations for a scope that matched nothing, so an include
+    // selector that stops matching turns this into a check that passes without
+    // scanning anything. Assert the scope exists before trusting it as coverage.
+    await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(1);
     await expectNoAccessibilityViolations({
       page,
       testInfo,
@@ -266,13 +270,23 @@ test.describe("private original HeyReach exports", () => {
 
     // PS37. The stored original, served again from the history; re-downloading
     // creates nothing, so the list still holds exactly one export.
+    //
+    // The cardinality is asserted by counting the download links, one per stored
+    // export, rather than by the row's own text: a second export of this scope
+    // would also write one row of one candidate, so `toContainText` would read
+    // the same either way and the claim above would rest on nothing.
+    const downloads = card.getByRole("link", {
+      name: /^Download the export of/u,
+    });
     await card.getByRole("button", { name: members.exports }).click();
     await expect(card).toContainText("1 candidate exported");
+    await expect(downloads).toHaveCount(1);
     const again = page.waitForEvent("download");
-    await card.getByRole("link", { name: /^Download the export of/u }).click();
+    await downloads.click();
     expect(await readDownload(await again)).toBe(csv);
     await page.reload();
     await card.getByRole("button", { name: members.exports }).click();
+    await expect(downloads).toHaveCount(1);
     await expect(card).toContainText("1 candidate exported");
   });
 });

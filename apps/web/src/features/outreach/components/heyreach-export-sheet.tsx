@@ -418,9 +418,21 @@ export function HeyReachExportSheet({
       }}
       open={open}
     >
-      <SheetTrigger render={<Button size="sm" variant="outline" />}>
+      {/* Every entry point sits inside the Members card, which is asserted to
+          contain its controls at 320px with doubled text. `Button` is
+          `whitespace-nowrap` by default, so a label this long has to be allowed
+          to wrap the way the refresher beside it already does. */}
+      <SheetTrigger
+        render={
+          <Button
+            className="h-auto min-h-7 max-w-full min-w-0 py-1 whitespace-normal"
+            size="sm"
+            variant="outline"
+          />
+        }
+      >
         <UploadIcon aria-hidden="true" data-icon="inline-start" />
-        {triggerLabel}
+        <span className="min-w-0 break-words">{triggerLabel}</span>
       </SheetTrigger>
 
       <SheetContent className="w-full sm:max-w-xl" closeLabel={t("close")}>
