@@ -14,8 +14,52 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { MembersView } from "../members-view-model";
+import type { MemberView, MembersView } from "../members-view-model";
+import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { MemberDetail, MemberStatus } from "./members-status";
+
+/**
+ * `screens.md` PS26/PS32/PS33a. One person, one decision.
+ *
+ * A bounced member was reachable once, so they never join the automatic
+ * campaign or batch population; the row is where that second channel is chosen
+ * for them, one at a time. Both entry points open the same single-member sheet,
+ * and neither appears once the person has an export on record -- a repeat is a
+ * fresh decision taken from the campaign sheet, not a second press here.
+ */
+function MemberExportAction({
+  member,
+  view,
+}: {
+  member: MemberView;
+  view: MembersView;
+}) {
+  const t = useTranslations("Product.Outreach.members");
+  const exportT = useTranslations("Product.Outreach.members.export");
+  const exportable =
+    !view.archived &&
+    member.exportedAt === null &&
+    (member.bucket === "linkedin_only" || member.bucket === "bounced");
+  if (!exportable)
+    return <span className="text-muted-foreground">{t("noAction")}</span>;
+  return (
+    <HeyReachExportSheet
+      exports={view.exports}
+      roleId={view.roleId}
+      scope={{
+        bounced: member.bucket === "bounced",
+        fullName: member.fullName,
+        kind: "member",
+        membershipId: member.id,
+      }}
+      triggerLabel={
+        member.bucket === "bounced"
+          ? exportT("openBounced")
+          : exportT("openMember")
+      }
+    />
+  );
+}
 
 export function MembersTable({ view }: { view: MembersView }) {
   const t = useTranslations("Product.Outreach.members");
@@ -104,7 +148,7 @@ export function MembersTable({ view }: { view: MembersView }) {
                 <span className="sr-only @2xl/members:hidden">
                   {t("columns.whatNow")}
                 </span>
-                <span className="text-muted-foreground">{t("noAction")}</span>
+                <MemberExportAction member={member} view={view} />
               </TableCell>
             </TableRow>
           ))}

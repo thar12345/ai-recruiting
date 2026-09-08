@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   dismissMembersBatchAction: vi.fn(),
   publishCampaignMembersAction: vi.fn(),
   loadReadyPoolAction: vi.fn(),
+  createHeyReachExportAction: vi.fn(),
+  loadHeyReachExportPreviewAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => mocks.router,
@@ -26,6 +28,12 @@ vi.mock("@/features/outreach/members-actions", () => ({
 }));
 vi.mock("@/features/outreach/publish-selection-actions", () => ({
   loadReadyPoolAction: mocks.loadReadyPoolAction,
+}));
+vi.mock("@/features/outreach/heyreach-export-actions", () => ({
+  createHeyReachExportAction: mocks.createHeyReachExportAction,
+}));
+vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
+  loadHeyReachExportPreviewAction: mocks.loadHeyReachExportPreviewAction,
 }));
 
 import {

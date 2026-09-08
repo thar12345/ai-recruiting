@@ -16,6 +16,8 @@ import {
 } from "../members-action-state";
 import { dismissMembersBatchAction } from "../members-actions";
 import type { MembersBatchView, MembersView } from "../members-view-model";
+import { ExportsDisclosure } from "./exports-disclosure";
+import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { MembersRefresher } from "./members-refresher";
 
 const exclusionKeys = {
@@ -32,6 +34,15 @@ const batchCountKeys = {
   completed: "batchCounts.completed",
 } as const;
 
+/**
+ * What a batch published, as a record.
+ *
+ * This renders twice: once in the latest-batch summary and again for every batch
+ * in the Batches disclosure. So a control added here appears twice for the newest
+ * batch, and hands an action to a disclosure that exists to be a record. Controls
+ * that act on a batch -- export, enrichment recovery -- belong to the batch
+ * summary instead, where exactly one of each exists per batch.
+ */
 function BatchDetails({ batch }: { batch: MembersBatchView }) {
   const t = useTranslations("Product.Outreach.members");
   const format = useFormatter();
@@ -87,14 +98,17 @@ const dismissalErrorKeys = {
 
 export function LatestMembersBatch({
   batch,
-  roleId,
+  view,
   onDismissed,
 }: {
   batch: MembersBatchView;
-  roleId: string;
+  view: MembersView;
   onDismissed: (batchId: string) => void;
 }) {
   const t = useTranslations("Product.Outreach.members");
+  const exportT = useTranslations("Product.Outreach.members.export");
+  const linkedinOnly =
+    batch.counts.find((count) => count.status === "linkedin_only")?.count ?? 0;
   const [state, action, pending] = useActionState(
     async (previous: MembersDismissalState, formData: FormData) => {
       const result = await dismissMembersBatchAction(previous, formData);
@@ -112,13 +126,28 @@ export function LatestMembersBatch({
     >
       <h4 className="type-label font-medium">{t("latestBatch")}</h4>
       <BatchDetails batch={batch} />
+      {/* Published LinkedIn-only members are the only people a batch can
+          export. The sheet re-reads who is still awaiting one and says so;
+          this count decides only whether the batch offers the decision. */}
+      {view.archived || linkedinOnly === 0 ? null : (
+        <HeyReachExportSheet
+          exports={view.exports}
+          roleId={view.roleId}
+          scope={{
+            batchId: batch.id,
+            confirmedAt: batch.confirmedAt,
+            kind: "batch",
+          }}
+          triggerLabel={exportT("openBatch")}
+        />
+      )}
       <form
         action={action}
         className="space-y-2"
         data-members-mutation
         aria-busy={pending}
       >
-        <input type="hidden" name="roleId" value={roleId} />
+        <input type="hidden" name="roleId" value={view.roleId} />
         <input type="hidden" name="batchId" value={batch.id} />
         <Button
           type="submit"
@@ -143,9 +172,7 @@ export function LatestMembersBatch({
 
 export function MembersHistory({ view }: { view: MembersView }) {
   const t = useTranslations("Product.Outreach.members");
-  const format = useFormatter();
   const [batchesOpen, setBatchesOpen] = useState(false);
-  const [exportsOpen, setExportsOpen] = useState(false);
   return (
     <div className="min-w-0 divide-y rounded-lg border">
       <Collapsible open={batchesOpen} onOpenChange={setBatchesOpen}>
@@ -185,58 +212,7 @@ export function MembersHistory({ view }: { view: MembersView }) {
           )}
         </CollapsibleContent>
       </Collapsible>
-      <Collapsible open={exportsOpen} onOpenChange={setExportsOpen}>
-        <CollapsibleTrigger
-          render={
-            <Button
-              variant="ghost"
-              className="h-auto w-full justify-between p-3 whitespace-normal"
-            />
-          }
-        >
-          <span>{t("exports")}</span>
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={exportsOpen ? "rotate-180" : undefined}
-          />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="px-3 pb-3">
-          {view.exports.status === "unavailable" ? (
-            <div className="space-y-2">
-              <p>{t("exportsUnavailable")}</p>
-              <MembersRefresher retry announce={false} />
-            </div>
-          ) : view.exports.value.length === 0 ? (
-            <p className="text-muted-foreground">{t("noExports")}</p>
-          ) : (
-            <ul className="space-y-3">
-              {view.exports.value.map((item) => (
-                <li key={item.id} className="space-y-1 break-words">
-                  <p>{t("exportRows", { count: item.rowCount })}</p>
-                  <p className="type-caption text-muted-foreground">
-                    {item.createdByName === null
-                      ? t("batchUnattributed", {
-                          date: format.dateTime(new Date(item.createdAt), {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                            timeZone: "UTC",
-                          }),
-                        })
-                      : t("batchBy", {
-                          name: item.createdByName,
-                          date: format.dateTime(new Date(item.createdAt), {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                            timeZone: "UTC",
-                          }),
-                        })}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
+      <ExportsDisclosure view={view} />
     </div>
   );
 }

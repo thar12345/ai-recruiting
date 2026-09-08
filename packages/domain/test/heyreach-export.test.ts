@@ -4,6 +4,7 @@ import {
   canonicalHeyReachExportRequestV1,
   checksumHeyReachExportRequestV1,
   heyReachCsvV1Columns,
+  heyReachExportFileNameV1,
   parseHeyReachExportRequest,
   parseHeyReachExportScope,
   renderHeyReachCsvV1,
@@ -175,6 +176,41 @@ describe("HeyReach CSV v1", () => {
     );
     expect(() => renderHeyReachCsvV1([{ ...base, linkedinUrl: "" }])).toThrow(
       "Invalid HeyReach CSV row",
+    );
+  });
+});
+
+describe("HeyReach export attachment name", () => {
+  const createdAt = new Date("2026-09-07T11:32:53.000Z");
+
+  it("slugs a stored Role title to dated lowercase ASCII", () => {
+    expect(
+      heyReachExportFileNameV1("Senior Engineer, Growth", createdAt),
+    ).toEqual("heyreach-senior-engineer-growth-2026-09-07.csv");
+    expect(heyReachExportFileNameV1("Ingénieur Séniör", createdAt)).toEqual(
+      "heyreach-ingenieur-senior-2026-09-07.csv",
+    );
+  });
+
+  it("cannot close the quoted filename or add a header through a title", () => {
+    expect(heyReachExportFileNameV1('x"; injected=true', createdAt)).toEqual(
+      "heyreach-x-injected-true-2026-09-07.csv",
+    );
+    for (const hostile of ['a"b', "a\r\nb", "a/../b", "a;b=c"])
+      expect(heyReachExportFileNameV1(hostile, createdAt)).toMatch(
+        /^heyreach-[a-z0-9-]*-2026-09-07\.csv$/u,
+      );
+  });
+
+  it("falls back rather than emitting an empty or unbounded slug", () => {
+    expect(heyReachExportFileNameV1("", createdAt)).toEqual(
+      "heyreach-role-2026-09-07.csv",
+    );
+    expect(heyReachExportFileNameV1("!!!", createdAt)).toEqual(
+      "heyreach-role-2026-09-07.csv",
+    );
+    expect(heyReachExportFileNameV1("a".repeat(200), createdAt)).toEqual(
+      `heyreach-${"a".repeat(80)}-2026-09-07.csv`,
     );
   });
 });

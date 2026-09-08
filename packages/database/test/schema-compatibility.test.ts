@@ -13,9 +13,9 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("M5 expands MAX without raising web, worker or shared runtime minima", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260907085155");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260907051537");
+  it("M6 raises MAX and web minimum while preserving worker and shared runtime minima", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260907103253");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260907103253");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260907053807");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260907053807");
   });
@@ -35,11 +35,11 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the verified-email Launch counts for the web runtime", () => {
+  it("requires the protected immutable export slice for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
-          currentRevision: "20260907023923",
+          currentRevision: "20260907085155",
           minimumRuntimeRevision: MIN_SCHEMA_REVISION,
         },
         WEB_MIN_SCHEMA_REVISION,

@@ -1,3 +1,4 @@
+import { createHeyReachExportRepository } from "../src/heyreach-export-repository.ts";
 import { describe, expect, it, vi } from "vitest";
 import type {
   CampaignMemberEnrichmentFacetRead,
@@ -81,6 +82,8 @@ function setup(
       return [];
     if (statement.includes("load_campaign_members(")) return baseValue;
     if (statement.includes("load_campaign_publication_batches("))
+      return [{ outcome: "loaded", row: null }];
+    if (statement.includes("load_heyreach_exports("))
       return [{ outcome: "loaded", row: null }];
     if (statement === "fail facet") {
       poisoned = true;
@@ -482,4 +485,264 @@ describe("one-handle publication snapshot", () => {
       );
     },
   );
+});
+
+describe("M6 Role-scoped export history seam", () => {
+  it("passes the actual protected Role on the exact same transaction handle with no facet/pagination fields", async () => {
+    const handles: CampaignPublicationQueryExecutor[] = [];
+    const queries: unknown[] = [];
+    const h = setup(base, {
+      exports: (execute) => {
+        handles.push(execute);
+        const reader = createHeyReachExportRepository(
+          execute,
+          () => new Error("safe export failure"),
+        );
+        return async (received) => {
+          queries.push(received);
+          return reader.loadExportHistory(received);
+        };
+      },
+    });
+    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: { exports: { kind: "available", value: [] } },
+    });
+    expect(handles).toEqual([h.execute]);
+    expect(queries).toEqual([
+      {
+        actorMemberId: query.actorMemberId,
+        actorAuthUserId: query.actorAuthUserId,
+        roleId: summary.roleId,
+      },
+    ]);
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+  });
+  it("isolates a failed export read before the later facets on the same handle", async () => {
+    const handles: CampaignPublicationQueryExecutor[] = [];
+    const h = setup(base, {
+      exports: (execute) => async () => {
+        handles.push(execute);
+        await execute`fail facet`;
+        return { kind: "available", value: [] };
+      },
+      enrichment: (execute) => ({
+        loadEnrichmentMemberFacets: async () => {
+          handles.push(execute);
+          await execute`later facet`;
+          return { kind: "unavailable" };
+        },
+      }),
+    });
+    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        exports: { kind: "unavailable" },
+        enrichment: { kind: "unavailable" },
+      },
+    });
+    expect(handles).toEqual([h.execute, h.execute]);
+    expect(
+      h.calls.findIndex((sql) => sql.startsWith("rollback to")),
+    ).toBeLessThan(h.calls.indexOf("later facet"));
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("retries the whole Members transaction when its actual export repository preserves an explicit abort", async () => {
+  const h = setup();
+  let attempts = 0;
+  const passedRoles: unknown[] = [];
+  const transaction: CampaignMembersReadTransaction = async (read) => {
+    attempts += 1;
+    return h.transaction((execute) =>
+      read(async (sql, ...values) => {
+        if (sql.join("?").includes("load_heyreach_exports(")) {
+          passedRoles.push(values[2]);
+          if (attempts === 1) throw { code: "40001" };
+        }
+        return execute(sql, ...values);
+      }),
+    );
+  };
+  const port = createCampaignMembersRepository(transaction, {
+    exports: (execute) =>
+      createHeyReachExportRepository(
+        execute,
+        () => new Error("safe export failure"),
+      ).loadExportHistory,
+  });
+  expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+    outcome: "loaded",
+    snapshot: { exports: { kind: "available", value: [] } },
+  });
+  expect(attempts).toBe(2);
+  expect(passedRoles).toEqual([summary.roleId, summary.roleId]);
+});
+
+describe("M7 bounded detail and declared scope seam", () => {
+  const scope = {
+    companyId: summary.companyId,
+    roleId: summary.roleId,
+    campaignId: summary.campaignId,
+  };
+  const enrichment = {
+    members: [
+      {
+        membershipId: id(10),
+        baseStatus: "pending_enrichment" as const,
+        summary: {
+          baseStatus: "pending_enrichment" as const,
+          bucket: "failed" as const,
+        },
+      },
+    ],
+    summary: { failedCount: 1, stillFindingCount: 0 },
+  };
+  const sending = {
+    members: [
+      {
+        membershipId: id(12),
+        baseStatus: "completed" as const,
+        summary: {
+          baseStatus: "completed" as const,
+          bucket: "replied" as const,
+        },
+      },
+    ],
+    summary: { unmatchedReplyCount: 2 },
+  };
+
+  it.each([0, 100])(
+    "passes only protected page IDs with complete totals at offset%s",
+    async (offset) => {
+      const received: unknown[] = [];
+      const handles: CampaignPublicationQueryExecutor[] = [];
+      const page =
+        offset === 0
+          ? base
+          : [{ outcome: "loaded", row: null, summary: { ...summary, offset } }];
+      const h = setup(page, {
+        enrichment: (execute) => ({
+          loadEnrichmentMemberFacets: async (facetQuery) => {
+            received.push(facetQuery);
+            handles.push(execute);
+            expect(Object.isFrozen(facetQuery)).toBe(true);
+            expect(Object.isFrozen(facetQuery.pageMembershipIds)).toBe(true);
+            return { kind: "available", value: { ...enrichment, ...scope } };
+          },
+        }),
+        sending: () => ({
+          loadMemberSendingFacets: async () => ({
+            kind: "available",
+            value: sending,
+          }),
+        }),
+      });
+      const browserControlled = {
+        ...query,
+        offset,
+        pageMembershipIds: [id(99)],
+      };
+      expect(
+        await h.port.loadCampaignMembersSnapshot(browserControlled),
+      ).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          base: { summary: { totalMembers: 3, offset } },
+          enrichment: {
+            kind: "available",
+            value: { summary: enrichment.summary },
+          },
+          sending: { kind: "available" },
+          buckets: { failed: 1, replied: 1 },
+        },
+      });
+      expect(received).toEqual([
+        {
+          actorMemberId: query.actorMemberId,
+          actorAuthUserId: query.actorAuthUserId,
+          campaignId: scope.campaignId,
+          pageMembershipIds: offset === 0 ? [id(10)] : [],
+        },
+      ]);
+      expect(handles).toEqual([h.execute]);
+      expect(h.transaction).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  const badScopes = [
+    { ...scope, companyId: id(91) },
+    { ...scope, roleId: id(92) },
+    { ...scope, campaignId: id(93) },
+    { companyId: scope.companyId },
+    { roleId: scope.roleId, campaignId: scope.campaignId },
+    { ...scope, companyId: null },
+  ];
+  it.each(badScopes)(
+    "isolates malformed declared enrichment scope%s even on an empty page",
+    async (declared) => {
+      const h = setup(
+        [
+          {
+            outcome: "loaded",
+            row: null,
+            summary: { ...summary, offset: 100 },
+          },
+        ],
+        {
+          enrichment: () => ({
+            loadEnrichmentMemberFacets: async () => ({
+              kind: "available",
+              value: { ...enrichment, ...declared },
+            }),
+          }),
+          sending: () => ({
+            loadMemberSendingFacets: async () => ({
+              kind: "available",
+              value: sending,
+            }),
+          }),
+        },
+      );
+      expect(
+        await h.port.loadCampaignMembersSnapshot({ ...query, offset: 100 }),
+      ).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          base: { rows: [], summary: { totalMembers: 3 } },
+          enrichment: { kind: "unavailable" },
+          sending: { kind: "available", value: sending },
+          buckets: { failed: 0, replied: 1 },
+        },
+      });
+      expect(h.calls).toContain("rollback to savepoint publication_read");
+      expect(h.transaction).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("applies the same declared-scope rule to Sending without erasing valid Enrichment", async () => {
+    const h = setup(base, {
+      enrichment: () => ({
+        loadEnrichmentMemberFacets: async () => ({
+          kind: "available",
+          value: { ...enrichment, ...scope },
+        }),
+      }),
+      sending: () => ({
+        loadMemberSendingFacets: async () => ({
+          kind: "available",
+          value: { ...sending, ...scope, roleId: id(99) },
+        }),
+      }),
+    });
+    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        enrichment: { kind: "available" },
+        sending: { kind: "unavailable" },
+        buckets: { failed: 1, replied: 0 },
+      },
+    });
+  });
 });

@@ -30,6 +30,7 @@ import {
 } from "@/features/settings/components/member-allowlist";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
 import type { SettingsEnrichmentView } from "@/features/settings/settings-enrichment-data";
+import { EnrichmentFigures } from "./enrichment-figures";
 
 const connectChannels = ["#warp-provena", "#nimbus-provena"] as const;
 
@@ -325,9 +326,7 @@ function EnrichmentConnectionCard({
             <h2 className="font-heading type-section-title font-semibold">
               {t("crust.figuresTitle")}
             </h2>
-            <p className="text-sm text-muted-foreground">
-              {t("crust.figuresUnavailable")}
-            </p>
+            <EnrichmentFigures figures={view.figures} />
             <p className="text-sm text-muted-foreground">
               {view.credits.outcome === "unavailable"
                 ? t("crust.creditsUnavailable")

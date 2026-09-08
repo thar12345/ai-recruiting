@@ -180,6 +180,12 @@ detail line; _Retry batch_ on the batch summary where the line says so:
 | **Failed** · Enrichment failed · No LinkedIn URL on record for this person            | Nothing; needs a profile       |
 | **Failed** · Enrichment failed · Paused — the Role was archived                       | Retry batch after un-archive   |
 
+> **Erratum 2026-09-07.** "Gave up after five tries" is illustrative. The budget is
+> the stored policy values `enrichment_policy.retry_budget_attempts` and
+> `retry_budget_hours` (5 and 24), counting admitted attempts per member in a rolling
+> window across generations; where they differ from the literal here, the stored values
+> govern (architecture §3.1, requirements V1-OUT-67).
+
 A durable `dispatch_failed` work result uses the existing Failed / Enrichment
 failed treatment with detail _Enrichment could not start — retry_ and the same
 Retry batch action. This is a proven exhausted handoff failure, not the

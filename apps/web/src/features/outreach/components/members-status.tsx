@@ -72,7 +72,8 @@ export function MemberStatus({ member }: { member: MemberView }) {
           {t("findingDuration", { minutes: member.findingMinutes })}
         </span>
       ) : null}
-      {member.bucket === "linkedin_only" ? (
+      {member.bucket === "linkedin_only" ||
+      (member.bucket === "bounced" && member.exportedAt !== null) ? (
         <span className="max-w-full min-w-0 type-caption break-words text-muted-foreground">
           {member.exportedAt === null
             ? t("noVerifiedEmail")

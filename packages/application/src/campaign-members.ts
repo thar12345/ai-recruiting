@@ -58,6 +58,9 @@ export type CampaignPublicationBatchRead = Readonly<{
   statusCounts: Readonly<Record<CampaignMembershipStatus, number>>;
   dismissed: boolean;
 }>;
+export type HeyReachExportHistoryQuery = CampaignPublicationActor &
+  Readonly<{ roleId: string }>;
+
 export type HeyReachExportHistoryRow = Readonly<{
   exportId: string;
   createdAt: Date;
@@ -74,6 +77,8 @@ export type CampaignMembersFacetQuery = CampaignPublicationActor &
   Readonly<{
     /** Resolved by the protected Role read in this snapshot, never accepted directly from the browser. */
     campaignId: string;
+    /** Optional until sibling integration; supplied only from the protected base page. */
+    pageMembershipIds?: readonly string[];
   }>;
 export type CampaignMemberEnrichmentSummaryRow = Readonly<{
   membershipId: string;

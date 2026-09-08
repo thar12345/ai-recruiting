@@ -8,13 +8,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type {
-  MembersData,
-  MembersGate,
-  MembersSummary,
-  MembersView,
+import {
+  membersLinkedinOnlyCount,
+  type MembersData,
+  type MembersGate,
+  type MembersSummary,
+  type MembersView,
 } from "../members-view-model";
 import type { PublishedSelection } from "../publish-selection-state";
+import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { LatestMembersBatch, MembersHistory } from "./members-batches";
 import { MembersRefresher, MembersRefreshProvider } from "./members-refresher";
 import { PublishEntry } from "./publish-entry";
@@ -120,7 +122,7 @@ function MembersBody({
         <LatestMembersBatch
           key={latest.id}
           batch={latest}
-          roleId={view.roleId}
+          view={view}
           onDismissed={onDismissed}
         />
       ) : null}
@@ -163,6 +165,7 @@ export function MembersCard({
   gate: MembersGate;
 }) {
   const t = useTranslations("Product.Outreach.members");
+  const exportT = useTranslations("Product.Outreach.members.export");
   const sequenceT = useTranslations("Product.Outreach.sequence");
   const headingId = useId();
   const [dismissedBatchId, setDismissedBatchId] = useState<string | null>(null);
@@ -211,32 +214,46 @@ export function MembersCard({
                   fits beside one neighbour proves nothing about three. Give a
                   control added here the wrapping classes its neighbours use,
                   and run the containment case rather than reasoning about it. */}
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                {!locked ? (
+              {!locked ? (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {/* A control in this header that opens a dialog is enabled
+                      only when that dialog can act on something; otherwise it is
+                      present and aria-disabled, never enabled-but-inert.
+                      Publishing needs an open gate and a Ready pool with
+                      somebody in it, and the card body beside it already names
+                      whichever is missing. An unknown pool is not an empty one,
+                      so it stays enabled and the dialog reports what it finds. */}
+                  {data.status === "ready" && !data.view.archived ? (
+                    <PublishEntry
+                      roleId={data.view.roleId}
+                      gate={gate}
+                      archived={data.view.archived}
+                      preLaunch={data.view.preLaunch}
+                      unavailable={
+                        gate !== "open" ||
+                        (data.view.summary.kind === "empty" &&
+                          data.view.summary.readyCount === 0)
+                      }
+                      onPublished={onPublished}
+                    />
+                  ) : null}
+                  {/* screens.md §E. The campaign-wide entry point. The count
+                      belongs to the sheet, which reads the population it is
+                      about to write; this button only says which people it
+                      concerns. */}
+                  {data.status === "ready" &&
+                  !data.view.archived &&
+                  membersLinkedinOnlyCount(data.view) > 0 ? (
+                    <HeyReachExportSheet
+                      exports={data.view.exports}
+                      roleId={data.view.roleId}
+                      scope={{ kind: "campaign" }}
+                      triggerLabel={exportT("open")}
+                    />
+                  ) : null}
                   <MembersRefresher retry={data.status !== "ready"} />
-                ) : null}
-                {/* A control in this header that opens a dialog is enabled only
-                    when that dialog can act on something; otherwise it is
-                    present and aria-disabled, never enabled-but-inert. Publishing
-                    needs an open gate and a Ready pool with somebody in it, and
-                    the card body beside it already names whichever is missing.
-                    An unknown pool is not an empty one, so it stays enabled and
-                    the dialog reports what it actually finds. */}
-                {data.status === "ready" && !data.view.archived && !locked ? (
-                  <PublishEntry
-                    roleId={data.view.roleId}
-                    gate={gate}
-                    archived={data.view.archived}
-                    preLaunch={data.view.preLaunch}
-                    unavailable={
-                      gate !== "open" ||
-                      (data.view.summary.kind === "empty" &&
-                        data.view.summary.readyCount === 0)
-                    }
-                    onPublished={onPublished}
-                  />
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </div>
             {data.status === "ready" && !locked ? (
               <>

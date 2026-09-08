@@ -1518,6 +1518,7 @@ values
   ('private.guard_enrichment_attempt()'),
   ('private.guard_enrichment_batch_fields()'),
   ('private.protect_ai_prompt_version()'),
+  ('private.protect_heyreach_export_artifact()'),
   ('private.protect_job_description_version()'),
   ('private.protect_outbox_event_intent()'),
   ('private.protect_role_brain_change_proposal()'),
@@ -1572,7 +1573,7 @@ select is(
     )
   ),
   0,
-  'all ten product-row guards are owner-controlled and unavailable to runtime roles'
+  'all eleven product-row guards are owner-controlled and unavailable to runtime roles'
 );
 
 create temporary table expected_v1_immutable_tables (
@@ -1591,6 +1592,8 @@ values
   ('company_brain_sources'),
   ('company_brain_versions'),
   ('criterion_evaluations'),
+  ('export_rows'),
+  ('exports'),
   ('feedback_events'),
   ('intake_transcripts'),
   ('message_delivery_events'),
@@ -1647,6 +1650,12 @@ values
     'enrichment_attempts',
     'enrichment_attempt_immutable',
     'private.guard_enrichment_attempt()',
+    27
+  ),
+  (
+    'file_artifacts',
+    'file_artifacts_heyreach_immutable',
+    'private.protect_heyreach_export_artifact()',
     27
   ),
   (
@@ -1743,7 +1752,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 35 generic immutable guards and the nine accepted custom guards are installed'
+  'exactly 37 generic immutable guards and the ten accepted custom guards are installed'
 );
 
 set role provena_migrator;

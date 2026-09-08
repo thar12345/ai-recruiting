@@ -260,6 +260,12 @@ Every row's status is a word and a pill, never a colour alone.
 | PS31  | Blocked · `lead_rejected`                   | **Blocked** — the sending provider refused this lead · _already a lead at provider_ when Sending supplies the detail                                                                                                                                                                                                                                                                            | —                                                                                                                  |
 | PS32  | Bounced · `email_bounced`                   | **Email bounced — no deliverable address** (verbatim)                                                                                                                                                                                                                                                                                                                                           | _Add to export_ — one member, one decision: opens §E scoped to this person alone (PS33a)                           |
 
+> **Erratum 2026-09-07.** PS19's "past 15 minutes" and its _22 min_ example are
+> illustrative. The threshold is the stored policy value
+> `enrichment_policy.pending_slow_after_minutes`, read as `pendingSlowAfterMinutes`
+> and changeable without a deploy; where it differs from the literal here, the
+> stored value governs (P8).
+
 PS32 is deliberately distinct from PS26 in pill, word and action: the person was
 reachable once, so they never join the automatic export set, and a second
 channel is a decision taken one person at a time (V1-OUT-54, P12). The row

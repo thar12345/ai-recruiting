@@ -38,12 +38,37 @@ test.describe("stored Outreach Members", () => {
     await expect(rows).toHaveCount(51);
     await expect(rows.nth(1)).toContainText("Zoe blocked newest");
     await expect(card).toContainText("101 members");
-    // Publish became reachable with PUB-10; the rest are still unbuilt.
+    // Publish became reachable with PUB-10, so this asserts the entry exists
+    // rather than that it does not.
     await expect(
       card.getByRole("button", { name: members.publish.open, exact: true }),
     ).toBeVisible();
+    // Export became reachable with PUB-08, so its absence here is about this
+    // campaign's population rather than about the controls not existing:
+    // nobody published is LinkedIn-only or bounced, and no export is stored.
+    for (const name of [
+      members.export.open,
+      members.export.openBatch,
+      members.export.openMember,
+      members.export.openBounced,
+    ])
+      await expect(card.getByRole("button", { name, exact: true })).toHaveCount(
+        0,
+      );
+    // The history download is an anchor, so a button-scoped matcher never sees it.
     await expect(
-      card.getByRole("button", { name: /download|export to|stop|resume/i }),
+      card.getByRole("link", { name: /^Download the export of/u }),
+    ).toHaveCount(0);
+    // Every term in this pattern asserts that a control does not exist yet, so a
+    // term has to leave the moment its slice ships: left behind, it makes this
+    // assertion pass while guarding nothing, which is how the export controls
+    // above came to need naming individually. `publish` has now left, for the
+    // positive assertion at the top of this block. `stop` and `resume` are
+    // Sending's row actions, and they are anchored because the campaign's own
+    // Pause and Resume live on the Launch card, outside this region but not by
+    // much.
+    await expect(
+      card.getByRole("button", { name: /^stop$|^resume$/i }),
     ).toHaveCount(0);
     await card.getByRole("link", { name: members.nextPage }).click();
     await expect(page).toHaveURL(
@@ -85,8 +110,10 @@ test.describe("stored Outreach Members", () => {
     await card
       .getByRole("button", { name: members.exports, exact: true })
       .click();
-    await expect(card.getByText(members.exportsUnavailable)).toBeVisible();
-    await expect(card.getByText(members.noExports)).toHaveCount(0);
+    // M6 installs the export reader, so this Role's empty history now loads
+    // instead of failing: the honest empty state, not an unavailable one.
+    await expect(card.getByText(members.noExports)).toBeVisible();
+    await expect(card.getByText(members.exportsUnavailable)).toHaveCount(0);
 
     await page.goto(`/roles/${fixture.roleId}/outreach?membersPage=4`);
     await expect(card).toContainText("101 members");

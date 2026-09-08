@@ -356,6 +356,11 @@ function databaseHandle(
     reserveEnrichmentDiscoveryProbe: async () => ({ outcome: "unavailable" }),
     settleEnrichmentDiscoveryProbe: async () => ({ outcome: "unavailable" }),
     latchEnrichmentDiscoveryBilling: async () => ({ outcome: "unavailable" }),
+    loadExportReplay: vi.fn(),
+    loadExportCandidates: vi.fn(),
+    commitExport: vi.fn(),
+    loadCommittedExport: vi.fn(),
+    loadExportHistory: vi.fn(),
     retryEnrichmentBatch: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
