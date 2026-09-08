@@ -21,6 +21,7 @@ import {
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
+import { localWebDatabaseUrl } from "./environment.js";
 
 const failureMessage = "Local Sourcing Run concurrency verification failed.";
 const sharedLocalDatabasePort = "54322";
@@ -141,6 +142,8 @@ interface PersistedEvidence {
 interface VerificationTarget {
   readonly databaseUrl: string;
   readonly dispose: () => boolean;
+  readonly runtimeDatabaseUrl: string;
+  readonly switchRuntimeRole: boolean;
   readonly verify: () => Promise<boolean>;
 }
 
@@ -234,6 +237,8 @@ async function verificationTarget(
     return {
       databaseUrl: resolveLocalDatabaseConnectionUrl(),
       dispose: prepared.session.dispose,
+      runtimeDatabaseUrl: localWebDatabaseUrl,
+      switchRuntimeRole: false,
       verify: async () => {
         const topology = await verifyLocalSupabaseTopology(
           prepared.session.runtime,
@@ -254,6 +259,8 @@ async function verificationTarget(
     : {
         databaseUrl,
         dispose: () => true,
+        runtimeDatabaseUrl: databaseUrl,
+        switchRuntimeRole: true,
         verify: async () => true,
       };
 }
@@ -946,10 +953,11 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
 async function webTransaction<T>(
   client: Client,
   operation: () => Promise<T>,
+  switchRole: boolean,
 ): Promise<T> {
   await client.query("begin");
   try {
-    await client.query("set local role provena_web");
+    if (switchRole) await client.query("set local role provena_web");
     const value = await operation();
     await client.query("commit");
     return value;
@@ -960,16 +968,20 @@ async function webTransaction<T>(
 }
 
 async function prepareIntent(
-  owner: Client,
+  runtime: Client,
   fixture: Fixture,
+  switchRole: boolean,
 ): Promise<PreparedSourcingRunIntent> {
-  const repository = createSourcingRunRepository(queryExecutor(owner));
-  const loaded = await webTransaction(owner, () =>
-    repository.loadSourcingRunPreparation({
-      actorAuthUserId: fixture.ids.authUserId,
-      actorMemberId: fixture.ids.memberId,
-      roleId: fixture.ids.roleId,
-    }),
+  const repository = createSourcingRunRepository(queryExecutor(runtime));
+  const loaded = await webTransaction(
+    runtime,
+    () =>
+      repository.loadSourcingRunPreparation({
+        actorAuthUserId: fixture.ids.authUserId,
+        actorMemberId: fixture.ids.memberId,
+        roleId: fixture.ids.roleId,
+      }),
+    switchRole,
   );
   if (loaded.outcome !== "loaded") fail();
   const preparation = loaded.preparation;
@@ -1114,11 +1126,11 @@ async function verify(target: VerificationTarget): Promise<void> {
     "provena_sourcing_run_concurrency_observer",
   );
   const first = ownerClient(
-    target.databaseUrl,
+    target.runtimeDatabaseUrl,
     "provena_sourcing_run_concurrency_runtime_a",
   );
   const second = ownerClient(
-    target.databaseUrl,
+    target.runtimeDatabaseUrl,
     "provena_sourcing_run_concurrency_runtime_b",
   );
   let ownerConnected = false;
@@ -1143,13 +1155,16 @@ async function verify(target: VerificationTarget): Promise<void> {
     fixtureOwned = true;
 
     stage = "load activation base";
-    const ownerRepository = createSourcingRunRepository(queryExecutor(owner));
-    const beforeActivation = await webTransaction(owner, () =>
-      ownerRepository.loadSourcingRunPreparation({
-        actorAuthUserId: fixtureIds.authUserId,
-        actorMemberId: fixtureIds.memberId,
-        roleId: fixtureIds.roleId,
-      }),
+    const runtimeRepository = createSourcingRunRepository(queryExecutor(first));
+    const beforeActivation = await webTransaction(
+      first,
+      () =>
+        runtimeRepository.loadSourcingRunPreparation({
+          actorAuthUserId: fixtureIds.authUserId,
+          actorMemberId: fixtureIds.memberId,
+          roleId: fixtureIds.roleId,
+        }),
+      target.switchRuntimeRole,
     );
     if (beforeActivation.outcome !== "loaded") {
       console.error(
@@ -1158,17 +1173,20 @@ async function verify(target: VerificationTarget): Promise<void> {
       fail();
     }
     stage = "activate";
-    const activated = await webTransaction(owner, () =>
-      ownerRepository.activateRoleForSourcing({
-        actorAuthUserId: fixtureIds.authUserId,
-        actorMemberId: fixtureIds.memberId,
-        correlationId: fixtureIds.activationCorrelationId,
-        expectedRoleLockVersion: beforeActivation.preparation.roleLockVersion,
-        expectedStrategy: beforeActivation.preparation.strategy.identity,
-        idempotencyKey: fixtureIds.activationIdempotencyKey,
-        reviewedTimeZone: "America/Toronto",
-        roleId: fixtureIds.roleId,
-      }),
+    const activated = await webTransaction(
+      first,
+      () =>
+        runtimeRepository.activateRoleForSourcing({
+          actorAuthUserId: fixtureIds.authUserId,
+          actorMemberId: fixtureIds.memberId,
+          correlationId: fixtureIds.activationCorrelationId,
+          expectedRoleLockVersion: beforeActivation.preparation.roleLockVersion,
+          expectedStrategy: beforeActivation.preparation.strategy.identity,
+          idempotencyKey: fixtureIds.activationIdempotencyKey,
+          reviewedTimeZone: "America/Toronto",
+          roleId: fixtureIds.roleId,
+        }),
+      target.switchRuntimeRole,
     );
     if (activated.outcome !== "activated" || activated.replayed) fail();
     stage = "activation evidence";
@@ -1182,7 +1200,11 @@ async function verify(target: VerificationTarget): Promise<void> {
     });
 
     stage = "prepare start intent";
-    const intent = await prepareIntent(owner, fixture);
+    const intent = await prepareIntent(
+      first,
+      fixture,
+      target.switchRuntimeRole,
+    );
     const firstRepository = createSourcingRunRepository(queryExecutor(first));
     const secondRepository = createSourcingRunRepository(queryExecutor(second));
     const firstPid = (
@@ -1200,14 +1222,16 @@ async function verify(target: VerificationTarget): Promise<void> {
     stage = "first start";
     await first.query("begin");
     firstOpen = true;
-    await first.query("set local role provena_web");
+    if (target.switchRuntimeRole)
+      await first.query("set local role provena_web");
     const created = await firstRepository.startSourcingRun(intent);
     if (created.outcome !== "created" || created.replayed) fail();
 
     stage = "overlapping start";
     await second.query("begin");
     secondOpen = true;
-    await second.query("set local role provena_web");
+    if (target.switchRuntimeRole)
+      await second.query("set local role provena_web");
     const losingIntent = Object.freeze({
       ...intent,
       correlationId: fixtureIds.loserCorrelationId,
@@ -1234,8 +1258,10 @@ async function verify(target: VerificationTarget): Promise<void> {
     secondOpen = false;
 
     stage = "exact replay";
-    const replayed = await webTransaction(first, () =>
-      firstRepository.startSourcingRun(intent),
+    const replayed = await webTransaction(
+      first,
+      () => firstRepository.startSourcingRun(intent),
+      target.switchRuntimeRole,
     );
     if (
       replayed.outcome !== "replayed" ||
@@ -1245,29 +1271,35 @@ async function verify(target: VerificationTarget): Promise<void> {
       fail();
     }
     stage = "changed-payload refusal";
-    const changedPayload = await webTransaction(first, () =>
-      firstRepository.startSourcingRun(
-        Object.freeze({
-          ...intent,
-          requestedBatchSize: 301,
-          reservedSearchMilliCredits: 9_030,
-        }),
-      ),
+    const changedPayload = await webTransaction(
+      first,
+      () =>
+        firstRepository.startSourcingRun(
+          Object.freeze({
+            ...intent,
+            requestedBatchSize: 301,
+            reservedSearchMilliCredits: 9_030,
+          }),
+        ),
+      target.switchRuntimeRole,
     );
     if (changedPayload.outcome !== "idempotency_conflict") fail();
     stage = "stale refusal";
-    const stale = await webTransaction(first, () =>
-      firstRepository.startSourcingRun(
-        Object.freeze({
-          ...intent,
-          correlationId: fixtureIds.staleCorrelationId,
-          expectedStrategy: Object.freeze({
-            ...intent.expectedStrategy,
-            contentChecksum: "f".repeat(64),
+    const stale = await webTransaction(
+      first,
+      () =>
+        firstRepository.startSourcingRun(
+          Object.freeze({
+            ...intent,
+            correlationId: fixtureIds.staleCorrelationId,
+            expectedStrategy: Object.freeze({
+              ...intent.expectedStrategy,
+              contentChecksum: "f".repeat(64),
+            }),
+            idempotencyKey: fixtureIds.staleIdempotencyKey,
           }),
-          idempotencyKey: fixtureIds.staleIdempotencyKey,
-        }),
-      ),
+        ),
+      target.switchRuntimeRole,
     );
     if (stale.outcome !== "stale") fail();
     stage = "final evidence";
