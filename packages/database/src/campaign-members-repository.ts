@@ -9,8 +9,8 @@ import type {
   CampaignMemberSendingFacetPort,
   CampaignMemberEnrichmentFacetRead,
   CampaignMemberSendingFacetRead,
-  CampaignMembersFacetQuery,
   HeyReachExportHistoryRow,
+  HeyReachExportHistoryQuery,
 } from "@provena/application";
 import {
   campaignMembershipStatuses,
@@ -53,7 +53,7 @@ export type CampaignMembersOptionalReaderFactories = Readonly<{
   exports?: (
     execute: CampaignPublicationQueryExecutor,
   ) => (
-    query: CampaignMembersFacetQuery,
+    query: HeyReachExportHistoryQuery,
   ) => Promise<
     CampaignMembersOptionalRead<readonly HeyReachExportHistoryRow[]>
   >;
@@ -431,7 +431,13 @@ export function createCampaignMembersRepository(
           const exportsRead =
             facetQuery && factories.exports
               ? await isolated(execute, () =>
-                  factories.exports!(execute)(facetQuery),
+                  factories.exports!(execute)(
+                    Object.freeze({
+                      actorMemberId: query.actorMemberId,
+                      actorAuthUserId: query.actorAuthUserId,
+                      roleId: parsed.base.roleId,
+                    }),
+                  ),
                 )
               : unavailable;
           const enrichmentRead =

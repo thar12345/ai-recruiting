@@ -1,3 +1,7 @@
+import type {
+  HeyReachExportPorts,
+  HeyReachExportReadPort,
+} from "@provena/application";
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
@@ -126,6 +130,8 @@ import { createStrategyReviewRepository } from "./strategy-review-repository.ts"
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
+import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
+
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
 import {
   createCampaignMembersRepository,
@@ -151,6 +157,11 @@ export interface CreateDatabaseOptions {
 
 export interface Database
   extends
+    Pick<
+      HeyReachExportPorts,
+      "loadExportReplay" | "loadExportCandidates" | "commitExport"
+    >,
+    HeyReachExportReadPort,
     ApprovedStrategyForSourcingStore,
     EnrichmentWorkPort,
     EnrichmentConnectionReadPort,
@@ -331,6 +342,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const heyReachExports = createHeyReachExportRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const campaignMembers = createCampaignMembersRepository(
     (read) =>
       client.$transaction(
@@ -342,7 +357,14 @@ export function createDatabase(
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       ),
-    options.campaignMembersReaders,
+    {
+      exports: (execute) =>
+        createHeyReachExportRepository(
+          execute,
+          () => new RuntimeDatabaseError(),
+        ).loadExportHistory,
+      ...options.campaignMembersReaders,
+    },
   );
   const memberAccess = createMemberAccessRepository(
     executeMemberAccessQuery,
@@ -1199,6 +1221,36 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return publication.dismissPublicationBatchSummary(...arguments_);
+    },
+    loadExportReplay: async (
+      ...arguments_: Parameters<HeyReachExportPorts["loadExportReplay"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return heyReachExports.loadExportReplay(...arguments_);
+    },
+    loadExportCandidates: async (
+      ...arguments_: Parameters<HeyReachExportPorts["loadExportCandidates"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return heyReachExports.loadExportCandidates(...arguments_);
+    },
+    commitExport: async (
+      ...arguments_: Parameters<HeyReachExportPorts["commitExport"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return heyReachExports.commitExport(...arguments_);
+    },
+    loadCommittedExport: async (
+      ...arguments_: Parameters<HeyReachExportReadPort["loadCommittedExport"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return heyReachExports.loadCommittedExport(...arguments_);
+    },
+    loadExportHistory: async (
+      ...arguments_: Parameters<HeyReachExportReadPort["loadExportHistory"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return heyReachExports.loadExportHistory(...arguments_);
     },
     loadCampaignMembersSnapshot: async (
       ...arguments_: Parameters<

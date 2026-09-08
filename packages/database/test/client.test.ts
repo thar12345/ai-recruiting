@@ -963,8 +963,8 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260907051537",
-        minimumRuntimeRevision: "20260904200000",
+        currentRevision: "20260907103253",
+        minimumRuntimeRevision: "20260907053807",
       },
     ]);
     const database = createDatabase(connectionString, {
@@ -972,8 +972,8 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260907051537",
-      minimumRuntimeRevision: "20260904200000",
+      currentRevision: "20260907103253",
+      minimumRuntimeRevision: "20260907053807",
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
@@ -981,23 +981,26 @@ describe("runtime database client", () => {
     await database.close();
   });
 
-  it("refuses a database without the verified-email Launch counts", async () => {
-    prismaClient.queryRaw.mockResolvedValue([
-      {
-        currentRevision: "20260907023923",
-        minimumRuntimeRevision: "20260904200000",
-      },
-    ]);
-    const database = createDatabase(connectionString, {
-      runtime: "web-readiness",
-    });
+  it.each(["20260907023923", "20260907085155"])(
+    "refuses a database missing M6 web export commands (%s)",
+    async (currentRevision) => {
+      prismaClient.queryRaw.mockResolvedValue([
+        {
+          currentRevision,
+          minimumRuntimeRevision: "20260907053807",
+        },
+      ]);
+      const database = createDatabase(connectionString, {
+        runtime: "web-readiness",
+      });
 
-    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      status: "incompatible",
-    });
+      await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+        status: "incompatible",
+      });
 
-    await database.close();
-  });
+      await database.close();
+    },
+  );
 
   it("requires the A2 worker functions for the workflow runtime", async () => {
     prismaClient.queryRaw.mockResolvedValue([
