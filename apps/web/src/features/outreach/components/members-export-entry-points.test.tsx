@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   createHeyReachExportAction: vi.fn(),
   dismissMembersBatchAction: vi.fn(),
   loadHeyReachExportPreviewAction: vi.fn(),
+  loadReadyPoolAction: vi.fn(),
+  publishCampaignMembersAction: vi.fn(),
   router: { prefetch: vi.fn(), refresh: vi.fn() },
 }));
 vi.mock("next/navigation", () => ({
@@ -14,6 +16,12 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/outreach/members-actions", () => ({
   dismissMembersBatchAction: mocks.dismissMembersBatchAction,
+  publishCampaignMembersAction: mocks.publishCampaignMembersAction,
+}));
+// MembersCard mounts the Publish entry, which reaches a server-only action at
+// import time regardless of the gate these cases render.
+vi.mock("@/features/outreach/publish-selection-actions", () => ({
+  loadReadyPoolAction: mocks.loadReadyPoolAction,
 }));
 vi.mock("@/features/outreach/heyreach-export-actions", () => ({
   createHeyReachExportAction: mocks.createHeyReachExportAction,

@@ -38,6 +38,11 @@ test.describe("stored Outreach Members", () => {
     await expect(rows).toHaveCount(51);
     await expect(rows.nth(1)).toContainText("Zoe blocked newest");
     await expect(card).toContainText("101 members");
+    // Publish became reachable with PUB-10, so this asserts the entry exists
+    // rather than that it does not.
+    await expect(
+      card.getByRole("button", { name: members.publish.open, exact: true }),
+    ).toBeVisible();
     // Export became reachable with PUB-08, so its absence here is about this
     // campaign's population rather than about the controls not existing:
     // nobody published is LinkedIn-only or bounced, and no export is stored.
@@ -57,12 +62,13 @@ test.describe("stored Outreach Members", () => {
     // Every term in this pattern asserts that a control does not exist yet, so a
     // term has to leave the moment its slice ships: left behind, it makes this
     // assertion pass while guarding nothing, which is how the export controls
-    // above came to need naming individually. `publish` leaves when the Publish
-    // entry lands; `stop` and `resume` are Sending's row actions, and they are
-    // anchored because the campaign's own Pause and Resume live on the Launch
-    // card, outside this region but not by much.
+    // above came to need naming individually. `publish` has now left, for the
+    // positive assertion at the top of this block. `stop` and `resume` are
+    // Sending's row actions, and they are anchored because the campaign's own
+    // Pause and Resume live on the Launch card, outside this region but not by
+    // much.
     await expect(
-      card.getByRole("button", { name: /publish|^stop$|^resume$/i }),
+      card.getByRole("button", { name: /^stop$|^resume$/i }),
     ).toHaveCount(0);
     await card.getByRole("link", { name: members.nextPage }).click();
     await expect(page).toHaveURL(
@@ -146,7 +152,7 @@ test.describe("stored Outreach Members", () => {
     "review_needed",
     "brain_locked",
   ] as const) {
-    test(`shows the persisted ${scenario} state without a Publish action`, async ({
+    test(`shows the persisted ${scenario} state and offers Publish only on an open gate`, async ({
       page,
       syntheticSession,
     }) => {
@@ -178,9 +184,20 @@ test.describe("stored Outreach Members", () => {
                 ? members.reviewNeeded
                 : sequence.brainLocked.title;
       await expect(card.getByText(expected, { exact: true })).toBeVisible();
-      await expect(card.getByRole("button", { name: /publish/i })).toHaveCount(
-        0,
-      );
+      // PS0/PS1/PS3 keep the entry present and unavailable so the reader can
+      // see what the card is for; PS4 locks the whole card instead.
+      const entry = card.getByRole("button", {
+        name: members.publish.open,
+        exact: true,
+      });
+      if (scenario === "brain_locked") await expect(entry).toHaveCount(0);
+      else {
+        await expect(entry).toBeVisible();
+        // Only a Role with somebody approved and every gate open can publish.
+        if (scenario === "ready_pool")
+          await expect(entry).not.toHaveAttribute("aria-disabled", "true");
+        else await expect(entry).toHaveAttribute("aria-disabled", "true");
+      }
       await expect(card.getByRole("table")).toHaveCount(0);
     });
   }

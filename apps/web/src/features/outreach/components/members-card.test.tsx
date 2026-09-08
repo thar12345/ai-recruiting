@@ -6,11 +6,14 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CampaignPublicationRequest } from "@provena/domain";
 
 const mocks = vi.hoisted(() => ({
   router: { refresh: vi.fn(), prefetch: vi.fn() },
   search: "",
   dismissMembersBatchAction: vi.fn(),
+  publishCampaignMembersAction: vi.fn(),
+  loadReadyPoolAction: vi.fn(),
   createHeyReachExportAction: vi.fn(),
   loadHeyReachExportPreviewAction: vi.fn(),
 }));
@@ -21,6 +24,10 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/outreach/members-actions", () => ({
   dismissMembersBatchAction: mocks.dismissMembersBatchAction,
+  publishCampaignMembersAction: mocks.publishCampaignMembersAction,
+}));
+vi.mock("@/features/outreach/publish-selection-actions", () => ({
+  loadReadyPoolAction: mocks.loadReadyPoolAction,
 }));
 vi.mock("@/features/outreach/heyreach-export-actions", () => ({
   createHeyReachExportAction: mocks.createHeyReachExportAction,
@@ -36,6 +43,11 @@ import {
   membersRoleId,
   membersSnapshot,
 } from "@/test/members-fixture";
+import {
+  candidate,
+  candidateId,
+  published,
+} from "@/test/publish-selection-fixture";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
   toMembersView,
@@ -97,8 +109,12 @@ describe("persisted Members card", () => {
     ).toEqual(["Candidate", "Status", "Detail", "What now"]);
     expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
     expect(screen.getByText("Finding email")).toBeVisible();
+    // Publish is now the one live entry in this header; the rest stay inactive
+    // until their own slices land.
+    expect(
+      screen.getByRole("button", { name: "Publish candidates" }),
+    ).toBeVisible();
     for (const name of [
-      /publish/i,
       /export to/i,
       /download/i,
       /^stop$/i,
@@ -545,5 +561,234 @@ describe("persisted Members card", () => {
     expect(screen.getByText("Synthetic candidate 1")).toBe(row);
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+describe("the real Publish entry", () => {
+  function open() {
+    fireEvent.click(screen.getByRole("button", { name: "Publish candidates" }));
+  }
+  async function selectOne() {
+    const row = await screen.findByRole("checkbox", {
+      name: "Synthetic candidate 1",
+    });
+    fireEvent.click(row);
+    return row;
+  }
+  function confirmButton() {
+    return screen.getByRole("button", { name: /^Publish \d+ candidate/u });
+  }
+  function request() {
+    const call: unknown =
+      mocks.publishCampaignMembersAction.mock.calls[0]?.[0] ?? null;
+    return call as CampaignPublicationRequest | null;
+  }
+
+  beforeEach(() => {
+    mocks.loadReadyPoolAction.mockResolvedValue({
+      outcome: "loaded",
+      rows: [candidate(1)],
+    });
+    mocks.publishCampaignMembersAction.mockImplementation(
+      async (input: CampaignPublicationRequest) => published(input),
+    );
+  });
+
+  it("reads the Ready pool through the protected action for this exact Role", async () => {
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    open();
+    await selectOne();
+    expect(mocks.loadReadyPoolAction).toHaveBeenCalledWith({
+      roleId: membersRoleId,
+    });
+  });
+
+  it("publishes the selection, announces the committed count and refreshes", async () => {
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    open();
+    await selectOne();
+    fireEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(
+        screen.getByText("Published 1 candidate. The batch summary is below."),
+      ).toBeInTheDocument(),
+    );
+    expect(request()).toMatchObject({
+      roleId: membersRoleId,
+      candidacyIds: [candidateId(1)],
+    });
+    expect(mocks.router.refresh).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Publish candidates" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps the dialog, the selection and the exact key when the response is lost", async () => {
+    mocks.publishCampaignMembersAction.mockResolvedValue({
+      outcome: "outcome_unknown",
+    });
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    open();
+    await selectOne();
+    fireEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "We could not confirm whether these candidates were published. Retry to check.",
+        ),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Publish candidates" }),
+    ).toBeVisible();
+    const first = request();
+    fireEvent.click(screen.getByRole("button", { name: "Retry to check" }));
+    await waitFor(() =>
+      expect(mocks.publishCampaignMembersAction).toHaveBeenCalledTimes(2),
+    );
+    // A retry must replay the original intent, never mint a second one.
+    expect(mocks.publishCampaignMembersAction.mock.calls[1]?.[0]).toEqual(
+      first,
+    );
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("announces a whole-batch refusal in the dialog without publishing", async () => {
+    mocks.publishCampaignMembersAction.mockResolvedValue({
+      outcome: "client_review_required",
+    });
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    open();
+    await selectOne();
+    fireEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Client review needed before publishing — mark the current sequence as client-reviewed first.",
+        ),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Publish candidates" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/^Published \d+ candidate/u),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows an all-excluded result accurately rather than as a success", async () => {
+    mocks.publishCampaignMembersAction.mockImplementation(
+      async (input: CampaignPublicationRequest) => ({
+        outcome: "nothing_published",
+        exclusions: {
+          schemaVersion: 1,
+          excluded: input.candidacyIds.map((candidacyId) => ({
+            candidacyId,
+            reason: "suppressed",
+          })),
+        },
+      }),
+    );
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    open();
+    await selectOne();
+    fireEvent.click(confirmButton());
+    await waitFor(() =>
+      expect(screen.getByText("Nothing was published.")).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByText(/^Published \d+ candidate/u),
+    ).not.toBeInTheDocument();
+    expect(mocks.router.refresh).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "an archived Role",
+      { archived: true, summary: { kind: "archived" as const, total: 1 } },
+      "open" as const,
+    ],
+    ["a locked Brain", {}, "brain_locked" as const],
+  ])("offers no Publish entry at all for %s", (_name, overrides, gate) => {
+    renderWithIntl(<MembersCard data={data(overrides)} gate={gate} />);
+    expect(
+      screen.queryByRole("button", { name: "Publish candidates" }),
+    ).not.toBeInTheDocument();
+  });
+
+  // PS0/PS1/PS3: the entry stays present so the reader can see publishing is
+  // what this card is for, and is aria-disabled so it never opens onto a
+  // refusal. The card body carries the reason.
+  it.each(["no_sequence", "review_needed", "unavailable"] as const)(
+    "keeps the Publish entry present but unavailable while the gate is %s",
+    (gate) => {
+      renderWithIntl(<MembersCard data={data()} gate={gate} />);
+      const entry = screen.getByRole("button", { name: "Publish candidates" });
+      expect(entry).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(entry);
+      expect(
+        screen.queryByRole("dialog", { name: "Publish candidates" }),
+      ).not.toBeInTheDocument();
+      expect(mocks.loadReadyPoolAction).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps the entry unavailable when the Ready pool is known to be empty", () => {
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          total: 0,
+          rows: [],
+          pending: false,
+          summary: { kind: "empty", readyCount: 0 },
+        })}
+        gate="open"
+      />,
+    );
+    const entry = screen.getByRole("button", { name: "Publish candidates" });
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(entry);
+    expect(
+      screen.queryByRole("dialog", { name: "Publish candidates" }),
+    ).not.toBeInTheDocument();
+  });
+
+  // An unreadable pool is not an empty one; the dialog reports what it finds.
+  it("leaves the entry available when the Ready pool count is unknown", async () => {
+    mocks.loadReadyPoolAction.mockResolvedValue({ outcome: "unavailable" });
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          total: 0,
+          rows: [],
+          pending: false,
+          summary: { kind: "empty", readyCount: null },
+        })}
+        gate="open"
+      />,
+    );
+    const entry = screen.getByRole("button", { name: "Publish candidates" });
+    expect(entry).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(entry);
+    expect(
+      await screen.findByText(
+        "The Ready pool could not be loaded — nothing was published.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("returns focus to the header entry when the dialog closes", async () => {
+    renderWithIntl(<MembersCard data={data()} gate="open" />);
+    const trigger = screen.getByRole("button", { name: "Publish candidates" });
+    fireEvent.click(trigger);
+    await selectOne();
+    // The dialog offers both a header and a footer Close; either returns focus.
+    const [close] = within(
+      screen.getByRole("dialog", { name: "Publish candidates" }),
+    ).getAllByRole("button", { name: "Close" });
+    fireEvent.click(close!);
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 });

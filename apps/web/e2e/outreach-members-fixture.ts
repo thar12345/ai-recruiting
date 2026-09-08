@@ -199,6 +199,83 @@ export async function readMembersDismissals(
   });
 }
 
+/** What the protected command actually committed, read back independently of the screen. */
+export async function readPublishedMemberships(
+  roleId: string,
+): Promise<readonly Readonly<{ fullName: string; batchId: string }>[]> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{
+      full_name: string;
+      publication_batch_id: string;
+    }>(
+      `select people.full_name, memberships.publication_batch_id
+         from app.campaign_memberships as memberships
+         join app.people as people on people.id = memberships.person_id
+        where memberships.role_id = $1::uuid
+        order by people.full_name`,
+      [roleId],
+    );
+    return result.rows.map((row) => ({
+      fullName: row.full_name,
+      batchId: row.publication_batch_id,
+    }));
+  });
+}
+
+/**
+ * A publication that lands while someone's dialog is open, through the same
+ * protected command the route calls rather than through fabricated rows.
+ *
+ * It runs as the session's own Member because a second actor needs a second
+ * synthetic auth identity, and `already_published` does not depend on who
+ * published first. What this reproduces is the race the dialog cannot see: the
+ * pool it read is stale by the time its own locked command runs.
+ */
+export async function publishWhileDialogOpen(
+  roleId: string,
+  memberId: string,
+  authUserId: string,
+  fullName: string,
+): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    const candidacy = await owner.query<{ id: string }>(
+      `select candidacies.id
+         from app.candidacies as candidacies
+         join app.people as people on people.id = candidacies.person_id
+        where candidacies.role_id = $1::uuid and people.full_name = $2`,
+      [roleId, fullName],
+    );
+    const id = candidacy.rows[0]?.id;
+    if (id === undefined)
+      throw new Error("Synthetic overlapping candidacy missing");
+    const result = await owner.query<{ outcome: string }>(
+      "select outcome from private.publish_campaign_members($1::uuid,$2::uuid,$3::uuid,$4::uuid[],$5,$6::uuid)",
+      [memberId, authUserId, roleId, [id], randomUUID(), randomUUID()],
+    );
+    const outcome = result.rows[0]?.outcome;
+    if (outcome !== "published")
+      throw new Error(`Synthetic overlapping publish returned ${outcome}`);
+  });
+}
+
+/**
+ * Withdraw the client sign-off a dialog was opened under, so the next confirm
+ * meets the protected command's own refusal rather than a gate the screen
+ * already knew about.
+ */
+export async function clearSequenceClientReview(roleId: string): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    await owner.query(
+      `update app.campaigns
+       set client_reviewed_version_id = null,
+           client_reviewed_by_member_id = null,
+           client_reviewed_at = null
+       where role_id = $1::uuid`,
+      [roleId],
+    );
+  });
+}
+
 export async function settlePendingMembers(roleId: string): Promise<void> {
   await withMembersFixtureOwner(async (owner) => {
     await owner.query(

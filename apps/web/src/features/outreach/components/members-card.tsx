@@ -15,9 +15,11 @@ import {
   type MembersSummary,
   type MembersView,
 } from "../members-view-model";
+import type { PublishedSelection } from "../publish-selection-state";
 import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { LatestMembersBatch, MembersHistory } from "./members-batches";
 import { MembersRefresher, MembersRefreshProvider } from "./members-refresher";
+import { PublishEntry } from "./publish-entry";
 import { MembersCounts } from "./members-status";
 import { MembersTable } from "./members-table";
 
@@ -167,9 +169,13 @@ export function MembersCard({
   const sequenceT = useTranslations("Product.Outreach.sequence");
   const headingId = useId();
   const [dismissedBatchId, setDismissedBatchId] = useState<string | null>(null);
+  const [published, setPublished] = useState<PublishedSelection | null>(null);
   function onDismissed(batchId: string) {
     setDismissedBatchId(batchId);
     document.getElementById(headingId)?.focus({ preventScroll: true });
+  }
+  function onPublished(result: PublishedSelection) {
+    setPublished(result);
   }
   const phaseVariant =
     data.status === "ready" &&
@@ -201,8 +207,36 @@ export function MembersCard({
                   {t("title")}
                 </h3>
               </CardTitle>
+              {/* This row is measured for containment at 320px with doubled
+                  text. Every control in it wraps, so each one changes the width
+                  available to the others: a control is only known to fit once
+                  that browser check has run with it present, and a control that
+                  fits beside one neighbour proves nothing about three. Give a
+                  control added here the wrapping classes its neighbours use,
+                  and run the containment case rather than reasoning about it. */}
               {!locked ? (
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {/* A control in this header that opens a dialog is enabled
+                      only when that dialog can act on something; otherwise it is
+                      present and aria-disabled, never enabled-but-inert.
+                      Publishing needs an open gate and a Ready pool with
+                      somebody in it, and the card body beside it already names
+                      whichever is missing. An unknown pool is not an empty one,
+                      so it stays enabled and the dialog reports what it finds. */}
+                  {data.status === "ready" && !data.view.archived ? (
+                    <PublishEntry
+                      roleId={data.view.roleId}
+                      gate={gate}
+                      archived={data.view.archived}
+                      preLaunch={data.view.preLaunch}
+                      unavailable={
+                        gate !== "open" ||
+                        (data.view.summary.kind === "empty" &&
+                          data.view.summary.readyCount === 0)
+                      }
+                      onPublished={onPublished}
+                    />
+                  ) : null}
                   {/* screens.md §E. The campaign-wide entry point. The count
                       belongs to the sheet, which reads the population it is
                       about to write; this button only says which people it
@@ -238,6 +272,10 @@ export function MembersCard({
             ) : null}
           </CardHeader>
           <CardContent className="min-w-0">
+            {/* More than one message shares this region, so a substring
+                assertion against it proves only that one of them is present.
+                Assert its content exactly, and add the next message knowing
+                that it silently widens what existing assertions here allow. */}
             <div
               role="status"
               aria-live="polite"
@@ -246,6 +284,13 @@ export function MembersCard({
             >
               {dismissedBatchId !== null ? (
                 <span key={dismissedBatchId}>{t("dismissedSuccess")}</span>
+              ) : null}
+              {/* The stored batch summary is the visible result; this only says
+                  that the confirmed batch arrived, and counts what committed. */}
+              {published !== null ? (
+                <span key={published.batchId}>
+                  {t("publishedSuccess", { count: published.publishedCount })}
+                </span>
               ) : null}
             </div>
             {data.status !== "ready" ? (

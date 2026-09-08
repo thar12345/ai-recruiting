@@ -306,7 +306,7 @@
       "branch": "feat/publish-heyreach-exports",
       "base": "69c358915e5f0a4685e8e79c103d46c5fc2d54cd",
       "state": "M6 green. Migration applies from scratch: 42601 quoted, suppression Company resolved through app.campaigns, audit insert corrected. Out-of-scope exportSummary/exportId reverted (publicationKeys exact-key match would throw). authorize_heyreach_export_object no longer re-derives auth.uid() in a definer owned by provena_migrator, which lacks auth schema usage and made the bucket authorize nothing; the storage.objects policies supply the subject, matching authorize_intake_transcript_object. Suite 42 drives those policies, and adds the suppression coverage the population's Company resolution depends on plus an SQL nothing_to_export case. Two Playwright specs that had never passed now do: the fixture lacked the SET option on provena_web and mis-shaped the port results, so not_created surfaced as export_outcome_unknown. pnpm db:reset clean, db:test 2370 across 58 suites, check:foundation exit 0, backup:recovery:smoke passed, test:e2e 155+1+12 exit 0.",
-      "head": "723bc98",
+      "head": "83e6301",
       "handoff": "/private/tmp/provena-pub-07-handoff.md",
       "storagePreparation": {
         "path": "/private/tmp/provena-outreach-export-storage",
@@ -319,6 +319,15 @@
         "repositoryHead": "fa75572be1dcc314d76498d3bab6fc68026f3150",
         "repositoryHandoff": "/private/tmp/provena-pub-07-repository-handoff.md"
       }
+    },
+    "PUB-10": {
+      "linear": "PRO-107",
+      "agent": "pub09_enrichment_ui",
+      "path": "/private/tmp/provena-pub-10",
+      "branch": "feat/publish-candidates",
+      "base": "15152c5",
+      "state": "Public Publish Server Action and Members header mount committed; the merged M2 command was previously unreachable by a CPL. Full web suite 1382 tests, all-package typecheck, dependency-cruiser, scoped ESLint/Prettier passed. No migration, no provider call. Playwright/computer-use route acceptance and the Enrichment-refresh criterion are NOT met: no database lease here, and that criterion needs PUB-09/M7.",
+      "head": "1439a2c"
     },
     "CE-04": {
       "linear": "PRO-113",

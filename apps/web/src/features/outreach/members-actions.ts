@@ -2,15 +2,69 @@
 
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
+import { parseCampaignPublicationRequest } from "@provena/domain";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
 import type { MembersDismissalState } from "./members-action-state";
+import type { PublishConfirmationResult } from "./publish-selection-state";
 
 const inputSchema = z.object({ roleId: z.uuid(), batchId: z.uuid() }).strict();
+
+/**
+ * The public Publish command. The protected M2 function remains the sole
+ * authority for authorization, suppression, review, lifecycle and replay; this
+ * action adds no gate of its own and contacts no provider.
+ *
+ * The three failure answers are deliberately distinct. `invalid_request` and
+ * `precommit_unavailable` are only used where nothing was issued, so the caller
+ * may safely treat them as "nothing happened". Anything else — including a lost
+ * response — is `outcome_unknown`, because a response we did not read cannot
+ * prove the transaction did not commit. The dialog keeps its exact request and
+ * idempotency key on that answer, so retrying replays the original intent.
+ */
+export async function publishCampaignMembersAction(
+  input: unknown,
+): Promise<PublishConfirmationResult> {
+  // Left uncaught: revocation redirects, and an unreadable session must not be
+  // reported as a proven pre-commit failure.
+  const actor = await requireActiveMember();
+  const request = parseCampaignPublicationRequest(input);
+  if (request === null) return { outcome: "invalid_request" };
+  let database: Database;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+  } catch {
+    return { outcome: "precommit_unavailable" };
+  }
+  let result: PublishConfirmationResult;
+  try {
+    result = await database.publishCampaignMembers({
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      ...request,
+      correlationId: randomUUID(),
+    });
+  } catch {
+    result = { outcome: "outcome_unknown" };
+  } finally {
+    await database.close().catch(() => undefined);
+  }
+  if (result.outcome === "published" || result.outcome === "replayed") {
+    try {
+      revalidatePath(`/roles/${request.roleId}/outreach`);
+    } catch {
+      // A refresh failure cannot erase an already-committed publication.
+    }
+  }
+  return result;
+}
 
 /** A per-Member presentation acknowledgement, never a publication or sending command. */
 export async function dismissMembersBatchAction(

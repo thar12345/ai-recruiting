@@ -71,6 +71,14 @@ export function MembersRefreshProvider({
   );
 }
 
+/** The card's one refresh, for a mutation that must show its stored result at once. */
+export function useMembersRefresh(): () => void {
+  const context = useContext(MembersRefreshContext);
+  if (context === null)
+    throw new Error("Members refresh requires its card owner");
+  return context.refresh;
+}
+
 /** Refresh the RSC snapshot without replacing stable row/disclosure keys or the URL. */
 export function MembersRefresher({
   retry = false,

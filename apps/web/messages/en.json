@@ -2004,6 +2004,7 @@
         },
         "dismissBatch": "Dismiss summary",
         "dismissedSuccess": "Summary dismissed. The batch and its exclusions remain in Batches.",
+        "publishedSuccess": "Published {count, plural, one {# candidate} other {# candidates}}. The batch summary is below.",
         "dismissing": "Dismissing…",
         "dismissal": {
           "invalid": "The summary could not be dismissed. Refresh members and try again.",
@@ -2088,6 +2089,7 @@
         "sendingUnavailable": "Sending details could not be loaded. Sequence progress and reply outcomes are unavailable.",
         "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet.",
         "publish": {
+          "open": "Publish candidates",
           "title": "Publish candidates",
           "description": "Choose candidates from the Ready pool. Suppression and eligibility are checked again when you confirm.",
           "close": "Close",
