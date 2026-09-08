@@ -5,17 +5,11 @@ import {
   type SendingModelResult,
   type SendingPhysicalSend,
 } from "../../src/index.js";
+import { dayWindowPolicy } from "./day-window-vectors.js";
 
-export const policy: SendingDayPolicy = Object.freeze({
-  dailyCap: 30,
-  rampStart: 10,
-  rampIncrement: 4,
-  rampRestartDays: 7,
-  timeZone: "America/Chicago",
-  weekdays: Object.freeze([1, 2, 3, 4, 5]),
-  windowStartMinute: 480,
-  windowEndMinute: 960,
-});
+// Shared with the generated pgTAP half of suite 44, so the domain and the SQL
+// that writes ledger rows describe one sending day rather than two.
+export const policy: SendingDayPolicy = dayWindowPolicy;
 
 export function available<T>(result: SendingModelResult<T>): T {
   if (result.status !== "available")

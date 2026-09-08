@@ -963,7 +963,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260907221500",
+        currentRevision: "20260908010000",
         minimumRuntimeRevision: "20260907221500",
       },
     ]);
@@ -972,7 +972,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260907221500",
+      currentRevision: "20260908010000",
       minimumRuntimeRevision: "20260907221500",
       status: "compatible",
     });
@@ -987,6 +987,9 @@ describe("runtime database client", () => {
       prismaClient.queryRaw.mockResolvedValue([
         {
           currentRevision,
+          // The floor those databases actually recorded. Raising it to M7's
+          // would make both cases fail because the floor exceeds the current
+          // revision, and stop exercising the web minimum at all.
           minimumRuntimeRevision: "20260907053807",
         },
       ]);

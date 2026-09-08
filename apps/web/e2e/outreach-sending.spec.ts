@@ -199,7 +199,7 @@ test.describe("outreach sending setup", () => {
         // number it will be held to.
         await expect(
           page
-            .getByText(sending.inbox.capValue.replace("{count, number}", "15"))
+            .getByText(sending.inbox.capValue.replace("{count, number}", "30"))
             .first(),
         ).toBeVisible();
       },
@@ -402,7 +402,7 @@ test.describe("outreach sending setup", () => {
 
         // A Role can have three mailboxes and each states the same cap, so the
         // first row is the one this reads.
-        await expect(tab.getByText("15 per day").first()).toBeVisible();
+        await expect(tab.getByText("30 per day").first()).toBeVisible();
         await expect(tab.getByRole("spinbutton")).toHaveCount(0);
         await expect(
           page.getByRole("button", { name: /lower cap/iu }),

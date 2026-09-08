@@ -197,8 +197,9 @@ different domain can be set up with the same people, while the refused name
 stays claimed and the draft campaign is left alone. Retiring is refused once a
 mailbox has sent, and while the Role's campaign is launched or paused — a state
 no interface can currently reach. Any active Member can retire. The warm-up
-readiness policy and Provena's fifteen-a-day per-mailbox cap are stored rows
-rather than constants. Nothing enforces that cap yet because nothing sends yet,
+readiness policy and Provena's thirty-a-day per-mailbox cap are stored rows
+rather than constants, alongside the stored ramp, sending window and halt
+thresholds the day ledger pins per mailbox-day. Nothing enforces that cap yet because nothing sends yet,
 and it is deliberately never written to the provider: the Instantly account
 adapter has no path for `daily_limit`, and the figure the provider reports back
 is display-only. The constraint trigger `roles_archive_stops_campaign` stops a

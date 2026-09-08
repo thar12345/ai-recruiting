@@ -178,6 +178,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.mailbox_send_ledger",
+      "disposition": "exported"
+    },
+    {
       "name": "app.members",
       "disposition": "exported"
     },

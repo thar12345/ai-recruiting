@@ -119,6 +119,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/database/create-migration.ts",
     new Set(["argv", "execPath", "exitCode"]),
   ],
+  [
+    "scripts/database/generate-day-window-fixture.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/backup/provision-database-login.ts", new Set(["argv", "exitCode"])],
   ["scripts/backup/create-production-backup.ts", new Set(["argv", "exitCode"])],
   [

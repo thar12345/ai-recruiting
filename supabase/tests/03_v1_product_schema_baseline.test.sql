@@ -52,6 +52,7 @@ values
   ('integration_sync_cursors'),
   ('job_description_versions'),
   ('job_runs'),
+  ('mailbox_send_ledger'),
   ('members'),
   ('message_delivery_events'),
   ('message_draft_sources'),
@@ -136,7 +137,14 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 107 accepted product tables'
+  -- Composed from the expected list rather than typed, because two
+  -- migrations adding one table each both write the same incremented
+  -- number, git merges the identical edit without conflicting, and this
+  -- figure is a description rather than an operand: it would drift by one
+  -- per migration with nothing ever failing.
+  'the application schema contains exactly the '
+    || (select pg_catalog.count(*) from expected_v1_product_tables)
+    || ' accepted product tables'
 );
 
 select is(

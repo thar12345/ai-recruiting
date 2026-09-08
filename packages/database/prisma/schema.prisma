@@ -145,6 +145,7 @@ model campaign_memberships {
   enrichment_completed_at                                                                                                           DateTime?                     @db.Timestamptz(6)
   linkedin_only_at                                                                                                                  DateTime?                     @db.Timestamptz(6)
   blocked_reason                                                                                                                    String?
+  first_sent_at                                                                                                                     DateTime?                     @db.Timestamptz(6)
   campaigns                                                                                                                         campaigns                     @relation(fields: [campaign_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "campaign_memberships_campaign_id_fkey")
   campaign_versions                                                                                                                 campaign_versions             @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_memberships_campaign_version_fkey")
   candidacies                                                                                                                       candidacies                   @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "campaign_memberships_candidacy_id_fkey")
@@ -1145,6 +1146,35 @@ model job_runs {
   @@schema("app")
 }
 
+model mailbox_send_ledger {
+  id                       String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id               String          @db.Uuid
+  sending_inbox_id         String          @db.Uuid
+  policy_day               DateTime        @db.Date
+  policy_snapshot_json     Json
+  send_time_zone           String
+  window_start_at          DateTime?       @db.Timestamptz(6)
+  window_end_at            DateTime?       @db.Timestamptz(6)
+  total_allowance          Int             @db.SmallInt
+  ramp_day                 Int
+  projected_followup_count Int?
+  released_count           Int?
+  sent_count               Int?
+  carried_over_count       Int?
+  bounced_count            Int?
+  complained_count         Int?
+  over_allowance           Boolean?        @default(dbgenerated("(sent_count > total_allowance)"))
+  last_released_at         DateTime?       @db.Timestamptz(6)
+  last_run_at              DateTime?       @db.Timestamptz(6)
+  created_at               DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at               DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_inboxes          sending_inboxes @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: NoAction, onUpdate: NoAction, map: "mailbox_send_ledger_inbox_company_fkey")
+
+  @@unique([sending_inbox_id, policy_day], map: "mailbox_send_ledger_mailbox_day_key")
+  @@index([company_id, policy_day(sort: Desc)], map: "mailbox_send_ledger_company_day_idx")
+  @@schema("app")
+}
+
 model members {
   id                                                                      String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   auth_user_id                                                            String?                          @unique @db.Uuid
@@ -1670,6 +1700,7 @@ model replies {
   handled_by_member_id String?              @db.Uuid
   last_activity_at     DateTime             @db.Timestamptz(6)
   close_outcome        String?
+  address_differs      Boolean
   campaigns            campaigns?           @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   ai_runs              ai_runs?             @relation(fields: [classifier_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   members              members?             @relation(fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -2075,6 +2106,9 @@ model sending_inboxes {
   warmup_sent_count           Int?
   warmup_inbox_count          Int?
   title                       String
+  halted_at                   DateTime?                 @db.Timestamptz(6)
+  halt_reason                 String?
+  mailbox_send_ledger         mailbox_send_ledger[]
   message_participants        message_participants[]
   messages                    messages[]
   companies                   companies                 @relation(fields: [company_id], references: [id], onUpdate: NoAction)
@@ -2697,13 +2731,24 @@ model person_highlights {
 }
 
 model sending_policy {
-  id                   Boolean  @id @default(true)
-  minimum_warmup_hours Int
-  minimum_health_score Int      @db.SmallInt
-  updated_by_member_id String?  @db.Uuid
-  updated_at           DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  inbox_daily_send_cap Int      @db.SmallInt
-  members              members? @relation(fields: [updated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_policy_member_fkey")
+  id                       Boolean  @id @default(true)
+  minimum_warmup_hours     Int
+  minimum_health_score     Int      @db.SmallInt
+  updated_by_member_id     String?  @db.Uuid
+  updated_at               DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  inbox_daily_send_cap     Int      @db.SmallInt
+  send_time_zone           String
+  send_weekdays            Int[]    @db.SmallInt
+  window_start_minute      Int      @db.SmallInt
+  window_end_minute        Int      @db.SmallInt
+  ramp_start               Int      @db.SmallInt
+  ramp_increment           Int      @db.SmallInt
+  ramp_restart_days        Int      @db.SmallInt
+  release_interval_minutes Int      @db.SmallInt
+  bounce_rate_halt         Decimal  @db.Decimal(6, 4)
+  complaint_rate_halt      Decimal  @db.Decimal(6, 4)
+  rate_minimum_sends       Int
+  members                  members? @relation(fields: [updated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_policy_member_fkey")
 
   @@schema("app")
 }

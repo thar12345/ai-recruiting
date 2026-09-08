@@ -169,8 +169,8 @@ select is(
       || ':' || policy_row.inbox_daily_send_cap
     from app.sending_policy as policy_row
   ),
-  '96:70:15',
-  'the sending policy ships as data at the four-day floor and fifteen a day'
+  '96:70:30',
+  'the sending policy ships as data at the four-day floor and thirty a day'
 );
 
 select ok(
@@ -800,8 +800,8 @@ select is(
       '00000000-0000-4000-8000-000000000841'
     ) as launched
   ),
-  15::smallint,
-  'one warm mailbox reports a day of fifteen rather than nothing'
+  30::smallint,
+  'one warm mailbox reports a day of thirty rather than nothing'
 );
 
 update app.sending_inboxes
@@ -825,7 +825,7 @@ select is(
       '00000000-0000-4000-8000-000000000841'
     ) as launched
   ),
-  30::smallint,
+  60::smallint,
   'a second warm mailbox doubles the day without a second campaign'
 );
 

@@ -66,13 +66,18 @@ function readyMember(value: unknown): ReadyPoolMember {
       ]);
       const reason = publicationString(suppression.reason);
       if (
+        // M8 added `complaint` to the stored vocabulary, so a reader written
+        // before it rejects a reason the database now permits and throws on the
+        // first such row. `bounce` and `unsubscribe` are retired but stay
+        // readable until the writer that still produces one is replaced.
         ![
-          "client_dnc",
-          "manual",
-          "unsubscribe",
-          "not_interested",
           "bounce",
+          "client_dnc",
+          "complaint",
+          "manual",
+          "not_interested",
           "other",
+          "unsubscribe",
         ].includes(reason)
       )
         throw new TypeError("Invalid suppression reason.");

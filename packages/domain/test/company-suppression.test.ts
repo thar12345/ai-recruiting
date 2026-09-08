@@ -732,10 +732,16 @@ describe("evaluateSuppressionRevocation", () => {
 });
 
 describe("isSuppressionReason", () => {
-  it("accepts exactly the six reasons the check constraint allows", () => {
+  // The stored vocabulary is client_dnc, manual, complaint, not_interested and
+  // other. This list is deliberately wider: `bounce` and `unsubscribe` are
+  // retired and the constraint refuses them, but the triggered-suppression
+  // writer still produces `unsubscribe`, so they stay representable until that
+  // writer is replaced. It is a superset of what may be written, not a mirror.
+  it("represents every reason that can still reach the model", () => {
     expect([...suppressionReasons]).toEqual([
       "bounce",
       "client_dnc",
+      "complaint",
       "manual",
       "not_interested",
       "other",

@@ -29,9 +29,17 @@
 
 export type SuppressionIdentifierKind = "email" | "linkedin_url";
 
+/**
+ * M8 rewrote the stored vocabulary to client_dnc, manual, complaint,
+ * not_interested and other. `bounce` and `unsubscribe` are retired and the
+ * database constraint now refuses them, but they remain representable here
+ * because the triggered-suppression writer still produces `unsubscribe`;
+ * removing them belongs with that writer rather than ahead of it.
+ */
 export type SuppressionReason =
   | "bounce"
   | "client_dnc"
+  | "complaint"
   | "manual"
   | "not_interested"
   | "other"
@@ -234,6 +242,7 @@ const linkedInPathPrefixes: ReadonlySet<string> = new Set(["m", "mwlite"]);
 export const suppressionReasons: readonly SuppressionReason[] = Object.freeze([
   "bounce",
   "client_dnc",
+  "complaint",
   "manual",
   "not_interested",
   "other",

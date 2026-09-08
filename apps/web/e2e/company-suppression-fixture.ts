@@ -51,7 +51,7 @@ export async function createCompanySuppressionFixture(
       {
         kind: "email",
         name: "Marcus Lee",
-        reason: "unsubscribe",
+        reason: "not_interested",
         source: "provider_unsubscribe",
         value: "marcus@example.com",
       },

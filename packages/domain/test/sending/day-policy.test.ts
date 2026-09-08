@@ -9,6 +9,10 @@ import {
   sendingPolicyDayAt,
   type SendingHistoryDay,
 } from "../../src/index.js";
+import {
+  dayWindowRefusalVectors,
+  dayWindowVectors,
+} from "./day-window-vectors.js";
 import { available, dayAfter, history, policy } from "./support.js";
 
 const allowance = (
@@ -206,17 +210,15 @@ describe("daily allowance and evidence", () => {
 });
 
 describe("policy timezone, windows and calendar projections", () => {
-  it.each([
-    ["2026-03-06", "2026-03-06T14:00:00Z", "2026-03-06T22:00:00Z"],
-    ["2026-03-09", "2026-03-09T13:00:00Z", "2026-03-09T21:00:00Z"],
-    ["2026-10-30", "2026-10-30T13:00:00Z", "2026-10-30T21:00:00Z"],
-    ["2026-11-02", "2026-11-02T14:00:00Z", "2026-11-02T22:00:00Z"],
-  ])("resolves %s independently of process timezone", (day, start, end) => {
-    expect(available(resolveSendingDayWindow(day, policy))).toMatchObject({
-      opensAt: Date.parse(start),
-      closesAt: Date.parse(end),
-    });
-  });
+  it.each(dayWindowVectors)(
+    "resolves $day independently of process timezone",
+    ({ day, opensAt, closesAt }) => {
+      expect(available(resolveSendingDayWindow(day, policy))).toMatchObject({
+        opensAt: Date.parse(opensAt),
+        closesAt: Date.parse(closesAt),
+      });
+    },
+  );
   it("uses the policy day rather than the UTC date at midnight", () => {
     expect(
       available(
@@ -272,18 +274,14 @@ describe("policy timezone, windows and calendar projections", () => {
   });
   it("refuses nonexistent and repeated wall-clock bounds rather than guessing an offset", () => {
     const sunday = { ...policy, weekdays: [7] };
-    expect(
-      resolveSendingDayWindow("2026-03-08", {
-        ...sunday,
-        windowStartMinute: 150,
-      }),
-    ).toMatchObject({ reason: "ambiguous_window" });
-    expect(
-      resolveSendingDayWindow("2026-11-01", {
-        ...sunday,
-        windowStartMinute: 90,
-      }),
-    ).toMatchObject({ reason: "ambiguous_window" });
+    for (const { day, minute } of dayWindowRefusalVectors) {
+      expect(
+        resolveSendingDayWindow(day, {
+          ...sunday,
+          windowStartMinute: minute,
+        }),
+      ).toMatchObject({ reason: "ambiguous_window" });
+    }
     const spring = available(
       resolveSendingDayWindow("2026-03-08", {
         ...sunday,

@@ -171,8 +171,9 @@ the pure `serializeProviderCampaign` application function use that composer and
 share copy resolution. Serialization validates canonical copy and expanded
 bounds under conformance tests; no production send/control path consumes it,
 so nothing sends. The readiness thresholds and Provena's
-fifteen-a-day per-mailbox cap are stored rows, so moving either is a settings
-change.
+thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
+change. The same row stores the ramp, the sending window and the bounce and
+complaint halt thresholds.
 
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the

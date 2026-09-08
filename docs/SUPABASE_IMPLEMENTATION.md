@@ -406,6 +406,20 @@ security-definer function. The legacy `private.current_schema_revision()`
 returns only that effective floor so the foundation deployment remains ready
 after the additive compatibility migration.
 
+Two constraints bind what a migration may record, and neither follows from that
+`max()` read. The stored `minimum_runtime_revision` values, ordered by
+`revision`, may never decrease: `01_foundations_structure.test.sql` asserts it
+directly, because reading the effective floor as a maximum is precisely what
+would otherwise conceal a backwards step. The column is also a foreign key onto
+an applied `revision`, so a migration cannot name one that has not merged.
+
+Together these decide the value at merge time rather than at authoring time. A
+migration authored against a base lacking its predecessor must record the floor
+current in that base, since naming the predecessor's revision would leave the
+foreign key dangling; once that predecessor merges ahead of it, the same value
+steps the floor backwards and the migration must record the highest applied
+floor instead. Re-derive it whenever the branch's base changes.
+
 The checked compatibility module compiles the database floor/head plus explicit
 deployable floors:
 
