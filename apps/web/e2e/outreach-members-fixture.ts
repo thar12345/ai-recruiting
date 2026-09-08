@@ -1,5 +1,8 @@
+import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 
+import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
 import type { CampaignMembershipStatus } from "@provena/domain";
 import { Client } from "pg";
 
@@ -42,6 +45,32 @@ async function withMembersFixtureOwner<T>(
   }
 }
 
+async function withMembersFixtureAdmin<T>(
+  operation: (client: Client) => Promise<T>,
+): Promise<T> {
+  const admin = new Client({
+    application_name: "provena_e2e_members_restore",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await admin.connect();
+    await admin.query("begin");
+    await admin.query("set local session_replication_role = replica");
+    await admin.query("set local role provena_migrator");
+    await admin.query("set constraints all deferred");
+    const result = await operation(admin);
+    await admin.query("commit");
+    return result;
+  } catch (error) {
+    await admin.query("rollback").catch(() => undefined);
+    throw new Error("Synthetic Members restoration failed", { cause: error });
+  } finally {
+    await admin.end().catch(() => undefined);
+  }
+}
+
 /** Synthetic local rows only. History uses the protected legal transitions and is never deleted. */
 export async function createMembersFixture(
   memberId: string,
@@ -52,6 +81,7 @@ export async function createMembersFixture(
     brainApproved?: boolean;
     sequence?: boolean;
     launched?: boolean;
+    paused?: boolean;
     excludedName?: string;
     readyNames?: readonly string[];
     /**
@@ -181,10 +211,10 @@ export async function createMembersFixture(
         );
       }
     }
-    if (options.launched)
+    if (options.launched || options.paused)
       await owner.query(
-        "update app.campaigns set status='launched',launched_version_id=current_version_id,launched_at=now() where id=$1::uuid",
-        [current.id],
+        "update app.campaigns set status=$2::app.campaign_status,launched_version_id=current_version_id,launched_at=now() where id=$1::uuid",
+        [current.id, options.paused ? "paused" : "launched"],
       );
     if (options.archived)
       await owner.query(
@@ -346,4 +376,1085 @@ export async function settlePendingMembers(roleId: string): Promise<void> {
       [roleId],
     );
   });
+}
+
+/** Apply the real Company suppression command after the browser read its pool. */
+export async function suppressCandidateWhileDialogOpen(
+  roleId: string,
+  memberId: string,
+  authUserId: string,
+  fullName: string,
+): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    const selected = await owner.query<{
+      company_id: string;
+      person_id: string;
+    }>(
+      `select role_row.company_id, candidacy.person_id
+         from app.roles as role_row
+         join app.candidacies as candidacy on candidacy.role_id = role_row.id
+         join app.people as person on person.id = candidacy.person_id
+        where role_row.id = $1::uuid and person.full_name = $2`,
+      [roleId, fullName],
+    );
+    const target = selected.rows[0];
+    if (selected.rows.length !== 1 || target === undefined)
+      throw new Error("Synthetic suppression target missing");
+    const profileUrl = `https://www.linkedin.com/in/${target.person_id}`;
+    const normalizedUrl = `linkedin.com/in/${target.person_id}`;
+    await owner.query(
+      `insert into app.person_identifiers (
+         person_id, kind, raw_value, normalized_value, is_primary,
+         first_seen_at, last_seen_at
+       )
+       select $1::uuid, 'linkedin_url', $2, $3, true, now(), now()
+       where not exists (
+         select 1 from app.person_identifiers
+          where person_id = $1::uuid and kind = 'linkedin_url'
+       )`,
+      [target.person_id, profileUrl, normalizedUrl],
+    );
+    const result = await owner.query<{ outcome: string }>(
+      `select outcome from private.apply_company_suppression(
+         $1::uuid, $2::uuid, $3::uuid, $4, 'client_dnc',
+         'publish_acceptance_fixture', $5::jsonb, now(), $6::uuid
+       )`,
+      [
+        memberId,
+        authUserId,
+        target.company_id,
+        fullName,
+        JSON.stringify([
+          {
+            kind: "linkedin_url",
+            rawValue: profileUrl,
+            normalizedValue: normalizedUrl,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    if (result.rows[0]?.outcome !== "created")
+      throw new Error(
+        `Synthetic suppression returned ${result.rows[0]?.outcome}`,
+      );
+  });
+}
+
+export async function readEnrichmentIntentFootprint(roleId: string): Promise<
+  Readonly<{
+    attempts: number;
+    outboxEvents: number;
+    workItems: number;
+  }>
+> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{
+      attempts: number;
+      outbox_events: number;
+      work_items: number;
+    }>(
+      `select
+         (select count(*)::integer
+            from app.enrichment_attempts as attempt
+            join app.campaign_memberships as membership
+              on membership.id = attempt.campaign_membership_id
+           where membership.role_id = $1::uuid) as attempts,
+         (select count(*)::integer
+            from app.outbox_events as event_row
+            join app.campaign_publication_batches as batch
+              on batch.id = event_row.aggregate_id
+           where batch.campaign_id = campaign.id
+             and event_row.event_type =
+               'provena/publication.enrich.requested.v1') as outbox_events,
+         (select count(*)::integer
+            from app.enrichment_work_items as work
+            join app.campaign_publication_batches as batch
+              on batch.id = work.publication_batch_id
+           where batch.campaign_id = campaign.id) as work_items
+       from app.campaigns as campaign
+       where campaign.role_id = $1::uuid`,
+      [roleId],
+    );
+    const row = result.rows[0];
+    if (row === undefined) throw new Error("Synthetic campaign missing");
+    return {
+      attempts: row.attempts,
+      outboxEvents: row.outbox_events,
+      workItems: row.work_items,
+    };
+  });
+}
+
+export async function readSendingIntentFootprint(roleId: string): Promise<
+  Readonly<{
+    controlRequests: number;
+    providerCampaigns: number;
+    providerEffects: number;
+    providerTransitions: number;
+    releaseBatches: number;
+    sendingOutboxEvents: number;
+    sequenceEnrollments: number;
+  }>
+> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{
+      control_requests: number;
+      provider_campaigns: number;
+      provider_effects: number;
+      provider_transitions: number;
+      sending_outbox_events: number;
+      sequence_enrollments: number;
+    }>(
+      `select
+         (select count(*)::integer
+            from app.provider_campaign_control_requests as request_row
+            join app.provider_campaigns as provider_campaign
+              on provider_campaign.id = request_row.provider_campaign_id
+           where provider_campaign.role_id = $1::uuid) as control_requests,
+         (select count(*)::integer from app.provider_campaigns
+           where role_id = $1::uuid) as provider_campaigns,
+         (select count(*)::integer from app.idempotency_records
+           where scope = 'provider_effect:instantly') as provider_effects,
+         (select count(*)::integer from app.provider_campaign_transitions
+           where role_id = $1::uuid) as provider_transitions,
+         (select count(*)::integer from app.outbox_events
+           where payload_json ->> 'roleId' = $1::text
+             and event_type <> 'provena/publication.enrich.requested.v1')
+           as sending_outbox_events,
+         (select count(*)::integer
+            from app.sequence_enrollments as enrollment
+            join app.campaign_memberships as membership
+              on membership.id = enrollment.campaign_membership_id
+           where membership.role_id = $1::uuid) as sequence_enrollments`,
+      [roleId],
+    );
+    const row = result.rows[0];
+    if (row === undefined) throw new Error("Synthetic campaign missing");
+    const releaseTable = await owner.query<{ exists: boolean }>(
+      "select to_regclass('app.send_release_batches') is not null as exists",
+    );
+    let releaseBatches = 0;
+    if (releaseTable.rows[0]?.exists === true) {
+      const releases = await owner.query<{ total: number }>(
+        `select count(*)::integer as total
+           from app.send_release_batches as release_batch
+           join app.campaigns as campaign
+             on campaign.id = release_batch.campaign_id
+          where campaign.role_id = $1::uuid`,
+        [roleId],
+      );
+      releaseBatches = releases.rows[0]?.total ?? 0;
+    }
+    return {
+      controlRequests: row.control_requests,
+      providerCampaigns: row.provider_campaigns,
+      providerEffects: row.provider_effects,
+      providerTransitions: row.provider_transitions,
+      releaseBatches,
+      sendingOutboxEvents: row.sending_outbox_events,
+      sequenceEnrollments: row.sequence_enrollments,
+    };
+  });
+}
+
+type SyntheticGlobalRow = Readonly<Record<string, unknown>>;
+
+export type SyntheticEnrichmentGlobalSnapshot = Readonly<{
+  connection: SyntheticGlobalRow | null;
+  gate: SyntheticGlobalRow | null;
+  policy: SyntheticGlobalRow | null;
+}>;
+
+export async function snapshotSyntheticEnrichmentGlobals(): Promise<SyntheticEnrichmentGlobalSnapshot> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{
+      connection: SyntheticGlobalRow | null;
+      gate: SyntheticGlobalRow | null;
+      policy: SyntheticGlobalRow | null;
+    }>(
+      `select
+         (select to_jsonb(connection_row) from app.provider_connections as connection_row
+           where provider = 'crust' and scope_type = 'global' and scope_key = 'global')
+           as connection,
+         (select to_jsonb(gate_row) from app.enrichment_call_gate as gate_row
+           where singleton) as gate,
+         (select to_jsonb(policy_row) from app.enrichment_policy as policy_row
+           where singleton) as policy`,
+    );
+    const row = result.rows[0];
+    if (row === undefined) throw new Error("Synthetic global snapshot missing");
+    return {
+      connection: row.connection,
+      gate: row.gate,
+      policy: row.policy,
+    };
+  });
+}
+
+export async function seedSyntheticPreviousEnrichmentGlobals(
+  state: "mutated" | "previous" = "previous",
+): Promise<void> {
+  const previous = state === "previous";
+  await withMembersFixtureOwner(async (owner) => {
+    await owner.query(
+      `insert into app.provider_connections (
+         provider, scope_type, scope_key, display_name, status,
+         connected_at, last_health_check_at, last_error_code,
+         config_json, capabilities_json
+       ) values (
+         'crust', 'global', 'global', $1, 'degraded',
+         null, $2::timestamptz, 'provider_unavailable',
+         $3::jsonb, $4::jsonb
+       )
+       on conflict (provider, scope_type, scope_key) do update set
+         display_name = excluded.display_name,
+         status = excluded.status,
+         connected_at = excluded.connected_at,
+         last_health_check_at = excluded.last_health_check_at,
+         last_error_code = excluded.last_error_code,
+         config_json = excluded.config_json,
+         capabilities_json = excluded.capabilities_json`,
+      [
+        previous ? "Synthetic previous state" : "Synthetic mutated state",
+        previous ? "2026-01-02T03:04:05Z" : "2026-02-03T04:05:06Z",
+        JSON.stringify({
+          [previous ? "syntheticPrevious" : "syntheticMutated"]: true,
+        }),
+        JSON.stringify({ [previous ? "previous" : "mutated"]: true }),
+      ],
+    );
+    await owner.query(
+      `update app.enrichment_call_gate
+          set next_allowed_at = $1::timestamptz,
+              cooldown_until = $2::timestamptz
+        where singleton`,
+      previous
+        ? ["2026-01-02T03:04:05Z", "2026-01-02T03:05:05Z"]
+        : ["2026-02-03T04:05:06Z", "2026-02-03T04:06:06Z"],
+    );
+    await owner.query(
+      `update app.enrichment_policy
+          set pending_slow_after_minutes = $1::integer,
+              updated_at = $2::timestamptz
+        where singleton`,
+      previous ? [17, "2026-01-02T03:04:05Z"] : [19, "2026-02-03T04:05:06Z"],
+    );
+  });
+}
+
+export async function restoreSyntheticEnrichmentGlobals(
+  snapshot: SyntheticEnrichmentGlobalSnapshot,
+  roleId: string | null,
+): Promise<void> {
+  await withMembersFixtureAdmin(async (owner) => {
+    if (roleId !== null) {
+      const references = await owner.query<{
+        attempt_ids: string[];
+        contact_ids: string[];
+      }>(
+        `select
+           coalesce(array_agg(distinct attempt.id) filter (where attempt.id is not null), '{}')
+             as attempt_ids,
+           coalesce(array_agg(distinct contact.id) filter (where contact.id is not null), '{}')
+             as contact_ids
+         from app.campaign_memberships as membership
+         left join app.enrichment_attempts as attempt
+           on attempt.campaign_membership_id = membership.id
+         left join app.contact_methods as contact
+           on contact.person_id = membership.person_id
+          and (contact.id = membership.selected_contact_method_id
+            or contact.id = attempt.contact_method_id)
+        where membership.role_id = $1::uuid`,
+        [roleId],
+      );
+      const attemptIds = references.rows[0]?.attempt_ids ?? [];
+      const contactIds = references.rows[0]?.contact_ids ?? [];
+      await owner.query(
+        `delete from app.idempotency_records
+          where scope = 'provider_effect:crust'
+            and resource_type = 'enrichment_attempt'
+            and resource_id = any($1::uuid[])`,
+        [attemptIds],
+      );
+      await owner.query(
+        `delete from app.enrichment_attempts as attempt
+          using app.campaign_memberships as membership
+          where attempt.campaign_membership_id = membership.id
+            and membership.role_id = $1::uuid`,
+        [roleId],
+      );
+      await owner.query(
+        `delete from app.enrichment_work_items as work
+          using app.campaign_memberships as membership
+          where work.campaign_membership_id = membership.id
+            and membership.role_id = $1::uuid`,
+        [roleId],
+      );
+      await owner.query(
+        "delete from app.campaign_memberships where role_id = $1::uuid",
+        [roleId],
+      );
+      await owner.query(
+        "delete from app.contact_methods where id = any($1::uuid[])",
+        [contactIds],
+      );
+    }
+    await owner.query(
+      "delete from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global'",
+    );
+    if (snapshot.connection !== null)
+      await owner.query(
+        `insert into app.provider_connections
+         select (jsonb_populate_record(null::app.provider_connections, $1::jsonb)).*`,
+        [JSON.stringify(snapshot.connection)],
+      );
+    await owner.query("delete from app.enrichment_call_gate where singleton");
+    if (snapshot.gate !== null)
+      await owner.query(
+        `insert into app.enrichment_call_gate
+         select (jsonb_populate_record(null::app.enrichment_call_gate, $1::jsonb)).*`,
+        [JSON.stringify(snapshot.gate)],
+      );
+    await owner.query("delete from app.enrichment_policy where singleton");
+    if (snapshot.policy !== null)
+      await owner.query(
+        `insert into app.enrichment_policy
+         select (jsonb_populate_record(null::app.enrichment_policy, $1::jsonb)).*`,
+        [JSON.stringify(snapshot.policy)],
+      );
+  });
+  const restored = await snapshotSyntheticEnrichmentGlobals();
+  if (JSON.stringify(restored) !== JSON.stringify(snapshot))
+    throw new Error("Synthetic global restoration did not match its snapshot");
+}
+
+export type SyntheticEnrichmentScenario = "eligible" | "halt" | "miss";
+
+export type SyntheticEnrichmentSettlement = Readonly<{
+  childFunctionId: "enrich-campaign-member-v1";
+  childEnvelopeMatched: true;
+  contactProviderRequestsAfterRun: number;
+  contactProviderRequestsBeforeRun: number;
+  discoveryProviderRequests: 0;
+  dispatcherFunctionId: "dispatch-outbox-v1";
+  generation: number;
+  parentAcknowledged: 1;
+  parentEnvelopeMatched: true;
+  parentFunctionId: "enrich-publication-v1";
+  recoveryWiringMatched: true;
+}>;
+
+type PendingEnrichmentIntent = Readonly<{
+  batchId: string;
+  generation: number;
+  membershipId: string;
+  personId: string;
+  profileUrl: string;
+  requestOutboxId: string;
+}>;
+
+async function preparePendingEnrichmentIntent(
+  roleId: string,
+): Promise<PendingEnrichmentIntent> {
+  return withMembersFixtureOwner(async (owner) => {
+    const selected = await owner.query<{
+      batch_id: string;
+      enrichment_generation: number;
+      membership_id: string;
+      person_id: string;
+      request_outbox_id: string;
+    }>(
+      `select batch.id as batch_id,
+         batch.enrichment_generation::integer as enrichment_generation,
+         membership.id as membership_id, membership.person_id,
+         event_row.id as request_outbox_id
+       from app.campaigns as campaign
+       join app.campaign_publication_batches as batch
+         on batch.campaign_id = campaign.id
+       join app.campaign_memberships as membership
+         on membership.publication_batch_id = batch.id
+       join lateral (
+         select event_row.id
+         from app.outbox_events as event_row
+         where event_row.aggregate_type = 'campaign_publication_batch'
+           and event_row.aggregate_id = batch.id
+           and event_row.event_type =
+             'provena/publication.enrich.requested.v1'
+         order by event_row.created_at desc, event_row.id desc
+         limit 1
+       ) as event_row on true
+       where campaign.role_id = $1::uuid
+         and membership.status = 'pending_enrichment'
+       order by batch.confirmed_at desc, batch.id desc
+       limit 1`,
+      [roleId],
+    );
+    const intent = selected.rows[0];
+    if (selected.rows.length !== 1 || intent === undefined)
+      throw new Error("Synthetic pending enrichment intent missing");
+    const profileUrl = `https://www.linkedin.com/in/${intent.person_id}`;
+    await owner.query(
+      `insert into app.person_identifiers (
+         person_id, kind, raw_value, normalized_value, is_primary,
+         first_seen_at, last_seen_at
+       )
+       select $1::uuid, 'linkedin_url', $2,
+         $3, true, now(), now()
+       where not exists (
+         select 1 from app.person_identifiers
+          where person_id = $1::uuid and kind = 'linkedin_url'
+       )`,
+      [intent.person_id, profileUrl, `linkedin.com/in/${intent.person_id}`],
+    );
+    const now = new Date();
+    const proof = {
+      schemaVersion: 1,
+      observedAt: now.toISOString(),
+      expiresAt: new Date(now.valueOf() + 10 * 60_000).toISOString(),
+      endpointGranted: true,
+      personalEmailGranted: true,
+      personalEmailStatusGranted: true,
+      creditsRemaining: 100,
+      effectiveRateLimitRpm: null,
+      tokenLimitRpm: null,
+    };
+    await owner.query(
+      `insert into app.provider_connections (
+         provider, scope_type, scope_key, display_name, status,
+         connected_at, last_health_check_at, last_error_code,
+         config_json, capabilities_json
+       ) values (
+         'crust', 'global', 'global', 'Synthetic Publish acceptance',
+         'connected', now(), now(), null,
+         $1::jsonb, '{}'::jsonb
+       )
+       on conflict (provider, scope_type, scope_key) do update set
+         status = excluded.status,
+         connected_at = coalesce(app.provider_connections.connected_at, now()),
+         last_health_check_at = now(),
+         last_error_code = excluded.last_error_code,
+         config_json =
+           (app.provider_connections.config_json
+             - 'contactEnrichmentAdmissionV1'
+             - 'contactEnrichmentBillingV1') || excluded.config_json`,
+      [JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
+    );
+    return {
+      batchId: intent.batch_id,
+      generation: intent.enrichment_generation,
+      membershipId: intent.membership_id,
+      personId: intent.person_id,
+      profileUrl,
+      requestOutboxId: intent.request_outbox_id,
+    };
+  });
+}
+
+async function waitForEnrichmentCallGate(): Promise<void> {
+  const milliseconds = await withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{ delay_ms: number }>(
+      `select greatest(0, ceil(extract(epoch from
+         (greatest(next_allowed_at, cooldown_until) - clock_timestamp()))
+         * 1000))::integer as delay_ms
+       from app.enrichment_call_gate where singleton`,
+    );
+    return result.rows[0]?.delay_ms ?? 0;
+  });
+  if (milliseconds > 7_000)
+    throw new Error(`Synthetic enrichment gate wait was ${milliseconds}ms`);
+  if (milliseconds > 0)
+    await new Promise((resolve) => setTimeout(resolve, milliseconds + 25));
+}
+
+async function ageSyntheticPriorEnrichmentAttempt(
+  membershipId: string,
+): Promise<void> {
+  await withMembersFixtureAdmin(async (admin) => {
+    await admin.query(
+      `update app.enrichment_attempts
+          set call_admitted_at = clock_timestamp() - interval '61 seconds'
+        where campaign_membership_id = $1::uuid
+          and status in ('succeeded', 'failed', 'dead_lettered')
+          and call_admitted_at is not null`,
+      [membershipId],
+    );
+  });
+}
+
+/**
+ * Drive the exact persisted Publish intent through the registered generic
+ * dispatcher, registered parent and registered child. Every external boundary
+ * is an injected recording fake; the Inngest client itself throws on fetch.
+ */
+type SyntheticRegisteredWorkflow = object;
+type SyntheticWorkflowFactory = (
+  ...arguments_: unknown[]
+) => SyntheticRegisteredWorkflow;
+type SyntheticTestRun = Readonly<{ error?: unknown; result?: unknown }>;
+type SyntheticMockContext = Readonly<{
+  step: Readonly<{ sendEvent: unknown }>;
+}>;
+
+export type SyntheticWorkerComposition = Readonly<{
+  InngestTestEngine: new (options: {
+    function: SyntheticRegisteredWorkflow;
+    transformCtx?: (context: unknown) => unknown;
+  }) => {
+    execute(
+      input: Readonly<{ events: readonly unknown[] }>,
+    ): Promise<SyntheticTestRun>;
+  };
+  createChild: SyntheticWorkflowFactory;
+  createDispatcher: SyntheticWorkflowFactory;
+  createParent: SyntheticWorkflowFactory;
+  mockCtx: (context: unknown) => SyntheticMockContext;
+}>;
+
+function syntheticWorkflowId(workflow: SyntheticRegisteredWorkflow): unknown {
+  return Reflect.get(Reflect.get(workflow, "opts"), "id");
+}
+
+export async function runSyntheticEnrichmentWorkerInChild(
+  roleId: string,
+  scenario: SyntheticEnrichmentScenario,
+  composition: SyntheticWorkerComposition,
+): Promise<SyntheticEnrichmentSettlement> {
+  let stage = "load composition";
+  const {
+    InngestTestEngine,
+    createChild,
+    createDispatcher,
+    createParent,
+    mockCtx,
+  } = composition;
+  const [contracts, databasePackage, testkit, environment, inngestModule] =
+    await Promise.all([
+      import("@provena/contracts"),
+      import("@provena/database"),
+      import("@provena/testkit"),
+      import("../../../scripts/local/environment.js"),
+      import("inngest"),
+    ]);
+  stage = "prepare intent";
+  const intent = await preparePendingEnrichmentIntent(roleId);
+  stage = "create worker database";
+  const database = databasePackage.createDatabase(
+    environment.localWorkerDatabaseUrl,
+    { runtime: "worker" },
+  );
+  const provider = new testkit.FakeContactEnrichmentProvider();
+  const discovery = new testkit.FakeContactEnrichmentDiscovery();
+  const publisher = new testkit.RecordingEventPublisher();
+  const requestsBeforeRun = provider.dispatches.length;
+  try {
+    const client = new inngestModule.Inngest({
+      id: "publish-e2e-worker-proof",
+      isDev: true,
+      fetch: async () => {
+        throw new Error("synthetic_workflow_network_forbidden");
+      },
+    });
+    stage = "dispatch parent envelope";
+    const dispatcher = createDispatcher(client, database, {
+      claimToken: randomUUID,
+      now: () => new Date(),
+      publisher,
+    });
+    if (syntheticWorkflowId(dispatcher) !== "dispatch-outbox-v1")
+      throw new Error("Unexpected dispatcher registration");
+    const dispatched = await new InngestTestEngine({
+      function: dispatcher,
+    }).execute({
+      events: [
+        { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    });
+    if (dispatched.error !== undefined)
+      throw new Error("Registered dispatcher rejected");
+    const parentPublications = publisher.published.filter(
+      (publication) =>
+        publication.eventName === "provena/publication.enrich.requested.v1" &&
+        typeof publication.envelope === "object" &&
+        publication.envelope !== null &&
+        Reflect.get(publication.envelope, "recordId") === intent.batchId,
+    );
+    if (parentPublications.length !== 1)
+      throw new Error("Dispatcher did not publish one exact parent envelope");
+    const parentEnvelope =
+      contracts.publicationEnrichmentRequestedEnvelopeSchema.parse(
+        parentPublications[0]?.envelope,
+      );
+    if (
+      parentEnvelope.outboxEventId !== intent.requestOutboxId ||
+      parentEnvelope.recordId !== intent.batchId ||
+      parentEnvelope.roleId !== roleId
+    )
+      throw new Error("Parent envelope association changed");
+
+    stage = "run registered parent";
+    const childEvents = new Map<string, unknown>();
+    const parent = createParent(client, database, discovery);
+    if (syntheticWorkflowId(parent) !== "enrich-publication-v1")
+      throw new Error("Unexpected parent registration");
+    const parentRun = await new InngestTestEngine({
+      function: parent,
+      transformCtx: (context) => {
+        const mocked = mockCtx(context);
+        (
+          mocked.step.sendEvent as unknown as {
+            mockImplementation(
+              implementation: (
+                id: unknown,
+                event: unknown,
+              ) => Promise<{ ids: string[] }>,
+            ): void;
+          }
+        ).mockImplementation(async (_id: unknown, event: unknown) => {
+          const eventId =
+            typeof event === "object" && event !== null
+              ? Reflect.get(event, "id")
+              : null;
+          if (typeof eventId !== "string")
+            throw new Error("Synthetic child event had no id");
+          const existing = childEvents.get(eventId);
+          if (
+            existing !== undefined &&
+            JSON.stringify(existing) !== JSON.stringify(event)
+          )
+            throw new Error("Synthetic child event identity changed");
+          childEvents.set(eventId, event);
+          return { ids: [eventId] };
+        });
+        return mocked;
+      },
+    }).execute({
+      events: [
+        {
+          name: "provena/publication.enrich.requested.v1",
+          data: parentEnvelope,
+        },
+      ],
+    });
+    if (parentRun.error !== undefined)
+      throw new Error("Registered parent rejected");
+    const parentSummary = parentRun.result as
+      Record<string, unknown> | undefined;
+    if (
+      parentSummary?.outcome !== "completed" ||
+      parentSummary.acknowledged !== 1 ||
+      childEvents.size !== 1
+    )
+      throw new Error(
+        `Registered parent did not acknowledge one child summary=${JSON.stringify(parentSummary)} children=${childEvents.size}`,
+      );
+    const childTransport = childEvents.values().next().value;
+    const childEvent = contracts.campaignMemberEnrichmentRequestedSchema.parse(
+      typeof childTransport === "object" && childTransport !== null
+        ? Reflect.get(childTransport, "data")
+        : null,
+    );
+    if (
+      childEvent.membershipId !== intent.membershipId ||
+      childEvent.requestOutboxId !== intent.requestOutboxId ||
+      childEvent.generation !== intent.generation ||
+      childEvent.deliveryOrdinal !== 0
+    )
+      throw new Error("Child envelope association changed");
+    const recovery = await withMembersFixtureOwner(async (owner) => {
+      const result = await owner.query<{
+        acknowledged: boolean;
+        delivery_ordinal: number;
+        membership_id: string;
+        request_outbox_id: string;
+      }>(
+        `select dispatch_acknowledged_at is not null as acknowledged,
+           delivery_ordinal::integer, campaign_membership_id as membership_id,
+           request_outbox_id
+         from app.enrichment_work_items where id = $1::uuid`,
+        [childEvent.workItemId],
+      );
+      return result.rows[0];
+    });
+    if (
+      recovery?.acknowledged !== true ||
+      recovery.delivery_ordinal !== childEvent.deliveryOrdinal ||
+      recovery.membership_id !== childEvent.membershipId ||
+      recovery.request_outbox_id !== childEvent.requestOutboxId
+    )
+      throw new Error("Persisted recovery association changed");
+
+    provider.respondWith(
+      scenario === "miss"
+        ? {
+            kind: "response",
+            status: 200,
+            body: [
+              {
+                matched_on: intent.profileUrl,
+                match_type: "professional_network_profile_url",
+                matches: [
+                  {
+                    confidence_score: 1,
+                    person_data: { contact: { personal_emails: [] } },
+                  },
+                ],
+              },
+            ],
+          }
+        : scenario === "halt"
+          ? {
+              kind: "response",
+              status: 403,
+              body: { error: { type: "permission_error" } },
+            }
+          : {
+              kind: "response",
+              status: 200,
+              headers: { "x-credits-used": "1" },
+              body: [
+                {
+                  matched_on: intent.profileUrl,
+                  match_type: "professional_network_profile_url",
+                  matches: [
+                    {
+                      confidence_score: 1,
+                      person_data: {
+                        contact: {
+                          personal_emails: [
+                            {
+                              email: `synthetic-${intent.personId}@example.test`,
+                              status: "deliverable",
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+    );
+
+    if (intent.generation > 0)
+      await ageSyntheticPriorEnrichmentAttempt(intent.membershipId);
+    await waitForEnrichmentCallGate();
+    stage = "run registered child";
+    const child = createChild(client, database, provider);
+    if (syntheticWorkflowId(child) !== "enrich-campaign-member-v1")
+      throw new Error("Unexpected child registration");
+    const childRun = await new InngestTestEngine({ function: child }).execute({
+      events: [
+        {
+          name: contracts.campaignMemberEnrichmentRequestedEventName,
+          data: childEvent,
+        },
+      ],
+    });
+    if (childRun.error !== undefined)
+      throw new Error("Registered child rejected");
+    const childSummary = childRun.result as Record<string, unknown> | undefined;
+    if (childSummary?.outcome !== "settled")
+      throw new Error("Registered child did not settle");
+    const safeHistory = JSON.stringify([
+      dispatched.result,
+      parentRun.result,
+      childRun.result,
+    ]);
+    if (
+      /linkedin[.]com|@example[.]test|personal_emails|profileUrl|claimToken|permitId|x-credits-used/u.test(
+        safeHistory,
+      )
+    )
+      throw new Error("Workflow history contained sensitive provider data");
+    if (discovery.dispatches.length !== 0)
+      throw new Error("Current admission proof unexpectedly probed discovery");
+    return {
+      childEnvelopeMatched: true,
+      childFunctionId: "enrich-campaign-member-v1",
+      contactProviderRequestsAfterRun: provider.dispatches.length,
+      contactProviderRequestsBeforeRun: requestsBeforeRun,
+      discoveryProviderRequests: 0,
+      dispatcherFunctionId: "dispatch-outbox-v1",
+      generation: intent.generation,
+      parentAcknowledged: 1,
+      parentEnvelopeMatched: true,
+      parentFunctionId: "enrich-publication-v1",
+      recoveryWiringMatched: true,
+    };
+  } catch (error) {
+    throw new Error(
+      `${stage}: ${error instanceof Error ? error.message : "unknown failure"}`,
+    );
+  } finally {
+    await database.close().catch(() => undefined);
+  }
+}
+
+const maximumWorkerDiagnosticLength = 2_000;
+
+export function sanitizeSyntheticWorkerDiagnostic(
+  value: unknown,
+  maximumLength = maximumWorkerDiagnosticLength,
+): string {
+  return String(value)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/gu, "?")
+    .replace(/https?:\/\/[^\s]+/giu, "[redacted-url]")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[redacted-email]")
+    .replace(
+      /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/giu,
+      "[redacted-id]",
+    )
+    .replace(
+      /\b(authorization|key|password|secret|token)\s*[:=]\s*[^\s,;]+/giu,
+      "$1=[redacted]",
+    )
+    .slice(0, maximumLength);
+}
+
+function isSyntheticSettlement(
+  value: unknown,
+): value is SyntheticEnrichmentSettlement & { kind: "settled" } {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const result = value as Record<string, unknown>;
+  return (
+    Object.keys(result).sort().join(",") ===
+      "childEnvelopeMatched,childFunctionId,contactProviderRequestsAfterRun,contactProviderRequestsBeforeRun,discoveryProviderRequests,dispatcherFunctionId,generation,kind,parentAcknowledged,parentEnvelopeMatched,parentFunctionId,recoveryWiringMatched" &&
+    result.kind === "settled" &&
+    result.childEnvelopeMatched === true &&
+    result.childFunctionId === "enrich-campaign-member-v1" &&
+    result.contactProviderRequestsBeforeRun === 0 &&
+    result.contactProviderRequestsAfterRun === 1 &&
+    result.discoveryProviderRequests === 0 &&
+    result.dispatcherFunctionId === "dispatch-outbox-v1" &&
+    Number.isSafeInteger(result.generation) &&
+    Number(result.generation) >= 0 &&
+    result.parentAcknowledged === 1 &&
+    result.parentEnvelopeMatched === true &&
+    result.parentFunctionId === "enrich-publication-v1" &&
+    result.recoveryWiringMatched === true
+  );
+}
+
+function syntheticWorkerFailureMessage(value: unknown): string | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return null;
+  const result = value as Record<string, unknown>;
+  return result.kind === "error" &&
+    typeof result.message === "string" &&
+    result.message.length > 0 &&
+    result.message.length <= 500
+    ? result.message
+    : null;
+}
+
+export type SyntheticWorkerProcessFixtureMode =
+  | "exit-code"
+  | "large-streams"
+  | "malformed-ipc"
+  | "missing-ipc"
+  | "signal"
+  | "timeout-late-write";
+
+const streamCaptureLength = 4_000;
+const processTerminationGraceMs = 750;
+
+function runSyntheticWorkerChild(
+  request: Readonly<Record<string, unknown>>,
+  timeoutMs: number,
+): Promise<SyntheticEnrichmentSettlement> {
+  return new Promise((resolve, reject) => {
+    const fixturePath = path.resolve(
+      path.dirname(__filename),
+      "outreach-enrichment-worker-fixture.ts",
+    );
+    const childEnvironment = providerFreeTestEnvironment();
+    delete childEnvironment.FORCE_COLOR;
+    delete childEnvironment.NO_COLOR;
+    const waitsForFixtureReady = request.mode === "timeout-late-write";
+    const child = fork(fixturePath, [], {
+      cwd: path.resolve(path.dirname(fixturePath), "../../.."),
+      env: childEnvironment,
+      execArgv: ["--conditions=react-server", "--import", "tsx"],
+      stdio: ["ignore", "pipe", "pipe", "ipc"],
+    });
+    let finished = false;
+    let settlement:
+      (SyntheticEnrichmentSettlement & { kind: "settled" }) | undefined;
+    let ipcFailure: string | null = null;
+    let detail = "none";
+    let stdout = "";
+    let stderr = "";
+    let exitCode: number | null = null;
+    let exitSignal: NodeJS.Signals | null = null;
+    let exited = false;
+    let cleaned = false;
+    let terminateTimer: ReturnType<typeof setTimeout> | null = null;
+    let killTimer: ReturnType<typeof setTimeout> | null = null;
+    const append = (current: string, chunk: unknown) =>
+      `${current}${String(chunk)}`.slice(0, streamCaptureLength);
+    const stdoutData = (chunk: unknown) => {
+      stdout = append(stdout, chunk);
+    };
+    const stderrData = (chunk: unknown) => {
+      stderr = append(stderr, chunk);
+    };
+    child.stdout?.on("data", stdoutData);
+    child.stderr?.on("data", stderrData);
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    const armTimeout = () => {
+      if (timeout !== null) return;
+      timeout = setTimeout(() => {
+        ipcFailure = `timeout after ${timeoutMs}ms`;
+        requestTermination("timeout", 0);
+      }, timeoutMs);
+    };
+    if (!waitsForFixtureReady) armTimeout();
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (timeout !== null) clearTimeout(timeout);
+      if (terminateTimer !== null) clearTimeout(terminateTimer);
+      if (killTimer !== null) clearTimeout(killTimer);
+      child.off("error", childError);
+      child.off("exit", childExit);
+      child.off("close", childClose);
+      child.off("message", receive);
+      child.stdout?.off("data", stdoutData);
+      child.stderr?.off("data", stderrData);
+    };
+    function diagnosticMessage(): string {
+      const fields = [
+        `exitCode=${exitCode === null ? "null" : String(exitCode)}`,
+        `signal=${exitSignal ?? "null"}`,
+        `ipc=${sanitizeSyntheticWorkerDiagnostic(ipcFailure ?? "none", 500)}`,
+        `detail=${sanitizeSyntheticWorkerDiagnostic(detail, 500)}`,
+        `stdout=${sanitizeSyntheticWorkerDiagnostic(stdout || "[empty]", 1_000)}`,
+        `stderr=${sanitizeSyntheticWorkerDiagnostic(stderr || "[empty]", 1_000)}`,
+      ];
+      return `Synthetic enrichment worker failed: ${fields.join("; ")}`;
+    }
+    function requestTermination(reason: string, delayMs: number): void {
+      if (finished || exited || terminateTimer !== null || killTimer !== null)
+        return;
+      if (detail === "none") detail = reason;
+      terminateTimer = setTimeout(() => {
+        terminateTimer = null;
+        if (finished || exited) return;
+        child.kill("SIGTERM");
+        killTimer = setTimeout(() => {
+          killTimer = null;
+          if (!finished && !exited) child.kill("SIGKILL");
+        }, processTerminationGraceMs);
+      }, delayMs);
+    }
+    function finishAfterClose(): void {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      if (
+        exitCode === 0 &&
+        exitSignal === null &&
+        settlement !== undefined &&
+        ipcFailure === null
+      ) {
+        resolve({
+          childEnvelopeMatched: settlement.childEnvelopeMatched,
+          childFunctionId: settlement.childFunctionId,
+          contactProviderRequestsAfterRun:
+            settlement.contactProviderRequestsAfterRun,
+          contactProviderRequestsBeforeRun:
+            settlement.contactProviderRequestsBeforeRun,
+          discoveryProviderRequests: settlement.discoveryProviderRequests,
+          dispatcherFunctionId: settlement.dispatcherFunctionId,
+          generation: settlement.generation,
+          parentAcknowledged: settlement.parentAcknowledged,
+          parentEnvelopeMatched: settlement.parentEnvelopeMatched,
+          parentFunctionId: settlement.parentFunctionId,
+          recoveryWiringMatched: settlement.recoveryWiringMatched,
+        });
+        return;
+      }
+      if (ipcFailure === null && settlement === undefined)
+        ipcFailure = "missing response";
+      reject(new Error(diagnosticMessage()));
+    }
+    function receive(message: unknown) {
+      if (finished || ipcFailure !== null) return;
+      if (
+        waitsForFixtureReady &&
+        typeof message === "object" &&
+        message !== null &&
+        !Array.isArray(message) &&
+        (message as Record<string, unknown>).kind === "fixture-ready"
+      ) {
+        armTimeout();
+        return;
+      }
+      const failureMessage = syntheticWorkerFailureMessage(message);
+      if (failureMessage !== null) {
+        ipcFailure = failureMessage;
+        requestTermination("child reported an IPC failure", 250);
+        return;
+      }
+      if (!isSyntheticSettlement(message)) {
+        ipcFailure = "malformed response";
+        requestTermination("malformed IPC response", 250);
+        return;
+      }
+      settlement = message;
+      requestTermination("settlement received but child did not exit", 1_000);
+    }
+    function childError(error: Error) {
+      ipcFailure = "process error";
+      detail = `${error.name}:${error.message}`;
+      requestTermination("child process error", 0);
+    }
+    function childExit(
+      code: number | null,
+      signal: NodeJS.Signals | null,
+    ): void {
+      exited = true;
+      exitCode = code;
+      exitSignal = signal;
+    }
+    function childClose(
+      code: number | null,
+      signal: NodeJS.Signals | null,
+    ): void {
+      exited = true;
+      exitCode = code;
+      exitSignal = signal;
+      finishAfterClose();
+    }
+    child.once("error", childError);
+    child.once("exit", childExit);
+    child.once("close", childClose);
+    child.on("message", receive);
+    child.send(request, (error) => {
+      if (error !== null) {
+        ipcFailure = "send failed";
+        detail = `${error.name}:${error.message}`;
+        requestTermination("IPC send failure", 0);
+      }
+    });
+  });
+}
+
+/** Invoke the server-only fake worker without importing its ports into Playwright. */
+export function runSyntheticEnrichmentWorker(
+  roleId: string,
+  scenario: SyntheticEnrichmentScenario,
+): Promise<SyntheticEnrichmentSettlement> {
+  return runSyntheticWorkerChild({ kind: "run", roleId, scenario }, 30_000);
+}
+
+export function runSyntheticWorkerProcessFixture(
+  mode: SyntheticWorkerProcessFixtureMode,
+): Promise<SyntheticEnrichmentSettlement> {
+  return runSyntheticWorkerChild(
+    { kind: "fixture", mode },
+    mode === "timeout-late-write" ? 75 : 2_000,
+  );
 }

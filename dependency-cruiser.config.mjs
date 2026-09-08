@@ -67,7 +67,10 @@ const config = {
     {
       name: "deployables-do-not-import-each-other",
       severity: "error",
-      from: { path: "^apps/web/" },
+      from: {
+        path: "^apps/web/",
+        pathNot: ["^apps/web/e2e/outreach-enrichment-worker-fixture[.]ts$"],
+      },
       to: { path: "^apps/workflows/" },
     },
     {
