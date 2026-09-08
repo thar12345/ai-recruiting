@@ -38,10 +38,31 @@ test.describe("stored Outreach Members", () => {
     await expect(rows).toHaveCount(51);
     await expect(rows.nth(1)).toContainText("Zoe blocked newest");
     await expect(card).toContainText("101 members");
+    // Export became reachable with PUB-08, so its absence here is about this
+    // campaign's population rather than about the controls not existing:
+    // nobody published is LinkedIn-only or bounced, and no export is stored.
+    for (const name of [
+      members.export.open,
+      members.export.openBatch,
+      members.export.openMember,
+      members.export.openBounced,
+    ])
+      await expect(card.getByRole("button", { name, exact: true })).toHaveCount(
+        0,
+      );
+    // The history download is an anchor, so a button-scoped matcher never sees it.
     await expect(
-      card.getByRole("button", {
-        name: /publish|download|export to|stop|resume/i,
-      }),
+      card.getByRole("link", { name: /^Download the export of/u }),
+    ).toHaveCount(0);
+    // Every term in this pattern asserts that a control does not exist yet, so a
+    // term has to leave the moment its slice ships: left behind, it makes this
+    // assertion pass while guarding nothing, which is how the export controls
+    // above came to need naming individually. `publish` leaves when the Publish
+    // entry lands; `stop` and `resume` are Sending's row actions, and they are
+    // anchored because the campaign's own Pause and Resume live on the Launch
+    // card, outside this region but not by much.
+    await expect(
+      card.getByRole("button", { name: /publish|^stop$|^resume$/i }),
     ).toHaveCount(0);
     await card.getByRole("link", { name: members.nextPage }).click();
     await expect(page).toHaveURL(
