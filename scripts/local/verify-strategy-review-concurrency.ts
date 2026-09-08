@@ -7,6 +7,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
 import { localWebDatabaseUrl } from "./environment.js";
+import { describeCaughtDiagnostic } from "./cleanup-diagnostics.ts";
 
 const failureMessage = "Local Strategy review concurrency verification failed.";
 const sourceText = "Strong engineering experience.";
@@ -1432,7 +1433,12 @@ export async function verifyLocalStrategyReviewConcurrency(): Promise<void> {
       try {
         await removeFixture(owner, ids);
         await requireFixtureAbsent(owner, ids);
-      } catch {
+      } catch (caught) {
+        // Reported rather than thrown: this runs while the scenario's own error
+        // may be travelling, and a throw here would replace it outright.
+        console.error(
+          `Strategy review cleanup failed: ${describeCaughtDiagnostic(caught)}.`,
+        );
         failed = true;
       }
     }

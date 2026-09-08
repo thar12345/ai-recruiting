@@ -6,6 +6,7 @@ import {
   type CampaignPublicationQueryExecutor,
 } from "../../packages/database/src/campaign-publication-repository.ts";
 import { createDatabase } from "../../packages/database/src/client.ts";
+import { cleanUpWithoutOutranking } from "./cleanup-diagnostics.ts";
 
 type Fixture = Readonly<{
   authId: string;
@@ -259,6 +260,42 @@ async function clean(
     }
   }
 }
+
+/**
+ * Asserts the rows whose survival is not this lane's problem but the next run's.
+ *
+ * `apps/web/e2e/local-auth-runtime.ts` refuses every browser session while an
+ * unexpected Member exists, so one left behind here fails eleven browser tests
+ * before their first assertion, naming neither this lane nor this fixture.
+ * `clean` asserts its Roles are gone and has never asserted its Members were,
+ * so a cleanup that fails partway is silent exactly where it is most expensive.
+ */
+async function requireFixturesAbsent(
+  owner: Client,
+  fixtures: readonly Fixture[],
+): Promise<void> {
+  await owner.query("reset role");
+  const users = await owner.query<{ readonly count: string }>(
+    "select count(*)::text as count from auth.users where id=any($1::uuid[])",
+    [fixtures.map((fixture) => fixture.authId)],
+  );
+  await owner.query("set role provena_migrator");
+  const members = await owner.query<{ readonly count: string }>(
+    "select count(*)::text as count from app.members where id=any($1::uuid[])",
+    [fixtures.map((fixture) => fixture.memberId)],
+  );
+  await owner.query("reset role");
+  assert.equal(
+    members.rows[0]?.count,
+    "0",
+    "publication fixture Members survived cleanup",
+  );
+  assert.equal(
+    users.rows[0]?.count,
+    "0",
+    "publication fixture auth users survived cleanup",
+  );
+}
 async function publish(
   client: Client,
   fixture: Fixture,
@@ -432,6 +469,7 @@ export async function verifyPublicationDatabaseAccess(
   const writer = connection(ownerUrl, "provena_publication_verify_writer");
   const fixtures: Fixture[] = [];
   let scenario = "initialization";
+  let failureInFlight = false;
   try {
     const connections = await Promise.allSettled([
       owner.connect(),
@@ -883,6 +921,7 @@ export async function verifyPublicationDatabaseAccess(
       }
     }
   } catch (error) {
+    failureInFlight = true;
     console.error(`Publication database scenario failed: ${scenario}.`);
     throw error;
   } finally {
@@ -891,10 +930,29 @@ export async function verifyPublicationDatabaseAccess(
       second.query("rollback"),
       writer.query("rollback"),
     ]);
-    try {
-      if (fixtures.length > 0) await clean(owner, fixtures);
-    } finally {
-      await Promise.all([owner.end(), first.end(), second.end(), writer.end()]);
-    }
+    await cleanUpWithoutOutranking(
+      async () => {
+        try {
+          if (fixtures.length > 0) {
+            await clean(owner, fixtures);
+            await requireFixturesAbsent(owner, fixtures);
+          }
+        } finally {
+          await Promise.all([
+            owner.end(),
+            first.end(),
+            second.end(),
+            writer.end(),
+          ]);
+        }
+      },
+      {
+        failureInFlight,
+        report: (described) =>
+          console.error(
+            `Publication database cleanup failed after ${scenario}: ${described}.`,
+          ),
+      },
+    );
   }
 }

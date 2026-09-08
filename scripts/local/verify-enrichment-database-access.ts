@@ -8,6 +8,7 @@ import {
   createRetryEnrichmentBatchRepository,
 } from "../../packages/database/src/enrichment-work-repository.ts";
 import type { EnrichmentQueryExecutor } from "../../packages/database/src/enrichment-repository-values.ts";
+import { cleanUpWithoutOutranking } from "./cleanup-diagnostics.ts";
 
 type Fixture = Readonly<{
   authId: string;
@@ -427,6 +428,7 @@ export async function verifyEnrichmentDatabaseAccess(
   const web = connection(webUrl, "provena_enrichment_verify_web");
   const webPeer = connection(webUrl, "provena_enrichment_verify_web_peer");
   let scenario = "initialization";
+  let failureInFlight = false;
   try {
     const opened = await Promise.allSettled([
       owner.connect(),
@@ -870,6 +872,7 @@ export async function verifyEnrichmentDatabaseAccess(
   } catch {
     // Only a fixed scenario label reaches the enclosing runner; SQL errors,
     // connection URLs and provider/contact fields never enter its output.
+    failureInFlight = true;
     console.error(`Enrichment database scenario failed: ${scenario}.`);
     throw new Error(`Enrichment database verification failed (${scenario}).`);
   } finally {
@@ -881,18 +884,29 @@ export async function verifyEnrichmentDatabaseAccess(
       webPeer.query("rollback"),
     ]);
     await database.close().catch(() => undefined);
-    try {
-      if (fixtures.length > 0 || ownsGate)
-        await clean(owner, fixtures, providerId, ownsGate);
-    } finally {
-      await Promise.allSettled([
-        owner.end(),
-        first.end(),
-        second.end(),
-        inspector.end(),
-        web.end(),
-        webPeer.end(),
-      ]);
-    }
+    await cleanUpWithoutOutranking(
+      async () => {
+        try {
+          if (fixtures.length > 0 || ownsGate)
+            await clean(owner, fixtures, providerId, ownsGate);
+        } finally {
+          await Promise.allSettled([
+            owner.end(),
+            first.end(),
+            second.end(),
+            inspector.end(),
+            web.end(),
+            webPeer.end(),
+          ]);
+        }
+      },
+      {
+        failureInFlight,
+        report: (described) =>
+          console.error(
+            `Enrichment database cleanup failed after ${scenario}: ${described}.`,
+          ),
+      },
+    );
   }
 }

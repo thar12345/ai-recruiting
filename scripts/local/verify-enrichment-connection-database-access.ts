@@ -5,6 +5,7 @@ import { projectEnrichmentDiscoveryObservation } from "../../packages/applicatio
 import { createDatabase } from "../../packages/database/src/client.ts";
 import { createEnrichmentDiscoveryProbeRepository } from "../../packages/database/src/enrichment-connection-repository.ts";
 import type { EnrichmentQueryExecutor } from "../../packages/database/src/enrichment-repository-values.ts";
+import { cleanUpWithoutOutranking } from "./cleanup-diagnostics.ts";
 
 function client(url: string, name: string) {
   return new Client({
@@ -92,6 +93,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
   const correlationId = randomUUID();
   const pending: Promise<unknown>[] = [];
   let scenario = "initialize";
+  let failureInFlight = false;
   try {
     const connected = await Promise.allSettled([
       owner.connect(),
@@ -371,6 +373,7 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
     // Keep the real error reachable. The fixed message is what the lane asserts
     // on; the cause is what tells a reader which driver error produced it, and
     // discarding it here is why a failure could name a scenario and nothing else.
+    failureInFlight = true;
     throw new Error(
       `Synthetic enrichment connection verification failed: ${scenario}.`,
       { cause: caught },
@@ -385,49 +388,62 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       second.end(),
       inspector.end(),
     ]);
-    try {
-      await owner.query("reset role");
-      await owner.query("begin");
-      // Only this checked local fixture's random IDs: production audit evidence
-      // is immutable, so match the existing M4 foundation cleanup transaction.
-      await owner.query("set local session_replication_role = replica");
-      await owner.query("set local role provena_migrator");
-      await owner.query(
-        "delete from app.audit_events where resource_type='provider_connection' and resource_id=$1::uuid",
-        [connectionId],
-      );
-      await owner.query(
-        "delete from app.provider_connections where id=$1::uuid and provider='crust'",
-        [connectionId],
-      );
-      await owner.query(
-        "delete from app.members where id=$1::uuid and auth_user_id=$2::uuid",
-        [memberId, authId],
-      );
-      await owner.query("reset role");
-      await owner.query("delete from auth.users where id=$1::uuid", [authId]);
-      await owner.query("commit");
-      assert.equal(
-        (
-          await owner.query<{ empty: boolean }>(
-            "select not exists(select 1 from auth.users where id=$1::uuid) as empty",
-            [authId],
-          )
-        ).rows[0]?.empty,
-        true,
-      );
-      await owner.query("set role provena_migrator");
-      assert.equal(
-        (
-          await owner.query<{ empty: boolean }>(
-            "select not exists(select 1 from app.provider_connections where id=$1::uuid) and not exists(select 1 from app.audit_events where resource_id=$1::uuid) and not exists(select 1 from app.members where id=$2::uuid) as empty",
-            [connectionId, memberId],
-          )
-        ).rows[0]?.empty,
-        true,
-      );
-    } finally {
-      await owner.end();
-    }
+    await cleanUpWithoutOutranking(
+      async () => {
+        try {
+          await owner.query("reset role");
+          await owner.query("begin");
+          // Only this checked local fixture's random IDs: production audit
+          // evidence is immutable, so match the M4 foundation cleanup.
+          await owner.query("set local session_replication_role = replica");
+          await owner.query("set local role provena_migrator");
+          await owner.query(
+            "delete from app.audit_events where resource_type='provider_connection' and resource_id=$1::uuid",
+            [connectionId],
+          );
+          await owner.query(
+            "delete from app.provider_connections where id=$1::uuid and provider='crust'",
+            [connectionId],
+          );
+          await owner.query(
+            "delete from app.members where id=$1::uuid and auth_user_id=$2::uuid",
+            [memberId, authId],
+          );
+          await owner.query("reset role");
+          await owner.query("delete from auth.users where id=$1::uuid", [
+            authId,
+          ]);
+          await owner.query("commit");
+          assert.equal(
+            (
+              await owner.query<{ empty: boolean }>(
+                "select not exists(select 1 from auth.users where id=$1::uuid) as empty",
+                [authId],
+              )
+            ).rows[0]?.empty,
+            true,
+          );
+          await owner.query("set role provena_migrator");
+          assert.equal(
+            (
+              await owner.query<{ empty: boolean }>(
+                "select not exists(select 1 from app.provider_connections where id=$1::uuid) and not exists(select 1 from app.audit_events where resource_id=$1::uuid) and not exists(select 1 from app.members where id=$2::uuid) as empty",
+                [connectionId, memberId],
+              )
+            ).rows[0]?.empty,
+            true,
+          );
+        } finally {
+          await owner.end();
+        }
+      },
+      {
+        failureInFlight,
+        report: (described) =>
+          console.error(
+            `Synthetic enrichment connection cleanup failed after ${scenario}: ${described}.`,
+          ),
+      },
+    );
   }
 }

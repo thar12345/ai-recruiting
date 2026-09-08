@@ -13,6 +13,10 @@ import {
 import { Client, DatabaseError } from "pg";
 
 import {
+  describeCaughtDiagnostic,
+  diagnosticValue,
+} from "./cleanup-diagnostics.ts";
+import {
   executeProviderEffect,
   type ProviderEffectAttempt,
 } from "../../packages/application/src/provider-effects.js";
@@ -142,85 +146,15 @@ const sendingSyncFixtureMailboxes: readonly SendingSyncFixtureMailbox[] =
 
 export const workerFoundationCheckMarker = "provena_worker_foundation_check";
 
-/**
- * A refusal is opaque without saying which check refused, and a CI log is the
- * one place a fixture address, envelope or connection string must never reach.
- * Both names and values therefore pass a strict allowlist that admits the
- * statuses, outcomes, reason codes and counts these comparisons already hold
- * and withholds anything else, so widening a call site cannot widen the output.
- *
- * `=` is excluded deliberately: it is the delimiter of this marker's own
- * `expected=` / `found=` grammar, so a value carrying one could forge a field
- * the parser would read. A description that needs to pair names with values
- * must use another separator, or it is withheld whole rather than in part.
- * The 80-character bound is a limit on the value, not on the caller, for the
- * same reason — an over-long description is withheld entirely, not truncated.
- */
-const safeDiagnosticValue = /^[A-Za-z0-9][A-Za-z0-9 .,:/_-]{0,79}$/u;
-const maximumDiagnosticValueLength = 80;
-const withheldDiagnosticValue = "withheld";
-
 export interface WorkerFoundationRefusal {
   readonly check: string;
   readonly expected: string | null;
   readonly found: string | null;
 }
 
-function diagnosticValue(value: string): string {
-  return safeDiagnosticValue.test(value) ? value : withheldDiagnosticValue;
-}
-
-/**
- * Describes a caught value using identifiers only. A pg DatabaseError carries
- * row values and query text in message, detail, where, internalQuery and query,
- * so none of those are read; code, severity, routine and the refusing relation
- * name schema objects rather than data. diagnosticValue withholds whatever this
- * still fails to anticipate.
- */
-/**
- * Names one value by its class and the identifier fields it carries, appending
- * them in descending diagnostic value until `budget` would be exceeded.
- *
- * stack is deliberately absent as well as message: Error.stack begins with the
- * message, so permitting it would quietly undo excluding the message. Fields
- * pair with `:` because `=` is this marker's own delimiter and is withheld, and
- * a postgres error carrying every field runs past the bound — being withheld
- * whole is worse than reporting the SQLSTATE and the refusing rule.
- */
-function describeOneDiagnostic(value: object, budget: number): string {
-  let described = value.constructor?.name ?? "object";
-  for (const field of [
-    "code",
-    "constraint",
-    "routine",
-    "table",
-    "column",
-    "severity",
-  ] as const) {
-    const carried: unknown = (value as Record<string, unknown>)[field];
-    if (typeof carried !== "string" || carried === "") continue;
-    const extended = `${described} ${field}:${carried}`;
-    if (extended.length > budget) break;
-    described = extended;
-  }
-  return described;
-}
-
-export function describeCaughtDiagnostic(caught: unknown): string {
-  if (typeof caught !== "object" || caught === null)
-    return typeof caught === "string" ? "thrown string" : typeof caught;
-  const described = describeOneDiagnostic(caught, maximumDiagnosticValueLength);
-  // A helper that catches, discards and rethrows a fixed message leaves the real
-  // error on `cause`, so the outer value carries a class and nothing else.
-  // Follow exactly one link: deeper chains are not this lane's shape, and each
-  // hop spends budget the SQLSTATE needs.
-  const cause: unknown = (caught as { readonly cause?: unknown }).cause;
-  if (typeof cause !== "object" || cause === null) return described;
-  const joined = `${described} via `;
-  const remaining = maximumDiagnosticValueLength - joined.length;
-  if (remaining <= 0) return described;
-  return `${joined}${describeOneDiagnostic(cause, remaining)}`;
-}
+// Re-exported so a reader of this lane's marker grammar finds the value
+// description beside it rather than one module over.
+export { describeCaughtDiagnostic };
 
 function reportCleanupRefusal(stage: string, caught: unknown): void {
   console.error(

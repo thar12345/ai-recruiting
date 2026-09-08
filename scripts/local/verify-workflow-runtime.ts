@@ -9,6 +9,7 @@ import { Client } from "pg";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
+import { describeCaughtDiagnostic } from "./cleanup-diagnostics.ts";
 
 /**
  * Proves the built workflows app against the local Inngest dev server: the
@@ -662,6 +663,19 @@ async function removeDispatchFixture(
       [fixture.memberId],
     );
     await owner.query("commit");
+    // Issuing the delete is not evidence the row is gone, and this row is the
+    // one whose survival costs the next run rather than this one:
+    // apps/web/e2e/local-auth-runtime.ts refuses every browser session while an
+    // unexpected Member exists, so it fails the browser suite entire, naming
+    // neither this lane nor this fixture.
+    await owner.query("set role provena_migrator");
+    const remaining = await owner.query<{ readonly count: string }>(
+      `select count(*)::text as count
+       from app.members as member_row where member_row.id = $1::uuid`,
+      [fixture.memberId],
+    );
+    await owner.query("reset role");
+    if (remaining.rows[0]?.count !== "0") throw new Error(failureMessage);
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw error;
@@ -884,7 +898,14 @@ async function verifyOutboxDispatch(): Promise<void> {
     failed = true;
   } finally {
     if (ownerConnected && fixtureInserted) {
-      await removeDispatchFixture(owner, fixture).catch(() => (failed = true));
+      await removeDispatchFixture(owner, fixture).catch((caught: unknown) => {
+        // Reported rather than thrown: this runs while the scenario's own error
+        // is travelling, and a throw here would replace it outright.
+        console.error(
+          `Outbox dispatch cleanup failed: ${describeCaughtDiagnostic(caught)}.`,
+        );
+        failed = true;
+      });
     }
     if (ownerConnected) await owner.end().catch(() => (failed = true));
     if (!prepared.session.dispose()) failed = true;

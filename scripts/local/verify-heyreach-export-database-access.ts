@@ -7,6 +7,7 @@ import {
   type HeyReachExportCommit,
 } from "@provena/application";
 import { createHeyReachExportRepository } from "../../packages/database/src/heyreach-export-repository.ts";
+import { describeCaughtDiagnostic } from "./cleanup-diagnostics.ts";
 
 /** Called only by the topology-checked local worker foundation. No Storage,
  * provider, credential discovery, CLI or standalone entry point exists here. */
@@ -498,9 +499,15 @@ export async function verifyHeyReachExportDatabaseAccess(
     ]);
     try {
       await cleanup(owner, fixtures);
-    } catch {
+    } catch (caught) {
+      console.error(
+        `Local HeyReach export cleanup failed after ${scenario}: ${describeCaughtDiagnostic(caught)}.`,
+      );
+      // Cleanup names itself only when it is the first thing to fail. Renaming
+      // the scenario while one is already in flight would report the tidying-up
+      // as the reason the lane failed and lose the reason it actually did.
+      if (!failure) scenario = "owned fixture cleanup";
       failure = true;
-      scenario = "owned fixture cleanup";
     }
     await Promise.allSettled([
       owner.end(),
