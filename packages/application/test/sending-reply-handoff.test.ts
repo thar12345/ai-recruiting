@@ -29,6 +29,8 @@ function handoff(
 }
 
 type Harness = Readonly<{
+  /** Every acknowledgement the subject asked for. Dispatch must ask for none. */
+  acknowledgements: { dispatchGeneration: number; messageId: string }[];
   announced: PendingReplyHandoff[];
   claims: { batchSize: number }[];
   settlements: (ReplyHandoffSettlement & { now: Date })[];
@@ -45,11 +47,14 @@ function harness(
     ) => Promise<Readonly<{ ok: true } | { errorCode: string; ok: false }>>;
   }> = {},
 ): Harness {
+  const acknowledgements: { dispatchGeneration: number; messageId: string }[] =
+    [];
   const announced: PendingReplyHandoff[] = [];
   const claims: { batchSize: number }[] = [];
   const settlements: (ReplyHandoffSettlement & { now: Date })[] = [];
 
   return {
+    acknowledgements,
     announced,
     announcer: {
       announce: async (given) => {
@@ -62,7 +67,10 @@ function harness(
     claims,
     settlements,
     store: {
-      acknowledge: async () => options.acknowledgement ?? "accepted",
+      acknowledge: async ({ dispatchGeneration, messageId }) => {
+        acknowledgements.push({ dispatchGeneration, messageId });
+        return options.acknowledgement ?? "accepted";
+      },
       claimDue: async ({ batchSize }) => {
         claims.push({ batchSize });
         return options.due ?? [];
@@ -102,9 +110,6 @@ describe("dispatchReplyHandoffs", () => {
   });
 
   it("leaves an announced handoff pending, because publication is not acceptance", async () => {
-    // The single most important assertion in this file. If a successful
-    // announcement could reach `accepted`, the pending queue would report
-    // itself drained to a consumer that never received anything.
     const test = harness({ due: [handoff()] });
 
     await dispatchReplyHandoffs(
@@ -112,10 +117,18 @@ describe("dispatchReplyHandoffs", () => {
       { now },
     );
 
-    for (const settlement of test.settlements) {
-      expect(settlement.outcome).not.toBe("accepted");
-      expect(settlement).not.toHaveProperty("acknowledgedGeneration");
-    }
+    // Asserted positively so an empty settlement list cannot pass this by
+    // iterating nothing.
+    expect(test.settlements.map(({ outcome }) => outcome)).toEqual([
+      "announced",
+    ]);
+    // The actual claim. That a settlement cannot say `accepted` is guaranteed
+    // by `ReplyHandoffSettlement`'s union, not by any assertion here, so
+    // restating it at runtime would prove nothing. What a type cannot prevent
+    // is this function reaching for the one port method that does grant
+    // acceptance, and that is what publication-is-not-acknowledgement means in
+    // code: dispatch announces, and only Triage's own acknowledgement accepts.
+    expect(test.acknowledgements).toEqual([]);
   });
 
   it("schedules a bounded retry when the announcement fails", async () => {
