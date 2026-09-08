@@ -1,6 +1,6 @@
 # Understanding brief: Role sending infrastructure and the Instantly integration
 
-Verified read-only against `main` at `5f00f87` on 2026-09-05. Every claim below was
+Updated for SND-06 on 2026-09-08. Every claim below was
 checked in code, migrations or pgTAP; docs are cited only for status lines and
 decisions. LIVE means reads/writes PostgreSQL or reaches a provider today.
 Campaign sequence persistence/drafting is covered by the sibling brief
@@ -15,9 +15,11 @@ it; `provision-role-sending-v1` places a real, paid Google done-for-you order at
 Instantly inside a durable provider effect (`instantly_dfy_order`), and
 `reconcile-provider-v1` polls Instantly every 15 minutes to write warm-up state,
 configure each new mailbox once, and carry identity edits. The launch gate
-(`private.launch_campaign`) is LIVE but flips only a status: **nothing sends**. No
-Instantly campaign, lead, send, webhook or reply call exists anywhere. The adapter
-makes exactly nine SDK calls; only `dfyEmailAccountOrders.create` spends money.
+creates durable preparation intent. `launch-campaign-v1` pins copy, sender and
+mailbox inputs, creates or reconciles one inactive Instantly campaign per ready
+mailbox, and the join sweep admits a later-ready mailbox without relaunch. It
+receives no lead-add or activation capability, so **nothing sends**. Final
+activation remains SND-07-owned.
 
 ## 1. Data model
 

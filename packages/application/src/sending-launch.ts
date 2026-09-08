@@ -59,6 +59,7 @@ export type PrepareSendingLaunchResult =
  * acknowledgement, queue/effect evidence and projection under both fences.
  * These ports are uncomposed; no separate unfenced business finalizer is called. */
 export interface SendingLaunchStore {
+  readonly bindsPreparedRequestHash?: true;
   load(
     input: Readonly<{
       intent: SendingControlIntent;
@@ -77,6 +78,7 @@ export interface SendingLaunchStore {
     input: Readonly<{
       intent: SendingControlIntent;
       serialization: ProviderCampaignSerialization;
+      preparedRequestHash: string;
       correlationId: string;
     }>,
   ): Promise<
@@ -84,6 +86,7 @@ export interface SendingLaunchStore {
         outcome: "recorded";
         intent: SendingControlIntent;
         payloadSha256: string;
+        preparedRequestHash?: string;
       }>
     | Readonly<{ outcome: "blocked"; reason: SendingControlRefusal }>
   >;
@@ -658,12 +661,20 @@ export async function runSendingLaunch(
       ports.sanitizer,
     );
     if (prepared.outcome !== "prepared") return prepared;
-    if (!sameSendingControlIntent(intent, prepared.value.intent))
+    if (
+      !sameValue(
+        controlIdentity(intent),
+        controlIdentity(prepared.value.intent),
+      ) ||
+      (intent.requestHash !== prepared.value.intent.requestHash &&
+        ports.launch.bindsPreparedRequestHash !== true)
+    )
       return { outcome: "blocked", reason: "fingerprint_conflict" };
     const recorded = record(
       await ports.launch.recordSerialization({
         intent,
         serialization: prepared.value.serialization,
+        preparedRequestHash: prepared.value.intent.requestHash,
         correlationId: input.correlationId,
       }),
     );
@@ -675,14 +686,16 @@ export async function runSendingLaunch(
       !exact(recorded, ["outcome", "intent", "payloadSha256"]) ||
       recordedIntent === null ||
       !sameSendingControlIntent(intent, recordedIntent) ||
-      recorded.payloadSha256 !== prepared.value.serialization.payloadSha256
+      recorded.payloadSha256 !== prepared.value.serialization.payloadSha256 ||
+      (ports.launch.bindsPreparedRequestHash === true &&
+        recorded.preparedRequestHash !== prepared.value.intent.requestHash)
     )
       return unavailable();
     return executeSendingControl(
       {
         store: ports.controls,
         effect: createEffect(
-          prepared.value,
+          Object.freeze({ ...prepared.value, intent }),
           loaded.externalId,
           ports.provider,
           clock,

@@ -172,8 +172,10 @@ the sender's name over the title and the Company, through the one
 `composeSenderClosing` function in `packages/domain`. The sequence preview and
 the pure `serializeProviderCampaign` application function use that composer and
 share copy resolution. Serialization validates canonical copy and expanded
-bounds under conformance tests; no production send/control path consumes it,
-so nothing sends. The readiness thresholds and Provena's
+bounds under conformance tests. `launch-campaign-v1` persists and reconciles
+one inactive provider campaign per ready mailbox, including mailboxes that
+become ready after Launch. Activation and lead release remain unavailable, so
+nothing sends. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
@@ -614,13 +616,15 @@ explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the
-runtime Instantly paths order domains and mailboxes, probe the connection, and
-read warm-up state. The separately constructed `SendingCampaignPort` adapter has
+runtime Instantly paths order domains and mailboxes, probe the connection, read
+warm-up state, and prepare inactive campaigns through `launch-campaign-v1`. The
+`SendingCampaignPort` adapter has
 synthetic coverage for campaign/day configuration, scoped lead control, webhook
-metadata and mail pages, but no production caller. Its rich mail observations
-keep nullable provider links explicit; the compatibility reply-sync factory is
-also unused in production. These tests do not establish physical pacing, complete
-history or complaint capability. Hosted Google Auth and A3 provider-account
+metadata and mail pages, but production SND-06 composition exposes only
+create/read/list. Activation and lead operations have no caller. Its rich mail
+observations keep nullable provider links explicit; the compatibility reply-sync
+factory is also unused in production. These tests do not establish physical
+pacing, complete history or complaint capability. Hosted Google Auth and A3 provider-account
 activation remain inactive until separately approved.
 
 | Route                              | Current surface                                            |

@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(88);
+select plan(98);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m9(n integer) returns uuid language sql immutable as $fn$
@@ -306,8 +306,8 @@ select is((select pg_catalog.count(*)::integer from app.provider_campaign_transi
 -- claimed and never dead-lettered, so appending one would accumulate silently.
 select is(
   (select pg_catalog.count(*) from app.outbox_events) - (select total from m9_outbox_before),
-  0::bigint,
-  'launch appends no outbox row, because no dispatcher yet claims the campaign-level events');
+  1::bigint,
+  'launch atomically appends the event now that SND-06 registers its consumer');
 
 select is((select authorization_state from app.provider_campaigns where campaign_id = pg_temp.m9(71)), 'unverified',
   'a newly launched provider campaign has no day authorization');
@@ -861,6 +861,73 @@ select throws_ok($$
     '45000000-0000-4000-8000-000000000071', 'synthetic_reason')
 $$, '22023', null,
   'the widened subject list is still closed');
+
+select ok(
+  (select outbox_event_id from app.provider_campaign_transitions where kind='launch' limit 1) is not null,
+  'SND-06 atomically attaches a launch outbox event to the immutable transition');
+
+select is(
+  (select event_type from app.outbox_events where id=(select outbox_event_id from app.provider_campaign_transitions where kind='launch' limit 1)),
+  'provena/provider-campaign.launch.requested.v1',
+  'the registered launch consumer receives the exact event name');
+
+select is(
+  (select payload_json->>'recordId' from app.outbox_events where id=(select outbox_event_id from app.provider_campaign_transitions where kind='launch' limit 1)),
+  (select id::text from app.provider_campaign_transitions where kind='launch' limit 1),
+  'the IDs-only envelope points at the exact durable transition');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.outbox_events where event_type like '%lead%'),
+  0,
+  'inactive preparation appends no lead-add intent');
+
+insert into m9_results
+select 'launch-event', pg_catalog.jsonb_build_object(
+  'transitionId', t.id, 'correlationId', o.correlation_id)
+from app.provider_campaign_transitions t
+join app.outbox_events o on o.id=t.outbox_event_id
+where t.kind='launch' limit 1;
+
+set local role provena_worker;
+insert into m9_results
+select 'load-wrong-correlation', private.load_sending_launch_event(
+  (ids.value->>'transitionId')::uuid, pg_temp.m9(999))
+from m9_results ids where ids.name='launch-event';
+insert into m9_results
+select 'load-correlated', private.load_sending_launch_event(
+  (ids.value->>'transitionId')::uuid, (ids.value->>'correlationId')::uuid)
+from m9_results ids where ids.name='launch-event';
+insert into m9_results
+select 'serialization-recorded', private.record_sending_launch_serialization(
+  (ids.value->>'transitionId')::uuid, pg_temp.sha('payload'), pg_temp.sha('prepared'),
+  '[{"position":1,"providerDelay":0},{"position":2,"providerDelay":3}]'::jsonb)
+from m9_results ids where ids.name='launch-event';
+insert into m9_results
+select 'serialization-conflict', private.record_sending_launch_serialization(
+  (ids.value->>'transitionId')::uuid, pg_temp.sha('payload'), pg_temp.sha('changed-prepared'),
+  '[{"position":1,"providerDelay":0},{"position":2,"providerDelay":3}]'::jsonb)
+from m9_results ids where ids.name='launch-event';
+set local role provena_migrator;
+
+select is((select value->>'outcome' from m9_results where name='load-wrong-correlation'), 'missing',
+  'the sensitive reload refuses a correlation id from another delivery');
+
+select is((select value->>'outcome' from m9_results where name='load-correlated'), 'loaded',
+  'the exact outbox correlation reloads the pinned launch input');
+
+select is((select value->>'outcome' from m9_results where name='serialization-recorded'), 'recorded',
+  'the worker records serialization before crossing the provider boundary');
+
+select is((select value->>'preparedRequestHash' from m9_results where name='serialization-recorded'), pg_temp.sha('prepared'),
+  'serialization returns the exact full prepared request hash it durably bound');
+
+select is((select (value->>'outcome')||':'||(value->>'reason') from m9_results where name='serialization-conflict'), 'blocked:fingerprint_conflict',
+  'a replay with changed pinned sender or safety input is refused');
+
+select throws_ok($$
+  update app.provider_campaign_serializations set prepared_request_hash=pg_temp.sha('mutated')
+$$, '23514', null,
+  'the prepared request hash cannot change after the pre-provider boundary');
 
 select * from finish();
 rollback;

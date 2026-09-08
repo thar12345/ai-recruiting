@@ -1,0 +1,428 @@
+-- SND-06: durable inactive provider-campaign preparation. This migration never
+-- adds leads and never activates a campaign; SND-07 owns activation.
+
+set local role provena_migrator;
+
+alter table app.provider_campaign_control_requests
+  add column settled_owner_token uuid,
+  add column settled_owner_generation bigint,
+  add column settled_effect_token uuid,
+  add column settled_effect_generation bigint,
+  add column settled_acquired_at timestamptz,
+  add column settled_expires_at timestamptz,
+  add constraint provider_campaign_control_receipt_check check ((
+    (settled_owner_token is null and settled_owner_generation is null
+      and settled_effect_token is null and settled_effect_generation is null
+      and settled_acquired_at is null and settled_expires_at is null)
+    or (settled_owner_token is not null and settled_owner_generation >= 1
+      and settled_effect_token is not null and settled_effect_generation >= 1
+      and settled_acquired_at is not null and settled_expires_at > settled_acquired_at)
+  ) is true);
+
+alter table app.provider_campaign_serializations
+  add column prepared_request_hash text,
+  add constraint provider_campaign_serializations_prepared_hash_check check (
+    prepared_request_hash is null
+    or prepared_request_hash ~ '^[a-f0-9]{64}$'
+  );
+
+create or replace function private.guard_provider_campaign_serialization()
+returns trigger language plpgsql security definer set search_path = '' as $function$
+begin
+  if tg_op = 'DELETE' then
+    raise exception using errcode = '23514',
+      message = 'Provider campaign serializations are append-only.';
+  end if;
+  if new.id is distinct from old.id
+    or new.provider_campaign_id is distinct from old.provider_campaign_id
+    or new.campaign_id is distinct from old.campaign_id
+    or new.transition_id is distinct from old.transition_id
+    or new.source_version_id is distinct from old.source_version_id
+    or new.payload_hash is distinct from old.payload_hash
+    or new.prepared_request_hash is distinct from old.prepared_request_hash
+    or new.step_mapping_json is distinct from old.step_mapping_json
+    or new.desired_generation is distinct from old.desired_generation
+    or new.requested_at is distinct from old.requested_at
+    or (old.acknowledged_at is not null
+      and new.acknowledged_at is distinct from old.acknowledged_at) then
+    raise exception using errcode = '23514',
+      message = 'Provider campaign serialization is immutable once acknowledged.';
+  end if;
+  return new;
+end
+$function$;
+
+create unique index provider_campaign_serializations_transition_key
+  on app.provider_campaign_serializations (transition_id);
+
+create function private.enqueue_sending_launch_event()
+returns trigger language plpgsql security definer set search_path = '' as $function$
+declare event_id uuid := pg_catalog.gen_random_uuid(); correlation_value uuid := pg_catalog.gen_random_uuid();
+begin
+  if new.kind not in ('launch', 'join') or new.step <> 'create' then return new; end if;
+  if new.outbox_event_id is not null then return new; end if;
+  insert into app.outbox_events(
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id
+  ) values (
+    event_id, 'provider_campaign_transition', new.id,
+    'provena/provider-campaign.launch.requested.v1',
+    pg_catalog.jsonb_build_object(
+      'schemaVersion', 1, 'outboxEventId', event_id, 'recordId', new.id,
+      'companyId', new.company_id, 'roleId', new.role_id, 'candidacyId', null,
+      'causationId', null, 'correlationId', correlation_value),
+    1, 'provider-campaign.launch.requested.v1:' || new.id::text,
+    correlation_value
+  );
+  update app.provider_campaign_transitions set outbox_event_id = event_id where id = new.id;
+  return new;
+end
+$function$;
+
+create trigger provider_campaign_launch_outbox
+  after insert on app.provider_campaign_transitions
+  for each row execute function private.enqueue_sending_launch_event();
+
+-- Existing pending SND-05 launch rows become visible now that the consumer is
+-- registered. The trigger makes this replay safe by transition identity.
+do $backfill$
+declare row_value app.provider_campaign_transitions%rowtype; event_id uuid; correlation_value uuid;
+begin
+  for row_value in
+    select * from app.provider_campaign_transitions
+    where kind in ('launch', 'join') and step = 'create' and outbox_event_id is null
+    order by created_at, id
+  loop
+    event_id := pg_catalog.gen_random_uuid(); correlation_value := pg_catalog.gen_random_uuid();
+    insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,
+      payload_schema_version,idempotency_key,correlation_id)
+    values(event_id,'provider_campaign_transition',row_value.id,
+      'provena/provider-campaign.launch.requested.v1',pg_catalog.jsonb_build_object(
+        'schemaVersion',1,'outboxEventId',event_id,'recordId',row_value.id,
+        'companyId',row_value.company_id,'roleId',row_value.role_id,'candidacyId',null,
+        'causationId',null,'correlationId',correlation_value),1,
+      'provider-campaign.launch.requested.v1:'||row_value.id::text,correlation_value);
+    update app.provider_campaign_transitions set outbox_event_id=event_id where id=row_value.id;
+  end loop;
+end
+$backfill$;
+
+-- Discover later-ready mailboxes. The live unique index is the replay fence;
+-- cold, retired, halted, unconnected and fourth mailboxes remain untouched.
+create function private.queue_ready_provider_campaign_joins(p_limit integer)
+returns table (created integer, waiting integer)
+language plpgsql volatile security definer set search_path = '' as $function$
+declare candidate record; created_count integer := 0; waiting_count integer := 0;
+  provider_id uuid; version_id uuid; policy_row app.sending_policy%rowtype;
+begin
+  if p_limit is null or p_limit < 1 or p_limit > 200 then
+    raise exception using errcode = '22023', message = 'Ready-mailbox join limit is invalid.';
+  end if;
+  select * into policy_row from app.sending_policy where id;
+  select pg_catalog.count(*)::integer into waiting_count
+  from app.campaigns c join app.roles r on r.id=c.role_id
+  join app.companies co on co.id=c.company_id
+  join app.sending_domains d on d.role_id=c.role_id and d.retired_at is null
+  join app.sending_inboxes i on i.sending_domain_id=d.id
+  where c.status='launched' and r.status<>'archived' and co.status='active'
+    and i.retired_at is null and i.halted_at is null and i.warmup_enabled
+    and i.warmup_status not in ('paused','failed','retired')
+    and i.provider_connection_id is not null
+    and private.inbox_warmup_is_ready(i.warmup_started_at,i.warmup_health_score,
+      policy_row.minimum_warmup_hours,policy_row.minimum_health_score,pg_catalog.clock_timestamp())
+    and not exists(select 1 from app.provider_campaigns p where p.campaign_id=c.id and p.sending_inbox_id=i.id and p.retired_at is null);
+  for candidate in
+    select c.id campaign_id,c.role_id,c.company_id,c.launched_version_id,
+      i.id inbox_id,i.email::text mailbox_address,i.provider_connection_id
+    from app.campaigns c join app.roles r on r.id=c.role_id
+    join app.companies co on co.id=c.company_id
+    join app.sending_domains d on d.role_id=c.role_id and d.retired_at is null
+    join app.sending_inboxes i on i.sending_domain_id=d.id
+    where c.status='launched' and r.status<>'archived' and co.status='active'
+      and i.retired_at is null and i.halted_at is null and i.warmup_enabled
+      and i.warmup_status not in ('paused','failed','retired')
+      and i.provider_connection_id is not null
+      and private.inbox_warmup_is_ready(i.warmup_started_at,i.warmup_health_score,
+        policy_row.minimum_warmup_hours,policy_row.minimum_health_score,pg_catalog.clock_timestamp())
+      and not exists(select 1 from app.provider_campaigns p where p.campaign_id=c.id and p.sending_inbox_id=i.id and p.retired_at is null)
+    order by i.safe_to_send_at nulls last,i.id limit p_limit for update of i skip locked
+  loop
+    version_id := candidate.launched_version_id;
+    if version_id is null then continue; end if;
+    insert into app.provider_campaigns(campaign_id,role_id,company_id,sending_inbox_id,
+      provider_connection_id,launch_state,desired_state,desired_generation)
+    values(candidate.campaign_id,candidate.role_id,candidate.company_id,candidate.inbox_id,
+      candidate.provider_connection_id,'queued','inactive',1)
+    on conflict (campaign_id,sending_inbox_id) where retired_at is null do nothing
+    returning id into provider_id;
+    if provider_id is null then continue; end if;
+    insert into app.provider_campaign_transitions(provider_campaign_id,campaign_id,role_id,
+      company_id,kind,step,state,desired_generation,request_hash,inputs_json)
+    values(provider_id,candidate.campaign_id,candidate.role_id,candidate.company_id,
+      'join','create','pending',1,
+      pg_catalog.encode(extensions.digest('join|1|'||provider_id::text||'|'||version_id::text||'|'||candidate.inbox_id::text||'|'||candidate.mailbox_address,'sha256'),'hex'),
+      pg_catalog.jsonb_build_object('schemaVersion',1,'targetState','active',
+        'campaignVersionId',version_id,'sendingInboxId',candidate.inbox_id,
+        'mailboxAddress',candidate.mailbox_address,'desiredGeneration',1));
+    created_count := created_count + 1;
+  end loop;
+  return query select created_count, greatest(waiting_count-created_count,0);
+end
+$function$;
+
+create function private.load_sending_launch_event(p_transition_id uuid,p_correlation_id uuid)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare t app.provider_campaign_transitions%rowtype; p app.provider_campaigns%rowtype;
+  o app.outbox_events%rowtype;
+  c app.campaigns%rowtype; r app.roles%rowtype; co app.companies%rowtype;
+  i app.sending_inboxes%rowtype; policy_row app.sending_policy%rowtype;
+  ordinal_value bigint; enqueue_result record; mapping_external text; steps jsonb;
+  day_value date; from_value text; to_value text;
+begin
+  if p_transition_id is null or p_correlation_id is null then return pg_catalog.jsonb_build_object('outcome','unavailable'); end if;
+  select * into t from app.provider_campaign_transitions where id=p_transition_id for update;
+  if t.id is null or t.kind not in ('launch','join') or t.outbox_event_id is null then return pg_catalog.jsonb_build_object('outcome','missing'); end if;
+  select * into o from app.outbox_events where id=t.outbox_event_id;
+  if o.id is null or o.event_type<>'provena/provider-campaign.launch.requested.v1'
+    or o.correlation_id is distinct from p_correlation_id
+    or o.payload_json->>'recordId' is distinct from t.id::text
+    or o.payload_json->>'correlationId' is distinct from p_correlation_id::text
+    then return pg_catalog.jsonb_build_object('outcome','missing'); end if;
+  select * into p from app.provider_campaigns where id=t.provider_campaign_id for no key update;
+  select * into c from app.campaigns where id=t.campaign_id;
+  select * into r from app.roles where id=t.role_id;
+  select * into co from app.companies where id=t.company_id;
+  select * into i from app.sending_inboxes where id=p.sending_inbox_id;
+  select * into policy_row from app.sending_policy where id;
+  if p.retired_at is not null or c.status<>'launched' or r.status='archived' or co.status<>'active'
+    or i.retired_at is not null or i.halted_at is not null then return pg_catalog.jsonb_build_object('outcome','blocked','reason','lifecycle_unavailable'); end if;
+  if p.provider_mapping_id is null and (not i.warmup_enabled or i.warmup_status in ('paused','failed','retired')
+    or not private.inbox_warmup_is_ready(i.warmup_started_at,i.warmup_health_score,
+      policy_row.minimum_warmup_hours,policy_row.minimum_health_score,pg_catalog.clock_timestamp()))
+    then return pg_catalog.jsonb_build_object('outcome','blocked','reason','held'); end if;
+  select external_id into mapping_external from app.provider_object_mappings where id=p.provider_mapping_id;
+  select control_ordinal into ordinal_value from app.provider_campaign_control_requests
+    where subject_kind='provider_campaign_transition' and subject_id=t.id
+      and state in ('queued','claimed') order by control_ordinal desc limit 1;
+  if ordinal_value is null then
+    select * into enqueue_result from private.enqueue_provider_campaign_control(
+      t.outbox_event_id,p.id,'provider_campaign_transition',t.id,'create',t.request_hash,t.desired_generation);
+    if enqueue_result.outcome not in ('enqueued','replayed') then return pg_catalog.jsonb_build_object('outcome','unavailable'); end if;
+    ordinal_value := enqueue_result.control_ordinal;
+  end if;
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',s.id,'position',s.position,
+    'dayOffset',s.day_offset,'subject',s.subject_template,'body',s.body_template) order by s.position)
+    into steps from app.campaign_steps s where s.campaign_version_id=(t.inputs_json->>'campaignVersionId')::uuid;
+  day_value := (pg_catalog.clock_timestamp() at time zone policy_row.send_time_zone)::date;
+  from_value := pg_catalog.lpad((policy_row.window_start_minute/60)::text,2,'0')||':'||pg_catalog.lpad((policy_row.window_start_minute%60)::text,2,'0');
+  to_value := pg_catalog.lpad((policy_row.window_end_minute/60)::text,2,'0')||':'||pg_catalog.lpad((policy_row.window_end_minute%60)::text,2,'0');
+  return pg_catalog.jsonb_build_object('outcome','loaded','intent',pg_catalog.jsonb_build_object(
+    'requestId',t.outbox_event_id,'providerCampaignId',p.id,'campaignId',p.campaign_id,
+    'roleId',p.role_id,'companyId',p.company_id,'sendingInboxId',p.sending_inbox_id,
+    'providerConnectionId',p.provider_connection_id,'controlOrdinal',ordinal_value,
+    'desiredGeneration',t.desired_generation,'subject',pg_catalog.jsonb_build_object(
+      'kind','provider_campaign_transition','id',t.id,'transitionKind',t.kind),
+    'operation','create','requestHash',t.request_hash),
+    'source',pg_catalog.jsonb_build_object('mailboxEmail',i.email::text,'day',pg_catalog.jsonb_build_object(
+      'policyDay',day_value,'timezone',policy_row.send_time_zone,'from',from_value,'to',to_value,
+      'totalDailyLimit',policy_row.inbox_daily_send_cap),'copy',pg_catalog.jsonb_build_object(
+      'versionId',(t.inputs_json->>'campaignVersionId')::uuid,'steps',coalesce(steps,'[]'::jsonb),
+      'sender',pg_catalog.jsonb_build_object('inboxId',i.id,'firstName',i.first_name,
+        'lastName',i.last_name,'title',i.title,'companyName',co.name),'roleTitle',r.title)),
+    'externalId',mapping_external);
+end
+$function$;
+
+create function private.record_sending_launch_serialization(
+  p_transition_id uuid,p_payload_hash text,p_prepared_request_hash text,p_step_mapping jsonb)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare t app.provider_campaign_transitions%rowtype; existing app.provider_campaign_serializations%rowtype;
+begin
+  if p_transition_id is null or p_payload_hash !~ '^[a-f0-9]{64}$'
+    or p_prepared_request_hash !~ '^[a-f0-9]{64}$' or pg_catalog.jsonb_typeof(p_step_mapping)<>'array'
+    then raise exception using errcode='22023',message='Launch serialization input is invalid.'; end if;
+  select * into t from app.provider_campaign_transitions where id=p_transition_id for update;
+  if t.id is null then return pg_catalog.jsonb_build_object('outcome','blocked','reason','missing'); end if;
+  select * into existing from app.provider_campaign_serializations where transition_id=t.id;
+  if existing.id is not null then
+    if existing.payload_hash is distinct from p_payload_hash
+      or existing.prepared_request_hash is distinct from p_prepared_request_hash
+      or existing.step_mapping_json is distinct from p_step_mapping
+      then return pg_catalog.jsonb_build_object('outcome','blocked','reason','fingerprint_conflict'); end if;
+  else
+    insert into app.provider_campaign_serializations(provider_campaign_id,campaign_id,transition_id,
+      source_version_id,payload_hash,prepared_request_hash,step_mapping_json,desired_generation)
+    values(t.provider_campaign_id,t.campaign_id,t.id,(t.inputs_json->>'campaignVersionId')::uuid,
+      p_payload_hash,p_prepared_request_hash,p_step_mapping,t.desired_generation);
+  end if;
+  update app.provider_campaign_transitions set state='running' where id=t.id and state in ('pending','ambiguous');
+  update app.provider_campaigns set launch_state='creating',updated_at=pg_catalog.transaction_timestamp()
+    where id=t.provider_campaign_id and provider_mapping_id is null;
+  return pg_catalog.jsonb_build_object('outcome','recorded','payloadSha256',p_payload_hash,
+    'preparedRequestHash',p_prepared_request_hash);
+end
+$function$;
+
+create function private.recheck_sending_launch_control(p_request_id uuid,p_owner_token uuid,p_owner_generation bigint,p_effect_token uuid,p_effect_generation bigint)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype; t app.provider_campaign_transitions%rowtype; now_at timestamptz:=pg_catalog.clock_timestamp();
+begin
+  select * into q from app.provider_campaign_control_requests where id=p_request_id;
+  select * into p from app.provider_campaigns where id=q.provider_campaign_id;
+  select * into t from app.provider_campaign_transitions where id=q.subject_id;
+  if q.id is null then return pg_catalog.jsonb_build_object('outcome','blocked','reason','missing'); end if;
+  if q.state<>'claimed' or q.claim_token is distinct from p_owner_token or q.claim_generation<>p_owner_generation
+    or p.owner_claim_token is distinct from p_owner_token or p.owner_claim_generation<>p_owner_generation
+    or q.lease_expires_at<=now_at or t.desired_generation<>p.desired_generation then return pg_catalog.jsonb_build_object('outcome','blocked','reason','stale'); end if;
+  return pg_catalog.jsonb_build_object('outcome','ready','intent',private.load_sending_launch_event(t.id,pg_catalog.gen_random_uuid())->'intent',
+    'fence',pg_catalog.jsonb_build_object('ownerToken',p_owner_token,'ownerGeneration',p_owner_generation,
+      'effectToken',p_effect_token,'effectGeneration',p_effect_generation,
+      'acquiredAt',(extract(epoch from (q.lease_expires_at-interval '120 seconds'))*1000)::bigint,
+      'expiresAt',(extract(epoch from q.lease_expires_at)*1000)::bigint),
+    'checkedAt',(extract(epoch from now_at)*1000)::bigint,
+    'validUntil',(extract(epoch from q.lease_expires_at)*1000)::bigint,
+    'headOrdinal',q.control_ordinal,'desiredGeneration',q.desired_generation,
+    'predecessorUnresolved',false,'dayControl',null,'configurationWindow',null);
+end
+$function$;
+
+create function private.settle_sending_launch_control(
+  p_request_id uuid,p_owner_token uuid,p_owner_generation bigint,
+  p_effect_token uuid,p_effect_generation bigint,p_resolution text,p_reason text,p_external_id text)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype;
+  result_row record; effect_key text; released boolean;
+begin
+  select * into q from app.provider_campaign_control_requests where id=p_request_id for update;
+  select * into p from app.provider_campaigns where id=q.provider_campaign_id for no key update;
+  if q.id is null or q.state<>'claimed' or q.claim_token is distinct from p_owner_token
+    or q.claim_generation<>p_owner_generation or p.owner_claim_token is distinct from p_owner_token
+    or p.owner_claim_generation<>p_owner_generation then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+  effect_key := 'v1|instantly_campaign_create|'||q.subject_id::text;
+  if p_resolution='rejected_retryable' then
+    select private.release_provider_effect_fenced('provider_effect:instantly',effect_key,p_effect_token,p_effect_generation) into released;
+    if not released then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+    update app.provider_campaign_control_requests set state='queued',claim_token=null,claim_generation=null,
+      lease_expires_at=null,updated_at=pg_catalog.transaction_timestamp() where id=q.id;
+    update app.provider_campaigns set owner_claim_token=null,owner_claim_generation=null,
+      owner_lease_expires_at=null,updated_at=pg_catalog.transaction_timestamp() where id=p.id;
+    return pg_catalog.jsonb_build_object('outcome','settled','projection','evidence_only');
+  end if;
+  if p_resolution='ambiguous' then
+    if not private.settle_provider_effect_fenced('provider_effect:instantly',effect_key,p_effect_token,
+      p_effect_generation,'ambiguous',p_external_id,'provider_campaign','ambiguous')
+      then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+    update app.provider_campaign_control_requests set state='queued',claim_token=null,claim_generation=null,
+      lease_expires_at=null,updated_at=pg_catalog.transaction_timestamp() where id=q.id;
+    update app.provider_campaigns set owner_claim_token=null,owner_claim_generation=null,
+      owner_lease_expires_at=null,last_reconciled_at=pg_catalog.transaction_timestamp(),updated_at=pg_catalog.transaction_timestamp() where id=p.id;
+    return pg_catalog.jsonb_build_object('outcome','settled','projection','evidence_only');
+  end if;
+  select * into result_row from private.settle_provider_campaign_control(p_request_id,p_owner_token,
+    p_owner_generation,p_effect_token,p_effect_generation,p_resolution,p_reason,p_external_id);
+  if result_row.outcome='settled' then
+    update app.provider_campaign_control_requests set settled_owner_token=p_owner_token,
+      settled_owner_generation=p_owner_generation,settled_effect_token=p_effect_token,
+      settled_effect_generation=p_effect_generation,
+      settled_acquired_at=q.lease_expires_at-interval '120 seconds',settled_expires_at=q.lease_expires_at
+      where id=q.id;
+  end if;
+  return pg_catalog.jsonb_build_object('outcome',result_row.outcome,'projection',result_row.projection);
+end
+$function$;
+
+create function private.read_sending_launch_settlement(p_request_id uuid,p_owner_token uuid,p_owner_generation bigint,p_effect_token uuid,p_effect_generation bigint)
+returns jsonb language sql stable security definer set search_path = '' as $function$
+  select case when q.state='settled' and q.settled_owner_token=p_owner_token
+    and q.settled_owner_generation=p_owner_generation and q.settled_effect_token=p_effect_token
+    and q.settled_effect_generation=p_effect_generation then pg_catalog.jsonb_build_object(
+      'outcome','settled','resolution',q.resolution,'projection',q.projection,
+      'externalId',q.external_id,'reason',q.reason,
+      'acquiredAt',(extract(epoch from q.settled_acquired_at)*1000)::bigint,
+      'expiresAt',(extract(epoch from q.settled_expires_at)*1000)::bigint)
+    else pg_catalog.jsonb_build_object('outcome','unavailable') end
+  from app.provider_campaign_control_requests q where q.id=p_request_id
+$function$;
+
+create function private.read_completed_sending_launch_control(p_request_id uuid)
+returns table(resolution text,projection text,external_id text,reason text,
+  owner_token uuid,owner_generation bigint,effect_token uuid,effect_generation bigint,
+  acquired_at timestamptz,expires_at timestamptz)
+language sql stable security definer set search_path = '' as $function$
+  select q.resolution,q.projection,q.external_id,q.reason,q.settled_owner_token,
+    q.settled_owner_generation,q.settled_effect_token,q.settled_effect_generation,
+    q.settled_acquired_at,q.settled_expires_at
+  from app.provider_campaign_control_requests q
+  where q.id=p_request_id and q.state='settled' and q.settled_owner_token is not null
+$function$;
+
+create function private.finalize_sending_launch(p_transition_id uuid)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare t app.provider_campaign_transitions%rowtype; q app.provider_campaign_control_requests%rowtype;
+  p app.provider_campaigns%rowtype; s app.provider_campaign_serializations%rowtype; mapping_id uuid;
+begin
+  select * into t from app.provider_campaign_transitions where id=p_transition_id for update;
+  select * into q from app.provider_campaign_control_requests where subject_id=t.id order by control_ordinal desc limit 1;
+  select * into p from app.provider_campaigns where id=t.provider_campaign_id for no key update;
+  select * into s from app.provider_campaign_serializations where transition_id=t.id;
+  if t.state='done' then return pg_catalog.jsonb_build_object('outcome','prepared'); end if;
+  if q.state<>'settled' then return pg_catalog.jsonb_build_object('outcome','retry'); end if;
+  if q.resolution='confirmed' and q.projection='current' and q.external_id is not null then
+    if p.provider_mapping_id is null then
+      insert into app.provider_object_mappings(provider_connection_id,object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at,last_synced_at)
+      values(p.provider_connection_id,'campaign','provider_campaign',p.id,q.external_id,'{}',pg_catalog.transaction_timestamp(),pg_catalog.transaction_timestamp())
+      on conflict(provider_connection_id,object_type,external_id) do update set last_synced_at=excluded.last_synced_at returning id into mapping_id;
+      update app.provider_campaigns set provider_mapping_id=mapping_id,serialized_version_id=s.source_version_id,
+        serialized_at=pg_catalog.transaction_timestamp(),launch_state='created',observed_state='inactive',
+        observed_generation=p.desired_generation,last_reconciled_at=pg_catalog.transaction_timestamp(),updated_at=pg_catalog.transaction_timestamp() where id=p.id;
+      update app.provider_campaign_serializations set acknowledged_at=coalesce(acknowledged_at,pg_catalog.transaction_timestamp()) where id=s.id;
+    end if;
+    update app.provider_campaign_transitions set state='done',settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+    return pg_catalog.jsonb_build_object('outcome','prepared');
+  end if;
+  if q.resolution in ('ambiguous','rejected_retryable','not_dispatched') then
+    update app.provider_campaign_transitions set state='ambiguous' where id=t.id;
+    return pg_catalog.jsonb_build_object('outcome','retry');
+  end if;
+  update app.provider_campaign_transitions set state='failed',failure_code=case when q.resolution='absent' then 'provider_campaign_missing' else 'campaign_create_refused' end,
+    settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+  update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp() where id=p.id;
+  return pg_catalog.jsonb_build_object('outcome','failed');
+end
+$function$;
+
+create function private.fail_sending_launch(p_transition_id uuid,p_code text)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+begin
+  if p_transition_id is null or p_code !~ '^[a-z0-9][a-z0-9_]{0,63}$' then
+    raise exception using errcode='22023',message='Launch failure input is invalid.';
+  end if;
+  update app.provider_campaign_transitions set state='failed',failure_code=p_code,
+    settled_at=pg_catalog.transaction_timestamp()
+  where id=p_transition_id and kind in ('launch','join') and state not in ('done','failed','superseded');
+  update app.provider_campaigns p set launch_state='failed',updated_at=pg_catalog.transaction_timestamp()
+  from app.provider_campaign_transitions t where t.id=p_transition_id and p.id=t.provider_campaign_id
+    and t.state='failed' and p.provider_mapping_id is null;
+  return pg_catalog.jsonb_build_object('outcome',case when found then 'failed' else 'replayed' end);
+end
+$function$;
+
+revoke all privileges on function private.enqueue_sending_launch_event(),private.queue_ready_provider_campaign_joins(integer),
+  private.load_sending_launch_event(uuid,uuid),private.record_sending_launch_serialization(uuid,text,text,jsonb),
+  private.recheck_sending_launch_control(uuid,uuid,bigint,uuid,bigint),
+  private.settle_sending_launch_control(uuid,uuid,bigint,uuid,bigint,text,text,text),
+  private.read_sending_launch_settlement(uuid,uuid,bigint,uuid,bigint),
+  private.read_completed_sending_launch_control(uuid),private.finalize_sending_launch(uuid)
+  ,private.fail_sending_launch(uuid,text)
+from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_backup;
+grant execute on function private.queue_ready_provider_campaign_joins(integer),private.load_sending_launch_event(uuid,uuid),
+  private.record_sending_launch_serialization(uuid,text,text,jsonb),private.recheck_sending_launch_control(uuid,uuid,bigint,uuid,bigint),
+  private.settle_sending_launch_control(uuid,uuid,bigint,uuid,bigint,text,text,text),
+  private.read_sending_launch_settlement(uuid,uuid,bigint,uuid,bigint),
+  private.read_completed_sending_launch_control(uuid),
+  private.finalize_sending_launch(uuid),private.fail_sending_launch(uuid,text) to provena_worker;
+
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
+values('20260908140000','20260907221500',null);
+
+reset role;

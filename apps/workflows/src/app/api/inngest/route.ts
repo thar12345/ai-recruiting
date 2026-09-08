@@ -34,6 +34,10 @@ import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createGenerateStrategy } from "../../../inngest/generate-strategy";
 import { createInfrastructureCanary } from "../../../inngest/infrastructure-canary";
+import {
+  createLaunchCampaign,
+  createReadyMailboxJoinSweep,
+} from "../../../inngest/launch-campaign";
 import { createOutboxDispatcher } from "../../../inngest/outbox-dispatcher";
 import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-brain-outbox-dispatcher";
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
@@ -43,6 +47,7 @@ import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
   createSendingInfrastructure,
+  createSendingCampaign,
   instantlyTelemetry,
 } from "../../../lib/sending-infrastructure";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
@@ -85,6 +90,7 @@ function createHandlers(config: WorkflowsConfig) {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
   });
+  const sendingCampaign = createSendingCampaign(config, { fetchApi: fetch });
   const enrichmentDiscovery = createContactEnrichmentDiscovery(config, {
     fetchApi: fetch,
   });
@@ -118,6 +124,13 @@ function createHandlers(config: WorkflowsConfig) {
           enrichmentDiscovery,
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
+        createLaunchCampaign(
+          client,
+          database,
+          sendingCampaign,
+          campaignBodySanitizer,
+        ),
+        createReadyMailboxJoinSweep(client, database),
         createDraftCampaignCopy(
           client,
           database,

@@ -195,6 +195,7 @@ describe("outbox dispatcher", () => {
         eventTypes: [
           "provena/campaign-copy.draft.requested.v1",
           "provena/outbox.scan.requested.v1",
+          "provena/provider-campaign.launch.requested.v1",
           "provena/provider-command.execute.requested.v1",
           "provena/provider.reconcile.requested.v1",
           "provena/publication.enrich.requested.v1",

@@ -3511,6 +3511,7 @@ model provider_campaign_serializations {
   transition_id                 String                        @db.Uuid
   source_version_id             String                        @db.Uuid
   payload_hash                  String
+  prepared_request_hash         String?
   step_mapping_json             Json
   desired_generation            BigInt
   requested_at                  DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
@@ -3524,26 +3525,32 @@ model provider_campaign_serializations {
 }
 
 model provider_campaign_control_requests {
-  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_campaign_id String             @db.Uuid
-  control_ordinal      BigInt
-  subject_kind         String
-  subject_id           String             @db.Uuid
-  operation            String
-  request_hash         String
-  desired_generation   BigInt
-  claim_token          String?            @db.Uuid
-  claim_generation     BigInt?
-  lease_expires_at     DateTime?          @db.Timestamptz(6)
-  state                String             @default("queued")
-  resolution           String?
-  projection           String?
-  external_id          String?
-  reason               String?
-  created_at           DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at           DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at           DateTime?          @db.Timestamptz(6)
-  provider_campaigns   provider_campaigns @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
+  id                        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_campaign_id      String             @db.Uuid
+  control_ordinal           BigInt
+  subject_kind              String
+  subject_id                String             @db.Uuid
+  operation                 String
+  request_hash              String
+  desired_generation        BigInt
+  claim_token               String?            @db.Uuid
+  claim_generation          BigInt?
+  lease_expires_at          DateTime?          @db.Timestamptz(6)
+  state                     String             @default("queued")
+  resolution                String?
+  projection                String?
+  external_id               String?
+  reason                    String?
+  created_at                DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                DateTime?          @db.Timestamptz(6)
+  settled_owner_token       String?            @db.Uuid
+  settled_owner_generation  BigInt?
+  settled_effect_token      String?            @db.Uuid
+  settled_effect_generation BigInt?
+  settled_acquired_at       DateTime?          @db.Timestamptz(6)
+  settled_expires_at        DateTime?          @db.Timestamptz(6)
+  provider_campaigns        provider_campaigns @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")

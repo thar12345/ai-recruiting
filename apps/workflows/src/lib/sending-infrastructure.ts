@@ -1,7 +1,11 @@
-import type { SendingInfrastructurePort } from "@provena/application";
+import type {
+  SendingCampaignPort,
+  SendingInfrastructurePort,
+} from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
   createInstantlySendingInfrastructure,
+  createInstantlySendingCampaign,
   type InstantlyFetch,
   type InstantlyTelemetry,
   type InstantlyTelemetryEvent,
@@ -42,5 +46,19 @@ export function createSendingInfrastructure(
     apiKey: config.instantlyApiKey,
     fetchApi: options.fetchApi,
     telemetry: options.telemetry,
+  });
+}
+
+export function createSendingCampaign(
+  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  options: Pick<SendingInfrastructureOptions, "fetchApi">,
+): SendingCampaignPort | null {
+  if (config.instantlyApiKey === undefined) return null;
+  return createInstantlySendingCampaign({
+    apiKey: config.instantlyApiKey,
+    fetchApi: options.fetchApi,
+    telemetry: {
+      record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
+    },
   });
 }

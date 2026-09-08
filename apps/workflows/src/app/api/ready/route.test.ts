@@ -50,6 +50,7 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    bindsPreparedRequestHash: true,
     applyRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -141,6 +142,16 @@ function databaseHandle(
     recordSendingInboxProvisioned: vi.fn().mockResolvedValue({
       providerMappingId: "00000000-0000-4000-8000-000000000001",
     }),
+    loadSendingLaunchEvent: vi.fn(),
+    loadSendingLaunch: vi.fn(),
+    recordSendingLaunchSerialization: vi.fn(),
+    claimSendingLaunchControl: vi.fn(),
+    recheckSendingLaunchControl: vi.fn(),
+    settleSendingLaunchControl: vi.fn(),
+    readSendingLaunchSettlement: vi.fn(),
+    finalizeSendingLaunch: vi.fn(),
+    queueReadySendingMailboxJoins: vi.fn(),
+    failSendingLaunch: vi.fn(),
     loadRoleSendingIntent: vi.fn().mockResolvedValue(null),
     loadRoleSendingMailboxIntent: vi.fn().mockResolvedValue(null),
     recordSendingDomainOrdered: vi.fn().mockResolvedValue({
