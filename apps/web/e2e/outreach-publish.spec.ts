@@ -34,7 +34,7 @@ function registeredSettlement(
   return {
     childEnvelopeMatched: true,
     childFunctionId: "enrich-campaign-member-v1",
-    contactProviderRequestsAfterRun: 1,
+    contactProviderRequestsAfterRun,
     contactProviderRequestsBeforeRun: 0,
     discoveryProviderRequests: 0,
     dispatcherFunctionId: "dispatch-outbox-v1",
@@ -890,6 +890,11 @@ test.describe("public Publish on the Outreach route", () => {
         memberAttemptsAfterRun: 1,
         memberStatusAfterRun: "pending_enrichment",
       });
+      expect(await readEnrichmentIntentFootprint(fixture.roleId)).toEqual({
+        attempts: 3,
+        outboxEvents: 1,
+        workItems: 5,
+      });
       await agePendingEnrichmentMember(fixture.roleId, names.pending, 40);
       await page.reload();
 
@@ -929,14 +934,24 @@ test.describe("public Publish on the Outreach route", () => {
       const pendingRow = card
         .getByRole("row")
         .filter({ hasText: names.pending });
+      const pendingCells = pendingRow.getByRole("cell");
+      const pendingStatusCell = pendingCells.nth(1);
+      const pendingStatusSurface = pendingStatusCell
+        .locator(":scope > div")
+        .first();
+      const pendingStatusText = (await pendingStatusSurface.textContent())
+        ?.replace(/\s+/gu, " ")
+        .trim();
+      const pendingStatus =
+        /^Finding email (\d+) min · taking longer than usual$/u.exec(
+          pendingStatusText ?? "",
+        );
+      expect(pendingStatus).not.toBeNull();
+      expect(Number(pendingStatus?.[1])).toBeGreaterThanOrEqual(39);
       await expect(
-        pendingRow.getByText(members.status.stillFinding, { exact: true }),
-      ).toBeVisible();
-      const elapsed = await pendingRow
-        .getByText(/min · taking longer than usual$/u)
-        .textContent();
-      expect(Number.parseInt(elapsed ?? "", 10)).toBeGreaterThanOrEqual(39);
-      await expect(pendingRow.getByText("Enrichment failed")).toHaveCount(0);
+        pendingStatusCell.locator(":scope > div").nth(1),
+      ).toBeEmpty();
+      await expect(pendingCells.nth(2)).toBeEmpty();
       await expect(
         pendingRow.getByRole("button", { name: /retry/iu }),
       ).toHaveCount(0);
