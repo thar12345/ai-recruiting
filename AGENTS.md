@@ -38,14 +38,19 @@ counts; the Launch card uses them to distinguish an empty pool, enrichment in
 progress and published candidates without a verified email. This gate records
 local campaign state only; no send worker or provider activation is added.
 
+The protected launch, pause and resume database functions are installed, but
+the public Server Actions and controls deliberately fail closed while the
+matching campaign release consumer and recovery path are absent. Completed
+preparation gates therefore do not make Launch available in this deployable.
+
 After the launch the Launch card reports the campaign row rather than a send: a
 launched, a paused and a stopped campaign are three separate states, an
 archived Role reads as stopped and withdraws every ordering and correction
 control on the tab, and the card names what is not recorded — release, send and
-delivery counts — instead of standing a zero or a cap in for it. Pause and
-Resume are real controls there, on `private.pause_campaign` and
-`private.resume_campaign`; the plain Resume carries no save and no tick, so a
-version nobody attested is refused as `client_review_required`. Suppression on
+delivery counts — instead of standing a zero or a cap in for it. The stored
+pause and resume commands remain on `private.pause_campaign` and
+`private.resume_campaign`, but the corresponding public controls share the
+temporary fail-closed runtime gate. Suppression on
 the tab is a statement of the rule and a link to the Company page that owns the
 record; it holds no control of its own.
 

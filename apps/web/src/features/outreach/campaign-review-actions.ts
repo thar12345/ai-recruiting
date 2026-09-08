@@ -20,6 +20,7 @@ import type {
   CampaignReviewErrorCode,
   CampaignReviewMutationState,
 } from "@/features/outreach/campaign-review-action-state";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 /**
@@ -195,6 +196,10 @@ export async function pauseCampaignAction(
   if (!input.success)
     return state({ code: "invalid-request", status: "error" });
 
+  if (!campaignReleaseRuntimeAvailable) {
+    return state({ code: "unavailable", status: "error" });
+  }
+
   const result = await executeReviewCommand((database) =>
     pauseCampaign(database, {
       actorAuthUserId: actor.authUserId,
@@ -232,6 +237,10 @@ export async function resumeCampaignAction(
   );
   if (!input.success)
     return state({ code: "invalid-request", status: "error" });
+
+  if (!campaignReleaseRuntimeAvailable) {
+    return state({ code: "unavailable", status: "error" });
+  }
 
   const result = await executeReviewCommand((database) =>
     resumeCampaign(database, {

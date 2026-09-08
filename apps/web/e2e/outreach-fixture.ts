@@ -70,6 +70,34 @@ export type OutreachFixture = Readonly<{
   warmingInboxEmail: string | null;
 }>;
 
+export async function readCampaignExecutionState(
+  roleId: string,
+): Promise<Readonly<{ status: string; transitionCount: number }>> {
+  return withOwnerClient(
+    "provena_browser_campaign_execution_read",
+    async (client) => {
+      const result = await client.query<{
+        status: string;
+        transition_count: number;
+      }>(
+        `select c.status::text as status,
+              count(t.id)::integer as transition_count
+         from app.campaigns c
+         left join app.provider_campaign_transitions t on t.campaign_id = c.id
+        where c.role_id = $1::uuid
+        group by c.id, c.status`,
+        [roleId],
+      );
+      const row = result.rows[0];
+      if (row === undefined) throw new Error("Synthetic campaign missing");
+      return Object.freeze({
+        status: row.status,
+        transitionCount: row.transition_count,
+      });
+    },
+  );
+}
+
 const fixtureFailureMessage = "Synthetic outreach fixture setup failed.";
 const missingPolicyMessage =
   "app.sending_policy holds no row, so the readiness gate has no threshold.";

@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 
 import messages from "../messages/en.json";
+import { campaignReleaseRuntimeAvailable } from "../src/features/outreach/campaign-runtime-availability";
 import { test } from "./authenticated-test";
 import { createOutreachFixture } from "./outreach-fixture";
 import { sequenceCard } from "./outreach-page";
@@ -12,6 +13,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     page,
     syntheticSession,
   }, testInfo) => {
+    test.skip(
+      !campaignReleaseRuntimeAvailable,
+      "Campaign release runtime is intentionally unavailable.",
+    );
     const fixture = await createOutreachFixture(
       "live",
       syntheticSession.ids.memberId,

@@ -7,9 +7,11 @@ import { test } from "./authenticated-test";
 import {
   createOutreachFixture,
   markSequenceClientReviewed,
+  readCampaignExecutionState,
 } from "./outreach-fixture";
 
 const launch = messages.Product.Outreach.sending.launch;
+const sendingFeedback = messages.Product.Outreach.sending.feedback;
 const cases: readonly Readonly<{
   title: string;
   statuses: readonly CampaignMembershipStatus[];
@@ -137,34 +139,35 @@ for (const scenario of cases) {
 
     if (scenario.eligible) {
       await expect(memberGate).toBeChecked();
-      await expect(button).toBeEnabled();
-      await button.click();
-      await expect(
-        page.getByText(launch.liveTitle, { exact: true }),
-      ).toBeVisible();
-      await page.reload();
-      await expect(
-        page.getByText(launch.liveTitle, { exact: true }),
-      ).toBeVisible();
     } else {
       await expect(memberGate).not.toBeChecked();
-      await expect(button).toBeDisabled();
-      // Force the existing form to prove that the protected command, rather
-      // than disabled presentation alone, refuses this same count operand.
-      await button.evaluate((element: HTMLButtonElement) => {
-        element.disabled = false;
-      });
-      await button.click();
-      const refusal = page
-        .getByRole("alert")
-        .filter({ hasText: launch.feedback.blockedTitle });
-      await expect(refusal).toContainText(launch.reasons.noMembers);
-      await page.reload();
-      await expect(
-        gates.getByText(scenario.detail, { exact: true }),
-      ).toBeVisible();
-      await expect(button).toBeDisabled();
     }
+
+    await expect(button).toBeDisabled();
+    await expect(
+      page.getByText(launch.runtimeUnavailableDescription, { exact: true }),
+    ).toBeVisible();
+    const before = await readCampaignExecutionState(fixture.roleId);
+
+    // Force the existing form to prove that the Server Action, rather than
+    // disabled presentation alone, refuses every launch while the matching
+    // release runtime is absent.
+    await button.evaluate((element: HTMLButtonElement) => {
+      element.disabled = false;
+    });
+    await button.click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: sendingFeedback.unavailable }),
+    ).toContainText(sendingFeedback.unavailable);
+    expect(await readCampaignExecutionState(fixture.roleId)).toEqual(before);
+
+    await page.reload();
+    await expect(
+      gates.getByText(scenario.detail, { exact: true }),
+    ).toBeVisible();
+    await expect(button).toBeDisabled();
+    expect(await readCampaignExecutionState(fixture.roleId)).toEqual(before);
+    expect(before).toEqual({ status: "draft", transitionCount: 0 });
   });
 }
 

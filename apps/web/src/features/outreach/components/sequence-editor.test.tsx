@@ -12,6 +12,9 @@ const reviewActions = vi.hoisted(() => ({
   setCampaignClientReviewAction: vi.fn(),
 }));
 vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
+vi.mock("@/features/outreach/campaign-runtime-availability", () => ({
+  campaignReleaseRuntimeAvailable: true,
+}));
 
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -487,6 +490,42 @@ describe("the paused card's resume", () => {
   beforeEach(() => {
     actions.saveCampaignSequenceAction.mockReset();
     reviewActions.resumeCampaignAction.mockReset();
+  });
+
+  it("keeps Save only available and refuses a forged resume intent before saving", async () => {
+    renderWithIntl(
+      <SequenceEditor
+        preview={previewContext}
+        runtimeAvailable={false}
+        view={view(undefined, true)}
+      />,
+    );
+
+    const form = editorForm();
+    const intent = document.createElement("input");
+    intent.name = "intent";
+    intent.value = "resume";
+    form.append(intent);
+
+    expect(
+      within(form).getByRole("button", {
+        name: sequence.resume.saveAndResume,
+      }),
+    ).toBeDisabled();
+    expect(
+      within(form).getByRole("button", { name: sequence.resume.saveOnly }),
+    ).toBeEnabled();
+    expect(screen.getByText(sequence.resume.runtimeUnavailable)).toBeVisible();
+
+    fireEvent.submit(form);
+    await waitFor(() =>
+      expect(within(form).getByRole("alert")).toHaveTextContent(
+        sequence.review.feedback.unavailable,
+      ),
+    );
+    expect(actions.saveCampaignSequenceAction).not.toHaveBeenCalled();
+    expect(reviewActions.resumeCampaignAction).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("saves, then resumes against the version the save wrote", async () => {

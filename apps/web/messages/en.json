@@ -2513,6 +2513,7 @@
           "saveAndResume": "Save, mark reviewed & resume",
           "saveOnly": "Save only",
           "pending": "Resuming…",
+          "runtimeUnavailable": "Resuming is unavailable until the sending runtime is deployed. You can still save this copy without resuming.",
           "feedback": {
             "refusedTitle": "This campaign was not resumed",
             "resumed": "Saved as version {version, number} and resumed. Nothing was lost; this version is the one going out."
@@ -2750,6 +2751,9 @@
           "gatesLegend": "Campaign launch gates",
           "action": "Launch campaign",
           "pending": "Launching…",
+          "runtimeUnavailableTitle": "Sending is not connected yet",
+          "runtimeUnavailableDescription": "The campaign release worker is not available in this deployment. Launch stays blocked even when every campaign gate is complete.",
+          "runtimeUnavailableFooter": "Launch will be available after the sending runtime is deployed.",
           "readyFooter": "All launch gates are complete.",
           "blockedFooter": "{count, plural, one {# gate is} other {# gates are}} not met.",
           "gates": {
@@ -2792,6 +2796,7 @@
           "evidenceUnavailableTitle": "Sending has not been confirmed",
           "evidenceUnavailableDescription": "Provena records that this campaign was launched. It does not record what any mailbox released, sent or had delivered, so this card cannot show today's counts or confirm that an email has gone out.",
           "controlsUnavailable": "The sequence could not be read, so pausing and resuming are unavailable here. Reload the page; nothing has been changed.",
+          "controlsRuntimeUnavailable": "Campaign controls are unavailable until the sending runtime is deployed. Nothing has been changed.",
           "paused": {
             "description": "Nothing is sending while this campaign is paused.",
             "alertTitle": "Paused to edit — nothing is sending",

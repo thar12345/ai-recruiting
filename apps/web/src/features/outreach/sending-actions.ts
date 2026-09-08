@@ -29,6 +29,7 @@ import {
   type SendingDomainAvailability,
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { requestSendingOrderCheck } from "@/lib/workflows/sending-orders-client";
 
@@ -603,6 +604,14 @@ export async function launchCampaignAction(
     exactFormData(formData, new Set(["campaignId", "lockVersion", "roleId"])),
   );
   if (!input.success) return state({ code: "invalid-order", status: "error" });
+
+  // M9 persists launch and release intent, but it is unsafe to admit that
+  // intent until the matching release consumer and recovery path are live.
+  // Keep this refusal in the action as well as the card so a direct POST
+  // cannot move the campaign into a state no deployed worker can execute.
+  if (!campaignReleaseRuntimeAvailable) {
+    return state({ code: "unavailable", status: "error" });
+  }
 
   const result = await executeSendingCommand((database) =>
     launchCampaign(database, {

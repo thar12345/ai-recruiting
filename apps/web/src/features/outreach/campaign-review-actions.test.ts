@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  campaignReleaseRuntimeAvailable: true,
   close: vi.fn(),
   createDatabase: vi.fn(),
   pauseCampaign: vi.fn(),
@@ -11,6 +12,12 @@ const mocks = vi.hoisted(() => ({
   resumeCampaign: vi.fn(),
   revalidatePath: vi.fn(),
   setCampaignClientReview: vi.fn(),
+}));
+
+vi.mock("@/features/outreach/campaign-runtime-availability", () => ({
+  get campaignReleaseRuntimeAvailable() {
+    return mocks.campaignReleaseRuntimeAvailable;
+  },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -244,6 +251,7 @@ describe("the client-review commands", () => {
 
 describe("pausing and resuming", () => {
   beforeEach(() => {
+    mocks.campaignReleaseRuntimeAvailable = true;
     mocks.requireActiveMember.mockResolvedValue({
       authUserId: actorAuthUserId,
       id: actorMemberId,
@@ -258,6 +266,21 @@ describe("pausing and resuming", () => {
       resumeCampaign: mocks.resumeCampaign,
       setCampaignClientReview: mocks.setCampaignClientReview,
     });
+  });
+
+  it("fails closed before opening the database while campaign execution is unavailable", async () => {
+    mocks.campaignReleaseRuntimeAvailable = false;
+    mocks.createDatabase.mockReset();
+
+    await expect(
+      pauseCampaignAction(idleCampaignReviewState, pauseForm()),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+    await expect(
+      resumeCampaignAction(idleCampaignReviewState, resumeForm()),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+    expect(mocks.pauseCampaign).not.toHaveBeenCalled();
+    expect(mocks.resumeCampaign).not.toHaveBeenCalled();
   });
 
   it("pauses against the lock version the card was rendered with", async () => {

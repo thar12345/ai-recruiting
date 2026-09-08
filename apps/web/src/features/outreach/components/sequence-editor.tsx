@@ -50,6 +50,7 @@ import {
 import { resumeCampaignAction } from "@/features/outreach/campaign-review-actions";
 import { RetickReviewDialog } from "@/features/outreach/components/retick-review-dialog";
 import { idleCampaignReviewState } from "@/features/outreach/campaign-review-action-state";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
 import type { CampaignPreviewContext } from "@/features/outreach/sequence-preview-model";
 import {
   idleSequenceMutationState,
@@ -188,12 +189,14 @@ function SaveButton({ disabled }: Readonly<{ disabled: boolean }>) {
  * leaves the launched one alone -- which is why no third command exists.
  */
 function ResumeButtons({
-  disabled,
+  resumeDisabled,
+  saveDisabled,
   onResume,
   onSaveOnly,
   buttonRef,
 }: Readonly<{
-  disabled: boolean;
+  resumeDisabled: boolean;
+  saveDisabled: boolean;
   onResume: () => void;
   onSaveOnly: () => void;
   buttonRef: RefObject<HTMLButtonElement | null>;
@@ -204,7 +207,7 @@ function ResumeButtons({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button
-        disabled={disabled || pending}
+        disabled={resumeDisabled || pending}
         onClick={onResume}
         ref={buttonRef}
         type="button"
@@ -221,7 +224,7 @@ function ResumeButtons({
         {pending ? t("resume.pending") : t("resume.saveAndResume")}
       </Button>
       <Button
-        disabled={disabled || pending}
+        disabled={saveDisabled || pending}
         onClick={onSaveOnly}
         type="submit"
         variant="outline"
@@ -393,9 +396,12 @@ type BodyPreview = Readonly<{
 
 export function SequenceEditor({
   preview,
+  runtimeAvailable = campaignReleaseRuntimeAvailable,
   view,
 }: Readonly<{
   preview: CampaignPreviewContext;
+  /** Test seam until the reviewed release runtime is deployed. */
+  runtimeAvailable?: boolean;
   view: CampaignSequenceView;
 }>) {
   const t = useTranslations("Product.Outreach.sequence");
@@ -594,6 +600,15 @@ export function SequenceEditor({
       const roleId = formData.get("roleId");
       if (typeof roleId !== "string")
         return { status: "error", code: "invalid-request" } as const;
+      // The combined control is client orchestration over two Server Actions.
+      // Refuse before Save as well as disabling the button so a crafted form
+      // cannot persist half of "Save, mark reviewed & resume".
+      if (resume && !runtimeAvailable) {
+        return {
+          code: "unavailable",
+          status: "resume-error",
+        } as const;
+      }
       // The documents are read here rather than remembered: a body nobody has
       // typed into since the page loaded has no captured markup, and reading
       // the DOM during render or in an effect is neither allowed nor honest
@@ -883,16 +898,23 @@ export function SequenceEditor({
           {view.summaryLine.kind === "paused_for_editing" ? (
             <ResumeButtons
               buttonRef={resumeButtonRef}
-              disabled={!dayOffsetsValid || pending}
               onResume={reviewBeforeResume}
               onSaveOnly={() => {
                 setResumeReview(null);
               }}
+              resumeDisabled={!runtimeAvailable || !dayOffsetsValid || pending}
+              saveDisabled={!dayOffsetsValid || pending}
             />
           ) : (
             <SaveButton disabled={!dayOffsetsValid} />
           )}
         </div>
+
+        {view.summaryLine.kind === "paused_for_editing" && !runtimeAvailable ? (
+          <p className="text-xs text-muted-foreground">
+            {t("resume.runtimeUnavailable")}
+          </p>
+        ) : null}
 
         {dayOffsetsValid ? null : (
           <p className="text-xs text-muted-foreground">

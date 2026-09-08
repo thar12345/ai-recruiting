@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { campaignReleaseRuntimeAvailable } from "../src/features/outreach/campaign-runtime-availability";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
@@ -127,6 +128,10 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     page,
     syntheticSession,
   }, testInfo) => {
+    test.skip(
+      !campaignReleaseRuntimeAvailable,
+      "Campaign release runtime is intentionally unavailable.",
+    );
     const fixture = await createOutreachFixture(
       "live",
       syntheticSession.ids.memberId,
@@ -222,6 +227,10 @@ test.describe("client-reviewing a sequence, and pausing to edit it", () => {
     page,
     syntheticSession,
   }) => {
+    test.skip(
+      !campaignReleaseRuntimeAvailable,
+      "Campaign release runtime is intentionally unavailable.",
+    );
     const fixture = await createOutreachFixture(
       "live",
       syntheticSession.ids.memberId,

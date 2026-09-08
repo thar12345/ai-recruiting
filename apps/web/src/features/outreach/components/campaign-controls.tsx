@@ -12,6 +12,7 @@ import {
 } from "@/features/outreach/campaign-review-actions";
 import { ClientReviewFeedback } from "@/features/outreach/components/client-review-section";
 import type { CampaignControlTarget } from "@/features/outreach/sequence-view-model";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
 
 /**
  * `screens.md` SC5 and decision M1. A launched campaign is read-only with one
@@ -29,8 +30,10 @@ import type { CampaignControlTarget } from "@/features/outreach/sequence-view-mo
 
 export function PauseCampaignForm({
   control,
-}: Readonly<{ control: CampaignControlTarget }>) {
+  runtimeAvailable = campaignReleaseRuntimeAvailable,
+}: Readonly<{ control: CampaignControlTarget; runtimeAvailable?: boolean }>) {
   const t = useTranslations("Product.Outreach.sequence.live");
+  const tControls = useTranslations("Product.Outreach.sending.launch");
   const feedbackId = useId();
   const [state, action, pending] = useActionState(
     pauseCampaignAction,
@@ -43,7 +46,11 @@ export function PauseCampaignForm({
         <input name="campaignId" type="hidden" value={control.campaignId} />
         <input name="lockVersion" type="hidden" value={control.lockVersion} />
         <input name="roleId" type="hidden" value={control.roleId} />
-        <Button disabled={pending} type="submit" variant="outline">
+        <Button
+          disabled={pending || !runtimeAvailable}
+          type="submit"
+          variant="outline"
+        >
           {pending ? (
             <LoaderCircleIcon
               aria-hidden="true"
@@ -56,6 +63,11 @@ export function PauseCampaignForm({
           {pending ? t("pausePending") : t("pause")}
         </Button>
       </form>
+      {!runtimeAvailable ? (
+        <p className="text-xs text-muted-foreground">
+          {tControls("controlsRuntimeUnavailable")}
+        </p>
+      ) : null}
       <ClientReviewFeedback id={feedbackId} state={state} />
     </div>
   );
@@ -63,8 +75,10 @@ export function PauseCampaignForm({
 
 export function ResumeCampaignForm({
   control,
-}: Readonly<{ control: CampaignControlTarget }>) {
+  runtimeAvailable = campaignReleaseRuntimeAvailable,
+}: Readonly<{ control: CampaignControlTarget; runtimeAvailable?: boolean }>) {
   const t = useTranslations("Product.Outreach.sending.launch.resume");
+  const tControls = useTranslations("Product.Outreach.sending.launch");
   const feedbackId = useId();
   const noteId = useId();
   const [state, action, pending] = useActionState(
@@ -83,7 +97,7 @@ export function ResumeCampaignForm({
         <input name="versionId" type="hidden" value={versionId ?? ""} />
         <Button
           {...(versionId === null ? { "aria-describedby": noteId } : {})}
-          disabled={pending || versionId === null}
+          disabled={pending || versionId === null || !runtimeAvailable}
           type="submit"
         >
           {pending ? (
@@ -98,6 +112,11 @@ export function ResumeCampaignForm({
           {pending ? t("pending") : t("action")}
         </Button>
       </form>
+      {!runtimeAvailable ? (
+        <p className="text-xs text-muted-foreground">
+          {tControls("controlsRuntimeUnavailable")}
+        </p>
+      ) : null}
       {/* Resuming fences on the version it read. Without one the command would
           be refused, so the button says so in words rather than by being dim. */}
       {versionId === null ? (

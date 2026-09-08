@@ -8,11 +8,13 @@ import {
   countMailboxIntents,
   countSetupIntents,
   createOutreachFixture,
+  readCampaignExecutionState,
   type OutreachFixture,
   type OutreachFixtureState,
 } from "./outreach-fixture";
 
 const sending = englishMessages.Product.Outreach.sending;
+const sendingFeedback = sending.feedback;
 const register = englishMessages.Product.Company.infrastructure;
 
 /**
@@ -303,11 +305,10 @@ test.describe("outreach sending setup", () => {
     );
   });
 
-  // PRD V1-OUT-4: the block is enforced in the server action, not by the
-  // disabled button. This strips the attribute and submits the real form, which
-  // is the closest a browser test gets to a direct call, and asserts the
-  // refusal names the unmet operand.
-  test("refuses a launch on a warming inbox even when the button is forced", async ({
+  // The absent release runtime takes precedence over every preparation gate.
+  // Stripping the disabled attribute still reaches the Server Action, which
+  // must leave the campaign and provider-transition ledger untouched.
+  test("refuses a launch on a warming inbox while execution is unavailable", async ({
     page,
     syntheticSession,
   }) => {
@@ -321,6 +322,7 @@ test.describe("outreach sending setup", () => {
           name: sending.launch.action,
         });
         await expect(launch).toBeDisabled();
+        const before = await readCampaignExecutionState(fixture.roleId);
         await launch.evaluate((element: HTMLButtonElement) => {
           element.disabled = false;
         });
@@ -328,21 +330,20 @@ test.describe("outreach sending setup", () => {
 
         const refusal = page
           .getByRole("alert")
-          .filter({ hasText: sending.launch.feedback.blockedTitle });
-        await expect(refusal).toContainText(
-          sending.launch.feedback.blockedTitle,
+          .filter({ hasText: sendingFeedback.unavailable });
+        await expect(refusal).toContainText(sendingFeedback.unavailable);
+        expect(await readCampaignExecutionState(fixture.roleId)).toEqual(
+          before,
         );
-        await expect(refusal).toContainText(
-          `health 61, needs ${String(fixture.minimumHealthScore)}`,
-        );
-        // The refusal must not imply the warm-up gate is the only one.
-        await expect(refusal).toContainText(/client-reviewed/iu);
-        await expect(refusal).toContainText(sending.launch.reasons.noMembers);
 
         await page.reload();
         await expect(
           launchGate(page, sending.launch.gates.warmedInbox),
         ).not.toBeChecked();
+        expect(await readCampaignExecutionState(fixture.roleId)).toEqual(
+          before,
+        );
+        expect(before).toEqual({ status: "draft", transitionCount: 0 });
       },
     );
   });

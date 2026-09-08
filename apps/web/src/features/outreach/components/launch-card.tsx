@@ -43,6 +43,8 @@ import type { OutreachSendingView } from "@/features/outreach/sending-view-model
 import type { CampaignControlTarget } from "@/features/outreach/sequence-view-model";
 import { countOutreachMembers, type CampaignLaunchGate } from "@provena/domain";
 
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
+
 /**
  * PRD V1-OUT-4. The button being disabled is a courtesy; the refusal lives in
  * `launchCampaignAction` and in `private.launch_campaign`, so a direct POST on
@@ -251,7 +253,11 @@ export function LaunchStoppedCard() {
 /** `screens.md` SS8 and decision M1: the campaign is resumed from here. */
 function LaunchPausedCard({
   control,
-}: Readonly<{ control: CampaignControlTarget | null }>) {
+  runtimeAvailable,
+}: Readonly<{
+  control: CampaignControlTarget | null;
+  runtimeAvailable: boolean;
+}>) {
   const t = useTranslations("Product.Outreach.sending.launch");
 
   return (
@@ -277,7 +283,10 @@ function LaunchPausedCard({
         {control === null ? (
           <ControlsUnavailable />
         ) : (
-          <ResumeCampaignForm control={control} />
+          <ResumeCampaignForm
+            control={control}
+            runtimeAvailable={runtimeAvailable}
+          />
         )}
       </CardFooter>
     </Card>
@@ -287,9 +296,11 @@ function LaunchPausedCard({
 /** `screens.md` SS5, less every line the stored data cannot support. */
 function LaunchLiveCard({
   control,
+  runtimeAvailable,
   view,
 }: Readonly<{
   control: CampaignControlTarget | null;
+  runtimeAvailable: boolean;
   view: OutreachSendingView;
 }>) {
   const t = useTranslations("Product.Outreach.sending.launch");
@@ -322,7 +333,10 @@ function LaunchLiveCard({
         {control === null ? (
           <ControlsUnavailable />
         ) : (
-          <PauseCampaignForm control={control} />
+          <PauseCampaignForm
+            control={control}
+            runtimeAvailable={runtimeAvailable}
+          />
         )}
       </CardFooter>
     </Card>
@@ -332,11 +346,14 @@ function LaunchLiveCard({
 export function LaunchCard({
   control = null,
   roleArchived = false,
+  runtimeAvailable = campaignReleaseRuntimeAvailable,
   view,
 }: Readonly<{
   /** The pause/resume operands, or null when the sequence read failed. */
   control?: CampaignControlTarget | null;
   roleArchived?: boolean;
+  /** Test seam until the reviewed release runtime is deployed. */
+  runtimeAvailable?: boolean;
   view: OutreachSendingView;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
@@ -354,7 +371,9 @@ export function LaunchCard({
   const clientReviewMet = !view.launchGates.includes("client_review");
   const publishedMet = !view.launchGates.includes("published_members");
   const canSubmit =
-    view.campaignId !== null && view.campaignLockVersion !== null;
+    runtimeAvailable &&
+    view.campaignId !== null &&
+    view.campaignLockVersion !== null;
 
   function detailFor(gate: (typeof gateOrder)[number]): string {
     switch (gate) {
@@ -424,9 +443,19 @@ export function LaunchCard({
   // launch here, and the Role's own status is readable when the campaign is
   // not.
   if (roleArchived || view.state === "stopped") return <LaunchStoppedCard />;
-  if (view.state === "paused") return <LaunchPausedCard control={control} />;
+  if (view.state === "paused") {
+    return (
+      <LaunchPausedCard control={control} runtimeAvailable={runtimeAvailable} />
+    );
+  }
   if (view.state === "live") {
-    return <LaunchLiveCard control={control} view={view} />;
+    return (
+      <LaunchLiveCard
+        control={control}
+        runtimeAvailable={runtimeAvailable}
+        view={view}
+      />
+    );
   }
 
   return (
@@ -451,6 +480,15 @@ export function LaunchCard({
             ))}
           </FieldGroup>
         </FieldSet>
+        {!runtimeAvailable ? (
+          <Alert variant="warning" role="status">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertTitle>{t("launch.runtimeUnavailableTitle")}</AlertTitle>
+            <AlertDescription>
+              {t("launch.runtimeUnavailableDescription")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <LaunchFeedback id={feedbackId} state={state} />
       </CardContent>
       <CardFooter className="flex-wrap gap-3">
@@ -469,9 +507,11 @@ export function LaunchCard({
           <LaunchButton disabled={!canSubmit || view.launchGates.length > 0} />
         </form>
         <p className="text-xs text-muted-foreground">
-          {view.launchGates.length === 0
-            ? t("launch.readyFooter")
-            : t("launch.blockedFooter", { count: view.launchGates.length })}
+          {!runtimeAvailable
+            ? t("launch.runtimeUnavailableFooter")
+            : view.launchGates.length === 0
+              ? t("launch.readyFooter")
+              : t("launch.blockedFooter", { count: view.launchGates.length })}
         </p>
       </CardFooter>
     </Card>

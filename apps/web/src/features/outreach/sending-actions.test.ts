@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   addRoleSendingMailbox: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
+  launchCampaign: vi.fn(),
   redirect: vi.fn(),
   requestSendingOrderCheck: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock("server-only", () => ({}));
 
 vi.mock("@provena/application", () => ({
   addRoleSendingMailbox: mocks.addRoleSendingMailbox,
-  launchCampaign: vi.fn(),
+  launchCampaign: mocks.launchCampaign,
   retireRoleSending: mocks.retireRoleSending,
   setupRoleSending: mocks.setupRoleSending,
   updateSendingInboxIdentity: mocks.updateSendingInboxIdentity,
@@ -54,6 +55,7 @@ import { idleSendingMutationState } from "./sending-action-state";
 import {
   addRoleSendingMailboxAction,
   checkSendingDomainAction,
+  launchCampaignAction,
   retireRoleSendingAction,
   setupRoleSendingAction,
   updateSendingInboxIdentityAction,
@@ -66,6 +68,30 @@ const idempotencyKey = "00000000-0000-4000-8000-000000000401";
 const database = Object.freeze({ close: mocks.close });
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+describe("the campaign launch action", () => {
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.createDatabase.mockReset();
+    mocks.launchCampaign.mockReset();
+  });
+
+  it("fails closed before opening the database while the release runtime is unavailable", async () => {
+    const form = new FormData();
+    form.append("campaignId", "00000000-0000-4000-8000-000000000501");
+    form.append("lockVersion", "0");
+    form.append("roleId", roleId);
+
+    await expect(
+      launchCampaignAction(idleSendingMutationState, form),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+    expect(mocks.launchCampaign).not.toHaveBeenCalled();
+  });
+});
 
 function inbox(overrides: Record<string, unknown> = {}) {
   return {

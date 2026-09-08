@@ -848,6 +848,7 @@ describe("LaunchCard", () => {
   it("shows the eligible count rather than the mixed campaign total", () => {
     renderWithIntl(
       <LaunchCard
+        runtimeAvailable
         view={view({
           memberCounts: {
             ...emptyMemberCounts,
@@ -870,7 +871,7 @@ describe("LaunchCard", () => {
   // PRD V1-OUT-4 is a hard block, and PRD V1-OUT-28/16 are separate blocks. The
   // card must not imply the warm-up gate is the only one.
   it("shows all three gates and disables launch while any is unmet", () => {
-    renderWithIntl(<LaunchCard view={view()} />);
+    renderWithIntl(<LaunchCard runtimeAvailable view={view()} />);
 
     expect(screen.getByLabelText("Warmed mailbox")).toBeChecked();
     expect(screen.getByLabelText("Client reviewed")).not.toBeChecked();
@@ -940,6 +941,7 @@ describe("LaunchCard", () => {
   it("enables launch only when no gate remains", () => {
     renderWithIntl(
       <LaunchCard
+        runtimeAvailable
         view={view({
           launchGates: Object.freeze([]),
           memberCounts: { ...emptyMemberCounts, eligible: 22 },
@@ -951,6 +953,27 @@ describe("LaunchCard", () => {
       screen.getByRole("button", { name: "Launch campaign" }),
     ).toBeEnabled();
     expect(screen.getByText("All launch gates are complete.")).toBeVisible();
+  });
+
+  it("keeps launch unavailable until the campaign release runtime is deployed", () => {
+    renderWithIntl(
+      <LaunchCard
+        view={view({
+          launchGates: Object.freeze([]),
+          memberCounts: { ...emptyMemberCounts, eligible: 22 },
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Launch campaign" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /campaign release worker is not available/iu,
+    );
+    expect(
+      screen.queryByText("All launch gates are complete."),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps launch disabled when there is no campaign to launch", () => {
@@ -976,6 +999,7 @@ describe("LaunchCard", () => {
     renderWithIntl(
       <LaunchCard
         control={control()}
+        runtimeAvailable
         view={view({ launchGates: Object.freeze([]), state: "live" })}
       />,
     );
@@ -999,11 +1023,28 @@ describe("LaunchCard", () => {
     renderWithIntl(
       <LaunchCard
         control={control()}
+        runtimeAvailable
         view={view({ launchGates: Object.freeze([]), state: "live" })}
       />,
     );
 
     expect(screen.getByRole("button", { name: "Pause to edit" })).toBeEnabled();
+  });
+
+  it("blocks pause while campaign execution is unavailable", () => {
+    renderWithIntl(
+      <LaunchCard
+        control={control()}
+        view={view({ launchGates: Object.freeze([]), state: "live" })}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Pause to edit" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/campaign controls are unavailable/iu),
+    ).toBeVisible();
   });
 
   it("says why the campaign cannot be paused when the sequence is unreadable", () => {
@@ -1027,6 +1068,7 @@ describe("LaunchCard", () => {
     renderWithIntl(
       <LaunchCard
         control={control()}
+        runtimeAvailable
         view={view({
           launchGates: Object.freeze([]),
           state: "paused",
@@ -1042,6 +1084,24 @@ describe("LaunchCard", () => {
     expect(
       screen.queryByText("The campaign is launched"),
     ).not.toBeInTheDocument();
+  });
+
+  it("blocks resume while campaign execution is unavailable", () => {
+    renderWithIntl(
+      <LaunchCard
+        control={control()}
+        view={view({
+          launchGates: Object.freeze([]),
+          state: "paused",
+          summaryLine: Object.freeze({ kind: "paused" }),
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
+    expect(
+      screen.getByText(/campaign controls are unavailable/iu),
+    ).toBeVisible();
   });
 
   // Resuming fences on the version it read; without one the command would be
