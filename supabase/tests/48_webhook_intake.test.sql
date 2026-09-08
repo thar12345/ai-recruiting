@@ -10,7 +10,7 @@
 -- producing results, and only a declared plan makes the missing ones visible:
 -- with no_plan() the count is emitted by finish(), which a raise never reaches.
 begin;
-select plan(78);
+select plan(81);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.wh(n integer) returns uuid language sql immutable as $fn$
@@ -708,6 +708,47 @@ select throws_ok(
   '23503',
   null,
   'a task cannot name a delivery that does not exist');
+
+-- The two assertions above both passed while nothing could write the column:
+-- `raise_operator_task` validated `p_subject_id` and then discarded it. So the
+-- writer is asserted through the command rather than through a direct insert,
+-- which is the only form that would have failed before.
+set local role provena_worker;
+insert into wh_final
+select 'unmatchedtask',
+  private.raise_operator_task(
+    'sending_attention',
+    'webhook_unmatched:' || (select inbox_id from wh_pick where label = 'held4'),
+    'webhook_inbox',
+    (select inbox_id from wh_pick where label = 'held4'),
+    'webhook_identity_unmatched')::text;
+insert into wh_final
+select 'otherdomaintask',
+  private.raise_operator_task(
+    'provider_failure', '48-other-subject', 'sending_domain',
+    '48000000-0000-4000-8000-000000000030', 'provider_unavailable')::text;
+set local role provena_migrator;
+
+select is(
+  (select webhook_inbox_id from app.operator_tasks
+   where id = (select outcome from wh_final where label = 'unmatchedtask')::uuid),
+  (select inbox_id from wh_pick where label = 'held4'),
+  'a task raised for a webhook subject records the delivery it could not place');
+
+select is(
+  (select webhook_inbox_id from app.operator_tasks
+   where id = (select outcome from wh_final where label = 'otherdomaintask')::uuid),
+  null,
+  'a task raised for any other subject records no delivery, so existing callers are unchanged');
+
+select ok(
+  pg_catalog.has_function_privilege(
+    'provena_worker', 'private.raise_operator_task(text,text,text,uuid,text)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege(
+    'provena_web', 'private.raise_operator_task(text,text,text,uuid,text)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege(
+    'authenticated', 'private.raise_operator_task(text,text,text,uuid,text)', 'EXECUTE'),
+  'replacing the task writer preserved its grants rather than re-deriving them');
 
 select * from finish();
 rollback;

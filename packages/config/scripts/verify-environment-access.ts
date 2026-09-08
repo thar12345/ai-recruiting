@@ -174,6 +174,14 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/database/verify-pg-catalog-names.ts",
     new Set(["argv", "exitCode"]),
   ],
+  [
+    "scripts/database/verify-migration-writers.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/database/verify-outbox-event-producers.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-prompts.ts", new Set(["argv", "exitCode"])],
@@ -1559,6 +1567,16 @@ function verifyRuleFixtures(): number {
     },
     {
       path: "scripts/database/verify-drift.ts",
+      source:
+        "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
+    },
+    {
+      path: "scripts/database/verify-migration-writers.ts",
+      source:
+        "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
+    },
+    {
+      path: "scripts/database/verify-outbox-event-producers.ts",
       source:
         "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
     },

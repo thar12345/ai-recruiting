@@ -183,9 +183,13 @@ create table app.sending_observations (
     end) is true)
 );
 
+-- Named on the terminal side for the same reason as the handoff index below: a
+-- state added later is unknown to this predicate, and naming the live side would
+-- drop it from the queue of facts awaiting a consumer. Naming the terminal side
+-- means an unknown state reads as still awaiting one.
 create index sending_observations_pending_idx
   on app.sending_observations (application_state, occurred_at, id)
-  where application_state = 'pending';
+  where application_state not in ('applied', 'not_applicable');
 create index sending_observations_enrollment_idx
   on app.sending_observations (sequence_enrollment_id, occurred_at, id)
   where sequence_enrollment_id is not null;
@@ -307,9 +311,16 @@ create table app.reply_classification_handoffs (
     or acknowledged_generation <= dispatch_generation) is true)
 );
 
+-- Named on the side the contract closes, not the side that is live. A partial
+-- index enumerating the live states silently narrows when a state is added: the
+-- scanner that reads through it stops offering work in the new state, which for
+-- durable pending work means the handoff is forgotten rather than retried.
+-- `reply_classification_handoffs_ack_check` ties `accepted` to having an
+-- acknowledgement, so acceptance is closed by contract and safe to name; an
+-- unrecognised state then reads as still-due, which waits rather than forgets.
 create index reply_classification_handoffs_due_idx
   on app.reply_classification_handoffs (state, next_retry_at)
-  where state in ('pending', 'failed');
+  where state <> 'accepted';
 
 comment on table app.reply_classification_handoffs is
   'Durable pending work for Triage, which does not exist yet. A reply and its handoff are written together; the handoff stays pending until Triage acknowledges it for the exact dispatch generation. Publishing the event is not delivery, and no fixture destination is presented as a live one.';
@@ -783,6 +794,98 @@ begin
 end
 $function$;
 
+-- Bind the attribution a webhook send could not carry.
+--
+-- The observed `email_sent` payload has no message id, so every webhook-sourced
+-- send is provisional when it arrives: the fact is recorded with its content
+-- identity and no execution link, and only the reconcile's later read of the
+-- provider's own email resource can say which step it was. This is the command
+-- that settles it, once.
+--
+-- Settling is once by construction. A second settlement naming the same pair is
+-- `already_settled` and writes nothing; one naming a different pair is a
+-- `conflict` rather than a rebind, because two answers to "which step was this"
+-- mean the evidence is wrong rather than that the newer one is right.
+create function private.settle_sending_observation_attribution(
+  p_observation_id uuid,
+  p_sequence_step_execution_id uuid,
+  p_campaign_version_id uuid,
+  p_message_id uuid,
+  p_external_message_id text,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  observation_row app.sending_observations;
+  execution_row app.sequence_step_executions;
+begin
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  -- Stated by the command rather than left to the execution-link check
+  -- constraint, so the caller gets a named outcome instead of an error whose
+  -- message is a constraint name.
+  if observation_row.association_state <> 'attributed' then
+    return query select 'not_attributed'::text;
+    return;
+  end if;
+
+  if observation_row.sequence_step_execution_id is not null
+    or observation_row.campaign_version_id is not null then
+    return query select case
+      when observation_row.sequence_step_execution_id
+             is not distinct from p_sequence_step_execution_id
+        and observation_row.campaign_version_id
+             is not distinct from p_campaign_version_id
+      then 'already_settled' else 'conflict' end;
+    return;
+  end if;
+
+  select * into execution_row
+  from app.sequence_step_executions as execution
+  where execution.id = p_sequence_step_execution_id
+  for update;
+
+  -- The execution has to belong to the enrollment the fact is attributed to and
+  -- to the version being bound. An execution from another enrollment would
+  -- attach this send to someone else's sequence.
+  if not found
+    or execution_row.sequence_enrollment_id
+         is distinct from observation_row.sequence_enrollment_id
+    or execution_row.campaign_version_id is distinct from p_campaign_version_id then
+    return query select 'conflict'::text;
+    return;
+  end if;
+
+  update app.sending_observations as observation
+  set sequence_step_execution_id = p_sequence_step_execution_id,
+      campaign_version_id = p_campaign_version_id
+  where observation.id = p_observation_id;
+
+  if p_message_id is not null then
+    update app.messages as message
+    set external_message_id = p_external_message_id
+    where message.id = p_message_id
+      and message.external_message_id is null;
+
+    update app.sequence_step_executions as execution
+    set status = 'sent',
+        sent_at = coalesce(execution.sent_at, observation_row.occurred_at),
+        message_id = coalesce(execution.message_id, p_message_id)
+    where execution.id = p_sequence_step_execution_id;
+  end if;
+
+  return query select 'settled'::text;
+end
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- Conversations
 -- ---------------------------------------------------------------------------
@@ -795,6 +898,7 @@ language plpgsql security definer set search_path = '' as $function$
 declare
   enrollment_row app.sequence_enrollments;
   candidacy_role_id uuid;
+  enrollment_campaign_id uuid;
   existing app.enrollment_conversations;
   new_conversation_id uuid := pg_catalog.gen_random_uuid();
   new_mapping_id uuid := pg_catalog.gen_random_uuid();
@@ -822,6 +926,13 @@ begin
   from app.candidacies as candidacy
   where candidacy.id = enrollment_row.candidacy_id;
 
+  -- The campaign comes from the enrollment's own version rather than from an
+  -- argument: the caller knows the enrollment, and a campaign supplied beside it
+  -- could disagree with the version the enrollment was released under.
+  select campaign_version.campaign_id into enrollment_campaign_id
+  from app.campaign_versions as campaign_version
+  where campaign_version.id = enrollment_row.campaign_version_id;
+
   if candidacy_role_id is null or enrollment_row.company_id is null then
     return query select 'not_found'::text, null::uuid, null::uuid;
     return;
@@ -831,18 +942,20 @@ begin
   -- dedupe key, so this mapping is what identifies the conversation until real
   -- thread evidence arrives.
   insert into app.conversations (
-    id, company_id, role_id, candidacy_id, channel, provider_connection_id,
-    external_thread_id, status)
+    id, company_id, role_id, candidacy_id, campaign_id, channel,
+    provider_connection_id, external_thread_id, status)
   values (
     new_conversation_id, enrollment_row.company_id, candidacy_role_id,
-    enrollment_row.candidacy_id, enrollment_row.channel,
+    enrollment_row.candidacy_id, enrollment_campaign_id, enrollment_row.channel,
     enrollment_row.provider_connection_id, null, 'open');
 
   insert into app.enrollment_conversations (
-    id, sequence_enrollment_id, conversation_id, company_id, role_id, candidacy_id)
+    id, sequence_enrollment_id, conversation_id, company_id, role_id,
+    candidacy_id, campaign_id)
   values (
     new_mapping_id, p_sequence_enrollment_id, new_conversation_id,
-    enrollment_row.company_id, candidacy_role_id, enrollment_row.candidacy_id);
+    enrollment_row.company_id, candidacy_role_id, enrollment_row.candidacy_id,
+    enrollment_campaign_id);
 
   return query select 'created'::text, new_conversation_id, new_mapping_id;
 end
@@ -1030,6 +1143,110 @@ begin
 end
 $function$;
 
+-- Claim handoffs due for dispatch. Fair rather than merely bounded: ordered
+-- oldest-first so one wedged handoff cannot starve the rest, the same shape the
+-- resource cursor uses.
+--
+-- Bumping the generation is what makes `acknowledge_reply_handoff`'s fencing
+-- mean anything. Without a writer here the stored generation never left its
+-- default, so no acknowledgement could ever be stale and the branch that says
+-- so was unreachable outside a test that supplied the state itself.
+--
+-- Claiming does not lease. A handoff is durable work rather than a running job,
+-- so a crashed publisher leaves a row that is simply due again; the generation
+-- is what tells a late acknowledgement it is answering a superseded dispatch.
+create function private.claim_reply_classification_handoffs(
+  p_batch_size integer,
+  p_now timestamptz)
+returns table (
+  message_id uuid,
+  dispatch_generation integer,
+  dispatch_attempt integer)
+language plpgsql security definer set search_path = '' as $function$
+begin
+  return query
+  with due as (
+    select handoff.message_id
+    from app.reply_classification_handoffs as handoff
+    where handoff.state <> 'accepted'
+      and (handoff.next_retry_at is null or handoff.next_retry_at <= p_now)
+    order by
+      handoff.next_retry_at asc nulls first,
+      handoff.created_at,
+      handoff.message_id
+    limit greatest(p_batch_size, 0)
+    for update skip locked
+  )
+  update app.reply_classification_handoffs as handoff
+  set state = 'pending',
+      dispatch_attempt = handoff.dispatch_attempt + 1,
+      dispatch_generation = handoff.dispatch_generation + 1,
+      next_retry_at = null,
+      updated_at = p_now
+  from due
+  where handoff.message_id = due.message_id
+  returning handoff.message_id, handoff.dispatch_generation, handoff.dispatch_attempt;
+end
+$function$;
+
+-- Settle one dispatch. There is deliberately no path to `accepted` here:
+-- publishing an event is not Triage accepting the work, and only
+-- `acknowledge_reply_handoff` may reach that state. A publisher that could mark
+-- its own output accepted would turn "we told someone" into "someone answered".
+create function private.settle_reply_classification_dispatch(
+  p_message_id uuid,
+  p_dispatch_generation integer,
+  p_error_code text,
+  p_next_retry_at timestamptz,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  handoff_row app.reply_classification_handoffs;
+begin
+  select * into handoff_row
+  from app.reply_classification_handoffs as handoff
+  where handoff.message_id = p_message_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  -- Triage may have answered while the publisher was still in flight. Its
+  -- acknowledgement wins; the publisher's report of its own attempt does not
+  -- reopen it.
+  if handoff_row.state = 'accepted' then
+    return query select 'already_accepted'::text;
+    return;
+  end if;
+
+  if p_dispatch_generation <> handoff_row.dispatch_generation then
+    return query select 'stale_generation'::text;
+    return;
+  end if;
+
+  if p_error_code is null then
+    update app.reply_classification_handoffs as handoff
+    set last_error_code = null,
+        next_retry_at = null,
+        updated_at = p_now
+    where handoff.message_id = p_message_id;
+    return query select 'published'::text;
+    return;
+  end if;
+
+  update app.reply_classification_handoffs as handoff
+  set state = 'failed',
+      last_error_code = p_error_code,
+      next_retry_at = p_next_retry_at,
+      updated_at = p_now
+  where handoff.message_id = p_message_id;
+  return query select 'deferred'::text;
+end
+$function$;
+
 -- Triage's acknowledgement, scoped to the exact dispatch generation it
 -- answered. A late acknowledgement of a superseded generation is history, not
 -- an acceptance of the current one.
@@ -1155,6 +1372,76 @@ end
 $function$;
 
 -- ---------------------------------------------------------------------------
+-- The operator task gains a writer for the subject it already validates
+-- ---------------------------------------------------------------------------
+
+-- M9 widened the accepted subject types to include `webhook_inbox`, but the
+-- insert has always been `(type, status, dedupe_key)`: `p_subject_id` is
+-- validated and then dropped. So the column M12 adds above had no writer, and
+-- the unmatched-identity task could name a type but never the delivery.
+--
+-- `create or replace` rather than drop and create, so the existing execute
+-- grant to `provena_worker` is preserved rather than re-derived from memory —
+-- re-granting by hand is how a role's access gets accidentally widened.
+--
+-- Only a `webhook_inbox` subject gains a stored link, because it is the only
+-- one of the nine accepted types with a column on `app.operator_tasks`. Every
+-- other caller's row is byte-identical to what it was before.
+create or replace function private.raise_operator_task(
+  p_type text,
+  p_dedupe_key text,
+  p_subject_type text,
+  p_subject_id uuid,
+  p_reason_code text
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+declare
+  task_id uuid;
+begin
+  if p_type is null
+    or p_type not in (
+      'post_approval_intro', 'pending_client_chase', 'manual_triage',
+      'provider_failure', 'sending_attention'
+    )
+    or p_dedupe_key is null
+    or pg_catalog.btrim(p_dedupe_key) = ''
+    or pg_catalog.length(p_dedupe_key) > 200
+    or p_subject_type is null
+    or p_subject_type not in (
+      'outbox_event', 'provider_effect', 'sending_domain', 'sending_inbox',
+      'provider_campaign', 'sequence_enrollment', 'webhook_inbox',
+      'mailbox_send_ledger', 'provider_connection'
+    )
+    or p_subject_id is null
+    or p_reason_code is null
+    or p_reason_code !~ '^[a-z0-9][a-z0-9_]{0,63}$' then
+    raise exception using errcode = '22023',
+      message = 'Operator task input is invalid.';
+  end if;
+  insert into app.operator_tasks (type, status, dedupe_key, webhook_inbox_id)
+  values (
+    p_type,
+    'open',
+    p_dedupe_key,
+    case when p_subject_type = 'webhook_inbox' then p_subject_id end)
+  on conflict (dedupe_key) where status = 'open' do nothing
+  returning app.operator_tasks.id into task_id;
+  if task_id is null then
+    select task_row.id into task_id
+    from app.operator_tasks as task_row
+    where task_row.dedupe_key = p_dedupe_key
+      and task_row.status = 'open';
+  end if;
+  return task_id;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
 -- Function privileges
 -- ---------------------------------------------------------------------------
 
@@ -1167,10 +1454,13 @@ revoke all privileges on function
   private.find_enrollment_for_webhook(uuid,uuid,text,uuid),
   private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid),
   private.mark_sending_observation_applied(uuid,timestamptz),
+  private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
   private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
+  private.claim_reply_classification_handoffs(integer,timestamptz),
+  private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz),
   private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz),
   private.settle_sending_resource_cursor(uuid,text,jsonb,timestamptz,text,timestamptz)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -1200,6 +1490,9 @@ grant execute on function
   private.mark_sending_observation_applied(uuid,timestamptz)
   to provena_worker;
 grant execute on function
+  private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz)
+  to provena_worker;
+grant execute on function
   private.ensure_enrollment_conversation(uuid,uuid)
   to provena_worker;
 grant execute on function
@@ -1210,6 +1503,12 @@ grant execute on function
   to provena_worker;
 grant execute on function
   private.acknowledge_reply_handoff(uuid,integer,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.claim_reply_classification_handoffs(integer,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz)
   to provena_worker;
 grant execute on function
   private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz)

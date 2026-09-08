@@ -169,6 +169,35 @@ export type RoleSendingMailboxRequestedEnvelope = z.infer<
   typeof roleSendingMailboxRequestedEnvelopeSchema
 >;
 
+/**
+ * One authenticated webhook delivery landing durably is the producer for this
+ * event, through `private.accept_webhook_event`. `recordId` is the
+ * `app.webhook_inbox` row.
+ *
+ * `providerConnectionId` is the only scope known at accept: no enrollment has
+ * been matched yet, so the aggregate identifiers stay null rather than naming an
+ * owner nobody has established. The processor validates that the connection in
+ * the body agrees with this one before it touches state.
+ *
+ * The envelope is its own schema rather than the shared base because the base is
+ * strict and would refuse the extra field — which it did, for every delivery,
+ * until this was registered.
+ */
+export const webhookProcessRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    causationId: z.null(),
+    companyId: z.null(),
+    outboxEventId: z.uuid(),
+    providerConnectionId: z.uuid(),
+    roleId: z.null(),
+  })
+  .strict();
+
+export type WebhookProcessRequestedEnvelope = z.infer<
+  typeof webhookProcessRequestedEnvelopeSchema
+>;
+
 /** Publish pins the batch and canonical initial outbox UUID; retries retain IDs-only lineage. */
 export const publicationEnrichmentRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -326,7 +355,7 @@ export const outboxEventRegistry: Readonly<
   }),
   "provena/webhook.process.requested.v1": Object.freeze({
     lane: "interactive",
-    schema: outboxEventEnvelopeSchema,
+    schema: webhookProcessRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
 });

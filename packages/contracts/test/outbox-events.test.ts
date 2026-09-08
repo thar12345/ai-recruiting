@@ -443,6 +443,51 @@ describe("validateOutboxEvent", () => {
     }
   });
 
+  /**
+   * `private.accept_webhook_event` builds exactly this payload. It shipped
+   * against the bare strict base, which has no `providerConnectionId`, so every
+   * accepted delivery enqueued an event the dispatcher dead-lettered as a
+   * permanent `invalid_event_payload`. Written as the producer's payload rather
+   * than as a schema exercise, because the producer and the registration
+   * disagreeing is the only way this fails.
+   */
+  it("accepts the payload the webhook accept command builds", () => {
+    const result = validateOutboxEvent(
+      "provena/webhook.process.requested.v1",
+      1,
+      {
+        ...envelope({ companyId: null }),
+        providerConnectionId: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      },
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it("refuses a webhook wake without the connection it routes by", () => {
+    const result = validateOutboxEvent(
+      "provena/webhook.process.requested.v1",
+      1,
+      envelope({ companyId: null }),
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  /**
+   * No enrollment is matched at accept, so an aggregate identifier in this
+   * envelope would be an owner nobody has established.
+   */
+  it("refuses a webhook wake naming an owner no match has established", () => {
+    const result = validateOutboxEvent(
+      "provena/webhook.process.requested.v1",
+      1,
+      {
+        ...envelope(),
+        providerConnectionId: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      },
+    );
+    expect(result.ok).toBe(false);
+  });
+
   it("never echoes a rejected value back to the caller", () => {
     const result = validateOutboxEvent(
       "provena/provider-command.execute.requested.v1",

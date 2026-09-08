@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(87);
+select plan(99);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -811,23 +811,102 @@ select is(
   'applied',
   'recording the reply settled the observation that justified it, in the same transaction');
 
--- Acknowledgement is Triage's, and it is scoped to the dispatch generation.
+-- Redispatch, and the acknowledgement fencing that only means something once
+-- something can move the generation.
+--
+-- Every generation below comes from the claim rather than from a literal. The
+-- earlier version of this block typed `7` against a stored `1`: the assertion
+-- passed, its mutation control failed correctly, and the state it discriminated
+-- could not arise in production because nothing wrote the generation. A literal
+-- in a test is an assertion that some producer can produce that value, and it
+-- is the one assertion the test never makes.
 create temporary table ob_ack(label text primary key, outcome text) on commit drop;
 grant select, insert on ob_ack to provena_web, provena_worker;
+create temporary table ob_dispatch(
+  label text primary key, message_id uuid, generation integer, attempt integer)
+  on commit drop;
+grant select, insert on ob_dispatch to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_dispatch
+select 'first', claimed.message_id, claimed.dispatch_generation, claimed.dispatch_attempt
+from private.claim_reply_classification_handoffs(10, now()) as claimed;
+set local role provena_migrator;
+
+select is((select message_id from ob_dispatch where label = 'first'),
+  (select message_id from ob_reply where label = 'first'),
+  'the pending handoff is claimed for dispatch');
+
+select is((select generation from ob_dispatch where label = 'first'), 2,
+  'claiming moves the dispatch generation off its default, which is what makes the fencing reachable');
+
+select is((select attempt from ob_dispatch where label = 'first'), 1,
+  'and counts the attempt, so an unbounded redispatch loop is visible in the row');
+
+select is(
+  (select state from app.reply_classification_handoffs
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  'pending',
+  'claiming does not accept the work, because publishing is not acknowledgement');
+
+-- Settling a failure defers rather than terminates, and cannot reach accepted.
+set local role provena_worker;
+insert into ob_ack
+select 'deferred', settled.outcome
+from private.settle_reply_classification_dispatch(
+  (select message_id from ob_dispatch where label = 'first'),
+  (select generation from ob_dispatch where label = 'first'),
+  'publish_failed', now() + interval '30 seconds', now()) as settled;
+insert into ob_ack
+select 'settlestale', settled.outcome
+from private.settle_reply_classification_dispatch(
+  (select message_id from ob_dispatch where label = 'first'),
+  (select generation from ob_dispatch where label = 'first') - 1,
+  'publish_failed', now(), now()) as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_ack where label = 'deferred'), 'deferred',
+  'a failed publish defers the handoff rather than ending it');
+
+select is(
+  (select state || ':' || last_error_code from app.reply_classification_handoffs
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  'failed:publish_failed',
+  'the deferral records why, and never reaches accepted');
+
+select is((select outcome from ob_ack where label = 'settlestale'), 'stale_generation',
+  'settling a superseded dispatch is refused, so a slow publisher cannot overwrite a newer one');
+
+-- The stale acknowledgement below supersedes a REAL generation: this second
+-- claim moves it again, so the first claim's number is genuinely historical
+-- rather than a value chosen to be wrong.
+set local role provena_worker;
+insert into ob_dispatch
+select 'second', claimed.message_id, claimed.dispatch_generation, claimed.dispatch_attempt
+from private.claim_reply_classification_handoffs(10, now() + interval '1 minute') as claimed;
+set local role provena_migrator;
+
+select is(
+  (select generation from ob_dispatch where label = 'second'),
+  (select generation from ob_dispatch where label = 'first') + 1,
+  'a redispatch supersedes the previous generation rather than reusing it');
 
 set local role provena_worker;
 insert into ob_ack
 select 'stale', acked.outcome
 from private.acknowledge_reply_handoff(
-  (select message_id from ob_reply where label = 'first'), 7, now()) as acked;
+  (select message_id from ob_reply where label = 'first'),
+  (select generation from ob_dispatch where label = 'first'), now()) as acked;
 insert into ob_ack
 select 'current', acked.outcome
 from private.acknowledge_reply_handoff(
-  (select message_id from ob_reply where label = 'first'), 1, now()) as acked;
+  (select message_id from ob_reply where label = 'first'),
+  (select generation from ob_dispatch where label = 'second'), now()) as acked;
 insert into ob_ack
 select 'again', acked.outcome
 from private.acknowledge_reply_handoff(
-  (select message_id from ob_reply where label = 'first'), 1, now()) as acked;
+  (select message_id from ob_reply where label = 'first'),
+  (select generation from ob_dispatch where label = 'second'), now()) as acked;
 set local role provena_migrator;
 
 select is((select outcome from ob_ack where label = 'stale'), 'stale_generation',
@@ -840,10 +919,12 @@ select is((select outcome from ob_ack where label = 'again'), 'already_accepted'
   'a repeated acknowledgement does not accept twice');
 
 select ok(
-  (select acknowledged_at is not null and acknowledged_generation = 1
-   from app.reply_classification_handoffs
-   where message_id = (select message_id from ob_reply where label = 'first')),
-  'acceptance records who answered which generation');
+  (select handoff.acknowledged_at is not null
+     and handoff.acknowledged_generation
+           = (select generation from ob_dispatch where label = 'second')
+   from app.reply_classification_handoffs as handoff
+   where handoff.message_id = (select message_id from ob_reply where label = 'first')),
+  'acceptance records which generation was answered, taken from the claim that made it');
 
 select throws_ok($$
   update app.reply_classification_handoffs
@@ -942,6 +1023,61 @@ select is(
   (select pg_catalog.count(*)::integer from app.sending_observations),
   5,
   'the whole suite recorded exactly the facts it meant to, and no reducer invented another');
+
+-- ---------------------------------------------------------------------------
+-- Partial indexes name the closed side, not the live side
+-- ---------------------------------------------------------------------------
+
+-- Evaluates each index's own stored predicate against a state this migration
+-- does not define. A predicate naming the live states answers false for it and
+-- silently drops the row from the queue the index serves; one naming the
+-- terminal states answers true, so unknown work waits rather than being
+-- forgotten. Without this, the two forms are indistinguishable to every
+-- assertion above, because they agree on every state that exists today.
+create function pg_temp.predicate_admits(p_index text, p_column text, p_state text)
+returns boolean language plpgsql as $fn$
+declare
+  predicate text;
+  admitted boolean;
+begin
+  select pg_catalog.pg_get_expr(index_row.indpred, index_row.indrelid)
+    into predicate
+  from pg_catalog.pg_index as index_row
+  where index_row.indexrelid = p_index::pg_catalog.regclass;
+
+  if predicate is null then
+    return null;
+  end if;
+
+  execute pg_catalog.format(
+    'select (%s) from (select %L::text as %I) as probe',
+    predicate, p_state, p_column)
+  into admitted;
+  return admitted;
+end
+$fn$;
+
+select ok(
+  pg_temp.predicate_admits(
+    'app.reply_classification_handoffs_due_idx', 'state', 'a_state_added_later'),
+  'the handoff due index admits a state this migration does not define, so later work is not dropped from it');
+
+select ok(
+  not pg_temp.predicate_admits(
+    'app.reply_classification_handoffs_due_idx', 'state', 'accepted'),
+  'and still excludes the one state the acknowledgement constraint closes');
+
+select ok(
+  pg_temp.predicate_admits(
+    'app.sending_observations_pending_idx', 'application_state', 'a_state_added_later'),
+  'the pending observation index admits a state this migration does not define');
+
+select ok(
+  not pg_temp.predicate_admits(
+    'app.sending_observations_pending_idx', 'application_state', 'applied')
+  and not pg_temp.predicate_admits(
+    'app.sending_observations_pending_idx', 'application_state', 'not_applicable'),
+  'and still excludes both states that need no consumer');
 
 select * from finish();
 rollback;

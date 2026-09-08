@@ -1876,7 +1876,7 @@ model reply_classification_handoffs {
   correlation_id          String    @db.Uuid
   replies                 replies   @relation(fields: [message_id], references: [message_id], onUpdate: NoAction, map: "reply_classification_handoffs_reply_fkey")
 
-  @@index([state, next_retry_at], map: "reply_classification_handoffs_due_idx", where: raw("(state = ANY (ARRAY['pending'::text, 'failed'::text]))"))
+  @@index([state, next_retry_at], map: "reply_classification_handoffs_due_idx", where: raw("(state <> 'accepted'::text)"))
   @@schema("app")
 }
 
@@ -2955,7 +2955,7 @@ model sending_observations {
   @@unique([provider_connection_id, evidence_sha256], map: "sending_observations_evidence_key")
   @@index([sequence_enrollment_id, occurred_at, id], map: "sending_observations_enrollment_idx", where: raw("(sequence_enrollment_id IS NOT NULL)"))
   @@index([webhook_inbox_id], map: "sending_observations_inbox_idx", where: raw("(webhook_inbox_id IS NOT NULL)"))
-  @@index([application_state, occurred_at, id], map: "sending_observations_pending_idx", where: raw("(application_state = 'pending'::text)"))
+  @@index([application_state, occurred_at, id], map: "sending_observations_pending_idx", where: raw("(application_state <> ALL (ARRAY['applied'::text, 'not_applicable'::text]))"))
   @@index([provider_connection_id, provider_resource_type, provider_resource_id], map: "sending_observations_resource_idx", where: raw("(provider_resource_id IS NOT NULL)"))
   @@schema("app")
 }
