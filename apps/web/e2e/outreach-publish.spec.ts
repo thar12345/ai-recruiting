@@ -27,19 +27,28 @@ const readyName = "Synthetic ready candidate";
 
 function registeredSettlement(
   generation: number,
-  memberStatusAfterRun = "email_eligible",
-  contactProviderRequestsAfterRun = 1,
-  parentAcknowledged = 1,
+  options: Readonly<{
+    currentProviderRequests?: number;
+    memberStatusAfterRun?: string;
+    parentAcknowledged?: number;
+    retainedAttempts?: number;
+  }> = {},
 ) {
+  const {
+    currentProviderRequests = 1,
+    memberStatusAfterRun = "email_eligible",
+    parentAcknowledged = 1,
+    retainedAttempts = currentProviderRequests,
+  } = options;
   return {
     childEnvelopeMatched: true,
     childFunctionId: "enrich-campaign-member-v1",
-    contactProviderRequestsAfterRun,
+    contactProviderRequestsAfterRun: currentProviderRequests,
     contactProviderRequestsBeforeRun: 0,
     discoveryProviderRequests: 0,
     dispatcherFunctionId: "dispatch-outbox-v1",
     generation,
-    memberAttemptsAfterRun: contactProviderRequestsAfterRun,
+    memberAttemptsAfterRun: retainedAttempts,
     memberStatusAfterRun,
     parentAcknowledged,
     parentEnvelopeMatched: true,
@@ -744,7 +753,9 @@ test.describe("public Publish on the Outreach route", () => {
         fixture.roleId,
         "miss",
       );
-      expect(settlement).toEqual(registeredSettlement(0, "linkedin_only"));
+      expect(settlement).toEqual(
+        registeredSettlement(0, { memberStatusAfterRun: "linkedin_only" }),
+      );
       await page.reload();
       const row = card.getByRole("row").filter({ hasText: missedName });
       await expect(
@@ -784,7 +795,11 @@ test.describe("public Publish on the Outreach route", () => {
     const globals = await snapshotSyntheticEnrichmentGlobals();
     try {
       const halted = await runSyntheticEnrichmentWorker(fixture.roleId, "halt");
-      expect(halted).toEqual(registeredSettlement(0, "pending_enrichment"));
+      expect(halted).toEqual(
+        registeredSettlement(0, {
+          memberStatusAfterRun: "pending_enrichment",
+        }),
+      );
       await page.reload();
       await expect(
         card
@@ -806,7 +821,16 @@ test.describe("public Publish on the Outreach route", () => {
         fixture.roleId,
         "eligible",
       );
-      expect(retried).toEqual(registeredSettlement(1));
+      expect(retried).toEqual(registeredSettlement(1, { retainedAttempts: 2 }));
+      expect(retried.generation).toBe(halted.generation + 1);
+      expect(retried.memberAttemptsAfterRun).toBe(
+        halted.memberAttemptsAfterRun + 1,
+      );
+      expect(await readEnrichmentIntentFootprint(fixture.roleId)).toEqual({
+        attempts: 2,
+        outboxEvents: 2,
+        workItems: 2,
+      });
       await page.reload();
       const row = card.getByRole("row").filter({ hasText: retriedName });
       await expect(
