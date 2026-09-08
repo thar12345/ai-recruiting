@@ -1727,6 +1727,210 @@ begin
 end
 $function$;
 
+-- A spam complaint, which suppresses at the Company and never here.
+--
+-- This function writes no suppression of its own. M11 owns the Company-scoped
+-- cascade — the strong Company guard, sorted Person and contact-safety locks,
+-- the descendant control intent — and a second writer reaching those rows in a
+-- different order is a deadlock waiting for the first concurrent complaint.
+-- Everything this does is resolve the fact's subject and delegate.
+--
+-- §9 records that the complaint source contract is unproven at the provider, so
+-- nothing currently produces this observation. The reducer exists because the
+-- alternative is a fact with no consumer arriving one day and being dropped.
+create function private.record_spam_complaint(
+  p_observation_id uuid,
+  p_correlation_id uuid)
+returns table (
+  outcome text,
+  suppression_id uuid,
+  stopping_enrollment_count integer,
+  queued_provider_stop_count integer)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  observation_row app.sending_observations;
+  enrollment_row app.sequence_enrollments;
+  applied record;
+begin
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if not found
+    or observation_row.kind <> 'spam_complaint'
+    or observation_row.sequence_enrollment_id is null then
+    return query select 'not_found'::text, null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = observation_row.sequence_enrollment_id;
+
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  -- The observation is the source, so M11's own replay key is the fact's
+  -- identity rather than anything this function invents. A redelivery reaches
+  -- the same guard and returns the same suppression.
+  select * into applied
+  from private.apply_triggered_company_suppression(
+    observation_row.provider_connection_id,
+    enrollment_row.company_id,
+    enrollment_row.person_id,
+    enrollment_row.contact_method_id,
+    'complaint',
+    'provider_event',
+    p_observation_id,
+    observation_row.occurred_at,
+    p_correlation_id);
+
+  return query select applied.outcome, applied.suppression_id,
+    applied.stopping_enrollment_count, applied.queued_provider_stop_count;
+end
+$function$;
+
+-- An inbound message that matched no enrollment.
+--
+-- It raises operator evidence and does nothing else. In particular it writes no
+-- reply and no `app.replies` row: an unmatched inbound has no enrollment, so it
+-- has no candidacy to move and no membership to complete, and manufacturing one
+-- to give Triage something to read would attribute a stranger's mail to whoever
+-- the address happened to resemble.
+--
+-- The provider was observed attaching replies by the replying address rather
+-- than by thread, and a reply from a base address to a `+alias` lead landed on a
+-- different lead in a different campaign. So an unmatched inbound is the
+-- expected residue of that behaviour rather than a rare fault, and the task is
+-- deduplicated on the observation so a redelivery does not raise a second one.
+create function private.record_unattributed_inbound(
+  p_observation_id uuid,
+  p_correlation_id uuid)
+returns table (outcome text, operator_task_id uuid)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  observation_row app.sending_observations;
+  task_id uuid;
+begin
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if not found or observation_row.kind <> 'unattributed_inbound' then
+    return query select 'not_found'::text, null::uuid;
+    return;
+  end if;
+
+  -- An observation that names an enrollment is not unattributed, whatever its
+  -- kind says. Recording it here would leave a matched reply as operator
+  -- evidence and never hand it to Triage.
+  if observation_row.sequence_enrollment_id is not null then
+    return query select 'observation_mismatch'::text, null::uuid;
+    return;
+  end if;
+
+  -- A reconcile-sourced observation has no inbox row, so the task carries the
+  -- connection instead. Both are real subjects; neither is invented.
+  task_id := private.raise_operator_task(
+    'manual_triage',
+    'sending_unattributed_inbound:' || p_observation_id::text,
+    case when observation_row.webhook_inbox_id is not null
+      then 'webhook_inbox' else 'provider_connection' end,
+    coalesce(observation_row.webhook_inbox_id, observation_row.provider_connection_id),
+    'sending_unattributed_inbound');
+
+  perform private.mark_sending_observation_applied(
+    p_observation_id, pg_catalog.transaction_timestamp());
+
+  return query select 'recorded'::text, task_id;
+end
+$function$;
+
+-- The provider echoing a stop we asked for.
+--
+-- The spike observed that writing an interest status fires `lead_not_interested`
+-- back at us, so most of these are our own writes returning. This confirms
+-- nothing. `record_enrollment_stopped` is the only thing that settles a stop,
+-- and it requires the transition's claim token and a scoped readback naming the
+-- provider campaign — an echo carries neither, and treating it as confirmation
+-- would settle a stop on the evidence that we asked for one.
+--
+-- So this classifies and records. A matching open control is history that the
+-- echo arrived; a stale generation is history of an earlier control; an echo for
+-- an enrollment we never asked to stop is operator evidence, because someone
+-- marked the lead not-interested in the provider's own interface and that is a
+-- fact about a human action, not a new suppression to apply.
+create function private.record_stop_echo(
+  p_observation_id uuid,
+  p_correlation_id uuid)
+returns table (
+  outcome text,
+  enrollment_control_transition_id uuid,
+  operator_task_id uuid)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  observation_row app.sending_observations;
+  transition_row app.enrollment_control_transitions;
+  task_id uuid;
+begin
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if not found
+    or observation_row.kind <> 'stop_echo'
+    or observation_row.sequence_enrollment_id is null then
+    return query select 'not_found'::text, null::uuid, null::uuid;
+    return;
+  end if;
+
+  -- The enrollment's newest control, whatever state it is in. Reading only the
+  -- open ones would make a settled control indistinguishable from one that never
+  -- existed, and those are the two answers this function exists to separate.
+  select transition.* into transition_row
+  from app.enrollment_control_transitions as transition
+  where transition.sequence_enrollment_id = observation_row.sequence_enrollment_id
+    and transition.kind = 'stop'
+  order by transition.control_generation desc
+  limit 1;
+
+  if not found then
+    -- Nobody asked for this stop. Somebody used the provider's own interface,
+    -- which is a fact about a human action and evidence for an operator; it is
+    -- emphatically not a suppression for this reducer to apply, because the
+    -- Company-scoped cascade is a much larger act than one lead being marked.
+    task_id := private.raise_operator_task(
+      'sending_attention',
+      'sending_unrequested_stop_echo:' || p_observation_id::text,
+      'sequence_enrollment',
+      observation_row.sequence_enrollment_id,
+      'sending_unrequested_stop_echo');
+
+    perform private.mark_sending_observation_applied(
+      p_observation_id, pg_catalog.transaction_timestamp());
+
+    return query select 'unrequested'::text, null::uuid, task_id;
+    return;
+  end if;
+
+  perform private.mark_sending_observation_applied(
+    p_observation_id, pg_catalog.transaction_timestamp());
+
+  -- Naming the settled states rather than the live ones, so a control state this
+  -- reducer has never heard of reads as still open. An unknown state answered as
+  -- settled would report an echo as stale history and lose it.
+  return query select
+    case when transition_row.state in ('done', 'failed', 'superseded')
+      then 'stale_control' else 'matched_open_control' end,
+    transition_row.id, null::uuid;
+end
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- Reply and its handoff
 -- ---------------------------------------------------------------------------
@@ -2169,6 +2373,9 @@ revoke all privileges on function
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
   private.record_hard_bounce(uuid,uuid),
+  private.record_spam_complaint(uuid,uuid),
+  private.record_unattributed_inbound(uuid,uuid),
+  private.record_stop_echo(uuid,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
   private.claim_reply_classification_handoffs(integer,timestamptz),
   private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz),
@@ -2220,6 +2427,15 @@ grant execute on function
   to provena_worker;
 grant execute on function
   private.record_hard_bounce(uuid,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_spam_complaint(uuid,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_unattributed_inbound(uuid,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_stop_echo(uuid,uuid)
   to provena_worker;
 grant execute on function
   private.acknowledge_reply_handoff(uuid,integer,timestamptz)

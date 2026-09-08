@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(167);
+select plan(185);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1922,6 +1922,279 @@ select is(
    where id = (select enrollment_id from ob_slot where slot = 1)),
   'active',
   'stopping nothing, because a fact this reducer cannot place must not end a live sequence');
+
+-- ---------------------------------------------------------------------------
+-- record_spam_complaint, record_unattributed_inbound, record_stop_echo
+-- ---------------------------------------------------------------------------
+
+create temporary table ob_three(
+  label text primary key, outcome text, id_one uuid, id_two uuid) on commit drop;
+grant select, insert on ob_three to provena_web, provena_worker;
+
+-- Slot 6 is the complaint's subject: nothing else touches it, so the whole
+-- Company-scoped effect below is attributable to this one fact.
+insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
+  (pg_temp.ob(22), 'Observation Company C', 'observation-company-c', 'UTC', pg_temp.ob(11));
+select pg_temp.ob_slot(6, pg_temp.ob(22), pg_temp.ob(9006), 'lead.six@example.test', 'nico');
+set constraints all immediate;
+set constraints all deferred;
+
+set local role provena_worker;
+insert into ob_obs
+select 'complaint', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'spam_complaint', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  now() - interval '2 minutes', null, pg_temp.sha('complaint-fact-6'),
+  (select enrollment_id from ob_slot where slot = 6), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_three
+select 'complaint', done.outcome, done.suppression_id, null::uuid
+from private.record_spam_complaint(
+  (select observation_id from ob_obs where label = 'complaint'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_three where label = 'complaint'), 'created',
+  'a complaint suppresses at the Company through M11''s command');
+
+select ok(
+  (select id_one is not null from ob_three where label = 'complaint'),
+  'and returns the suppression M11 wrote, rather than one this reducer created');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.company_suppressions as suppression
+   where suppression.company_id = pg_temp.ob(22)
+     and suppression.person_id = (select person_id from ob_slot where slot = 6)),
+  1,
+  'exactly one suppression row exists for the Person at that Company');
+
+select is(
+  (select actor_kind::text from app.suppression_events as event
+   where event.suppression_id = (select id_one from ob_three where label = 'complaint')
+   order by event.recorded_at desc limit 1),
+  'provider',
+  'attributed to the provider, because no Member asked for it');
+
+-- Replay, through M11's own key rather than anything this reducer invents.
+set local role provena_worker;
+insert into ob_three
+select 'complaintreplay', done.outcome, done.suppression_id, null::uuid
+from private.record_spam_complaint(
+  (select observation_id from ob_obs where label = 'complaint'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is(
+  (select id_one from ob_three where label = 'complaintreplay'),
+  (select id_one from ob_three where label = 'complaint'),
+  'a redelivered complaint lands on the same suppression, because the observation is the source key');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.company_suppressions as suppression
+   where suppression.company_id = pg_temp.ob(22)
+     and suppression.person_id = (select person_id from ob_slot where slot = 6)),
+  1,
+  'and writes no second one');
+
+-- An unattributed inbound: operator evidence, and nothing that looks like a reply.
+set local role provena_worker;
+insert into ob_obs
+select 'stray', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'unattributed_inbound', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  now(), null, pg_temp.sha('stray-fact'), null, null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_three
+select 'stray', done.outcome, done.operator_task_id, null::uuid
+from private.record_unattributed_inbound(
+  (select observation_id from ob_obs where label = 'stray'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_three where label = 'stray'), 'recorded',
+  'an inbound matching no enrollment is recorded as operator evidence');
+
+select is(
+  (select webhook_inbox_id from app.operator_tasks
+   where id = (select id_one from ob_three where label = 'stray')),
+  (select inbox_row from ob_inbox where label = 'one'),
+  'and the task resolves back to the delivery, which is the whole point of raising one');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.replies as reply
+   inner join app.messages as message on message.id = reply.message_id
+   where message.webhook_inbox_id = (select inbox_row from ob_inbox where label = 'one')
+     and message.direction = 'inbound'),
+  0,
+  'while no reply is manufactured, because an unmatched inbound has no candidacy to move');
+
+-- An observation that names an enrollment is not unattributed, whatever its kind says.
+set local role provena_worker;
+insert into ob_obs
+select 'notstray', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'unattributed_inbound', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  now(), null, pg_temp.sha('notstray-fact'),
+  (select enrollment_id from ob_slot where slot = 6), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_three
+select 'notstray', done.outcome, done.operator_task_id, null::uuid
+from private.record_unattributed_inbound(
+  (select observation_id from ob_obs where label = 'notstray'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_three where label = 'notstray'), 'observation_mismatch',
+  'an observation carrying an enrollment is refused here, so a matched reply never ends up as operator evidence');
+
+-- A stop echo for a control nobody asked for.
+set local role provena_worker;
+insert into ob_obs
+select 'echostray', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'stop_echo', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  now(), null, pg_temp.sha('echo-fact-4'),
+  (select enrollment_id from ob_slot where slot = 4), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_three
+select 'echostray', done.outcome, done.enrollment_control_transition_id, done.operator_task_id
+from private.record_stop_echo(
+  (select observation_id from ob_obs where label = 'echostray'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_three where label = 'echostray'), 'unrequested',
+  'an echo for a stop nobody asked for is a human acting in the provider''s interface');
+
+select ok(
+  (select id_two is not null from ob_three where label = 'echostray'),
+  'and becomes operator evidence');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.company_suppressions as suppression
+   where suppression.person_id = (select person_id from ob_slot where slot = 4)),
+  0,
+  'never a suppression, because one lead being marked is a much smaller act than a Company-scoped cascade');
+
+-- A stop echo for a control we did ask for, which still confirms nothing.
+insert into app.enrollment_control_transitions(
+  id, sequence_enrollment_id, provider_campaign_id, campaign_id, role_id, company_id,
+  campaign_membership_id, person_id, contact_method_id, kind, cause,
+  control_generation, desired_target, request_hash, state, actor_kind,
+  actor_provider_connection_id)
+select pg_temp.ob(810), slot.enrollment_id, slot.provider_campaign_id, slot.campaign_id,
+  slot.role_id, pg_temp.ob(20), slot.membership_id, slot.person_id,
+  enrollment.contact_method_id, 'stop', 'reply', 1,
+  'stopped', pg_catalog.repeat('e', 64), 'pending',
+  'provider'::app.actor_kind, pg_temp.ob(30)
+from ob_slot as slot
+inner join app.sequence_enrollments as enrollment on enrollment.id = slot.enrollment_id
+where slot.slot = 5;
+
+set local role provena_worker;
+insert into ob_obs
+select 'echoopen', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'stop_echo', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  now(), null, pg_temp.sha('echo-fact-5'),
+  (select enrollment_id from ob_slot where slot = 5), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_three
+select 'echoopen', done.outcome, done.enrollment_control_transition_id, done.operator_task_id
+from private.record_stop_echo(
+  (select observation_id from ob_obs where label = 'echoopen'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_three where label = 'echoopen'), 'matched_open_control',
+  'an echo of a control we asked for matches it');
+
+select is(
+  (select state from app.enrollment_control_transitions where id = pg_temp.ob(810)),
+  'pending',
+  'and settles nothing: only a scoped readback under the transition''s claim can confirm a stop');
+
+select ok(
+  (select id_two is null from ob_three where label = 'echoopen'),
+  'and raises no operator task, because this echo is exactly what we asked to happen');
+
+-- A settled control, which makes the echo history rather than a match.
+update app.enrollment_control_transitions
+set state = 'done', resolution = 'confirmed', readback_at = now(),
+    observed_scope = 'lead', settled_at = now()
+where id = pg_temp.ob(810);
+
+set local role provena_worker;
+insert into ob_obs
+select 'echostale', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'stop_echo', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  now(), null, pg_temp.sha('echo-fact-5-stale'),
+  (select enrollment_id from ob_slot where slot = 5), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_three
+select 'echostale', done.outcome, done.enrollment_control_transition_id, done.operator_task_id
+from private.record_stop_echo(
+  (select observation_id from ob_obs where label = 'echostale'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_three where label = 'echostale'), 'stale_control',
+  'an echo arriving after its control settled is history, and is distinguishable from one nobody asked for');
+
+-- The two forms of the settled test agree on every state that exists today, so
+-- without this the closed set could be written either way and no assertion would
+-- notice. Widen the vocabulary the way a later migration would, inside this
+-- transaction so it rolls back, and read a state this reducer has never heard
+-- of. Naming the settled states answers "open", which waits; naming the live
+-- ones answers "stale" and loses the echo.
+alter table app.enrollment_control_transitions
+  drop constraint enrollment_control_transitions_state_check;
+insert into app.enrollment_control_transitions(
+  id, sequence_enrollment_id, provider_campaign_id, campaign_id, role_id, company_id,
+  campaign_membership_id, person_id, contact_method_id, kind, cause,
+  control_generation, desired_target, request_hash, state, actor_kind,
+  actor_provider_connection_id)
+select pg_temp.ob(811), slot.enrollment_id, slot.provider_campaign_id, slot.campaign_id,
+  slot.role_id, pg_temp.ob(20), slot.membership_id, slot.person_id,
+  enrollment.contact_method_id, 'stop', 'reply', 2,
+  'stopped', pg_catalog.repeat('f', 64), 'awaiting_provider_window',
+  'provider'::app.actor_kind, pg_temp.ob(30)
+from ob_slot as slot
+inner join app.sequence_enrollments as enrollment on enrollment.id = slot.enrollment_id
+where slot.slot = 5;
+
+set local role provena_worker;
+insert into ob_obs
+select 'echofuture', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'stop_echo', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  now(), null, pg_temp.sha('echo-fact-5-future'),
+  (select enrollment_id from ob_slot where slot = 5), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_three
+select 'echofuture', done.outcome, done.enrollment_control_transition_id, done.operator_task_id
+from private.record_stop_echo(
+  (select observation_id from ob_obs where label = 'echofuture'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_three where label = 'echofuture'), 'matched_open_control',
+  'a control state this reducer has never heard of reads as open, so a future state waits rather than being reported as history');
 
 -- ---------------------------------------------------------------------------
 -- Partial indexes name the closed side, not the live side
