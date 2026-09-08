@@ -253,6 +253,49 @@ describe("Ready pool and acknowledgement", () => {
         outcome: "unavailable",
       });
   });
+  // M8 widened this reader to accept `complaint` and left `bounce` and
+  // `unsubscribe` readable, because a constraint governs what may be written
+  // from now on and says nothing about what is already stored. That fix landed
+  // with no assertion behind it -- nothing here mentioned `complaint` -- so the
+  // reader that would have thrown on the first complaint row was untested, and
+  // M11's triggered command is the first thing that can write one.
+  //
+  // Every accepted reason is exercised rather than only the new one, and it
+  // sits beside the malformed case above, which proves an unrecognised reason
+  // fails the facet. Together they bound the vocabulary from both sides: a
+  // later narrowing that drops a value cannot pass by being silent about what
+  // it removed, which is how this defect arrived.
+  it.each([
+    "bounce",
+    "client_dnc",
+    "complaint",
+    "manual",
+    "not_interested",
+    "other",
+    "unsubscribe",
+  ])("reads back a suppression whose reason is %s", async (reason) => {
+    const suppression = {
+      id: id(11),
+      reason,
+      addedByName: null,
+      addedAt: person.updatedAt,
+    };
+    await expect(
+      setup([
+        { outcome: "loaded", row: null },
+        { outcome: "loaded", row: { ...person, suppression } },
+      ]).port.loadReadyPool(command),
+    ).resolves.toEqual({
+      outcome: "loaded",
+      rows: [
+        {
+          ...person,
+          suppression: { ...suppression, addedAt: new Date(person.updatedAt) },
+          updatedAt: new Date(person.updatedAt),
+        },
+      ],
+    });
+  });
   it.each(["dismissed", "already_dismissed", "not_found", "actor_forbidden"])(
     "preserves %s acknowledgement",
     async (outcome) => {
