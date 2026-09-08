@@ -85,6 +85,25 @@ select ok(not exists(select 1 from pg_catalog.unnest(array['private.bind_enrichm
   'private.lock_enrichment_work(uuid)','private.release_enrichment_permit(uuid,uuid,bigint)']) as f(signature)
   cross join pg_catalog.unnest(array['provena_web','provena_worker','anon','authenticated']) as r(name)
   where pg_catalog.has_function_privilege(r.name,f.signature,'EXECUTE')),'internal lock, settlement and binding helpers have no runtime grants');
+select is((select count(*)::integer from (values
+  ('private.claim_enrichment_attempt_before_correctness(uuid,bigint,bigint,uuid,uuid)',true),
+  ('private.settle_enrichment_attempt_before_correctness(uuid,bigint,uuid,jsonb,uuid,boolean)',false),
+  ('private.invalidate_contact_method_for_bounce_before_correctness(uuid,uuid,timestamptz,uuid,uuid)',true),
+  ('private.enrichment_retry_delay(uuid,integer,integer,bigint)',false)
+) as expected(signature,security_definer)
+join pg_catalog.pg_proc as procedure on procedure.oid=pg_catalog.to_regprocedure(expected.signature)
+where pg_catalog.pg_get_userbyid(procedure.proowner)='provena_migrator'
+  and procedure.prosecdef=expected.security_definer
+  and procedure.proconfig=array['search_path=""']::text[]),4,
+  'correctness helpers retain exact owner, security mode and empty search path');
+select ok(not exists(select 1 from pg_catalog.unnest(array[
+  'private.claim_enrichment_attempt_before_correctness(uuid,bigint,bigint,uuid,uuid)',
+  'private.settle_enrichment_attempt_before_correctness(uuid,bigint,uuid,jsonb,uuid,boolean)',
+  'private.invalidate_contact_method_for_bounce_before_correctness(uuid,uuid,timestamptz,uuid,uuid)',
+  'private.enrichment_retry_delay(uuid,integer,integer,bigint)']) as f(signature)
+  cross join pg_catalog.unnest(array['public','anon','authenticated','service_role','authenticator','supabase_auth_admin','provena_web','provena_worker','provena_backup']) as r(name)
+  where pg_catalog.has_function_privilege(r.name,f.signature,'EXECUTE')),
+  'correctness helpers remain private to migration-owned function composition');
 select throws_ok($$update app.enrichment_policy set credit_price_minor=1,currency=null where singleton$$,'23514',null,'a known price without currency is rejected');
 select throws_ok($$update app.enrichment_policy set credit_price_minor=null,currency='USD' where singleton$$,'23514',null,'a currency without known price is rejected');
 select throws_ok($$update app.campaign_publication_batches set enrichment_halt_code=null,enrichment_halted_at=now() where id=pg_temp.ce_id(1004)$$,'23514',null,'a halt timestamp requires its closed reason');
