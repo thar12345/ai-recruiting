@@ -1066,6 +1066,7 @@ create function private.project_sending_day_allowance(
   p_start_day date,
   p_start_ramp_day integer,
   p_start_allowance integer,
+  p_start_sent integer,
   p_target_day date
 )
 returns integer
@@ -1094,7 +1095,8 @@ begin
     or p_start_day is null or p_target_day is null
     or p_target_day < p_start_day or p_target_day > p_start_day + 21
     or p_start_ramp_day is null or p_start_ramp_day < 1
-    or p_start_allowance is null or p_start_allowance < 0 then
+    or p_start_allowance is null or p_start_allowance < 0
+    or p_start_sent is null or p_start_sent < 0 then
     raise exception using errcode = '22023', message = 'Projected allowance input is invalid.';
   end if;
 
@@ -1117,6 +1119,10 @@ begin
   end if;
 
   projected_ramp_day := p_start_ramp_day;
+  -- The active start day is already measured. Its zero-send fact is therefore
+  -- the first calendar day of a possible restart run, while a positive send
+  -- conclusively breaks that run.
+  zero_streak := case when p_start_sent = 0 then 1 else 0 end;
   candidate_day := p_start_day + 1;
 
   while candidate_day < p_target_day loop
@@ -1161,8 +1167,8 @@ begin
 end
 $function$;
 
-comment on function private.project_sending_day_allowance(uuid,jsonb,date,integer,integer,date) is
-  'Conservative allowance for one projected horizon day: min(policy, evidenced ramp and persisted provider cap). Unknown intervening days earn no ramp progress and permit the worst valid seven-zero-day restart.';
+comment on function private.project_sending_day_allowance(uuid,jsonb,date,integer,integer,integer,date) is
+  'Conservative allowance for one projected horizon day: min(policy, evidenced ramp and persisted provider cap). A measured zero-send start day counts toward the restart boundary; unknown intervening days earn no ramp progress and permit the worst valid seven-zero-day restart.';
 
 
 -- Outstanding obligations for one mailbox: one identity per live
@@ -1287,7 +1293,7 @@ begin
       saw_step := true;
       day_allowance := private.project_sending_day_allowance(
         p_sending_inbox_id, p_policy_snapshot, p_start_day, p_start_ramp_day,
-        p_start_allowance, candidate_day);
+        p_start_allowance, p_start_sent, candidate_day);
       if candidate_day = p_start_day then
         day_sent := p_start_sent;
       else
@@ -1698,22 +1704,20 @@ begin
           or candidate.contact_verification <> 'verified'::app.contact_verification
           or candidate.contact_invalidated_at is not null
           or normalized_value is null then 'contact_ineligible'
-        -- I11. A different Person already owns this address on this mailbox,
-        -- including through a terminal enrollment. Held for an operator; no
-        -- membership blocked reason is invented for it.
-        when owner_row.id is not null and owner_row.person_id <> candidate.person_id
-          then 'address_conflict'
+        -- I11. Ownership is the exact historical enrollment/provider identity,
+        -- not merely Person/address equality. A new enrollment cannot reuse it
+        -- without the separate identity-resolution path that M10 does not own.
+        when owner_row.id is not null then 'address_conflict'
         -- The same collision inside one request, which the table cannot yet see.
         when normalized_value is not null
           and seen_addresses ? normalized_value
-          and (seen_addresses ->> normalized_value)::uuid <> candidate.person_id
           then 'address_conflict'
         else null end;
 
       if reason_value is null then
         eligible_ids := pg_catalog.array_append(eligible_ids, candidate.id);
         seen_addresses := seen_addresses
-          || pg_catalog.jsonb_build_object(normalized_value, candidate.person_id);
+          || pg_catalog.jsonb_build_object(normalized_value, true);
       else
         exclusions := exclusions || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
           'membershipId', candidate.id, 'reason', reason_value));
@@ -1849,17 +1853,18 @@ begin
         (decision ->> 'personId')::uuid, provider_row.id, enrollment_id_value)
       on conflict (sending_inbox_id, normalized_email) do nothing;
 
-      -- `do nothing` is right for the same Person re-enrolling on an address a
-      -- terminal enrollment still owns, and wrong for anybody else. Re-read and
-      -- refuse rather than releasing a second Person onto an owned address: the
-      -- exclusion loop above is the fast path, this is the backstop that holds
-      -- if a concurrent release commits between the check and the write.
+      -- Re-read the exact historical identity. `do nothing` is safe only when
+      -- this transaction inserted the same Person, provider campaign and new
+      -- enrollment; every pre-existing or concurrent owner requires the
+      -- separate identity-resolution path and fails this release closed.
       select ownership.* into owner_row from app.sending_address_ownership as ownership
       where ownership.sending_inbox_id = p_sending_inbox_id
         and ownership.normalized_email = decision ->> 'normalizedEmail';
-      if owner_row.person_id is distinct from (decision ->> 'personId')::uuid then
+      if owner_row.person_id is distinct from (decision ->> 'personId')::uuid
+        or owner_row.provider_campaign_id is distinct from provider_row.id
+        or owner_row.sequence_enrollment_id is distinct from enrollment_id_value then
         raise exception using errcode = '23505',
-          message = 'mailbox address is owned by another person';
+          message = 'mailbox address is owned by another enrollment';
       end if;
     end loop;
 
@@ -1951,7 +1956,7 @@ from public, anon, authenticated, service_role, authenticator, supabase_auth_adm
   provena_web, provena_worker, provena_backup;
 
 revoke all privileges on function private.project_sending_day_allowance(
-  uuid,jsonb,date,integer,integer,date
+  uuid,jsonb,date,integer,integer,integer,date
 ) from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
 
@@ -2022,6 +2027,18 @@ begin
   select batch.* into batch_row from app.send_release_batches as batch
   where batch.id = p_release_batch_id for no key update;
   if batch_row.id is null then
+    return;
+  end if;
+
+  -- Failed is a terminal batch state. Provider evidence arriving afterward
+  -- cannot revive its members, create execution obligations or advance a
+  -- candidacy. A future compensation command owns any explicit recovery.
+  if batch_row.state = 'failed' then
+    for item in select value from pg_catalog.jsonb_array_elements(p_items)
+    loop
+      item_enrollment_id := (item ->> 'sequenceEnrollmentId')::uuid;
+      return query select item_enrollment_id, 'already_settled'::text;
+    end loop;
     return;
   end if;
 
@@ -2213,7 +2230,7 @@ end
 $function$;
 
 comment on function private.settle_pending_enrollments(uuid, text, boolean, jsonb, uuid) is
-  'Per-item settlement of one frozen release batch. Absence from a listing is not_observed and never a refusal; only per-item response evidence refuses. Accepted identity must agree on connection, provider campaign, mailbox, normalized address and the Provena enrollment. Aggregate counts are not an input because they identify no member.';
+  'Per-item settlement of one frozen release batch. A terminal failed batch refuses all later evidence as already_settled and changes nothing. Absence from a listing is not_observed and never a refusal; only per-item response evidence refuses. Accepted identity must agree on connection, provider campaign, mailbox, normalized address and the Provena enrollment. Aggregate counts are not an input because they identify no member.';
 
 revoke all privileges on function
   private.settle_pending_enrollments(uuid, text, boolean, jsonb, uuid)

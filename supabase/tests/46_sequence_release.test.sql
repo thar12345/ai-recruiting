@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(141);
+select plan(155);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -104,7 +104,7 @@ select ok(
 select ok(
   not exists(
     select 1 from pg_catalog.unnest(array[
-      'project_sending_day_allowance(uuid,jsonb,date,integer,integer,date)',
+      'project_sending_day_allowance(uuid,jsonb,date,integer,integer,integer,date)',
       'sending_horizon_admission_capacity(uuid,uuid,jsonb,date,integer,integer,integer)'
     ]) as helper(signature)
     cross join pg_catalog.unnest(array['public', 'anon', 'authenticated', 'service_role',
@@ -880,7 +880,7 @@ from m10_people as fixture where fixture.contact_id = contact.id and fixture.slo
 set local role provena_worker;
 insert into m10_results(name, value)
 select 'second', pg_catalog.jsonb_build_object('outcome', result.outcome,
-  'count', result.released_count, 'excluded', result.excluded_json)
+  'batchId', result.batch_id, 'count', result.released_count, 'excluded', result.excluded_json)
 from private.release_members(pg_temp.m10(61), pg_temp.m10(91),
   array(select membership_id from m10_people where slot in (5, 6, 7, 8) order by slot),
   pg_temp.m10(541), 'slot-2', pg_temp.m10(542)) as result;
@@ -911,6 +911,58 @@ from private.release_members(pg_temp.m10(61), pg_temp.m10(91),
 set local role provena_migrator;
 select is((select value #>> '{}' from m10_results where name = 'exhausted'), 'no_capacity',
   'once sends plus outstanding obligations reach the allowance, the day admits nothing more');
+
+-- A terminal failed batch cannot be revived by late acceptance evidence. The
+-- selected row is otherwise a complete, matching provider identity.
+create temporary table m10_failed_settlement_target(
+  enrollment_id uuid, candidacy_id uuid, normalized_email text) on commit drop;
+insert into m10_failed_settlement_target
+select member.sequence_enrollment_id, member.candidacy_id, member.normalized_email
+from app.send_release_batch_members as member
+where member.release_batch_id = (
+  select (value ->> 'batchId')::uuid from m10_results where name = 'second')
+order by member.sequence_enrollment_id
+limit 1;
+grant select on m10_failed_settlement_target to provena_worker;
+update app.send_release_batches
+set state = 'failed', failure_code = 'provider_unavailable', settled_at = now()
+where id = (select (value ->> 'batchId')::uuid from m10_results where name = 'second');
+
+set local role provena_worker;
+insert into m10_results(name, value)
+select 'failed_batch_settlement', pg_catalog.to_jsonb(result.outcome)
+from private.settle_pending_enrollments(
+  (select (value ->> 'batchId')::uuid from m10_results where name = 'second'),
+  'per_item_response', true,
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'sequenceEnrollmentId', (select enrollment_id from m10_failed_settlement_target),
+    'outcome', 'accepted', 'providerLeadId', 'late-failed-lead',
+    'connectionId', pg_temp.m10(51), 'providerCampaignId', pg_temp.m10(91),
+    'sendingInboxId', pg_temp.m10(61),
+    'normalizedEmail', (select normalized_email from m10_failed_settlement_target))),
+  pg_temp.m10(553)) as result;
+set local role provena_migrator;
+
+select is((select value #>> '{}' from m10_results where name = 'failed_batch_settlement'),
+  'already_settled', 'a terminal failed batch refuses matching late acceptance evidence');
+select is((select state from app.send_release_batches
+    where id = (select (value ->> 'batchId')::uuid from m10_results where name = 'second')),
+  'failed', 'late evidence leaves the terminal batch failed');
+select is((select outcome from app.send_release_batch_members
+    where sequence_enrollment_id = (select enrollment_id from m10_failed_settlement_target)),
+  'not_observed', 'late evidence does not accept a failed batch member');
+select is((select status::text from app.sequence_enrollments
+    where id = (select enrollment_id from m10_failed_settlement_target)),
+  'pending', 'late evidence does not activate the pending enrollment');
+select is((select pg_catalog.count(*)::integer from app.sequence_step_executions
+    where sequence_enrollment_id = (select enrollment_id from m10_failed_settlement_target)),
+  0, 'late evidence creates no planned executions');
+select is((select pg_catalog.count(*)::integer from app.send_execution_reservations
+    where sequence_enrollment_id = (select enrollment_id from m10_failed_settlement_target)),
+  0, 'late evidence creates no execution reservations');
+select is((select current_pipeline_state::text from app.candidacies
+    where id = (select candidacy_id from m10_failed_settlement_target)),
+  'published', 'late evidence does not transition the candidacy into sequence');
 
 -- ---------------------------------------------------------------------------
 -- The mailbox is immutable, and the keys behind the guard still hold
@@ -1469,12 +1521,12 @@ where sequence_step_execution_id in (
 
 update app.sending_inboxes set provider_reported_daily_cap = 10 where id = pg_temp.m10(62);
 select is(private.project_sending_day_allowance(
-    pg_temp.m10(62), pg_temp.m10_snapshot(), date '2026-09-08', 10, 30,
+    pg_temp.m10(62), pg_temp.m10_snapshot(), date '2026-09-08', 10, 30, 0,
     date '2026-09-14'), 10,
   'a persisted provider mailbox cap 10 bounds a mature ramp-day-10 future allowance');
 update app.sending_inboxes set provider_reported_daily_cap = 12 where id = pg_temp.m10(62);
 select is(private.project_sending_day_allowance(
-    pg_temp.m10(62), pg_temp.m10_snapshot(), date '2026-09-08', 10, 30,
+    pg_temp.m10(62), pg_temp.m10_snapshot(), date '2026-09-08', 10, 30, 0,
     date '2026-09-14'), 12,
   'a persisted provider mailbox cap 12 bounds every future day even on ramp day 10');
 
@@ -1667,7 +1719,15 @@ select is(private.sending_day_outstanding(pg_temp.m10(62), date '2026-09-15'), 3
 -- projected executions per member admit five of the eight requested members.
 update app.sending_inboxes set provider_reported_daily_cap = 30 where id = pg_temp.m10(63);
 select is(private.project_sending_day_allowance(
-    pg_temp.m10(63), pg_temp.m10_snapshot(), date '2026-09-08', 1, 10,
+    pg_temp.m10(63), pg_temp.m10_snapshot(), date '2026-09-08', 6, 30, 0,
+    date '2026-09-14'), 30,
+  'a current zero plus five unknown subsequent days is below the restart boundary');
+select is(private.project_sending_day_allowance(
+    pg_temp.m10(63), pg_temp.m10_snapshot(), date '2026-09-08', 6, 30, 0,
+    date '2026-09-15'), 10,
+  'a current zero plus six unknown subsequent days reaches the exact seven-day restart boundary');
+select is(private.project_sending_day_allowance(
+    pg_temp.m10(63), pg_temp.m10_snapshot(), date '2026-09-08', 1, 10, 1,
     date '2026-09-11'), 14,
   'unknown future weekdays earn no ramp progress beyond the evidenced active start day');
 
@@ -1692,7 +1752,7 @@ values
 select is(private.project_sending_day_allowance(
     pg_temp.m10(63), pg_temp.m10_snapshot(),
     (now() at time zone 'America/Chicago')::date - 4,
-    1, 10, (now() at time zone 'America/Chicago')::date), 22,
+    1, 10, 1, (now() at time zone 'America/Chicago')::date), 22,
   'completed ledgers advance C6 only on days whose persisted allowance is positive');
 delete from app.mailbox_send_ledger where sending_inbox_id = pg_temp.m10(63);
 
@@ -1818,6 +1878,55 @@ select is(
   'the long-gap command debits only the conservatively admitted members');
 select is(private.sending_day_outstanding(pg_temp.m10(63), date '2026-09-16'), 10,
   'the long-gap batch persists both projected execution identities for all five members');
+
+-- The first long-gap member's address remains owned after its enrollment is
+-- terminal. Releasing the same Person again would create a different enrollment
+-- identity, so M10 holds it for explicit identity resolution. Replaying the
+-- original request remains safe because it returns the frozen enrollment.
+update app.sequence_enrollments
+set status = 'failed', completed_at = now()
+where release_batch_id = (select batch_id from m10_long_gap_release)
+  and campaign_membership_id = (select membership_id from m10_long_gap where slot = 1);
+update app.campaign_memberships
+set status = 'email_eligible', blocked_reason = null
+where id = (select membership_id from m10_long_gap where slot = 1);
+
+create temporary table m10_same_person_conflict(
+  outcome text, batch_id uuid, excluded_json jsonb) on commit drop;
+grant select, insert on m10_same_person_conflict to provena_worker;
+create temporary table m10_long_gap_replay(
+  outcome text, batch_id uuid) on commit drop;
+grant select, insert on m10_long_gap_replay to provena_worker;
+set local role provena_worker;
+insert into m10_same_person_conflict
+select result.outcome, result.batch_id, result.excluded_json
+from private.release_members(
+  pg_temp.m10(63), pg_temp.m10(4001),
+  array[(select membership_id from m10_long_gap where slot = 1)],
+  pg_temp.m10(4400), 'same-person-new-enrollment', pg_temp.m10(4401)) as result;
+insert into m10_long_gap_replay
+select result.outcome, result.batch_id
+from private.release_members(
+  pg_temp.m10(63), pg_temp.m10(4001),
+  array(select membership_id from m10_long_gap order by slot),
+  pg_temp.m10(4005), 'long-gap-release', pg_temp.m10(4402)) as result;
+set local role provena_migrator;
+
+select is((select outcome from m10_same_person_conflict), 'nothing_released',
+  'the same Person and address cannot create a second historical enrollment owner');
+select is((select pg_catalog.count(*)::integer
+    from pg_catalog.jsonb_array_elements(
+      (select excluded_json -> 'excluded' from m10_same_person_conflict)) as item
+    where item ->> 'reason' = 'address_conflict'),
+  1, 'same-Person address reuse is named as an operator-owned identity conflict');
+select is((select pg_catalog.count(*)::integer from app.send_release_batches
+    where run_id = pg_temp.m10(4400) and slot_key = 'same-person-new-enrollment'),
+  0, 'the conflicting reuse writes no second release batch');
+select is((select outcome from m10_long_gap_replay), 'replayed',
+  'the original exact request still replays after its enrollment becomes terminal');
+select is((select batch_id from m10_long_gap_replay),
+  (select batch_id from m10_long_gap_release),
+  'exact replay returns the original frozen batch rather than claiming the address again');
 
 select * from finish();
 rollback;

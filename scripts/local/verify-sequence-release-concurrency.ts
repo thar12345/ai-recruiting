@@ -639,7 +639,10 @@ export async function verifySequenceReleaseConcurrency(
       randomUUID(),
       "release-before-invalidation",
     );
-    assert.equal(reverseInvalidationRelease.outcome, "released");
+    // Historical address ownership now refuses a new enrollment even for the
+    // same Person. The refused release still holds the Person lock until this
+    // transaction commits, so invalidation must wait behind it.
+    assert.equal(reverseInvalidationRelease.outcome, "nothing_released");
     const blockedInvalidation = second.query<{ result: { outcome: string } }>(
       "select private.invalidate_contact_method_for_bounce($1,$2,$3,$4,$5) as result",
       [
