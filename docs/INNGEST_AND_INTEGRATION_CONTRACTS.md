@@ -104,7 +104,7 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 34 registered functions contain the triggerless PII-free canary, the
+The 37 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,

@@ -62,7 +62,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 124);
+  assert.equal(exported.length, 125);
   for (const name of [
     "app.contact_bounce_applications",
     "app.crust_token_rate_gate",
