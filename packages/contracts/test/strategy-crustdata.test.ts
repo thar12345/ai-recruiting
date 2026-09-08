@@ -3,12 +3,19 @@ import { describe, expect, it } from "vitest";
 import {
   strategyCrustdataApiVersion,
   strategyCrustdataConformanceInputSchema,
+  strategyCrustdataConformanceInputV2Schema,
+  strategyCrustdataContractVerifiedAtV2,
   strategyCrustdataFilterCapabilityMatrix,
+  strategyCrustdataFilterCapabilityMatrixV2,
   strategyCrustdataGeneratedConformanceInputSchema,
   strategyCrustdataGoldenVectorSchema,
   strategyCrustdataGoldenVectors,
+  strategyCrustdataGoldenVectorV2Schema,
+  strategyCrustdataGoldenVectorsV2,
   strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
   strategyCrustdataMappingManifest,
+  strategyCrustdataMappingManifestV2,
   strategyCrustdataPreflightPolicyVersion,
   strategyCrustdataRejectedVectorSchema,
   strategyCrustdataRejectedVectors,
@@ -111,6 +118,54 @@ function hasOnlyScalarRootChildren(group: StrategyBooleanGroupV1): boolean {
 }
 
 describe("Strategy Crustdata data-only mapping", () => {
+  it("adds an immutable V2 mapping without changing the historical V1 contract", () => {
+    expect(strategyCrustdataMappingContractId).toBe(
+      "crust-person-search-2025-11-01.strategy-filters-v1",
+    );
+    expect(strategyCrustdataMappingContractIdV2).toBe(
+      "crust-person-search-2025-11-01.strategy-filters-v2",
+    );
+    expect(strategyCrustdataMappingManifestV2).toMatchObject({
+      contractId: strategyCrustdataMappingContractIdV2,
+      valuePolicy: {
+        selectedAccountPreflight: { filtersSchemaVersion: 2 },
+      },
+      verifiedAt: strategyCrustdataContractVerifiedAtV2,
+    });
+    expect(
+      strategyCrustdataMappingManifest.valuePolicy.selectedAccountPreflight,
+    ).toMatchObject({ filtersSchemaVersion: 1 });
+    expect(
+      strategyCrustdataFilterCapabilityMatrix.text.current_role_description
+        .execution,
+    ).toBe("strategy_requires_compatibility_review");
+    expect(
+      strategyCrustdataFilterCapabilityMatrixV2.text.current_role_description
+        .execution,
+    ).toBe("supported_by_published_registry");
+    expect(Object.isFrozen(strategyCrustdataMappingManifestV2)).toBe(true);
+    expect(
+      Object.isFrozen(strategyCrustdataMappingManifestV2.valuePolicy),
+    ).toBe(true);
+  });
+
+  it("validates the V2-only correlation goldens independently of V1", () => {
+    expect(strategyCrustdataGoldenVectorsV2).toHaveLength(2);
+    strategyCrustdataGoldenVectorsV2.forEach((fixture) => {
+      expect(
+        strategyCrustdataGoldenVectorV2Schema.safeParse(fixture).success,
+      ).toBe(true);
+      expect(
+        strategyCrustdataConformanceInputV2Schema.safeParse(fixture.input)
+          .success,
+      ).toBe(true);
+      expect(
+        strategyCrustdataConformanceInputSchema.safeParse(fixture.input)
+          .success,
+      ).toBe(false);
+    });
+  });
+
   it("pins the reviewed API and one immutable mapping identity", () => {
     expect(strategyCrustdataApiVersion).toBe("2025-11-01");
     expect(strategyCrustdataMappingContractId).toBe(

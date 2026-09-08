@@ -2,9 +2,13 @@ import {
   sourcingCrustSearchRequestSchema,
   sourcingProfessionalSearchProjectionV1,
   strategyCrustdataApiVersion,
+  strategyCrustdataContractPairSchema,
   strategyCrustdataFilterCapabilityMatrix,
+  strategyCrustdataFilterCapabilityMatrixV2,
   strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
   strategyCrustdataMappingManifest,
+  strategyCrustdataMappingManifestV2,
   strategyCrustdataWireFilterSchema,
   type SourcingCrustSearchRequest,
   type StrategyCrustdataWireFilter,
@@ -12,16 +16,26 @@ import {
 import {
   canonicalStrategyJson,
   normalizeStrategyFiltersV1,
+  normalizeStrategyFiltersV2,
   normalizeSuppressionLinkedInUrl,
   type StrategyBooleanGroupV1,
   type StrategyEmploymentPredicateGroupV1,
   type StrategyFilterLeafV1,
   type StrategyFiltersV1,
+  type StrategyFiltersV2,
   type StrategyHardConstraintV1,
 } from "@provena/domain";
 
 export const strategyCrustdataCompilerId =
   "strategy-crustdata-compiler-v1" as const;
+export const strategyCrustdataCompilerIdV2 =
+  "strategy-crustdata-compiler-v2" as const;
+
+type StrategyCrustdataCompilerId =
+  typeof strategyCrustdataCompilerId | typeof strategyCrustdataCompilerIdV2;
+type StrategyCrustdataMappingContractId =
+  | typeof strategyCrustdataMappingContractId
+  | typeof strategyCrustdataMappingContractIdV2;
 
 const checksumPattern = /^[0-9a-f]{64}$/u;
 const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
@@ -46,7 +60,7 @@ export type StrategyCrustdataCompilerError = Readonly<{
 
 export type CompileStrategyCrustdataFiltersCommand = Readonly<{
   asOfDateUtc: string;
-  filters: StrategyFiltersV1;
+  filters: StrategyFiltersV1 | StrategyFiltersV2;
   mappingContractId: string;
 }>;
 
@@ -61,12 +75,12 @@ export type StrategyCrustdataFilterExplanation = Readonly<{
 export type CompiledStrategyCrustdataFilters = Readonly<{
   apiVersion: typeof strategyCrustdataApiVersion;
   asOfDateUtc: string;
-  compilerId: typeof strategyCrustdataCompilerId;
+  compilerId: StrategyCrustdataCompilerId;
   explanationsByFilterId: Readonly<
     Record<string, StrategyCrustdataFilterExplanation>
   >;
   filterHash: string;
-  mappingContractId: typeof strategyCrustdataMappingContractId;
+  mappingContractId: StrategyCrustdataMappingContractId;
   wireFilter: StrategyCrustdataWireFilter;
 }>;
 
@@ -83,9 +97,9 @@ export type BuildStrategyCrustdataSearchRequestCommand = Readonly<{
 
 export type PreparedStrategyCrustdataSearchRequest = Readonly<{
   apiVersion: typeof strategyCrustdataApiVersion;
-  compilerId: typeof strategyCrustdataCompilerId;
+  compilerId: StrategyCrustdataCompilerId;
   filterHash: string;
-  mappingContractId: typeof strategyCrustdataMappingContractId;
+  mappingContractId: StrategyCrustdataMappingContractId;
   request: SourcingCrustSearchRequest;
   requestHash: string;
   serializedRequestBytes: number;
@@ -237,14 +251,20 @@ function compileLeaf(
   leaf: StrategyFilterLeafV1,
   asOfDateUtc: string,
   path: string,
+  supportsCurrentRoleDescription: boolean,
 ): CompilePartResult {
   let node: CompiledWireLeaf;
   let detail: StrategyCrustdataFilterExplanation;
+  const capabilityMatrix = supportsCurrentRoleDescription
+    ? strategyCrustdataFilterCapabilityMatrixV2
+    : strategyCrustdataFilterCapabilityMatrix;
+  const mappingManifest = supportsCurrentRoleDescription
+    ? strategyCrustdataMappingManifestV2
+    : strategyCrustdataMappingManifest;
 
   switch (leaf.kind) {
     case "text": {
-      const capability =
-        strategyCrustdataFilterCapabilityMatrix.text[leaf.field];
+      const capability = capabilityMatrix.text[leaf.field];
       if (capability.execution !== "supported_by_published_registry") {
         return partError("strategy_requires_compatibility_review", {
           field: leaf.field,
@@ -252,12 +272,11 @@ function compileLeaf(
           path,
         });
       }
-      const wireField =
-        strategyCrustdataMappingManifest.text.fields[leaf.field];
+      const wireField = mappingManifest.text.fields[leaf.field];
       const wireOperator =
         leaf.polarity === "exclude"
-          ? strategyCrustdataMappingManifest.text.operators.exclude.phrase
-          : strategyCrustdataMappingManifest.text.operators.include[leaf.match];
+          ? mappingManifest.text.operators.exclude.phrase
+          : mappingManifest.text.operators.include[leaf.match];
       node = Object.freeze({
         field: wireField,
         type: wireOperator,
@@ -267,8 +286,7 @@ function compileLeaf(
       break;
     }
     case "set": {
-      const capability =
-        strategyCrustdataFilterCapabilityMatrix.set[leaf.field];
+      const capability = capabilityMatrix.set[leaf.field];
       if (capability.execution !== "supported_by_published_registry") {
         return partError("strategy_requires_compatibility_review", {
           field: leaf.field,
@@ -276,9 +294,8 @@ function compileLeaf(
           path,
         });
       }
-      const wireField = strategyCrustdataMappingManifest.set.fields[leaf.field];
-      const wireOperator =
-        strategyCrustdataMappingManifest.set.operators[leaf.polarity];
+      const wireField = mappingManifest.set.fields[leaf.field];
+      const wireOperator = mappingManifest.set.operators[leaf.polarity];
       node = Object.freeze({
         field: wireField,
         type: wireOperator,
@@ -288,8 +305,7 @@ function compileLeaf(
       break;
     }
     case "integer_bound": {
-      const { path: wireField, operators } =
-        strategyCrustdataMappingManifest.headcount;
+      const { path: wireField, operators } = mappingManifest.headcount;
       const wireOperator = operators[leaf.comparison];
       node = Object.freeze({
         field: wireField,
@@ -300,8 +316,7 @@ function compileLeaf(
       break;
     }
     case "tenure_months": {
-      const { path: wireField, operators } =
-        strategyCrustdataMappingManifest.tenureMonths;
+      const { path: wireField, operators } = mappingManifest.tenureMonths;
       const wireOperator = operators[leaf.comparison];
       const boundaryDateUtc = subtractClampedUtcMonths(
         asOfDateUtc,
@@ -316,11 +331,7 @@ function compileLeaf(
       break;
     }
     case "radius": {
-      const {
-        path: wireField,
-        operators,
-        unit,
-      } = strategyCrustdataMappingManifest.radius;
+      const { path: wireField, operators, unit } = mappingManifest.radius;
       const wireOperator = operators[leaf.relation];
       const value =
         leaf.center.kind === "label"
@@ -346,7 +357,7 @@ function compileLeaf(
         path: wireField,
         operator: wireOperator,
         value,
-      } = strategyCrustdataMappingManifest.boolean;
+      } = mappingManifest.boolean;
       node = Object.freeze({ field: wireField, type: wireOperator, value });
       detail = explanation(leaf, wireField, wireOperator);
       break;
@@ -366,6 +377,7 @@ function compilePredicateGroup(
   group: StrategyEmploymentPredicateGroupV1,
   asOfDateUtc: string,
   path: string,
+  supportsCurrentRoleDescription: boolean,
 ): CompilePartResult {
   const nodes: CompiledWireNode[] = [];
   const explanations: (readonly [
@@ -376,8 +388,18 @@ function compilePredicateGroup(
     const childPath = `${path}.children.${index}`;
     const compiled =
       "children" in child
-        ? compilePredicateGroup(child, asOfDateUtc, childPath)
-        : compileLeaf(child, asOfDateUtc, childPath);
+        ? compilePredicateGroup(
+            child,
+            asOfDateUtc,
+            childPath,
+            supportsCurrentRoleDescription,
+          )
+        : compileLeaf(
+            child,
+            asOfDateUtc,
+            childPath,
+            supportsCurrentRoleDescription,
+          );
     if (!compiled.ok) return compiled;
     nodes.push(compiled.value.node);
     explanations.push(...compiled.value.explanations);
@@ -398,6 +420,7 @@ function compileDocumentGroup(
   group: StrategyBooleanGroupV1,
   asOfDateUtc: string,
   path: string,
+  supportsCurrentRoleDescription: boolean,
 ): CompilePartResult {
   const nodes: CompiledWireNode[] = [];
   const explanations: (readonly [
@@ -408,14 +431,25 @@ function compileDocumentGroup(
     const childPath = `${path}.children.${index}`;
     const compiled =
       "children" in child
-        ? compileDocumentGroup(child, asOfDateUtc, childPath)
+        ? compileDocumentGroup(
+            child,
+            asOfDateUtc,
+            childPath,
+            supportsCurrentRoleDescription,
+          )
         : child.kind === "same_employment"
           ? compilePredicateGroup(
               child.predicate,
               asOfDateUtc,
               `${childPath}.predicate`,
+              supportsCurrentRoleDescription,
             )
-          : compileLeaf(child, asOfDateUtc, childPath);
+          : compileLeaf(
+              child,
+              asOfDateUtc,
+              childPath,
+              supportsCurrentRoleDescription,
+            );
     if (!compiled.ok) return compiled;
     nodes.push(compiled.value.node);
     explanations.push(...compiled.value.explanations);
@@ -436,25 +470,34 @@ function compileHardConstraint(
   constraint: StrategyHardConstraintV1,
   asOfDateUtc: string,
   path: string,
+  supportsCurrentRoleDescription: boolean,
 ): CompilePartResult {
   return constraint.kind === "same_employment_hard"
     ? compilePredicateGroup(
         constraint.predicate,
         asOfDateUtc,
         `${path}.predicate`,
+        supportsCurrentRoleDescription,
       )
-    : compileLeaf(constraint, asOfDateUtc, path);
+    : compileLeaf(
+        constraint,
+        asOfDateUtc,
+        path,
+        supportsCurrentRoleDescription,
+      );
 }
 
 function canonicalFilterHashInput(
   asOfDateUtc: string,
   wireFilter: StrategyCrustdataWireFilter,
+  compilerId: StrategyCrustdataCompilerId,
+  mappingContractId: StrategyCrustdataMappingContractId,
 ): string {
   return canonicalStrategyJson({
     apiVersion: strategyCrustdataApiVersion,
     asOfDateUtc,
-    compilerId: strategyCrustdataCompilerId,
-    mappingContractId: strategyCrustdataMappingContractId,
+    compilerId,
+    mappingContractId,
     wireFilter,
   });
 }
@@ -469,7 +512,7 @@ async function sha256(value: string): Promise<string> {
   ).join("");
 }
 
-/** Compile one reviewed Strategy Filters V1 document without effects or clocks. */
+/** Compile one reviewed, exactly paired Strategy Filters document without effects or clocks. */
 export async function compileStrategyCrustdataFilters(
   command: CompileStrategyCrustdataFiltersCommand,
 ): Promise<CompileStrategyCrustdataFiltersResult> {
@@ -482,29 +525,39 @@ export async function compileStrategyCrustdataFilters(
   if (!isUtcCalendarDate(command.asOfDateUtc)) {
     return compilerError("invalid_as_of_date", { path: "asOfDateUtc" });
   }
-  if (command.mappingContractId !== strategyCrustdataMappingContractId) {
-    return compilerError("unsupported_mapping_contract", {
-      path: "mappingContractId",
-    });
-  }
   if (
-    isRecord(command.filters) &&
-    "schemaVersion" in command.filters &&
-    command.filters.schemaVersion !== 1
+    !isRecord(command.filters) ||
+    (command.filters.schemaVersion !== 1 && command.filters.schemaVersion !== 2)
   ) {
     return compilerError("unsupported_filters_schema_version", {
       path: "filters.schemaVersion",
     });
   }
-  const normalized = normalizeStrategyFiltersV1(command.filters);
+  const pair = strategyCrustdataContractPairSchema.safeParse({
+    filtersSchemaVersion: command.filters.schemaVersion,
+    mappingContractId: command.mappingContractId,
+  });
+  if (!pair.success) {
+    return compilerError("unsupported_mapping_contract", {
+      path: "mappingContractId",
+    });
+  }
+  const isV2 = pair.data.filtersSchemaVersion === 2;
+  const compilerId = isV2
+    ? strategyCrustdataCompilerIdV2
+    : strategyCrustdataCompilerId;
+  const normalized = isV2
+    ? normalizeStrategyFiltersV2(command.filters)
+    : normalizeStrategyFiltersV1(command.filters);
   if (!normalized.ok) {
     return compilerError("invalid_filters", { path: normalized.error.path });
   }
 
   const root = compileDocumentGroup(
-    normalized.value.root,
+    normalized.value.root as unknown as StrategyBooleanGroupV1,
     command.asOfDateUtc,
     "filters.root",
+    isV2,
   );
   if (!root.ok) return root;
   const nodes: CompiledWireNode[] = [root.value.node];
@@ -514,9 +567,10 @@ export async function compileStrategyCrustdataFilters(
     constraint,
   ] of normalized.value.hardConstraints.entries()) {
     const compiled = compileHardConstraint(
-      constraint,
+      constraint as unknown as StrategyHardConstraintV1,
       command.asOfDateUtc,
       `filters.hardConstraints.${index}`,
+      isV2,
     );
     if (!compiled.ok) return compiled;
     nodes.push(compiled.value.node);
@@ -535,17 +589,23 @@ export async function compileStrategyCrustdataFilters(
     Object.fromEntries(explanationEntries),
   );
   const asOfDateUtc = command.asOfDateUtc;
-  const filterHashInput = canonicalFilterHashInput(asOfDateUtc, wireFilter);
+  const mappingContractId = pair.data.mappingContractId;
+  const filterHashInput = canonicalFilterHashInput(
+    asOfDateUtc,
+    wireFilter,
+    compilerId,
+    mappingContractId,
+  );
   const filterHash = await sha256(filterHashInput);
   return Object.freeze({
     ok: true as const,
     value: Object.freeze({
       apiVersion: strategyCrustdataApiVersion,
       asOfDateUtc,
-      compilerId: strategyCrustdataCompilerId,
+      compilerId,
       explanationsByFilterId,
       filterHash,
-      mappingContractId: strategyCrustdataMappingContractId,
+      mappingContractId,
       wireFilter,
     }),
   });
@@ -608,8 +668,6 @@ function parseCompiled(
       "wireFilter",
     ]) ||
     value.apiVersion !== strategyCrustdataApiVersion ||
-    value.compilerId !== strategyCrustdataCompilerId ||
-    value.mappingContractId !== strategyCrustdataMappingContractId ||
     !isUtcCalendarDate(value.asOfDateUtc) ||
     typeof value.filterHash !== "string" ||
     !checksumPattern.test(value.filterHash) ||
@@ -617,6 +675,21 @@ function parseCompiled(
   ) {
     return null;
   }
+  const pair =
+    value.compilerId === strategyCrustdataCompilerId &&
+    value.mappingContractId === strategyCrustdataMappingContractId
+      ? Object.freeze({
+          compilerId: strategyCrustdataCompilerId,
+          mappingContractId: strategyCrustdataMappingContractId,
+        })
+      : value.compilerId === strategyCrustdataCompilerIdV2 &&
+          value.mappingContractId === strategyCrustdataMappingContractIdV2
+        ? Object.freeze({
+            compilerId: strategyCrustdataCompilerIdV2,
+            mappingContractId: strategyCrustdataMappingContractIdV2,
+          })
+        : null;
+  if (pair === null) return null;
   const parsedWire = strategyCrustdataWireFilterSchema.safeParse(
     value.wireFilter,
   );
@@ -624,12 +697,12 @@ function parseCompiled(
   return freezeDeep({
     apiVersion: strategyCrustdataApiVersion,
     asOfDateUtc: value.asOfDateUtc,
-    compilerId: strategyCrustdataCompilerId,
+    compilerId: pair.compilerId,
     explanationsByFilterId: { ...value.explanationsByFilterId } as Readonly<
       Record<string, StrategyCrustdataFilterExplanation>
     >,
     filterHash: value.filterHash,
-    mappingContractId: strategyCrustdataMappingContractId,
+    mappingContractId: pair.mappingContractId,
     wireFilter: parsedWire.data,
   });
 }
@@ -709,11 +782,13 @@ export async function buildStrategyCrustdataSearchRequest(
   const expectedFilterHashInput = canonicalFilterHashInput(
     compiled.asOfDateUtc,
     compiled.wireFilter,
+    compiled.compilerId,
+    compiled.mappingContractId,
   );
   const requestHashInput = canonicalStrategyJson({
     apiVersion: strategyCrustdataApiVersion,
-    compilerId: strategyCrustdataCompilerId,
-    mappingContractId: strategyCrustdataMappingContractId,
+    compilerId: compiled.compilerId,
+    mappingContractId: compiled.mappingContractId,
     request,
   });
   const expectedFilterHash = await sha256(expectedFilterHashInput);
@@ -725,9 +800,9 @@ export async function buildStrategyCrustdataSearchRequest(
     ok: true as const,
     value: Object.freeze({
       apiVersion: strategyCrustdataApiVersion,
-      compilerId: strategyCrustdataCompilerId,
+      compilerId: compiled.compilerId,
       filterHash: compiled.filterHash,
-      mappingContractId: strategyCrustdataMappingContractId,
+      mappingContractId: compiled.mappingContractId,
       request,
       requestHash,
       serializedRequestBytes,

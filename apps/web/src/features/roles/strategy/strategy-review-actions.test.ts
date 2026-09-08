@@ -93,6 +93,39 @@ function editForm(): FormData {
   return form;
 }
 
+function v2Filters() {
+  return Object.freeze({
+    ...syntheticStrategyContent.filters,
+    root: Object.freeze({
+      ...syntheticStrategyContent.filters.root,
+      children: Object.freeze(
+        syntheticStrategyContent.filters.root.children.map((child) =>
+          child.kind === "same_employment" && child.scope === "current"
+            ? Object.freeze({
+                ...child,
+                predicate: Object.freeze({
+                  ...child.predicate,
+                  children: Object.freeze([
+                    ...child.predicate.children,
+                    Object.freeze({
+                      field: "current_role_description" as const,
+                      id: "current_description_signal",
+                      kind: "text" as const,
+                      match: "all_words" as const,
+                      polarity: "include" as const,
+                      value: "distributed systems",
+                    }),
+                  ]),
+                }),
+              })
+            : child,
+        ),
+      ),
+    }),
+    schemaVersion: 2 as const,
+  });
+}
+
 function approvalForm(): FormData {
   const form = new FormData();
   form.set("expectedContentChecksum", contentChecksum);
@@ -243,6 +276,25 @@ describe("Strategy review Server Actions", () => {
       editStrategyAction(idleStrategyEditActionState, form),
     ).resolves.toMatchObject({ status: "success" });
     expect(mocks.edit).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a Filters V2 direct edit with correlated current-role description", async () => {
+    const form = editForm();
+    const edit = Object.freeze({
+      changeKind: "filters" as const,
+      filters: v2Filters(),
+      schemaVersion: 1 as const,
+    });
+    form.set("editSnapshot", JSON.stringify(edit));
+
+    await expect(
+      editStrategyAction(idleStrategyEditActionState, form),
+    ).resolves.toMatchObject({ status: "success" });
+
+    expect(mocks.edit).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ edit }),
+    );
   });
 
   it("submits explicit exact-version approval", async () => {

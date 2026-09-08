@@ -14,6 +14,17 @@ export {
   type StrategyAgentRepository,
 } from "./strategy-agent-repository.ts";
 export {
+  createStrategyCompatibilityRepository,
+  type StrategyCompatibilityQueryExecutor,
+} from "./strategy-compatibility-repository.ts";
+export {
+  createStrategyExecutionRepository,
+  type LoadStrategyExecutionReadinessQuery,
+  type LoadStrategyExecutionReadinessResult,
+  type StrategyExecutionQueryExecutor,
+  type StrategyExecutionReadinessStore,
+} from "./strategy-execution-repository.ts";
+export {
   createStrategyGenerationCommandRepository,
   type StrategyGenerationCommandQueryExecutor,
 } from "./strategy-generation-command-repository.ts";

@@ -814,7 +814,118 @@
             "channels": {
               "brainGeneration": "Brain generation",
               "directEdit": "Direct edit",
-              "agentConfirmed": "Confirmed agent change"
+              "agentConfirmed": "Confirmed agent change",
+              "compatibilityReview": "Compatibility review"
+            }
+          },
+          "execution": {
+            "title": "Crust execution readiness",
+            "exactVersion": "Checked Strategy version:",
+            "noEstimate": "This check does not estimate a candidate count or start a sourcing run.",
+            "states": {
+              "supported": {
+                "label": "Supported",
+                "description": "This exact reviewed Filters V2 Strategy is executable under the current Crust mapping and account evidence."
+              },
+              "repairRequired": {
+                "label": "Repair needed",
+                "description": "This Strategy cannot execute unchanged. Review a visible compatibility repair or edit the blocked values."
+              },
+              "valueCheckRequired": {
+                "label": "Value check needed",
+                "description": "Exact indexed values still need a bounded account check before this Strategy can execute."
+              },
+              "accountUnavailable": {
+                "label": "Account unavailable",
+                "description": "Current Crust Search capability evidence is unavailable, stale, denied, or not configured."
+              },
+              "readUnavailable": {
+                "label": "Execution status unavailable",
+                "description": "Execution readiness could not be loaded. The Strategy workspace remains available."
+              },
+              "activationRequired": {
+                "label": "Activation needed",
+                "description": "This reviewed Strategy is compatible, but the Role must be activated before a sourcing run."
+              },
+              "strategyMissing": {
+                "label": "Strategy missing",
+                "description": "Create and review a Strategy before checking execution readiness."
+              },
+              "unapproved": {
+                "label": "Review needed",
+                "description": "Approve this exact immutable Strategy version before it can execute."
+              },
+              "upstreamStale": {
+                "label": "Inputs changed",
+                "description": "A Brain input changed, so this Strategy must be regenerated and reviewed."
+              }
+            },
+            "blockers": {
+              "title": "Execution blockers",
+              "accountDenied": "Crust Search access is denied for this account.",
+              "accountNotConfigured": "The Crust account is not configured.",
+              "accountStale": "Crust Search capability evidence is stale.",
+              "accountUnavailable": "Crust Search capability evidence is unavailable.",
+              "indexedValueMismatch": "An indexed value differs from Crust's exact suggestion.",
+              "invalidStrategy": "The Strategy content is invalid for execution.",
+              "strategyRequiresCompatibilityReview": "Filters V1 requires a visible compatibility review before execution.",
+              "unsupportedContract": "The Strategy schema and mapping pair is unsupported."
+            },
+            "fieldReference": " ({field})",
+            "filterReference": " ({field} · {filterId})",
+            "requestedValue": "Requested: {value}.",
+            "suggestions": "Available exact values: {values}.",
+            "checks": {
+              "title": "Indexed values awaiting a bounded check",
+              "item": "<reference>{field} · {filterId}</reference> — {requestedValue}"
+            },
+            "evidence": {
+              "title": "Candidate evidence may be missing",
+              "description": "These response fields are not currently confirmed. A missing field must stay unknown; it is not evidence that a candidate lacks the qualification."
+            },
+            "manualRepair": {
+              "title": "Manual Strategy repair required",
+              "description": "The correlation cannot be changed safely by the mechanical planner. Manual editing remains available; no content was changed automatically.",
+              "path": " ({path})",
+              "blockers": {
+                "invalid_legacy_content": "The legacy Strategy content is invalid.",
+                "manual_correlation_repair_required": "Current-employment correlation needs a Member decision.",
+                "unsupported_legacy_contract": "The legacy contract is not supported by the mechanical repair."
+              }
+            },
+            "repair": {
+              "open": "Review compatibility repair",
+              "title": "Review Filters V2 compatibility repair",
+              "description": "Compare the complete visible change. Confirming appends an unapproved Strategy version and one Feedback Event; it does not edit history, approve the result, or start sourcing.",
+              "filtersTitle": "Changed Filters",
+              "criteriaTitle": "Changed Criteria",
+              "before": "Current version",
+              "after": "Proposed version",
+              "beforeFiltersV1": "Current version · Filters V1",
+              "afterFiltersV2": "Proposed version · Filters V2",
+              "noSemanticWarning": "This is a schema-only upgrade; the planner found no correlation warning.",
+              "warningTitle": "Meaning changes for correlated current employment",
+              "warningDescription": "These Filters will require their current-role evidence to come from the same employment record. Review the change before acknowledging it.",
+              "acknowledge": "I reviewed the correlation warning and acknowledge the changed meaning.",
+              "reasonLabel": "Reason for this compatibility repair",
+              "reasonHelp": "Required. Use one line of 1–500 characters; it is stored with the immutable Strategy version and Feedback Event.",
+              "close": "Close compatibility repair dialog",
+              "cancel": "Cancel",
+              "confirm": "Append repaired version",
+              "saving": "Appending…",
+              "errorTitle": "Compatibility repair couldn't be saved",
+              "correlation": "Correlation ID: {id}",
+              "errors": {
+                "conflict": "The Strategy changed while this review was open. Reload and review the new exact base.",
+                "inactive": "This Role or Company is inactive, so the Strategy is read-only.",
+                "invalid": "The submitted repair confirmation is invalid.",
+                "notFound": "This Role is no longer available.",
+                "repairRequired": "This Strategy needs a manual repair instead of the proposed conversion.",
+                "unavailable": "The repair is temporarily unavailable. Your reason remains here.",
+                "unsupported": "This Strategy contract cannot be converted by this repair.",
+                "upstreamStale": "A Brain input changed. Reload and regenerate before continuing.",
+                "warningRequired": "Review and acknowledge the correlation warning before confirming."
+              }
             }
           },
           "generation": {
@@ -871,18 +982,6 @@
             "unreviewedDescription": "Review Strategy v{version, number} before approving it for future sourcing.",
             "legacyDescription": "This legacy Strategy version is read-only history and cannot be approved for sourcing.",
             "unavailable": "Editing and approval are unavailable until this Strategy and its Brain inputs are current and supported.",
-            "a5": {
-              "readyLabel": "Ready for future sourcing",
-              "notReadyLabel": "Not ready for sourcing",
-              "readyDescription": "The future A5 worker read can access this exact immutable Strategy. No sourcing run is started here.",
-              "notReadyDescription": "Future sourcing receives no Strategy content until the exact current version is approved.",
-              "activationRequired": "This exact Strategy is approved, but the Role must be active before future sourcing can read it.",
-              "legacyDescription": "Future sourcing receives no legacy Strategy content. Generate a supported Strategy before review.",
-              "staleDescription": "A Brain input or supported contract changed. Regenerate and review the replacement before future sourcing can read any Strategy content.",
-              "lifecycleDescription": "This exact Strategy is approved, but the Role or Company is inactive. Future sourcing receives no Strategy content.",
-              "inactiveUnapprovedDescription": "This Strategy is not approved, and the Role or Company is inactive. Future sourcing receives no Strategy content.",
-              "blockedDescription": "This exact Strategy is approved, but another readiness prerequisite is unavailable. Future sourcing receives no Strategy content."
-            },
             "edit": {
               "button": "Edit",
               "buttonFor": "Edit {block}",

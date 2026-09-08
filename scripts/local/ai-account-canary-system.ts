@@ -11,6 +11,7 @@ import type {
   RoleBrainDiffExtractorPort,
   RoleBrainExtractorPort,
 } from "@provena/application";
+import { strategyCrustdataMappingContractId } from "@provena/contracts";
 import { createSyntheticStrategyAgentInput } from "@provena/testkit";
 import { Client, type QueryResultRow } from "pg";
 
@@ -257,6 +258,9 @@ async function buildContext(
   const strategy = prompt("strategy_generation");
   const agent = prompt("strategy_agent_response");
   const base = await createSyntheticStrategyAgentInput();
+  if (base.strategy.mappingContractId !== strategyCrustdataMappingContractId) {
+    throw new Error("Local AI canary preflight failed.");
+  }
   const companyRequest = (
     companyIdentity: CompanyRequest["company"],
   ): CompanyRequest =>

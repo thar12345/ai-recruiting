@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
+  confirmCompatibility: vi.fn(),
   edit: vi.fn(),
   refresh: vi.fn(),
   request: vi.fn(),
@@ -30,6 +31,10 @@ vi.mock("@/features/roles/strategy/strategy-generation-actions", () => ({
 vi.mock("@/features/roles/strategy/strategy-review-actions", () => ({
   approveStrategyAction: mocks.approve,
   editStrategyAction: mocks.edit,
+}));
+
+vi.mock("@/features/roles/strategy/strategy-compatibility-actions", () => ({
+  confirmStrategyCompatibilityAction: mocks.confirmCompatibility,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -203,7 +208,9 @@ describe("StrategyPanel", () => {
     expect(
       screen.getByRole("button", { name: "Approve Strategy v3" }),
     ).toBeEnabled();
-    expect(screen.getByText("Not ready for sourcing")).toBeInTheDocument();
+    expect(
+      screen.getByText("Execution status unavailable"),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 

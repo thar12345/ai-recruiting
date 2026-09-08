@@ -15,11 +15,15 @@ import {
 } from "@provena/application";
 import {
   canonicalStrategyContentJson,
+  canonicalStrategyContentJsonV2,
   canonicalStrategyGroundingJson,
   normalizeStrategyContentV1,
+  normalizeStrategyContentV2,
   normalizeStrategyGroundingManifestV1,
+  normalizeStrategyGroundingManifestV2,
   renderStrategyCriteriaV1,
   renderStrategyFiltersV1,
+  renderStrategyFiltersV2,
   roleLifecycleStatuses,
   strategyWorkspaceStates,
   type RoleLifecycleStatus,
@@ -37,6 +41,8 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const checksumPattern = /^[0-9a-f]{64}$/u;
 const safeCodePattern = /^[a-z0-9][a-z0-9_]{0,63}$/u;
+const strategyCrustdataMappingContractIdV2 =
+  "crust-person-search-2025-11-01.strategy-filters-v2" as const;
 
 function sha256(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -305,21 +311,51 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
     });
   }
 
-  const content = normalizeStrategyContentV1(value.content);
-  if (!content.ok) throw new Error("Invalid Strategy workspace content.");
+  const pairIsV1 =
+    value.filtersSchemaVersion === 1 &&
+    value.mappingContractId === strategyGenerationMappingContractId;
+  const pairIsV2 =
+    value.filtersSchemaVersion === 2 &&
+    value.mappingContractId === strategyCrustdataMappingContractIdV2;
+  const parsedContent = (() => {
+    if (pairIsV1) {
+      const parsed = normalizeStrategyContentV1(value.content);
+      return parsed.ok
+        ? Object.freeze({ content: parsed.value, version: 1 as const })
+        : null;
+    }
+    if (pairIsV2) {
+      const parsed = normalizeStrategyContentV2(value.content);
+      return parsed.ok
+        ? Object.freeze({ content: parsed.value, version: 2 as const })
+        : null;
+    }
+    return null;
+  })();
+  if (parsedContent === null) {
+    throw new Error("Invalid Strategy workspace content.");
+  }
   const creationChannel = value.creationChannel;
   if (
     creationChannel !== "agent_confirmed" &&
     creationChannel !== "brain_generation" &&
+    creationChannel !== "compatibility_review" &&
     creationChannel !== "direct_edit"
   ) {
     throw new Error("Invalid Strategy workspace creation channel.");
   }
-  const grounding = normalizeStrategyGroundingManifestV1(
-    value.grounding,
-    content.value,
-    creationChannel,
-  );
+  const grounding =
+    parsedContent.version === 1
+      ? normalizeStrategyGroundingManifestV1(
+          value.grounding,
+          parsedContent.content,
+          creationChannel,
+        )
+      : normalizeStrategyGroundingManifestV2(
+          value.grounding,
+          parsedContent.content,
+          creationChannel,
+        );
   const contentChecksum =
     typeof value.contentChecksum === "string" &&
     checksumPattern.test(value.contentChecksum)
@@ -331,10 +367,15 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
       ? value.groundingChecksum
       : null;
   const expectedContentChecksum = sha256(
-    canonicalStrategyContentJson(
-      content.value,
-      strategyGenerationMappingContractId,
-    ),
+    parsedContent.version === 1
+      ? canonicalStrategyContentJson(
+          parsedContent.content,
+          strategyGenerationMappingContractId,
+        )
+      : canonicalStrategyContentJsonV2(
+          parsedContent.content,
+          strategyCrustdataMappingContractIdV2,
+        ),
   );
   const expectedGroundingChecksum = grounding.ok
     ? sha256(canonicalStrategyGroundingJson(grounding.value))
@@ -343,16 +384,19 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
     !grounding.ok ||
     companyBrainVersionId === null ||
     initiatedByMemberId === null ||
-    value.filtersSchemaVersion !== 1 ||
     value.criteriaSchemaVersion !== 1 ||
-    value.mappingContractId !== strategyGenerationMappingContractId ||
     contentChecksum === null ||
     contentChecksum !== expectedContentChecksum ||
     snapshotChecksum !== contentChecksum ||
     groundingChecksum === null ||
     groundingChecksum !== expectedGroundingChecksum ||
-    filtersDisplayText !== renderStrategyFiltersV1(content.value.filters) ||
-    criteriaDisplayText !== renderStrategyCriteriaV1(content.value.criteria) ||
+    filtersDisplayText !==
+      (parsedContent.version === 1
+        ? renderStrategyFiltersV1(parsedContent.content.filters)
+        : renderStrategyFiltersV2(parsedContent.content.filters)) ||
+    criteriaDisplayText !==
+      renderStrategyCriteriaV1(parsedContent.content.criteria) ||
+    (creationChannel === "compatibility_review" && !pairIsV2) ||
     (creationChannel === "brain_generation" &&
       (aiRun === null || reason !== null)) ||
     (creationChannel !== "brain_generation" && reason === null)
@@ -362,19 +406,21 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
   return Object.freeze({
     aiRun,
     companyBrainVersionId,
-    content: content.value,
+    content: parsedContent.content,
     contentChecksum,
     createdAt,
     creationChannel: creationChannel as StrategyCreationChannel,
     criteriaDisplayText,
     criteriaSchemaVersion: 1,
     filtersDisplayText,
-    filtersSchemaVersion: 1,
+    filtersSchemaVersion: pairIsV1 ? 1 : 2,
     grounding: grounding.value,
     groundingChecksum,
     id,
     initiatedByMemberId,
-    mappingContractId: strategyGenerationMappingContractId,
+    mappingContractId: pairIsV1
+      ? strategyGenerationMappingContractId
+      : strategyCrustdataMappingContractIdV2,
     parentVersionId,
     reason,
     roleBrainVersionId,

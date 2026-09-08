@@ -2,7 +2,9 @@ import {
   sourcingProfessionalSearchProjectionV1,
   strategyCrustdataApiVersion,
   strategyCrustdataGoldenVectors,
+  strategyCrustdataGoldenVectorsV2,
   strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
   strategyCrustdataRejectedVectors,
 } from "@provena/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +13,7 @@ import {
   buildStrategyCrustdataSearchRequest,
   compileStrategyCrustdataFilters,
   strategyCrustdataCompilerId,
+  strategyCrustdataCompilerIdV2,
   type CompiledStrategyCrustdataFilters,
 } from "../src/strategy-crustdata-compiler.ts";
 
@@ -44,6 +47,13 @@ const expectedRequestHashes = Object.freeze({
   300: "aca59fb1abcbd3fe5bd71c6f151f3ddbdca26c6446fb9ecceb7e4ea5d53d339e",
   499: "8730c1b316bdd261ff5981c06344555972af7521f792483e46e1c25de04254ce",
   500: "e3981b3533dd71fac4b3dda93b746b670bea4119bb7eacbed3420f30450773a6",
+});
+
+const expectedV2FilterHashes: Readonly<Record<string, string>> = Object.freeze({
+  current_role_description_only:
+    "0342ddaab754c4fc5703979779ea4e21c88ace809284c4b534574ee9d2b9d3b0",
+  divergent_current_roles_or_with_outer_hard_constraint:
+    "da703cecba712bde2fdcc7a5b80e6ac1ccd26d6f7e635984528b74e68d887453",
 });
 
 function vector(id: string) {
@@ -130,6 +140,102 @@ afterEach(() => {
 });
 
 describe("Strategy Crustdata compiler", () => {
+  it("compiles V2 description routes with same-employment correlation and outer hard constraints", async () => {
+    expect(Object.keys(expectedV2FilterHashes).sort()).toEqual(
+      strategyCrustdataGoldenVectorsV2.map(({ id }) => id).sort(),
+    );
+    for (const fixture of strategyCrustdataGoldenVectorsV2) {
+      const result = await compileStrategyCrustdataFilters({
+        asOfDateUtc: fixture.input.asOfDate,
+        filters: fixture.input.filters,
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        value: {
+          compilerId: strategyCrustdataCompilerIdV2,
+          filterHash: expectedV2FilterHashes[fixture.id],
+          mappingContractId: strategyCrustdataMappingContractIdV2,
+          wireFilter: fixture.expected,
+        },
+      });
+      if (!result.ok) continue;
+      expect(result.value.filterHash).toMatch(/^[0-9a-f]{64}$/u);
+      expect(Object.keys(result.value.explanationsByFilterId).sort()).toEqual(
+        [...collectLeafIds(fixture.input.filters)].sort(),
+      );
+    }
+
+    const concurrent = strategyCrustdataGoldenVectorsV2.find(
+      ({ id }) =>
+        id === "divergent_current_roles_or_with_outer_hard_constraint",
+    );
+    if (concurrent === undefined)
+      throw new Error("Missing concurrent V2 vector");
+    const result = await compileStrategyCrustdataFilters({
+      asOfDateUtc: concurrent.input.asOfDate,
+      filters: concurrent.input.filters,
+      mappingContractId: strategyCrustdataMappingContractIdV2,
+    });
+    if (!result.ok) throw new Error(result.error.code);
+    expect(result.value.wireFilter.conditions[0]).toMatchObject({ op: "or" });
+    expect(result.value.wireFilter.conditions[1]).toEqual({
+      field: "basic_profile.headline",
+      type: "(!)",
+      value: "agency recruiter",
+    });
+    const prepared = await buildStrategyCrustdataSearchRequest({
+      compiled: result.value,
+      excludedLinkedInProfileUrls: [],
+      maximumExclusions: 5_000,
+      requestedBatchSize: 100,
+    });
+    expect(prepared).toMatchObject({
+      ok: true,
+      value: {
+        compilerId: strategyCrustdataCompilerIdV2,
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      },
+    });
+    await expect(
+      compileStrategyCrustdataFilters({
+        asOfDateUtc: "2026-09-08",
+        filters: {
+          hardConstraints: [],
+          root: {
+            children: [
+              {
+                field: "current_title",
+                id: "title",
+                kind: "set",
+                polarity: "include",
+                values: ["Sales Director"],
+              },
+              {
+                field: "current_role_description",
+                id: "description",
+                kind: "text",
+                match: "phrase",
+                polarity: "include",
+                value: "enterprise expansion",
+              },
+            ],
+            id: "root",
+            kind: "all",
+          },
+          schemaVersion: 2,
+        },
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      }),
+    ).resolves.toMatchObject({
+      error: {
+        code: "invalid_filters",
+        path: "filters.root",
+      },
+      ok: false,
+    });
+  });
+
   it("executes every supported golden vector to its exact tree and pinned hash", async () => {
     expect(Object.keys(expectedFilterHashes).sort()).toEqual(
       strategyCrustdataGoldenVectors.map(({ id }) => id).sort(),
@@ -196,11 +302,21 @@ describe("Strategy Crustdata compiler", () => {
     await expect(
       compileStrategyCrustdataFilters({
         asOfDateUtc: fixture.input.asOfDate,
-        filters: { ...fixture.input.filters, schemaVersion: 2 } as never,
+        filters: { ...fixture.input.filters, schemaVersion: 3 } as never,
         mappingContractId: strategyCrustdataMappingContractId,
       }),
     ).resolves.toMatchObject({
       error: { code: "unsupported_filters_schema_version" },
+      ok: false,
+    });
+    await expect(
+      compileStrategyCrustdataFilters({
+        asOfDateUtc: fixture.input.asOfDate,
+        filters: { ...fixture.input.filters, schemaVersion: 2 } as never,
+        mappingContractId: strategyCrustdataMappingContractId,
+      }),
+    ).resolves.toMatchObject({
+      error: { code: "unsupported_mapping_contract" },
       ok: false,
     });
     await expect(

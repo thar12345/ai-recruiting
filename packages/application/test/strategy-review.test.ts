@@ -39,6 +39,44 @@ const filters = {
   schemaVersion: 1,
 } as const;
 
+const filtersV2 = {
+  hardConstraints: [],
+  root: {
+    children: [
+      {
+        id: "current_job",
+        kind: "same_employment",
+        predicate: {
+          children: [
+            {
+              field: "current_title",
+              id: "title",
+              kind: "text",
+              match: "phrase",
+              polarity: "include",
+              value: "VP Engineering",
+            },
+            {
+              field: "current_role_description",
+              id: "description",
+              kind: "text",
+              match: "phrase",
+              polarity: "include",
+              value: "developer platform",
+            },
+          ],
+          id: "current_job_predicate",
+          kind: "all",
+        },
+        scope: "current",
+      },
+    ],
+    id: "root",
+    kind: "all",
+  },
+  schemaVersion: 2,
+} as const;
+
 function store(): StrategyReviewCommandStore {
   return {
     approve: vi.fn().mockResolvedValue({
@@ -108,6 +146,23 @@ describe("Strategy review use cases", () => {
       replacementCriteria: null,
       replacementFilters: filters,
     });
+  });
+
+  it("accepts the executable Filters V2 direct-edit envelope without rewriting it", async () => {
+    const repository = store();
+    await expect(
+      editStrategy(repository, {
+        ...exactBase(),
+        edit: { changeKind: "filters", filters: filtersV2, schemaVersion: 1 },
+        reason: "Bind the description to the exact current job",
+      }),
+    ).resolves.toMatchObject({ ok: true, outcome: "created" });
+    expect(repository.edit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        changeKind: "filters",
+        replacementFilters: filtersV2,
+      }),
+    );
   });
 
   it("returns a no-change replay as a successful controlled result", async () => {

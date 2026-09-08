@@ -70,6 +70,7 @@ import type {
   StrategyAgentProposalCommandStore,
   StrategyAgentStore,
   StrategyConversationReadStore,
+  StrategyCompatibilityReviewStore,
   StrategyGenerationCommandStore,
   StrategyGenerationStore,
   StrategyReviewCommandStore,
@@ -196,6 +197,11 @@ import type { CampaignBodySanitizerPort } from "@provena/application";
 import { createStrategyGenerationCommandRepository } from "./strategy-generation-command-repository.ts";
 import { createStrategyGenerationRepository } from "./strategy-generation-repository.ts";
 import { createStrategyAgentRepository } from "./strategy-agent-repository.ts";
+import { createStrategyCompatibilityRepository } from "./strategy-compatibility-repository.ts";
+import {
+  createStrategyExecutionRepository,
+  type StrategyExecutionReadinessStore,
+} from "./strategy-execution-repository.ts";
 import { createStrategyReadinessRepository } from "./strategy-readiness-repository.ts";
 import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
@@ -306,6 +312,8 @@ export interface Database
     StrategyAgentProposalCommandStore,
     StrategyAgentStore,
     StrategyConversationReadStore,
+    StrategyCompatibilityReviewStore,
+    StrategyExecutionReadinessStore,
     StrategyGenerationCommandStore,
     StrategyGenerationStore,
     StrategyReviewCommandStore,
@@ -648,6 +656,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const strategyAgent = createStrategyAgentRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const strategyCompatibility = createStrategyCompatibilityRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const strategyExecution = createStrategyExecutionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2337,6 +2353,36 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyReadiness.loadApprovedForSourcing(...arguments_);
+    },
+    loadCompatibilityReviewBase: async (
+      ...arguments_: Parameters<
+        StrategyCompatibilityReviewStore["loadCompatibilityReviewBase"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyCompatibility.loadCompatibilityReviewBase(...arguments_);
+    },
+    confirmCompatibilityReview: async (
+      ...arguments_: Parameters<
+        StrategyCompatibilityReviewStore["confirmCompatibilityReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyCompatibility.confirmCompatibilityReview(...arguments_);
+    },
+    loadStrategyExecutionReadiness: async (
+      ...arguments_: Parameters<
+        StrategyExecutionReadinessStore["loadStrategyExecutionReadiness"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyExecution.loadStrategyExecutionReadiness(...arguments_);
     },
     loadWorkspace: async (
       ...arguments_: Parameters<StrategyReadStore["loadWorkspace"]>

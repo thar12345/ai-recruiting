@@ -1,5 +1,8 @@
 import type { StrategyWorkspaceSnapshot } from "@provena/application";
-import type { StrategyContentV1 } from "@provena/contracts/browser";
+import type {
+  StrategyContentV1,
+  StrategyContentV2,
+} from "@provena/contracts/browser";
 import {
   syntheticStrategyContent,
   syntheticStrategyGrounding,
@@ -165,6 +168,42 @@ function correlatedContextContent(): StrategyContentV1 {
   });
 }
 
+function executableV2Content(): StrategyContentV2 {
+  return Object.freeze({
+    ...syntheticStrategyContent,
+    filters: Object.freeze({
+      ...syntheticStrategyContent.filters,
+      root: Object.freeze({
+        ...syntheticStrategyContent.filters.root,
+        children: Object.freeze(
+          syntheticStrategyContent.filters.root.children.map((child) =>
+            child.kind === "same_employment" && child.scope === "current"
+              ? Object.freeze({
+                  ...child,
+                  predicate: Object.freeze({
+                    ...child.predicate,
+                    children: Object.freeze([
+                      ...child.predicate.children,
+                      Object.freeze({
+                        field: "current_role_description" as const,
+                        id: "target_description",
+                        kind: "text" as const,
+                        match: "all_words" as const,
+                        polarity: "include" as const,
+                        value: "distributed systems",
+                      }),
+                    ]),
+                  }),
+                })
+              : child,
+          ),
+        ),
+      }),
+      schemaVersion: 2 as const,
+    }),
+  });
+}
+
 function correlatedHardContent(
   hardLeafIds: readonly ("target_headcount" | "target_titles")[],
 ): StrategyContentV1 {
@@ -294,6 +333,50 @@ describe("StrategyReviewControls", () => {
     expect(hiddenValue(form!, "expectedContentChecksum")).toBe(contentChecksum);
     expect(hiddenValue(form!, "expectedRootLockVersion")).toBe("4");
     expect(hiddenValue(form!, "idempotencyKey")).toBe(ids.editKey);
+  });
+
+  it("keeps Filters V2 directly editable with current-role description in its employment", () => {
+    const current = workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: executableV2Content(),
+          filtersSchemaVersion: 2,
+          mappingContractId:
+            "crust-person-search-2025-11-01.strategy-filters-v2",
+        }),
+      }),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Filters" });
+    const descriptionField = within(dialog).getByDisplayValue(
+      "Current role description",
+    );
+    const condition = descriptionField.closest(".grid") as HTMLElement | null;
+    expect(condition).not.toBeNull();
+    fireEvent.change(within(condition!).getByLabelText("Value"), {
+      target: { value: "distributed data systems" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Clarify the current-role evidence" },
+    });
+
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeEnabled();
+    const edit = JSON.parse(hiddenValue(save.closest("form")!, "editSnapshot"));
+    expect(edit).toMatchObject({
+      changeKind: "filters",
+      filters: { schemaVersion: 2 },
+      schemaVersion: 1,
+    });
+    expect(JSON.stringify(edit)).toContain("current_role_description");
+    expect(JSON.stringify(edit)).toContain("distributed data systems");
   });
 
   it("counts reason length by Unicode code points without truncating the draft", () => {
@@ -774,14 +857,14 @@ describe("StrategyReviewControls", () => {
     expect(hiddenValue(form!, "idempotencyKey")).toBe(ids.approvalKey);
   });
 
-  it("shows future-A5 readiness only for exact approval on an active Role", () => {
+  it("keeps approval copy separate from execution readiness", () => {
     const current = workspace().currentVersion!;
     const approval = exactApproval();
     const { rerender } = renderReview(
       workspace({ latestApproval: approval, state: "approved" }),
     );
-    expect(screen.getByText("Not ready for sourcing")).toBeInTheDocument();
-    expect(screen.getByText(/Role must be active/iu)).toBeInTheDocument();
+    expect(screen.getByText(/exact approved version/iu)).toBeInTheDocument();
+    expect(screen.queryByText(/ready for sourcing/iu)).not.toBeInTheDocument();
 
     rerender(
       <StrategyReviewControls
@@ -798,10 +881,8 @@ describe("StrategyReviewControls", () => {
         })}
       />,
     );
-    expect(screen.getByText("Ready for future sourcing")).toBeInTheDocument();
-    expect(
-      screen.getByText(/No sourcing run is started here/iu),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/exact approved version/iu)).toBeInTheDocument();
+    expect(screen.queryByText(/ready for sourcing/iu)).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /approve/iu }),
     ).not.toBeInTheDocument();
@@ -838,7 +919,7 @@ describe("StrategyReviewControls", () => {
       />,
     );
     expect(
-      screen.getByText(/A Brain input or supported contract changed/iu),
+      screen.getByText(/Editing and approval are unavailable/iu),
     ).toBeInTheDocument();
     expect(
       screen.queryByText(/until the exact current version is approved/iu),
@@ -860,8 +941,8 @@ describe("StrategyReviewControls", () => {
     );
 
     expect(
-      screen.getByText(/This Strategy is not approved/iu),
-    ).toBeInTheDocument();
+      screen.getAllByText(/Editing and approval are unavailable/iu),
+    ).toHaveLength(2);
     expect(
       screen.queryByText(/This exact Strategy is approved/iu),
     ).not.toBeInTheDocument();

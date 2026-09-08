@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 
 import {
+  checksumStrategyCrustCapabilityContextV1,
+  parseStrategyCrustCapabilityContextV1,
   strategyAgentBusinessDataEnvelope,
   strategyAgentErrorCodes,
   strategyAgentErrorIsRetryable,
@@ -31,6 +33,7 @@ import {
 import {
   canonicalStrategyAgentHistoryJson,
   canonicalStrategyContentJson,
+  canonicalStrategyContentJsonV2,
   canonicalStrategyGroundingJson,
   canonicalStrategyJson,
   checksumStrategyAgentBusinessDataEnvelope,
@@ -39,9 +42,12 @@ import {
   normalizeStrategyAgentHistoryManifestV1,
   normalizeStrategyAgentMemberMessage,
   normalizeStrategyContentV1,
+  normalizeStrategyContentV2,
   normalizeStrategyCriteriaV1,
   normalizeStrategyFiltersV1,
+  normalizeStrategyFiltersV2,
   normalizeStrategyGroundingManifestV1,
+  normalizeStrategyGroundingManifestV2,
   roleBrainSections,
   strategyContentBlocks,
   type CompanyBrainCoverage,
@@ -68,6 +74,8 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const checksumPattern = /^[0-9a-f]{64}$/u;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
+const strategyCrustdataMappingContractIdV2 =
+  "crust-person-search-2025-11-01.strategy-filters-v2" as const;
 const safeCodePattern = /^[a-z0-9][a-z0-9_]{0,63}$/u;
 const sourceAliasPattern = /^(?:company|role)_source_\d{3}$/u;
 const disallowedTextPattern = /[\p{Cc}\p{Cs}]/u;
@@ -767,6 +775,12 @@ function criteriaValidationFilters(value: unknown): StrategyFiltersV1 {
   });
 }
 
+function normalizeProposalFilters(value: unknown) {
+  return isRecord(value) && value.schemaVersion === 2
+    ? normalizeStrategyFiltersV2(value)
+    : normalizeStrategyFiltersV1(value);
+}
+
 function mapProposal(value: unknown): StrategyChangeProposalSnapshot | null {
   if (value === null) return null;
   if (
@@ -812,7 +826,7 @@ function mapProposal(value: unknown): StrategyChangeProposalSnapshot | null {
   const baseFilters =
     value.baseFilters === null
       ? null
-      : normalizeStrategyFiltersV1(value.baseFilters);
+      : normalizeProposalFilters(value.baseFilters);
   const baseCriteria =
     value.baseCriteria === null
       ? null
@@ -823,7 +837,7 @@ function mapProposal(value: unknown): StrategyChangeProposalSnapshot | null {
             : criteriaValidationFilters(value.baseCriteria),
         );
   const filters =
-    value.filters === null ? null : normalizeStrategyFiltersV1(value.filters);
+    value.filters === null ? null : normalizeProposalFilters(value.filters);
   const criteria =
     value.criteria === null
       ? null
@@ -852,6 +866,11 @@ function mapProposal(value: unknown): StrategyChangeProposalSnapshot | null {
     changedBlocks.includes("filters") !== (value.baseFilters !== null) ||
     changedBlocks.includes("criteria") !== (value.baseCriteria !== null) ||
     (filters !== null && !filters.ok) ||
+    (baseFilters !== null &&
+      filters !== null &&
+      baseFilters.ok &&
+      filters.ok &&
+      baseFilters.value.schemaVersion !== filters.value.schemaVersion) ||
     (criteria !== null && !criteria.ok) ||
     changedBlocks.includes("filters") !== (value.filters !== null) ||
     changedBlocks.includes("criteria") !== (value.criteria !== null) ||
@@ -1441,7 +1460,11 @@ function isoDate(value: unknown): string | null {
     : null;
 }
 
-function mapSensitiveInput(value: unknown): ExactStrategyAgentInput {
+async function mapSensitiveInput(
+  value: unknown,
+  capabilityContextValue: unknown,
+  capabilityContextChecksumValue: unknown,
+): Promise<ExactStrategyAgentInput> {
   if (
     !isRecord(value) ||
     !exactKeys(value, [
@@ -1532,13 +1555,46 @@ function mapSensitiveInput(value: unknown): ExactStrategyAgentInput {
     0,
     Number.MAX_SAFE_INTEGER,
   );
-  const content = normalizeStrategyContentV1(value.strategy.content);
-  const grounding = content.ok
-    ? normalizeStrategyGroundingManifestV1(
+  const mappingContractId = value.strategy.mappingContractId;
+  const strategySnapshot = (() => {
+    if (mappingContractId === strategyCrustdataMappingContractIdV2) {
+      const content = normalizeStrategyContentV2(value.strategy.content);
+      if (!content.ok) return null;
+      const grounding = normalizeStrategyGroundingManifestV2(
         value.strategy.grounding,
         content.value,
-      )
-    : null;
+      );
+      return grounding.ok
+        ? Object.freeze({
+            canonicalContent: canonicalStrategyContentJsonV2(
+              content.value,
+              mappingContractId,
+            ),
+            content: content.value,
+            grounding: grounding.value,
+          })
+        : null;
+    }
+    if (mappingContractId === strategyGenerationMappingContractId) {
+      const content = normalizeStrategyContentV1(value.strategy.content);
+      if (!content.ok) return null;
+      const grounding = normalizeStrategyGroundingManifestV1(
+        value.strategy.grounding,
+        content.value,
+      );
+      return grounding.ok
+        ? Object.freeze({
+            canonicalContent: canonicalStrategyContentJson(
+              content.value,
+              mappingContractId,
+            ),
+            content: content.value,
+            grounding: grounding.value,
+          })
+        : null;
+    }
+    return null;
+  })();
   const conversationId = uuid(value.conversation.id);
   const messageHistoryThroughSequenceNumber = integer(
     value.conversation.messageHistoryThroughSequenceNumber,
@@ -1584,27 +1640,21 @@ function mapSensitiveInput(value: unknown): ExactStrategyAgentInput {
     strategyVersionId === null ||
     strategyVersionNumber === null ||
     strategyRootLockVersion === null ||
-    value.strategy.mappingContractId !== strategyGenerationMappingContractId ||
-    !content.ok ||
-    grounding === null ||
-    !grounding.ok ||
+    (mappingContractId !== strategyGenerationMappingContractId &&
+      mappingContractId !== strategyCrustdataMappingContractIdV2) ||
+    strategySnapshot === null ||
     canonicalStrategyJson(value.strategy.content) !==
-      canonicalStrategyJson(content.value) ||
+      canonicalStrategyJson(strategySnapshot?.content) ||
     canonicalStrategyJson(value.strategy.grounding) !==
-      canonicalStrategyJson(grounding.value) ||
+      canonicalStrategyJson(strategySnapshot?.grounding) ||
     typeof value.strategy.contentChecksum !== "string" ||
     !checksumPattern.test(value.strategy.contentChecksum) ||
     value.strategy.contentChecksum !==
-      sha256(
-        canonicalStrategyContentJson(
-          content.value,
-          strategyGenerationMappingContractId,
-        ),
-      ) ||
+      sha256(strategySnapshot?.canonicalContent ?? "") ||
     typeof value.strategy.groundingChecksum !== "string" ||
     !checksumPattern.test(value.strategy.groundingChecksum) ||
     value.strategy.groundingChecksum !==
-      sha256(canonicalStrategyGroundingJson(grounding.value)) ||
+      sha256(canonicalStrategyGroundingJson(strategySnapshot?.grounding)) ||
     conversationId === null ||
     messageHistoryThroughSequenceNumber === null ||
     strategyHistoryThroughVersionNumber === null ||
@@ -1616,6 +1666,8 @@ function mapSensitiveInput(value: unknown): ExactStrategyAgentInput {
   ) {
     throw new Error("Invalid Strategy agent sensitive input.");
   }
+  const content = strategySnapshot.content;
+  const grounding = strategySnapshot.grounding;
   const history = normalizeStrategyAgentHistoryManifestV1({
     conversationId,
     messageHistoryThroughSequenceNumber,
@@ -1642,7 +1694,29 @@ function mapSensitiveInput(value: unknown): ExactStrategyAgentInput {
   ) {
     throw new Error("Invalid Strategy agent sensitive history.");
   }
-  const input = Object.freeze({
+  const capabilityContext =
+    capabilityContextValue === null
+      ? null
+      : parseStrategyCrustCapabilityContextV1(capabilityContextValue);
+  const capabilityContextChecksum =
+    typeof capabilityContextChecksumValue === "string" &&
+    checksumPattern.test(capabilityContextChecksumValue)
+      ? capabilityContextChecksumValue
+      : null;
+  if (
+    (capabilityContextValue === null) !==
+      (capabilityContextChecksumValue === null) ||
+    (capabilityContextValue !== null &&
+      (capabilityContext === null ||
+        capabilityContextChecksum === null ||
+        (await checksumStrategyCrustCapabilityContextV1(capabilityContext)) !==
+          capabilityContextChecksum)) ||
+    (mappingContractId === strategyCrustdataMappingContractIdV2 &&
+      capabilityContext === null)
+  ) {
+    throw new Error("Invalid Strategy agent capability context.");
+  }
+  const baseInput = {
     asOfDate,
     company,
     companyBrain,
@@ -1670,17 +1744,26 @@ function mapSensitiveInput(value: unknown): ExactStrategyAgentInput {
     roleBrain,
     schemaVersion: 1 as const,
     strategy: Object.freeze({
-      content: content.value,
+      content,
       contentChecksum: value.strategy.contentChecksum,
-      grounding: grounding.value,
+      grounding,
       groundingChecksum: value.strategy.groundingChecksum,
       id: strategyId,
-      mappingContractId: strategyGenerationMappingContractId,
+      mappingContractId,
       rootLockVersion: strategyRootLockVersion,
       versionId: strategyVersionId,
       versionNumber: strategyVersionNumber,
     }),
-  }) satisfies ExactStrategyAgentInput;
+  };
+  const input = Object.freeze(
+    capabilityContext === null
+      ? baseInput
+      : {
+          ...baseInput,
+          capabilityContext,
+          capabilityContextChecksum: capabilityContextChecksum!,
+        },
+  ) as ExactStrategyAgentInput;
   const measurement = measureStrategyAgentInput(
     strategyAgentBusinessDataEnvelope(input),
     {
@@ -1707,6 +1790,8 @@ async function mapSensitiveLoad(
   value: unknown,
 ): Promise<LoadStrategyAgentInputResult> {
   const rows = exactRows(value, [
+    "capabilityContext",
+    "capabilityContextChecksum",
     "inputEnvelopeChecksum",
     "inputJson",
     "outcome",
@@ -1716,7 +1801,11 @@ async function mapSensitiveLoad(
   }
   const row = rows[0]!;
   if (row.outcome === "loaded") {
-    const input = mapSensitiveInput(row.inputJson);
+    const input = await mapSensitiveInput(
+      row.inputJson,
+      row.capabilityContext,
+      row.capabilityContextChecksum,
+    );
     if (
       typeof row.inputEnvelopeChecksum !== "string" ||
       !checksumPattern.test(row.inputEnvelopeChecksum) ||
@@ -1737,7 +1826,9 @@ async function mapSensitiveLoad(
       row.outcome !== "not_found" &&
       row.outcome !== "not_processing") ||
     row.inputJson !== null ||
-    row.inputEnvelopeChecksum !== null
+    row.inputEnvelopeChecksum !== null ||
+    row.capabilityContext !== null ||
+    row.capabilityContextChecksum !== null
   ) {
     throw new Error("Invalid Strategy agent sensitive-load result.");
   }
@@ -2250,7 +2341,9 @@ export function createStrategyAgentRepository(
         }
         const rows = await execute`
           select loaded.outcome, loaded.input_json as "inputJson",
-            loaded.input_envelope_checksum as "inputEnvelopeChecksum"
+            loaded.input_envelope_checksum as "inputEnvelopeChecksum",
+            loaded.capability_context_json as "capabilityContext",
+            loaded.capability_context_checksum as "capabilityContextChecksum"
           from private.load_strategy_agent_input(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid

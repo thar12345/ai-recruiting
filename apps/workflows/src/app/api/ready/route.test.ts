@@ -478,6 +478,15 @@ function databaseHandle(
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
     listRelevant: vi.fn().mockResolvedValue([]),
+    loadCompatibilityReviewBase: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    confirmCompatibilityReview: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadStrategyExecutionReadiness: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
   } satisfies Database;
 }
 

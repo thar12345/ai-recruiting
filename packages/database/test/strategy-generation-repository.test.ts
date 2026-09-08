@@ -98,6 +98,15 @@ const sensitiveInput = Object.freeze({
   },
 });
 
+function sensitiveLoadRow(inputJson: unknown) {
+  return Object.freeze({
+    capabilityContext: null,
+    capabilityContextChecksum: null,
+    inputJson,
+    outcome: "loaded",
+  });
+}
+
 describe("Strategy generation worker repository", () => {
   it("maps an exact content-free claim", async () => {
     const execute = vi.fn<StrategyGenerationQueryExecutor>().mockResolvedValue([
@@ -191,7 +200,7 @@ describe("Strategy generation worker repository", () => {
   it("strictly maps private input with opaque source aliases", async () => {
     const execute = vi
       .fn()
-      .mockResolvedValue([{ inputJson: sensitiveInput, outcome: "loaded" }]);
+      .mockResolvedValue([sensitiveLoadRow(sensitiveInput)]);
     const loaded = await createStrategyGenerationRepository(
       execute,
     ).loadStrategyGenerationInput({ claimToken: ids.claim, jobId: ids.job });
@@ -302,7 +311,7 @@ describe("Strategy generation worker repository", () => {
       const error = new Error("sanitized unavailable");
       await expect(
         createStrategyGenerationRepository(
-          vi.fn().mockResolvedValue([{ inputJson, outcome: "loaded" }]),
+          vi.fn().mockResolvedValue([sensitiveLoadRow(inputJson)]),
           () => error,
         ).loadStrategyGenerationInput({
           claimToken: ids.claim,
@@ -339,7 +348,7 @@ describe("Strategy generation worker repository", () => {
       },
     };
     const loaded = await createStrategyGenerationRepository(
-      vi.fn().mockResolvedValue([{ inputJson, outcome: "loaded" }]),
+      vi.fn().mockResolvedValue([sensitiveLoadRow(inputJson)]),
     ).loadStrategyGenerationInput({ claimToken: ids.claim, jobId: ids.job });
     expect(loaded).toMatchObject({ outcome: "loaded" });
   });
@@ -382,7 +391,7 @@ describe("Strategy generation worker repository", () => {
     };
     await expect(
       createStrategyGenerationRepository(
-        vi.fn().mockResolvedValue([{ inputJson, outcome: "loaded" }]),
+        vi.fn().mockResolvedValue([sensitiveLoadRow(inputJson)]),
       ).loadStrategyGenerationInput({ claimToken: ids.claim, jobId: ids.job }),
     ).resolves.toMatchObject({ outcome: "loaded" });
   });
@@ -404,7 +413,7 @@ describe("Strategy generation worker repository", () => {
     };
     await expect(
       createStrategyGenerationRepository(
-        vi.fn().mockResolvedValue([{ inputJson, outcome: "loaded" }]),
+        vi.fn().mockResolvedValue([sensitiveLoadRow(inputJson)]),
       ).loadStrategyGenerationInput({ claimToken: ids.claim, jobId: ids.job }),
     ).rejects.toThrow("Strategy generation database unavailable.");
   });

@@ -402,6 +402,105 @@ test.describe("persisted Strategy workspace", () => {
     });
   });
 
+  test("reviews and appends an identifier-only Filters V1 compatibility repair", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.slow();
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+      roleStatus: "active",
+    });
+    await page.setViewportSize({ height: 900, width: 1_280 });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+    await waitForLandmark(strategyHeading(page, 1));
+
+    const execution = page.getByRole("region", {
+      name: strategy.execution.title,
+    });
+    const repair = execution.getByRole("button", {
+      name: strategy.execution.repair.open,
+    });
+    await expect(repair).toBeVisible();
+    await repair.click();
+    const dialog = page.getByRole("dialog", {
+      name: strategy.execution.repair.title,
+    });
+    await expect(dialog).toContainText(
+      strategy.execution.repair.beforeFiltersV1,
+    );
+    await expect(dialog).toContainText(
+      strategy.execution.repair.afterFiltersV2,
+    );
+    const postedNames = await dialog
+      .locator("form input[name]")
+      .evaluateAll((inputs) =>
+        inputs.map((input) => input.getAttribute("name")).sort(),
+      );
+    expect(postedNames).toEqual([
+      "expectedContentChecksum",
+      "expectedCurrentVersionId",
+      "expectedFiltersSchemaVersion",
+      "expectedMappingContractId",
+      "expectedRootLockVersion",
+      "idempotencyKey",
+      "proposalChecksum",
+      "reason",
+      "roleId",
+      "warningAcknowledged",
+    ]);
+    expect(postedNames).not.toContain("afterState");
+    expect(postedNames).not.toContain("content");
+
+    await dialog
+      .getByLabel(strategy.execution.repair.reasonLabel)
+      .fill("Adopt the reviewed executable Filters contract");
+    await dialog
+      .getByRole("button", { name: strategy.execution.repair.confirm })
+      .click();
+    await expect(strategyHeading(page, 2)).toBeVisible();
+    await expect(
+      page.getByText(strategy.states.changedUnreviewed.label, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(strategy.execution.states.unapproved.label, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      approvalCount: 0,
+      feedbackCount: 1,
+      versionCount: 2,
+    });
+
+    await page.reload();
+    await waitForLandmark(strategyHeading(page, 2));
+    await expect(
+      page.getByRole("button", { name: strategy.execution.repair.open }),
+    ).toHaveCount(0);
+    await expectNoAccessibilityViolations({
+      attachmentName: "strategy-compatibility-1280-axe-results",
+      page,
+      testInfo,
+    });
+    await testInfo.attach("strategy-compatibility-1280", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+
+    await page.setViewportSize({ height: 800, width: 320 });
+    await expectNoHorizontalOverflow(page, 320);
+    await testInfo.attach("strategy-compatibility-320", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+  });
+
   test("edits, approves, and relocks the exact current Strategy", async ({
     page,
     syntheticSession,
@@ -500,14 +599,19 @@ test.describe("persisted Strategy workspace", () => {
       .getByRole("button", { name: strategy.review.approval.approve })
       .click();
     await expect(
-      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.repairRequired.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     await page.reload();
     await waitForLandmark(strategyHeading(page, 2));
     await expect(
-      workspaceMain(page).getByText(strategy.review.a5.readyLabel, {
-        exact: true,
-      }),
+      workspaceMain(page).getByText(
+        strategy.execution.states.repairRequired.label,
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
     const approvedEvidence = await readStrategyFixtureEvidence(fixture);
     expect(approvedEvidence).toMatchObject({
@@ -591,7 +695,9 @@ test.describe("persisted Strategy workspace", () => {
     await expect(versionThree).toBeVisible();
     await expect(versionThree).toBeFocused();
     await expect(
-      page.getByText(strategy.review.a5.notReadyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.unapproved.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Approve Strategy v3", exact: true }),
@@ -921,7 +1027,9 @@ test.describe("persisted Strategy workspace", () => {
       .getByRole("button", { name: strategy.review.approval.approve })
       .click();
     await expect(
-      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.repairRequired.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     const approvedEvidence = await readStrategyFixtureEvidence(fixture);
     expect(approvedEvidence).toMatchObject({
@@ -1031,7 +1139,9 @@ test.describe("persisted Strategy workspace", () => {
       .getByRole("button", { name: strategy.review.approval.approve })
       .click();
     await expect(
-      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.repairRequired.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     const baseline = await readStrategyFixtureEvidence(fixture);
     expect(baseline).toMatchObject({
@@ -1146,7 +1256,7 @@ test.describe("persisted Strategy workspace", () => {
       staleWorkspace.getByText(strategy.states.stale.title, { exact: true }),
     ).toBeVisible();
     await expect(
-      staleWorkspace.getByText(strategy.review.a5.notReadyLabel, {
+      staleWorkspace.getByText(strategy.execution.states.upstreamStale.label, {
         exact: true,
       }),
     ).toBeVisible();
