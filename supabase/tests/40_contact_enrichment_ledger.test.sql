@@ -249,7 +249,7 @@ select is((select count(*)::integer from app.enrichment_attempts where campaign_
 -- Missing identifier is an audited no-call failure, not an artificial attempt.
 delete from app.person_identifiers where person_id=(select person_id from ce_cases where slot=13);
 set local role provena_worker;
-select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','missing_identifier','missing profile identifier fails before admission') from ce_cases where slot=13;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','identifier_missing','missing profile identifier fails before admission') from ce_cases where slot=13;
 select private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=13;
 set local role provena_migrator;
 select is((select count(*)::integer from app.audit_events where action='enrichment.work_failed' and resource_id=(select work_id from ce_cases where slot=13)),1,'missing identifier and replay append only one no-call audit');
@@ -454,6 +454,258 @@ select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>
 set local role provena_migrator;
 select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id=(select member_id from ce_cases where slot=24)),0,'billing stop creates no attempt or paid debit');
 select ok((select enrichment_halt_code='provider_discovery_billed' from app.campaign_publication_batches where id=(select batch_id from ce_cases where slot=24)),'billing stop is durable on the affected batch');
+
+-- Corrected admission carries only the exact primary stored URL. A secondary
+-- identifier cannot substitute for a missing primary.
+update app.provider_connections set status='connected',last_error_code=null,
+  config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+select pg_temp.ce_fixture(25);
+select pg_temp.ce_fixture(26);
+select pg_temp.ce_fixture(31);
+update app.person_identifiers set raw_value='HTTPS://www.linkedin.com/in/Exact-Primary/?trk=stored'
+  where person_id=pg_temp.ce_id(25101) and kind='linkedin_url' and is_primary;
+insert into app.person_identifiers(person_id,kind,raw_value,normalized_value,is_primary,first_seen_at,last_seen_at)
+  values(pg_temp.ce_id(25101),'linkedin_url','https://www.linkedin.com/in/secondary-25',
+    'linkedin.com/in/secondary-25',false,now()-interval '1 day',now());
+update app.person_identifiers set is_primary=false
+  where person_id=pg_temp.ce_id(26101) and kind='linkedin_url';
+update app.person_identifiers set raw_value='https://example.test/in/not-linkedin'
+  where person_id=pg_temp.ce_id(31101) and kind='linkedin_url' and is_primary;
+insert into app.person_identifiers(person_id,kind,raw_value,normalized_value,is_primary,first_seen_at,last_seen_at)
+  values(pg_temp.ce_id(31101),'linkedin_url','https://www.linkedin.com/in/secondary-31',
+    'linkedin.com/in/secondary-31',false,now()-interval '1 day',now());
+set local role provena_worker;
+select private.register_enrichment_work(batch_id,request_id,0) from ce_cases where slot in(25,26,31) order by slot;
+set local role provena_migrator;
+update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work
+  where fixture.slot in(25,26,31) and work.campaign_membership_id=fixture.member_id;
+set local role provena_worker;
+insert into ce_results select 'exact-primary',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=25;
+select is((select value->>'profileUrl' from ce_results where name='exact-primary'),
+  'HTTPS://www.linkedin.com/in/Exact-Primary/?trk=stored','admission carries the primary LinkedIn URL byte-for-byte as stored');
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}',
+  'identifier_missing','a secondary LinkedIn identifier cannot substitute for the missing primary')
+  from ce_cases where slot=26;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}',
+  'identifier_missing','a malformed primary LinkedIn URL cannot be admitted through a valid secondary identifier')
+  from ce_cases where slot=31;
+set local role provena_migrator;
+select is((select count(*)::integer from app.enrichment_attempts
+  where campaign_membership_id in(pg_temp.ce_id(26201),pg_temp.ce_id(31201))),0,
+  'missing or malformed primary identifiers create no admitted attempt');
+set local role provena_worker;
+select private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,pg_temp.ce_success('exact-primary@example.test'),pg_temp.ce_id(30))
+  from ce_results where name='exact-primary';
+
+-- No-call reuse remains behind the earlier pending publication.
+set local role provena_migrator;
+select pg_temp.ce_fixture(27,2);
+insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,
+  verification_status,verified_at,first_seen_at,last_seen_at)
+values(pg_temp.ce_id(27044),pg_temp.ce_id(27102),'email','personal','reuse-27@example.test',
+  'reuse-27@example.test','verified',now()-interval '1 day',now()-interval '1 day',now());
+set local role provena_worker;
+select private.register_enrichment_work(batch_id,request_id,0) from ce_cases where slot=27;
+set local role provena_migrator;
+update ce_cases set work_id=(select id from app.enrichment_work_items
+  where campaign_membership_id=pg_temp.ce_id(27202)) where slot=27;
+set local role provena_worker;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}',
+  'publication_order','fresh-contact reuse cannot overtake the earlier published member')
+  from ce_cases where slot=27;
+set local role provena_migrator;
+select ok((select status='pending_enrichment' and selected_contact_method_id is null
+  from app.campaign_memberships where id=pg_temp.ce_id(27202)),
+  'ordered reuse leaves the later membership unresolved');
+
+-- Safety suppression can block immediately, while its enrichment work remains
+-- ordered behind the earlier publication.
+select pg_temp.ce_fixture(28,2);
+set local role provena_worker;
+select private.register_enrichment_work(batch_id,request_id,0) from ce_cases where slot=28;
+set local role provena_web;
+select * from private.apply_company_suppression(pg_temp.ce_id(11),pg_temp.ce_id(1),pg_temp.ce_id(20),
+  'Ordered suppressed Person','manual','manual',
+  '[{"kind":"linkedin_url","rawValue":"https://www.linkedin.com/in/ce-28-2","normalizedValue":"linkedin.com/in/ce-28-2"}]',
+  now(),pg_temp.ce_id(30));
+set local role provena_migrator;
+update ce_cases set work_id=(select id from app.enrichment_work_items
+  where campaign_membership_id=pg_temp.ce_id(28202)) where slot=28;
+set local role provena_worker;
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}',
+  'publication_order','suppressed work cannot resolve ahead of the earlier published member')
+  from ce_cases where slot=28;
+
+-- Definite pre-dispatch timeout retries with deterministic bounded exponential
+-- delay. Account failures update shared connection health at settlement.
+set local role provena_migrator;
+select pg_temp.ce_fixture(29);
+select pg_temp.ce_fixture(30);
+select pg_temp.ce_fixture(32);
+select pg_temp.ce_fixture(33);
+select pg_temp.ce_fixture(34);
+select pg_temp.ce_fixture(35);
+select pg_temp.ce_fixture(36);
+update app.provider_connections set status='connected',last_error_code=null,
+  config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+select private.register_enrichment_work(batch_id,request_id,0)
+  from ce_cases where slot in(29,30,32,33,34,35,36) order by slot;
+set local role provena_migrator;
+update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work
+  where fixture.slot in(29,30,32,33,34,35,36) and work.campaign_membership_id=fixture.member_id;
+set local role provena_worker;
+insert into ce_results select 'timeout-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=29;
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_timeout","dispatched":false,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30))#>>'{workState,state}','waiting','a definite pre-dispatch timeout remains automatic retry work')
+from ce_results where name='timeout-retry';
+set local role provena_migrator;
+select ok((select reason_code='provider_timeout' and
+  next_eligible_at between updated_at+interval '48 seconds' and updated_at+interval '72 seconds'
+  from app.enrichment_work_items where id=(select work_id from ce_cases where slot=29)),
+  'first timeout retry is the sixty-second base with bounded +/-20 percent jitter');
+select ok(private.enrichment_retry_delay(pg_temp.ce_id(29001),2,60,86400)
+  between interval '96 seconds' and interval '144 seconds',
+  'second retry doubles the base and remains inside the jitter bound');
+select is(private.enrichment_retry_delay(pg_temp.ce_id(29001),2,60,86400),
+  private.enrichment_retry_delay(pg_temp.ce_id(29001),2,60,86400),
+  'retry jitter is deterministic for the attempt identity');
+select ok(not exists(
+  select 1 from app.audit_events
+  where resource_id=(select (value#>>'{fence,attemptId}')::uuid from ce_results where name='timeout-retry')
+    and after_json->>'workState'<>'waiting'),
+  'timeout settlement writes no audit evidence contradicting its durable waiting state');
+select is((select after_json->>'workState' from app.audit_events
+  where resource_id=(select (value#>>'{fence,attemptId}')::uuid from ce_results where name='timeout-retry')),
+  'waiting','timeout settlement audit records the final retry state');
+
+-- Every signed automatic retry class uses the same deterministic exponential
+-- schedule. A provider reset is a lower bound, not a replacement for backoff.
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'rate-limit-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=32;
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_rate_limited","dispatched":true,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":300000,"rateRemaining":0}}',
+  pg_temp.ce_id(30))#>>'{workState,state}','waiting','rate limiting remains automatic retry work')
+from ce_results where name='rate-limit-retry';
+set local role provena_migrator;
+select ok((select reason_code='provider_rate_limited'
+  and next_eligible_at>=updated_at+interval '300 seconds'
+  from app.enrichment_work_items where id=(select work_id from ce_cases where slot=32)),
+  'Retry-After is a lower bound for rate-limit retry');
+
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'unavailable-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=33;
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_unavailable","dispatched":false,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30))#>>'{workState,state}','waiting','known unavailable transport remains automatic retry work')
+from ce_results where name='unavailable-retry';
+set local role provena_migrator;
+select ok((select reason_code='provider_unavailable' and
+  next_eligible_at between updated_at+interval '48 seconds' and updated_at+interval '72 seconds'
+  from app.enrichment_work_items where id=(select work_id from ce_cases where slot=33)),
+  'unavailable retry uses first-attempt exponential jitter');
+
+select pg_temp.ce_past_attempt(36,1);
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'second-unavailable-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=36;
+select is((value#>>'{fence,attemptId}')::uuid is not null,true,
+  'a second unavailable attempt receives a new admission fence')
+from ce_results where name='second-unavailable-retry';
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_unavailable","dispatched":false,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30))#>>'{workState,state}','waiting',
+  'a repeated unavailable failure remains automatic retry work')
+from ce_results where name='second-unavailable-retry';
+set local role provena_migrator;
+select ok((select reason_code='provider_unavailable' and
+  next_eligible_at between updated_at+interval '96 seconds' and updated_at+interval '144 seconds'
+  from app.enrichment_work_items where id=(select work_id from ce_cases where slot=36)),
+  'the second admitted retry doubles the exponential base with bounded jitter');
+
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'ambiguity-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=34;
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"ambiguous","errorCode":"provider_unavailable","dispatched":true,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30))#>>'{workState,state}','waiting','first ambiguity receives one automatic replacement')
+from ce_results where name='ambiguity-retry';
+set local role provena_migrator;
+select ok((select state='waiting' and reason_code='provider_unavailable'
+  and ambiguity_replacements_used=1
+  and next_eligible_at between updated_at+interval '48 seconds' and updated_at+interval '72 seconds'
+  from app.enrichment_work_items where id=(select work_id from ce_cases where slot=34)),
+  'automatic ambiguity replacement is durable and exponentially delayed');
+
+-- Four immutable historical calls plus the current call prove that settlement
+-- terminalizes at five and no subsequent claim can insert a sixth attempt.
+select pg_temp.ce_past_attempt(35,n) from generate_series(1,4) as attempts(n);
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'fifth-attempt',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=35;
+select is((value#>>'{fence,attemptId}')::uuid is not null,true,
+  'the fifth rolling-budget attempt is admitted') from ce_results where name='fifth-attempt';
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_unavailable","dispatched":false,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30))#>>'{workState,reasonCode}','retries_exhausted',
+  'the fifth failed possible call exhausts the rolling budget')
+from ce_results where name='fifth-attempt';
+select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))->>'outcome',
+  'resolved','terminal exhaustion refuses another admission') from ce_cases where slot=35;
+set local role provena_migrator;
+select ok((select state='failed' and reason_code='retries_exhausted'
+  and next_eligible_at is not null from app.enrichment_work_items
+  where id=(select work_id from ce_cases where slot=35)),
+  'exhaustion stores the next rolling-budget eligibility time');
+select is((select count(*)::integer from app.enrichment_attempts
+  where campaign_membership_id=pg_temp.ce_id(35201)),5,
+  'exhaustion preserves exactly five immutable attempts and creates no sixth');
+select ok(private.enrichment_retry_delay(pg_temp.ce_id(35000+n),n,60,86400)
+  between pg_catalog.make_interval(secs=>60*pg_catalog.power(2,n-1)*0.8)
+    and pg_catalog.make_interval(secs=>60*pg_catalog.power(2,n-1)*1.2),
+  'attempt '||n||' exponential delay stays inside deterministic +/-20 percent jitter')
+from generate_series(1,5) as attempts(n);
+
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'account-health',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=30;
+select private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_authentication_failed","dispatched":true,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30)) from ce_results where name='account-health';
+set local role provena_migrator;
+select ok((select status='disconnected' and last_error_code='provider_authentication_failed'
+  and last_health_check_at is not null and not(config_json ? 'contactEnrichmentAdmissionV1')
+  from app.provider_connections where id=pg_temp.ce_id(40)),
+  'an observed account authentication failure immediately updates shared connection health');
 
 set constraints all immediate;
 select * from finish();

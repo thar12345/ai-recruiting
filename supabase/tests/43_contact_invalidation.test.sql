@@ -1,7 +1,7 @@
 -- CE-07/M7: synthetic publication, enrichment and Sending delivery evidence.
 -- No provider is called. Worker doors execute as provena_worker, reads as provena_web.
 begin;
-select plan(117);
+select plan(118);
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.bx_id(n integer) returns uuid language sql immutable as $fn$
   select ('43000000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
@@ -209,6 +209,8 @@ select is((select (value->>'untouchedEnrolledCount')::integer from bx_out where 
 
 set local role provena_migrator;
 select is((select verification_status::text from app.contact_methods where id=pg_temp.bx_id(801)),'invalid','the global contact fact is applied once');
+select is((select invalid_reason from app.contact_methods where id=pg_temp.bx_id(801)),'bounce',
+  'the contact stores the signed invalidation reason token');
 select ok((select invalidated_at from app.contact_methods where id=pg_temp.bx_id(801))
   = (select observed_at from app.contact_bounce_applications where campaign_membership_id=pg_temp.bx_id(2201)),
   'the first invalidation time is the observation time');
@@ -564,7 +566,7 @@ select is((select (value#>>'{figures,operands,counts,qualifyingAttemptCount}')::
   'the figures under a failing probe are the same complete ledger');
 
 set local role provena_migrator;
-update app.contact_methods set verification_status='invalid',invalidated_at=now(),invalid_reason='hard_bounce' where id=pg_temp.bx_id(814);
+update app.contact_methods set verification_status='invalid',invalidated_at=now(),invalid_reason='bounce' where id=pg_temp.bx_id(814);
 set local role provena_web;
 insert into bx_summary values('bounced',private.load_enrichment_connection_summary(pg_temp.bx_id(11),pg_temp.bx_id(1)));
 select is((select (value#>>'{figures,operands,first100,verifiedCount}')::integer from bx_summary where name='bounced'),0,

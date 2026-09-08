@@ -32,6 +32,20 @@ import {
 } from "./enrichment-work-support.ts";
 
 describe("stored work and policy boundaries", () => {
+  it("accepts provider timeout as a persisted automatic wait reason", () => {
+    expect(
+      parseEnrichmentWorkState({
+        state: "waiting",
+        reasonCode: "provider_timeout",
+        nextEligibleAt: "2026-09-07T14:01:00.000Z",
+      }),
+    ).toEqual({
+      state: "waiting",
+      reasonCode: "provider_timeout",
+      nextEligibleAt: "2026-09-07T14:01:00.000Z",
+    });
+  });
+
   it("requires canonical lowercase claim and state identities", () => {
     const mixed = "Abcdefab-cdef-4abc-8def-abcdefabcdef";
     expect(

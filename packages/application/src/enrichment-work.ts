@@ -39,12 +39,13 @@ export const enrichmentWaitCodes = Object.freeze([
   "publication_order",
   "provider_rate_limited",
   "provider_unavailable",
+  "provider_timeout",
 ] as const);
 export type EnrichmentWaitCode = (typeof enrichmentWaitCodes)[number];
 
 export const enrichmentWorkFailureCodes = Object.freeze([
   ...enrichmentProviderFailureCodes,
-  "missing_identifier",
+  "identifier_missing",
   "dispatch_failed",
   "ambiguous",
   "retries_exhausted",

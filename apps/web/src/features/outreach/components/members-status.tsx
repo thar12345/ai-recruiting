@@ -118,7 +118,7 @@ export const failureKeys = {
   provider_discovery_billed: "reason.providerDiscoveryBilled",
   ambiguous: "reason.ambiguous",
   retries_exhausted: "reason.retriesExhausted",
-  missing_identifier: "reason.missingIdentifier",
+  identifier_missing: "reason.missingIdentifier",
   role_inactive: "reason.roleInactive",
   dispatch_failed: "reason.dispatchFailed",
 } as const satisfies Record<EnrichmentFailureReason, string>;

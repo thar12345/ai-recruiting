@@ -811,12 +811,36 @@ async function exercise(
   assert.equal(haltBatch.rows[0]?.halt_code, "provider_not_entitled");
   assert.equal(haltBatch.rows[0]?.halted, true);
   assert.equal(haltBatch.rows[0]?.dispatch_state, "held");
+  const degradedConnection = await owner.query<{
+    admission_proven: boolean;
+    error_code: string | null;
+    status: string;
+  }>(
+    `select status::text as status,last_error_code as error_code,
+      config_json ? 'contactEnrichmentAdmissionV1' as admission_proven
+     from app.provider_connections where id=$1::uuid`,
+    [providerId],
+  );
+  assert.equal(degradedConnection.rows[0]?.status, "degraded");
+  assert.equal(degradedConnection.rows[0]?.error_code, "provider_not_entitled");
+  assert.equal(degradedConnection.rows[0]?.admission_proven, false);
   // Held work is not admitted, so a wake spends no permit and calls nothing.
   await due(owner, haltedEvent);
   const haltReentry = await member(database, haltProvider, haltedEvent);
   assert.notEqual(resultField(haltReentry.result, "outcome"), "settled");
   assert.equal(haltProvider.dispatches.length, 1);
   assert.equal((await state(owner, haltedEvent)).attempts, 1);
+
+  // The account-level refusal deliberately clears every batch's admission
+  // proof. Retire the synthetic settled probe instead of waiting its real
+  // fifteen-minute cadence, then let the next parent restore proof only through
+  // M5's real protected reservation and healthy fake observation.
+  await owner.query(
+    `update app.provider_connections
+     set config_json=config_json-'contactEnrichmentDiscoveryV1'
+     where id=$1::uuid`,
+    [providerId],
+  );
 
   // Provena's own rate rules are SQL on clock_timestamp(), so nothing here can
   // fake time and nothing tries to: the spacing is read back from the admitted
