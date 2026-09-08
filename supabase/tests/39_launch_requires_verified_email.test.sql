@@ -34,6 +34,10 @@ insert into app.members(id,auth_user_id,email,display_name) values
   (pg_temp.launch_id(39012),pg_temp.launch_id(39002),'launch-count-other@example.test','Other synthetic CPL');
 insert into app.companies(id,name,slug,time_zone,created_by_member_id) values
   (pg_temp.launch_id(39021),'Launch counts Company','launch-counts-test','UTC',pg_temp.launch_id(39011));
+insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,
+    config_json,capabilities_json,connected_at,created_by_member_id)
+values(pg_temp.launch_id(39031),'instantly','global','global','Synthetic Instantly','connected',
+  '{}','{}',now(),pg_temp.launch_id(39011));
 create temporary table launch_cases(slot integer primary key,label text,statuses app.campaign_member_status[],expected_counts jsonb,can_launch boolean,
   role_id uuid,campaign_id uuid,version_id uuid,domain_id uuid,inbox_id uuid,batch_id uuid) on commit drop;
 insert into launch_cases(slot,label,statuses,expected_counts,can_launch) values
@@ -52,9 +56,10 @@ insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
 insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,provisioning_started_at,created_by_member_id)
   select domain_id,pg_temp.launch_id(39021),role_id,('launch-count-' || slot || '.example')::extensions.citext,'warming',now()-interval '30 days',
     now()-interval '29 days',pg_temp.launch_id(39011) from launch_cases;
-insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,warmup_health_score)
+insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,warmup_health_score,provider_connection_id)
   select inbox_id,domain_id,pg_temp.launch_id(39021),'sam',('sam@launch-count-' || slot || '.example')::extensions.citext,
-    'Sam','Fixture','Head of Talent','ready',true,now()-interval '500 hours',99 from launch_cases;
+    'Sam','Fixture','Head of Talent','ready',true,now()-interval '500 hours',99,
+    pg_temp.launch_id(39031) from launch_cases;
 insert into app.campaigns(id,company_id,role_id,created_by_member_id)
   select campaign_id,pg_temp.launch_id(39021),role_id,pg_temp.launch_id(39011) from launch_cases;
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash)
@@ -96,6 +101,7 @@ insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publicat
 select transitioned.outcome from launch_members as fixture cross join lateral private.transition_candidate(
   fixture.candidacy_id,'published','member',pg_temp.launch_id(39011),null,null,null,'campaign_membership',fixture.membership_id,null,null,now(),null,null,null) as transitioned;
 set constraints all immediate;
+set constraints all deferred;
 
 create temporary table launch_effect_baseline as select
   (select count(*) from app.outbox_events) as outbox_count,
@@ -129,6 +135,7 @@ select is((select result.outcome || ':' || result.launched_campaign_status::text
   'launched:launched:1:0','one eligible member opens the command for ' || fixture.label) from launch_cases as fixture where fixture.can_launch order by fixture.slot;
 
 set local role provena_migrator;
+set constraints all immediate;
 select is((select count(*)::integer from app.campaigns as campaign join launch_cases as fixture on campaign.id=fixture.campaign_id
   where fixture.can_launch and campaign.status='launched' and campaign.lock_version=1 and campaign.launched_at is not null
     and campaign.launched_version_id=fixture.version_id and campaign.client_reviewed_version_id=fixture.version_id),2,

@@ -330,6 +330,22 @@
       "disposition": "migration-recreated"
     },
     {
+      "name": "app.send_execution_reservations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.send_release_batch_members",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.send_release_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_address_ownership",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sending_domains",
       "disposition": "exported"
     },

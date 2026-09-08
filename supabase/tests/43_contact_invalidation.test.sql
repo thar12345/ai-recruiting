@@ -54,10 +54,20 @@ grant select on bx_slots,bx_members to provena_web,provena_worker;
 create function pg_temp.bx_publish(p_slot integer,p_company uuid,p_members integer,p_person uuid default null) returns void language plpgsql as $fn$
 declare rid uuid:=pg_temp.bx_id(p_slot*1000+1);cid uuid:=pg_temp.bx_id(p_slot*1000+2);vid uuid:=pg_temp.bx_id(p_slot*1000+3);
   bid uuid:=pg_temp.bx_id(p_slot*1000+4);oid uuid:=pg_temp.bx_id(p_slot*1000+5);
+  did uuid:=pg_temp.bx_id(p_slot*1000+6);iid uuid:=pg_temp.bx_id(p_slot*1000+7);
   pid uuid;mid uuid;candidacy uuid;ids uuid[]:='{}';n integer;
 begin
   insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
     values(rid,p_company,'Bounce fixture '||p_slot,'active','UTC',pg_temp.bx_id(11));
+  -- M10 requires an email enrollment to carry the mailbox it was released
+  -- through and that mailbox's Company. Every Role here therefore owns one.
+  insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,provisioning_started_at,created_by_member_id)
+    values(did,p_company,rid,('bounce-'||p_slot||'.example')::extensions.citext,'warming',
+      now()-interval '30 days',now()-interval '29 days',pg_temp.bx_id(11));
+  insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,last_name,title,
+      warmup_status,warmup_enabled,warmup_started_at,warmup_health_score,provider_connection_id)
+    values(iid,did,p_company,'sam',('sam@bounce-'||p_slot||'.example')::extensions.citext,'Sam','Fixture','Head of Talent',
+      'ready',true,now()-interval '500 hours',99,pg_temp.bx_id(31));
   insert into app.campaigns(id,company_id,role_id,created_by_member_id) values(cid,p_company,rid,pg_temp.bx_id(11));
   insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash)
     values(vid,cid,p_company,1,1,pg_temp.bx_id(11),'cpl_edited',pg_catalog.repeat('b',64));
@@ -115,15 +125,18 @@ create function pg_temp.bx_delivery(p_key integer,p_membership uuid,p_contact uu
   p_offset interval default interval '60 minutes') returns uuid language plpgsql as $fn$
 declare enrollment uuid:=pg_temp.bx_id(p_key*10+1);conversation uuid:=pg_temp.bx_id(p_key*10+2);
   message uuid:=pg_temp.bx_id(p_key*10+3);execution uuid:=pg_temp.bx_id(p_key*10+4);delivery uuid:=pg_temp.bx_id(p_key*10+5);
-  member app.campaign_memberships%rowtype;step uuid;company uuid;role_value uuid;
+  member app.campaign_memberships%rowtype;step uuid;company uuid;role_value uuid;inbox uuid;
 begin
   select * into member from app.campaign_memberships where id=p_membership;
   select campaign.company_id,campaign.role_id into company,role_value from app.campaigns as campaign where campaign.id=member.campaign_id;
   select id into step from app.campaign_steps where campaign_version_id=member.campaign_version_id order by position limit 1;
+  select inbox_row.id into inbox from app.sending_inboxes as inbox_row
+    join app.sending_domains as domain_row on domain_row.id=inbox_row.sending_domain_id
+    where domain_row.role_id=role_value;
   insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,candidacy_id,person_id,channel,
-    contact_method_id,status,provider_connection_id,enrolled_at,idempotency_key)
+    contact_method_id,status,provider_connection_id,enrolled_at,idempotency_key,company_id,sending_inbox_id)
     values(enrollment,p_membership,member.campaign_version_id,member.candidacy_id,member.person_id,'email',
-      p_contact,'active',pg_temp.bx_id(31),now()-interval '80 minutes','bounce-enrollment-'||p_key);
+      p_contact,'active',pg_temp.bx_id(31),now()-interval '80 minutes','bounce-enrollment-'||p_key,company,inbox);
   insert into app.conversations(id,company_id,role_id,candidacy_id,campaign_id,channel,provider_connection_id,status)
     values(conversation,company,role_value,member.candidacy_id,member.campaign_id,'email',pg_temp.bx_id(31),'open');
   insert into app.messages(id,conversation_id,company_id,role_id,candidacy_id,person_id,channel,direction,

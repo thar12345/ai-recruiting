@@ -13,8 +13,8 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("Publish C4 advances the web contract beyond the worker contract", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908024000");
+  it("M10 raises MAX while preserving the Publish and SND06 runtime floors", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260908030000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908024000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908023000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
