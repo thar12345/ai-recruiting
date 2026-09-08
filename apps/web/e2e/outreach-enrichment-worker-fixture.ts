@@ -89,6 +89,9 @@ process.once("message", (message: unknown) => {
     typeof request.roleId !== "string" ||
     (request.scenario !== "eligible" &&
       request.scenario !== "halt" &&
+      request.scenario !== "interrupted" &&
+      request.scenario !== "malformed" &&
+      request.scenario !== "reuse" &&
       request.scenario !== "miss")
   ) {
     sendChildResult({ kind: "error", message: "invalid child request" }, 1);
@@ -98,6 +101,7 @@ process.once("message", (message: unknown) => {
     request.roleId,
     request.scenario,
     composition,
+    typeof request.targetName === "string" ? request.targetName : undefined,
   ).then(
     (result) => sendChildResult({ kind: "settled", ...result }, 0),
     (error: unknown) =>
