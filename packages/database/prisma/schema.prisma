@@ -1402,8 +1402,10 @@ model message_delivery_events {
   failure_code                String?
   occurred_at                 DateTime                      @db.Timestamptz(6)
   recorded_at                 DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sending_observation_id      String?                       @unique(map: "message_delivery_events_observation_key", where: raw("(sending_observation_id IS NOT NULL)")) @db.Uuid
   contact_bounce_applications contact_bounce_applications[]
   messages                    messages                      @relation(fields: [message_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "message_delivery_events_message_id_fkey")
+  sending_observations        sending_observations?         @relation(fields: [sending_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "message_delivery_events_observation_fkey")
   provider_connections        provider_connections          @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
   webhook_inbox               webhook_inbox?                @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "message_delivery_events_webhook_inbox_id_fkey")
 
@@ -2928,29 +2930,30 @@ model person_highlights {
 }
 
 model sending_observations {
-  id                         String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_connection_id     String                @db.Uuid
+  id                         String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id     String                   @db.Uuid
   provider                   String
   kind                       String
   source                     String
-  webhook_inbox_id           String?               @db.Uuid
+  webhook_inbox_id           String?                  @db.Uuid
   provider_resource_type     String?
   provider_resource_id       String?
-  occurred_at                DateTime              @db.Timestamptz(6)
-  resource_created_at        DateTime?             @db.Timestamptz(6)
-  received_at                DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  occurred_at                DateTime                 @db.Timestamptz(6)
+  resource_created_at        DateTime?                @db.Timestamptz(6)
+  received_at                DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   evidence_sha256            String
-  association_state          String                @default("unresolved")
-  sequence_enrollment_id     String?               @db.Uuid
-  campaign_version_id        String?               @db.Uuid
-  sequence_step_execution_id String?               @db.Uuid
+  association_state          String                   @default("unresolved")
+  sequence_enrollment_id     String?                  @db.Uuid
+  campaign_version_id        String?                  @db.Uuid
+  sequence_step_execution_id String?                  @db.Uuid
   conflict_reason            String?
   application_state          String
-  applied_at                 DateTime?             @db.Timestamptz(6)
-  correlation_id             String                @db.Uuid
-  provider_connections       provider_connections  @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sending_observations_connection_fkey")
-  sequence_enrollments       sequence_enrollments? @relation(fields: [sequence_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_observations_enrollment_fkey")
-  webhook_inbox              webhook_inbox?        @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sending_observations_inbox_fkey")
+  applied_at                 DateTime?                @db.Timestamptz(6)
+  correlation_id             String                   @db.Uuid
+  message_delivery_events    message_delivery_events?
+  provider_connections       provider_connections     @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sending_observations_connection_fkey")
+  sequence_enrollments       sequence_enrollments?    @relation(fields: [sequence_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_observations_enrollment_fkey")
+  webhook_inbox              webhook_inbox?           @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sending_observations_inbox_fkey")
 
   @@unique([provider_connection_id, evidence_sha256], map: "sending_observations_evidence_key")
   @@index([sequence_enrollment_id, occurred_at, id], map: "sending_observations_enrollment_idx", where: raw("(sequence_enrollment_id IS NOT NULL)"))

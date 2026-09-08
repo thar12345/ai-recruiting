@@ -248,6 +248,34 @@ for each row execute function private.protect_sending_observation();
 -- Provisional conversations
 -- ---------------------------------------------------------------------------
 
+-- Delivery evidence resolves back to the observation that proved it.
+--
+-- SND-13's contract is idempotent on the observation: a replay must return the
+-- original delivery row rather than write a second one. `webhook_inbox_id`
+-- cannot serve, because it is null for a reconcile-sourced observation, and
+-- `external_event_id` cannot either — the provider is not observed to supply an
+-- event identifier and that column's unique index is partial, so leaving it null
+-- deduplicates nothing. Without a link there is no way to find the original row
+-- at all, and "return the one you wrote" is unimplementable.
+alter table app.message_delivery_events
+  add column sending_observation_id uuid;
+
+alter table app.message_delivery_events
+  add constraint message_delivery_events_observation_fkey
+  foreign key (sending_observation_id)
+  references app.sending_observations (id) on delete restrict;
+
+-- The refusal, rather than the reducer's own branch, is what makes one
+-- observation produce at most one delivery event. A branch is checked under
+-- whatever isolation the caller happens to hold; this is checked by the
+-- database, so two concurrent deliveries of one fact cannot both write.
+create unique index message_delivery_events_observation_key
+  on app.message_delivery_events (sending_observation_id)
+  where sending_observation_id is not null;
+
+comment on column app.message_delivery_events.sending_observation_id is
+  'The observation this delivery evidence was reduced from. Null for a row written before observations existed, or by a path that has none.';
+
 create table app.enrollment_conversations (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   sequence_enrollment_id uuid not null,
@@ -1431,6 +1459,274 @@ begin
 end
 $function$;
 
+-- A hard bounce: the address died, and Sending's evidence of it.
+--
+-- This writes evidence and stops sending. It never suppresses a Person,
+-- invalidates a contact or writes a membership status — the named-member
+-- projection is Enrichment's, called after this with the row this returns.
+--
+-- It marks no execution `bounced` either. Which step bounced is sent-history
+-- attribution and belongs to the send reducer; the provider gives no message
+-- identifier to establish it, and asserting a step would be a guess written into
+-- history. Cancelling the enrollment's non-terminal executions and moving the
+-- enrollment is correct whichever step the provider was reporting.
+-- It takes no enrollment argument. SND-13's port sends the enrollment the fact
+-- was attributed to, and this command has no use for it: the enrollment is
+-- resolved from the evidence and returned, and the reducer compares the two.
+-- Accepting the caller's claim here and checking it would move that comparison
+-- inside, leaving the reducer's own guard unable to fire — fencing that pretends
+-- to a guarantee it no longer provides. A parameter that is accepted and ignored
+-- is worse than one that is absent, because it reads as though it were honoured.
+create function private.record_hard_bounce(
+  p_observation_id uuid,
+  p_correlation_id uuid)
+returns table (
+  outcome text,
+  delivery_event_id uuid,
+  contact_method_id uuid,
+  campaign_membership_id uuid,
+  sequence_enrollment_id uuid,
+  observed_at timestamptz)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  observation_row app.sending_observations;
+  enrollment_row app.sequence_enrollments;
+  successor_row app.sequence_enrollments;
+  candidacy_role_id uuid;
+  conversation_result record;
+  existing_event app.message_delivery_events;
+  adopted_message app.messages;
+  target_message_id uuid;
+  target_execution_id uuid;
+  new_event_id uuid := pg_catalog.gen_random_uuid();
+begin
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
+      null::uuid, null::timestamptz;
+    return;
+  end if;
+
+  -- Instantly is not observed to distinguish soft from hard, and §4·H2 treats
+  -- every `email_bounced` as hard, so this is the writer's refusal rather than a
+  -- soft-bounce feature: it is what keeps an observation that establishes no
+  -- permanent failure from ever reaching Enrichment's invalidation.
+  if observation_row.kind <> 'hard_bounce' then
+    return query select 'severity_unestablished'::text, null::uuid, null::uuid,
+      null::uuid, null::uuid, null::timestamptz;
+    return;
+  end if;
+
+  -- The enrollment is resolved from the evidence, never from the caller's
+  -- claim, and returned so the caller can compare the two. Evidence belonging to
+  -- another enrollment would invalidate a third party's address with every layer
+  -- agreeing: Enrichment checks that its own join is internally consistent, and
+  -- never that it agrees with the enrollment anyone asked about. There is
+  -- exactly one place those two facts can be compared, and returning the
+  -- resolved value is what puts them there.
+  if observation_row.sequence_enrollment_id is null then
+    return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
+      null::uuid, null::timestamptz;
+    return;
+  end if;
+
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = observation_row.sequence_enrollment_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
+      null::uuid, null::timestamptz;
+    return;
+  end if;
+
+  -- Replay is the observation, and it is answered from the stored row rather
+  -- than re-derived, so a redelivery cannot answer with a different address than
+  -- the invalidation it already caused was made against.
+  select * into existing_event
+  from app.message_delivery_events as delivery
+  where delivery.sending_observation_id = p_observation_id;
+
+  if found then
+    return query select 'duplicate'::text, existing_event.id,
+      enrollment_row.contact_method_id, enrollment_row.campaign_membership_id,
+      enrollment_row.id, existing_event.occurred_at;
+    return;
+  end if;
+
+  select candidacy.role_id into candidacy_role_id
+  from app.candidacies as candidacy
+  where candidacy.id = enrollment_row.candidacy_id;
+
+  -- One physical send, one outbound row. The mirror of the send reducer's rule:
+  -- that one adopts the shape only this command produces, and this one adopts
+  -- the shape only that command produces — an outbound message carrying a `sent`
+  -- delivery event and no `bounced` one.
+  --
+  -- Latest by occurrence, and that is load-bearing rather than tidy. An
+  -- enrollment that sent step 1 cleanly leaves a message with exactly that
+  -- shape, so an unordered pick would attach a step-2 bounce to step 1's
+  -- message. The bounce belongs to the most recent send.
+  select message.* into adopted_message
+  from app.messages as message
+  where message.person_id = enrollment_row.person_id
+    and message.candidacy_id = enrollment_row.candidacy_id
+    and message.direction = 'outbound'
+    and message.channel = enrollment_row.channel
+    and message.provider_connection_id = enrollment_row.provider_connection_id
+    and exists (
+      select 1 from app.message_delivery_events as sent
+      where sent.message_id = message.id and sent.status = 'sent')
+    and not exists (
+      select 1 from app.message_delivery_events as bounced
+      where bounced.message_id = message.id and bounced.status = 'bounced')
+  order by message.occurred_at desc, message.id desc
+  limit 1
+  for update;
+
+  if found then
+    target_message_id := adopted_message.id;
+
+    select execution.id into target_execution_id
+    from app.sequence_step_executions as execution
+    where execution.message_id = adopted_message.id
+      and execution.sequence_enrollment_id = enrollment_row.id
+    limit 1;
+  end if;
+
+  -- The link, and the provisional message when the bounce beat its own send.
+  --
+  -- It cannot be waited out. A `bounced` execution requires `message_id` by
+  -- check constraint, and Enrichment reaches the membership only by joining
+  -- message to execution, so a bounce with no linked message never invalidates
+  -- the address at all — it would surface as `not_found`, indistinguishable from
+  -- a bad fixture. The spike observed the two events six seconds apart, so this
+  -- is the ordinary ordering rather than a race.
+  --
+  -- Any execution of this enrollment satisfies the link. Enrichment's join
+  -- reaches the address through `sequence_enrollments.contact_method_id` rather
+  -- than through the execution, and constrains no execution status; the
+  -- message-required check demands a link only of a `sent`, `delivered` or
+  -- `bounced` row, so a `scheduled` one may carry it.
+  if target_execution_id is null then
+    select execution.id into target_execution_id
+    from app.sequence_step_executions as execution
+    where execution.sequence_enrollment_id = enrollment_row.id
+      and execution.message_id is null
+    order by execution.scheduled_for, execution.id
+    limit 1
+    for update;
+
+    -- Local release history can be behind the provider, so a bounce for an
+    -- enrollment with no execution at all waits rather than refusing: the
+    -- pending observation is the reconcile's recovery signal. This is a
+    -- different situation from the ordering above and must not collapse into it.
+    if not found then
+      return query select 'execution_unresolved'::text, null::uuid, null::uuid,
+        null::uuid, null::uuid, null::timestamptz;
+      return;
+    end if;
+
+    if target_message_id is null then
+      select * into conversation_result
+      from private.ensure_enrollment_conversation(enrollment_row.id, p_correlation_id);
+      if conversation_result.outcome = 'not_found' then
+        return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
+          null::uuid, null::timestamptz;
+        return;
+      end if;
+
+      -- Every clause of Enrichment's predicate, because a row missing any one of
+      -- them is invisible to the join and the address is silently never
+      -- invalidated with nothing to show why. `body_text = ''` is permitted only
+      -- alongside the observation link: the bounce proves a message was sent,
+      -- not what it said.
+      target_message_id := pg_catalog.gen_random_uuid();
+      insert into app.messages (
+        id, conversation_id, company_id, role_id, candidacy_id, person_id,
+        channel, direction, sender_actor_kind, sender_sending_inbox_id,
+        sender_provider_connection_id, body_text, provider_connection_id,
+        webhook_inbox_id, delivery_status, occurred_at)
+      values (
+        target_message_id, conversation_result.conversation_id,
+        enrollment_row.company_id, candidacy_role_id, enrollment_row.candidacy_id,
+        enrollment_row.person_id, enrollment_row.channel, 'outbound',
+        'provider'::app.actor_kind, enrollment_row.sending_inbox_id,
+        enrollment_row.provider_connection_id, '',
+        enrollment_row.provider_connection_id, observation_row.webhook_inbox_id,
+        'bounced', observation_row.occurred_at);
+    end if;
+
+    update app.sequence_step_executions as execution
+    set message_id = target_message_id
+    where execution.id = target_execution_id;
+  end if;
+
+  insert into app.message_delivery_events (
+    id, message_id, status, provider_connection_id, webhook_inbox_id,
+    sending_observation_id, failure_code, occurred_at)
+  values (
+    new_event_id, target_message_id, 'bounced',
+    enrollment_row.provider_connection_id, observation_row.webhook_inbox_id,
+    p_observation_id, 'hard_bounce', observation_row.occurred_at);
+
+  -- Stopped by naming the terminal side. An execution state this reducer has
+  -- never heard of is stopped rather than silently left to send to a dead
+  -- address, which is the direction the unknown value has to land on.
+  update app.sequence_step_executions as execution
+  set status = 'cancelled'
+  where execution.sequence_enrollment_id = enrollment_row.id
+    and execution.status not in ('sent', 'delivered', 'bounced', 'cancelled', 'failed');
+
+  -- A replied, suppressed or stopped enrollment keeps its own disposition. The
+  -- bounce is still persisted and the address is still invalidated; history is
+  -- never rewritten to say the member bounced.
+  if enrollment_row.status in ('pending', 'active', 'stopping', 'paused') then
+    update app.sequence_enrollments as enrollment
+    set status = 'bounced',
+        completed_at = observation_row.occurred_at,
+        updated_at = pg_catalog.transaction_timestamp()
+    where enrollment.id = enrollment_row.id;
+  end if;
+
+  -- The reassignment case, which architecture.md states as two rows rather than
+  -- one. When the bounce names an old lead, the membership's current enrollment
+  -- is stopped only if it still sends to the same address. Collapsing this into
+  -- "stop this membership's current enrollment" would end a live sequence to a
+  -- working address on the strength of a bounce from a dead one.
+  select * into successor_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.campaign_membership_id = enrollment_row.campaign_membership_id
+    and enrollment.channel = enrollment_row.channel
+    and enrollment.id <> enrollment_row.id
+    and enrollment.status in ('pending', 'active', 'stopping', 'paused')
+    and enrollment.contact_method_id = enrollment_row.contact_method_id
+  for update;
+
+  if found then
+    update app.sequence_step_executions as execution
+    set status = 'cancelled'
+    where execution.sequence_enrollment_id = successor_row.id
+      and execution.status not in ('sent', 'delivered', 'bounced', 'cancelled', 'failed');
+
+    update app.sequence_enrollments as enrollment
+    set status = 'bounced',
+        completed_at = observation_row.occurred_at,
+        updated_at = pg_catalog.transaction_timestamp()
+    where enrollment.id = successor_row.id;
+  end if;
+
+  return query select 'recorded'::text, new_event_id,
+    enrollment_row.contact_method_id, enrollment_row.campaign_membership_id,
+    enrollment_row.id, observation_row.occurred_at;
+end
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- Reply and its handoff
 -- ---------------------------------------------------------------------------
@@ -1872,6 +2168,7 @@ revoke all privileges on function
   private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
+  private.record_hard_bounce(uuid,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
   private.claim_reply_classification_handoffs(integer,timestamptz),
   private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz),
@@ -1920,6 +2217,9 @@ grant execute on function
   to provena_worker;
 grant execute on function
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_hard_bounce(uuid,uuid)
   to provena_worker;
 grant execute on function
   private.acknowledge_reply_handoff(uuid,integer,timestamptz)

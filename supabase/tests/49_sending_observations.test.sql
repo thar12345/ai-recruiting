@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(145);
+select plan(167);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1651,6 +1651,277 @@ select is((select outcome from ob_done where label = 'notactive'),
 
 select is((select outcome from ob_done where label = 'mismatch'), 'observation_mismatch',
   'an observation naming a different enrollment is refused rather than trusted');
+
+-- ---------------------------------------------------------------------------
+-- record_hard_bounce
+-- ---------------------------------------------------------------------------
+
+create temporary table ob_bounce(
+  label text primary key, outcome text, delivery_event_id uuid,
+  contact_method_id uuid, membership_id uuid, enrollment_id uuid,
+  observed_at timestamptz) on commit drop;
+grant select, insert on ob_bounce to provena_web, provena_worker;
+
+create function pg_temp.bounce_obs(p_label text, p_slot integer, p_seed text, p_kind text)
+returns void language plpgsql as $fn$
+begin
+  insert into ob_obs
+  select p_label, recorded.observation_id
+  from private.record_sending_observation(
+    '49000000-0000-4000-8000-000000000030', p_kind, 'webhook',
+    (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+    now() - interval '5 minutes', null, pg_temp.sha(p_seed),
+    (select enrollment_id from ob_slot where slot = p_slot), null,
+    '49000000-0000-4000-8000-000000000900') as recorded;
+end
+$fn$;
+grant execute on function pg_temp.bounce_obs(text, integer, text, text) to provena_worker;
+
+-- Slot 5 is untouched by everything above, so it is where the bounce-first
+-- ordering is exercised: no message, no execution carrying one.
+select pg_temp.ob_slot(5, pg_temp.ob(20), pg_temp.ob(9005), 'lead.five@example.test', 'kit');
+-- The sequence-shape trigger is deferrable and the suite runs deferred, so a
+-- fixture built after the opening block would otherwise never be checked at all.
+set constraints all immediate;
+set constraints all deferred;
+insert into app.sequence_step_executions(
+  id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+  channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
+select pg_temp.ob(800 + step_row.position), slot.enrollment_id, slot.version_id,
+  pg_temp.ob(30), 'email', slot.candidacy_id, step_row.id, 'scheduled',
+  now() - interval '1 hour' + (step_row.position * interval '1 minute'), 1
+from ob_slot as slot
+inner join app.campaign_steps as step_row on step_row.campaign_version_id = slot.version_id
+where slot.slot = 5;
+
+set local role provena_worker;
+select pg_temp.bounce_obs('softish', 5, 'bounce-fact-5-soft', 'informational');
+insert into ob_bounce
+select 'severity', done.outcome, done.delivery_event_id, done.contact_method_id,
+  done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
+from private.record_hard_bounce(
+  (select observation_id from ob_obs where label = 'softish'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_bounce where label = 'severity'), 'severity_unestablished',
+  'an observation that establishes no permanent failure never reaches invalidation');
+
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 5)),
+  'active',
+  'and stops nothing, so a soft bounce cannot end a sequence through this door');
+
+-- The ordinary ordering: the bounce arrives before its own send.
+set local role provena_worker;
+select pg_temp.bounce_obs('first', 5, 'bounce-fact-5', 'hard_bounce');
+insert into ob_bounce
+select 'bouncefirst', done.outcome, done.delivery_event_id, done.contact_method_id,
+  done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
+from private.record_hard_bounce(
+  (select observation_id from ob_obs where label = 'first'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_bounce where label = 'bouncefirst'), 'recorded',
+  'a bounce that beats its own send is recorded rather than left waiting');
+
+select is(
+  (select enrollment_id from ob_bounce where label = 'bouncefirst'),
+  (select enrollment_id from ob_slot where slot = 5),
+  'and returns the enrollment it resolved from the evidence, which is the only place that can be compared with the one the caller named');
+
+select is(
+  (select contact_method_id from ob_bounce where label = 'bouncefirst'),
+  (select contact_method_id from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 5)),
+  'with the address the sequence actually sent to, which is the address that died');
+
+-- The whole point of the ordering fix: without a linked message, Enrichment's
+-- join finds nothing and the address is never invalidated, reported as a
+-- not_found indistinguishable from a bad fixture.
+select is(
+  (select pg_catalog.count(*)::integer
+   from app.message_delivery_events as delivery
+   inner join app.messages as message on message.id = delivery.message_id
+   inner join app.sequence_step_executions as execution on execution.message_id = message.id
+   inner join app.sequence_enrollments as enrollment
+     on enrollment.id = execution.sequence_enrollment_id
+   inner join app.campaign_memberships as member
+     on member.id = enrollment.campaign_membership_id
+   where delivery.id = (select delivery_event_id from ob_bounce where label = 'bouncefirst')
+     and delivery.status = 'bounced' and delivery.failure_code = 'hard_bounce'
+     and message.direction = 'outbound' and message.channel = 'email'
+     and message.provider_connection_id = delivery.provider_connection_id
+     and message.candidacy_id = member.candidacy_id
+     and message.person_id = member.person_id),
+  1,
+  'and the evidence satisfies every clause of the join Enrichment uses, which is what actually invalidates the address');
+
+select is(
+  (select body_text from app.messages
+   where id = (select message_id from app.message_delivery_events
+               where id = (select delivery_event_id from ob_bounce where label = 'bouncefirst'))),
+  '',
+  'the provisional message says nothing, because the bounce proves a message was sent and not what it said');
+
+select ok(
+  (select message.webhook_inbox_id is not null from app.messages as message
+   where message.id = (select message_id from app.message_delivery_events
+                       where id = (select delivery_event_id from ob_bounce where label = 'bouncefirst'))),
+  'and carries the observation link that permits an empty body to mean unavailable');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sequence_step_executions
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 5)
+     and status = 'cancelled'),
+  (select pg_catalog.count(*)::integer from app.campaign_steps
+   where campaign_version_id = (select version_id from ob_slot where slot = 5)),
+  'every non-terminal execution is cancelled, so nothing else sends to a dead address');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sequence_step_executions
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 5)
+     and status = 'bounced'),
+  0,
+  'and none is marked bounced, because which step bounced is not established by this fact');
+
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 5)),
+  'bounced',
+  'the enrollment takes the bounced disposition');
+
+select is(
+  (select status::text from app.campaign_memberships
+   where id = (select membership_id from ob_slot where slot = 5)),
+  'email_eligible',
+  'while the membership is untouched: the named-member projection is Enrichment''s, called after this');
+
+-- Replay, answered from the stored row.
+set local role provena_worker;
+insert into ob_bounce
+select 'replay', done.outcome, done.delivery_event_id, done.contact_method_id,
+  done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
+from private.record_hard_bounce(
+  (select observation_id from ob_obs where label = 'first'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_bounce where label = 'replay'), 'duplicate',
+  'a redelivery of one observation is a duplicate');
+
+select is(
+  (select delivery_event_id from ob_bounce where label = 'replay'),
+  (select delivery_event_id from ob_bounce where label = 'bouncefirst'),
+  'and carries the original delivery row, so a replay cannot answer with a different address than the invalidation it already caused');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.message_delivery_events
+   where sending_observation_id = (select observation_id from ob_obs where label = 'first')),
+  1,
+  'one observation produced exactly one delivery event');
+
+-- The other ordering. Slot 3's send wrote an outbound message with a `sent`
+-- delivery event and no `bounced` one, which is the shape this command adopts.
+create temporary table ob_before(label text primary key, n integer) on commit drop;
+grant select, insert on ob_before to provena_web, provena_worker;
+
+update app.sequence_enrollments
+set status = 'active', completed_at = null
+where id = (select enrollment_id from ob_slot where slot = 3);
+
+-- An OLDER cleanly sent message on the same enrollment, carrying exactly the
+-- shape this command adopts. Without it the ordering rule is decorative: one
+-- candidate cannot distinguish "the latest" from "any". This is the step-1 row
+-- a step-2 bounce would attach itself to if the pick were unordered.
+insert into app.messages (
+  id, conversation_id, company_id, role_id, candidacy_id, person_id,
+  channel, direction, sender_actor_kind, sender_sending_inbox_id,
+  sender_provider_connection_id, subject, body_text,
+  provider_connection_id, delivery_status, sent_at, occurred_at)
+select pg_temp.ob(785),
+  (select conversation_id from app.messages
+   where id = (select message_id from ob_send where label = 'unattributed')),
+  enrollment.company_id, slot.role_id, enrollment.candidacy_id, enrollment.person_id,
+  enrollment.channel, 'outbound', 'provider'::app.actor_kind,
+  enrollment.sending_inbox_id, enrollment.provider_connection_id,
+  'Synthetic subject', '', enrollment.provider_connection_id,
+  'sent', now() - interval '3 days', now() - interval '3 days'
+from ob_slot as slot
+inner join app.sequence_enrollments as enrollment on enrollment.id = slot.enrollment_id
+where slot.slot = 3;
+
+insert into app.message_delivery_events(
+  message_id, status, provider_connection_id, occurred_at)
+select pg_temp.ob(785), 'sent', enrollment.provider_connection_id,
+  now() - interval '3 days'
+from ob_slot as slot
+inner join app.sequence_enrollments as enrollment on enrollment.id = slot.enrollment_id
+where slot.slot = 3;
+
+insert into ob_before
+select 'slot3msgs', pg_catalog.count(*)::integer from app.messages
+where direction = 'outbound' and person_id = (select person_id from ob_slot where slot = 3);
+
+set local role provena_worker;
+select pg_temp.bounce_obs('second', 3, 'bounce-fact-3', 'hard_bounce');
+insert into ob_bounce
+select 'sendfirst', done.outcome, done.delivery_event_id, done.contact_method_id,
+  done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
+from private.record_hard_bounce(
+  (select observation_id from ob_obs where label = 'second'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_bounce where label = 'sendfirst'), 'recorded',
+  'a bounce arriving after its own send is recorded too');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.messages
+   where direction = 'outbound' and person_id = (select person_id from ob_slot where slot = 3)),
+  (select n from ob_before where label = 'slot3msgs'),
+  'against the message the send already wrote, so one physical send still leaves one outbound row');
+
+select is(
+  (select delivery.message_id from app.message_delivery_events as delivery
+   where delivery.id = (select delivery_event_id from ob_bounce where label = 'sendfirst')),
+  (select message_id from ob_send where label = 'unattributed'),
+  'and it is the latest cleanly sent message, not an older one wearing the same shape');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sequence_step_executions
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 3)
+     and message_id = (select message_id from ob_send where label = 'unattributed')),
+  1,
+  'and exactly one execution holds that message, because a link another fact already established is never duplicated or moved');
+
+select is(
+  (select status::text from app.sequence_step_executions where id = pg_temp.ob(771)),
+  'sent',
+  'an execution that already sent is left alone by the cancellation, which names the terminal side rather than sweeping the enrollment');
+
+-- An enrollment with no execution at all waits rather than refusing: local
+-- release history can be behind the provider.
+set local role provena_worker;
+select pg_temp.bounce_obs('noexec', 1, 'bounce-fact-1', 'hard_bounce');
+insert into ob_bounce
+select 'noexec', done.outcome, done.delivery_event_id, done.contact_method_id,
+  done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
+from private.record_hard_bounce(
+  (select observation_id from ob_obs where label = 'noexec'),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_bounce where label = 'noexec'), 'execution_unresolved',
+  'a bounce for an enrollment with no execution waits, and does not collapse into the ordering case');
+
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 1)),
+  'active',
+  'stopping nothing, because a fact this reducer cannot place must not end a live sequence');
 
 -- ---------------------------------------------------------------------------
 -- Partial indexes name the closed side, not the live side
