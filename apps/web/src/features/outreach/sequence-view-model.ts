@@ -61,6 +61,7 @@ export type CampaignDraftFailure = (typeof campaignDraftFailures)[number];
  */
 const failureByErrorCode = {
   campaign_copy_base_stale: "unknown",
+  campaign_copy_campaign_locked: "unknown",
   campaign_copy_grounding_invalid: "unknown",
   campaign_copy_output_invalid: "invalidOutput",
   configuration_unavailable: "configuration",

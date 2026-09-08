@@ -21,6 +21,7 @@ import {
 import {
   createDraftCampaignCopy,
   deadLetterCampaignCopyDraft,
+  settleCampaignCopyDraftFailure,
 } from "./draft-campaign-copy";
 
 const ids = {
@@ -279,11 +280,18 @@ describe("campaign copy drafting workflow", () => {
   );
 
   it("retries a busy lease without reaching the provider", async () => {
-    vi.mocked(db.claimCampaignCopyDraft).mockResolvedValue({ outcome: "busy" });
+    const retryAt = "2026-09-08T14:02:00.000Z";
+    vi.mocked(db.claimCampaignCopyDraft).mockResolvedValue({
+      outcome: "busy",
+      retryAt,
+    });
     const { drafter, engine } = workflow(db, "grounded");
     const result = await engine.execute({ events: [event()] });
 
-    expect(result.error).toBeDefined();
+    expect(result.error).toMatchObject({
+      message: "campaign_copy_draft_claim_busy",
+      name: "RetryAfterError",
+    });
     expect(drafter.requests).toHaveLength(0);
     expect(db.completeCampaignCopyDraft).not.toHaveBeenCalled();
     expect(db.failCampaignCopyDraft).not.toHaveBeenCalled();
@@ -305,6 +313,23 @@ describe("campaign copy drafting workflow", () => {
 
     expect(result).toStrictEqual({ outcome: "replayed" });
     expect(db.deadLetterCampaignCopyDraft).toHaveBeenCalledWith(ids.job);
+  });
+
+  it("waits out an abandoned final claim before terminalizing retries exhausted", async () => {
+    const retryAt = "2026-09-08T14:02:00.000Z";
+    const deadLetter = vi
+      .fn()
+      .mockResolvedValueOnce({ outcome: "busy", retryAt })
+      .mockResolvedValueOnce({ outcome: "dead_lettered" });
+    const sleepUntil = vi.fn().mockResolvedValue(undefined);
+
+    await expect(
+      settleCampaignCopyDraftFailure(deadLetter, sleepUntil),
+    ).resolves.toStrictEqual({ outcome: "dead_lettered" });
+    expect(deadLetter).toHaveBeenCalledTimes(2);
+    expect(sleepUntil).toHaveBeenCalledExactlyOnceWith(
+      new Date("2026-09-08T14:02:01.000Z"),
+    );
   });
 
   it("dead-letters nothing when the original envelope no longer parses", async () => {

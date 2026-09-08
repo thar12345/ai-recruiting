@@ -1,4 +1,4 @@
-import { eventType, type Inngest } from "inngest";
+import { eventType, RetryAfterError, type Inngest } from "inngest";
 
 import {
   runCampaignCopyDraft,
@@ -31,13 +31,34 @@ export const campaignCopyDraftRequestedEvent = eventType(
 export async function deadLetterCampaignCopyDraft(
   database: Pick<CampaignCopyDraftPort, "deadLetterCampaignCopyDraft">,
   eventData: unknown,
-): Promise<Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>> {
+): Promise<
+  | Readonly<{ outcome: "busy"; retryAt: string }>
+  | Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>
+> {
   const original =
     campaignCopyDraftRequestedEnvelopeSchema.safeParse(eventData);
   if (!original.success) {
     return Object.freeze({ outcome: "not_found" as const });
   }
   return database.deadLetterCampaignCopyDraft(original.data.recordId);
+}
+
+const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
+
+/**
+ * A failure handler has one SDK attempt. If its job still has a live claim,
+ * wait for that exact lease before trying to terminalize it. A claimant that
+ * succeeds during the wait wins; an abandoned final claim becomes visible as
+ * retries exhausted instead of remaining processing forever.
+ */
+export async function settleCampaignCopyDraftFailure(
+  deadLetter: () => ReturnType<typeof deadLetterCampaignCopyDraft>,
+  sleepUntil: (date: Date) => Promise<unknown>,
+) {
+  const first = await deadLetter();
+  if (first.outcome !== "busy") return first;
+  await sleepUntil(afterLease(first.retryAt));
+  return deadLetter();
 }
 
 /**
@@ -63,10 +84,19 @@ export function createDraftCampaignCopy(
       concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
       id: "draft-campaign-copy-v1",
       name: "Draft a Role's campaign sequence",
-      onFailure: async ({ event, step }) =>
-        step.run("dead-letter-campaign-copy-draft", () =>
-          deadLetterCampaignCopyDraft(database, event.data.event.data),
-        ),
+      onFailure: async ({ event, step }) => {
+        let settlementAttempt = 0;
+        return settleCampaignCopyDraftFailure(
+          () => {
+            const suffix = settlementAttempt === 0 ? "" : "-after-lease";
+            settlementAttempt += 1;
+            return step.run(`dead-letter-campaign-copy-draft${suffix}`, () =>
+              deadLetterCampaignCopyDraft(database, event.data.event.data),
+            );
+          },
+          (date) => step.sleepUntil("wait-for-campaign-copy-lease", date),
+        );
+      },
       retries: 5,
       triggers: [campaignCopyDraftRequestedEvent],
     },
@@ -84,6 +114,12 @@ export function createDraftCampaignCopy(
           // the next attempt is asked for. A terminal one returns, so no retry
           // is spent on a refusal, invalid output or failed grounding.
           if (attempt.outcome === "retryable_failure") {
+            if (attempt.retryAt !== null) {
+              throw new RetryAfterError(
+                "campaign_copy_draft_claim_busy",
+                afterLease(attempt.retryAt),
+              );
+            }
             throw new Error("campaign_copy_draft_retryable");
           }
           return attempt;

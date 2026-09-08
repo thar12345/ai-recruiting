@@ -35,6 +35,7 @@ import {
  */
 export const campaignCopyDraftErrorCodes = [
   "campaign_copy_base_stale",
+  "campaign_copy_campaign_locked",
   "campaign_copy_grounding_invalid",
   "campaign_copy_output_invalid",
   "configuration_unavailable",
@@ -58,7 +59,9 @@ export type CampaignCopyDraftErrorCode =
  */
 export type CampaignCopyDraftFailureCode = Exclude<
   CampaignCopyDraftErrorCode,
-  "campaign_copy_base_stale" | "workflow_retries_exhausted"
+  | "campaign_copy_base_stale"
+  | "campaign_copy_campaign_locked"
+  | "workflow_retries_exhausted"
 >;
 
 export type CampaignCopyDraftScope = "sequence" | "step";
@@ -145,7 +148,8 @@ export type CampaignCopyDraftClaim = Readonly<{
 }>;
 
 export type ClaimCampaignCopyDraftPortResult =
-  | Readonly<{ outcome: "already_completed" | "busy" | "not_found" | "stale" }>
+  | Readonly<{ outcome: "already_completed" | "not_found" | "stale" }>
+  | Readonly<{ outcome: "busy"; retryAt: string }>
   | Readonly<{ claim: CampaignCopyDraftClaim; outcome: "claimed" }>;
 
 /** One step as the run function decided it should be stored. */
@@ -186,7 +190,8 @@ export interface CampaignCopyDraftPort {
   readonly deadLetterCampaignCopyDraft: (
     jobId: string,
   ) => Promise<
-    Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>
+    | Readonly<{ outcome: "busy"; retryAt: string }>
+    | Readonly<{ outcome: "dead_lettered" | "not_found" | "replayed" }>
   >;
   readonly failCampaignCopyDraft: (
     command: Readonly<{
@@ -365,6 +370,7 @@ export type RunCampaignCopyDraftResult = Readonly<{
     | "retryable_failure"
     | "stale"
     | "unchanged";
+  retryAt: string | null;
   stepCount: number;
   versionId: string | null;
   versionNumber: number | null;
@@ -479,6 +485,7 @@ function safeRunResult(
   outcome: RunCampaignCopyDraftResult["outcome"],
   details: Readonly<{
     draftId?: string;
+    retryAt?: string;
     stepCount?: number;
     versionId?: string;
     versionNumber?: number;
@@ -488,6 +495,7 @@ function safeRunResult(
     draftId: details.draftId ?? null,
     jobId,
     outcome,
+    retryAt: details.retryAt ?? null,
     stepCount: details.stepCount ?? 0,
     versionId: details.versionId ?? null,
     versionNumber: details.versionNumber ?? null,
@@ -542,6 +550,7 @@ export async function runCampaignCopyDraft(
     return safeRunResult(
       jobId,
       claimed.outcome === "busy" ? "retryable_failure" : claimed.outcome,
+      claimed.outcome === "busy" ? { retryAt: claimed.retryAt } : {},
     );
   }
 

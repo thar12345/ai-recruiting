@@ -174,6 +174,7 @@ describe("campaign copy draft error codes", () => {
   it("states the set the SQL allow-list and the column constraint hold", () => {
     expect([...campaignCopyDraftErrorCodes]).toEqual([
       "campaign_copy_base_stale",
+      "campaign_copy_campaign_locked",
       "campaign_copy_grounding_invalid",
       "campaign_copy_output_invalid",
       "configuration_unavailable",
@@ -264,6 +265,7 @@ describe("running one campaign copy draft attempt", () => {
       draftId: ids.draft,
       jobId: ids.job,
       outcome: "completed",
+      retryAt: null,
       stepCount: 2,
       versionId: ids.version,
       versionNumber: 2,
@@ -310,8 +312,11 @@ describe("running one campaign copy draft attempt", () => {
   );
 
   it("turns a busy lease into a retryable result without asking the provider", async () => {
+    const retryAt = "2026-09-08T14:02:00.000Z";
     const database = port({
-      claimCampaignCopyDraft: vi.fn().mockResolvedValue({ outcome: "busy" }),
+      claimCampaignCopyDraft: vi
+        .fn()
+        .mockResolvedValue({ outcome: "busy", retryAt }),
     });
     const provider = drafter(succeeded(validSteps));
 
@@ -322,7 +327,7 @@ describe("running one campaign copy draft attempt", () => {
       ids.job,
     );
 
-    expect(result).toMatchObject({ outcome: "retryable_failure" });
+    expect(result).toMatchObject({ outcome: "retryable_failure", retryAt });
     expect(provider.draft).not.toHaveBeenCalled();
     expect(database.completeCampaignCopyDraft).not.toHaveBeenCalled();
     expect(database.failCampaignCopyDraft).not.toHaveBeenCalled();

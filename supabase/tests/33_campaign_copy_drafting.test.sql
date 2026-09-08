@@ -4,7 +4,7 @@
 -- through a direct insert, which is what a hand-crafted request would reach.
 begin;
 
-select plan(68);
+select plan(71);
 
 select ok(
   exists (
@@ -1509,8 +1509,8 @@ select is(
     join app.job_runs as job_row on job_row.id = created.job_id
     limit 1
   ),
-  'replayed:processing:true:true',
-  'a delayed job-only dead-letter cannot disturb a recovered active claim'
+  'busy:processing:true:true',
+  'exhaustion reports the recovered lease deadline without disturbing its claim'
 );
 
 create temporary table audit_human_save on commit drop as
@@ -1614,6 +1614,124 @@ select is(
   ),
   'true:failed:campaign_copy_base_stale:2',
   'stale completion keeps the human pointer and persists no agent version'
+);
+
+-- A lifecycle change after claim is not an ordinary stale replay: all three
+-- work records must become terminal before the claim is released. Exercise
+-- each status accepted by the old completion function's stale branch.
+update app.role_brains
+set latest_approved_version_id = current_version_id
+where id = '00000000-0000-4000-8000-000000006041';
+
+create function pg_temp.complete_after_campaign_lifecycle_change(
+  p_status app.campaign_status
+)
+returns text
+language plpgsql
+set search_path = ''
+as $test$
+declare
+  requested record;
+  claimed record;
+  completed record;
+  campaign_id_value uuid;
+  current_version_id_value uuid;
+  version_count_before bigint;
+  result_value text;
+begin
+  select campaign_row.id, campaign_row.current_version_id,
+      (select pg_catalog.count(*) from app.campaign_versions as version_row
+       where version_row.campaign_id = campaign_row.id)
+    into campaign_id_value, current_version_id_value, version_count_before
+  from app.campaigns as campaign_row
+  where campaign_row.role_id = '00000000-0000-4000-8000-000000006031';
+
+  select * into requested from private.request_campaign_copy_draft(
+    '00000000-0000-4000-8000-000000006011',
+    '00000000-0000-4000-8000-000000006001',
+    '00000000-0000-4000-8000-000000006031',
+    'sequence', current_version_id_value, null, '[0, 3]'::jsonb, 'manual',
+    '["too_generic"]'::jsonb, 'Lifecycle race.', null,
+    pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+  );
+
+  select * into claimed
+  from private.claim_campaign_copy_draft(requested.job_id)
+  where outcome = 'claimed'
+  limit 1;
+
+  if p_status in ('launched'::app.campaign_status, 'paused'::app.campaign_status)
+  then
+    update app.campaigns set
+      status = p_status,
+      launched_version_id = current_version_id_value,
+      launched_at = pg_catalog.transaction_timestamp(),
+      client_reviewed_version_id = current_version_id_value,
+      client_reviewed_by_member_id =
+        '00000000-0000-4000-8000-000000006011',
+      client_reviewed_at = pg_catalog.transaction_timestamp()
+    where id = campaign_id_value;
+  else
+    update app.roles set
+      status = 'archived'::app.role_status,
+      archived_at = pg_catalog.transaction_timestamp()
+    where id = '00000000-0000-4000-8000-000000006031';
+  end if;
+
+  select * into completed from private.complete_campaign_copy_draft(
+    requested.job_id, requested.ai_run_id, claimed.claim_token,
+    '[{"dayOffset":0,"subject":"Agent","body":"<p>Agent.</p>","variables":[]},
+      {"dayOffset":3,"subject":null,"body":"<p>Follow-up.</p>",
+       "variables":[]}]'::jsonb,
+    '[]'::jsonb, '{"steps":[]}'::jsonb, 1, 1, 1
+  );
+
+  select completed.outcome || ':' || job_row.status::text || ':'
+      || ai_row.status::text || ':' || draft_row.status || ':'
+      || draft_row.error_code || ':'
+      || (campaign_row.current_version_id = current_version_id_value)::text
+      || ':' || (pg_catalog.count(version_row.id) = version_count_before)::text
+    into result_value
+  from app.job_runs as job_row
+  join app.campaign_copy_drafts as draft_row
+    on draft_row.job_run_id = job_row.id
+  join app.ai_runs as ai_row on ai_row.id = draft_row.ai_run_id
+  join app.campaigns as campaign_row on campaign_row.id = draft_row.campaign_id
+  join app.campaign_versions as version_row
+    on version_row.campaign_id = campaign_row.id
+  where job_row.id = requested.job_id
+  group by completed.outcome, job_row.status, ai_row.status,
+    draft_row.status, draft_row.error_code, campaign_row.current_version_id;
+
+  update app.roles set status = 'active'::app.role_status, archived_at = null
+  where id = '00000000-0000-4000-8000-000000006031';
+  update app.campaigns set
+    status = 'draft'::app.campaign_status,
+    launched_version_id = null, launched_at = null, archived_at = null,
+    client_reviewed_version_id = null,
+    client_reviewed_by_member_id = null, client_reviewed_at = null
+  where id = campaign_id_value;
+
+  return result_value;
+end
+$test$;
+
+select is(
+  pg_temp.complete_after_campaign_lifecycle_change('launched'),
+  'stale:failed:failed:failed:campaign_copy_campaign_locked:true:true',
+  'launch during generation terminalizes the draft without overwriting copy'
+);
+
+select is(
+  pg_temp.complete_after_campaign_lifecycle_change('paused'),
+  'stale:failed:failed:failed:campaign_copy_campaign_locked:true:true',
+  'pause during generation terminalizes the draft without overwriting copy'
+);
+
+select is(
+  pg_temp.complete_after_campaign_lifecycle_change('archived'),
+  'stale:failed:failed:failed:campaign_copy_campaign_locked:true:true',
+  'Role archive during generation terminalizes the draft without overwriting copy'
 );
 
 rollback;

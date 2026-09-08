@@ -11,6 +11,7 @@ alter table app.campaign_copy_drafts
   add constraint campaign_copy_drafts_error_code_check check (
     error_code is null or error_code in (
       'campaign_copy_base_stale',
+      'campaign_copy_campaign_locked',
       'campaign_copy_grounding_invalid',
       'campaign_copy_output_invalid',
       'configuration_unavailable',
@@ -299,7 +300,8 @@ returns table (
   company_domain text, job_description_source_url text,
   job_description_text text, redraft_complaints text[], redraft_note text,
   redraft_wanted text, source_kind text, source_ordinal integer,
-  source_section text, source_text text, claim_token uuid
+  source_section text, source_text text, claim_token uuid,
+  lease_expires_at timestamptz
 )
 language plpgsql
 volatile
@@ -311,6 +313,8 @@ declare
   claimed_record record;
   claim_was_fenced boolean := false;
   new_claim_token uuid := pg_catalog.gen_random_uuid();
+  new_lease_expires_at timestamptz :=
+    pg_catalog.transaction_timestamp() + interval '120 seconds';
 begin
   select job_row.* into job_record
   from app.job_runs as job_row
@@ -327,7 +331,8 @@ begin
       null::text, null::text, null::text, null::jsonb, null::integer, null::text,
       null::smallint, null::smallint[], null::text, null::text, null::text,
       null::text, null::text, null::text[], null::text, null::text, null::text,
-      null::integer, null::text, null::text, null::uuid;
+      null::integer, null::text, null::text, null::uuid,
+      job_record.lease_expires_at;
     return;
   end if;
 
@@ -354,7 +359,7 @@ begin
     if claimed_record.outcome = 'claimed' and not claim_was_fenced then
       update app.job_runs as job_row set
         claim_token = new_claim_token,
-        lease_expires_at = pg_catalog.transaction_timestamp() + interval '120 seconds',
+        lease_expires_at = new_lease_expires_at,
         execution_attempt_count = job_row.execution_attempt_count + 1
       where job_row.id = p_job_id;
       claim_was_fenced := true;
@@ -389,6 +394,9 @@ begin
     source_section := claimed_record.source_section;
     source_text := claimed_record.source_text;
     claim_token := case when claim_was_fenced then new_claim_token else null end;
+    lease_expires_at := case
+      when claim_was_fenced then new_lease_expires_at else null
+    end;
     return next;
   end loop;
 end
@@ -416,6 +424,7 @@ declare
   job_record app.job_runs%rowtype;
   draft_record app.campaign_copy_drafts%rowtype;
   campaign_current_version_id uuid;
+  campaign_status app.campaign_status;
 begin
   select job_row.* into job_record from app.job_runs as job_row
   where job_row.id = p_job_id for update;
@@ -432,10 +441,37 @@ begin
     return;
   end if;
 
-  select campaign_row.current_version_id into campaign_current_version_id
+  select campaign_row.current_version_id, campaign_row.status
+    into campaign_current_version_id, campaign_status
   from app.campaigns as campaign_row
   where campaign_row.id = draft_record.campaign_id
   for update;
+
+  if campaign_status in (
+    'launched'::app.campaign_status,
+    'paused'::app.campaign_status,
+    'archived'::app.campaign_status
+  ) then
+    update app.job_runs as job_row set status = 'failed'::app.work_status,
+      completed_at = pg_catalog.transaction_timestamp(),
+      heartbeat_at = pg_catalog.transaction_timestamp(),
+      error_code = 'campaign_copy_campaign_locked', claim_token = null,
+      lease_expires_at = null
+    where job_row.id = job_record.id;
+    update app.ai_runs as ai_row set status = 'failed'::app.work_status,
+      completed_at = pg_catalog.transaction_timestamp(),
+      error_code = 'campaign_copy_campaign_locked', error_detail = null
+    where ai_row.id = draft_record.ai_run_id;
+    update app.campaign_copy_drafts as draft_row set status = 'failed',
+      error_code = 'campaign_copy_campaign_locked',
+      completed_at = pg_catalog.transaction_timestamp(),
+      lock_version = draft_row.lock_version + 1,
+      updated_at = pg_catalog.transaction_timestamp()
+    where draft_row.id = draft_record.id;
+    return query select 'stale'::text, draft_record.id,
+      null::uuid, null::integer, null::integer;
+    return;
+  end if;
 
   if campaign_current_version_id is distinct from draft_record.base_version_id then
     update app.job_runs as job_row set status = 'failed'::app.work_status,
@@ -506,7 +542,7 @@ alter function private.dead_letter_campaign_copy_draft(uuid)
   rename to dead_letter_campaign_copy_draft_unfenced;
 
 create function private.dead_letter_campaign_copy_draft(p_job_id uuid)
-returns table (outcome text)
+returns table (outcome text, lease_expires_at timestamptz)
 language plpgsql
 volatile
 security definer
@@ -524,15 +560,19 @@ begin
   for update;
 
   if job_record.id is null then
-    return query select 'not_found'::text;
+    return query select 'not_found'::text, null::timestamptz;
     return;
   end if;
 
-  if job_record.status in ('succeeded', 'failed', 'dead_lettered', 'cancelled')
-    or (job_record.status = 'processing'
-      and job_record.lease_expires_at > pg_catalog.transaction_timestamp())
+  if job_record.status in ('succeeded', 'failed', 'dead_lettered', 'cancelled') then
+    return query select 'replayed'::text, null::timestamptz;
+    return;
+  end if;
+
+  if job_record.status = 'processing'
+    and job_record.lease_expires_at > pg_catalog.transaction_timestamp()
   then
-    return query select 'replayed'::text;
+    return query select 'busy'::text, job_record.lease_expires_at;
     return;
   end if;
 
@@ -545,7 +585,7 @@ begin
     where job_row.id = p_job_id;
   end if;
 
-  return query select result_outcome;
+  return query select result_outcome, null::timestamptz;
 end
 $function$;
 

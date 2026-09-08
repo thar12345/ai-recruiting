@@ -100,6 +100,7 @@ const claimHeader = {
   jobDescriptionSourceUrl: "https://warp.example/careers",
   jobDescriptionText: "Warp is hiring.",
   jobId: ids.job,
+  leaseExpiresAt: new Date("2026-09-08T14:02:00.000Z"),
   model: "gpt-5.6-luna",
   outcome: "claimed",
   outputSchema: { type: "object" },
@@ -353,15 +354,65 @@ describe("campaign copy draft repository", () => {
   it("returns the dead-letter outcome and refuses an unknown one", async () => {
     await expect(
       repository([
-        { outcome: "dead_lettered" },
+        { leaseExpiresAt: null, outcome: "dead_lettered" },
       ]).port.deadLetterCampaignCopyDraft(ids.job),
     ).resolves.toStrictEqual({ outcome: "dead_lettered" });
 
     await expect(
-      repository([{ outcome: "invented" }]).port.deadLetterCampaignCopyDraft(
-        ids.job,
-      ),
+      repository([
+        { leaseExpiresAt: null, outcome: "invented" },
+      ]).port.deadLetterCampaignCopyDraft(ids.job),
     ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("returns the database lease deadline for busy claim and dead-letter fences", async () => {
+    const leaseExpiresAt = new Date("2026-09-08T14:02:00.000Z");
+
+    await expect(
+      repository([
+        claimRow({
+          aiRunId: null,
+          campaignId: null,
+          claimToken: null,
+          companyDomain: null,
+          companyId: null,
+          companyName: null,
+          draftId: null,
+          jobDescriptionSourceUrl: null,
+          jobDescriptionText: null,
+          model: null,
+          outcome: "busy",
+          outputSchema: null,
+          promptTemplate: null,
+          promptVersionId: null,
+          redraftComplaints: null,
+          redraftNote: null,
+          redraftWanted: null,
+          requestedDayOffsets: null,
+          roleId: null,
+          roleTitle: null,
+          schemaVersion: null,
+          scope: null,
+          sourceKind: null,
+          sourceOrdinal: null,
+          sourceSection: null,
+          sourceText: null,
+          leaseExpiresAt,
+        }),
+      ]).port.claimCampaignCopyDraft(ids.job),
+    ).resolves.toStrictEqual({
+      outcome: "busy",
+      retryAt: leaseExpiresAt.toISOString(),
+    });
+
+    await expect(
+      repository([
+        { leaseExpiresAt, outcome: "busy" },
+      ]).port.deadLetterCampaignCopyDraft(ids.job),
+    ).resolves.toStrictEqual({
+      outcome: "busy",
+      retryAt: leaseExpiresAt.toISOString(),
+    });
   });
 
   it("never leaks a driver error to the caller", async () => {
@@ -497,7 +548,7 @@ describe("campaign copy draft SQL casts", () => {
       "dead-letter",
       (port: CampaignCopyDraftPort) =>
         port.deadLetterCampaignCopyDraft(ids.job),
-      [{ outcome: "dead_lettered" }],
+      [{ leaseExpiresAt: null, outcome: "dead_lettered" }],
     ],
   ] as const)(
     "casts the %s through catalog type names alone",
