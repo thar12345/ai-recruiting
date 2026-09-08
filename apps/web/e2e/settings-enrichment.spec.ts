@@ -157,8 +157,13 @@ test("reads absent, known, unknown and exhausted Crust balances from persisted S
     await expect(
       card.getByText(copy.crust.creditsNotReported, { exact: true }),
     ).toBeVisible();
+    // M7 supplies the figure reader this once asserted was absent. An empty
+    // ledger renders as no attempts yet, not as an unavailable figure.
     await expect(
       card.getByText(copy.crust.figuresUnavailable, { exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      card.getByText(copy.crust.figures.empty, { exact: true }),
     ).toBeVisible();
     await fixture.write("connected", null, 12.5);
     await page.reload();

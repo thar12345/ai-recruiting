@@ -497,6 +497,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 72"]),
     version: "20260907103253",
   }),
+  Object.freeze({
+    filename: "20260907221500_contact_invalidation.sql",
+    name: "contact_invalidation",
+    statements: Object.freeze(["select 73"]),
+    version: "20260907221500",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -636,8 +642,8 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260907053807",
-                minimum_runtime_revision: "20260907053807",
+                current_revision: "20260907221500",
+                minimum_runtime_revision: "20260907221500",
               },
             ],
           };
@@ -698,7 +704,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260907053807",
+              minimum_runtime_revision: "20260907221500",
             },
           ],
         };
@@ -781,12 +787,18 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
       verifyHostedReleaseCompatibility(config, inventory),
     );
     // The historical exception permits only the old reviewed floor transition;
-    // M4 is a new worker contract and does not inherit that hosted approval.
+    // M7 is a new worker contract and does not inherit that hosted approval,
+    // and neither does the M4 floor it replaced.
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
     floor = "20260907053807";
     revision = "20260907053807";
+    await assert.rejects(() =>
+      verifyHostedReleaseCompatibility(config, inventory, true),
+    );
+    floor = "20260907221500";
+    revision = "20260907221500";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -803,8 +815,8 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260907053807";
-    revision = "20260907053807";
+    floor = "20260907221500";
+    revision = "20260907221500";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );

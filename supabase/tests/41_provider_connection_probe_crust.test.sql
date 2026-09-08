@@ -74,7 +74,11 @@ set local role provena_web;
 insert into cr_results values('healthy',private.load_enrichment_connection_summary(pg_temp.cr_id(11),pg_temp.cr_id(1)));
 set local role provena_migrator;
 select is((select value->'credits' from cr_results where name='healthy'),'{"outcome":"available","remaining":null}'::jsonb,'unknown credits are explicitly not reported, not zero');
-select is((select value->'figures' from cr_results where name='healthy'),'{"outcome":"unavailable"}'::jsonb,'CE07 figures remain honestly unavailable');
+-- M7 supplied the reader this assertion was holding open for. An empty ledger is
+-- reported as complete zeroes rather than unavailable: nothing is unknown here.
+select is((select value#>>'{figures,outcome}' from cr_results where name='healthy'),'available','CE07 figures are read once M7 supplies them');
+select is((select (value#>>'{figures,operands,counts,attemptCount}')::integer from cr_results where name='healthy'),0,'an empty ledger reports no attempts rather than an absent figure');
+select is((select value#>>'{figures,operands,first100,lockedAt}' from cr_results where name='healthy'),null,'an empty ledger locks no cohort');
 
 -- Total, closed observation validation: nullable evidence is allowed only where defined.
 select ok(not private.crust_discovery_observation_valid(value||pg_catalog.jsonb_build_object(key,null)),'JSON null refuses required observation key '||key)

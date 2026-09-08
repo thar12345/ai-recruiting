@@ -90,6 +90,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.contact_bounce_applications",
+      "disposition": "exported"
+    },
+    {
       "name": "app.contact_methods",
       "disposition": "exported"
     },

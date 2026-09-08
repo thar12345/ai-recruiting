@@ -5,6 +5,7 @@ import type {
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
+  ContactInvalidationStore,
   EnrichmentWorkPort,
   EnrichmentConnectionReadPort,
   EnrichmentDiscoveryProbePort,
@@ -75,6 +76,8 @@ import {
   createEnrichmentDiscoveryProbeRepository,
 } from "./enrichment-connection-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
+import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
+import { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
 import {
   createCampaignCopyDraftRepository,
   createCampaignCopyDraftStateRepository,
@@ -163,6 +166,7 @@ export interface Database
     >,
     HeyReachExportReadPort,
     ApprovedStrategyForSourcingStore,
+    ContactInvalidationStore,
     EnrichmentWorkPort,
     EnrichmentConnectionReadPort,
     EnrichmentDiscoveryProbePort,
@@ -363,6 +367,7 @@ export function createDatabase(
           execute,
           () => new RuntimeDatabaseError(),
         ).loadExportHistory,
+      enrichment: (execute) => createEnrichmentMemberFacetsRepository(execute),
       ...options.campaignMembersReaders,
     },
   );
@@ -467,6 +472,9 @@ export function createDatabase(
     executeMemberAccessQuery,
   );
   const enrichmentRetry = createRetryEnrichmentBatchRepository(
+    executeMemberAccessQuery,
+  );
+  const contactInvalidation = createContactInvalidationRepository(
     executeMemberAccessQuery,
   );
   const providerEffects = createProviderEffectRepository(
@@ -821,6 +829,17 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return enrichmentWork.currentEnrichmentPolicy(...arguments_);
+    },
+    invalidateContactMethodForBounce: async (
+      ...arguments_: Parameters<
+        ContactInvalidationStore["invalidateContactMethodForBounce"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return contactInvalidation.invalidateContactMethodForBounce(
+        ...arguments_,
+      );
     },
     reserveEnrichmentDelivery: async (
       ...arguments_: Parameters<

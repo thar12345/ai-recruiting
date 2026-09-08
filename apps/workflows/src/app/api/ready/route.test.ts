@@ -383,6 +383,9 @@ function databaseHandle(
     retryEnrichmentBatch: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    invalidateContactMethodForBounce: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
   } satisfies Database;
 }
 

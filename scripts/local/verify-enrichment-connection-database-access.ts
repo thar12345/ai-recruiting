@@ -195,7 +195,15 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       outcome: "available",
       remaining: null,
     });
-    assert.deepEqual(summary?.figures, { outcome: "unavailable" });
+    // M7 supplied this reader. An empty ledger is complete zeroes, not an absent
+    // figure: nothing here is unknown, so nothing is reported as unavailable.
+    assert.equal(summary?.figures.outcome, "available");
+    assert.equal(
+      summary?.figures.outcome === "available"
+        ? summary.figures.operands.counts.attemptCount
+        : undefined,
+      0,
+    );
     assert.equal(
       (
         await owner.query<{ count: number }>(

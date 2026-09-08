@@ -30,6 +30,7 @@ values
   ('company_profile_facts'),
   ('company_suppression_identifiers'),
   ('company_suppressions'),
+  ('contact_bounce_applications'),
   ('contact_methods'),
   ('contact_safety_checks'),
   ('contact_safety_subjects'),
@@ -135,7 +136,7 @@ select is(
     )
     from expected_v1_product_tables as expected
   ),
-  'the application schema contains exactly the 106 accepted product tables'
+  'the application schema contains exactly the 107 accepted product tables'
 );
 
 select is(
@@ -882,14 +883,6 @@ values
     'app',
     'campaign_memberships',
     array['id', 'campaign_version_id', 'candidacy_id', 'person_id']
-  ),
-  (
-    'sequence_enrollments',
-    'sequence_enrollments_membership_contact_fkey',
-    array['campaign_membership_id', 'contact_method_id'],
-    'app',
-    'campaign_memberships',
-    array['id', 'selected_contact_method_id']
   ),
   (
     'sequence_enrollments',

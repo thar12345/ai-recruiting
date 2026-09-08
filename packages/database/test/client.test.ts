@@ -963,8 +963,8 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260907103253",
-        minimumRuntimeRevision: "20260907053807",
+        currentRevision: "20260907221500",
+        minimumRuntimeRevision: "20260907221500",
       },
     ]);
     const database = createDatabase(connectionString, {
@@ -972,8 +972,8 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260907103253",
-      minimumRuntimeRevision: "20260907053807",
+      currentRevision: "20260907221500",
+      minimumRuntimeRevision: "20260907221500",
       status: "compatible",
     });
     expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
@@ -1001,6 +1001,24 @@ describe("runtime database client", () => {
       await database.close();
     },
   );
+
+  it("refuses a database missing the M7 bounce command for the worker runtime", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        currentRevision: "20260907103253",
+        minimumRuntimeRevision: "20260907053807",
+      },
+    ]);
+    const database = createDatabase(connectionString, {
+      runtime: "worker-readiness",
+    });
+
+    await expect(database.checkSchemaCompatibility()).resolves.toEqual({
+      status: "incompatible",
+    });
+
+    await database.close();
+  });
 
   it("requires the A2 worker functions for the workflow runtime", async () => {
     prismaClient.queryRaw.mockResolvedValue([

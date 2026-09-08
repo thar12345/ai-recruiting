@@ -103,7 +103,8 @@ supabase/
 │   ├── 20260907051537_launch_requires_verified_email.sql
 │   ├── 20260907053807_contact_enrichment_ledger.sql
 │   ├── 20260907085155_provider_connection_probe_crust.sql
-│   └── 20260907103253_heyreach_export.sql
+│   ├── 20260907103253_heyreach_export.sql
+│   └── 20260907221500_contact_invalidation.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -423,12 +424,15 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and web minimum are `20260907103253`, adding immutable
-HeyReach export commit/replay/download and same-snapshot Members export history.
-The database runtime floor and worker minimum remain `20260907053807`, which
-adds fenced Contact Enrichment work and atomic settlement. The intervening
-`20260907085155` adds the protected Crust discovery lease, observation, billing
-stop and Settings summary. The web also retains the `20260907051537` Launch
+The checked maximum is `20260907221500`, adding the immutable bounce receipt,
+the worker contact invalidation command, the full enrichment member facet and
+the complete Settings ledger figures. The database runtime floor and worker
+minimum advance to the same revision, because an older worker would apply a
+bounce without a receipt. The web minimum remains `20260907103253`, which adds
+immutable HeyReach export commit/replay/download and same-snapshot Members
+export history. The intervening `20260907085155` adds the protected Crust
+discovery lease, observation, billing stop and Settings summary, and
+`20260907053807` adds fenced Contact Enrichment work and atomic settlement. The web also retains the `20260907051537` Launch
 email-eligible operand and exact six-status count shape. Protected publication and scoped snapshot reads remain at
 `20260907023923`. The intervening `20260907045029` adds the inactive
 Strategy generation v6 Filter-coverage refinement without changing those read
@@ -1265,6 +1269,17 @@ Create the reusable infrastructure foundation in this order:
     minimum advance; worker and database runtime minima remain unchanged. The
     guarded action and original-byte attachment route are wired; PUB08 owns the
     later sheet/control. No HeyReach API or candidate pipeline transition occurs.
+
+39. the contact invalidation revision `20260907221500`, adding the immutable
+    `contact_bounce_applications` receipt, the worker-only hard-bounce command,
+    the protected enrichment member facet and the complete Settings vendor
+    figures, and ranking current-generation enrichment failures inside the
+    existing Members reader. MAX and the worker/database runtime minima advance;
+    the web minimum stays at M6. It drops the baseline
+    `sequence_enrollments_membership_contact_fkey`, which cannot hold alongside
+    M1's requirement that a bounced membership clear its selection; the
+    enrollment keeps its address-to-Person and membership keys. No provider is
+    called and no suppression is created.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

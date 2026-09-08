@@ -1337,3 +1337,28 @@ No retention cleanup or HeyReach provider activation is part of M6.
 The M6 source changes are subject to local SQL/Storage, concurrency, drift and
 backup acceptance before release. This preflight rule does not assert that a
 hosted row, bucket or account has been inspected or changed.
+
+### Contact invalidation M7 preflight and recovery
+
+`20260907221500_contact_invalidation.sql` drops the baseline
+`sequence_enrollments_membership_contact_fkey`. Before applying it, an authorized
+database operator must record that the enrollment's address is still constrained
+by `sequence_enrollments_contact_method_id_fkey` and its membership by
+`sequence_enrollments_campaign_membership_id_fkey`; only the "enrollment address
+equals the member's current selection" invariant is removed, because M1 requires
+a bounced membership to clear its selection and the two cannot both hold. Do not
+re-add the key without a reviewed plan for how a bounced enrolled member's
+selection is cleared.
+
+`app.contact_bounce_applications` is an exported table in
+`infrastructure/backups/production-classification.json`. Recovery restores its
+rows alongside `contact_methods`, `campaign_memberships` and
+`message_delivery_events`; the receipts are the only record of which observation
+applied which member projection, so never regenerate them by replaying delivery
+events against restored memberships. Rolling forward from a projection defect
+uses the retained delivery, receipt and contact evidence; immutable attempts are
+never rewritten to adjust a figure.
+
+The M7 source changes are subject to local SQL, concurrency, drift and backup
+acceptance before release. No provider is called and no hosted row has been
+inspected or changed.

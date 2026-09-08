@@ -296,6 +296,29 @@ is implemented. A future retention change needs its own reviewed recovery and
 unknown-commit contract. Membership and message records remain operational
 truth; downloading an export never regenerates it from those current rows.
 
+### Bounce applications
+
+Record what one persisted hard bounce did, once, per named membership.
+
+- `contact_bounce_applications`: `id`, `delivery_event_id`, `campaign_membership_id`, `publication_batch_id`, `contact_method_id`, `person_id`, `outcome` (`invalidated` | `already_terminal` | `selection_mismatch` | `status_conflict`), `observed_at`, `invalidated_at`, `applied_at`, `blocked_other_eligible_count`, `untouched_enrolled_count`, `correlation_id`; UQ `(delivery_event_id, campaign_membership_id, contact_method_id)`. A trigger refuses every update and delete.
+
+M7 (`20260907221500_contact_invalidation`) adds the worker-only
+`private.invalidate_contact_method_for_bounce`. It proves the delivery event is a
+persisted `bounced`/`hard_bounce` whose message, enrollment, contact and
+membership agree before it takes Person, contact and sorted membership locks. The
+contact is invalidated once and keeps its first invalidation time; the named
+membership is applied independently; other still-selectable eligible memberships
+of the same address are blocked across Companies; other enrolled memberships are
+counted and left for their own observation. Exact replay repeats the original
+outcome and counts without a second audit. Nothing here creates a suppression,
+selects another address, writes an attempt or calls a provider.
+
+M7 also drops the baseline `sequence_enrollments_membership_contact_fkey`. That
+key pinned an enrolled member's selection to its enrollment address, which cannot
+hold once M1 requires a bounced membership to clear its selection. The enrollment
+keeps its address-to-Person key and its membership key, and still records the
+address it used.
+
 The five protected export functions validate the active Member pair and exact
 Role. Same-key replay precedes current eligibility; commit serializes on the
 campaign, locks Person/descendant rows in the shared order and compares the

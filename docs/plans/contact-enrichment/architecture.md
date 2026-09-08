@@ -597,6 +597,41 @@ no duplicate audit. A different membership or observation is evaluated afresh.
 new membership. No suppressions, other contact rows, automatic alternative,
 LinkedIn-only transition or operator task for the expected completed case.
 
+**Implementation decision, 2026-09-07 — the enrollment selection key.** Operation
+2 clears the selection, which Publish M1's
+`campaign_memberships_bounced_selection_check` requires. The baseline
+`sequence_enrollments_membership_contact_fkey` says an email enrollment's address
+**is** its membership's current selection — a temporal co-currency rule expressed
+as a foreign key, which cannot say "until the member stops being emailable". The
+two cannot both hold once a bounce reaches an enrolled member, which is this
+slice's core case, so M7 drops that key.
+
+Alternatives considered and why each loses:
+
+| Alternative                                                       | Why it loses                                                                                                                                                                              |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Null the enrollment's `contact_method_id` in the same transaction | Destroys the only record of which address a sequence used, and `sequence_enrollments_contact_method_check` forbids a null address on the email channel                                    |
+| A referential action (`set null` / `cascade`)                     | Every action that satisfies the key nulls that same column, so all fail the channel check; and there is no delete to act on, since only the selection changes                             |
+| A narrower declarative constraint                                 | PostgreSQL has no conditional foreign key and a CHECK cannot read another table; a trigger would enforce it more weakly than a key and place implicit locks outside the shared lock order |
+| Keep the selection and relax M1's check                           | Lets a bounced address stay selected, which is the safety rule itself                                                                                                                     |
+
+Nothing is left unprotected. Address existence and Person ownership stay with
+`sequence_enrollments_contact_method_id_fkey`; membership, version, candidacy and
+Person coherence stay with `sequence_enrollments_campaign_membership_id_fkey`;
+the membership's own selection stays with
+`campaign_memberships_selected_contact_method_id_fkey`. Only co-currency lapses,
+exactly when the member stops being emailable. M4 already clears a selection this
+way for suppression. `campaign_memberships_id_selected_contact_key` was the
+dropped key's only consumer and is deliberately retained for Sending's
+reassignment work.
+
+What becomes a code responsibility: nothing now stops a future writer from
+re-pointing a live enrollment's member at another address without stopping the
+enrollment. **Sending #10 owns reassignment and must stop or re-point the
+enrollment in the same transaction**, and must not re-add the key without a
+reviewed plan for clearing a bounced member's selection. `selection_mismatch`
+stays implemented and becomes reachable once that reassignment exists.
+
 ### 3.7 S7 — facets and trustworthy figures (migration #7)
 
 `private.load_enrichment_member_facets(member_id uuid, auth_user_id uuid,

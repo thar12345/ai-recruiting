@@ -148,6 +148,8 @@ export {
   createRetryEnrichmentBatchRepository,
 } from "./enrichment-work-repository.ts";
 export { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
+export { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
+export { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
 export {
   EnrichmentRepositoryError,
   type EnrichmentRepositoryErrorCode,

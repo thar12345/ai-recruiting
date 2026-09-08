@@ -403,13 +403,14 @@
     "CE-07": {
       "linear": "PRO-116",
       "agent": "sending_context",
-      "path": "/private/tmp/provena-outreach-enrichment-bounce",
-      "branch": "feat/enrichment-bounce-facets",
-      "base": "3d8811568170b479233b4ca0bbccf52045f96a20",
-      "state": "Five-path application preparation committed after independent review; impossible first/latest cohort union evidence fixed,99 focused tests independently pass, full application736 tests and types/static pass. No M7/DB/floors/Settings/client implementation yet.",
+      "path": "/private/tmp/provena-outreach-enrichment-member-storage",
+      "branch": "feat/enrichment-contact-invalidation",
+      "base": "4d7ea32 (main after #328 and #323)",
+      "state": "M7 20260907221500_contact_invalidation complete and PR329 open on bbbd0f0. All gates run under the shared lease and passed: pnpm check, check:foundation exit 0, db:test 59 files/2491 tests with suite 43 declaring plan(117) from pgTAP's own count, db:drift after correcting the Prisma projection to the introspected shape, backup:recovery:smoke, and test:e2e across all three configs (155/1/12). Suite 42's ordering assertions pass with the load_campaign_members replacement in place. Four suites needed M7 updates the private cluster could not have caught (01, 02, 03, 41) plus the worker verification script and the Settings browser spec, all holding copies of the same pre-M7 figures placeholder. Merge waits on exact-head CI; M8 and M9 sort above M7.",
       "scope": "/private/tmp/provena-ce-07-preparation-scope.md",
-      "head": "a38bf33736fadc0a5e096f3c11fabdcdb87e147c",
-      "handoff": "/private/tmp/provena-ce-07-contract-handoff.md"
+      "head": "dc2503c",
+      "handoff": "/private/tmp/provena-ce-07-contract-handoff.md",
+      "pr": "https://github.com/provena-eng/provena-os/pull/329"
     },
     "SND-07": {
       "linear": "PRO-128",
