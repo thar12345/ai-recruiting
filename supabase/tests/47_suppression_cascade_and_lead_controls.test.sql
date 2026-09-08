@@ -13,7 +13,7 @@
 -- a positive control that must pass for the same fixture -- otherwise the
 -- assertion proves only that the code path was never reached.
 begin;
-select plan(89);
+select plan(91);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
@@ -1028,6 +1028,79 @@ select is(
   (select pg_catalog.count(*)::integer from app.company_suppressions
     where source_id = pg_temp.m11(211)),
   1, 'the replay wrote no second suppression row');
+
+-- ---------------------------------------------------------------------------
+-- A state this migration does not know about reads as OPEN, not as absent.
+--
+-- Every predicate over a stored state here names the terminal values rather
+-- than the live ones. The two are equivalent today, so nothing above can tell
+-- them apart -- which is exactly why this case widens the state vocabulary the
+-- way a later migration would and checks which way the predicates fail. A
+-- reader that listed the live states would drop the unfamiliar one and leave
+-- durable safety intent unrecovered, silently.
+-- ---------------------------------------------------------------------------
+
+insert into app.people(id, full_name) values (pg_temp.m11(107), 'Synthetic M11 Future-state Person');
+insert into app.contact_methods(id, person_id, kind, classification, value,
+    normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.m11(117), pg_temp.m11(107), 'email', 'personal',
+    'M11.Future@Example.Test'::extensions.citext,
+    private.normalize_email('M11.Future@Example.Test')::extensions.citext, now(), now());
+insert into app.candidacies(id, role_id, person_id, current_state_event_id, surfaced_at) values
+  (pg_temp.m11(128), pg_temp.m11(31), pg_temp.m11(107), pg_temp.m11(138), now());
+insert into app.candidate_state_events(id, candidacy_id, sequence_number, role_id,
+    company_id, to_state, actor_kind, source_type, occurred_at) values
+  (pg_temp.m11(138), pg_temp.m11(128), 1, pg_temp.m11(31), pg_temp.m11(21),
+    'surfaced', 'system', 'manual', now());
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+    publication_batch_id, candidacy_id, role_id, person_id, published_at, status) values
+  (pg_temp.m11(158), pg_temp.m11(71), pg_temp.m11(81), pg_temp.m11(141),
+    pg_temp.m11(128), pg_temp.m11(31), pg_temp.m11(107), now(), 'enrolled');
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    idempotency_key, company_id, sending_inbox_id) values
+  (pg_temp.m11(167), pg_temp.m11(158), pg_temp.m11(81), pg_temp.m11(128), pg_temp.m11(107),
+    'email', pg_temp.m11(117), 'active', pg_temp.m11(41), 'm11-enr-future',
+    pg_temp.m11(21), pg_temp.m11(61));
+
+-- Widen the vocabulary the way a later migration would. Rolled back with the
+-- suite; nothing here changes the checked schema.
+alter table app.enrollment_control_transitions
+  drop constraint enrollment_control_transitions_state_check;
+alter table app.enrollment_control_transitions
+  add constraint enrollment_control_transitions_state_check check (
+    state in ('pending', 'running', 'ambiguous', 'dispatching', 'done', 'failed', 'superseded')
+  );
+
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state)
+values (pg_temp.m11(195), pg_temp.m11(167), pg_temp.m11(91), pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(158), pg_temp.m11(107), pg_temp.m11(117),
+  'stop', 'suppression', 1, 'stopped', pg_catalog.repeat('5', 64), 'member',
+  pg_temp.m11(11), 'dispatching');
+
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer from private.list_enrollment_control_recovery(100)
+    where transition_id = pg_temp.m11(195)),
+  1,
+  'recovery offers intent in a state this migration never heard of, rather than dropping it');
+reset role;
+set local role provena_migrator;
+
+select throws_ok($$
+  insert into app.enrollment_control_transitions(sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, kind, cause, control_generation, desired_target, request_hash, actor_kind)
+  values ('47000000-0000-4000-8000-000000000167', '47000000-0000-4000-8000-000000000091',
+    '47000000-0000-4000-8000-000000000071', '47000000-0000-4000-8000-000000000031',
+    '47000000-0000-4000-8000-000000000021', '47000000-0000-4000-8000-000000000158',
+    '47000000-0000-4000-8000-000000000107', 'stop', 'manual', 2, 'stopped',
+    repeat('6', 64), 'system')
+$$, '23505', null,
+  'the one-open-control index covers an unfamiliar state too, so it cannot be overtaken');
 
 select * from finish();
 rollback;

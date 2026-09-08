@@ -168,14 +168,24 @@ create table app.enrollment_control_transitions (
 -- At most one open control per enrollment. A second Stop while the first is
 -- still unresolved is the same intent, not a new one; stop -> resume -> stop is
 -- three rows because each settles before the next is created.
+--
+-- "Open" is written as "not terminal" rather than by listing the three open
+-- states, and every predicate over a stored state in this migration is written
+-- the same way. The two are equivalent today and fail in opposite directions
+-- tomorrow: if a later migration adds a fourth non-terminal state, listing the
+-- open ones leaves it outside this index and permits two open controls on one
+-- enrollment, while listing the terminal ones covers it. A closed set is safe
+-- to enumerate only on the side that is closed by contract -- and settlement is,
+-- because `enrollment_control_transitions_settled_check` ties exactly these
+-- three to settled_at.
 create unique index enrollment_control_transitions_open_key
   on app.enrollment_control_transitions (sequence_enrollment_id)
-  where state in ('pending', 'running', 'ambiguous');
+  where state not in ('done', 'failed', 'superseded');
 create index enrollment_control_transitions_enrollment_idx
   on app.enrollment_control_transitions (sequence_enrollment_id, created_at desc, id);
 create index enrollment_control_transitions_recovery_idx
   on app.enrollment_control_transitions (state, created_at, id)
-  where state in ('pending', 'running', 'ambiguous');
+  where state not in ('done', 'failed', 'superseded');
 create index enrollment_control_transitions_campaign_idx
   on app.enrollment_control_transitions (provider_campaign_id, id);
 
@@ -1340,13 +1350,18 @@ as $function$
     transition.control_generation,
     transition.unconfirmed_attempts
   from app.enrollment_control_transitions as transition
-  where transition.state in ('pending', 'running', 'ambiguous')
+  -- Both predicates name the TERMINAL states rather than the live ones. A
+  -- reader that lists what it recognises drops what it does not, and here that
+  -- would be durable safety intent going quietly unrecovered; naming the
+  -- terminal states instead makes an unfamiliar state read as still open, which
+  -- is the direction that waits rather than the direction that forgets.
+  where transition.state not in ('done', 'failed', 'superseded')
     and not exists (
       select 1
       from app.provider_campaign_control_requests as control_request
       where control_request.subject_kind = 'enrollment_control_transition'
         and control_request.subject_id = transition.id
-        and control_request.state in ('queued', 'claimed')
+        and control_request.state not in ('settled', 'abandoned')
     )
   order by transition.created_at, transition.id
   limit least(coalesce(p_limit, 50), 500);
