@@ -661,6 +661,7 @@ export const strategyCrustdataRejectedVectorSchema = z
     expectedReason: z.enum([
       "invalid_filter",
       "invalid_as_of_date",
+      "strategy_requires_compatibility_review",
       "ungrounded_generated_coordinates",
     ]),
     id: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
@@ -865,14 +866,6 @@ const fullFieldCoverageInput = {
           value: "builds teams",
         },
         {
-          field: "current_role_description",
-          id: "description",
-          kind: "text",
-          match: "phrase",
-          polarity: "include",
-          value: "enterprise sales",
-        },
-        {
           field: "skill",
           id: "skill",
           kind: "text",
@@ -1041,11 +1034,6 @@ const fullFieldCoverageExpected = {
         },
         { field: "basic_profile.summary", type: "(.)", value: "builds teams" },
         {
-          field: "experience.employment_details.current.description",
-          type: "[.]",
-          value: "enterprise sales",
-        },
-        {
           field: "skills.professional_network_skills",
           type: "(.)",
           value: "pipeline generation",
@@ -1095,21 +1083,6 @@ const remainingPositiveLeafCases = Object.freeze([
       match: "phrase",
       polarity: "include",
       value: "Revenue Operations",
-    } as const,
-  }),
-  Object.freeze({
-    expected: {
-      field: "experience.employment_details.current.description",
-      type: "(.)",
-      value: "build outbound",
-    } as const,
-    leaf: {
-      field: "current_role_description",
-      id: "description_words",
-      kind: "text",
-      match: "all_words",
-      polarity: "include",
-      value: "build outbound",
     } as const,
   }),
   Object.freeze({
@@ -1424,21 +1397,6 @@ const remainingTextAndRadiusExclusionLeafCases = Object.freeze([
   }),
   Object.freeze({
     expected: {
-      field: "experience.employment_details.current.description",
-      type: "(!)",
-      value: "inbound only",
-    } as const,
-    leaf: {
-      field: "current_role_description",
-      id: "exclude_description",
-      kind: "text",
-      match: "phrase",
-      polarity: "exclude",
-      value: "inbound only",
-    } as const,
-  }),
-  Object.freeze({
-    expected: {
       field: "experience.employment_details.current.title",
       type: "(!)",
       value: "Account Executive",
@@ -1524,7 +1482,9 @@ export const strategyCrustdataGoldenVectors = Object.freeze([
     id: "all_fields_current_past_any",
     input: fullFieldCoverageInput,
     mappingCoverage: [
-      ...Object.keys(textPaths).map((field) => `text:${field}`),
+      ...Object.keys(textPaths)
+        .filter((field) => field !== "current_role_description")
+        .map((field) => `text:${field}`),
       ...Object.keys(setPaths).map((field) => `set:${field}`),
       "headcount:lt",
       "tenure_months:gte",
@@ -2440,6 +2400,90 @@ export const strategyCrustdataRejectedVectors = Object.freeze([
               kind: "set",
               polarity: "include",
               values: ["Seller"],
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 1,
+      },
+    },
+  },
+  {
+    expectedReason: "strategy_requires_compatibility_review",
+    id: "description_all_words_requires_compatibility_review",
+    input: {
+      asOfDate: "2026-09-03",
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              field: "current_role_description",
+              id: "description_words",
+              kind: "text",
+              match: "all_words",
+              polarity: "include",
+              value: "build outbound",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 1,
+      },
+    },
+  },
+  {
+    expectedReason: "strategy_requires_compatibility_review",
+    id: "description_phrase_requires_compatibility_review",
+    input: {
+      asOfDate: "2026-09-03",
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              field: "current_role_description",
+              id: "description_phrase",
+              kind: "text",
+              match: "phrase",
+              polarity: "include",
+              value: "enterprise sales",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 1,
+      },
+    },
+  },
+  {
+    expectedReason: "strategy_requires_compatibility_review",
+    id: "description_exclusion_requires_compatibility_review",
+    input: {
+      asOfDate: "2026-09-03",
+      filters: {
+        hardConstraints: [
+          {
+            field: "current_role_description",
+            id: "exclude_description",
+            kind: "text",
+            match: "phrase",
+            polarity: "exclude",
+            value: "inbound only",
+          },
+        ],
+        root: {
+          children: [
+            {
+              field: "headline",
+              id: "headline",
+              kind: "text",
+              match: "all_words",
+              polarity: "include",
+              value: "sales leader",
             },
           ],
           id: "root",

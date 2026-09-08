@@ -194,6 +194,20 @@ export {
   type SequenceCompletionSnapshot,
 } from "./sending/send-observation.ts";
 export {
+  buildStrategyCrustdataSearchRequest,
+  compileStrategyCrustdataFilters,
+  strategyCrustdataCompilerId,
+  type BuildStrategyCrustdataSearchRequestCommand,
+  type BuildStrategyCrustdataSearchRequestErrorCode,
+  type BuildStrategyCrustdataSearchRequestResult,
+  type CompiledStrategyCrustdataFilters,
+  type CompileStrategyCrustdataFiltersCommand,
+  type CompileStrategyCrustdataFiltersResult,
+  type PreparedStrategyCrustdataSearchRequest,
+  type StrategyCrustdataCompilerError,
+  type StrategyCrustdataFilterExplanation,
+} from "./strategy-crustdata-compiler.ts";
+export {
   enqueueDueCompanyBrainRefreshes,
   requestCompanyBrainRefresh,
   type CompanyBrainRefreshCommandResult,

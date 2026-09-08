@@ -2,6 +2,7 @@ import {
   sourcingCrustSearchRequestSchema,
   sourcingProfessionalSearchProjectionV1,
   strategyCrustdataGoldenVectors,
+  strategyCrustdataMappingContractId,
   type SourcingProfessionalProfileSnapshot,
 } from "@provena/contracts";
 
@@ -228,14 +229,20 @@ export const sourcingProfessionalProfileFixtures = Object.freeze({
   }),
 } as const);
 
-const sourcingFixtureFilters = strategyCrustdataGoldenVectors[0]?.expected;
-if (!sourcingFixtureFilters)
+const sourcingFixtureVector = strategyCrustdataGoldenVectors[0];
+if (!sourcingFixtureVector)
   throw new TypeError("The sourcing fixture requires an A4 golden vector.");
+
+export const sourcingCrustSearchCompilerInputFixture = Object.freeze({
+  asOfDateUtc: sourcingFixtureVector.input.asOfDate,
+  filters: sourcingFixtureVector.input.filters,
+  mappingContractId: strategyCrustdataMappingContractId,
+});
 
 export const sourcingCrustSearchRequestFixture = Object.freeze(
   sourcingCrustSearchRequestSchema.parse({
     fields: [...sourcingProfessionalSearchProjectionV1],
-    filters: sourcingFixtureFilters,
+    filters: sourcingFixtureVector.expected,
     limit: 300,
     post_processing: {
       exclude_profiles: [

@@ -74,6 +74,13 @@ function collectFilterVariants(
 function expectedLeafVariantInventory(): ReadonlySet<string> {
   const variants = new Set<string>();
   Object.keys(strategyCrustdataMappingManifest.text.fields).forEach((field) => {
+    if (
+      field === "current_role_description" &&
+      strategyCrustdataFilterCapabilityMatrix.text.current_role_description
+        .execution === "strategy_requires_compatibility_review"
+    ) {
+      return;
+    }
     variants.add(`text:${field}:include:all_words`);
     variants.add(`text:${field}:include:phrase`);
     variants.add(`text:${field}:exclude:phrase`);
@@ -259,7 +266,7 @@ describe("Strategy Crustdata data-only mapping", () => {
     });
     const expected = expectedLeafVariantInventory();
 
-    expect(expected.size).toBe(66);
+    expect(expected.size).toBe(63);
     expect(actual).toEqual(expected);
   });
 
@@ -350,6 +357,9 @@ describe("Strategy Crustdata data-only mapping", () => {
       "split_current_scope",
       "cross_history_conjunction",
       "same_scope_split_between_root_and_hard",
+      "description_all_words_requires_compatibility_review",
+      "description_phrase_requires_compatibility_review",
+      "description_exclusion_requires_compatibility_review",
       "invalid_calendar_date",
       "generated_coordinate_needs_source_context",
     ] as const) {
@@ -359,13 +369,20 @@ describe("Strategy Crustdata data-only mapping", () => {
       expect(strategyCrustdataRejectedVectorSchema.parse(vector)).toEqual(
         vector,
       );
-      const parsed =
-        vector.expectedReason === "ungrounded_generated_coordinates"
-          ? strategyCrustdataGeneratedConformanceInputSchema.safeParse(
-              vector.input,
-            )
-          : strategyCrustdataConformanceInputSchema.safeParse(vector.input);
-      expect(parsed.success).toBe(false);
+      if (vector.expectedReason === "strategy_requires_compatibility_review") {
+        expect(
+          strategyCrustdataConformanceInputSchema.safeParse(vector.input)
+            .success,
+        ).toBe(true);
+      } else {
+        const parsed =
+          vector.expectedReason === "ungrounded_generated_coordinates"
+            ? strategyCrustdataGeneratedConformanceInputSchema.safeParse(
+                vector.input,
+              )
+            : strategyCrustdataConformanceInputSchema.safeParse(vector.input);
+        expect(parsed.success).toBe(false);
+      }
     }
   });
 

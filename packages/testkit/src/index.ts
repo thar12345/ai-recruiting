@@ -93,6 +93,7 @@ export {
   type StrategyAgentFakeScenario,
 } from "./strategy-fakes.ts";
 export {
+  sourcingCrustSearchCompilerInputFixture,
   sourcingCrustSearchRequestFixture,
   sourcingImportResolutionFixtures,
   sourcingProfessionalProfileFixtures,

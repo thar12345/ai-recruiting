@@ -1,4 +1,8 @@
 import {
+  buildStrategyCrustdataSearchRequest,
+  compileStrategyCrustdataFilters,
+} from "@provena/application";
+import {
   sourcingCrustSearchRequestSchema,
   sourcingCrustSearchResponseEnvelopeSchema,
   sourcingProfessionalProfileSnapshotRecordSchema,
@@ -8,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  sourcingCrustSearchCompilerInputFixture,
   sourcingCrustSearchRequestFixture,
   sourcingImportResolutionFixtures,
   sourcingProfessionalProfileFixtures,
@@ -148,7 +153,7 @@ describe("synthetic scoring policy corpus", () => {
 });
 
 describe("synthetic receipt and import cases", () => {
-  it("includes one exact bounded Search request fixture", () => {
+  it("backs the exact bounded Search request fixture with the real compiler", async () => {
     expect(
       sourcingCrustSearchRequestSchema.safeParse(
         sourcingCrustSearchRequestFixture,
@@ -158,6 +163,22 @@ describe("synthetic receipt and import cases", () => {
       limit: 300,
       sorts: [{ field: "crustdata_person_id", order: "asc" }],
     });
+    const compiled = await compileStrategyCrustdataFilters(
+      sourcingCrustSearchCompilerInputFixture,
+    );
+    expect(compiled).toMatchObject({ ok: true });
+    if (!compiled.ok) return;
+    const prepared = await buildStrategyCrustdataSearchRequest({
+      compiled: compiled.value,
+      excludedLinkedInProfileUrls: [
+        "https://www.linkedin.com/in/synthetic-a5-prior-result",
+      ],
+      maximumExclusions: 1,
+      requestedBatchSize: 300,
+    });
+    expect(prepared).toMatchObject({ ok: true });
+    if (!prepared.ok) return;
+    expect(prepared.value.request).toEqual(sourcingCrustSearchRequestFixture);
   });
 
   it("keeps malformed and duplicate provider evidence explicit", () => {
