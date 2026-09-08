@@ -21,6 +21,7 @@ export function PublishEntry({
   gate,
   archived,
   preLaunch,
+  hasPublishedMembers,
   unavailable,
   onPublished,
 }: {
@@ -28,6 +29,7 @@ export function PublishEntry({
   gate: MembersGate;
   archived: boolean;
   preLaunch: boolean;
+  hasPublishedMembers: boolean;
   /** Nothing can be published right now; the card body says why. */
   unavailable: boolean;
   onPublished: (result: PublishedSelection) => void;
@@ -51,7 +53,9 @@ export function PublishEntry({
           if (!unavailable) setOpen(true);
         }}
       >
-        <span className="min-w-0 break-words">{t("open")}</span>
+        <span className="min-w-0 break-words">
+          {hasPublishedMembers ? t("openMore") : t("open")}
+        </span>
       </Button>
       <PublishDialog
         roleId={roleId}

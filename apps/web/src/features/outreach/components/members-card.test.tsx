@@ -117,9 +117,7 @@ describe("persisted Members card", () => {
     expect(screen.getByText("Finding email")).toBeVisible();
     // Publish is now the one live entry in this header; the rest stay inactive
     // until their own slices land.
-    expect(
-      screen.getByRole("button", { name: "Publish candidates" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Publish more" })).toBeVisible();
     for (const name of [
       /export to/i,
       /download/i,
@@ -575,7 +573,7 @@ describe("persisted Members card", () => {
 
 describe("the real Publish entry", () => {
   function open() {
-    fireEvent.click(screen.getByRole("button", { name: "Publish candidates" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish more" }));
   }
   async function selectOne() {
     const row = await screen.findByRole("checkbox", {
@@ -723,7 +721,9 @@ describe("the real Publish entry", () => {
   ])("offers no Publish entry at all for %s", (_name, overrides, gate) => {
     renderWithIntl(<MembersCard data={data(overrides)} gate={gate} />);
     expect(
-      screen.queryByRole("button", { name: "Publish candidates" }),
+      screen.queryByRole("button", {
+        name: /^Publish (?:candidates|more)$/u,
+      }),
     ).not.toBeInTheDocument();
   });
 
@@ -734,7 +734,7 @@ describe("the real Publish entry", () => {
     "keeps the Publish entry present but unavailable while the gate is %s",
     (gate) => {
       renderWithIntl(<MembersCard data={data()} gate={gate} />);
-      const entry = screen.getByRole("button", { name: "Publish candidates" });
+      const entry = screen.getByRole("button", { name: "Publish more" });
       expect(entry).toHaveAttribute("aria-disabled", "true");
       fireEvent.click(entry);
       expect(
@@ -790,7 +790,7 @@ describe("the real Publish entry", () => {
 
   it("returns focus to the header entry when the dialog closes", async () => {
     renderWithIntl(<MembersCard data={data()} gate="open" />);
-    const trigger = screen.getByRole("button", { name: "Publish candidates" });
+    const trigger = screen.getByRole("button", { name: "Publish more" });
     fireEvent.click(trigger);
     await selectOne();
     // The dialog offers both a header and a footer Close; either returns focus.

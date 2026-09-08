@@ -2092,6 +2092,7 @@
         "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet.",
         "publish": {
           "open": "Publish candidates",
+          "openMore": "Publish more",
           "title": "Publish candidates",
           "description": "Choose candidates from the Ready pool. Suppression and eligibility are checked again when you confirm.",
           "close": "Close",

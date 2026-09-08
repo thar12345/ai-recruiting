@@ -229,6 +229,7 @@ export function MembersCard({
                       gate={gate}
                       archived={data.view.archived}
                       preLaunch={data.view.preLaunch}
+                      hasPublishedMembers={data.view.total > 0}
                       unavailable={
                         gate !== "open" ||
                         (data.view.summary.kind === "empty" &&

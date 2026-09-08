@@ -41,7 +41,7 @@ test.describe("stored Outreach Members", () => {
     // Publish became reachable with PUB-10, so this asserts the entry exists
     // rather than that it does not.
     await expect(
-      card.getByRole("button", { name: members.publish.open, exact: true }),
+      card.getByRole("button", { name: members.publish.openMore, exact: true }),
     ).toBeVisible();
     // Export became reachable with PUB-08, so its absence here is about this
     // campaign's population rather than about the controls not existing:

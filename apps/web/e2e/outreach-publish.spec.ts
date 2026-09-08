@@ -500,7 +500,9 @@ test.describe("public Publish on the Outreach route", () => {
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
     const card = page.getByRole("region", { name: members.title, exact: true });
-    await card.getByRole("button", { name: publish.open, exact: true }).click();
+    await card
+      .getByRole("button", { name: publish.openMore, exact: true })
+      .click();
     const dialog = page.getByRole("dialog", { name: publish.title });
     await dialog.getByRole("checkbox", { name: readyName }).check();
     await dialog
@@ -547,7 +549,9 @@ test.describe("public Publish on the Outreach route", () => {
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
     const card = page.getByRole("region", { name: members.title, exact: true });
-    await card.getByRole("button", { name: publish.open, exact: true }).click();
+    await card
+      .getByRole("button", { name: publish.openMore, exact: true })
+      .click();
     const dialog = page.getByRole("dialog", { name: publish.title });
     await dialog.getByRole("checkbox", { name: readyName }).check();
     await dialog
