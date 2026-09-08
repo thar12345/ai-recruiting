@@ -105,6 +105,26 @@ function csvCell(value: string | null): string {
   return /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
+/**
+ * Attachment name built only from protected persisted facts. The slug reduces a
+ * stored Role title to lowercase ASCII words, so no stored title can close the
+ * quoted Content-Disposition filename or inject a further header parameter.
+ */
+export function heyReachExportFileNameV1(
+  roleTitle: string,
+  createdAt: Date,
+): string {
+  const slug =
+    roleTitle
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gu, "-")
+      .replace(/^-|-$/gu, "")
+      .slice(0, 80) || "role";
+  return `heyreach-${slug}-${createdAt.toISOString().slice(0, 10)}.csv`;
+}
+
 /** RFC 4180 records with CRLF; the caller stores these exact UTF-8 bytes, with no BOM. */
 export function renderHeyReachCsvV1(rows: readonly HeyReachCsvV1Row[]): string {
   const records = [heyReachCsvV1Columns.join(",")];

@@ -432,6 +432,10 @@
   ],
   "storageBuckets": [
     {
+      "name": "heyreach-exports",
+      "disposition": "exported"
+    },
+    {
       "name": "intake-transcripts",
       "disposition": "exported"
     }

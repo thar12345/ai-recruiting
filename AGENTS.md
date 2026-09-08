@@ -254,11 +254,29 @@ snapshot in its own loading/failure boundary, with 50-row pages, complete
 campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
 survives reload and preserves that history. Pending rows refresh every twenty
 seconds while the tab is visible, with automatic refresh paused behind dialogs,
-sheets or a batch-dismissal write. Unavailable enrichment, export and sending
-detail stays labelled unavailable. Archived history is readable without mutation
+sheets or a batch-dismissal write. Unavailable enrichment and sending
+detail stays labelled unavailable; export history is stored truth. Archived history is readable without mutation
 controls. No production candidate creation command or Publish button is wired
 yet; the enrichment workers below consume only existing canonical publication
 intent and durable work.
+
+HeyReach export persistence is implemented through five active-Member-pair-checked
+functions: replay, eligible snapshot, atomic export commit, history, and committed
+artifact read. Creation freezes one bounded CSV object in the private
+`heyreach-exports` Storage bucket before committing immutable export metadata and
+row membership. The commit rechecks the complete eligible membership/normalized
+LinkedIn URL set under the common safety locks. Replaying the same request key
+returns its original export before checking current eligibility; uncertainty
+retains that key rather than creating another export. Export history shares the
+Members read transaction, and the base projection orders awaiting/exported
+LinkedIn rows globally before pagination without multiplying repeated exports.
+The guarded Server Action is implemented but has no mounted PUB08 control yet.
+The authenticated Role export attachment route reads the original stored bytes,
+verifies size/hash, and returns a private, uncached CSV download. Storage permits
+scoped inserts and committed reads only; update/delete and orphan download are
+refused. No HeyReach API call or public export button is wired. Migration M6
+refuses pre-existing legacy exports rather than inventing their request identity;
+see the operator preflight in the Operations runbook.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
@@ -698,6 +716,12 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   before `pnpm test:e2e` or after a reset: the browser fixtures leave companies
   owned by synthetic Members whose auth identities the restore clears, and the
   drill then fails on a foreign key rather than on anything the change did.
+- Run `pnpm local:setup` again before `pnpm test:e2e` whenever that drill has
+  run since the last setup: it clears the local web and worker logins, so the
+  browser suite fails in `findActiveMember` with `RuntimeDatabaseError` in the
+  same way a bare `pnpm db:reset` leaves it, described below. Run `pnpm db:test`
+  before the browser suite as well, or reset between them: the browser fixtures
+  leave rows the pgTAP suites read as unexpected state.
 - For documentation-only changes, run Prettier on touched files, run
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 

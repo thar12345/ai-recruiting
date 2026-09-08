@@ -774,6 +774,7 @@ export type {
   CampaignMembersSnapshotPort,
   CampaignPublicationBatchRead,
   HeyReachExportHistoryRow,
+  HeyReachExportHistoryQuery,
 } from "./campaign-members.ts";
 
 export {
@@ -907,6 +908,33 @@ export type {
 } from "./sending-campaign-port.ts";
 
 export {
+  createHeyReachExport,
+  parseHeyReachExportArtifact,
+  parseHeyReachExportReceipt,
+  parseHeyReachExportDownloadDescriptor,
+  parseHeyReachExportSnapshot,
+  heyReachExportMaximumBytes,
+  type HeyReachExportArtifact,
+  type HeyReachExportDownloadQuery,
+  type HeyReachExportDownloadDescriptor,
+  type HeyReachExportDownloadRead,
+  type HeyReachExportReadPort,
+  type HeyReachExportCandidate,
+  type HeyReachExportCandidateRead,
+  type HeyReachExportCommit,
+  type HeyReachExportCommitResult,
+  type HeyReachExportPorts,
+  type HeyReachExportQuery,
+  type HeyReachExportReceipt,
+  type HeyReachExportRefusal,
+  type HeyReachExportReplayRead,
+  type HeyReachExportResult,
+  type HeyReachExportSkippedMember,
+  type HeyReachExportSnapshot,
+  type HeyReachExportUpload,
+} from "./heyreach-export.ts";
+
+export {
   runEnrichmentMember,
   failEnrichmentMemberDelivery,
   type EnrichmentMemberOperationResult,
@@ -958,3 +986,40 @@ export {
   type LatchEnrichmentDiscoveryBilling,
   type LatchEnrichmentDiscoveryBillingResult,
 } from "./enrichment-discovery-probe.ts";
+
+export {
+  invalidateContactMethodForBounce,
+  parseContactInvalidationResult,
+  parseInvalidateContactMethodForBounceCommand,
+  type ContactBounceApplication,
+  type ContactInvalidationResult,
+  type ContactInvalidationStore,
+  type InvalidateContactMethodForBounceCommand,
+} from "./contact-invalidation.ts";
+export {
+  parseEnrichmentProductFigureOperands,
+  parseEnrichmentVendorFigureOperands,
+  projectEnrichmentProductFigure,
+  projectEnrichmentVendorFigures,
+  type EnrichmentCreditsPerVerifiedEmail,
+  type EnrichmentProductFigure,
+  type EnrichmentProductFigureOperands,
+  type EnrichmentProductFigureScope,
+  type EnrichmentVendorCounts,
+  type EnrichmentVendorFigureOperands,
+  type EnrichmentVendorFigures,
+  type EnrichmentVendorRate,
+} from "./enrichment-figures.ts";
+
+export {
+  parseEnrichmentMemberFacetsQuery,
+  parseEnrichmentMemberFacets,
+  type EnrichmentMemberFacetsQuery,
+  type EnrichmentMemberFacets,
+  type EnrichmentBatchFacet,
+  type EnrichmentBatchRetryEligibility,
+  type EnrichmentMemberDetail,
+  type EnrichmentMemberWorkFact,
+  type EnrichmentMemberAttemptFact,
+  type EnrichmentMemberFailureFact,
+} from "./enrichment-member-facets.ts";
