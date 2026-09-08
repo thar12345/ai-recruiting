@@ -13,7 +13,7 @@
 -- a positive control that must pass for the same fixture -- otherwise the
 -- assertion proves only that the code path was never reached.
 begin;
-select plan(84);
+select plan(89);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
@@ -386,6 +386,91 @@ select is(
   (select (value ->> 'stopped_sequence_member_count')::integer from m11_results
     where name = 'suppress_li'),
   2, 'the historical membership+enrollment operand still counts the LinkedIn rows');
+
+-- ---------------------------------------------------------------------------
+-- A suppression arriving on an enrollment that is already held, and already
+-- carries an open control, adds neither a second hold nor a second control.
+--
+-- Both conflict clauses in the cascade were unreachable from every other case
+-- in this suite: after one pass the enrollment is `stopping`, and the loop only
+-- visits pending/active/paused, so a repeat never revisits it. Mutating either
+-- clause away changed nothing, which means the comments claiming they protect a
+-- repeat were credible and unproven. This is the state that reaches them --
+-- a hold and an open control applied by another path while the lead is still
+-- paused -- and it is reachable in the product, not only here.
+-- ---------------------------------------------------------------------------
+
+insert into app.people(id, full_name) values (pg_temp.m11(106), 'Synthetic M11 Already-held Person');
+insert into app.contact_methods(id, person_id, kind, classification, value,
+    normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.m11(116), pg_temp.m11(106), 'email', 'personal',
+    'M11.Held@Example.Test'::extensions.citext,
+    private.normalize_email('M11.Held@Example.Test')::extensions.citext, now(), now());
+insert into app.candidacies(id, role_id, person_id, current_state_event_id, surfaced_at) values
+  (pg_temp.m11(127), pg_temp.m11(31), pg_temp.m11(106), pg_temp.m11(137), now());
+insert into app.candidate_state_events(id, candidacy_id, sequence_number, role_id,
+    company_id, to_state, actor_kind, source_type, occurred_at) values
+  (pg_temp.m11(137), pg_temp.m11(127), 1, pg_temp.m11(31), pg_temp.m11(21),
+    'surfaced', 'system', 'manual', now());
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+    publication_batch_id, candidacy_id, role_id, person_id, published_at, status) values
+  (pg_temp.m11(157), pg_temp.m11(71), pg_temp.m11(81), pg_temp.m11(141),
+    pg_temp.m11(127), pg_temp.m11(31), pg_temp.m11(106), now(), 'enrolled');
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    idempotency_key, company_id, sending_inbox_id) values
+  (pg_temp.m11(166), pg_temp.m11(157), pg_temp.m11(81), pg_temp.m11(127), pg_temp.m11(106),
+    'email', pg_temp.m11(116), 'paused', pg_temp.m11(41), 'm11-enr-held',
+    pg_temp.m11(21), pg_temp.m11(61));
+
+-- A terminal suppression hold and an open manual stop, both applied before the
+-- suppression arrives.
+insert into app.enrollment_holds(sequence_enrollment_id, company_id,
+    campaign_membership_id, cause, applied_by_actor_kind, applied_by_member_id)
+values (pg_temp.m11(166), pg_temp.m11(21), pg_temp.m11(157), 'suppression',
+  'member', pg_temp.m11(11));
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state)
+values (pg_temp.m11(194), pg_temp.m11(166), pg_temp.m11(91), pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(157), pg_temp.m11(106), pg_temp.m11(116),
+  'stop', 'manual', 1, 'stopped', pg_catalog.repeat('4', 64), 'member',
+  pg_temp.m11(11), 'running');
+
+set local role provena_web;
+insert into m11_results(name, value)
+select 'suppress_held', pg_catalog.to_jsonb(result)
+from private.apply_company_suppression(
+  pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(21), 'Synthetic M11 Already-held Person',
+  'manual', 'manual',
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'kind', 'email', 'rawValue', 'M11.Held@Example.Test',
+    'normalizedValue', 'm11.held@example.test')),
+  now(), pg_catalog.gen_random_uuid()) as result;
+reset role;
+set local role provena_migrator;
+
+select is(
+  (select value ->> 'outcome' from m11_results where name = 'suppress_held'),
+  'created',
+  'a suppression over an already-held enrollment completes rather than raising');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_holds
+    where sequence_enrollment_id = pg_temp.m11(166) and cause = 'suppression'
+      and cleared_at is null),
+  1, 'the existing suppression hold is kept rather than duplicated');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(166)),
+  1, 'the open manual control is kept rather than joined by a second one');
+select is(
+  (select (value ->> 'queued_provider_stop_count')::integer from m11_results
+    where name = 'suppress_held'),
+  0, 'nothing new was queued, so the count does not claim a stop it did not add');
+select is(
+  (select status::text from app.sequence_enrollments where id = pg_temp.m11(166)),
+  'stopping', 'the enrollment still moves to stopping');
 
 -- ---------------------------------------------------------------------------
 -- A retired provider campaign is still a scope. The composite key targets
