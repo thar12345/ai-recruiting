@@ -581,6 +581,17 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return enrollmentControls.listEnrollmentControlRecovery(...arguments_);
     },
+    listEnrollmentControlOperatorAttention: async (
+      ...arguments_: Parameters<
+        EnrollmentControlStore["listEnrollmentControlOperatorAttention"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrollmentControls.listEnrollmentControlOperatorAttention(
+        ...arguments_,
+      );
+    },
     markEnrollmentControlDispatched: async (
       ...arguments_: Parameters<
         EnrollmentControlStore["markEnrollmentControlDispatched"]

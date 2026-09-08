@@ -25,16 +25,14 @@ export function createRecoverEnrollmentControls(
       triggers: [cron("* * * * *")],
     },
     async ({ step }) => {
+      const operatorAttention = await step.run("list-operator-attention", () =>
+        database.listEnrollmentControlOperatorAttention(25),
+      );
       const candidates = await step.run("list-open-controls", () =>
         database.listEnrollmentControlRecovery(25),
       );
-      let operatorRequired = 0;
       let processed = 0;
       for (const candidate of candidates) {
-        if (candidate.recoveryKind === "operator_required") {
-          operatorRequired += 1;
-          continue;
-        }
         const result = await step.run(`recover-${candidate.transitionId}`, () =>
           processEnrollmentControl(
             { clock: { now: dependencies.now }, provider, store: database },
@@ -49,7 +47,11 @@ export function createRecoverEnrollmentControls(
         );
         if (result.outcome === "settled") processed += 1;
       }
-      return { candidateCount: candidates.length, operatorRequired, processed };
+      return {
+        candidateCount: candidates.length,
+        operatorRequired: operatorAttention.length,
+        processed,
+      };
     },
   );
 }

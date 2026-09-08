@@ -16,6 +16,7 @@ const id = (suffix: string) =>
 function database(): StopEnrollmentDatabase {
   return {
     claimEnrollmentControl: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
     listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
     markEnrollmentControlDispatched: vi.fn(),
     recordEnrollmentControlFailure: vi.fn(),
@@ -164,5 +165,53 @@ describe("stop-enrollment-v1", () => {
     expect(target.settleEnrollmentControl).toHaveBeenCalledWith(
       expect.objectContaining({ claimToken, transitionId }),
     );
+  });
+
+  it("reruns a retryable control step on the next attempt", async () => {
+    const transitionId = id("20");
+    const target = database();
+    vi.mocked(target.claimEnrollmentControl)
+      .mockResolvedValueOnce({ outcome: "predecessor_unresolved" })
+      .mockResolvedValueOnce({ outcome: "already_settled" });
+    const fn = createStopEnrollment(
+      new Inngest({ id: "stop-enrollment-retry-test", isDev: true }),
+      target,
+      {} as SendingCampaignPort,
+      {
+        now: () => new Date("2026-09-08T14:00:01.000Z"),
+        uuid: () => id("21"),
+      },
+    );
+    const event = {
+      data: {
+        candidacyId: null,
+        causationId: null,
+        companyId: id("22"),
+        correlationId: id("23"),
+        outboxEventId: id("24"),
+        recordId: transitionId,
+        roleId: id("25"),
+        schemaVersion: 1,
+      },
+      name: "provena/enrollment.stop.requested.v1",
+    };
+    const first = await new InngestTestEngine({ function: fn }).executeStep(
+      "apply-control",
+      { events: [event] },
+    );
+    expect(first.step.error).toMatchObject({
+      message: "enrollment_control_retry:predecessor_unresolved",
+      name: "RetryAfterError",
+    });
+
+    const second = await new InngestTestEngine({ function: fn }).execute({
+      events: [event],
+    });
+    expect(second.error).toBeUndefined();
+    expect(second.result).toEqual({
+      outcome: "already_settled",
+      reasonCode: null,
+    });
+    expect(target.claimEnrollmentControl).toHaveBeenCalledTimes(2);
   });
 });

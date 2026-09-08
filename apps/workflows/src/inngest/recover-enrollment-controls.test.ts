@@ -18,6 +18,7 @@ const id = (suffix: string) =>
 function database(): EnrollmentControlStore {
   return {
     claimEnrollmentControl: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
     listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
     markEnrollmentControlDispatched: vi.fn(),
     recordEnrollmentControlFailure: vi.fn(),
@@ -45,8 +46,12 @@ describe("recover-enrollment-controls-v1", () => {
     const target = database();
     vi.mocked(target.listEnrollmentControlRecovery).mockResolvedValue([
       { recoveryKind: "process", transitionId: id("1") },
-      { recoveryKind: "operator_required", transitionId: id("2") },
     ]);
+    vi.mocked(target.listEnrollmentControlOperatorAttention).mockResolvedValue(
+      Array.from({ length: 25 }, (_, index) => ({
+        transitionId: id(String(index + 100)),
+      })),
+    );
     const fn = createRecoverEnrollmentControls(
       new Inngest({ id: "recover-enrollment-controls-test", isDev: true }),
       target,
@@ -56,10 +61,14 @@ describe("recover-enrollment-controls-v1", () => {
     const result = await new InngestTestEngine({ function: fn }).execute();
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
-      candidateCount: 2,
-      operatorRequired: 1,
+      candidateCount: 1,
+      operatorRequired: 25,
       processed: 0,
     });
     expect(target.claimEnrollmentControl).toHaveBeenCalledTimes(1);
+    expect(target.listEnrollmentControlRecovery).toHaveBeenCalledWith(25);
+    expect(target.listEnrollmentControlOperatorAttention).toHaveBeenCalledWith(
+      25,
+    );
   });
 });

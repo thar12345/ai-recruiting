@@ -42,7 +42,11 @@ export type EnrollmentControlReadback = Readonly<{
 }>;
 
 export type EnrollmentControlRecovery = Readonly<{
-  recoveryKind: "operator_required" | "process";
+  recoveryKind: "process";
+  transitionId: string;
+}>;
+
+export type EnrollmentControlOperatorAttention = Readonly<{
   transitionId: string;
 }>;
 
@@ -59,6 +63,9 @@ export interface EnrollmentControlStore {
   listEnrollmentControlRecovery(
     limit: number,
   ): Promise<readonly EnrollmentControlRecovery[]>;
+  listEnrollmentControlOperatorAttention(
+    limit: number,
+  ): Promise<readonly EnrollmentControlOperatorAttention[]>;
   markEnrollmentControlDispatched(
     command: Readonly<{
       claimToken: string;

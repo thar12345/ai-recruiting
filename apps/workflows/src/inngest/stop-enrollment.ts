@@ -52,23 +52,23 @@ export function createStopEnrollment(
             workerId: `stop-enrollment-v1:${envelope.outboxEventId}`,
           },
         );
+        if (
+          result.outcome === "retry" ||
+          result.outcome === "in_flight" ||
+          result.outcome === "unavailable"
+        ) {
+          throw new RetryAfterError(
+            `enrollment_control_retry:${result.reasonCode ?? result.outcome}`,
+            "60s",
+          );
+        }
+        if (result.outcome === "blocked") {
+          throw new NonRetriableError(
+            `enrollment_control_blocked:${result.reasonCode ?? "unknown"}`,
+          );
+        }
         return result;
       });
-      if (
-        summary.outcome === "retry" ||
-        summary.outcome === "in_flight" ||
-        summary.outcome === "unavailable"
-      ) {
-        throw new RetryAfterError(
-          `enrollment_control_retry:${summary.reasonCode ?? summary.outcome}`,
-          "60s",
-        );
-      }
-      if (summary.outcome === "blocked") {
-        throw new NonRetriableError(
-          `enrollment_control_blocked:${summary.reasonCode ?? "unknown"}`,
-        );
-      }
       return summary;
     },
   );

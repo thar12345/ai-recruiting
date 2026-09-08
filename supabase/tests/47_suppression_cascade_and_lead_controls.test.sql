@@ -13,7 +13,7 @@
 -- a positive control that must pass for the same fixture -- otherwise the
 -- assertion proves only that the code path was never reached.
 begin;
-select plan(144);
+select plan(147);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
@@ -182,8 +182,14 @@ select ok(
     'private.mark_enrollment_control_request_dispatched(uuid,uuid)', 'EXECUTE')
   and pg_catalog.has_function_privilege('provena_worker',
     'private.record_enrollment_stopped(uuid,uuid,bigint,jsonb)', 'EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker',
+    'private.list_enrollment_control_recovery(integer)', 'EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker',
+    'private.list_enrollment_control_operator_attention(integer)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web',
-    'private.claim_enrollment_control_request(uuid,text,uuid,uuid,integer)', 'EXECUTE'),
+    'private.claim_enrollment_control_request(uuid,text,uuid,uuid,integer)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_web',
+    'private.list_enrollment_control_operator_attention(integer)', 'EXECUTE'),
   'only the ordered claim, dispatch, and settlement capabilities reach the worker');
 select ok(
   not pg_catalog.has_function_privilege('provena_web',
@@ -1496,9 +1502,63 @@ select ok(
   'permanent Stop rejection has a durable open operator task');
 set local role provena_worker;
 select is(
-  (select recovery_kind from private.list_enrollment_control_recovery(100)
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_operator_attention(100)
    where transition_id = pg_temp.m11(193)),
-  'operator_required', 'scheduled recovery never silently abandons permanent Stop');
+  1, 'the independent operator inventory never silently abandons permanent Stop');
+reset role;
+set local role provena_migrator;
+
+-- More permanent Stops than one recovery batch must not starve newer runnable
+-- intent. These synthetic rows are older than the runnable row below and use
+-- terminal enrollments so they do not interfere with the product fixtures.
+create temporary table m11_operator_backlog(
+  ordinal integer primary key,
+  enrollment_id uuid not null,
+  transition_id uuid not null
+) on commit drop;
+insert into m11_operator_backlog(ordinal, enrollment_id, transition_id)
+select ordinal, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+from pg_catalog.generate_series(1, 27) as ordinal;
+
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    completed_at, idempotency_key, company_id, sending_inbox_id)
+select backlog.enrollment_id, pg_temp.m11(151), pg_temp.m11(81), pg_temp.m11(121),
+  pg_temp.m11(101), 'email', pg_temp.m11(111), 'stopped', pg_temp.m11(41), now(),
+  'm11-operator-backlog-' || backlog.ordinal::text, pg_temp.m11(21), pg_temp.m11(61)
+from m11_operator_backlog as backlog;
+
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state, failure_code, created_at)
+select backlog.transition_id, backlog.enrollment_id, pg_temp.m11(91), pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(151), pg_temp.m11(101), pg_temp.m11(111),
+  'stop', 'manual', 1, 'stopped', pg_catalog.repeat('a', 64), 'member', pg_temp.m11(11),
+  case when backlog.ordinal <= 26 then 'ambiguous' else 'pending' end,
+  case when backlog.ordinal <= 26 then 'provider_rejected_permanently' else null end,
+  now() - case when backlog.ordinal <= 26 then interval '1 day' else interval '0 seconds' end
+from m11_operator_backlog as backlog;
+grant select on m11_operator_backlog to provena_worker;
+
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_operator_attention(25)),
+  25, 'operator attention retains its own bounded inventory above one batch');
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(25) as recovery
+   join m11_operator_backlog as backlog on backlog.transition_id = recovery.transition_id
+   where backlog.ordinal <= 26),
+  0, 'permanent operator rows consume no runnable recovery slots');
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(25) as recovery
+   join m11_operator_backlog as backlog on backlog.transition_id = recovery.transition_id
+   where backlog.ordinal = 27),
+  1, 'a newer runnable control is recovered behind more than 25 permanent Stops');
 reset role;
 set local role provena_migrator;
 

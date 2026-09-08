@@ -1,5 +1,6 @@
 import type {
   EnrollmentControlClaim,
+  EnrollmentControlOperatorAttention,
   EnrollmentControlRecovery,
   EnrollmentControlStore,
 } from "@provena/application";
@@ -140,8 +141,7 @@ export function createEnrollmentControlRepository(
           if (
             row === null ||
             typeof row["transitionId"] !== "string" ||
-            (row["recoveryKind"] !== "process" &&
-              row["recoveryKind"] !== "operator_required")
+            row["recoveryKind"] !== "process"
           ) {
             throw new EnrollmentControlRepositoryError("invalid_result");
           }
@@ -149,6 +149,22 @@ export function createEnrollmentControlRepository(
             recoveryKind: row["recoveryKind"],
             transitionId: row["transitionId"],
           });
+        }),
+      );
+    },
+    async listEnrollmentControlOperatorAttention(limit) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500)
+        throw new EnrollmentControlRepositoryError("invalid_result");
+      const result = await rows(
+        () => execute`select transition_id as "transitionId"
+        from private.list_enrollment_control_operator_attention(${limit}::integer)`,
+      );
+      return Object.freeze(
+        result.map((value): EnrollmentControlOperatorAttention => {
+          const row = record(value);
+          if (row === null || typeof row["transitionId"] !== "string")
+            throw new EnrollmentControlRepositoryError("invalid_result");
+          return Object.freeze({ transitionId: row["transitionId"] });
         }),
       );
     },

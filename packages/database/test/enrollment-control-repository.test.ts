@@ -73,6 +73,29 @@ describe("enrollment control repository", () => {
     ).resolves.toEqual({ outcome: "ineligible" });
   });
 
+  it("loads runnable and operator recovery from independent inventories", async () => {
+    const execute = vi
+      .fn<EnrollmentControlQueryExecutor>()
+      .mockResolvedValueOnce([
+        { recoveryKind: "process", transitionId: id("1") },
+      ])
+      .mockResolvedValueOnce([{ transitionId: id("2") }]);
+    const repository = createEnrollmentControlRepository(execute);
+
+    await expect(repository.listEnrollmentControlRecovery(25)).resolves.toEqual(
+      [{ recoveryKind: "process", transitionId: id("1") }],
+    );
+    await expect(
+      repository.listEnrollmentControlOperatorAttention(25),
+    ).resolves.toEqual([{ transitionId: id("2") }]);
+    expect(execute.mock.calls[0]?.[0].join("$")).toContain(
+      "private.list_enrollment_control_recovery(",
+    );
+    expect(execute.mock.calls[1]?.[0].join("$")).toContain(
+      "private.list_enrollment_control_operator_attention(",
+    );
+  });
+
   it("uses the Resume settlement function and serializes the observation clock", async () => {
     const execute = vi
       .fn<EnrollmentControlQueryExecutor>()

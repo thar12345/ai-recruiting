@@ -35,6 +35,7 @@ function store(): EnrollmentControlStore {
       providerConnectionId,
       transitionId,
     }),
+    listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
     listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
     markEnrollmentControlDispatched: vi.fn().mockResolvedValue("dispatched"),
     recordEnrollmentControlFailure: vi.fn().mockResolvedValue("retry"),

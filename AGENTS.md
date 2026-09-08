@@ -603,7 +603,9 @@ workflows key is configured. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
 unavailable port. Enrollment controls share the provider campaign's ordinal
 control lane and a one-minute recovery scan re-drives queued, expired and open
-intent after event retries are exhausted. Permanent Resume rejection terminates;
+intent after event retries are exhausted. Runnable recovery and permanent Stop
+operator attention have independent bounded inventories, so old operator work
+cannot starve controls that can progress. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
 sends email, and no Slack, HeyReach or webhook
 integration is wired. Contact Enrichment also uses the separate account-discovery

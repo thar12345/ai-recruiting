@@ -647,16 +647,18 @@ warm-up state, prepare inactive campaigns through `launch-campaign-v1`, and
 apply scoped enrollment Stop/Resume controls. Lead controls
 share each provider campaign's ordinal control lane, require fenced dispatch and
 fresh lead-scoped readback, and are scanned every minute for queued, expired or
-otherwise open recovery work after event retries are exhausted. A permanently
-rejected Resume terminates honestly; a permanently rejected mandatory Stop stays
-open with an operator task rather than being abandoned. The `SendingCampaignPort`
-adapter has synthetic coverage for campaign/day configuration, scoped lead
-control, webhook metadata and mail pages. Production SND-06 campaign creation
-exposes only create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the
-shared key alone does not enable campaign creation. M11 separately projects only
-the scoped lead-control methods when the key is configured. Activation and bulk
-lead-add operations have no caller. Rich mail observations keep nullable provider
-links explicit; the compatibility reply-sync factory is also unused in production.
+otherwise open recovery work after event retries are exhausted. Runnable work
+and permanent Stop attention use independent bounded inventories, so operator
+backlog cannot consume recovery capacity. A permanently rejected Resume
+terminates honestly; a permanently rejected mandatory Stop stays open with an
+operator task rather than being abandoned. The `SendingCampaignPort` adapter has
+synthetic coverage for campaign/day configuration, scoped lead control, webhook
+metadata and mail pages. Production SND-06 campaign creation exposes only
+create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key alone
+does not enable campaign creation. M11 separately projects only the scoped
+lead-control methods when the key is configured. Activation and bulk lead-add
+operations have no caller. Rich mail observations keep nullable provider links
+explicit; the compatibility reply-sync factory is also unused in production.
 These tests do not establish physical pacing, complete history or complaint
 capability. Hosted Google Auth and A3 provider-account
 activation remain inactive until separately approved.
