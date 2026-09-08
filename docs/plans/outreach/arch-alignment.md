@@ -51,6 +51,12 @@ not executable migration filenames.
 | 12  | `webhook_intake_and_observations` (Sending)               | Connection public routing id; fenced webhook intake/claim/finalization and identity matching; **`sending_observations`**, **`enrollment_conversations`** provisional mapping and thread binding; fact reducers; **`reply_classification_handoffs`**; fair durable resource-cursor progress; **WORKER_MIN**                                                                                                                                                      | 7, 10, 11  | 48, 49          |
 | 13  | `sending_member_controls_and_reads` (Sending)             | Member stop/resume/reassign and mailbox resume; health evaluation; mailbox/Role/B-A1-READ projections; sole full Sending facet with empty-page-safe Role unmatched summary; Settings connection extension; **WEB_MIN**                                                                                                                                                                                                                                          | 12         | 50              |
 
+**Depends on** tracks object dependencies only. Where one migration replaces a
+function another migration also replaces — 7 replaces the reader 6 replaced —
+the composition requirement is recorded in
+[Members ordering](./member-ordering.md) and must be honoured in merge order
+whatever this column says.
+
 One migration is in flight per checkout. MAX advances on every row; WEB_MIN only
 at **3, 6, 13**, WORKER_MIN only at **4, 7, 12**. Catalogue literals in suites
 01/02/03 change at 2/4/8/9/10. Before a required facet/function exists, its surface
