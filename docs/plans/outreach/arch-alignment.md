@@ -1,19 +1,20 @@
-# Architecture alignment — Publish · Contact Enrichment · Sending — revision 3.2
+# Architecture alignment — Publish · Contact Enrichment · Sending — revision 3.3
 
-**Status:** Binding planning contract, revision 3.2, 2026-09-06. The owner
+**Status:** Binding planning contract, revision 3.3, 2026-09-08. The owner
 accepted Publish/Enrichment revision 4 and Sending revision 4.1 for delivery
-planning. This update reconciles the newly merged main; it changes no settled
-product behavior, migration ownership, logical order or compatibility-floor
-positions. Provider proof remains required before activation, including the
-campaign all-email limit, dated window and counter-preserving controls.
+planning. Revision 3.3 allocates four reviewed forward-correction positions
+between M9 and M10. They do not change settled product behavior, the thirteen
+logical M1–M13 ownership positions or pgTAP allocation. Provider proof remains
+required before activation, including the campaign all-email limit, dated
+window and counter-preserving controls.
 
-Current planning HEAD: `917a6a458f573ace43e35ff43d5eb74c598b0e62` after merging
-main `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`, 2026-09-06. Highest migration is
-`20260906070000`; suite `36_sequence_link_inserts.test.sql` now exists. Planned
-suites therefore move from 36–49 to **37–50**. Current schema MAX/WEB_MIN are
-`20260906070000`, WORKER_MIN/MINIMUM_RUNTIME `20260904200000`, and global MIN
+Revision 3.3 was reviewed against main
+`6e52836cfcc022682defa77499e7ca8f5c11b57b`, 2026-09-08. Main contains logical
+M1–M9 through `20260908020000`; that Git history is not evidence that a hosted
+database has applied it. Suites remain **37–50** and global MIN remains
 `20260828111059`. A2/A3/A4 keep their event lanes; registered Outreach events use
-the generic lane. Proposed objects remain unimplemented. The
+the generic lane. Pending correction branches and later migration objects are
+not made live by this planning amendment. The
 [execution plan](./execution-plan.md) owns ticket scheduling and current checks;
 the [due-diligence ledger](./architecture-due-diligence.md) preserves historical
 findings and provider evidence limits.
@@ -57,11 +58,13 @@ the composition requirement is recorded in
 [Members ordering](./member-ordering.md) and must be honoured in merge order
 whatever this column says.
 
-One migration is in flight per checkout. MAX advances on every row; WEB_MIN only
-at **3, 6, 13**, WORKER_MIN only at **4, 7, 12**. Catalogue literals in suites
-01/02/03 change at 2/4/8/9/10. Before a required facet/function exists, its surface
-is explicitly unavailable; row 2 does not raise WEB_MIN, and row 10 does not create
-a second Sending reader. `webhook_inbox.provider_delivery_id` is **not** added.
+One migration is in flight per checkout. Across the original M1–M13 rows, MAX
+advances on every row, WEB_MIN only at **3, 6, 13**, and WORKER_MIN only at
+**4, 7, 12**; §1.1 defines the additional correction-floor changes. Catalogue
+literals in suites 01/02/03 change at 2/4/8/9/10. Before a required
+facet/function exists, its surface is explicitly unavailable; row 2 does not
+raise WEB_MIN, and row 10 does not create a second Sending reader.
+`webhook_inbox.provider_delivery_id` is **not** added.
 
 Every listed table/column/function, including added work, permit, reservation,
 control, observation and handoff objects, belongs to its row's complete database
@@ -72,6 +75,48 @@ compatibility work, retention/backup classification and recovery coverage under
 exempt because it is called a queue or staging record. Protected evidence keeps
 its sensitivity classification; events stay IDs-only. Exact slice obligations
 remain in the respective architecture, and omissions block implementation review.
+
+### 1.1 Reviewed forward-correction frontier after M9
+
+Four defects discovered after M1–M9 merged require forward SQL before M10. The
+following exact timestamps are reserved because they sort after merged M9
+`20260908020000` and before unshipped M10 `20260908030000`. This is an explicit
+exception to ordinary timestamp minting, approved before any correction merges;
+none may be renamed after it is applied to a persistent environment.
+
+| Position | Exact timestamp  | Owner / correction                                                       | Must merge after | Existing suites extended | Floor effect                       |
+| -------- | ---------------- | ------------------------------------------------------------------------ | ---------------- | ------------------------ | ---------------------------------- |
+| M9.C1    | `20260908021000` | Contact Enrichment correctness: settlement, retry and bounce facts       | M9               | 40, 43                   | MAX, runtime, WEB and WORKER to C1 |
+| M9.C2    | `20260908022000` | Campaign/Sequences concurrency, provenance and draft recovery            | M9.C1            | Campaign suites          | MAX, runtime, WEB and WORKER to C2 |
+| M9.C3    | `20260908023000` | SND-06 inactive Launch and ready-mailbox-join recovery over M9 controls  | M9.C2            | 45                       | MAX and WORKER to C3               |
+| M9.C4    | `20260908024000` | PUB-08 exact campaign-wide never-exported LinkedIn-only count projection | M9.C3            | 42 and UI/E2E suites     | MAX and WEB to C4                  |
+
+These are correction positions, not product phases, new Linear tickets, or
+logical M14–M17. The thirteen-migration contract and suite ownership remain
+M1–M13 and 37–50. M10 is admitted only after M9.C4, and M11 remains one coherent
+logical migration rather than a silent sequence of corrective files.
+
+The cumulative compatibility values after each delivery position are binding:
+
+| After | MAX              | MINIMUM_RUNTIME  | WEB_MIN          | WORKER_MIN       |
+| ----- | ---------------- | ---------------- | ---------------- | ---------------- |
+| M9.C1 | `20260908021000` | `20260908021000` | `20260908021000` | `20260908021000` |
+| M9.C2 | `20260908022000` | `20260908022000` | `20260908022000` | `20260908022000` |
+| M9.C3 | `20260908023000` | `20260908022000` | `20260908022000` | `20260908023000` |
+| M9.C4 | `20260908024000` | `20260908022000` | `20260908024000` | `20260908023000` |
+| M10   | `20260908030000` | `20260908022000` | `20260908024000` | `20260908023000` |
+| M11   | `20260908040000` | `20260908022000` | `20260908024000` | `20260908023000` |
+
+Each owner rebases onto the exact merged predecessor, updates the migration's
+revision literal and all cumulative compatibility/catalogue fixtures, and runs
+both zero-to-head replay and previous-main-to-head upgrade validation. Copying
+another branch's generated schema constants is not integration. Exact-head CI,
+Database and independent review remain mandatory before the next position is
+admitted. The dated read-only hosted-ledger observation for the four old pending
+timestamps is recorded in [execution-state.md](./execution-state.md). It is
+limited to the sole hosted project observed on 2026-09-08 and is not deployment
+evidence. Release ownership must repeat the check if the environment inventory
+or ledger can have changed before a correction file is renamed.
 
 ## 2. Shared contracts, owned once
 

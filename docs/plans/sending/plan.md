@@ -2,13 +2,13 @@
 
 | Field                    | Value                                                                                                                                |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Status                   | `Active` — integrated planning review complete; implementation not started                                                           |
+| Status                   | `Active` — implementation is tracked in the shared ledger; M9.C3/M10/M11 remain pending integration                                  |
 | Owner                    | Tharsihan (Engineer B); execution lead assigns one writer per ticket                                                                 |
 | Tracking                 | [Outreach — Sending](https://linear.app/provena-os/project/outreach-sending-524fd0686679); [ticket map](../outreach/linear-map.json) |
 | Target                   | V1 stored, recoverable sending and truthful Outreach/Settings controls                                                               |
 | Target branch            | `main` after recorded predecessor merges; a stack uses an explicitly recorded assignment base                                        |
-| Verified repository base | `917a6a458f573ace43e35ff43d5eb74c598b0e62` (merged `origin/main` at `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`)                      |
-| Last verified            | `2026-09-06`; recheck after each material base change                                                                                |
+| Verified repository base | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                              |
+| Last verified            | `2026-09-08`; correction ownership, M10/M11 admission and compatibility floors reconciled                                            |
 | Review cadence           | Before ticket assignment, after a material base change, at each migration handoff and release gate                                   |
 
 ## Outcome and authority
@@ -45,21 +45,22 @@ Triage's separately owned durable consumer and persisted UI.
 The bounded current-state and command inspection was refreshed at the merged SHA
 above. A table's presence is not a working business flow.
 
-| Claim                                                                                | Checked evidence                                                                                                                                                                                      | Planning consequence                                                                                           |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Setup, mailbox identity, warm-up sync and local Launch are implemented               | `apps/web/src/features/outreach/sending-actions.ts`, `packages/application/src/outreach-sending.ts`, `apps/workflows/src/inngest/provision-role-sending.ts` and `reconcile-provider.ts`; nearby tests | Extend existing boundaries and preserve their regression suites. No second setup/provisioning implementation.  |
-| Stored sequence/review and local pause/resume exist; send execution is absent        | `supabase/migrations/20260904100000_campaign_sequence_persistence.sql`, `20260904120000_campaign_client_review.sql`; `apps/web/e2e/outreach-sending.spec.ts`                                          | Launch status is not provider-live evidence. Campaign-sequences owns the diff-before-resume change.            |
-| The original checked cap initializes 15, then drops its default                      | `supabase/migrations/20260902004107_role_owned_sending.sql`                                                                                                                                           | Only M8 changes the stored target to 30 and updates current-behavior docs. No hosted policy row was inspected. |
-| Existing provider-effect API does not supply the target token/generation composition | `packages/application/src/provider-effects.ts`, `packages/database/src/provider-effect-repository.ts`, provider-effect migration/tests                                                                | M9 must preserve Enrichment M4's completion-delegating path and existing provisioning consumers.               |
-| Generic durable webhook primitives exist                                             | `packages/application/src/webhook-inbox.ts`, `packages/domain/src/webhook-inbox.ts` and tests                                                                                                         | Specialize intake/routing without pretending its current generic API implements Sending.                       |
-| Existing real adapter composition is infrastructure-only                             | `apps/workflows/src/lib/sending-infrastructure.ts`, `packages/integrations/src/outreach/instantly/` and injected-fetch tests                                                                          | Add reviewed campaign/recovery contracts; missing configuration or proof must remain unavailable.              |
+| Claim                                                                                         | Checked evidence                                                                                                                                                                     | Planning consequence                                                                                                             |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Setup, mailbox identity, warm-up sync and database-backed Launch/Pause/Resume are implemented | `apps/web/src/features/outreach/sending-actions.ts`, `packages/application/src/outreach-sending.ts`, M9 `20260908020000_provider_campaigns_and_launch_intents.sql`, and nearby tests | Preserve the existing commands and M9's ordered intent/fencing. Checked intent is not provider execution or deployment evidence. |
+| Stored sequence/review and pause/resume exist; no send execution path is on main              | Campaign migrations `20260904100000`–`20260904150000`, M9, and `apps/web/e2e/outreach-sending.spec.ts`                                                                               | Launch status is not provider-live evidence. M9.C2/SND-06 corrections and later release/send work remain pending.                |
+| M8 stores the canonical cap/ramp/window policy and mailbox-day ledger                         | `20260908010000_sending_policy_and_ledger.sql` and suite 44                                                                                                                          | The checked default is 30. Provider-reported limits remain display/proof inputs and do not activate sending.                     |
+| M9 supplies ordered provider-campaign controls and token/generation-fenced shared effects     | `20260908020000_provider_campaigns_and_launch_intents.sql`, provider-effect repository, and suite 45                                                                                 | M9.C3 must extend this exact merged contract and preserve Enrichment and provisioning consumers.                                 |
+| Generic durable webhook primitives exist                                                      | `packages/application/src/webhook-inbox.ts`, `packages/domain/src/webhook-inbox.ts` and tests                                                                                        | M12 still owns Sending-specific authenticated intake and observations; generic primitives are not that implementation.           |
+| Instantly composition remains limited to the checked infrastructure paths                     | `apps/workflows/src/lib/sending-infrastructure.ts`, `packages/integrations/src/outreach/instantly/` and injected-fetch tests                                                         | SND-06 onward must remain default-off and provider-free until their explicit gates and evidence are satisfied.                   |
 
 The refreshed main also adds stored sequence link-insert read fields and
 `campaignLinkHrefForDomain`; preserve them in SND-02/17. Its allocated
 `supabase/tests/36_sequence_link_inserts.test.sql` is existing coverage, not a
-Sending test reservation. `packages/database/src/schema-compatibility.ts` currently
-has MIN `20260828111059`, MAX/WEB_MIN `20260906070000` and
-WORKER_MIN/MINIMUM_RUNTIME `20260904200000`.
+Sending test reservation. At exact base `6e52836c`,
+`packages/database/src/schema-compatibility.ts` has MIN `20260828111059`, MAX
+`20260908020000`, MINIMUM_RUNTIME `20260907221500`, WEB_MIN `20260907103253`
+and WORKER_MIN `20260907221500`.
 
 In scope: architecture 4.1 systems S1–S9; Sending-owned migrations M8–M13;
 requirements V1-OUT-70–96 and the listed existing-ID amendments; screens A–H and
@@ -141,14 +142,28 @@ contains this allocation before creating a migration or test file.
 | M12 intake, observations, provisional conversations, handoffs and cursors | SND-11 | M7, M10, M11                  | 48, 49            | MAX and WORKER_MIN  |
 | M13 Member commands, health and sole full facets                          | SND-16 | M12                           | 50                | MAX and WEB_MIN     |
 
-MAX moves with every migration. Across all projects WEB_MIN moves only at M3, M6,
-M13 and WORKER_MIN only at M4, M7, M12; Sending does not invent extra minimum-floor
-bumps. Fixed merge order is **M1 → M2 → … → M13**, even where prerequisite rows
+Alignment 3.3 inserts reviewed correction delivery positions M9.C1–C4 between
+M9 and M10 without creating M14–M17 or changing suites 44–50. Sending owns
+M9.C3 / `20260908023000`, which completes SND-06's inactive Launch and
+ready-mailbox-join recovery over M9 and extends suite 45. It follows M9.C2 and
+raises MAX and WORKER_MIN only. M10 remains `20260908030000` and may merge only
+after M9.C4. M11 remains one coherent `20260908040000` migration; unshipped
+follow-up SQL must be folded into that file or receive another reviewed alignment
+amendment. None of these allocations proves a worker or provider path is live.
+
+MAX moves with every migration. In the original M1–M13 positions WEB_MIN moves
+only at M3, M6, M13 and WORKER_MIN only at M4, M7, M12. Alignment 3.3 additionally
+moves the correction floors exactly as its cumulative table specifies. Fixed
+logical order is **M1 → M2 → … → M13**; delivery order after M9 is
+**M9 → M9.C1 → M9.C2 → M9.C3 → M9.C4 → M10**, even where prerequisite rows
 permit independent preparation. Wave 0 has no migrations; wave 1 is M1–M7; wave 2
 is M8–M10; wave 3 is M11–M13. Tickets without migrations may merge when their
 actual dependencies and compatibility tests allow. Future SQL corrections after a
 migration is merged require lead review of the delivery graph; never rewrite an
-applied migration or silently add an unallocated fourteenth migration.
+applied migration or silently add an unallocated fourteenth migration. Each
+correction, M10 and M11 rebases onto the immediately preceding merged head and
+passes both clean replay and previous-main upgrade validation before the next
+position enters review.
 
 Each migration ticket includes its complete owned SQL objects and protected
 commands, application/database adapters, domain validation, privilege/catalogue
@@ -192,15 +207,15 @@ stack is explicitly assigned, its PR targets the recorded immediate predecessor.
 
 | Ticket | Slug / bounded outcome                                               | Git base         | Additional dependency / entry                                                                         | Owner / status                                |
 | ------ | -------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| SND-01 | `day-policy-model` — executable accounting and proof preparation     | I                | Reviewed S2 direction                                                                                 | Sending policy author / Planned               |
-| SND-02 | `copy-conformance` — shared preview/send serialization               | I                | Campaign-copy contract                                                                                | Sending copy author / Planned                 |
-| SND-03 | `provider-contracts` — injected adapter/recovery contracts           | I                | SND-01 proof matrix; work can begin concurrently                                                      | Sending integration author / Planned          |
-| SND-04 | `stored-day-policy` — M8 canonical day ledger                        | I at M7          | SND-01; M1–M7 merged                                                                                  | Sending database author / Planned             |
-| SND-05 | `ordered-campaign-controls` — M9 durable controls/fences             | I after SND-04   | M3, Enrichment M4 executor; SND-02/03 contracts                                                       | Sending database/effect author / Planned      |
-| SND-06 | `launch-and-mailbox-join` — recoverable inactive preparation         | I after SND-05   | SND-02, SND-03                                                                                        | Sending launch author / Planned               |
-| SND-07 | `current-day-activation` — shared authorization and pause/resume     | I after SND-06   | SND-01; SEQ-DIFF for integrating edited Resume                                                        | Sending control author / Planned              |
-| SND-08 | `frozen-release-command` — M10 atomic batch/debits                   | I after SND-05   | SND-04; release tested with closed authorization by default                                           | Sending release author / Planned              |
-| SND-09 | `release-and-recovery` — sole lead-push worker                       | I after SND-08   | SND-03, SND-06, SND-07 integrated before completion                                                   | Sending release author / Planned              |
+| SND-01 | `day-policy-model` — executable accounting and proof preparation     | Historical I     | Reviewed S2 direction                                                                                 | Done on main                                  |
+| SND-02 | `copy-conformance` — shared preview/send serialization               | Historical I     | Campaign-copy contract                                                                                | Done on main                                  |
+| SND-03 | `provider-contracts` — injected adapter/recovery contracts           | Historical I     | SND-01 proof matrix                                                                                   | Done on main                                  |
+| SND-04 | `stored-day-policy` — M8 canonical day ledger                        | Main through M7  | SND-01; M1–M7 merged                                                                                  | Done on main at M8                            |
+| SND-05 | `ordered-campaign-controls` — M9 durable controls/fences             | Main after M8    | M3, Enrichment M4 executor; SND-02/03 contracts                                                       | Done on main at M9                            |
+| SND-06 | `launch-and-mailbox-join` — recoverable inactive preparation; M9.C3  | I after M9.C2    | SND-02, SND-03; exact correction frontier                                                             | Sending launch author / Active; not merged    |
+| SND-07 | `current-day-activation` — shared authorization and pause/resume     | I after SND-06   | SND-01; SEQ-DIFF for integrating edited Resume                                                        | Implemented on pending branch; not on main    |
+| SND-08 | `frozen-release-command` — M10 atomic batch/debits                   | I after M9.C4    | SND-04; release tested with closed authorization by default                                           | Implemented on pending integration; not main  |
+| SND-09 | `release-and-recovery` — sole lead-push worker                       | I after SND-08   | SND-03, SND-06, SND-07 integrated before completion                                                   | Implemented on pending branch; not on main    |
 | SND-10 | `scoped-suppression-controls` — M11 repeated stops/holds             | I after SND-08   | M1/M2 normalized cascade; SND-07 control contract                                                     | Sending safety author / Planned               |
 | SND-11 | `durable-webhook-observations` — M12 protected intake/facts          | I after SND-10   | M7 invalidation contract; SND-03 schemas                                                              | Sending observation database author / Planned |
 | SND-12 | `actual-send-history` — factual sent settlement and attribution      | I after SND-11   | SND-08, SND-03 outbound contract                                                                      | Sending history author / Planned              |
@@ -245,10 +260,11 @@ files and maps Linear links. Do not touch unrelated `.claude/` work.
 
 ## Phase details
 
-The validation labels referenced below are defined under **Validation and QA**.
-Every phase supplies narrow tests plus its applicable repository gates; planned
-commands are not passing evidence. Every tracking link and actual base SHA is
-recorded centrally before execution.
+The phase bodies below preserve the reviewed acceptance contract. For SND-01–05
+they are historical delivery records; planned commands and unchecked criteria do
+not override the current status table above. Every remaining phase still supplies
+narrow tests plus its applicable repository gates, with tracking links and actual
+base SHAs recorded centrally before execution.
 
 ### SND-01 — Make daily allowance and proof obligations executable
 
@@ -853,12 +869,12 @@ README follow actual landed behavior and distinguish checked code from hosted st
 
 ## Validation evidence, handoff and completion
 
-| Scope                             | Result                                                                  | Evidence                                                                                                                                                                                                      |
-| --------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plan source inspection            | Complete at merged base                                                 | SHA/date in header; AGENTS, package scripts, provider-free runner/Playwright config, schema floors and relevant code/tests                                                                                    |
-| Plan format/links/diff            | Local formatter, scoped diff check and all Markdown target links passed | `node node_modules/prettier/bin/prettier.cjs docs/plans/sending/plan.md --write`; `git diff --check -- docs/plans/sending/plan.md`. Initial pnpm wrapper attempted install and failed; no installation retry. |
-| Implementation tests/CI/browser   | Not run; future ticket obligation                                       | No implementation exists from this planning change                                                                                                                                                            |
-| Hosted/provider/candidate actions | Not performed or authorized by this plan                                | SND-20 requires separate recorded decisions                                                                                                                                                                   |
+| Scope                             | Result                                                                                                                            | Evidence                                                                                                                                                                                                      |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plan source inspection            | Complete at merged base                                                                                                           | SHA/date in header; AGENTS, package scripts, provider-free runner/Playwright config, schema floors and relevant code/tests                                                                                    |
+| Plan format/links/diff            | Local formatter, scoped diff check and all Markdown target links passed                                                           | `node node_modules/prettier/bin/prettier.cjs docs/plans/sending/plan.md --write`; `git diff --check -- docs/plans/sending/plan.md`. Initial pnpm wrapper attempted install and failed; no installation retry. |
+| Current implementation evidence   | Code and migration inventory inspected at `6e52836cfcc022682defa77499e7ca8f5c11b57b`; this documentation pass ran no product test | SND-01–05 and M8/M9 are on main; pending branches and later phases retain their own test obligations                                                                                                          |
+| Hosted/provider/candidate actions | Not performed or authorized by this plan                                                                                          | SND-20 requires separate recorded decisions                                                                                                                                                                   |
 
 Before compaction or owner change, update execution-state with current ticket and
 Linear/PR links, actual base branch/full SHA, integrated prerequisite heads, leased
@@ -869,9 +885,9 @@ An incoming agent reads AGENTS, shared execution state, this ticket and its exac
 architecture/requirements/screens sections, then verifies its base and resumes the
 next action; it does not rerun paid proof or replay a provider mutation from memory.
 
-| Date       | Change                                                                                                                                | Next step                                                                                                                                                                  |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-09-06 | Drafted twenty Sending tickets; refreshed against merged main, provider-free tooling, sequence link inserts and pgTAP37–50 allocation | Historical drafting next step: attach dependency IDs and Linear links. Integrated review is complete; finalized issues are indexed below; implementation remains unstarted |
+| Date       | Change                                                                                                                                          | Next step                                                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-06 | Drafted twenty Sending tickets; refreshed against the then-current main, provider-free tooling, sequence link inserts and pgTAP37–50 allocation | Historical drafting record. Implementation subsequently advanced through M9 on main; use the current evidence table and shared ledger. |
 
 Completion requires evidence for each ticket outcome, green applicable local and
 remote checks, resolved required integration/capability gates, released shared leases,
@@ -884,7 +900,9 @@ architecture specification.
 ## Linear ticket index
 
 Finalized issue links from the [shared Linear map](../outreach/linear-map.json).
-Implementation has not started; phase acceptance and dependencies remain above.
+At `6e52836c`, SND-01–05 are on main, SND-06–10 have pending work described in
+the shared ledger, and later phases remain incomplete. The index is identity and
+scope metadata, not evidence of deployment or provider activation.
 
 | Stable key | Linear issue                                                                                                                  | Phase title                                                                 |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
