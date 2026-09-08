@@ -82,8 +82,8 @@ target architecture is not evidence that a product path is live.
   `08c27672ae3edb980b29990ce3c49e1010d4c037638e13e4eb46e297b0030d20`).
   Neither prompt is activated.
 - A5-04 advances the checked schema maximum plus web/worker minimum to
-  `20260908094853`; the runtime compatibility floor remains `20260907221500`.
-  Both migrations applied cleanly on a disposable baseline, prompt pgTAP
+  `20260908111224`; the runtime compatibility floor remains `20260907221500`.
+  All three migrations applied cleanly on a disposable baseline, prompt pgTAP
   passed 13/13 and compatibility/execution pgTAP passed 25/25. Package tests
   passed across all workspaces (6,333 assertions), all workspace typechecks,
   lint/architecture checks, deterministic Prisma generation and both
@@ -110,8 +110,12 @@ target architecture is not evidence that a product path is live.
   revisions and 63 pgTAP files pass on a fresh isolated database. The browser
   failure was a database-adapter serialization defect: explicit JSON encoding
   now preserves the canonical after-state and empty warnings array at the SQL
-  boundary, with focused adapter/schema tests passing. Replacement exact-head
-  workflows are pending.
+  boundary, with focused adapter/schema tests passing. At corrective head
+  `fe6b0aad816f1af368f522dc15714eb682dea1e5`, Database run `34247926088`
+  passed setup, access and all 63 pgTAP files, then exposed that the standalone
+  Strategy-review concurrency harness still used an unmapped local prompt
+  fixture. The fixture now uses the canonical synthetic V1 testkit identity;
+  replacement exact-head workflows are pending.
 
 Update this file on the stack tip after every published PR, rebase, retarget,
 meaningful CI result, provider probe or newly discovered blocker.
