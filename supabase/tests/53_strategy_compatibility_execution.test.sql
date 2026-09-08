@@ -16,8 +16,13 @@ select ok(
     select 1 from app.schema_revisions
     where revision = '20260908111224'
       and minimum_runtime_revision = '20260908022000'
+  )
+  and exists (
+    select 1 from app.schema_revisions
+    where revision = '20260908170000'
+      and minimum_runtime_revision = '20260908022000'
   ),
-  'A5-04 and its claimed-settlement follow-up preserve the current runtime floor'
+  'A5-04 and both corrective revisions preserve the current runtime floor'
 );
 
 select ok(
@@ -372,6 +377,58 @@ select ok(
     'EXECUTE'
   ),
   'the web runtime receives only the protected A5-04 review/read doors'
+);
+
+select ok(
+  (
+    select (
+      pg_catalog.length(function_definition)
+      - pg_catalog.length(pg_catalog.replace(
+          function_definition,
+          'private.strategy_contract_pair_is_supported(',
+          ''
+        ))
+    ) / pg_catalog.length('private.strategy_contract_pair_is_supported(') = 2
+      and pg_catalog.strpos(
+        function_definition,
+        'current_version.filters_schema_version = 1'
+      ) = 0
+      and pg_catalog.strpos(
+        function_definition,
+        'current_version.filters_schema_version is distinct from 1'
+      ) = 0
+    from (
+      select pg_catalog.pg_get_functiondef(
+        'private.load_role_strategy_workspace(uuid,uuid,uuid)'
+          ::pg_catalog.regprocedure
+      ) as function_definition
+    ) definition
+  ),
+  'the workspace loader treats either exact supported pair as current before state and generation eligibility'
+);
+
+select ok(
+  pg_catalog.has_function_privilege(
+    'provena_web',
+    'private.load_role_strategy_workspace(uuid,uuid,uuid)',
+    'EXECUTE'
+  )
+  and not exists (
+    select 1
+    from pg_catalog.unnest(array[
+      'public', 'anon', 'authenticated', 'service_role', 'authenticator',
+      'supabase_auth_admin', 'provena_worker', 'provena_backup'
+    ]) caller(role_name)
+    where pg_catalog.has_function_privilege(
+      caller.role_name,
+      'private.load_role_strategy_workspace(uuid,uuid,uuid)',
+      'EXECUTE'
+    )
+  )
+  and pg_catalog.to_regprocedure(
+    'private.load_role_strategy_workspace_pre_filters_v2(uuid,uuid,uuid)'
+  ) is null,
+  'the V1/V2 workspace loader remains one protected web-only function'
 );
 
 select ok(
