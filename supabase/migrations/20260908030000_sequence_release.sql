@@ -250,6 +250,110 @@ comment on column app.send_release_batches.failure_code is
 comment on constraint send_release_batches_slot_key on app.send_release_batches is
   'I12. The same mailbox, run and slot is the same release; a replay returns this batch and spends no new capacity.';
 
+-- M4 predates the shared Outreach lock contract and begins by locking safety
+-- descendants. Preserve its deployed body under a private legacy name, then
+-- put the required Company -> Person guards in front of every live call. This
+-- is a forward replacement; the applied M4 migration remains immutable.
+alter function private.apply_company_suppression(
+  uuid, uuid, uuid, text, text, text, jsonb, timestamptz, uuid
+) rename to apply_company_suppression_pre_m10;
+
+create function private.apply_company_suppression(
+  p_actor_member_id uuid,
+  p_actor_auth_user_id uuid,
+  p_company_id uuid,
+  p_display_name text,
+  p_reason text,
+  p_source_type text,
+  p_identifiers jsonb,
+  p_occurred_at timestamptz,
+  p_correlation_id uuid
+)
+returns table (
+  outcome text,
+  suppression_id uuid,
+  stopped_sequence_member_count integer,
+  queued_provider_stop_count integer
+)
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  -- Invalid actors retain M4's controlled outcome without acquiring a Company
+  -- write guard. The delegated body repeats this authorization check.
+  if exists (
+    select 1 from app.members as actor
+    where actor.id = p_actor_member_id
+      and actor.auth_user_id = p_actor_auth_user_id
+      and actor.status = 'active'::app.member_status
+  ) then
+    perform 1 from app.companies as company
+    where company.id = p_company_id
+    for no key update;
+
+    if found and pg_catalog.jsonb_typeof(p_identifiers) = 'array' then
+      -- Resolve every Person the deployed body can select before it locks a
+      -- safety subject or another descendant. UUID order makes overlapping
+      -- requests deterministic.
+      perform 1
+      from app.people as person
+      where person.id in (
+        select contact.person_id
+        from pg_catalog.jsonb_array_elements(p_identifiers) as entry
+        join app.contact_methods as contact
+          on entry ->> 'kind' = 'email'
+          and contact.normalized_value = (entry ->> 'normalizedValue')::extensions.citext
+        union
+        select identifier.person_id
+        from pg_catalog.jsonb_array_elements(p_identifiers) as entry
+        join app.person_identifiers as identifier
+          on entry ->> 'kind' = 'linkedin_url'
+          and identifier.kind = 'linkedin_url'
+          and identifier.normalized_value = entry ->> 'normalizedValue'
+        union
+        select suppression.person_id
+        from pg_catalog.jsonb_array_elements(p_identifiers) as entry
+        join app.company_suppression_identifiers as existing
+          on existing.company_id = p_company_id
+          and existing.kind = entry ->> 'kind'
+          and existing.normalized_value = entry ->> 'normalizedValue'
+        join app.company_suppressions as suppression
+          on suppression.id = existing.suppression_id
+        where suppression.person_id is not null
+      )
+      order by person.id
+      for no key update;
+    end if;
+  end if;
+
+  return query
+  select applied.outcome, applied.suppression_id,
+    applied.stopped_sequence_member_count, applied.queued_provider_stop_count
+  from private.apply_company_suppression_pre_m10(
+    p_actor_member_id, p_actor_auth_user_id, p_company_id, p_display_name,
+    p_reason, p_source_type, p_identifiers, p_occurred_at, p_correlation_id
+  ) as applied;
+end
+$function$;
+
+comment on function private.apply_company_suppression(
+  uuid, uuid, uuid, text, text, text, jsonb, timestamptz, uuid
+) is
+  'M10 lock-order wrapper for the deployed suppression command. An authorized call guards Company then every resolvable Person before delegating to the unchanged suppression cascade.';
+
+revoke all privileges on function private.apply_company_suppression_pre_m10(
+  uuid, uuid, uuid, text, text, text, jsonb, timestamptz, uuid
+) from public, anon, authenticated, service_role, authenticator,
+  supabase_auth_admin, provena_web, provena_worker, provena_backup;
+revoke all privileges on function private.apply_company_suppression(
+  uuid, uuid, uuid, text, text, text, jsonb, timestamptz, uuid
+) from public, anon, authenticated, service_role, authenticator,
+  supabase_auth_admin, provena_web, provena_worker, provena_backup;
+grant execute on function private.apply_company_suppression(
+  uuid, uuid, uuid, text, text, text, jsonb, timestamptz, uuid
+) to provena_web;
+
 -- ---------------------------------------------------------------------------
 -- Release batch members
 -- ---------------------------------------------------------------------------
@@ -951,19 +1055,160 @@ $function$;
 comment on function private.plan_sending_execution(jsonb, date, integer, timestamptz) is
   'Projects one sequence offset onto its next open policy window, including weekends, without requiring a future measured ledger row.';
 
+-- Project a conservative allowance for a future open day. The current
+-- positive-allowance day is durable evidence for the next ramp index. An
+-- intervening day advances the index only when its completed ledger records a
+-- positive allowance; unknown future days cannot earn ramp progress and can
+-- form the seven-calendar-day zero run that restarts the target at ramp day 1.
+create function private.project_sending_day_allowance(
+  p_sending_inbox_id uuid,
+  p_policy_snapshot jsonb,
+  p_start_day date,
+  p_start_ramp_day integer,
+  p_start_allowance integer,
+  p_target_day date
+)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  daily_cap integer;
+  ramp_start integer;
+  ramp_increment integer;
+  ramp_restart_days integer;
+  projected_ramp_day integer;
+  target_ramp_day integer;
+  provider_ceiling integer;
+  candidate_day date;
+  observed_sent integer;
+  observed_allowance integer;
+  zero_streak integer := 0;
+  local_today date;
+  time_zone_value text;
+begin
+  if p_sending_inbox_id is null
+    or not private.is_sending_policy_snapshot(p_policy_snapshot)
+    or p_start_day is null or p_target_day is null
+    or p_target_day < p_start_day or p_target_day > p_start_day + 21
+    or p_start_ramp_day is null or p_start_ramp_day < 1
+    or p_start_allowance is null or p_start_allowance < 0 then
+    raise exception using errcode = '22023', message = 'Projected allowance input is invalid.';
+  end if;
 
--- Outstanding obligations for one mailbox and day: the union of live
--- reservations and released members whose add remains unobserved.
+  daily_cap := (p_policy_snapshot -> 'dayPolicy' ->> 'dailyCap')::integer;
+  ramp_start := (p_policy_snapshot -> 'dayPolicy' ->> 'rampStart')::integer;
+  ramp_increment := (p_policy_snapshot -> 'dayPolicy' ->> 'rampIncrement')::integer;
+  ramp_restart_days := (p_policy_snapshot -> 'dayPolicy' ->> 'rampRestartDays')::integer;
+  time_zone_value := p_policy_snapshot -> 'dayPolicy' ->> 'timeZone';
+  local_today := (now() at time zone time_zone_value)::date;
+  select coalesce(inbox.provider_reported_daily_cap, daily_cap)
+  into provider_ceiling
+  from app.sending_inboxes as inbox
+  where inbox.id = p_sending_inbox_id;
+  if provider_ceiling is null then
+    raise exception using errcode = '22023', message = 'Projected allowance mailbox is invalid.';
+  end if;
+
+  if p_target_day = p_start_day then
+    return least(p_start_allowance, provider_ceiling);
+  end if;
+
+  projected_ramp_day := p_start_ramp_day;
+  candidate_day := p_start_day + 1;
+
+  while candidate_day < p_target_day loop
+    -- A prior calendar day is complete only when its persisted count is known.
+    -- A completed positive-allowance day advances C6's N even when it sent
+    -- zero. Missing, current and future rows are unknown: they earn no ramp
+    -- progress and are treated as possibly zero for the conservative bound.
+    select ledger.sent_count, ledger.total_allowance
+    into observed_sent, observed_allowance
+    from app.mailbox_send_ledger as ledger
+    where ledger.sending_inbox_id = p_sending_inbox_id
+      and ledger.policy_day = candidate_day;
+
+    if found and candidate_day < local_today and observed_sent is not null then
+      if zero_streak >= ramp_restart_days then
+        projected_ramp_day := 0;
+      end if;
+      if observed_allowance > 0 then
+        projected_ramp_day := projected_ramp_day + 1;
+      end if;
+      if observed_sent = 0 then
+        zero_streak := zero_streak + 1;
+      else
+        zero_streak := 0;
+      end if;
+    else
+      zero_streak := zero_streak + 1;
+    end if;
+
+    candidate_day := candidate_day + 1;
+  end loop;
+
+  target_ramp_day := case when zero_streak >= ramp_restart_days
+    then 1
+    -- The current day is the one evidenced positive-allowance day that can
+    -- advance an otherwise unknown projection. Intervening days advanced only
+    -- through completed positive-allowance ledgers above.
+    else projected_ramp_day + case when p_start_allowance > 0 then 1 else 0 end
+  end;
+  return least(daily_cap, provider_ceiling, private.sending_ramp_ceiling(
+    daily_cap, ramp_start, ramp_increment, target_ramp_day));
+end
+$function$;
+
+comment on function private.project_sending_day_allowance(uuid,jsonb,date,integer,integer,date) is
+  'Conservative allowance for one projected horizon day: min(policy, evidenced ramp and persisted provider cap). Unknown intervening days earn no ramp progress and permit the worst valid seven-zero-day restart.';
+
+
+-- Outstanding obligations for one mailbox: one identity per live
+-- execution reservation plus one identity per projected step of every released
+-- member whose provider add remains unobserved.
 --
--- `union` rather than `union all` is what stops one member counting twice. A
--- Acceptance atomically replaces the add liability with a day-zero reservation;
--- a confirmed send then consumes that reservation while sent_count becomes the
--- fact. This prevents one accepted or sent member from occupying two slots.
+-- The two sets are mutually exclusive by batch-member outcome. Acceptance
+-- atomically replaces all projected add liabilities with physical execution
+-- reservations; a confirmed send consumes its one reservation while sent_count
+-- becomes the fact. Distinct steps converging on one day remain distinct.
 --
--- Extracted so the release command and the opening read cannot disagree. The
--- alternative was for the caller to assemble it, which would put the day policy
--- in a second place and let the number a worker plans from drift from the number
--- admission enforces.
+create function private.sending_outstanding_obligations(p_sending_inbox_id uuid)
+returns table(obligation_key text, planned_day date)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select 'reservation:' || reservation.sequence_step_execution_id::text,
+    reservation.ledger_day
+  from app.send_execution_reservations as reservation
+  where reservation.sending_inbox_id = p_sending_inbox_id
+    and reservation.superseded_at is null
+    and reservation.consumed_at is null
+    and reservation.released_at is null
+  union all
+  select 'unobserved:' || batch_member.id::text || ':' || step.id::text,
+    planned.ledger_day
+  from app.send_release_batch_members as batch_member
+  join app.send_release_batches as batch
+    on batch.id = batch_member.release_batch_id
+  join app.campaign_steps as step
+    on step.campaign_version_id = batch.campaign_version_id
+  cross join lateral private.plan_sending_execution(
+    batch.policy_snapshot_json, batch.ledger_day, step.day_offset, batch.created_at
+  ) as planned
+  where batch.sending_inbox_id = p_sending_inbox_id
+    and batch_member.outcome = 'not_observed';
+$function$;
+
+comment on function private.sending_outstanding_obligations(uuid) is
+  'One stable identity and earliest planned day for every unresolved physical reservation or projected step of an unobserved add. Representations are mutually exclusive.';
+
+-- A day snapshot includes everything whose earliest day has arrived. Overdue
+-- work therefore keeps consuming current/future headroom until its identity is
+-- consumed, released or definitely refused.
 create function private.sending_day_outstanding(
   p_sending_inbox_id uuid,
   p_ledger_day date
@@ -975,27 +1220,123 @@ security definer
 set search_path = ''
 as $function$
   select pg_catalog.count(*)::integer
-  from (
-    select reservation.sequence_enrollment_id
-    from app.send_execution_reservations as reservation
-    where reservation.sending_inbox_id = p_sending_inbox_id
-      and reservation.ledger_day = p_ledger_day
-      and reservation.superseded_at is null
-      and reservation.consumed_at is null
-      and reservation.released_at is null
-    union
-    select batch_member.sequence_enrollment_id
-    from app.send_release_batch_members as batch_member
-    join app.send_release_batches as batch
-      on batch.id = batch_member.release_batch_id
-    where batch.sending_inbox_id = p_sending_inbox_id
-      and batch.ledger_day = p_ledger_day
-      and batch_member.outcome = 'not_observed'
-  ) as obligations;
+  from private.sending_outstanding_obligations(p_sending_inbox_id) as obligation
+  where obligation.planned_day <= p_ledger_day;
 $function$;
 
 comment on function private.sending_day_outstanding(uuid, date) is
-  'Distinct outstanding obligations for a mailbox and day. Called by both release admission and the opening read so the figure a worker plans from is the figure admission enforces. An accepted member still counts: its add landed but its send has not, so only a definite refusal drops a member out of this total.';
+  'Count of distinct unresolved physical obligations due on or before the named day. An overdue identity carries forward but appears only once in this snapshot.';
+
+-- The maximum number of identical new enrollments that fits every day in the
+-- complete pinned sequence horizon. Multiple steps shifted onto one weekday
+-- consume multiple units per member on that day.
+create function private.sending_horizon_admission_capacity(
+  p_sending_inbox_id uuid,
+  p_campaign_version_id uuid,
+  p_policy_snapshot jsonb,
+  p_start_day date,
+  p_start_ramp_day integer,
+  p_start_allowance integer,
+  p_start_sent integer
+)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  horizon record;
+  candidate_day date;
+  max_horizon_day date;
+  day_allowance integer;
+  day_sent integer;
+  existing_due integer;
+  prospective_due integer;
+  result_capacity integer := 2147483647;
+  saw_step boolean := false;
+begin
+  if p_sending_inbox_id is null or p_campaign_version_id is null
+    or p_start_sent is null or p_start_sent < 0 then
+    raise exception using errcode = '22023', message = 'Horizon capacity input is invalid.';
+  end if;
+
+  select pg_catalog.max(planned.ledger_day) into max_horizon_day
+  from app.campaign_steps as step
+  cross join lateral private.plan_sending_execution(
+    p_policy_snapshot, p_start_day, step.day_offset, '-infinity'::timestamptz
+  ) as planned
+  where step.campaign_version_id = p_campaign_version_id;
+  if max_horizon_day is null then
+    raise exception using errcode = '23514', message = 'Campaign sequence has no steps.';
+  end if;
+
+  candidate_day := p_start_day;
+  while candidate_day <= max_horizon_day loop
+    select bounds.* into horizon
+    from private.sending_day_window(
+      candidate_day,
+      p_policy_snapshot -> 'dayPolicy' ->> 'timeZone',
+      (p_policy_snapshot -> 'dayPolicy' ->> 'windowStartMinute')::integer,
+      (p_policy_snapshot -> 'dayPolicy' ->> 'windowEndMinute')::integer,
+      array(select value::text::smallint
+        from pg_catalog.jsonb_array_elements(p_policy_snapshot -> 'dayPolicy' -> 'weekdays')
+        order by value::text::smallint)
+    ) as bounds;
+    if horizon.window_start_at is not null then
+      saw_step := true;
+      day_allowance := private.project_sending_day_allowance(
+        p_sending_inbox_id, p_policy_snapshot, p_start_day, p_start_ramp_day,
+        p_start_allowance, candidate_day);
+      if candidate_day = p_start_day then
+        day_sent := p_start_sent;
+      else
+        select coalesce(ledger.sent_count, 0) into day_sent
+        from app.mailbox_send_ledger as ledger
+        where ledger.sending_inbox_id = p_sending_inbox_id
+          and ledger.policy_day = candidate_day;
+        day_sent := coalesce(day_sent, 0);
+      end if;
+
+      select pg_catalog.count(*)::integer into existing_due
+      from private.sending_outstanding_obligations(p_sending_inbox_id) as obligation
+      where obligation.planned_day <= candidate_day;
+      select pg_catalog.count(*)::integer into prospective_due
+      from app.campaign_steps as step
+      cross join lateral private.plan_sending_execution(
+        p_policy_snapshot, p_start_day, step.day_offset, '-infinity'::timestamptz
+      ) as planned
+      where step.campaign_version_id = p_campaign_version_id
+        and planned.ledger_day <= candidate_day;
+
+      if prospective_due > 0 then
+        result_capacity := least(result_capacity, greatest(0,
+          day_allowance - day_sent - existing_due) / prospective_due);
+      elsif day_allowance - day_sent - existing_due < 0 then
+        result_capacity := 0;
+      end if;
+    end if;
+    candidate_day := candidate_day + 1;
+  end loop;
+
+  if not saw_step then
+    raise exception using errcode = '23514', message = 'Campaign sequence has no open horizon.';
+  end if;
+  return result_capacity;
+end
+$function$;
+
+/*
+  Every horizon day takes one snapshot of stable obligation identities due on
+  or before that day. This carries unresolved work forward without summing day
+  snapshots (which would multiply one physical identity across the horizon),
+  and unused earlier capacity is never banked for future work.
+*/
+
+comment on function private.sending_horizon_admission_capacity(
+  uuid,uuid,jsonb,date,integer,integer,integer
+) is
+  'Maximum whole-member admission that fits every adjusted day in the pinned sequence horizon after measured sends and every existing physical obligation.';
 
 -- The only release-intent writer.
 --
@@ -1410,6 +1751,14 @@ begin
       return;
   end;
 
+  -- Prove the provider-bound cohort fits every adjusted day before creating a
+  -- batch. The tightest day wins; when two sequence steps converge on one day,
+  -- each prospective member consumes two units there.
+  capacity := least(capacity, private.sending_horizon_admission_capacity(
+    p_sending_inbox_id, campaign_row.current_version_id,
+    ledger_row.policy_snapshot_json, ledger_row.policy_day,
+    ledger_row.ramp_day, ledger_row.total_allowance, ledger_row.sent_count));
+
   -- Oldest publication first, up to the day's remaining room. The remainder is
   -- deferred, not excluded: it stays queued for the next slot.
   admitted_ids := array(
@@ -1599,6 +1948,20 @@ from public, anon, authenticated, service_role, authenticator, supabase_auth_adm
 
 revoke all privileges on function private.plan_sending_execution(jsonb, date, integer, timestamptz)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+revoke all privileges on function private.project_sending_day_allowance(
+  uuid,jsonb,date,integer,integer,date
+) from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+revoke all privileges on function private.sending_outstanding_obligations(uuid)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+revoke all privileges on function private.sending_horizon_admission_capacity(
+  uuid,uuid,jsonb,date,integer,integer,integer
+) from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
 
 revoke all privileges on function private.guard_campaign_launch_has_provider_campaign()

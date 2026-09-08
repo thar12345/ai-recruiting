@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(112);
+select plan(141);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -87,6 +87,31 @@ select is(
   2,
   'both release doors are migrator-owned empty-path definers');
 
+select is(
+  (select pg_catalog.count(*)::integer from pg_catalog.pg_proc where oid =
+    'private.apply_company_suppression(uuid,uuid,uuid,text,text,text,jsonb,timestamptz,uuid)'::regprocedure
+    and proowner = 'provena_migrator'::regrole and prosecdef
+    and proconfig = array['search_path=""']::text[]),
+  1,
+  'the live suppression door is the M10 migrator-owned lock-order wrapper');
+
+select ok(
+  not pg_catalog.has_function_privilege('provena_web',
+    'private.apply_company_suppression_pre_m10(uuid,uuid,uuid,text,text,text,jsonb,timestamptz,uuid)',
+    'EXECUTE'),
+  'the deployed pre-M10 suppression body is reachable only through its lock-order wrapper');
+
+select ok(
+  not exists(
+    select 1 from pg_catalog.unnest(array[
+      'project_sending_day_allowance(uuid,jsonb,date,integer,integer,date)',
+      'sending_horizon_admission_capacity(uuid,uuid,jsonb,date,integer,integer,integer)'
+    ]) as helper(signature)
+    cross join pg_catalog.unnest(array['public', 'anon', 'authenticated', 'service_role',
+      'provena_web', 'provena_worker', 'provena_backup']) as caller(name)
+    where pg_catalog.has_function_privilege(caller.name, 'private.' || helper.signature, 'EXECUTE')),
+  'horizon planning helpers have no runtime door of their own');
+
 -- ---------------------------------------------------------------------------
 -- Fixtures: one Company, two Roles, one mailbox each
 -- ---------------------------------------------------------------------------
@@ -152,7 +177,11 @@ insert into app.campaign_versions(id, campaign_id, company_id, version_number, s
   (pg_temp.m10(82), pg_temp.m10(72), pg_temp.m10(21), 1, 1, pg_temp.m10(11), 'cpl_edited',
     pg_catalog.repeat('b', 64)),
   (pg_temp.m10(83), pg_temp.m10(73), pg_temp.m10(22), 1, 1, pg_temp.m10(11), 'cpl_edited',
-    pg_catalog.repeat('f', 64));
+    pg_catalog.repeat('f', 64)),
+  (pg_temp.m10(84), pg_temp.m10(72), pg_temp.m10(21), 2, 1, pg_temp.m10(11), 'cpl_edited',
+    pg_catalog.repeat('8', 64)),
+  (pg_temp.m10(85), pg_temp.m10(73), pg_temp.m10(22), 2, 1, pg_temp.m10(11), 'cpl_edited',
+    pg_catalog.repeat('7', 64));
 insert into app.campaign_steps(campaign_version_id, position, day_offset, subject_template,
     body_template, template_variables_json) values
   (pg_temp.m10(81), 1, 0, 'Synthetic subject', '<p>Synthetic M10 copy.</p>', '[]'),
@@ -160,7 +189,11 @@ insert into app.campaign_steps(campaign_version_id, position, day_offset, subjec
   (pg_temp.m10(82), 1, 0, 'Synthetic subject', '<p>Synthetic M10 copy.</p>', '[]'),
   (pg_temp.m10(82), 2, 3, null, '<p>Synthetic M10 follow-up.</p>', '[]'),
   (pg_temp.m10(83), 1, 0, 'Synthetic subject', '<p>Synthetic M10 copy.</p>', '[]'),
-  (pg_temp.m10(83), 2, 3, null, '<p>Synthetic M10 follow-up.</p>', '[]');
+  (pg_temp.m10(83), 2, 3, null, '<p>Synthetic M10 follow-up.</p>', '[]'),
+  (pg_temp.m10(84), 1, 0, 'Synthetic subject', '<p>Fifty-member vector.</p>', '[]'),
+  (pg_temp.m10(84), 2, 4, null, '<p>Weekend convergence.</p>', '[]'),
+  (pg_temp.m10(85), 1, 0, 'Long-gap subject', '<p>Long-gap opening.</p>', '[]'),
+  (pg_temp.m10(85), 2, 8, null, '<p>Long-gap follow-up.</p>', '[]');
 update app.campaigns set current_version_id = pg_temp.m10(81),
   client_reviewed_version_id = pg_temp.m10(81), client_reviewed_by_member_id = pg_temp.m10(11),
   client_reviewed_at = now(), status = 'launched', launched_at = now(),
@@ -1344,6 +1377,447 @@ select is(
   (select pg_catalog.count(*)::integer from private.load_release_opening(pg_temp.m10(599))),
   0,
   'a provider campaign that does not exist returns no row rather than an invented one');
+
+-- ---------------------------------------------------------------------------
+-- Physical horizon identities and the withdrawn fifty-member vector
+-- ---------------------------------------------------------------------------
+
+update app.provider_campaigns set authorization_state = 'confirmed',
+  authorized_ledger_day = date '2026-09-08', authorized_transition_id = pg_temp.m10(96),
+  confirmed_daily_limit = 10, confirmed_window_start_at = (
+    select window_start_at from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(62) and policy_day = date '2026-09-08'),
+  confirmed_window_end_at = (
+    select window_end_at from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(62) and policy_day = date '2026-09-08'),
+  authorization_confirmed_at = now()
+where id = pg_temp.m10(92);
+
+create temporary table m10_horizon_release(outcome text, batch_id uuid) on commit drop;
+grant select, insert on m10_horizon_release to provena_worker;
+set local role provena_worker;
+insert into m10_horizon_release
+select result.outcome, result.batch_id from private.release_members(
+  pg_temp.m10(62), pg_temp.m10(92), array[pg_temp.m10(816)], pg_temp.m10(1301),
+  'horizon-fixture', pg_temp.m10(1302)) as result;
+set local role provena_migrator;
+select is((select outcome from m10_horizon_release), 'released',
+  'the independent horizon fixture is admitted through the real release command');
+
+create temporary table m10_horizon_enrollment(enrollment_id uuid, candidacy_id uuid)
+  on commit drop;
+insert into m10_horizon_enrollment
+select enrollment.id, enrollment.candidacy_id from app.sequence_enrollments as enrollment
+where enrollment.release_batch_id = (select batch_id from m10_horizon_release);
+grant select on m10_horizon_enrollment to provena_worker;
+create temporary table m10_horizon_settlement(outcome text) on commit drop;
+grant select, insert on m10_horizon_settlement to provena_worker;
+set local role provena_worker;
+insert into m10_horizon_settlement
+select result.outcome from private.settle_pending_enrollments(
+  (select batch_id from m10_horizon_release), 'per_item_response', true,
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'sequenceEnrollmentId', (select enrollment_id from m10_horizon_enrollment),
+    'outcome', 'accepted', 'providerLeadId', 'lead-horizon',
+    'connectionId', pg_temp.m10(51), 'providerCampaignId', pg_temp.m10(92),
+    'sendingInboxId', pg_temp.m10(62), 'normalizedEmail', 'foreign@example.test')),
+  pg_temp.m10(1303)) as result;
+set local role provena_migrator;
+select is((select outcome from m10_horizon_settlement), 'accepted',
+  'the fixture reaches physical execution reservations through real settlement');
+
+-- Twenty-eight distinct retries of one physical step converge on Monday. They
+-- deliberately share one enrollment: counting enrollment IDs would report one.
+insert into app.sequence_step_executions(
+    id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+    channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
+select ('46000000-0000-4000-8000-' || pg_catalog.lpad((1400 + attempt)::text, 12, '0'))::uuid,
+  enrollment.id, pg_temp.m10(82), pg_temp.m10(51), 'email', enrollment.candidacy_id,
+  step.id, 'scheduled', timestamptz '2026-09-14 13:00:00+00', attempt
+from app.sequence_enrollments as enrollment
+join app.campaign_steps as step
+  on step.campaign_version_id = pg_temp.m10(82) and step.position = 2
+cross join pg_catalog.generate_series(2, 29) as attempts(attempt)
+where enrollment.release_batch_id = (select batch_id from m10_horizon_release);
+
+insert into app.send_execution_reservations(
+    sequence_step_execution_id, sequence_enrollment_id, company_id,
+    sending_inbox_id, ledger_day, planned_send_at)
+select execution.id, execution.sequence_enrollment_id, pg_temp.m10(21), pg_temp.m10(62),
+  date '2026-09-14', execution.scheduled_for
+from app.sequence_step_executions as execution
+where execution.id between pg_temp.m10(1402) and pg_temp.m10(1429);
+
+select is(
+  (select pg_catalog.count(*)::integer
+    from private.sending_outstanding_obligations(pg_temp.m10(62))
+    where planned_day = date '2026-09-14'),
+  28,
+  'twenty-eight physical planned executions on one enrollment remain twenty-eight identities');
+
+select is(private.sending_day_outstanding(pg_temp.m10(62), date '2026-09-14'), 30,
+  'the Monday snapshot carries the two earlier unresolved executions plus 28 Monday executions once each');
+
+-- Preserve the exact 28-identity regression above, then resolve four retries.
+-- The real release below therefore sees 26 carried obligations on Monday and
+-- four free units. Each admitted member consumes two of those units by Monday:
+-- its still-unresolved day-zero execution plus its weekend-adjusted follow-up.
+update app.send_execution_reservations
+set consumed_at = now()
+where sequence_step_execution_id in (
+  pg_temp.m10(1402), pg_temp.m10(1403), pg_temp.m10(1404), pg_temp.m10(1405));
+
+update app.sending_inboxes set provider_reported_daily_cap = 10 where id = pg_temp.m10(62);
+select is(private.project_sending_day_allowance(
+    pg_temp.m10(62), pg_temp.m10_snapshot(), date '2026-09-08', 10, 30,
+    date '2026-09-14'), 10,
+  'a persisted provider mailbox cap 10 bounds a mature ramp-day-10 future allowance');
+update app.sending_inboxes set provider_reported_daily_cap = 12 where id = pg_temp.m10(62);
+select is(private.project_sending_day_allowance(
+    pg_temp.m10(62), pg_temp.m10_snapshot(), date '2026-09-08', 10, 30,
+    date '2026-09-14'), 12,
+  'a persisted provider mailbox cap 12 bounds every future day even on ramp day 10');
+
+-- One reservation overdue before this release day appears once in both the
+-- current and later snapshots, then disappears only when consumed.
+insert into app.sequence_step_executions(
+    id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+    channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
+select pg_temp.m10(1430), enrollment_id, pg_temp.m10(82), pg_temp.m10(51), 'email',
+  candidacy_id, (select id from app.campaign_steps
+    where campaign_version_id = pg_temp.m10(82) and position = 2),
+  'scheduled', timestamptz '2026-09-07 13:00:00+00', 30
+from m10_horizon_enrollment;
+insert into app.send_execution_reservations(
+    sequence_step_execution_id, sequence_enrollment_id, company_id,
+    sending_inbox_id, ledger_day, planned_send_at)
+select pg_temp.m10(1430), enrollment_id, pg_temp.m10(21), pg_temp.m10(62),
+  date '2026-09-07', timestamptz '2026-09-07 13:00:00+00'
+from m10_horizon_enrollment;
+select is(private.sending_day_outstanding(pg_temp.m10(62), date '2026-09-08'), 2,
+  'an overdue reservation carries into current capacity beside the current-day execution');
+select is(private.sending_day_outstanding(pg_temp.m10(62), date '2026-09-09'), 2,
+  'the same two identities remain liabilities in a future snapshot without multiplying by day');
+update app.send_execution_reservations set consumed_at = now()
+where sequence_step_execution_id = pg_temp.m10(1430);
+select is(private.sending_day_outstanding(pg_temp.m10(62), date '2026-09-08'), 1,
+  'consuming the overdue reservation removes exactly that physical identity');
+
+-- Build the exact fifty-ID request from persisted campaign members. Version 84
+-- has offsets 0/4, so Saturday day 4 shifts to Monday. The allowance regression
+-- above independently proves the long-gap ramp restart.
+create temporary table m10_fifty(
+  slot integer primary key, person_id uuid, contact_id uuid,
+  candidacy_id uuid, membership_id uuid) on commit drop;
+insert into m10_fifty(slot, person_id, contact_id, membership_id)
+select slot, pg_temp.m10(3000 + slot), pg_temp.m10(3100 + slot),
+  pg_temp.m10(3200 + slot)
+from pg_catalog.generate_series(1, 50) as slots(slot);
+insert into app.people(id, first_name, last_name, full_name)
+select person_id, 'Fifty', 'Candidate ' || slot, 'Fifty Candidate ' || slot from m10_fifty;
+insert into app.contact_methods(
+    id, person_id, kind, classification, value, normalized_value,
+    verification_status, verified_at, first_seen_at, last_seen_at)
+select contact_id, person_id, 'email', 'personal',
+  ('fifty' || slot || '@example.test')::extensions.citext,
+  ('fifty' || slot || '@example.test')::extensions.citext,
+  'verified', now(), now(), now()
+from m10_fifty;
+update m10_fifty as fixture set candidacy_id = opened.candidacy_id from (
+  select fixture.slot, result.candidacy_id from m10_fifty as fixture
+  cross join lateral private.open_candidacy(
+    pg_temp.m10(32), fixture.person_id, 'system', null, null, null, null,
+    'm10_fifty_fixture', null, now(), null, null) as result
+) as opened where opened.slot = fixture.slot;
+select transitioned.outcome from m10_fifty as fixture
+cross join lateral private.transition_candidate(
+  fixture.candidacy_id, 'cpl_approved', 'member', pg_temp.m10(11), null, null,
+  null, 'review_action', null, null, null, now(), null, null, null) as transitioned;
+
+insert into app.campaign_publication_batches(
+    id, campaign_id, campaign_version_id, published_by_member_id,
+    idempotency_key, confirmed_at, request_hash, excluded_json)
+values(pg_temp.m10(3300), pg_temp.m10(72), pg_temp.m10(84), pg_temp.m10(11),
+  'm10-fifty-publish', now(), pg_catalog.repeat('5', 64),
+  '{"schemaVersion":1,"excluded":[]}');
+insert into app.campaign_memberships(
+    id, campaign_id, campaign_version_id, publication_batch_id, candidacy_id,
+    role_id, person_id, status, selected_contact_method_id, published_at)
+select membership_id, pg_temp.m10(72), pg_temp.m10(84), pg_temp.m10(3300),
+  candidacy_id, pg_temp.m10(32), person_id, 'email_eligible', contact_id,
+  now() + slot * interval '1 microsecond'
+from m10_fifty;
+select transitioned.outcome from m10_fifty as fixture
+cross join lateral private.transition_candidate(
+  fixture.candidacy_id, 'published', 'member', pg_temp.m10(11), null, null,
+  null, 'campaign_membership', fixture.membership_id, null, null,
+  now(), null, null, null) as transitioned;
+
+insert into app.provider_campaign_serializations(
+    id, provider_campaign_id, campaign_id, transition_id, source_version_id,
+    payload_hash, step_mapping_json, desired_generation, requested_at, acknowledged_at)
+values(pg_temp.m10(3400), pg_temp.m10(92), pg_temp.m10(72), pg_temp.m10(96),
+  pg_temp.m10(84), pg_catalog.repeat('4', 64), '[]', 1, now(), now());
+update app.campaigns set current_version_id = pg_temp.m10(84),
+  client_reviewed_version_id = pg_temp.m10(84),
+  client_reviewed_by_member_id = pg_temp.m10(11), client_reviewed_at = now(),
+  launched_version_id = pg_temp.m10(84)
+where id = pg_temp.m10(72);
+update app.provider_campaigns set serialized_version_id = pg_temp.m10(84),
+  serialized_at = now(), confirmed_daily_limit = 30
+where id = pg_temp.m10(92);
+update app.mailbox_send_ledger set total_allowance = 30, ramp_day = 10
+where sending_inbox_id = pg_temp.m10(62) and policy_day = date '2026-09-08';
+
+create temporary table m10_fifty_release(
+  name text primary key, outcome text, batch_id uuid, released_count integer,
+  excluded_json jsonb) on commit drop;
+grant select, insert on m10_fifty, m10_fifty_release to provena_worker;
+update app.sending_inboxes set provider_reported_daily_cap = 12 where id = pg_temp.m10(62);
+set local role provena_worker;
+insert into m10_fifty_release
+select 'cap-12', result.outcome, result.batch_id, result.released_count,
+  result.excluded_json
+from private.release_members(
+  pg_temp.m10(62), pg_temp.m10(92),
+  array(select membership_id from m10_fifty order by slot),
+  pg_temp.m10(3500), 'fifty-cap-12', pg_temp.m10(3501)) as result;
+set local role provena_migrator;
+select is((select outcome from m10_fifty_release where name = 'cap-12'), 'nothing_released',
+  'release_members uses persisted provider cap 12 on every future day and refuses the overbooked request');
+
+update app.sending_inboxes set provider_reported_daily_cap = 30 where id = pg_temp.m10(62);
+set local role provena_worker;
+insert into m10_fifty_release
+select 'safe', result.outcome, result.batch_id, result.released_count,
+  result.excluded_json
+from private.release_members(
+  pg_temp.m10(62), pg_temp.m10(92),
+  array(select membership_id from m10_fifty order by slot),
+  pg_temp.m10(3502), 'fifty-safe', pg_temp.m10(3503)) as result;
+set local role provena_migrator;
+select is((select outcome from m10_fifty_release where name = 'safe'), 'released',
+  'the real fifty-ID release succeeds only after the persisted provider ceiling permits its horizon');
+select is((select released_count from m10_fifty_release where name = 'safe'), 2,
+  'release_members admits exactly the two members Monday can safely absorb');
+select is(
+  (select pg_catalog.count(*)::integer
+    from pg_catalog.jsonb_array_elements(
+      (select excluded_json -> 'excluded' from m10_fifty_release where name = 'safe')) as item
+    where item ->> 'reason' = 'deferred_no_capacity'),
+  48,
+  'the other 48 requested IDs receive exact deferred-no-capacity accounting');
+select is(
+  (select pg_catalog.count(*)::integer from app.send_release_batch_members
+    where release_batch_id = (select batch_id from m10_fifty_release where name = 'safe')),
+  2,
+  'the frozen provider-bound batch contains only the two horizon-feasible members');
+select is(
+  (select released_count from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(62) and policy_day = date '2026-09-08'),
+  3,
+  'the command debits exactly two new releases in addition to the fixture release');
+select is(private.sending_day_outstanding(pg_temp.m10(62), date '2026-09-15'), 30,
+  'two unobserved adds contribute four projected steps while every unresolved earlier physical liability carries once');
+
+create temporary table m10_fifty_settlement(outcome text) on commit drop;
+create temporary table m10_fifty_evidence(
+  sequence_enrollment_id uuid, normalized_email text) on commit drop;
+insert into m10_fifty_evidence
+select member.sequence_enrollment_id, member.normalized_email
+from app.send_release_batch_members as member
+where member.release_batch_id = (select batch_id from m10_fifty_release where name = 'safe');
+grant select, insert on m10_fifty_settlement to provena_worker;
+grant select on m10_fifty_evidence to provena_worker;
+set local role provena_worker;
+insert into m10_fifty_settlement
+select result.outcome
+from private.settle_pending_enrollments(
+  (select batch_id from m10_fifty_release where name = 'safe'),
+  'per_item_response', true,
+  (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'sequenceEnrollmentId', member.sequence_enrollment_id,
+      'outcome', 'accepted',
+      'providerLeadId', 'lead-fifty-' || member.sequence_enrollment_id::text,
+      'connectionId', pg_temp.m10(51), 'providerCampaignId', pg_temp.m10(92),
+      'sendingInboxId', pg_temp.m10(62), 'normalizedEmail', member.normalized_email)
+    order by member.sequence_enrollment_id)
+   from m10_fifty_evidence as member),
+  pg_temp.m10(3504)) as result;
+set local role provena_migrator;
+select is((select pg_catalog.count(*)::integer from m10_fifty_settlement
+    where outcome = 'accepted'), 2,
+  'settlement accepts both and atomically replaces their projected liabilities');
+select is(
+  (select pg_catalog.count(*)::integer from app.send_execution_reservations as reservation
+    join app.sequence_enrollments as enrollment
+      on enrollment.id = reservation.sequence_enrollment_id
+    where enrollment.release_batch_id = (select batch_id from m10_fifty_release where name = 'safe')
+      and reservation.ledger_day = date '2026-09-14'
+      and reservation.superseded_at is null),
+  2,
+  'both admitted members persist one weekend-adjusted Monday reservation');
+select is(private.sending_day_outstanding(pg_temp.m10(62), date '2026-09-15'), 30,
+  'settlement swaps four projected identities for four reservations without changing total liability');
+
+-- A separate mailbox proves the unknown-future restart through the command,
+-- not through fabricated future observations. September 9-15 are seven
+-- intervening calendar days with no completed ledger evidence. The worst valid
+-- allowance on the offset-eight Wednesday is therefore rampStart 10, so two
+-- projected executions per member admit five of the eight requested members.
+update app.sending_inboxes set provider_reported_daily_cap = 30 where id = pg_temp.m10(63);
+select is(private.project_sending_day_allowance(
+    pg_temp.m10(63), pg_temp.m10_snapshot(), date '2026-09-08', 1, 10,
+    date '2026-09-11'), 14,
+  'unknown future weekdays earn no ramp progress beyond the evidenced active start day');
+
+-- C6 counts only completed positive-allowance days. This historical fixture
+-- has two such days around one completed zero-allowance day, so the target is
+-- ramp day 4 (22), not day 5 (26).
+insert into app.mailbox_send_ledger(
+    company_id, sending_inbox_id, policy_day, policy_snapshot_json, send_time_zone,
+    window_start_at, window_end_at, total_allowance, ramp_day, sent_count)
+values
+  (pg_temp.m10(22), pg_temp.m10(63),
+    (now() at time zone 'America/Chicago')::date - 3,
+    pg_temp.m10_snapshot(), 'America/Chicago', now() - interval '3 days',
+    now() - interval '3 days' + interval '8 hours', 14, 2, 1),
+  (pg_temp.m10(22), pg_temp.m10(63),
+    (now() at time zone 'America/Chicago')::date - 2,
+    pg_temp.m10_snapshot(), 'America/Chicago', null, null, 0, 2, 0),
+  (pg_temp.m10(22), pg_temp.m10(63),
+    (now() at time zone 'America/Chicago')::date - 1,
+    pg_temp.m10_snapshot(), 'America/Chicago', now() - interval '1 day',
+    now() - interval '1 day' + interval '8 hours', 18, 3, 1);
+select is(private.project_sending_day_allowance(
+    pg_temp.m10(63), pg_temp.m10_snapshot(),
+    (now() at time zone 'America/Chicago')::date - 4,
+    1, 10, (now() at time zone 'America/Chicago')::date), 22,
+  'completed ledgers advance C6 only on days whose persisted allowance is positive');
+delete from app.mailbox_send_ledger where sending_inbox_id = pg_temp.m10(63);
+
+insert into app.mailbox_send_ledger(
+    company_id, sending_inbox_id, policy_day, policy_snapshot_json, send_time_zone,
+    window_start_at, window_end_at, total_allowance, ramp_day, sent_count)
+values(pg_temp.m10(22), pg_temp.m10(63), date '2026-09-08', pg_temp.m10_snapshot(),
+  'America/Chicago', now() - interval '1 hour', now() + interval '4 hours', 30, 6, 0);
+
+insert into app.provider_object_mappings(
+    id, provider_connection_id, object_type, internal_type, internal_id,
+    external_id, metadata_json, first_seen_at)
+values(pg_temp.m10(4000), pg_temp.m10(51), 'campaign', 'provider_campaign',
+  pg_temp.m10(4001), 'ext-campaign-long-gap', '{}', now());
+insert into app.provider_campaigns(
+    id, campaign_id, role_id, company_id, sending_inbox_id,
+    provider_connection_id, provider_mapping_id, launch_state,
+    serialized_version_id, serialized_at, desired_generation, desired_state,
+    observed_generation, observed_state)
+values(pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(33), pg_temp.m10(22),
+  pg_temp.m10(63), pg_temp.m10(51), pg_temp.m10(4000), 'live',
+  pg_temp.m10(85), now(), 1, 'active', 1, 'active');
+insert into app.provider_campaign_transitions(
+    id, provider_campaign_id, campaign_id, role_id, company_id, kind, step,
+    state, desired_generation, request_hash, inputs_json, ledger_day, settled_at)
+values(pg_temp.m10(4002), pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(33),
+  pg_temp.m10(22), 'authorize_day', 'verify_day', 'done', 1,
+  pg_catalog.repeat('6', 64), '{"schemaVersion":1}', date '2026-09-08', now());
+insert into app.provider_campaign_serializations(
+    id, provider_campaign_id, campaign_id, transition_id, source_version_id,
+    payload_hash, step_mapping_json, desired_generation, requested_at, acknowledged_at)
+values(pg_temp.m10(4003), pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(4002),
+  pg_temp.m10(85), pg_catalog.repeat('7', 64), '[]', 1, now(), now());
+update app.provider_campaigns set authorization_state = 'confirmed',
+  authorized_ledger_day = date '2026-09-08', authorized_transition_id = pg_temp.m10(4002),
+  confirmed_daily_limit = 30, confirmed_window_start_at = (
+    select window_start_at from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(63) and policy_day = date '2026-09-08'),
+  confirmed_window_end_at = (
+    select window_end_at from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(63) and policy_day = date '2026-09-08'),
+  authorization_confirmed_at = now()
+where id = pg_temp.m10(4001);
+update app.campaigns set current_version_id = pg_temp.m10(85),
+  client_reviewed_version_id = pg_temp.m10(85),
+  client_reviewed_by_member_id = pg_temp.m10(11), client_reviewed_at = now(),
+  status = 'launched', launched_at = now(), launched_version_id = pg_temp.m10(85)
+where id = pg_temp.m10(73);
+
+create temporary table m10_long_gap(
+  slot integer primary key, person_id uuid, contact_id uuid,
+  candidacy_id uuid, membership_id uuid) on commit drop;
+insert into m10_long_gap(slot, person_id, contact_id, membership_id)
+select slot, pg_temp.m10(4100 + slot), pg_temp.m10(4200 + slot),
+  pg_temp.m10(4300 + slot)
+from pg_catalog.generate_series(1, 8) as slots(slot);
+insert into app.people(id, first_name, last_name, full_name)
+select person_id, 'Long', 'Gap ' || slot, 'Long Gap ' || slot from m10_long_gap;
+insert into app.contact_methods(
+    id, person_id, kind, classification, value, normalized_value,
+    verification_status, verified_at, first_seen_at, last_seen_at)
+select contact_id, person_id, 'email', 'personal',
+  ('long-gap-' || slot || '@example.test')::extensions.citext,
+  ('long-gap-' || slot || '@example.test')::extensions.citext,
+  'verified', now(), now(), now()
+from m10_long_gap;
+update m10_long_gap as fixture set candidacy_id = opened.candidacy_id from (
+  select fixture.slot, result.candidacy_id from m10_long_gap as fixture
+  cross join lateral private.open_candidacy(
+    pg_temp.m10(33), fixture.person_id, 'system', null, null, null, null,
+    'm10_long_gap_fixture', null, now(), null, null) as result
+) as opened where opened.slot = fixture.slot;
+select transitioned.outcome from m10_long_gap as fixture
+cross join lateral private.transition_candidate(
+  fixture.candidacy_id, 'cpl_approved', 'member', pg_temp.m10(11), null, null,
+  null, 'review_action', null, null, null, now(), null, null, null) as transitioned;
+insert into app.campaign_publication_batches(
+    id, campaign_id, campaign_version_id, published_by_member_id,
+    idempotency_key, confirmed_at, request_hash, excluded_json)
+values(pg_temp.m10(4004), pg_temp.m10(73), pg_temp.m10(85), pg_temp.m10(11),
+  'm10-long-gap-publish', now(), pg_catalog.repeat('8', 64),
+  '{"schemaVersion":1,"excluded":[]}');
+insert into app.campaign_memberships(
+    id, campaign_id, campaign_version_id, publication_batch_id, candidacy_id,
+    role_id, person_id, status, selected_contact_method_id, published_at)
+select membership_id, pg_temp.m10(73), pg_temp.m10(85), pg_temp.m10(4004),
+  candidacy_id, pg_temp.m10(33), person_id, 'email_eligible', contact_id,
+  now() + slot * interval '1 microsecond'
+from m10_long_gap;
+select transitioned.outcome from m10_long_gap as fixture
+cross join lateral private.transition_candidate(
+  fixture.candidacy_id, 'published', 'member', pg_temp.m10(11), null, null,
+  null, 'campaign_membership', fixture.membership_id, null, null,
+  now(), null, null, null) as transitioned;
+
+create temporary table m10_long_gap_release(
+  outcome text, batch_id uuid, released_count integer, excluded_json jsonb) on commit drop;
+grant select on m10_long_gap to provena_worker;
+grant select, insert on m10_long_gap_release to provena_worker;
+set local role provena_worker;
+insert into m10_long_gap_release
+select result.outcome, result.batch_id, result.released_count, result.excluded_json
+from private.release_members(
+  pg_temp.m10(63), pg_temp.m10(4001),
+  array(select membership_id from m10_long_gap order by slot),
+  pg_temp.m10(4005), 'long-gap-release', pg_temp.m10(4006)) as result;
+set local role provena_migrator;
+select is((select outcome from m10_long_gap_release), 'released',
+  'release_members admits a long-gap batch without fabricated future observations');
+select is((select released_count from m10_long_gap_release), 5,
+  'unknown intervening history constrains the possible restarted day to five two-step members');
+select is(
+  (select pg_catalog.count(*)::integer
+    from pg_catalog.jsonb_array_elements(
+      (select excluded_json -> 'excluded' from m10_long_gap_release)) as item
+    where item ->> 'reason' = 'deferred_no_capacity'),
+  3,
+  'the command records exact no-capacity accounting for the other three requested IDs');
+select is(
+  (select released_count from app.mailbox_send_ledger
+    where sending_inbox_id = pg_temp.m10(63) and policy_day = date '2026-09-08'),
+  5,
+  'the long-gap command debits only the conservatively admitted members');
+select is(private.sending_day_outstanding(pg_temp.m10(63), date '2026-09-16'), 10,
+  'the long-gap batch persists both projected execution identities for all five members');
 
 select * from finish();
 rollback;

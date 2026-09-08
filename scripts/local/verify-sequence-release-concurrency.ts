@@ -345,6 +345,104 @@ async function release(
   return result.rows[0]!;
 }
 
+async function prepareBounceEvidence(
+  owner: Client,
+  worker: Client,
+  fixture: Fixture,
+): Promise<
+  Readonly<{
+    contactId: string;
+    deliveryId: string;
+    membershipId: string;
+    observedAt: string;
+  }>
+> {
+  const candidate = fixture.people[0]!;
+  const initial = await release(
+    worker,
+    fixture,
+    [candidate.membershipId],
+    randomUUID(),
+    "invalidation-setup",
+  );
+  assert.equal(initial.outcome, "released");
+  const enrollment = await owner.query<{ id: string }>(
+    "select id from app.sequence_enrollments where release_batch_id=$1",
+    [initial.batch_id],
+  );
+  const enrollmentId = enrollment.rows[0]!.id;
+  await worker.query(
+    "select outcome from private.settle_pending_enrollments($1::uuid,'per_item_response',true,jsonb_build_array(jsonb_build_object('sequenceEnrollmentId',$2::text,'outcome','accepted','providerLeadId',$3::text,'connectionId',$4::text,'providerCampaignId',$5::text,'sendingInboxId',$6::text,'normalizedEmail',$7::text)),$8::uuid)",
+    [
+      initial.batch_id,
+      enrollmentId,
+      `lead-${enrollmentId}`,
+      fixture.connectionId,
+      fixture.providerCampaignId,
+      fixture.inboxId,
+      candidate.email,
+      randomUUID(),
+    ],
+  );
+  const execution = await owner.query<{ id: string }>(
+    "select id from app.sequence_step_executions where sequence_enrollment_id=$1 order by scheduled_for limit 1",
+    [enrollmentId],
+  );
+  const conversationId = randomUUID();
+  const messageId = randomUUID();
+  const deliveryId = randomUUID();
+  const observedAt = new Date().toISOString();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "insert into app.conversations(id,company_id,role_id,candidacy_id,campaign_id,channel,provider_connection_id,status) values($1,$2,$3,$4,$5,'email',$6,'open')",
+    [
+      conversationId,
+      fixture.companyId,
+      fixture.roleId,
+      candidate.candidacyId,
+      fixture.campaignId,
+      fixture.connectionId,
+    ],
+  );
+  await owner.query(
+    "insert into app.messages(id,conversation_id,company_id,role_id,candidacy_id,person_id,channel,direction,sender_actor_kind,sender_sending_inbox_id,sender_provider_connection_id,body_text,provider_connection_id,delivery_status,sent_at,occurred_at) values($1,$2,$3,$4,$5,$6,'email','outbound','provider',$7,$8,'Synthetic sent message',$8,'sent',now(),now())",
+    [
+      messageId,
+      conversationId,
+      fixture.companyId,
+      fixture.roleId,
+      candidate.candidacyId,
+      candidate.personId,
+      fixture.inboxId,
+      fixture.connectionId,
+    ],
+  );
+  await owner.query(
+    "update app.sequence_step_executions set status='sent',message_id=$2,sent_at=now() where id=$1",
+    [execution.rows[0]!.id, messageId],
+  );
+  await owner.query(
+    "insert into app.message_delivery_events(id,message_id,status,provider_connection_id,failure_code,occurred_at) values($1,$2,'bounced',$3,'hard_bounce',$4)",
+    [deliveryId, messageId, fixture.connectionId, observedAt],
+  );
+  await owner.query(
+    "update app.sequence_enrollments set status='completed_no_response',completed_at=now() where id=$1",
+    [enrollmentId],
+  );
+  await owner.query(
+    "update app.campaign_memberships set status='email_eligible' where id=$1",
+    [candidate.membershipId],
+  );
+  await owner.query("commit");
+  return Object.freeze({
+    contactId: candidate.contactId,
+    deliveryId,
+    membershipId: candidate.membershipId,
+    observedAt,
+  });
+}
+
 async function setRole(connection: Client, role: string): Promise<void> {
   await connection.query(`set role ${role}`);
 }
@@ -461,97 +559,56 @@ export async function verifySequenceReleaseConcurrency(
     await web.query("commit");
     assert.equal((await suppressedRelease).outcome, "nothing_released");
 
-    // A real invalidation race is assembled from persisted outbound evidence.
-    const invalidation = await seed(owner, 1);
-    fixtures.push(invalidation);
-    const invalidated = invalidation.people[0]!;
-    const initial = await release(
+    const releaseBeforeSuppression = await seed(owner, 1);
+    fixtures.push(releaseBeforeSuppression);
+    const releaseBeforeSuppressionPerson = releaseBeforeSuppression.people[0]!;
+    await first.query("begin");
+    const releaseBeforeSuppressionResult = await release(
       first,
-      invalidation,
-      [invalidated.membershipId],
+      releaseBeforeSuppression,
+      [releaseBeforeSuppressionPerson.membershipId],
       randomUUID(),
-      "invalidation-setup",
+      "release-before-suppression",
     );
-    assert.equal(initial.outcome, "released");
-    const enrollment = await owner.query<{ id: string }>(
-      "select id from app.sequence_enrollments where release_batch_id=$1",
-      [initial.batch_id],
-    );
-    const enrollmentId = enrollment.rows[0]!.id;
-    await first.query(
-      "select outcome from private.settle_pending_enrollments($1::uuid,'per_item_response',true,jsonb_build_array(jsonb_build_object('sequenceEnrollmentId',$2::text,'outcome','accepted','providerLeadId',$3::text,'connectionId',$4::text,'providerCampaignId',$5::text,'sendingInboxId',$6::text,'normalizedEmail',$7::text)),$8::uuid)",
+    assert.equal(releaseBeforeSuppressionResult.outcome, "released");
+    const blockedSuppression = web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1,$2,$3,'Synthetic reverse race Person','manual','manual',$4::jsonb,now(),$5)",
       [
-        initial.batch_id,
-        enrollmentId,
-        `lead-${enrollmentId}`,
-        invalidation.connectionId,
-        invalidation.providerCampaignId,
-        invalidation.inboxId,
-        invalidated.email,
+        releaseBeforeSuppression.memberId,
+        releaseBeforeSuppression.authId,
+        releaseBeforeSuppression.companyId,
+        JSON.stringify([
+          {
+            kind: "email",
+            rawValue: releaseBeforeSuppressionPerson.email,
+            normalizedValue: releaseBeforeSuppressionPerson.email,
+          },
+        ]),
         randomUUID(),
       ],
     );
-    const execution = await owner.query<{ id: string }>(
-      "select id from app.sequence_step_executions where sequence_enrollment_id=$1 order by scheduled_for limit 1",
-      [enrollmentId],
+    await requireBlockedBy(owner, webPid, firstPid);
+    await first.query("commit");
+    assert.equal((await blockedSuppression).rows[0]?.outcome, "created");
+
+    // A real invalidation race is assembled from persisted outbound evidence.
+    const invalidation = await seed(owner, 1);
+    fixtures.push(invalidation);
+    const invalidationEvidence = await prepareBounceEvidence(
+      owner,
+      first,
+      invalidation,
     );
-    const conversationId = randomUUID();
-    const messageId = randomUUID();
-    const deliveryId = randomUUID();
-    const observedAt = new Date().toISOString();
-    await owner.query("begin");
-    await owner.query("set local role provena_migrator");
-    await owner.query(
-      "insert into app.conversations(id,company_id,role_id,candidacy_id,campaign_id,channel,provider_connection_id,status) values($1,$2,$3,$4,$5,'email',$6,'open')",
-      [
-        conversationId,
-        invalidation.companyId,
-        invalidation.roleId,
-        invalidated.candidacyId,
-        invalidation.campaignId,
-        invalidation.connectionId,
-      ],
-    );
-    await owner.query(
-      "insert into app.messages(id,conversation_id,company_id,role_id,candidacy_id,person_id,channel,direction,sender_actor_kind,sender_sending_inbox_id,sender_provider_connection_id,body_text,provider_connection_id,delivery_status,sent_at,occurred_at) values($1,$2,$3,$4,$5,$6,'email','outbound','provider',$7,$8,'Synthetic sent message',$8,'sent',now(),now())",
-      [
-        messageId,
-        conversationId,
-        invalidation.companyId,
-        invalidation.roleId,
-        invalidated.candidacyId,
-        invalidated.personId,
-        invalidation.inboxId,
-        invalidation.connectionId,
-      ],
-    );
-    await owner.query(
-      "update app.sequence_step_executions set status='sent',message_id=$2,sent_at=now() where id=$1",
-      [execution.rows[0]!.id, messageId],
-    );
-    await owner.query(
-      "insert into app.message_delivery_events(id,message_id,status,provider_connection_id,failure_code,occurred_at) values($1,$2,'bounced',$3,'hard_bounce',$4)",
-      [deliveryId, messageId, invalidation.connectionId, observedAt],
-    );
-    await owner.query(
-      "update app.sequence_enrollments set status='completed_no_response',completed_at=now() where id=$1",
-      [enrollmentId],
-    );
-    await owner.query(
-      "update app.campaign_memberships set status='email_eligible' where id=$1",
-      [invalidated.membershipId],
-    );
-    await owner.query("commit");
     await second.query("begin");
     const invalidationResult = await second.query<{
       result: { outcome: string };
     }>(
       "select private.invalidate_contact_method_for_bounce($1,$2,$3,$4,$5) as result",
       [
-        invalidated.contactId,
-        invalidated.membershipId,
-        observedAt,
-        deliveryId,
+        invalidationEvidence.contactId,
+        invalidationEvidence.membershipId,
+        invalidationEvidence.observedAt,
+        invalidationEvidence.deliveryId,
         randomUUID(),
       ],
     );
@@ -559,13 +616,46 @@ export async function verifySequenceReleaseConcurrency(
     const invalidatedRelease = release(
       first,
       invalidation,
-      [invalidated.membershipId],
+      [invalidationEvidence.membershipId],
       randomUUID(),
       "invalidation",
     );
     await requireBlockedBy(owner, firstPid, secondPid);
     await second.query("commit");
     assert.equal((await invalidatedRelease).outcome, "nothing_released");
+
+    const releaseBeforeInvalidation = await seed(owner, 1);
+    fixtures.push(releaseBeforeInvalidation);
+    const reverseInvalidationEvidence = await prepareBounceEvidence(
+      owner,
+      first,
+      releaseBeforeInvalidation,
+    );
+    await first.query("begin");
+    const reverseInvalidationRelease = await release(
+      first,
+      releaseBeforeInvalidation,
+      [reverseInvalidationEvidence.membershipId],
+      randomUUID(),
+      "release-before-invalidation",
+    );
+    assert.equal(reverseInvalidationRelease.outcome, "released");
+    const blockedInvalidation = second.query<{ result: { outcome: string } }>(
+      "select private.invalidate_contact_method_for_bounce($1,$2,$3,$4,$5) as result",
+      [
+        reverseInvalidationEvidence.contactId,
+        reverseInvalidationEvidence.membershipId,
+        reverseInvalidationEvidence.observedAt,
+        reverseInvalidationEvidence.deliveryId,
+        randomUUID(),
+      ],
+    );
+    await requireBlockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+    assert.equal(
+      (await blockedInvalidation).rows[0]?.result.outcome,
+      "invalidated",
+    );
   } finally {
     await Promise.allSettled([
       first.query("rollback"),
