@@ -238,6 +238,22 @@
       "disposition": "exported"
     },
     {
+      "name": "app.provider_campaign_control_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.provider_campaign_serializations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.provider_campaign_transitions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.provider_campaigns",
+      "disposition": "exported"
+    },
+    {
       "name": "app.provider_connections",
       "disposition": "exported"
     },
