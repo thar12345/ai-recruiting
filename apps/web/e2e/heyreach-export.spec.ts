@@ -1,8 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { createServerClient } from "@supabase/ssr";
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { createHeyReachBrowserFixture } from "./heyreach-export-fixture";
+
+const members = englishMessages.Product.Outreach.members;
+const exportCopy = members.export;
+
+async function readDownload(download: {
+  createReadStream: () => Promise<NodeJS.ReadableStream>;
+}): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream())
+    chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 test.describe("private original HeyReach exports", () => {
   test("inserts privately, refuses orphan reads and overwrite/delete, then serves exact committed bytes across replay and archive", async ({
@@ -165,5 +179,114 @@ test.describe("private original HeyReach exports", () => {
     expect(
       (await storage.download(created.receipt.artifact.objectPath)).error,
     ).not.toBeNull();
+  });
+  // PUB-08. The same committed export, reached the way a CPL reaches it: from
+  // the Outreach tab, through the sheet, and back out of the history.
+  test("exports from the Outreach tab, names the skip, moves nobody and keeps the file", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createHeyReachBrowserFixture(
+      syntheticSession.ids.memberId,
+      syntheticSession.ids.authUserId,
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+
+    // PS26. Both seeded people are LinkedIn-only with no export on record, so
+    // each row offers the single-member decision.
+    await expect(
+      card.getByRole("button", { name: exportCopy.openMember }),
+    ).toHaveCount(2);
+
+    await card.getByRole("button", { name: exportCopy.open }).first().click();
+    const sheet = page.getByRole("dialog");
+
+    // PS33. Only one of the two has a LinkedIn URL. The count on the button is
+    // the number of CSV rows; the other person is named rather than dropped.
+    await expect(sheet).toContainText(
+      "1 LinkedIn-only member not yet exported",
+    );
+    await expect(sheet).toContainText("Synthetic CSV Candidate");
+    await expect(sheet).toContainText(
+      "No URL Candidate \u2014 no LinkedIn URL on record",
+    );
+    await expect(sheet).toContainText(exportCopy.formatNote);
+    await expect(sheet).toContainText(exportCopy.movesNobody);
+    // axe reports no violations for a scope that matched nothing, so an include
+    // selector that stops matching turns this into a check that passes without
+    // scanning anything. Assert the scope exists before trusting it as coverage.
+    await expect(page.locator('[data-slot="sheet-content"]')).toHaveCount(1);
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      include: '[data-slot="sheet-content"]',
+      attachmentName: "heyreach-export-sheet-axe",
+    });
+
+    await sheet.getByRole("button", { name: "Export 1 to HeyReach" }).click();
+
+    // PS36.
+    const result = sheet.getByRole("status");
+    await expect(result).toContainText("Exported 1 \u00b7 Skipped 1");
+    await expect(result).toContainText(
+      "No URL Candidate \u2014 no LinkedIn URL on record",
+    );
+    await expect(result).toContainText(exportCopy.result.skipsStay);
+
+    const written = page.waitForEvent("download");
+    await result
+      .getByRole("link", { name: exportCopy.result.download })
+      .click();
+    const file = await written;
+    expect(file.suggestedFilename()).toMatch(/^heyreach-.+\.csv$/u);
+    const csv = await readDownload(file);
+    expect(csv.split(/\r?\n/u)[0]).toBe(
+      "first_name,last_name,linkedin_url,company,position,location",
+    );
+    expect(csv).toContain("Synthetic");
+    // The skip is named in the sheet and absent from the file.
+    expect(csv).not.toContain("No URL Candidate");
+
+    await page.reload();
+
+    // E9/PS35. Exporting records who went to HeyReach and moves nobody: both
+    // people are still LinkedIn-only and the campaign is unchanged.
+    await expect(card).toContainText("2 LinkedIn-only");
+    await expect(card).toContainText("Exported to HeyReach");
+    await expect(
+      card.getByRole("button", { name: exportCopy.openMember }),
+    ).toHaveCount(1);
+
+    // E6. The skipped member has no export row, so they are still awaiting one.
+    // That is a different sentence from everyone having been exported.
+    await card.getByRole("button", { name: exportCopy.open }).first().click();
+    await expect(sheet).toContainText(exportCopy.noneWithUrl);
+    await expect(sheet).not.toContainText(exportCopy.alreadyExported);
+    await expect(
+      sheet.getByRole("button", { name: "Export 0 to HeyReach" }),
+    ).toBeDisabled();
+    await sheet.getByRole("button", { name: exportCopy.close }).click();
+
+    // PS37. The stored original, served again from the history; re-downloading
+    // creates nothing, so the list still holds exactly one export.
+    //
+    // The cardinality is asserted by counting the download links, one per stored
+    // export, rather than by the row's own text: a second export of this scope
+    // would also write one row of one candidate, so `toContainText` would read
+    // the same either way and the claim above would rest on nothing.
+    const downloads = card.getByRole("link", {
+      name: /^Download the export of/u,
+    });
+    await card.getByRole("button", { name: members.exports }).click();
+    await expect(card).toContainText("1 candidate exported");
+    await expect(downloads).toHaveCount(1);
+    const again = page.waitForEvent("download");
+    await downloads.click();
+    expect(await readDownload(await again)).toBe(csv);
+    await page.reload();
+    await card.getByRole("button", { name: members.exports }).click();
+    await expect(downloads).toHaveCount(1);
+    await expect(card).toContainText("1 candidate exported");
   });
 });

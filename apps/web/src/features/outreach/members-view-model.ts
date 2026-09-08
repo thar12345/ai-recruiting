@@ -75,6 +75,13 @@ export type MembersBatchView = Readonly<{
 export type MembersOptionalView<T> =
   | Readonly<{ status: "available"; value: T }>
   | Readonly<{ status: "unavailable" }>;
+/** Display metadata for one stored export. The artifact is read by its own route. */
+export type MembersExportView = Readonly<{
+  id: string;
+  createdAt: string;
+  createdByName: string | null;
+  rowCount: number;
+}>;
 export type MembersSummary =
   | Readonly<{ kind: "empty"; readyCount: number | null }>
   | Readonly<{ kind: "archived"; total: number }>
@@ -100,14 +107,7 @@ export type MembersView = Readonly<{
   sendingAvailable: boolean;
   unmatchedReplies: number | null;
   batches: MembersOptionalView<readonly MembersBatchView[]>;
-  exports: MembersOptionalView<
-    readonly Readonly<{
-      id: string;
-      createdAt: string;
-      createdByName: string | null;
-      rowCount: number;
-    }>[]
-  >;
+  exports: MembersOptionalView<readonly MembersExportView[]>;
 }>;
 export type MembersData =
   | Readonly<{ status: "ready"; view: MembersView }>
@@ -118,6 +118,18 @@ function positiveCounts(
 ): readonly MembersCount[] {
   return campaignMemberSummaryBuckets.flatMap((bucket) =>
     counts[bucket] > 0 ? [{ bucket, count: counts[bucket] }] : [],
+  );
+}
+
+/**
+ * Whether this campaign has anyone an export could ever cover. The protected
+ * read reports LinkedIn-only members but not which of them already have an
+ * export, so this decides only whether the decision is offered; the sheet reads
+ * the population itself and states the number it will write.
+ */
+export function membersLinkedinOnlyCount(view: MembersView): number {
+  return (
+    view.totals.find((count) => count.bucket === "linkedin_only")?.count ?? 0
   );
 }
 

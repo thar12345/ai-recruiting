@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   router: { refresh: vi.fn(), prefetch: vi.fn() },
   search: "",
   dismissMembersBatchAction: vi.fn(),
+  createHeyReachExportAction: vi.fn(),
+  loadHeyReachExportPreviewAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => mocks.router,
@@ -19,6 +21,12 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/outreach/members-actions", () => ({
   dismissMembersBatchAction: mocks.dismissMembersBatchAction,
+}));
+vi.mock("@/features/outreach/heyreach-export-actions", () => ({
+  createHeyReachExportAction: mocks.createHeyReachExportAction,
+}));
+vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
+  loadHeyReachExportPreviewAction: mocks.loadHeyReachExportPreviewAction,
 }));
 
 import {

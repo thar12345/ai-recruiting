@@ -2019,6 +2019,63 @@
         "noBatches": "No batches yet",
         "noExports": "No exports yet",
         "exportRows": "{count, plural, one {# candidate exported} other {# candidates exported}}",
+        "export": {
+          "open": "Export LinkedIn-only to HeyReach",
+          "openBatch": "Export LinkedIn-only from this batch",
+          "openMember": "Export to HeyReach",
+          "openBounced": "Add to export",
+          "close": "Close",
+          "title": "New export",
+          "titleMember": "Export one candidate",
+          "description": "Write a CSV of candidates for a HeyReach campaign you run by hand.",
+          "loading": "Reading who is in this export",
+          "previewUnavailable": "Who is in this export could not be read. Close the sheet and open it again \u2014 nothing was exported.",
+          "scope": {
+            "campaign": "{count, plural, one {# LinkedIn-only member not yet exported} other {# LinkedIn-only members not yet exported}}",
+            "batch": "{count, number} from the batch of {date}",
+            "member": "This export covers {name}.",
+            "bouncedNote": "This person was emailed once and the address bounced. Exporting adds them to a HeyReach campaign you run by hand.",
+            "noUrl": "{name} \u2014 no LinkedIn URL on record"
+          },
+          "alreadyExported": "Everyone LinkedIn-only has already been exported",
+          "noneWithUrl": "No one here has a LinkedIn URL on record, so there is nothing to export.",
+          "formatNote": "Format v1 \u00b7 first_name, last_name, linkedin_url, company, position, location. HeyReach maps columns by hand at import; the order is what you will recognise.",
+          "movesNobody": "Exporting records who went to HeyReach. It does not mark anyone as contacted; replies match on the LinkedIn URL.",
+          "submit": "Export {count, number} to HeyReach",
+          "submitting": "Exporting\u2026",
+          "retryUnconfirmed": "Retry to check",
+          "result": {
+            "counts": "Exported {exported, number} \u00b7 Skipped {skipped, number}",
+            "skipped": "{name} \u2014 no LinkedIn URL on record",
+            "skipsStay": "Skipped people stay awaiting export.",
+            "download": "Download this export"
+          },
+          "unconfirmed": {
+            "title": "Outcome could not be confirmed",
+            "description": "We could not confirm whether the export was saved. Retry to check; this will not create a duplicate export."
+          },
+          "failure": {
+            "title": "Nothing was exported",
+            "invalidRequest": "The request was not valid. Close the sheet and open it again.",
+            "idempotencyConflict": "This export was already requested with a different selection. Close and open the sheet again.",
+            "roleNotFound": "This Role is no longer available for export.",
+            "actorForbidden": "Your membership could not be confirmed. Reload the page.",
+            "staleSelection": "The people in this export changed while it was being written. Close the sheet and open it again.",
+            "nothingToExport": "No one in this selection has a LinkedIn URL on record.",
+            "tooLarge": "This selection is too large to write as one file.",
+            "precommitUnavailable": "The export could not be prepared. Try again.",
+            "uploadUnavailable": "The file could not be stored. Try again."
+          },
+          "past": {
+            "title": "Past exports",
+            "empty": "No exports yet",
+            "unavailable": "Past exports could not be loaded",
+            "line": "{date} UTC \u00b7 {name} \u00b7 {count, plural, one {# row} other {# rows}}",
+            "lineUnattributed": "{date} UTC \u00b7 Member name unavailable \u00b7 {count, plural, one {# row} other {# rows}}",
+            "downloadLabel": "Download",
+            "download": "Download the export of {date}"
+          }
+        },
         "archived": "This Role is archived. Publishing resumes if it is un-archived.",
         "reviewNeeded": "Client review needed before publishing — mark the current sequence as client-reviewed first.",
         "gateUnavailable": "Sequence and client-review readiness could not be confirmed.",

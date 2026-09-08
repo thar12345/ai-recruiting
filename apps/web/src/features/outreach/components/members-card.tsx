@@ -8,12 +8,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type {
-  MembersData,
-  MembersGate,
-  MembersSummary,
-  MembersView,
+import {
+  membersLinkedinOnlyCount,
+  type MembersData,
+  type MembersGate,
+  type MembersSummary,
+  type MembersView,
 } from "../members-view-model";
+import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { LatestMembersBatch, MembersHistory } from "./members-batches";
 import { MembersRefresher, MembersRefreshProvider } from "./members-refresher";
 import { MembersCounts } from "./members-status";
@@ -118,7 +120,7 @@ function MembersBody({
         <LatestMembersBatch
           key={latest.id}
           batch={latest}
-          roleId={view.roleId}
+          view={view}
           onDismissed={onDismissed}
         />
       ) : null}
@@ -161,6 +163,7 @@ export function MembersCard({
   gate: MembersGate;
 }) {
   const t = useTranslations("Product.Outreach.members");
+  const exportT = useTranslations("Product.Outreach.members.export");
   const sequenceT = useTranslations("Product.Outreach.sequence");
   const headingId = useId();
   const [dismissedBatchId, setDismissedBatchId] = useState<string | null>(null);
@@ -199,7 +202,23 @@ export function MembersCard({
                 </h3>
               </CardTitle>
               {!locked ? (
-                <MembersRefresher retry={data.status !== "ready"} />
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {/* screens.md §E. The campaign-wide entry point. The count
+                      belongs to the sheet, which reads the population it is
+                      about to write; this button only says which people it
+                      concerns. */}
+                  {data.status === "ready" &&
+                  !data.view.archived &&
+                  membersLinkedinOnlyCount(data.view) > 0 ? (
+                    <HeyReachExportSheet
+                      exports={data.view.exports}
+                      roleId={data.view.roleId}
+                      scope={{ kind: "campaign" }}
+                      triggerLabel={exportT("open")}
+                    />
+                  ) : null}
+                  <MembersRefresher retry={data.status !== "ready"} />
+                </div>
               ) : null}
             </div>
             {data.status === "ready" && !locked ? (
