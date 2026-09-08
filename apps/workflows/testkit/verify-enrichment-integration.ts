@@ -16,6 +16,7 @@ import { createDatabase, type Database } from "@provena/database";
 import {
   FakeContactEnrichmentDiscovery,
   FakeContactEnrichmentProvider,
+  RecordingEventPublisher,
 } from "@provena/testkit";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -30,11 +31,13 @@ import {
   seedEnrichmentRuntimeFixture,
   type EnrichmentRuntimeFixture,
 } from "../../../scripts/local/verify-enrichment-database-access.js";
+import { createA2OutboxDispatcher } from "../src/inngest/a2-outbox-dispatcher.js";
 import {
   createEnrichCampaignMember,
   deadLetterEnrichmentMember,
   enrichmentMemberMaximumCycles,
 } from "../src/inngest/enrich-campaign-member.js";
+import { createOutboxDispatcher } from "../src/inngest/outbox-dispatcher.js";
 import {
   createEnrichPublication,
   enrichPublication,
@@ -211,6 +214,17 @@ async function member(
   return { ...run, history };
 }
 
+/** One scheduled scan of a registered dispatcher over the real outbox. */
+async function scan(
+  workflow: ConstructorParameters<typeof InngestTestEngine>[0]["function"],
+) {
+  return new InngestTestEngine({ function: workflow }).execute({
+    events: [
+      { data: { cron: "*/1 * * * *" }, name: "inngest/scheduled.timer" },
+    ],
+  });
+}
+
 async function envelope(database: Database, fixture: EnrichmentRuntimeFixture) {
   const result = await database.loadEnrichmentIntent({
     batchId: fixture.batchId,
@@ -262,6 +276,21 @@ async function state(owner: Client, data: CampaignMemberEnrichmentRequested) {
   return result.rows[0]!;
 }
 
+/**
+ * The rolling retry budget as M4 spends it, read through the same predicate the
+ * protected admission uses rather than inferred from a raw attempt count.
+ */
+async function rollingBudget(owner: Client, membershipId: string) {
+  const result = await owner.query<{ admitted: number }>(
+    `select pg_catalog.count(*)::integer as admitted from app.enrichment_attempts as attempt
+     where attempt.campaign_membership_id=$1::uuid
+       and attempt.call_admitted_at>pg_catalog.clock_timestamp()
+         -pg_catalog.make_interval(hours=>(select retry_budget_hours from app.enrichment_policy where singleton))`,
+    [membershipId],
+  );
+  return result.rows[0]?.admitted;
+}
+
 /** Move only this synthetic wait's due schedule, never an admitted call or immutable timestamp. */
 async function due(owner: Client, data: CampaignMemberEnrichmentRequested) {
   await owner.query(
@@ -272,6 +301,29 @@ async function due(owner: Client, data: CampaignMemberEnrichmentRequested) {
   );
 }
 
+/**
+ * An interrupted call leaves its permit held until the policy's own expiry, and
+ * nothing releases it early: that is the point of the two crash cases. Wait for
+ * the database to time it out rather than clearing it, which would erase the
+ * evidence the case exists to leave behind.
+ */
+async function permitFree(owner: Client, signal: AbortSignal) {
+  // Admission reclaims an expired permit itself, then spaces the next call from
+  // the expiry boundary, so waiting only for expiry still loses the first claim.
+  const result = await owner.query<{ delay_ms: number }>(`select greatest(0,
+    ceil(extract(epoch from (gate.expires_at
+      +pg_catalog.make_interval(secs=>policy.call_spacing_seconds)
+      -pg_catalog.clock_timestamp()))*1000))::integer as delay_ms
+    from app.enrichment_call_gate as gate, app.enrichment_policy as policy
+    where gate.singleton and policy.singleton and gate.permit_id is not null`);
+  const milliseconds = result.rows[0]?.delay_ms ?? 0;
+  assert.ok(
+    milliseconds <= 50_000,
+    `only the ordinary permit expiry plus call spacing is expected, waited ${milliseconds}ms`,
+  );
+  if (milliseconds > 0) await delay(milliseconds + 250, undefined, { signal });
+}
+
 async function nextCall(owner: Client, signal: AbortSignal) {
   const result = await owner.query<{ delay_ms: number }>(`select greatest(0,
     ceil(extract(epoch from (greatest(next_allowed_at,cooldown_until)-clock_timestamp()))*1000))::integer as delay_ms
@@ -279,7 +331,7 @@ async function nextCall(owner: Client, signal: AbortSignal) {
   const milliseconds = result.rows[0]?.delay_ms ?? 0;
   assert.ok(
     milliseconds <= 7_000,
-    "only the ordinary six-second permit release spacing is expected",
+    `expected only the ordinary six-second permit release spacing, waited ${milliseconds}ms`,
   );
   if (milliseconds > 0) await delay(milliseconds + 25, undefined, { signal });
 }
@@ -413,6 +465,7 @@ async function exercise(
     assert.equal(after.recovery_count, 0);
     assert.equal(after.ambiguity_count, 0);
     assert.equal(after.attempts, 0);
+    assert.equal(await rollingBudget(owner, initial.membershipId), 0);
     const stale = await member(database, unused, original);
     assert.equal(resultField(stale.result, "outcome"), "stale");
     assert.deepEqual(await state(owner, successor), after);
@@ -630,6 +683,205 @@ async function exercise(
   );
   assert.equal((await state(owner, newGeneration)).attempts, 0);
 
+  // A settled miss is a successful call with nothing selectable, not an error:
+  // M4 records the disposition on the attempt and moves the Member to LinkedIn
+  // only. Nothing here may read as a failure the Retry action could redrive.
+  const missed = await fresh();
+  const missedEvent = await fanout(database, missed);
+  const missProvider = new FakeContactEnrichmentProvider();
+  missProvider.respondWith({
+    kind: "response",
+    status: 200,
+    headers: { "x-credits-used": "0.5" },
+    body: [
+      {
+        matched_on: `https://www.linkedin.com/in/${missed.personId}`,
+        match_type: "professional_network_profile_url",
+        matches: [
+          {
+            confidence_score: 1,
+            person_data: { contact: { personal_emails: [] } },
+          },
+        ],
+      },
+    ],
+  });
+  await nextCall(owner, signal);
+  const missRun = await member(database, missProvider, missedEvent);
+  assert.equal(missRun.error, undefined);
+  assert.equal(
+    resultField(missRun.result, "outcome"),
+    "settled",
+    "a true miss must settle rather than defer",
+  );
+  const missState = await state(owner, missedEvent);
+  assert.equal(missState.state, "miss");
+  assert.equal(missState.member_status, "linkedin_only");
+  assert.equal(missState.attempts, 1);
+  assert.equal(missProvider.dispatches.length, 1);
+  const missAttempt = await owner.query<{
+    status: string;
+    outcome: string | null;
+    dispatched: boolean;
+  }>(
+    `select status,outcome,provider_dispatched as dispatched from app.enrichment_attempts
+     where campaign_membership_id=$1::uuid`,
+    [missed.membershipId],
+  );
+  assert.equal(missAttempt.rows[0]?.status, "succeeded");
+  assert.equal(missAttempt.rows[0]?.outcome, "not_found");
+  assert.equal(missAttempt.rows[0]?.dispatched, true);
+  // Re-entry on settled work never buys a second look at the same person.
+  await member(database, missProvider, missedEvent);
+  assert.equal(missProvider.dispatches.length, 1);
+  assert.deepEqual(await state(owner, missedEvent), missState);
+
+  // The same person waits a minute, proved from the refusal the gate persisted
+  // rather than by sleeping through it. This follows the miss deliberately: a
+  // successful call leaves a reusable fresh contact, and admission reuses that
+  // before the spacing rule is ever reached.
+  const twin = await seedEnrichmentRuntimeFixture(
+    owner,
+    fixtures,
+    missed.personId,
+  );
+  const twinEvent = await fanout(database, twin);
+  await nextCall(owner, signal);
+  const twinProvider = contact(twin);
+  const twinRun = await member(database, twinProvider, twinEvent);
+  assert.equal(resultField(twinRun.result, "outcome"), "deferred");
+  assert.equal(twinProvider.dispatches.length, 0);
+  const spacing = await owner.query<{
+    reason_code: string | null;
+    next_eligible_at: string | null;
+  }>(
+    `select reason_code,next_eligible_at::text as next_eligible_at
+     from app.enrichment_work_items where id=$1::uuid`,
+    [twinEvent.workItemId],
+  );
+  assert.equal(spacing.rows[0]?.reason_code, "person_spacing");
+  const sharedAdmission = await owner.query<{ admitted: string }>(
+    `select call_admitted_at::text as admitted from app.enrichment_attempts
+     where campaign_membership_id=$1::uuid order by call_admitted_at desc limit 1`,
+    [missed.membershipId],
+  );
+  const personGap =
+    Date.parse(spacing.rows[0]?.next_eligible_at ?? "") -
+    Date.parse(sharedAdmission.rows[0]?.admitted ?? "");
+  assert.ok(
+    personGap >= 60_000,
+    `a second call on one person waits the full person spacing; the gate offered ${personGap}ms after the previous admission`,
+  );
+  assert.equal((await state(owner, twinEvent)).attempts, 0);
+  assert.equal(await rollingBudget(owner, twin.membershipId), 0);
+
+  // The account states the probe findings say are current: an entitlement
+  // refusal holds the whole batch, not just the Member that met it, and the
+  // Member stays pending rather than being recorded as having no address.
+  const halted = await fresh();
+  const haltedEvent = await fanout(database, halted);
+  const haltProvider = new FakeContactEnrichmentProvider();
+  haltProvider.respondWith({
+    kind: "response",
+    status: 403,
+    body: { error: { type: "permission_error" } },
+  });
+  await nextCall(owner, signal);
+  const haltRun = await member(database, haltProvider, haltedEvent);
+  assert.equal(haltRun.error, undefined);
+  assert.equal(
+    resultField(haltRun.result, "outcome"),
+    "settled",
+    "an entitlement refusal must settle rather than defer",
+  );
+  const haltState = await state(owner, haltedEvent);
+  assert.equal(haltState.state, "held");
+  assert.equal(haltState.member_status, "pending_enrichment");
+  assert.equal(haltState.attempts, 1);
+  const haltBatch = await owner.query<{
+    halt_code: string | null;
+    halted: boolean;
+    dispatch_state: string;
+  }>(
+    `select enrichment_halt_code as halt_code,enrichment_halted_at is not null as halted,
+      enrichment_dispatch_state::text as dispatch_state
+     from app.campaign_publication_batches where id=$1::uuid`,
+    [halted.batchId],
+  );
+  assert.equal(haltBatch.rows[0]?.halt_code, "provider_not_entitled");
+  assert.equal(haltBatch.rows[0]?.halted, true);
+  assert.equal(haltBatch.rows[0]?.dispatch_state, "held");
+  // Held work is not admitted, so a wake spends no permit and calls nothing.
+  await due(owner, haltedEvent);
+  const haltReentry = await member(database, haltProvider, haltedEvent);
+  assert.notEqual(resultField(haltReentry.result, "outcome"), "settled");
+  assert.equal(haltProvider.dispatches.length, 1);
+  assert.equal((await state(owner, haltedEvent)).attempts, 1);
+
+  // Provena's own rate rules are SQL on clock_timestamp(), so nothing here can
+  // fake time and nothing tries to: the spacing is read back from the admitted
+  // timestamps M4 wrote. Six seconds between calls is the ten-a-minute rule,
+  // and these fixtures are four different people so only that global gate can
+  // separate them.
+  const contenders: EnrichmentRuntimeFixture[] = [];
+  for (let index = 0; index < 4; index += 1) contenders.push(await fresh());
+  for (const contender of contenders) {
+    const event = await fanout(database, contender);
+    await nextCall(owner, signal);
+    const provider = contact(contender);
+    const run = await member(database, provider, event);
+    assert.equal(
+      resultField(run.result, "outcome"),
+      "settled",
+      `contending call ${contender.membershipId.slice(0, 8)} must settle rather than defer`,
+    );
+    assert.equal(provider.dispatches.length, 1);
+  }
+  const admissions = await owner.query<{ admitted: string }>(
+    `select call_admitted_at::text as admitted from app.enrichment_attempts
+     where campaign_membership_id=any($1::uuid[]) order by call_admitted_at`,
+    [contenders.map(({ membershipId }) => membershipId)],
+  );
+  assert.equal(admissions.rows.length, contenders.length);
+  const started = admissions.rows.map(({ admitted }) => Date.parse(admitted));
+  for (const [index, admitted] of started.entries()) {
+    if (index === 0) continue;
+    const gap = admitted - (started[index - 1] ?? Number.NaN);
+    assert.ok(
+      gap >= 6_000,
+      `ten calls a minute is six seconds between admitted calls; call ${index} started ${gap}ms after call ${index - 1}`,
+    );
+  }
+
+  // The release side of the rule the refusal above proved, deferred to here on
+  // purpose. Backdating the prior admission is not available and should not be:
+  // `enrichment_attempts` refuses an update, so the only way to observe the
+  // release is to let the spacing elapse on the database's own clock. Running it
+  // after the contention measurement spends most of that minute on a wait the
+  // lane already owes, rather than adding one. It stays ahead of the two
+  // interrupted cases, whose held permit would block a fresh admission. The
+  // remaining wait is
+  // read from the deadline the gate persisted, so it stays correct either way.
+  const releaseAt = Date.parse(spacing.rows[0]?.next_eligible_at ?? "");
+  assert.ok(
+    Number.isFinite(releaseAt),
+    "the gate must persist when a spaced call becomes eligible",
+  );
+  const remaining = releaseAt - Date.now();
+  if (remaining > 0) await delay(remaining + 250, undefined, { signal });
+  await due(owner, twinEvent);
+  await nextCall(owner, signal);
+  const released = await member(database, twinProvider, twinEvent);
+  assert.equal(
+    resultField(released.result, "outcome"),
+    "settled",
+    "a second call on one person must settle once the spacing has elapsed",
+  );
+  assert.equal(twinProvider.dispatches.length, 1);
+  assert.equal(await rollingBudget(owner, twin.membershipId), 1);
+
+  // The two interrupted cases below leave the global call permit held until
+  // it expires, so every case that needs a fresh admission runs before them.
   // An acknowledged child can die after dispatch but before the SQL settlement.
   // Re-entry and exhausted transport never claim a second call or erase its live
   // attempt. Expiry/ambiguity reduction is independently proved by M4 suite40.
@@ -656,6 +908,62 @@ async function exercise(
   );
   assert.equal(crashProvider.dispatches.length, 1);
   assert.deepEqual(await state(owner, crashEvent), processing);
+
+  // A worker that dies between admission and dispatch leaves the permit and a
+  // pending attempt behind. Nothing may treat that as a definite non-call: the
+  // permit expires on its own and re-entry cannot buy a replacement.
+  const abandoned = await fresh();
+  const abandonedEvent = await fanout(database, abandoned);
+  const abandonedProvider = contact(abandoned);
+  await permitFree(owner, signal);
+  await nextCall(owner, signal);
+  const dieAfterAdmission: EnrichmentMemberStore = {
+    ...database,
+    async claimEnrichmentAttempt(command) {
+      const claim = await database.claimEnrichmentAttempt(command);
+      if (claim.outcome === "admitted")
+        throw new Error("synthetic_worker_lost_before_dispatch");
+      return claim;
+    },
+  };
+  const abandonedRun = await member(
+    dieAfterAdmission,
+    abandonedProvider,
+    abandonedEvent,
+  );
+  assert.ok(abandonedRun.error);
+  assert.equal(abandonedProvider.dispatches.length, 0);
+  const admitted = await state(owner, abandonedEvent);
+  assert.equal(admitted.state, "processing");
+  assert.equal(admitted.attempts, 1);
+  const permit = await owner.query<{ held: boolean; work_item: string | null }>(
+    `select permit_id is not null as held,work_item_id::text as work_item
+     from app.enrichment_call_gate where singleton`,
+  );
+  assert.equal(permit.rows[0]?.held, true);
+  assert.equal(permit.rows[0]?.work_item, abandonedEvent.workItemId);
+  const abandonedAttempt = await owner.query<{
+    status: string;
+    dispatched: boolean | null;
+  }>(
+    `select status,provider_dispatched as dispatched from app.enrichment_attempts
+     where campaign_membership_id=$1::uuid`,
+    [abandoned.membershipId],
+  );
+  assert.equal(abandonedAttempt.rows[0]?.status, "processing");
+  assert.notEqual(abandonedAttempt.rows[0]?.dispatched, true);
+  const abandonedReentry = await member(
+    database,
+    abandonedProvider,
+    abandonedEvent,
+  );
+  assert.notEqual(resultField(abandonedReentry.result, "outcome"), "settled");
+  assert.equal(abandonedProvider.dispatches.length, 0);
+  assert.equal((await state(owner, abandonedEvent)).attempts, 1);
+  assert.equal(
+    (await deadLetterEnrichmentMember(database, abandonedEvent)).outcome,
+    "stale",
+  );
 
   // A known billed-discovery receipt closes both cached-proof reuse and later
   // parent fanout. The strict fake produces the receipt without any HTTP call.
@@ -704,6 +1012,71 @@ async function exercise(
       )
     ).rows[0]?.count,
     0,
+  );
+
+  // Publish commits the intent as an ordinary outbox row, so the lane that
+  // actually carries it is the generic dispatcher's protected claim rather than
+  // this module calling the parent directly. The capability lanes scan the same
+  // table and must leave it alone. This runs last: the generic claim drains
+  // every sibling fixture's row, and nothing after it may need a call permit.
+  const carried = await fresh();
+  const carriedEnvelope = await envelope(database, carried);
+  const publisher = new RecordingEventPublisher();
+  const dispatcherDependencies = {
+    claimToken: randomUUID,
+    now: () => new Date(),
+    publisher,
+  };
+  const carriedStatus = async () =>
+    (
+      await owner.query<{ status: string }>(
+        "select status::text as status from app.outbox_events where id=$1::uuid",
+        [carried.requestId],
+      )
+    ).rows[0]?.status;
+  assert.equal(await carriedStatus(), "pending");
+
+  // A2 is the foil because its claim is pure; A4's would run a Strategy
+  // recovery scan against shared rows this lane does not own.
+  const capabilityLane = await scan(
+    createA2OutboxDispatcher(client(), database, dispatcherDependencies),
+  );
+  assert.equal(capabilityLane.error, undefined);
+  assert.equal(await carriedStatus(), "pending");
+  assert.equal(publisher.published.length, 0);
+
+  const genericLane = await scan(
+    createOutboxDispatcher(client(), database, dispatcherDependencies),
+  );
+  assert.equal(genericLane.error, undefined);
+  assert.equal(await carriedStatus(), "succeeded");
+  const carriedPublications = publisher.published.filter(
+    ({ externalEventId }) => externalEventId === carried.requestId,
+  );
+  assert.equal(carriedPublications.length, 1);
+  assert.equal(
+    carriedPublications[0]?.eventName,
+    "provena/publication.enrich.requested.v1",
+  );
+  safeHistory(carriedPublications[0]?.envelope);
+  assert.deepEqual(
+    publicationEnrichmentRequestedEnvelopeSchema.parse(
+      carriedPublications[0]?.envelope,
+    ),
+    carriedEnvelope,
+  );
+
+  // The finished row is not carried twice, so a repeated scan cannot hand the
+  // same committed intent to the parent again.
+  const repeatedLane = await scan(
+    createOutboxDispatcher(client(), database, dispatcherDependencies),
+  );
+  assert.equal(repeatedLane.error, undefined);
+  assert.equal(
+    publisher.published.filter(
+      ({ externalEventId }) => externalEventId === carried.requestId,
+    ).length,
+    1,
   );
 }
 
@@ -766,7 +1139,21 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
       providerId,
       termination.signal,
     );
-  } catch {
+  } catch (caught) {
+    // The stage marker alone cannot say which assertion refused. Node prints
+    // expected against actual for assert failures, and these are synthetic
+    // fixtures, so the assertion text is safe here where a provider payload
+    // would not be; safeHistory already guards everything that carries one.
+    console.error(
+      caught instanceof Error ? caught.message : "non-error thrown",
+    );
+    console.error(
+      (caught instanceof Error ? (caught.stack ?? "") : "")
+        .split("\n")
+        .filter((line) => line.includes("verify-enrichment-integration"))
+        .slice(0, 2)
+        .join(" | "),
+    );
     failureStage = stage;
     failed = true;
   } finally {

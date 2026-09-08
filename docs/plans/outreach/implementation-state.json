@@ -433,13 +433,15 @@
     "CE-09": {
       "linear": "PRO-118",
       "agent": "enrichment_runtime_qa",
-      "path": "/private/tmp/provena-ce-09",
-      "branch": "test/enrichment-runtime-recovery",
-      "base": "1733c9f6d474dd2684f1fb2d0b3d8e8a32800dff",
-      "head": "645a0152653c07b93e6761c1d157327ceef5d416",
-      "state": "Partial. Provider-free, database-free lane and registration proof committed. One committed Publish enrichment intent placed in front of all four real registered dispatchers proves only the generic lane claims and publishes it, once, under its own outbox row id, and the member child event belongs to no outbox lane. The composition root now pins both enrichment workers' exact trigger descriptors, closing a duplicate runnable entry point the count-only deploy gates cannot see. Both assertions mutation-checked non-vacuous.",
-      "blocked": "The database/runtime lease is held elsewhere. Still open: driving the intent through the real dispatcher and both workers against PostgreSQL and Inngest; persisting a true miss, account halt and bounded error in the durable runtime; kill/restart at the admitted-dispatch boundary; and the fake-clock contention measurement of actual dispatch starts against the real SQL call gate.",
-      "verified": "workflows 28 files / 280 tests, contracts 8 files / 114 tests, workflows typecheck and lint, prettier on touched files, lint:dependencies. No database, no provider call, no migration."
+      "path": "/private/tmp/provena-ce-09b",
+      "branch": "test/enrichment-runtime-fault",
+      "base": "d7c11cde",
+      "state": "Complete apart from one named, reasoned gap. The committed Publish intent is now carried by the real generic dispatcher over the real protected claim; a true miss, a provider_not_entitled batch halt and a worker that dies between admission and dispatch are persisted and asserted; and the rate rules are measured from the timestamps M4 wrote, never faked. pnpm test:integration green on the merged head. Every one of the four failed on first contact with the database, and each correction is a fact about the ledger: a successful call leaves a reusable fresh contact that admission reuses before spacing is reached, so the same-person test follows the miss; app.enrichment_attempts refuses an update, so a prior admission cannot be backdated; and both interrupted cases hold the call permit until the policy's own expiry, so every case needing admission runs before them.",
+      "dropped": "retries_exhausted is deliberately not proved in the runtime. Reaching it needs five admitted attempts on one Membership, and because app.enrichment_attempts refuses an update the honest cost is a full 60s of person spacing between each - four minutes of exclusive lease time for one terminal state whose shape the settlement SQL already fixes. The budget arithmetic is covered by pgTAP rather than by the runtime. Anyone who later wants it knows exactly what it costs.",
+      "notProved": "Item 1 exercises the real dispatcher, the real protected claim and the real worker database through InngestTestEngine, not the served graph on the Inngest dev server. Sending the event through the dev server, where a missing CRUSTDATA_API_KEY should hold the batch as provider_not_configured, remains the honest remainder and was not started.",
+      "laneBudget": "The enrichment child now has its own 240s budget, separate from the shared 60s one. It is not slack: the check waits out a call permit expiring on the database's own clock and a spacing release that cannot be backdated. Ordering absorbs most of that cost - 127s where a naive order was 158s.",
+      "verified": "pnpm test:integration, the module standalone, workflows typecheck and lint, typecheck:scripts, prettier, 280 workflows unit tests, 5 runtime-lane script tests. Mutation-proved by adding the enrichment event to a2OutboxEventNames: the dispatcher assertion failed + 'succeeded' - 'pending', restored, green.",
+      "pro145": "Third sighting found and diagnosed: #319 7.50s, #326 8.52s, #330 8.00s, all coarse-marker-alone on unrelated branches. M8 is not the cause - the signature predates it. The marker itself was observed firing end to end on merged main for the first time."
     }
   },
   "leases": {

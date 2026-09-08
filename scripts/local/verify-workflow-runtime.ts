@@ -33,6 +33,13 @@ const repositoryRoot = process.cwd();
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const startupTimeoutMilliseconds = 30_000;
 const dispatchTimeoutMilliseconds = 60_000;
+/**
+ * The enrichment check waits out two policy intervals it cannot fake: a call
+ * permit expires on the database's own clock, and `enrichment_attempts` refuses
+ * an update, so the spacing release cannot be backdated. Those waits are the
+ * proof rather than an obstacle to it, and they do not fit the shared budget.
+ */
+const enrichmentIntegrationTimeoutMilliseconds = 240_000;
 const strategyCleanupTimeoutMilliseconds = 75_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
@@ -1034,17 +1041,26 @@ async function verifyEnrichment(): Promise<void> {
     failureStage =
       parseEnrichmentIntegrationFailureStage(diagnosticTail) ?? failureStage;
   });
-  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  const result = await waitForChildExit(
+    child,
+    enrichmentIntegrationTimeoutMilliseconds,
+  );
+  // A killed child has printed no stage, so reporting the stage alone says
+  // nothing about a timeout — which is the one failure the stage cannot name.
+  const report = (reason: string): void => {
+    console.error(`Enrichment integration ${reason}.`);
+    if (diagnosticTail !== "") console.error(diagnosticTail);
+  };
   if (result === null) {
     await stopChild(child, strategyCleanupTimeoutMilliseconds);
-    if (failureStage !== null)
-      console.error(`Enrichment integration failed at ${failureStage}.`);
+    report(
+      `exceeded ${enrichmentIntegrationTimeoutMilliseconds}ms at ${failureStage ?? "an unreported stage"}`,
+    );
     throw new Error(failureMessage);
   }
   const [exitCode, signal] = result;
   if (exitCode !== 0 || signal !== null) {
-    if (failureStage !== null)
-      console.error(`Enrichment integration failed at ${failureStage}.`);
+    report(`failed at ${failureStage ?? "an unreported stage"}`);
     throw new Error(failureMessage);
   }
 }
