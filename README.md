@@ -174,8 +174,10 @@ the pure `serializeProviderCampaign` application function use that composer and
 share copy resolution. Serialization validates canonical copy and expanded
 bounds under conformance tests. `launch-campaign-v1` persists and reconciles
 one inactive provider campaign per ready mailbox, including mailboxes that
-become ready after Launch. Activation and lead release remain unavailable, so
-nothing sends. The readiness thresholds and Provena's
+become ready after Launch, only when the independent, default-off
+`SND06_INACTIVE_CAMPAIGN_ENABLED=1` gate and `INSTANTLY_API_KEY` are both set.
+The gate does not control domain provisioning or warm-up sync. Activation and
+lead release remain unavailable, so nothing sends. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
@@ -621,7 +623,8 @@ warm-up state, and prepare inactive campaigns through `launch-campaign-v1`. The
 `SendingCampaignPort` adapter has
 synthetic coverage for campaign/day configuration, scoped lead control, webhook
 metadata and mail pages, but production SND-06 composition exposes only
-create/read/list. Activation and lead operations have no caller. Its rich mail
+create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key
+alone does not enable campaign creation. Activation and lead operations have no caller. Its rich mail
 observations keep nullable provider links explicit; the compatibility reply-sync
 factory is also unused in production. These tests do not establish physical
 pacing, complete history or complaint capability. Hosted Google Auth and A3 provider-account

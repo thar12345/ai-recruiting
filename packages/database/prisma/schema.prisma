@@ -3512,6 +3512,7 @@ model provider_campaign_serializations {
   source_version_id             String                        @db.Uuid
   payload_hash                  String
   prepared_request_hash         String?
+  pinned_source_json            Json?
   step_mapping_json             Json
   desired_generation            BigInt
   requested_at                  DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)

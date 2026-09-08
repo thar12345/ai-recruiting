@@ -27,6 +27,7 @@ vi.mock("@provena/config/workflows", () => ({
       appEnv: "local",
       a4StrategyAgentAiEnabled: false,
       a4StrategyGenerationAiEnabled: false,
+      snd06InactiveCampaignEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",

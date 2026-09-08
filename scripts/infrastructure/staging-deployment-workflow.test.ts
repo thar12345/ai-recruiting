@@ -417,6 +417,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
     "SENTRY_DSN",
+    "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "WORKER_DATABASE_URL",
   ]);
   assert.match(
@@ -447,6 +448,14 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.doesNotMatch(
     deployment,
     /A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED: \$\{\{ secrets[.]/u,
+  );
+  assert.match(
+    deployment,
+    /SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ vars[.]SND06_INACTIVE_CAMPAIGN_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    deployment,
+    /SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.doesNotMatch(
     deployment,
@@ -625,6 +634,10 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.doesNotMatch(
     preflight,
     /test -n "\$\{A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED\}"/u,
+  );
+  assert.match(
+    preflight,
+    /SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ vars[.]SND06_INACTIVE_CAMPAIGN_ENABLED \}\}/u,
   );
   for (const requiredName of [
     "NEXT_PUBLIC_SENTRY_DSN",

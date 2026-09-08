@@ -16,7 +16,13 @@ export interface SendingLaunchDatabaseStore {
   loadSendingLaunchEvent(
     input: Readonly<{ transitionId: string; correlationId: string }>,
   ): Promise<unknown>;
-  finalizeSendingLaunch(transitionId: string): Promise<unknown>;
+  finalizeSendingLaunch(
+    input: Readonly<{
+      transitionId: string;
+      requestId: string;
+      desiredGeneration: number;
+    }>,
+  ): Promise<unknown>;
   queueReadySendingMailboxJoins(limit: number): Promise<unknown>;
   failSendingLaunch(transitionId: string, code: string): Promise<unknown>;
   loadSendingLaunch: SendingLaunchStore["load"];
@@ -91,6 +97,7 @@ export function createSendingLaunchRepository(
     },
     async recordSendingLaunchSerialization({
       intent,
+      source,
       serialization,
       preparedRequestHash,
     }) {
@@ -101,7 +108,8 @@ export function createSendingLaunchRepository(
         })) ?? [];
       const result = value(
         await execute`select private.record_sending_launch_serialization(
-        ${intent.subject.id}::uuid,${serialization.payloadSha256},${preparedRequestHash},${JSON.stringify(mapping)}::jsonb) as value`,
+        ${intent.subject.id}::uuid,${serialization.payloadSha256},${preparedRequestHash},
+        ${JSON.stringify(source)}::jsonb,${JSON.stringify(mapping)}::jsonb) as value`,
       );
       if (typeof result !== "object" || result === null)
         throw new Error("sending_launch_invalid_result");
@@ -212,9 +220,14 @@ export function createSendingLaunchRepository(
         },
       };
     },
-    finalizeSendingLaunch: async (transitionId) =>
+    finalizeSendingLaunch: async ({
+      transitionId,
+      requestId,
+      desiredGeneration,
+    }) =>
       value(
-        await execute`select private.finalize_sending_launch(${transitionId}::uuid) as value`,
+        await execute`select private.finalize_sending_launch(
+        ${transitionId}::uuid,${requestId}::uuid,${desiredGeneration}) as value`,
       ),
     queueReadySendingMailboxJoins: async (limit) =>
       row(

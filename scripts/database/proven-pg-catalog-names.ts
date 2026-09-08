@@ -42,6 +42,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "decode",
   "encode",
   "enum_range",
+  "floor",
   "format",
   "gen_random_uuid",
   "generate_series",

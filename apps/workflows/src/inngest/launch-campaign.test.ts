@@ -1,4 +1,4 @@
-import { InngestTestEngine } from "@inngest/test";
+import { InngestTestEngine, mockCtx } from "@inngest/test";
 import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -28,13 +28,31 @@ const envelope = {
   causationId: null,
   correlationId: id(5),
 };
+const intent = {
+  requestId: id(1),
+  providerCampaignId: id(6),
+  campaignId: id(7),
+  roleId: id(4),
+  companyId: id(3),
+  sendingInboxId: id(8),
+  providerConnectionId: id(9),
+  controlOrdinal: 1,
+  desiredGeneration: 1,
+  subject: {
+    kind: "provider_campaign_transition" as const,
+    id: id(2),
+    transitionKind: "launch" as const,
+  },
+  operation: "create" as const,
+  requestHash: "a".repeat(64),
+};
 
 function database(): SendingLaunchDatabaseStore {
   return {
     bindsPreparedRequestHash: true,
     loadSendingLaunchEvent: vi
       .fn()
-      .mockResolvedValue({ outcome: "loaded", intent: {} }),
+      .mockResolvedValue({ outcome: "loaded", intent }),
     loadSendingLaunch: vi.fn(),
     recordSendingLaunchSerialization: vi.fn(),
     claimSendingLaunchControl: vi.fn(),
@@ -55,6 +73,40 @@ const provider = {
 };
 const sanitizer = { sanitize: vi.fn() };
 
+async function execute(
+  fn: ReturnType<typeof createLaunchCampaign>,
+  stepErrors: unknown[] = [],
+) {
+  return new InngestTestEngine({ function: fn }).execute({
+    events: [
+      {
+        name: "provena/provider-campaign.launch.requested.v1",
+        data: envelope,
+      },
+    ],
+    transformCtx: (ctx) => {
+      const mocked = mockCtx(ctx);
+      const original = mocked.step.run;
+      const capturing: typeof original = Object.assign(
+        (
+          stepId: Parameters<typeof original>[0],
+          handler: Parameters<typeof original>[1],
+        ) =>
+          original(stepId, async () => {
+            try {
+              return await handler();
+            } catch (error) {
+              stepErrors.push(error);
+              throw error;
+            }
+          }),
+        original,
+      );
+      return { ...mocked, step: { ...mocked.step, run: capturing } };
+    },
+  });
+}
+
 describe("launch-campaign-v1", () => {
   beforeEach(() => vi.mocked(application.runSendingLaunch).mockReset());
 
@@ -73,16 +125,13 @@ describe("launch-campaign-v1", () => {
       provider,
       sanitizer as never,
     );
-    const result = await new InngestTestEngine({ function: fn }).execute({
-      events: [
-        {
-          name: "provena/provider-campaign.launch.requested.v1",
-          data: envelope,
-        },
-      ],
-    });
+    const result = await execute(fn);
     expect(result.error).toBeUndefined();
-    expect(db.finalizeSendingLaunch).toHaveBeenCalledWith(id(2));
+    expect(db.finalizeSendingLaunch).toHaveBeenCalledWith({
+      transitionId: id(2),
+      requestId: id(1),
+      desiredGeneration: 1,
+    });
     expect(application.runSendingLaunch).toHaveBeenCalledWith(
       expect.objectContaining({ provider }),
       expect.objectContaining({ correlationId: id(5) }),
@@ -100,14 +149,7 @@ describe("launch-campaign-v1", () => {
       null,
       sanitizer as never,
     );
-    await new InngestTestEngine({ function: fn }).execute({
-      events: [
-        {
-          name: "provena/provider-campaign.launch.requested.v1",
-          data: envelope,
-        },
-      ],
-    });
+    await execute(fn);
     expect(db.failSendingLaunch).toHaveBeenCalledWith(
       id(2),
       "provider_not_configured",
@@ -128,14 +170,7 @@ describe("launch-campaign-v1", () => {
       provider,
       sanitizer as never,
     );
-    const result = await new InngestTestEngine({ function: fn }).execute({
-      events: [
-        {
-          name: "provena/provider-campaign.launch.requested.v1",
-          data: envelope,
-        },
-      ],
-    });
+    const result = await execute(fn);
     expect(result.error).toBeUndefined();
     expect(db.failSendingLaunch).toHaveBeenCalledWith(
       id(2),
@@ -164,19 +199,54 @@ describe("launch-campaign-v1", () => {
       provider,
       sanitizer as never,
     );
-    const result = await new InngestTestEngine({ function: fn }).execute({
-      events: [
-        {
-          name: "provena/provider-campaign.launch.requested.v1",
-          data: envelope,
-        },
-      ],
-    });
+    const stepErrors: unknown[] = [];
+    const result = await execute(fn, stepErrors);
     expect(result.error).toEqual(
-      expect.objectContaining({ message: "sending_launch_retry" }),
+      expect.objectContaining({
+        message: "sending_launch_retry",
+        name: "RetryAfterError",
+      }),
     );
     expect(db.finalizeSendingLaunch).not.toHaveBeenCalled();
     expect(db.failSendingLaunch).not.toHaveBeenCalled();
+    expect(stepErrors).toEqual([
+      expect.objectContaining({ name: "RetryAfterError", retryAfter: "60" }),
+    ]);
+  });
+
+  it("retries finalization from its own durable step", async () => {
+    const db = database();
+    vi.mocked(application.runSendingLaunch).mockResolvedValue({
+      outcome: "settled",
+      requestId: id(1),
+      resolution: "confirmed",
+      projection: "current",
+      replayed: true,
+    });
+    vi.mocked(db.finalizeSendingLaunch).mockResolvedValue({ outcome: "retry" });
+    const fn = createLaunchCampaign(
+      new Inngest({ id: "test" }),
+      db,
+      provider,
+      sanitizer as never,
+    );
+    const stepErrors: unknown[] = [];
+    const first = await execute(fn, stepErrors);
+    const second = await execute(fn, stepErrors);
+
+    expect(first.error).toMatchObject({
+      message: "sending_launch_finalize_retry",
+      name: "RetryAfterError",
+    });
+    expect(second.error).toMatchObject({
+      message: "sending_launch_finalize_retry",
+      name: "RetryAfterError",
+    });
+    expect(db.finalizeSendingLaunch).toHaveBeenCalledTimes(2);
+    expect(stepErrors).toEqual([
+      expect.objectContaining({ name: "RetryAfterError", retryAfter: "60" }),
+      expect.objectContaining({ name: "RetryAfterError", retryAfter: "60" }),
+    ]);
   });
 
   it("dead-letters the exact transition after bounded retries", async () => {

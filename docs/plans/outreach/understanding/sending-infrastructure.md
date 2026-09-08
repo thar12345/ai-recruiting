@@ -202,7 +202,10 @@ root `createInstantlySendingInfrastructure({apiKey, fetchApi, telemetry, now?})`
 (`packages/application/src/sending-infrastructure-port.ts`). Key is injected; the package
 never reads config. `apps/workflows/src/lib/sending-infrastructure.ts` is the only reader
 of `config.instantlyApiKey` (`INSTANTLY_API_KEY`, optional in
-`packages/config/src/internal/runtime-env.ts`); without it the port is `null`.
+`packages/config/src/internal/runtime-env.ts`). The SND-06 campaign port is
+`null` unless that key exists and the independent, nonsecret
+`SND06_INACTIVE_CAMPAIGN_ENABLED` value is exactly `1`; absent, blank, `0`, or
+unparseable values stay off. Provisioning and warm-up ports remain key-only.
 
 ### 3.1 The nine SDK calls (twelve port methods)
 

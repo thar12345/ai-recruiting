@@ -110,6 +110,7 @@ async function checkReadiness(request: Request): Promise<Response> {
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
       runtimeMinimumSchemaRevision: WORKER_MIN_SCHEMA_REVISION,
       schemaRevision: compatibility.currentRevision,
+      snd06InactiveCampaignEnabled: config.snd06InactiveCampaignEnabled,
       status: "ready",
     },
     { status: 200, headers: responseHeaders },

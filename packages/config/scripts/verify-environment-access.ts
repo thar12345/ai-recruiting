@@ -200,6 +200,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-sending-launch-recovery.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-worker-database-access.ts",
     new Set(["argv", "exitCode"]),
   ],

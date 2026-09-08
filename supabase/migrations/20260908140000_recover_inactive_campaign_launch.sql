@@ -21,9 +21,14 @@ alter table app.provider_campaign_control_requests
 
 alter table app.provider_campaign_serializations
   add column prepared_request_hash text,
+  add column pinned_source_json jsonb,
   add constraint provider_campaign_serializations_prepared_hash_check check (
     prepared_request_hash is null
     or prepared_request_hash ~ '^[a-f0-9]{64}$'
+  ),
+  add constraint provider_campaign_serializations_source_check check (
+    pinned_source_json is null
+    or pg_catalog.jsonb_typeof(pinned_source_json) = 'object'
   );
 
 create or replace function private.guard_provider_campaign_serialization()
@@ -40,6 +45,7 @@ begin
     or new.source_version_id is distinct from old.source_version_id
     or new.payload_hash is distinct from old.payload_hash
     or new.prepared_request_hash is distinct from old.prepared_request_hash
+    or new.pinned_source_json is distinct from old.pinned_source_json
     or new.step_mapping_json is distinct from old.step_mapping_json
     or new.desired_generation is distinct from old.desired_generation
     or new.requested_at is distinct from old.requested_at
@@ -174,10 +180,11 @@ create function private.load_sending_launch_event(p_transition_id uuid,p_correla
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare t app.provider_campaign_transitions%rowtype; p app.provider_campaigns%rowtype;
   o app.outbox_events%rowtype;
+  s app.provider_campaign_serializations%rowtype;
   c app.campaigns%rowtype; r app.roles%rowtype; co app.companies%rowtype;
   i app.sending_inboxes%rowtype; policy_row app.sending_policy%rowtype;
   ordinal_value bigint; enqueue_result record; mapping_external text; steps jsonb;
-  day_value date; from_value text; to_value text;
+  day_value date; from_value text; to_value text; source_value jsonb;
 begin
   if p_transition_id is null or p_correlation_id is null then return pg_catalog.jsonb_build_object('outcome','unavailable'); end if;
   select * into t from app.provider_campaign_transitions where id=p_transition_id for update;
@@ -189,6 +196,7 @@ begin
     or o.payload_json->>'correlationId' is distinct from p_correlation_id::text
     then return pg_catalog.jsonb_build_object('outcome','missing'); end if;
   select * into p from app.provider_campaigns where id=t.provider_campaign_id for no key update;
+  select * into s from app.provider_campaign_serializations where transition_id=t.id;
   select * into c from app.campaigns where id=t.campaign_id;
   select * into r from app.roles where id=t.role_id;
   select * into co from app.companies where id=t.company_id;
@@ -202,20 +210,33 @@ begin
     then return pg_catalog.jsonb_build_object('outcome','blocked','reason','held'); end if;
   select external_id into mapping_external from app.provider_object_mappings where id=p.provider_mapping_id;
   select control_ordinal into ordinal_value from app.provider_campaign_control_requests
-    where subject_kind='provider_campaign_transition' and subject_id=t.id
-      and state in ('queued','claimed') order by control_ordinal desc limit 1;
+    where id=t.outbox_event_id and provider_campaign_id=p.id
+      and subject_kind='provider_campaign_transition' and subject_id=t.id
+      and operation='create' and request_hash=t.request_hash
+      and desired_generation=t.desired_generation;
   if ordinal_value is null then
     select * into enqueue_result from private.enqueue_provider_campaign_control(
       t.outbox_event_id,p.id,'provider_campaign_transition',t.id,'create',t.request_hash,t.desired_generation);
     if enqueue_result.outcome not in ('enqueued','replayed') then return pg_catalog.jsonb_build_object('outcome','unavailable'); end if;
     ordinal_value := enqueue_result.control_ordinal;
   end if;
-  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',s.id,'position',s.position,
-    'dayOffset',s.day_offset,'subject',s.subject_template,'body',s.body_template) order by s.position)
-    into steps from app.campaign_steps s where s.campaign_version_id=(t.inputs_json->>'campaignVersionId')::uuid;
-  day_value := (pg_catalog.clock_timestamp() at time zone policy_row.send_time_zone)::date;
-  from_value := pg_catalog.lpad((policy_row.window_start_minute/60)::text,2,'0')||':'||pg_catalog.lpad((policy_row.window_start_minute%60)::text,2,'0');
-  to_value := pg_catalog.lpad((policy_row.window_end_minute/60)::text,2,'0')||':'||pg_catalog.lpad((policy_row.window_end_minute%60)::text,2,'0');
+  if s.id is not null then
+    if s.pinned_source_json is null then return pg_catalog.jsonb_build_object('outcome','unavailable'); end if;
+    source_value := s.pinned_source_json;
+  else
+    select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',step_row.id,'position',step_row.position,
+      'dayOffset',step_row.day_offset,'subject',step_row.subject_template,'body',step_row.body_template) order by step_row.position)
+      into steps from app.campaign_steps step_row where step_row.campaign_version_id=(t.inputs_json->>'campaignVersionId')::uuid;
+    day_value := (pg_catalog.clock_timestamp() at time zone policy_row.send_time_zone)::date;
+    from_value := pg_catalog.lpad((policy_row.window_start_minute/60)::text,2,'0')||':'||pg_catalog.lpad((policy_row.window_start_minute%60)::text,2,'0');
+    to_value := pg_catalog.lpad((policy_row.window_end_minute/60)::text,2,'0')||':'||pg_catalog.lpad((policy_row.window_end_minute%60)::text,2,'0');
+    source_value := pg_catalog.jsonb_build_object('mailboxEmail',i.email::text,'day',pg_catalog.jsonb_build_object(
+      'policyDay',day_value,'timezone',policy_row.send_time_zone,'from',from_value,'to',to_value,
+      'totalDailyLimit',policy_row.inbox_daily_send_cap),'copy',pg_catalog.jsonb_build_object(
+      'versionId',(t.inputs_json->>'campaignVersionId')::uuid,'steps',coalesce(steps,'[]'::jsonb),
+      'sender',pg_catalog.jsonb_build_object('inboxId',i.id,'firstName',i.first_name,
+        'lastName',i.last_name,'title',i.title,'companyName',co.name),'roleTitle',r.title));
+  end if;
   return pg_catalog.jsonb_build_object('outcome','loaded','intent',pg_catalog.jsonb_build_object(
     'requestId',t.outbox_event_id,'providerCampaignId',p.id,'campaignId',p.campaign_id,
     'roleId',p.role_id,'companyId',p.company_id,'sendingInboxId',p.sending_inbox_id,
@@ -223,23 +244,21 @@ begin
     'desiredGeneration',t.desired_generation,'subject',pg_catalog.jsonb_build_object(
       'kind','provider_campaign_transition','id',t.id,'transitionKind',t.kind),
     'operation','create','requestHash',t.request_hash),
-    'source',pg_catalog.jsonb_build_object('mailboxEmail',i.email::text,'day',pg_catalog.jsonb_build_object(
-      'policyDay',day_value,'timezone',policy_row.send_time_zone,'from',from_value,'to',to_value,
-      'totalDailyLimit',policy_row.inbox_daily_send_cap),'copy',pg_catalog.jsonb_build_object(
-      'versionId',(t.inputs_json->>'campaignVersionId')::uuid,'steps',coalesce(steps,'[]'::jsonb),
-      'sender',pg_catalog.jsonb_build_object('inboxId',i.id,'firstName',i.first_name,
-        'lastName',i.last_name,'title',i.title,'companyName',co.name),'roleTitle',r.title)),
+    'source',source_value,
     'externalId',mapping_external);
 end
 $function$;
 
 create function private.record_sending_launch_serialization(
-  p_transition_id uuid,p_payload_hash text,p_prepared_request_hash text,p_step_mapping jsonb)
+  p_transition_id uuid,p_payload_hash text,p_prepared_request_hash text,
+  p_pinned_source jsonb,p_step_mapping jsonb)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare t app.provider_campaign_transitions%rowtype; existing app.provider_campaign_serializations%rowtype;
 begin
   if p_transition_id is null or p_payload_hash !~ '^[a-f0-9]{64}$'
-    or p_prepared_request_hash !~ '^[a-f0-9]{64}$' or pg_catalog.jsonb_typeof(p_step_mapping)<>'array'
+    or p_prepared_request_hash !~ '^[a-f0-9]{64}$'
+    or pg_catalog.jsonb_typeof(p_pinned_source)<>'object'
+    or pg_catalog.jsonb_typeof(p_step_mapping)<>'array'
     then raise exception using errcode='22023',message='Launch serialization input is invalid.'; end if;
   select * into t from app.provider_campaign_transitions where id=p_transition_id for update;
   if t.id is null then return pg_catalog.jsonb_build_object('outcome','blocked','reason','missing'); end if;
@@ -247,13 +266,14 @@ begin
   if existing.id is not null then
     if existing.payload_hash is distinct from p_payload_hash
       or existing.prepared_request_hash is distinct from p_prepared_request_hash
+      or existing.pinned_source_json is distinct from p_pinned_source
       or existing.step_mapping_json is distinct from p_step_mapping
       then return pg_catalog.jsonb_build_object('outcome','blocked','reason','fingerprint_conflict'); end if;
   else
     insert into app.provider_campaign_serializations(provider_campaign_id,campaign_id,transition_id,
-      source_version_id,payload_hash,prepared_request_hash,step_mapping_json,desired_generation)
+      source_version_id,payload_hash,prepared_request_hash,pinned_source_json,step_mapping_json,desired_generation)
     values(t.provider_campaign_id,t.campaign_id,t.id,(t.inputs_json->>'campaignVersionId')::uuid,
-      p_payload_hash,p_prepared_request_hash,p_step_mapping,t.desired_generation);
+      p_payload_hash,p_prepared_request_hash,p_pinned_source,p_step_mapping,t.desired_generation);
   end if;
   update app.provider_campaign_transitions set state='running' where id=t.id and state in ('pending','ambiguous');
   update app.provider_campaigns set launch_state='creating',updated_at=pg_catalog.transaction_timestamp()
@@ -265,22 +285,25 @@ $function$;
 
 create function private.recheck_sending_launch_control(p_request_id uuid,p_owner_token uuid,p_owner_generation bigint,p_effect_token uuid,p_effect_generation bigint)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
-declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype; t app.provider_campaign_transitions%rowtype; now_at timestamptz:=pg_catalog.clock_timestamp();
+declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype;
+  t app.provider_campaign_transitions%rowtype; now_at timestamptz:=pg_catalog.clock_timestamp();
+  correlation_value uuid;
 begin
   select * into q from app.provider_campaign_control_requests where id=p_request_id;
   select * into p from app.provider_campaigns where id=q.provider_campaign_id;
   select * into t from app.provider_campaign_transitions where id=q.subject_id;
   if q.id is null then return pg_catalog.jsonb_build_object('outcome','blocked','reason','missing'); end if;
+  select correlation_id into correlation_value from app.outbox_events where id=t.outbox_event_id;
   if q.state<>'claimed' or q.claim_token is distinct from p_owner_token or q.claim_generation<>p_owner_generation
     or p.owner_claim_token is distinct from p_owner_token or p.owner_claim_generation<>p_owner_generation
     or q.lease_expires_at<=now_at or t.desired_generation<>p.desired_generation then return pg_catalog.jsonb_build_object('outcome','blocked','reason','stale'); end if;
-  return pg_catalog.jsonb_build_object('outcome','ready','intent',private.load_sending_launch_event(t.id,pg_catalog.gen_random_uuid())->'intent',
+  return pg_catalog.jsonb_build_object('outcome','ready','intent',private.load_sending_launch_event(t.id,correlation_value)->'intent',
     'fence',pg_catalog.jsonb_build_object('ownerToken',p_owner_token,'ownerGeneration',p_owner_generation,
       'effectToken',p_effect_token,'effectGeneration',p_effect_generation,
-      'acquiredAt',(extract(epoch from (q.lease_expires_at-interval '120 seconds'))*1000)::bigint,
-      'expiresAt',(extract(epoch from q.lease_expires_at)*1000)::bigint),
-    'checkedAt',(extract(epoch from now_at)*1000)::bigint,
-    'validUntil',(extract(epoch from q.lease_expires_at)*1000)::bigint,
+      'acquiredAt',pg_catalog.floor(extract(epoch from q.updated_at)*1000)::bigint,
+      'expiresAt',pg_catalog.floor(extract(epoch from q.lease_expires_at)*1000)::bigint),
+    'checkedAt',pg_catalog.floor(extract(epoch from now_at)*1000)::bigint,
+    'validUntil',pg_catalog.floor(extract(epoch from q.lease_expires_at)*1000)::bigint,
     'headOrdinal',q.control_ordinal,'desiredGeneration',q.desired_generation,
     'predecessorUnresolved',false,'dayControl',null,'configurationWindow',null);
 end
@@ -356,27 +379,106 @@ language sql stable security definer set search_path = '' as $function$
   where q.id=p_request_id and q.state='settled' and q.settled_owner_token is not null
 $function$;
 
-create function private.finalize_sending_launch(p_transition_id uuid)
+create function private.finalize_sending_launch(
+  p_transition_id uuid,p_request_id uuid,p_expected_generation bigint)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare t app.provider_campaign_transitions%rowtype; q app.provider_campaign_control_requests%rowtype;
-  p app.provider_campaigns%rowtype; s app.provider_campaign_serializations%rowtype; mapping_id uuid;
+  p app.provider_campaigns%rowtype; c app.campaigns%rowtype;
+  s app.provider_campaign_serializations%rowtype; mapping app.provider_object_mappings%rowtype;
 begin
+  if p_transition_id is null or p_request_id is null or p_expected_generation is null
+    or p_expected_generation < 1 then
+    raise exception using errcode='22023',message='Launch finalization input is invalid.';
+  end if;
+  select * into t from app.provider_campaign_transitions where id=p_transition_id;
+  if t.id is null then return pg_catalog.jsonb_build_object('outcome','not_found'); end if;
+  -- Match the Member command lock order: campaign, provider campaign, then the
+  -- transition/control evidence. Pause can therefore win before this boundary,
+  -- or wait until a completed inactive projection is visible, but neither side
+  -- can overwrite the other's generation.
+  select * into c from app.campaigns where id=t.campaign_id for update;
+  select * into p from app.provider_campaigns where id=t.provider_campaign_id for update;
   select * into t from app.provider_campaign_transitions where id=p_transition_id for update;
-  select * into q from app.provider_campaign_control_requests where subject_id=t.id order by control_ordinal desc limit 1;
-  select * into p from app.provider_campaigns where id=t.provider_campaign_id for no key update;
+  select * into q from app.provider_campaign_control_requests
+    where id=p_request_id and subject_kind='provider_campaign_transition' and subject_id=t.id
+    for update;
   select * into s from app.provider_campaign_serializations where transition_id=t.id;
+  if q.id is null or q.desired_generation<>p_expected_generation
+    or t.desired_generation<>p_expected_generation then
+    return pg_catalog.jsonb_build_object('outcome','stale');
+  end if;
   if t.state='done' then return pg_catalog.jsonb_build_object('outcome','prepared'); end if;
+  if t.state in ('failed','superseded') then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+  if c.status<>'launched' or p.desired_state<>'inactive'
+    or p.desired_generation<>p_expected_generation or p.retired_at is not null then
+    update app.provider_campaign_transitions set state='superseded',settled_at=pg_catalog.transaction_timestamp()
+      where id=t.id and state not in ('done','failed','superseded');
+    return pg_catalog.jsonb_build_object('outcome','stale');
+  end if;
   if q.state<>'settled' then return pg_catalog.jsonb_build_object('outcome','retry'); end if;
   if q.resolution='confirmed' and q.projection='current' and q.external_id is not null then
-    if p.provider_mapping_id is null then
-      insert into app.provider_object_mappings(provider_connection_id,object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at,last_synced_at)
-      values(p.provider_connection_id,'campaign','provider_campaign',p.id,q.external_id,'{}',pg_catalog.transaction_timestamp(),pg_catalog.transaction_timestamp())
-      on conflict(provider_connection_id,object_type,external_id) do update set last_synced_at=excluded.last_synced_at returning id into mapping_id;
-      update app.provider_campaigns set provider_mapping_id=mapping_id,serialized_version_id=s.source_version_id,
-        serialized_at=pg_catalog.transaction_timestamp(),launch_state='created',observed_state='inactive',
-        observed_generation=p.desired_generation,last_reconciled_at=pg_catalog.transaction_timestamp(),updated_at=pg_catalog.transaction_timestamp() where id=p.id;
-      update app.provider_campaign_serializations set acknowledged_at=coalesce(acknowledged_at,pg_catalog.transaction_timestamp()) where id=s.id;
+    if s.id is null or s.prepared_request_hash is null or s.pinned_source_json is null then
+      return pg_catalog.jsonb_build_object('outcome','retry');
     end if;
+    if p.provider_mapping_id is not null then
+      select * into mapping from app.provider_object_mappings
+        where id=p.provider_mapping_id for update;
+      if mapping.id is null or mapping.provider_connection_id<>p.provider_connection_id
+        or mapping.internal_type<>'provider_campaign' or mapping.internal_id<>p.id
+        or mapping.object_type<>'campaign' or mapping.external_id<>q.external_id
+        or mapping.deleted_at is not null then
+        update app.provider_campaign_transitions set state='failed',failure_code='external_id_conflict',
+          settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+        update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp()
+          where id=p.id and desired_generation=p_expected_generation;
+        return pg_catalog.jsonb_build_object('outcome','failed');
+      end if;
+    else
+      select * into mapping from app.provider_object_mappings
+        where provider_connection_id=p.provider_connection_id and internal_type='provider_campaign'
+          and internal_id=p.id and object_type='campaign' for update;
+      if mapping.id is null then
+        select * into mapping from app.provider_object_mappings
+          where provider_connection_id=p.provider_connection_id and object_type='campaign'
+            and external_id=q.external_id for update;
+      end if;
+      if mapping.id is not null and (mapping.internal_type<>'provider_campaign'
+        or mapping.internal_id<>p.id or mapping.object_type<>'campaign'
+        or mapping.external_id<>q.external_id or mapping.deleted_at is not null) then
+        update app.provider_campaign_transitions set state='failed',failure_code='external_id_conflict',
+          settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+        update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp()
+          where id=p.id and desired_generation=p_expected_generation;
+        return pg_catalog.jsonb_build_object('outcome','failed');
+      end if;
+      if mapping.id is null then
+        insert into app.provider_object_mappings(provider_connection_id,object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at,last_synced_at)
+        values(p.provider_connection_id,'campaign','provider_campaign',p.id,q.external_id,'{}',pg_catalog.transaction_timestamp(),pg_catalog.transaction_timestamp())
+        on conflict (provider_connection_id,object_type,external_id) do nothing
+        returning * into mapping;
+        if mapping.id is null then
+          select * into mapping from app.provider_object_mappings
+            where provider_connection_id=p.provider_connection_id and object_type='campaign'
+              and external_id=q.external_id for update;
+        end if;
+        if mapping.id is null or mapping.internal_type<>'provider_campaign'
+          or mapping.internal_id<>p.id or mapping.object_type<>'campaign'
+          or mapping.external_id<>q.external_id or mapping.deleted_at is not null then
+          update app.provider_campaign_transitions set state='failed',failure_code='external_id_conflict',
+            settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+          update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp()
+            where id=p.id and desired_generation=p_expected_generation;
+          return pg_catalog.jsonb_build_object('outcome','failed');
+        end if;
+      else
+        update app.provider_object_mappings set last_synced_at=pg_catalog.transaction_timestamp()
+          where id=mapping.id;
+      end if;
+    end if;
+    update app.provider_campaigns set provider_mapping_id=mapping.id,serialized_version_id=s.source_version_id,
+      serialized_at=pg_catalog.transaction_timestamp(),launch_state='created',observed_state='inactive',
+      observed_generation=p.desired_generation,last_reconciled_at=pg_catalog.transaction_timestamp(),updated_at=pg_catalog.transaction_timestamp() where id=p.id;
+    update app.provider_campaign_serializations set acknowledged_at=coalesce(acknowledged_at,pg_catalog.transaction_timestamp()) where id=s.id;
     update app.provider_campaign_transitions set state='done',settled_at=pg_catalog.transaction_timestamp() where id=t.id;
     return pg_catalog.jsonb_build_object('outcome','prepared');
   end if;
@@ -393,10 +495,17 @@ $function$;
 
 create function private.fail_sending_launch(p_transition_id uuid,p_code text)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare active_claim boolean;
 begin
   if p_transition_id is null or p_code !~ '^[a-z0-9][a-z0-9_]{0,63}$' then
     raise exception using errcode='22023',message='Launch failure input is invalid.';
   end if;
+  select exists(
+    select 1 from app.provider_campaign_control_requests q
+    where q.subject_kind='provider_campaign_transition' and q.subject_id=p_transition_id
+      and q.state='claimed' and q.lease_expires_at>pg_catalog.clock_timestamp()
+  ) into active_claim;
+  if active_claim then return pg_catalog.jsonb_build_object('outcome','in_flight'); end if;
   update app.provider_campaign_transitions set state='failed',failure_code=p_code,
     settled_at=pg_catalog.transaction_timestamp()
   where id=p_transition_id and kind in ('launch','join') and state not in ('done','failed','superseded');
@@ -408,19 +517,19 @@ end
 $function$;
 
 revoke all privileges on function private.enqueue_sending_launch_event(),private.queue_ready_provider_campaign_joins(integer),
-  private.load_sending_launch_event(uuid,uuid),private.record_sending_launch_serialization(uuid,text,text,jsonb),
+  private.load_sending_launch_event(uuid,uuid),private.record_sending_launch_serialization(uuid,text,text,jsonb,jsonb),
   private.recheck_sending_launch_control(uuid,uuid,bigint,uuid,bigint),
   private.settle_sending_launch_control(uuid,uuid,bigint,uuid,bigint,text,text,text),
   private.read_sending_launch_settlement(uuid,uuid,bigint,uuid,bigint),
-  private.read_completed_sending_launch_control(uuid),private.finalize_sending_launch(uuid)
+  private.read_completed_sending_launch_control(uuid),private.finalize_sending_launch(uuid,uuid,bigint)
   ,private.fail_sending_launch(uuid,text)
 from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,provena_web,provena_worker,provena_backup;
 grant execute on function private.queue_ready_provider_campaign_joins(integer),private.load_sending_launch_event(uuid,uuid),
-  private.record_sending_launch_serialization(uuid,text,text,jsonb),private.recheck_sending_launch_control(uuid,uuid,bigint,uuid,bigint),
+  private.record_sending_launch_serialization(uuid,text,text,jsonb,jsonb),private.recheck_sending_launch_control(uuid,uuid,bigint,uuid,bigint),
   private.settle_sending_launch_control(uuid,uuid,bigint,uuid,bigint,text,text,text),
   private.read_sending_launch_settlement(uuid,uuid,bigint,uuid,bigint),
   private.read_completed_sending_launch_control(uuid),
-  private.finalize_sending_launch(uuid),private.fail_sending_launch(uuid,text) to provena_worker;
+  private.finalize_sending_launch(uuid,uuid,bigint),private.fail_sending_launch(uuid,text) to provena_worker;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
 values('20260908140000','20260907221500',null);

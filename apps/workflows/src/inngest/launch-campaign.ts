@@ -1,4 +1,4 @@
-import { eventType, type Inngest } from "inngest";
+import { eventType, RetryAfterError, type Inngest } from "inngest";
 
 import {
   runSendingLaunch,
@@ -7,6 +7,7 @@ import {
 } from "@provena/application";
 import { providerCampaignLaunchRequestedEnvelopeSchema } from "@provena/contracts";
 import type { SendingLaunchDatabaseStore } from "@provena/database";
+import { parseSendingControlIntent } from "@provena/domain";
 
 export const providerCampaignLaunchRequestedEvent = eventType(
   "provena/provider-campaign.launch.requested.v1",
@@ -59,12 +60,24 @@ export function createLaunchCampaign(
           ),
         );
       }
-      const loaded = await step.run("load-pinned-launch-input", () =>
-        database.loadSendingLaunchEvent({
+      const loaded = await step.run("load-pinned-launch-input", async () => {
+        const result = await database.loadSendingLaunchEvent({
           transitionId: envelope.recordId,
           correlationId: envelope.correlationId,
-        }),
-      );
+        });
+        if (
+          typeof result !== "object" ||
+          result === null ||
+          !("outcome" in result) ||
+          result.outcome === "held" ||
+          result.outcome === "unavailable" ||
+          (result.outcome === "blocked" &&
+            "reason" in result &&
+            result.reason === "held")
+        )
+          throw new RetryAfterError("sending_launch_load_retry", "60s");
+        return result;
+      });
       if (
         typeof loaded !== "object" ||
         loaded === null ||
@@ -73,6 +86,9 @@ export function createLaunchCampaign(
         throw new Error("sending_launch_unavailable");
       if (loaded.outcome !== "loaded") return loaded;
       const input = loaded as Record<string, unknown>;
+      const intent = parseSendingControlIntent(input.intent);
+      if (intent === null)
+        throw new RetryAfterError("sending_launch_intent_retry", "60s");
       const ports = {
         launch: {
           bindsPreparedRequestHash: database.bindsPreparedRequestHash,
@@ -88,8 +104,8 @@ export function createLaunchCampaign(
       };
       const result = await step.run(
         "prepare-or-reconcile-inactive-campaign",
-        () =>
-          runSendingLaunch(
+        async () => {
+          const outcome = await runSendingLaunch(
             { ...ports, provider, sanitizer },
             {
               intent: input.intent,
@@ -97,28 +113,50 @@ export function createLaunchCampaign(
               priorUnknownSettlement: null,
             },
             { now },
-          ),
+          );
+          if (
+            outcome.outcome === "settlement_unknown" ||
+            outcome.outcome === "unavailable" ||
+            (outcome.outcome === "blocked" &&
+              ["held", "in_flight", "predecessor_unresolved"].includes(
+                outcome.reason,
+              ))
+          )
+            throw new RetryAfterError("sending_launch_retry", "60s");
+          return outcome;
+        },
       );
       if (result.outcome === "copy_refused") {
         return step.run("record-copy-refusal", () =>
           database.failSendingLaunch(envelope.recordId, `copy_${result.code}`),
         );
       }
-      if (
-        result.outcome === "settlement_unknown" ||
-        result.outcome === "unavailable"
-      )
-        throw new Error("sending_launch_retry");
-      const finalized = await step.run("persist-inactive-campaign-result", () =>
-        database.finalizeSendingLaunch(envelope.recordId),
+      if (result.outcome !== "settled") {
+        return step.run("record-launch-refusal", () =>
+          database.failSendingLaunch(
+            envelope.recordId,
+            `launch_${result.reason}`,
+          ),
+        );
+      }
+      const finalized = await step.run(
+        "persist-inactive-campaign-result",
+        async () => {
+          const outcome = await database.finalizeSendingLaunch({
+            transitionId: envelope.recordId,
+            requestId: result.requestId,
+            desiredGeneration: intent.desiredGeneration,
+          });
+          if (
+            typeof outcome === "object" &&
+            outcome !== null &&
+            "outcome" in outcome &&
+            outcome.outcome === "retry"
+          )
+            throw new RetryAfterError("sending_launch_finalize_retry", "60s");
+          return outcome;
+        },
       );
-      if (
-        typeof finalized === "object" &&
-        finalized !== null &&
-        "outcome" in finalized &&
-        finalized.outcome === "retry"
-      )
-        throw new Error("sending_launch_reconcile");
       return finalized;
     },
   );

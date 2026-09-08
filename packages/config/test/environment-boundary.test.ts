@@ -75,6 +75,7 @@ describe("deployment environment boundaries", () => {
     "CRUSTDATA_API_KEY",
     "A4_STRATEGY_GENERATION_AI_ENABLED",
     "A4_STRATEGY_AGENT_AI_ENABLED",
+    "SND06_INACTIVE_CAMPAIGN_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {
     expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
   });

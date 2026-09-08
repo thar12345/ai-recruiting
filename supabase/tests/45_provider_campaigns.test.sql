@@ -900,11 +900,13 @@ from m9_results ids where ids.name='launch-event';
 insert into m9_results
 select 'serialization-recorded', private.record_sending_launch_serialization(
   (ids.value->>'transitionId')::uuid, pg_temp.sha('payload'), pg_temp.sha('prepared'),
+  (select value->'source' from m9_results where name='load-correlated'),
   '[{"position":1,"providerDelay":0},{"position":2,"providerDelay":3}]'::jsonb)
 from m9_results ids where ids.name='launch-event';
 insert into m9_results
 select 'serialization-conflict', private.record_sending_launch_serialization(
   (ids.value->>'transitionId')::uuid, pg_temp.sha('payload'), pg_temp.sha('changed-prepared'),
+  (select value->'source' from m9_results where name='load-correlated'),
   '[{"position":1,"providerDelay":0},{"position":2,"providerDelay":3}]'::jsonb)
 from m9_results ids where ids.name='launch-event';
 set local role provena_migrator;

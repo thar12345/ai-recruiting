@@ -26,6 +26,7 @@ const workflowsConfigKeys = [
   "otelServiceName",
   "openAiApiKey",
   "sentryDsn",
+  "snd06InactiveCampaignEnabled",
   "workerDatabaseUrl",
 ].sort();
 
@@ -50,6 +51,7 @@ describe("workflows environment", () => {
       logLevel: "info",
       otelServiceName: "provena-workflows",
       openAiApiKey: "test-only-openai-key",
+      snd06InactiveCampaignEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
     });
     expect(Object.isFrozen(config)).toBe(true);
@@ -157,6 +159,30 @@ describe("workflows environment", () => {
     expect(config.instantlyApiKey).toBeUndefined();
     expect(Object.keys(config)).not.toContain("instantlyApiKey");
   });
+
+  it("defaults the SND-06 provider capability off and enables only exact 1", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).snd06InactiveCampaignEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
+      }).snd06InactiveCampaignEnabled,
+    ).toBe(true);
+  });
+
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects the non-literal SND-06 capability gate value %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          SND06_INACTIVE_CAMPAIGN_ENABLED: value,
+        }),
+      ).toThrow(/SND06_INACTIVE_CAMPAIGN_ENABLED/);
+    },
+  );
 
   it("treats an empty Instantly API key as absent", () => {
     const config = parseWorkflowsEnv({

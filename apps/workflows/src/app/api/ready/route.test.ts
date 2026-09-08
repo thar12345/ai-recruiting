@@ -34,6 +34,7 @@ const config = Object.freeze({
   databaseUrl:
     "postgresql://provena_worker_login_blue.project:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
   healthcheckToken: "test-only-healthcheck-token",
+  snd06InactiveCampaignEnabled: false,
 } as const);
 
 const loadConfig = vi.mocked(loadWorkflowsReadinessConfig);
@@ -443,6 +444,7 @@ describe("workflows readiness route", () => {
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
       runtimeMinimumSchemaRevision: WORKER_MIN_SCHEMA_REVISION,
       schemaRevision: MAX_SCHEMA_REVISION,
+      snd06InactiveCampaignEnabled: false,
       status: "ready",
     });
     expect(createRuntimeDatabase).toHaveBeenCalledWith(config.databaseUrl, {

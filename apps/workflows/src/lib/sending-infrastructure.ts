@@ -50,10 +50,17 @@ export function createSendingInfrastructure(
 }
 
 export function createSendingCampaign(
-  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "snd06InactiveCampaignEnabled"
+  >,
   options: Pick<SendingInfrastructureOptions, "fetchApi">,
 ): SendingCampaignPort | null {
-  if (config.instantlyApiKey === undefined) return null;
+  if (
+    !config.snd06InactiveCampaignEnabled ||
+    config.instantlyApiKey === undefined
+  )
+    return null;
   return createInstantlySendingCampaign({
     apiKey: config.instantlyApiKey,
     fetchApi: options.fetchApi,

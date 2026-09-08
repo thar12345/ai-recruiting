@@ -35,6 +35,7 @@ type CreateInput = Parameters<SendingCampaignPort["createCampaign"]>[0];
 type CopyRefusal = Extract<ProviderCampaignSerializationResult, { ok: false }>;
 export type PreparedSendingLaunch = Readonly<{
   intent: SendingControlIntent;
+  source: SendingLaunchSource;
   serialization: ProviderCampaignSerialization;
   createInput: CreateInput;
 }>;
@@ -77,6 +78,7 @@ export interface SendingLaunchStore {
   recordSerialization(
     input: Readonly<{
       intent: SendingControlIntent;
+      source: SendingLaunchSource;
       serialization: ProviderCampaignSerialization;
       preparedRequestHash: string;
       correlationId: string;
@@ -366,6 +368,7 @@ export async function prepareSendingLaunchInput(
     outcome: "prepared",
     value: Object.freeze({
       intent: Object.freeze({ ...intent, requestHash }),
+      source,
       serialization: serialization.value,
       createInput: Object.freeze({
         name: `provena:${intent.campaignId}:${intent.sendingInboxId}`,
@@ -673,6 +676,7 @@ export async function runSendingLaunch(
     const recorded = record(
       await ports.launch.recordSerialization({
         intent,
+        source: prepared.value.source,
         serialization: prepared.value.serialization,
         preparedRequestHash: prepared.value.intent.requestHash,
         correlationId: input.correlationId,
@@ -683,7 +687,14 @@ export async function runSendingLaunch(
     const recordedIntent = parseSendingControlIntent(recorded?.intent);
     if (
       recorded?.outcome !== "recorded" ||
-      !exact(recorded, ["outcome", "intent", "payloadSha256"]) ||
+      !exact(recorded, [
+        "outcome",
+        "intent",
+        "payloadSha256",
+        ...(ports.launch.bindsPreparedRequestHash === true
+          ? ["preparedRequestHash"]
+          : []),
+      ]) ||
       recordedIntent === null ||
       !sameSendingControlIntent(intent, recordedIntent) ||
       recorded.payloadSha256 !== prepared.value.serialization.payloadSha256 ||

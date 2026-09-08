@@ -19,6 +19,7 @@ describe("workflows readiness environment", () => {
       appVersion: "0123456789abcdef0123456789abcdef01234567",
       databaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       healthcheckToken: hostedWorkflowsEnv.HEALTHCHECK_TOKEN,
+      snd06InactiveCampaignEnabled: false,
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
@@ -53,5 +54,22 @@ describe("workflows readiness environment", () => {
       appEnv: "local",
       databaseUrl: localWorkflowsEnv.WORKER_DATABASE_URL,
     });
+  });
+
+  it("reports only an exact SND-06 capability enablement", () => {
+    expect(
+      parseWorkflowsReadinessEnv({
+        ...hostedWorkflowsEnv,
+        SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
+      }).snd06InactiveCampaignEnabled,
+    ).toBe(true);
+    for (const value of ["0", "true", " 1", "1 "]) {
+      expect(() =>
+        parseWorkflowsReadinessEnv({
+          ...hostedWorkflowsEnv,
+          SND06_INACTIVE_CAMPAIGN_ENABLED: value,
+        }),
+      ).toThrow(/SND06_INACTIVE_CAMPAIGN_ENABLED/);
+    }
   });
 });
