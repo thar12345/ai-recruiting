@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { InngestTestEngine } from "@inngest/test";
+import { genericOutboxEventNames } from "@provena/contracts";
 import { Inngest } from "inngest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -191,24 +192,17 @@ describe("outbox dispatcher", () => {
       50, 50, 50,
     ]);
     expect(claim).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventTypes: [
-          "provena/campaign-copy.draft.requested.v1",
-          "provena/enrollment.resume.requested.v1",
-          "provena/enrollment.stop.requested.v1",
-          "provena/outbox.scan.requested.v1",
-          "provena/provider-campaign.launch.requested.v1",
-          "provena/provider-command.execute.requested.v1",
-          "provena/provider.reconcile.requested.v1",
-          "provena/publication.enrich.requested.v1",
-          "provena/reply.classify.requested.v1",
-          "provena/role-sending.mailbox.requested.v1",
-          "provena/role-sending.setup.requested.v1",
-          "provena/webhook.process.requested.v1",
-        ],
-        leaseSeconds: 300,
-      }),
+      expect.objectContaining({ leaseSeconds: 300 }),
     );
+    // Reference identity, not deep equality. Which events belong to the generic
+    // lane is already settled twice in @provena/contracts — against the registry
+    // keys and against the union of the exclusive lanes — so a transcription of
+    // that list here would add no cover while breaking on every unrelated
+    // registration. What is worth proving is the wiring: that this dispatcher
+    // claims the shared list itself rather than a private copy that happens to
+    // equal it today. `toHaveBeenCalledWith` compares deeply and cannot tell
+    // those apart; `toBe` can.
+    expect(claim.mock.calls[0]?.[0].eventTypes).toBe(genericOutboxEventNames);
     expect(
       [...database.rows.values()].every(({ status }) => status === "succeeded"),
     ).toBe(true);
