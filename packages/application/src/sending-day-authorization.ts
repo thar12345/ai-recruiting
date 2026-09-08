@@ -626,11 +626,9 @@ function allowsCaller(
   )
     return false;
   const kind = intent.subject.transitionKind;
-  return (
-    kind === "authorize_day" ||
-    (request.caller === "resume" && kind === "resume") ||
-    (intent.operation === "activate" && kind === request.caller)
-  );
+  if (intent.operation === "configure_day") return kind === "authorize_day";
+  if (request.caller === "daily_opening") return kind === "authorize_day";
+  return kind === request.caller;
 }
 function sameResource(a: SendingControlIntent, b: SendingControlIntent) {
   return (

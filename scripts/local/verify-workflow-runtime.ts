@@ -1323,7 +1323,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 31 &&
+        body.function_count === 33 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

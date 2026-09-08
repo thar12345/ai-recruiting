@@ -43,6 +43,11 @@ import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-bra
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
+import {
+  createProviderCampaignControl,
+  createRenewSendingDays,
+  unavailableProviderCampaignControlRunner,
+} from "../../../inngest/provider-campaign-control";
 import { createStopEnrollment } from "../../../inngest/stop-enrollment";
 import { createRecoverEnrollmentControls } from "../../../inngest/recover-enrollment-controls";
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
@@ -157,6 +162,14 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createProcessWebhookInbox(client, database),
         createRedactWebhookPayloads(client, database),
+        createProviderCampaignControl(
+          client,
+          unavailableProviderCampaignControlRunner,
+        ),
+        createRenewSendingDays(
+          client,
+          unavailableProviderCampaignControlRunner,
+        ),
         createDraftCampaignCopy(
           client,
           database,

@@ -729,6 +729,12 @@ Physical cap/window, continuation, complaint and complete-history evidence remai
 release gates. Other product mutations remain inactive until their feature-owned
 vertical slices land.
 
+The workflows registry contains `execute-provider-command-v1` and
+`renew-sending-days-v1`, but both are composed with an unavailable runner until
+SND-06 provides their durable database adapter and intent producer. M9 emits no
+provider-command outbox row. Their presence is not a live campaign control,
+provider activation or send path.
+
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or
 deployment merely because a target document describes it.

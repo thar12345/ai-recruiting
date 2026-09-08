@@ -714,6 +714,12 @@ These tests do not establish physical pacing, complete history or complaint
 capability. Hosted Google Auth and A3 provider-account
 activation remain inactive until separately approved.
 
+The workflow registry includes `execute-provider-command-v1` and
+`renew-sending-days-v1` as fail-closed shells. Both receive an unavailable
+runner until SND-06 supplies the durable database adapter and intent producer;
+M9 emits no provider-command outbox row. They cannot activate a provider
+campaign or send email in checked composition.
+
 | Route                              | Current surface                                            |
 | ---------------------------------- | ---------------------------------------------------------- |
 | `/`                                | redirects to the Roles workspace                           |

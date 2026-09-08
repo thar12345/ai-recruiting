@@ -80,13 +80,17 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 23 registered functions contain the triggerless PII-free canary, the
+The 25 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
 `enrich-campaign-member-v1`, their seven SDK-registered failure handlers,
 `enrich-publication-v1` without a failure handler, the Company Brain refresh scheduler,
-`reconcile-provider-v1`, and `provision-role-sending-v1`. The route builds the Instantly adapter from
+`reconcile-provider-v1`, `provision-role-sending-v1`, and the checked but
+fail-closed `execute-provider-command-v1` and `renew-sending-days-v1` Sending
+shells. Those two functions receive an unavailable runner until SND-06 supplies
+the durable database composition, and M9 emits no provider-command outbox row,
+so their registration is not provider activation or a send path. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
 verifies that exact registry through the local Inngest server, invokes the
@@ -127,6 +131,8 @@ The exact registered function IDs are:
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
 - `enrich-publication-v1`
+- `execute-provider-command-v1`
+- `renew-sending-days-v1`
 
 This is a checked local/release contract, not evidence that these functions
 were synced to a hosted environment, that an A4 gate or enrichment capability
@@ -218,7 +224,8 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
 | `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item                       |
 | `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                            |
-| `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 20 total; 1 per Candidacy and 2 per connection |
+| `execute-provider-command-v1` (registered, unavailable) | provider command event                       | interactive | 8       | 4 total; 1 per Role                            |
+| `renew-sending-days-v1` (registered, unavailable)       | `*/15 * * * *` cron                          | integration | 8       | 1 per environment                              |
 | `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
 | `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                                       |
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                            |

@@ -96,6 +96,7 @@ function source(): SendingDayPolicySource {
 function identity(
   operation: "pause" | "update" | "configure_day" | "activate",
   ordinal = 1,
+  caller: SendingDayAuthorizationCaller = "daily_opening",
 ): Omit<SendingControlIntent, "requestHash"> {
   return {
     requestId: id(100 + ordinal),
@@ -110,7 +111,10 @@ function identity(
     subject: {
       kind: "provider_campaign_transition",
       id: id(operation === "update" ? 9 : 8),
-      transitionKind: operation === "update" ? "resume" : "authorize_day",
+      transitionKind:
+        operation === "configure_day" || caller === "daily_opening"
+          ? "authorize_day"
+          : caller,
     },
     operation,
   };
@@ -197,7 +201,7 @@ async function harness(
   const value = options.source ?? source();
   const prepared = await Promise.all(
     (options.operations ?? ["configure_day", "activate"]).map((op, index) =>
-      prepare(op, index + 1, value),
+      prepare(op, index + 1, value, identity(op, index + 1, request.caller)),
     ),
   );
   let current = 0,
@@ -478,7 +482,7 @@ describe("one day-authorization entrance", () => {
     expect(h.provider.pauseCampaign).not.toHaveBeenCalled();
   });
   it("allows a safety pause when all positive-send evidence is unavailable", async () => {
-    const h = await harness({ operations: ["pause"] });
+    const h = await harness({ caller: "resume", operations: ["pause"] });
     h.setSafety({
       verifiedCapabilities: [],
       lifecycleReady: false,
