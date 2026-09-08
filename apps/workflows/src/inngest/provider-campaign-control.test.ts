@@ -122,23 +122,49 @@ async function run(
 type RenewalHandler = (
   context: Readonly<{
     attempt: number;
-    step: Readonly<{
-      run: <T>(id: string, handler: () => Promise<T>) => Promise<T>;
-    }>;
+    step: CheckpointStep;
   }>,
 ) => Promise<ProviderCampaignControlSummary>;
+type InteractiveHandler = (
+  context: Readonly<{
+    attempt: number;
+    event: Readonly<{ data: unknown }>;
+    step: CheckpointStep;
+  }>,
+) => Promise<ProviderCampaignControlSummary>;
+type CheckpointStep = Readonly<{
+  run: <T>(id: string, handler: () => Promise<T> | T) => Promise<T>;
+}>;
+
+function checkpointStep(completed: Map<string, unknown>): CheckpointStep {
+  return {
+    run: async <T>(id: string, operation: () => Promise<T> | T) => {
+      if (completed.has(id)) return completed.get(id) as T;
+      const value = await operation();
+      completed.set(id, value);
+      return value;
+    },
+  };
+}
 
 /** @inngest/test hardcodes cron attempts to zero, so exercise the registered
  * handler itself when the attempt number is the behavior under test. */
 function runRenewalAttempt(
   fn: ReturnType<typeof createRenewSendingDays>,
   attempt: number,
+  completed = new Map<string, unknown>(),
 ) {
   const handler = (fn as unknown as { readonly fn: RenewalHandler }).fn;
-  return handler({
-    attempt,
-    step: { run: async (_id, operation) => operation() },
-  });
+  return handler({ attempt, step: checkpointStep(completed) });
+}
+
+function runInteractiveAttempt(
+  fn: ReturnType<typeof createProviderCampaignControl>,
+  attempt: number,
+  completed: Map<string, unknown>,
+) {
+  const handler = (fn as unknown as { readonly fn: InteractiveHandler }).fn;
+  return handler({ attempt, event, step: checkpointStep(completed) });
 }
 
 describe("provider campaign controls", () => {
@@ -264,6 +290,39 @@ describe("provider campaign controls", () => {
     });
   });
 
+  it("keeps the event correlation stable across interactive evaluations", async () => {
+    const target = runner("resume");
+    vi.mocked(target.execute).mockResolvedValue(summary("resume", "retry"));
+    const fn = createProviderCampaignControl(
+      new Inngest({ id: "sending-interactive-identity-test", isDev: true }),
+      target,
+    );
+    const completed = new Map<string, unknown>();
+
+    await expect(runInteractiveAttempt(fn, 0, completed)).rejects.toMatchObject(
+      { name: "RetryAfterError" },
+    );
+    await expect(
+      runInteractiveAttempt(fn, providerCampaignControlRetries, completed),
+    ).resolves.toEqual(summary("resume", "failed"));
+
+    expect(target.execute).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(target.execute).mock.calls.map(([input]) => ({
+        attempt: input.attempt,
+        correlationId: input.envelope.correlationId,
+        outboxEventId: input.envelope.outboxEventId,
+      })),
+    ).toEqual([
+      { attempt: 0, correlationId, outboxEventId },
+      {
+        attempt: providerCampaignControlRetries,
+        correlationId,
+        outboxEventId,
+      },
+    ]);
+  });
+
   it("does not acknowledge exhaustion until the durable terminal write is confirmed", async () => {
     const target = runner("launch");
     vi.mocked(target.execute).mockResolvedValue(summary("launch", "retry"));
@@ -285,10 +344,14 @@ describe("provider campaign controls", () => {
 
   it("renews follow-up-only campaigns without queue or capacity input", async () => {
     const target = runner("authorize_day");
+    const correlationFactory = vi
+      .fn<() => string>()
+      .mockReturnValueOnce(correlationId);
+    const nowFactory = vi.fn<() => Date>().mockReturnValueOnce(now);
     const fn = createRenewSendingDays(
       new Inngest({ id: "sending-renewal-test", isDev: true }),
       target,
-      { correlationId: () => correlationId, now: () => now },
+      { correlationId: correlationFactory, now: nowFactory },
     );
     const result = await run(fn, renewalEvent);
 
@@ -299,47 +362,73 @@ describe("provider campaign controls", () => {
       correlationId,
       now,
     });
+    expect(correlationFactory).toHaveBeenCalledOnce();
+    expect(nowFactory).toHaveBeenCalledOnce();
     expect(JSON.stringify(vi.mocked(target.renew).mock.calls)).not.toMatch(
       /eligible|queue|capacity|lead/i,
     );
   });
 
-  it("throws RetryAfterError for a renewal transient before exhaustion", async () => {
+  it("checkpoints one renewal correlation across retries and exhaustion while refreshing time", async () => {
     const target = runner("authorize_day");
     vi.mocked(target.renew).mockResolvedValue(
       summary("daily_opening", "retry"),
     );
+    const correlationFactory = vi
+      .fn<() => string>()
+      .mockReturnValueOnce(correlationId)
+      .mockReturnValueOnce(testUuid(0x5715))
+      .mockReturnValueOnce(testUuid(0x5716));
+    const firstNow = new Date("2026-09-14T15:00:00.000Z");
+    const secondNow = new Date("2026-09-14T15:01:00.000Z");
+    const exhaustedNow = new Date("2026-09-14T15:02:00.000Z");
+    const nowFactory = vi
+      .fn<() => Date>()
+      .mockReturnValueOnce(firstNow)
+      .mockReturnValueOnce(secondNow)
+      .mockReturnValueOnce(exhaustedNow);
     const fn = createRenewSendingDays(
-      new Inngest({ id: "sending-renewal-retry-test", isDev: true }),
+      new Inngest({ id: "sending-renewal-identity-test", isDev: true }),
       target,
-      { correlationId: () => correlationId, now: () => now },
+      { correlationId: correlationFactory, now: nowFactory },
     );
-    await expect(
-      runRenewalAttempt(fn, providerCampaignControlRetries - 1),
-    ).rejects.toMatchObject({
+    const completed = new Map<string, unknown>();
+
+    await expect(runRenewalAttempt(fn, 0, completed)).rejects.toMatchObject({
       message: "provider_campaign_control_retry:provider_unavailable",
       name: "RetryAfterError",
       retryAfter: "60",
     });
     expect(target.recordExhausted).not.toHaveBeenCalled();
-  });
+    await expect(
+      runRenewalAttempt(fn, providerCampaignControlRetries - 1, completed),
+    ).rejects.toMatchObject({ name: "RetryAfterError", retryAfter: "60" });
+    await expect(
+      runRenewalAttempt(fn, providerCampaignControlRetries, completed),
+    ).resolves.toEqual(summary("daily_opening", "failed"));
 
-  it("durably records renewal provider_unavailable at exhaustion", async () => {
-    const target = runner("authorize_day");
-    vi.mocked(target.renew).mockResolvedValue(
-      summary("daily_opening", "retry"),
-    );
-    const fn = createRenewSendingDays(
-      new Inngest({ id: "sending-renewal-exhausted-test", isDev: true }),
-      target,
-      { correlationId: () => correlationId, now: () => now },
-    );
-    const result = await runRenewalAttempt(fn, providerCampaignControlRetries);
-
-    expect(target.renew).toHaveBeenCalledWith(
-      expect.objectContaining({ attempt: providerCampaignControlRetries }),
-    );
-    expect(result).toEqual(summary("daily_opening", "failed"));
+    expect(correlationFactory).toHaveBeenCalledOnce();
+    expect(nowFactory).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(target.renew).mock.calls.map(([input]) => input)).toEqual([
+      {
+        attempt: 0,
+        batchSize: sendingDayRenewalBatchSize,
+        correlationId,
+        now: firstNow,
+      },
+      {
+        attempt: providerCampaignControlRetries - 1,
+        batchSize: sendingDayRenewalBatchSize,
+        correlationId,
+        now: secondNow,
+      },
+      {
+        attempt: providerCampaignControlRetries,
+        batchSize: sendingDayRenewalBatchSize,
+        correlationId,
+        now: exhaustedNow,
+      },
+    ]);
     expect(target.recordExhausted).toHaveBeenCalledWith({
       attempt: providerCampaignControlRetries,
       command: "daily_opening",

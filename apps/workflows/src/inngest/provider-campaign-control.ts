@@ -296,7 +296,9 @@ export function createProviderCampaignControl(
 /**
  * Renewal runs even with no new-member queue so already-admitted follow-ups do
  * not depend on release capacity discovery. The runner owns durable pagination;
- * this invocation supplies only a bounded page size and fresh correlation/time.
+ * this invocation supplies only a bounded page size. Correlation is allocated
+ * in a completed checkpoint so retries retain one request identity; decision
+ * time is read inside every retryable attempt.
  */
 export function createRenewSendingDays(
   inngest: Inngest,
@@ -312,15 +314,18 @@ export function createRenewSendingDays(
       triggers: [cron(sendingDayRenewalCron)],
     },
     async ({ attempt, step }) => {
-      const renewal = {
-        attempt,
-        batchSize: sendingDayRenewalBatchSize,
-        correlationId: dependencies.correlationId(),
-        now: dependencies.now(),
-      };
+      const correlationId = await step.run(
+        "allocate-renewal-correlation",
+        dependencies.correlationId,
+      );
       const summary = await step.run("renew-current-sending-days", () =>
         runner
-          .renew(renewal)
+          .renew({
+            attempt,
+            batchSize: sendingDayRenewalBatchSize,
+            correlationId,
+            now: dependencies.now(),
+          })
           .then((result) => requireMatchingCommand("daily_opening", result))
           .then((result) => retryUnlessExhausted(attempt, result)),
       );
@@ -330,7 +335,7 @@ export function createRenewSendingDays(
               runner.recordExhausted({
                 attempt,
                 command: "daily_opening",
-                correlationId: renewal.correlationId,
+                correlationId,
                 failureCode: exhaustedFailureCode,
                 trigger: "renewal",
               }),
