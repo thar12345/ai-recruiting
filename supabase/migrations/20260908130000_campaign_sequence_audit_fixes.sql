@@ -105,7 +105,7 @@ begin
     jd_source.version_number,
     case when version_record.role_brain_version_id is null then null
       else version_record.role_brain_version_id
-        = role_brain.latest_approved_version_id end,
+        = role_brain.current_version_id end,
     case when version_record.company_brain_version_id is null then null
       else version_record.company_brain_version_id
         = company_brain.current_version_id end,
@@ -512,11 +512,40 @@ volatile
 security definer
 set search_path = ''
 as $function$
+declare
+  job_record app.job_runs%rowtype;
+  result_outcome text;
 begin
-  return query select *
-  from private.dead_letter_campaign_copy_draft_unfenced(p_job_id);
-  update app.job_runs as job_row set claim_token = null, lease_expires_at = null
-  where job_row.id = p_job_id;
+  select job_row.* into job_record
+  from app.job_runs as job_row
+  where job_row.id = p_job_id
+    and job_row.job_type = 'draft-campaign-copy-v1'
+    and job_row.subject_type = 'campaign_copy_draft'
+  for update;
+
+  if job_record.id is null then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  if job_record.status in ('succeeded', 'failed', 'dead_lettered', 'cancelled')
+    or (job_record.status = 'processing'
+      and job_record.lease_expires_at > pg_catalog.transaction_timestamp())
+  then
+    return query select 'replayed'::text;
+    return;
+  end if;
+
+  select unfenced.outcome into result_outcome
+  from private.dead_letter_campaign_copy_draft_unfenced(p_job_id) as unfenced;
+
+  if result_outcome = 'dead_lettered' then
+    update app.job_runs as job_row
+    set claim_token = null, lease_expires_at = null
+    where job_row.id = p_job_id;
+  end if;
+
+  return query select result_outcome;
 end
 $function$;
 

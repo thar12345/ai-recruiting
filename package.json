@@ -41,6 +41,7 @@
     "test": "pnpm db:generate && pnpm test:scripts && pnpm --recursive --if-present run test",
     "test:auth-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-auth-member-access.ts",
     "test:ai-prompt-foundation": "tsx scripts/local/verify-ai-prompt-lifecycle.ts",
+    "test:campaign-sequence-concurrency-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-campaign-sequence-concurrency.ts",
     "test:strategy-review-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-strategy-review-concurrency.ts",
     "test:worker-foundation": "tsx scripts/local/verify-worker-database-access.ts",
     "test:integration": "pnpm build:workflows:test && tsx scripts/local/verify-workflow-runtime.ts",
@@ -65,7 +66,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:test && pnpm build:workflows:test",
-    "check:foundation": "pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:strategy-review-foundation && pnpm db:drift && pnpm check && pnpm test:integration"
+    "check:foundation": "pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:campaign-sequence-concurrency-foundation && pnpm test:strategy-review-foundation && pnpm db:drift && pnpm check && pnpm test:integration"
   },
   "engines": {
     "node": ">=24.19.0 <25",

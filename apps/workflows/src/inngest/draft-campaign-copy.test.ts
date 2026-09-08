@@ -296,6 +296,17 @@ describe("campaign copy drafting workflow", () => {
     expect(db.deadLetterCampaignCopyDraft).toHaveBeenCalledWith(ids.job);
   });
 
+  it("accepts the database fence when a recovered claimant outlives the failed delivery", async () => {
+    vi.mocked(db.deadLetterCampaignCopyDraft).mockResolvedValue({
+      outcome: "replayed",
+    });
+
+    const result = await deadLetterCampaignCopyDraft(db, event().data);
+
+    expect(result).toStrictEqual({ outcome: "replayed" });
+    expect(db.deadLetterCampaignCopyDraft).toHaveBeenCalledWith(ids.job);
+  });
+
   it("dead-letters nothing when the original envelope no longer parses", async () => {
     const result = await deadLetterCampaignCopyDraft(db, {
       recordId: "not-a-uuid",

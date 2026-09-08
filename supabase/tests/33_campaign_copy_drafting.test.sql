@@ -4,7 +4,7 @@
 -- through a direct insert, which is what a hand-crafted request would reach.
 begin;
 
-select plan(67);
+select plan(68);
 
 select ok(
   exists (
@@ -1495,6 +1495,24 @@ select is(
   'an expired worker token cannot settle or disturb the recovered claim'
 );
 
+select is(
+  (
+    select dead_lettered.outcome || ':' || job_row.status::text
+      || ':' || (job_row.claim_token = recovered.claim_token)::text
+      || ':' || (job_row.lease_expires_at
+        > pg_catalog.transaction_timestamp())::text
+    from pending_draft as created
+    cross join recovered_audit_claim as recovered
+    cross join lateral private.dead_letter_campaign_copy_draft(
+      created.job_id
+    ) as dead_lettered
+    join app.job_runs as job_row on job_row.id = created.job_id
+    limit 1
+  ),
+  'replayed:processing:true:true',
+  'a delayed job-only dead-letter cannot disturb a recovered active claim'
+);
+
 create temporary table audit_human_save on commit drop as
 select saved.*
 from app.campaigns as campaign_row
@@ -1519,6 +1537,25 @@ cross join lateral private.save_campaign_sequence(
 ) as saved
 where campaign_row.role_id = '00000000-0000-4000-8000-000000006031';
 
+insert into app.role_brain_versions (
+  id, role_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000006055',
+  '00000000-0000-4000-8000-000000006041',
+  2,
+  'human_edit'::app.brain_version_source,
+  1,
+  'drafting-unapproved-edit-checksum',
+  '{}'::jsonb,
+  '00000000-0000-4000-8000-000000006011'
+);
+
+update app.role_brains
+set current_version_id = '00000000-0000-4000-8000-000000006055'
+where id = '00000000-0000-4000-8000-000000006041';
+
 select is(
   (select saved.outcome from audit_human_save as saved),
   'saved',
@@ -1540,8 +1577,8 @@ select is(
       '00000000-0000-4000-8000-000000006031', saved.version_id
     ) as loaded
   ),
-  '1:1:1:true:true:true',
-  'a human edit preserves and exposes the agent source provenance and freshness'
+  '1:1:1:false:true:true',
+  'an unapproved Role Brain edit makes preserved agent provenance stale'
 );
 
 select is(

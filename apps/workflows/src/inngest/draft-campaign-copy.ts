@@ -22,7 +22,11 @@ export const campaignCopyDraftRequestedEvent = eventType(
  *
  * An envelope that no longer parses is `not_found`: the run it belonged to
  * cannot be identified, and guessing at a record id would dead-letter somebody
- * else's draft.
+ * else's draft. Inngest gives `onFailure` the original IDs-only event, not the
+ * claim token returned inside the failed step, so the database job-row lock and
+ * live-lease check are the recovery fence. Putting a token in the event would
+ * pin the first claim and still could not authorize a delayed failure handler
+ * after a later claim recovered the job.
  */
 export async function deadLetterCampaignCopyDraft(
   database: Pick<CampaignCopyDraftPort, "deadLetterCampaignCopyDraft">,
