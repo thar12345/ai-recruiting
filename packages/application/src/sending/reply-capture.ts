@@ -67,13 +67,38 @@ export type EnsureConversationResult =
 export type ConversationThreadBindingOutcome =
   "already_bound" | "bound" | "conflict" | "not_found";
 
+/**
+ * What the stop half of `record_reply` did, reported as two numbers that must
+ * never become one.
+ *
+ * `queuedControlCount` is stop intent appended to
+ * `app.enrollment_control_transitions`; `heldWithoutControlCount` is work that
+ * took the hold and got no transition, because a control must name the provider
+ * campaign it acts in and a LinkedIn enrollment has none. Summing them, or
+ * reporting only the queued figure, tells an operator a stop is in hand when
+ * nothing will ever act on it. Any reader surfaces the held count separately.
+ *
+ * A zero queued count is not a failure. An enrollment already carrying an open
+ * control keeps it — `enrollment_control_transitions_open_key` is unique across
+ * the open states, and a second stop for the same intent is the same intent.
+ */
+export type ReplyStopCounts = Readonly<{
+  heldWithoutControlCount: number;
+  queuedControlCount: number;
+}>;
+
 export type RecordReplyResult =
   | Readonly<{
       handoffState: string;
       messageId: string;
       outboxEventId: string;
       outcome: "recorded";
+      stop: ReplyStopCounts;
     }>
+  // No stop counts, deliberately. The command returns zeroes on a replay
+  // because it did nothing, and a zero here would be indistinguishable from a
+  // first delivery that queued nothing. Absent is the truthful shape: this
+  // outcome carries no statement about stop intent at all.
   | Readonly<{
       handoffState: string | null;
       messageId: string;
@@ -169,6 +194,12 @@ export interface ReplyCaptureStorePort {
       addressDiffers: boolean;
       bodyText: string;
       correlationId: string;
+      /**
+       * The inbox row, passed as `p_webhook_inbox_id`. Load-bearing rather than
+       * provenance decoration: `body_text` is not null and the observed reply
+       * payload carries none, so this link is the only thing that lets a reader
+       * resolve an empty body as unavailable instead of as an empty message.
+       */
       deliveryId: string;
       externalMessageId: string;
       observationId: string;
@@ -281,6 +312,11 @@ export async function captureReply(
     });
   }
 
+  // `recorded.stop` is deliberately not propagated. Nothing reads it yet, and
+  // the only wrong way to carry it forward is as one number: the queued and
+  // held counts answer different questions, and a LinkedIn enrollment is held
+  // while queueing nothing. Reporting no figure is honest; reporting a total
+  // would tell an operator a stop is in hand that nothing will act on.
   const binding = decideConversationThreadBinding(
     context.reply.externalThreadId,
   );

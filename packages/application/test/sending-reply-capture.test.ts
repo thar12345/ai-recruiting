@@ -55,6 +55,11 @@ function store(
           messageId,
           outboxEventId: "4d5e6f70-8192-43a4-b5c6-d7e8f9a0b1c2",
           outcome: "recorded" as const,
+          // A first delivery that stopped the replier and held one LinkedIn
+          // enrollment it could queue no control for. The two are never equal
+          // in this fixture on purpose: a reducer that summed or swapped them
+          // would still look right against a pair of zeroes or a matching pair.
+          stop: { heldWithoutControlCount: 1, queuedControlCount: 2 },
         }
       );
     },
