@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(207);
+select plan(211);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -711,6 +711,52 @@ select throws_ok(
   '23505',
   null,
   'one provider thread cannot be held by two conversations, whatever writes to them');
+
+-- The three values the reducers would otherwise each re-read. They are asserted
+-- against their sources rather than against literals, because a literal here
+-- would be an assertion that some producer can produce that value, and that is
+-- the one assertion a literal never makes.
+create temporary table ob_match_detail(
+  label text primary key, outcome text, channel text, mailbox_address text,
+  provider_lead_id text) on commit drop;
+grant select, insert on ob_match_detail to provena_web, provena_worker;
+
+-- Slot 3, not slot 1: the conflict fixture above left slot 1's address with two
+-- owners on purpose, so a lookup there answers `conflict` and would measure
+-- nothing about the three new values.
+update app.sending_address_ownership
+set provider_lead_id = 'provider-lead-3'
+where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 3);
+
+set local role provena_worker;
+insert into ob_match_detail
+select 'exact', found.outcome, found.channel, found.mailbox_address,
+  found.provider_lead_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 3),
+  'lead.three@example.test', null) as found;
+set local role provena_migrator;
+
+select is((select outcome from ob_match_detail where label = 'exact'), 'matched',
+  'the detail lookup matched at all');
+
+select is(
+  (select channel from ob_match_detail where label = 'exact'),
+  (select enrollment.channel::text from app.sequence_enrollments as enrollment
+   where enrollment.id = (select enrollment_id from ob_slot where slot = 3)),
+  'the match carries the enrollment''s channel, which is what decides whether a fact has a provider campaign to act in at all');
+
+select is(
+  (select mailbox_address from ob_match_detail where label = 'exact'),
+  (select inbox.email::text from app.sending_inboxes as inbox
+   where inbox.id = (select inbox_id from ob_slot where slot = 3)),
+  'and the mailbox it left from, which is the unit the day allowance is kept per');
+
+select is(
+  (select provider_lead_id from ob_match_detail where label = 'exact'),
+  'provider-lead-3',
+  'and the provider''s own handle for the lead, which no webhook payload carries and the reconcile needs');
 
 -- ---------------------------------------------------------------------------
 -- The reply and its handoff commit together

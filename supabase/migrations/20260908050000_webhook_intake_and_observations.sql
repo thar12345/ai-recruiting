@@ -633,7 +633,15 @@ returns table (
   campaign_membership_id uuid,
   company_id uuid,
   person_id uuid,
-  sending_inbox_id uuid)
+  sending_inbox_id uuid,
+  -- Three values the reducers would otherwise each re-read. `channel` decides
+  -- whether a fact has a provider campaign to act in at all; `mailbox_address`
+  -- is the mailbox the send left from, which the day accounting is kept per;
+  -- and `provider_lead_id` is the provider's own handle for this lead, which
+  -- the reconcile needs and no webhook payload carries.
+  channel text,
+  mailbox_address text,
+  provider_lead_id text)
 language plpgsql security definer set search_path = '' as $function$
 declare
   lead_address text;
@@ -642,7 +650,8 @@ declare
 begin
   lead_address := private.normalize_email(p_lead_email);
   if lead_address is null or lead_address = '' then
-    return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid,
+      null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -655,7 +664,8 @@ begin
     and enrollment.provider_connection_id = p_provider_connection_id;
 
   if match_count = 0 then
-    return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid,
+      null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -663,7 +673,8 @@ begin
   -- evidence, and retaining it as a conflict is the only safe answer: a
   -- cross-Company merge on an address match would be worse than no match.
   if match_count > 1 then
-    return query select 'conflict'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return query select 'conflict'::text, null::uuid, null::uuid, null::uuid,
+      null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -679,7 +690,8 @@ begin
   -- contradictory, not authoritative.
   if p_provena_enrollment_id is not null
      and p_provena_enrollment_id <> matched.sequence_enrollment_id then
-    return query select 'conflict'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return query select 'conflict'::text, null::uuid, null::uuid, null::uuid,
+      null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -690,8 +702,12 @@ begin
     enrollment.campaign_membership_id,
     matched.company_id,
     matched.person_id,
-    matched.sending_inbox_id
+    matched.sending_inbox_id,
+    enrollment.channel::text,
+    inbox.email::text,
+    matched.provider_lead_id
   from app.sequence_enrollments as enrollment
+  inner join app.sending_inboxes as inbox on inbox.id = matched.sending_inbox_id
   where enrollment.id = matched.sequence_enrollment_id;
 end
 $function$;
