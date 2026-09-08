@@ -62,15 +62,21 @@ const loadedRow = Object.freeze({
   clientReviewedByName: "Sam Whitfield",
   clientReviewedVersion: null,
   clientReviewedVersionId: versionId,
+  companyBrainVersionIsCurrent: null,
+  companyBrainVersionNumber: null,
   companyDomain: "warp.dev",
   currentVersion: storedVersion,
   currentVersionId: versionId,
   jobDescriptionUrl: "https://warp.dev/careers/senior-sdr",
+  jobDescriptionVersionIsCurrent: null,
+  jobDescriptionVersionNumber: null,
   launchedAt: null,
   launchedVersionId: null,
   lockVersion: 4n,
   outcome: "loaded",
   roleBrainApproved: true,
+  roleBrainVersionIsCurrent: null,
+  roleBrainVersionNumber: null,
 });
 
 const olderVersionId = "66666666-6666-4666-8666-666666666666";
@@ -616,5 +622,61 @@ describe("reading the version history", () => {
     expect(await port.loadCampaignSequenceHistory(actor, roleId)).toEqual({
       outcome: "actor_forbidden",
     });
+  });
+});
+
+describe("reading one exact immutable version", () => {
+  it("maps the version and source freshness without consulting the bounded list", async () => {
+    const { execute, port } = repository([
+      {
+        companyBrainVersionIsCurrent: true,
+        companyBrainVersionNumber: 4,
+        jobDescriptionVersionIsCurrent: false,
+        jobDescriptionVersionNumber: 3,
+        outcome: "loaded",
+        roleBrainVersionIsCurrent: true,
+        roleBrainVersionNumber: 7,
+        version: {
+          ...olderVersion,
+          companyBrainVersionId: "77777777-7777-4777-8777-777777777771",
+          jobDescriptionVersionId: "77777777-7777-4777-8777-777777777772",
+          roleBrainVersionId: "77777777-7777-4777-8777-777777777773",
+        },
+      },
+    ]);
+
+    const result = await port.loadCampaignSequenceVersion(
+      actor,
+      roleId,
+      olderVersionId,
+    );
+
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      provenance: {
+        companyBrainVersionIsCurrent: true,
+        companyBrainVersionNumber: 4,
+        jobDescriptionVersionIsCurrent: false,
+        jobDescriptionVersionNumber: 3,
+        roleBrainVersionIsCurrent: true,
+        roleBrainVersionNumber: 7,
+      },
+      version: { id: olderVersionId, versionNumber: 3 },
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      memberId,
+      authUserId,
+      roleId,
+      olderVersionId,
+    ]);
+  });
+
+  it("returns version_not_found without querying for a malformed identifier", async () => {
+    const { execute, port } = repository([]);
+    await expect(
+      port.loadCampaignSequenceVersion(actor, roleId, "not-a-version"),
+    ).resolves.toEqual({ outcome: "version_not_found" });
+    expect(execute).not.toHaveBeenCalled();
   });
 });

@@ -626,6 +626,7 @@ function draftState(
  */
 describe("what a failed draft is called", () => {
   const expected = {
+    campaign_copy_base_stale: "unknown",
     campaign_copy_grounding_invalid: "unknown",
     campaign_copy_output_invalid: "invalidOutput",
     configuration_unavailable: "configuration",
@@ -659,6 +660,37 @@ describe("what a failed draft is called", () => {
       Object.values(expected).filter((failure) => failure !== "unknown"),
     );
     expect(visible.size).toBe(6);
+  });
+});
+
+describe("saved draft source provenance", () => {
+  it("projects source versions and warns when any pinned source moved on", () => {
+    const projected = project(
+      snapshot({
+        currentVersion: version({
+          companyBrainVersionId: "66666666-6666-4666-8666-666666666661",
+          jobDescriptionVersionId: "66666666-6666-4666-8666-666666666662",
+          roleBrainVersionId: "66666666-6666-4666-8666-666666666663",
+        }),
+        currentVersionProvenance: {
+          companyBrainVersionIsCurrent: false,
+          companyBrainVersionNumber: 5,
+          jobDescriptionVersionIsCurrent: true,
+          jobDescriptionVersionNumber: 3,
+          roleBrainVersionIsCurrent: true,
+          roleBrainVersionNumber: 8,
+        },
+      }),
+      roleId,
+      now,
+    );
+
+    expect(projected.currentVersion?.sourceProvenance).toEqual({
+      companyBrainVersionNumber: 5,
+      jobDescriptionVersionNumber: 3,
+      roleBrainVersionNumber: 8,
+      stale: true,
+    });
   });
 });
 

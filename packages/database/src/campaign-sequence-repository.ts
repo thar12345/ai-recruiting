@@ -2,6 +2,7 @@ import type {
   CampaignSequenceActor,
   CampaignSequenceHistorySnapshot,
   CampaignSequencePort,
+  CampaignSequenceSourceProvenanceSnapshot,
   CampaignSequenceSnapshot,
   CampaignStepSnapshot,
   CampaignVersionOrigin,
@@ -56,15 +57,21 @@ const loadKeys = Object.freeze([
   "clientReviewedByName",
   "clientReviewedVersion",
   "clientReviewedVersionId",
+  "companyBrainVersionIsCurrent",
+  "companyBrainVersionNumber",
   "companyDomain",
   "currentVersion",
   "currentVersionId",
   "jobDescriptionUrl",
+  "jobDescriptionVersionIsCurrent",
+  "jobDescriptionVersionNumber",
   "launchedAt",
   "launchedVersionId",
   "lockVersion",
   "outcome",
   "roleBrainApproved",
+  "roleBrainVersionIsCurrent",
+  "roleBrainVersionNumber",
 ] as const);
 
 const historyKeys = Object.freeze([
@@ -358,6 +365,7 @@ function mapSnapshot(
   row: Readonly<Record<string, unknown>>,
 ): CampaignSequenceSnapshot {
   const campaignId = readNullableUuid(row.campaignId);
+  const currentVersion = mapVersion(row.currentVersion);
   // A Role whose campaign has not been opened carries none of the campaign's
   // facts, and a row that carries some of them was not written by the loader.
   if (
@@ -384,7 +392,13 @@ function mapSnapshot(
     // the toolbar; what this adapter owes the caller is a value it can
     // describe, which is a string within the length the column can hold.
     companyDomain: readNullableText(row.companyDomain, maximumDomainLength),
-    currentVersion: mapVersion(row.currentVersion),
+    currentVersion,
+    ...(currentVersion === null ||
+    (currentVersion.roleBrainVersionId === null &&
+      currentVersion.companyBrainVersionId === null &&
+      currentVersion.jobDescriptionVersionId === null)
+      ? {}
+      : { currentVersionProvenance: mapSourceProvenance(row) }),
     currentVersionId: readNullableUuid(row.currentVersionId),
     jobDescriptionUrl: readNullableText(
       row.jobDescriptionUrl,
@@ -401,6 +415,94 @@ function mapSnapshot(
             row.campaignStatus,
             campaignStatuses,
           ),
+  });
+}
+
+const exactVersionKeys = Object.freeze([
+  "companyBrainVersionIsCurrent",
+  "companyBrainVersionNumber",
+  "jobDescriptionVersionIsCurrent",
+  "jobDescriptionVersionNumber",
+  "outcome",
+  "roleBrainVersionIsCurrent",
+  "roleBrainVersionNumber",
+  "version",
+] as const);
+
+function readNullableBoolean(value: unknown): boolean | null {
+  return value === null ? null : readBoolean(value);
+}
+
+function mapSourceProvenance(
+  row: Readonly<Record<string, unknown>>,
+): CampaignSequenceSourceProvenanceSnapshot {
+  return Object.freeze({
+    companyBrainVersionIsCurrent: readNullableBoolean(
+      row.companyBrainVersionIsCurrent,
+    ),
+    companyBrainVersionNumber: readNullableInteger(
+      row.companyBrainVersionNumber,
+      1,
+      maximumVersionNumber,
+    ),
+    jobDescriptionVersionIsCurrent: readNullableBoolean(
+      row.jobDescriptionVersionIsCurrent,
+    ),
+    jobDescriptionVersionNumber: readNullableInteger(
+      row.jobDescriptionVersionNumber,
+      1,
+      maximumVersionNumber,
+    ),
+    roleBrainVersionIsCurrent: readNullableBoolean(
+      row.roleBrainVersionIsCurrent,
+    ),
+    roleBrainVersionNumber: readNullableInteger(
+      row.roleBrainVersionNumber,
+      1,
+      maximumVersionNumber,
+    ),
+  });
+}
+
+async function loadExactVersion(
+  execute: CampaignSequenceQueryExecutor,
+  actorMemberId: string,
+  actorAuthUserId: string,
+  roleId: string,
+  versionId: string,
+) {
+  const rows = await execute`
+    select loaded.outcome, loaded.version_json as "version",
+      loaded.role_brain_version_number as "roleBrainVersionNumber",
+      loaded.company_brain_version_number as "companyBrainVersionNumber",
+      loaded.job_description_version_number as "jobDescriptionVersionNumber",
+      loaded.role_brain_version_is_current as "roleBrainVersionIsCurrent",
+      loaded.company_brain_version_is_current as "companyBrainVersionIsCurrent",
+      loaded.job_description_version_is_current as "jobDescriptionVersionIsCurrent"
+    from private.load_campaign_sequence_version(
+      ${actorMemberId}::pg_catalog.uuid,
+      ${actorAuthUserId}::pg_catalog.uuid,
+      ${roleId}::pg_catalog.uuid,
+      ${versionId}::pg_catalog.uuid
+    ) as loaded
+  `;
+  const row = readSingleRow(rows, exactVersionKeys);
+  const outcomes: ReadonlySet<string> = new Set([
+    "actor_forbidden",
+    "loaded",
+    "role_not_found",
+    "version_not_found",
+  ]);
+  const outcome = readMember<
+    "actor_forbidden" | "loaded" | "role_not_found" | "version_not_found"
+  >(row.outcome, outcomes);
+  if (outcome !== "loaded") return Object.freeze({ outcome });
+  const version = mapVersion(row.version);
+  if (version === null) fail();
+  return Object.freeze({
+    outcome,
+    provenance: mapSourceProvenance(row),
+    version,
   });
 }
 
@@ -487,11 +589,23 @@ export function createCampaignSequenceRepository(
             loaded.company_domain as "companyDomain",
             loaded.current_version_json as "currentVersion",
             loaded.client_reviewed_version_json as "clientReviewedVersion"
+            , exact.role_brain_version_number as "roleBrainVersionNumber"
+            , exact.company_brain_version_number as "companyBrainVersionNumber"
+            , exact.job_description_version_number as "jobDescriptionVersionNumber"
+            , exact.role_brain_version_is_current as "roleBrainVersionIsCurrent"
+            , exact.company_brain_version_is_current as "companyBrainVersionIsCurrent"
+            , exact.job_description_version_is_current as "jobDescriptionVersionIsCurrent"
           from private.load_campaign_sequence(
             ${actorMemberId}::pg_catalog.uuid,
             ${actorAuthUserId}::pg_catalog.uuid,
             ${normalizedRoleId}::pg_catalog.uuid
           ) as loaded
+          left join lateral private.load_campaign_sequence_version(
+            ${actorMemberId}::pg_catalog.uuid,
+            ${actorAuthUserId}::pg_catalog.uuid,
+            ${normalizedRoleId}::pg_catalog.uuid,
+            loaded.current_version_id
+          ) as exact on loaded.current_version_id is not null
         `;
         const row = readSingleRow(rows, loadKeys);
         const outcome = readMember<LoadCampaignSequencePortResult["outcome"]>(
@@ -539,6 +653,35 @@ export function createCampaignSequenceRepository(
         >(row.outcome, loadOutcomes);
         if (outcome !== "loaded") return Object.freeze({ outcome });
         return Object.freeze({ outcome, snapshot: mapHistory(row) });
+      } catch {
+        throw createError();
+      }
+    },
+
+    loadCampaignSequenceVersion: async (
+      actor: CampaignSequenceActor,
+      roleId: string,
+      versionId: string,
+    ) => {
+      try {
+        const actorMemberId = normalizeUuidInput(actor.actorMemberId);
+        const actorAuthUserId = normalizeUuidInput(actor.actorAuthUserId);
+        const normalizedRoleId = normalizeUuidInput(roleId);
+        const normalizedVersionId = normalizeUuidInput(versionId);
+        if (actorMemberId === null || actorAuthUserId === null) fail();
+        if (normalizedRoleId === null) {
+          return Object.freeze({ outcome: "role_not_found" as const });
+        }
+        if (normalizedVersionId === null) {
+          return Object.freeze({ outcome: "version_not_found" as const });
+        }
+        return await loadExactVersion(
+          execute,
+          actorMemberId,
+          actorAuthUserId,
+          normalizedRoleId,
+          normalizedVersionId,
+        );
       } catch {
         throw createError();
       }

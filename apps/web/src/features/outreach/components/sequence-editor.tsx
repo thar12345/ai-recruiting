@@ -412,12 +412,14 @@ export function SequenceEditor({
   // one on screen. The agent rewrites what is saved.
   const storedStepCount = storedSteps.length;
   const storedDayOffsets = storedSteps.map((step) => step.dayOffset);
+  const defaultDayOffsets = [0, 3, 7] as const;
+  const defaultStepKey = (index: number) => `${fieldId}-new-step-${index + 1}`;
 
   const [steps, setSteps] = useState<readonly EditorStep[]>(() =>
     storedSteps.length >= campaignMinimumStepCount
       ? storedSteps.map((step) => newEditorStep(step.id, step.body))
-      : Array.from({ length: campaignMinimumStepCount }, () =>
-          newEditorStep(crypto.randomUUID(), Object.freeze([])),
+      : defaultDayOffsets.map((_, index) =>
+          newEditorStep(defaultStepKey(index), Object.freeze([])),
         ),
   );
   const [dayOffsets, setDayOffsets] = useState<
@@ -427,7 +429,12 @@ export function SequenceEditor({
       ? Object.fromEntries(
           storedSteps.map((step) => [step.id, String(step.dayOffset)]),
         )
-      : {},
+      : Object.fromEntries(
+          defaultDayOffsets.map((offset, index) => [
+            defaultStepKey(index),
+            String(offset),
+          ]),
+        ),
   );
   const [subject, setSubject] = useState<string>(
     () => storedSteps.find((step) => step.position === 1)?.subject ?? "",

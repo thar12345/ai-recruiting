@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   loadCampaignSequence,
   loadCampaignSequenceHistory,
+  loadCampaignSequenceVersion,
   prepareCampaignSequence,
   saveCampaignSequence,
   type CampaignBodySanitizerPort,
@@ -32,6 +33,7 @@ const snapshot: CampaignSequenceSnapshot = Object.freeze({
   clientReviewedVersionId: null,
   companyDomain: null,
   currentVersion: null,
+  currentVersionProvenance: null,
   currentVersionId: null,
   jobDescriptionUrl: null,
   launchedAt: null,
@@ -100,6 +102,9 @@ function port(
           snapshot: historySnapshot,
         }) satisfies LoadCampaignSequenceHistoryPortResult,
       ),
+    loadCampaignSequenceVersion: vi
+      .fn<CampaignSequencePort["loadCampaignSequenceVersion"]>()
+      .mockResolvedValue(Object.freeze({ outcome: "version_not_found" })),
     saveCampaignSequence: vi
       .fn<CampaignSequencePort["saveCampaignSequence"]>()
       .mockResolvedValue(
@@ -469,5 +474,63 @@ describe("reading the version history", () => {
       error: { code: "campaign_sequence_role_not_found", kind: "not_found" },
       ok: false,
     });
+  });
+});
+
+describe("reading one exact immutable version", () => {
+  it("returns the addressed version and its source freshness", async () => {
+    const stored = Object.freeze({
+      authorName: "Sam Whitfield",
+      companyBrainVersionId: null,
+      createdAt: new Date("2026-09-02T15:00:00.000Z"),
+      id: versionId,
+      jobDescriptionVersionId: null,
+      origin: "cpl_edited" as const,
+      roleBrainVersionId: "77777777-7777-4777-8777-777777777777",
+      steps: Object.freeze([]),
+      versionNumber: 2,
+    });
+    const provenance = Object.freeze({
+      companyBrainVersionIsCurrent: null,
+      companyBrainVersionNumber: null,
+      jobDescriptionVersionIsCurrent: null,
+      jobDescriptionVersionNumber: null,
+      roleBrainVersionIsCurrent: false,
+      roleBrainVersionNumber: 1,
+    });
+    const result = await loadCampaignSequenceVersion(
+      port({
+        loadCampaignSequenceVersion: vi.fn().mockResolvedValue({
+          outcome: "loaded",
+          provenance,
+          version: stored,
+        }),
+      }),
+      actor,
+      roleId,
+      versionId,
+    );
+
+    expect(result).toEqual({ ok: true, provenance, version: stored });
+  });
+
+  it("maps a missing exact version to the restore-safe not-found error", async () => {
+    const sequencePort = port();
+    expect(
+      await loadCampaignSequenceVersion(
+        sequencePort,
+        actor,
+        roleId,
+        "not-a-version",
+      ),
+    ).toEqual({
+      error: { code: "campaign_sequence_version_not_found", kind: "not_found" },
+      ok: false,
+    });
+    expect(sequencePort.loadCampaignSequenceVersion).toHaveBeenCalledWith(
+      actor,
+      roleId,
+      "not-a-version",
+    );
   });
 });

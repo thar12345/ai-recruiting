@@ -34,6 +34,7 @@ import {
  * the SQL move together or not at all.
  */
 export const campaignCopyDraftErrorCodes = [
+  "campaign_copy_base_stale",
   "campaign_copy_grounding_invalid",
   "campaign_copy_output_invalid",
   "configuration_unavailable",
@@ -57,7 +58,7 @@ export type CampaignCopyDraftErrorCode =
  */
 export type CampaignCopyDraftFailureCode = Exclude<
   CampaignCopyDraftErrorCode,
-  "workflow_retries_exhausted"
+  "campaign_copy_base_stale" | "workflow_retries_exhausted"
 >;
 
 export type CampaignCopyDraftScope = "sequence" | "step";
@@ -123,6 +124,7 @@ export type CampaignCopyDraftClaim = Readonly<{
   aiRunId: string;
   baseStepPosition: number | null;
   campaignId: string;
+  claimToken: string;
   company: Readonly<{ domain: string | null; name: string }>;
   companyId: string;
   draftId: string;
@@ -143,7 +145,7 @@ export type CampaignCopyDraftClaim = Readonly<{
 }>;
 
 export type ClaimCampaignCopyDraftPortResult =
-  | Readonly<{ outcome: "already_completed" | "not_found" | "stale" }>
+  | Readonly<{ outcome: "already_completed" | "busy" | "not_found" | "stale" }>
   | Readonly<{ claim: CampaignCopyDraftClaim; outcome: "claimed" }>;
 
 /** One step as the run function decided it should be stored. */
@@ -156,6 +158,7 @@ export type CampaignCopyDraftPersistedStep = Readonly<{
 
 export type CompleteCampaignCopyDraftCommand = Readonly<{
   aiRunId: string;
+  claimToken: string;
   costMinor: number;
   inputTokenCount: number;
   jobId: string;
@@ -188,6 +191,7 @@ export interface CampaignCopyDraftPort {
   readonly failCampaignCopyDraft: (
     command: Readonly<{
       aiRunId: string;
+      claimToken: string;
       errorCode: CampaignCopyDraftFailureCode;
       jobId: string;
       retryable: boolean;
@@ -535,7 +539,10 @@ export async function runCampaignCopyDraft(
   if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
   const claimed = await port.claimCampaignCopyDraft(jobId);
   if (claimed.outcome !== "claimed") {
-    return safeRunResult(jobId, claimed.outcome);
+    return safeRunResult(
+      jobId,
+      claimed.outcome === "busy" ? "retryable_failure" : claimed.outcome,
+    );
   }
 
   const { claim } = claimed;
@@ -544,6 +551,7 @@ export async function runCampaignCopyDraft(
   ): Promise<void> => {
     await port.failCampaignCopyDraft({
       aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
       errorCode,
       jobId,
       retryable: false,
@@ -579,6 +587,7 @@ export async function runCampaignCopyDraft(
   if (drafted.outcome === "failed") {
     await port.failCampaignCopyDraft({
       aiRunId: claim.aiRunId,
+      claimToken: claim.claimToken,
       errorCode: drafted.errorCode,
       jobId,
       retryable: drafted.retryable,
@@ -640,6 +649,7 @@ export async function runCampaignCopyDraft(
 
   const completed = await port.completeCampaignCopyDraft({
     aiRunId: claim.aiRunId,
+    claimToken: claim.claimToken,
     costMinor: drafted.costMinor,
     inputTokenCount: drafted.inputTokenCount,
     jobId,

@@ -194,6 +194,7 @@ const claimKeys = [
   "aiRunId",
   "baseStepPosition",
   "campaignId",
+  "claimToken",
   "companyDomain",
   "companyId",
   "companyName",
@@ -233,6 +234,7 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
   const first = rows[0]!;
   if (
     first.outcome === "already_completed" ||
+    first.outcome === "busy" ||
     first.outcome === "not_found" ||
     first.outcome === "stale"
   ) {
@@ -249,6 +251,7 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
   const draftId = readUuid(first.draftId);
   const aiRunId = readUuid(first.aiRunId);
   const campaignId = readUuid(first.campaignId);
+  const claimToken = readUuid(first.claimToken);
   const roleId = readUuid(first.roleId);
   const companyId = readUuid(first.companyId);
   const promptVersionId = readUuid(first.promptVersionId);
@@ -289,6 +292,7 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
     draftId === null ||
     aiRunId === null ||
     campaignId === null ||
+    claimToken === null ||
     roleId === null ||
     companyId === null ||
     promptVersionId === null ||
@@ -327,6 +331,7 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
       row.draftId !== draftId ||
       row.aiRunId !== aiRunId ||
       row.campaignId !== campaignId ||
+      row.claimToken !== claimToken ||
       row.roleId !== roleId ||
       row.companyId !== companyId ||
       row.promptVersionId !== promptVersionId ||
@@ -367,6 +372,7 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
       aiRunId,
       baseStepPosition: first.baseStepPosition as number | null,
       campaignId,
+      claimToken,
       company: Object.freeze({
         domain: companyDomain,
         name: first.companyName,
@@ -514,6 +520,7 @@ export function createCampaignCopyDraftRepository(
         const rows = await execute`
           select outcome, job_id as "jobId", draft_id as "draftId",
             ai_run_id as "aiRunId", campaign_id as "campaignId",
+            claim_token as "claimToken",
             role_id as "roleId", company_id as "companyId",
             prompt_version_id as "promptVersionId", model,
             prompt_template as "promptTemplate",
@@ -541,9 +548,11 @@ export function createCampaignCopyDraftRepository(
       try {
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
         if (
           jobId === null ||
           aiRunId === null ||
+          claimToken === null ||
           command.steps.length < 2 ||
           command.steps.length > 3 ||
           !Number.isSafeInteger(command.inputTokenCount) ||
@@ -566,6 +575,7 @@ export function createCampaignCopyDraftRepository(
             version_number as "versionNumber", step_count as "stepCount"
           from private.complete_campaign_copy_draft(
             ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
             ${JSON.stringify(steps)}::pg_catalog.jsonb,
             ${JSON.stringify(command.unverifiedSpans)}::pg_catalog.jsonb,
             ${JSON.stringify(command.output)}::pg_catalog.jsonb,
@@ -582,6 +592,7 @@ export function createCampaignCopyDraftRepository(
     async failCampaignCopyDraft(
       command: Readonly<{
         aiRunId: string;
+        claimToken: string;
         errorCode: CampaignCopyDraftFailureCode;
         jobId: string;
         retryable: boolean;
@@ -590,9 +601,11 @@ export function createCampaignCopyDraftRepository(
       try {
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
         if (
           jobId === null ||
           aiRunId === null ||
+          claimToken === null ||
           !failureCodes.has(command.errorCode)
         ) {
           return Object.freeze({ outcome: "not_found" });
@@ -600,6 +613,7 @@ export function createCampaignCopyDraftRepository(
         const rows = await execute`
           select outcome from private.fail_campaign_copy_draft(
             ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
             ${command.errorCode satisfies CampaignCopyDraftFailureCode}::pg_catalog.text,
             ${command.retryable}::pg_catalog.bool
           )

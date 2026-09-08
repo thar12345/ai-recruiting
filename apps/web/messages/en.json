@@ -2306,6 +2306,14 @@
             "restored": "Restored"
           }
         },
+        "provenance": {
+          "title": "Draft sources",
+          "staleTitle": "A draft source has moved on",
+          "staleDescription": "The saved copy is unchanged. Review it against the newer source before client approval.",
+          "roleBrain": "Role Brain v{version, number}",
+          "companyBrain": "Company Brain v{version, number}",
+          "jobDescription": "JD v{version, number}"
+        },
         "steps": {
           "stepLabel": "Step {step, number}",
           "day": "Day {day, number}",

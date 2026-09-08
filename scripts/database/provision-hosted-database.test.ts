@@ -521,6 +521,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 76"]),
     version: "20260908021000",
   }),
+  Object.freeze({
+    filename: "20260908130000_campaign_sequence_audit_fixes.sql",
+    name: "campaign_sequence_audit_fixes",
+    statements: Object.freeze(["select 77"]),
+    version: "20260908130000",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it
@@ -660,8 +666,8 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260908021000",
-                minimum_runtime_revision: "20260908021000",
+                current_revision: "20260908130000",
+                minimum_runtime_revision: "20260908130000",
               },
             ],
           };
@@ -722,7 +728,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260908021000",
+              minimum_runtime_revision: "20260908130000",
             },
           ],
         };
@@ -815,8 +821,8 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260908021000";
-    revision = "20260908021000";
+    floor = "20260908130000";
+    revision = "20260908130000";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -833,8 +839,8 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260908021000";
-    revision = "20260908021000";
+    floor = "20260908130000";
+    revision = "20260908130000";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );

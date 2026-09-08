@@ -295,6 +295,36 @@ describe("the collapsed sequence line", () => {
   });
 });
 
+describe("draft source provenance", () => {
+  it("shows the pinned source versions and a warning when one is stale", () => {
+    renderWithIntl(
+      <SequenceCard
+        preview={previewContext}
+        view={view(
+          { dayOffsets: [0, 3, 7], kind: "unreviewed", stepCount: 3 },
+          {
+            currentVersion: version({
+              sourceProvenance: {
+                companyBrainVersionNumber: 5,
+                jobDescriptionVersionNumber: 3,
+                roleBrainVersionNumber: 8,
+                stale: true,
+              },
+            }),
+          },
+        )}
+      />,
+    );
+
+    expect(screen.getByText(sequence.provenance.staleTitle)).toBeVisible();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Role Brain v8");
+    expect(status).toHaveTextContent("Company Brain v5");
+    expect(status).toHaveTextContent("JD v3");
+    expect(status).toHaveTextContent(sequence.provenance.staleDescription);
+  });
+});
+
 describe("the expanded sequence card", () => {
   // The read-only list is what a CPL sees when the card cannot be edited. A
   // Brain that is a draft again after an edit is that state with copy already

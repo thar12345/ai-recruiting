@@ -16,6 +16,7 @@ const ids = {
   aiRun: "66666666-6666-4666-8666-666666666666",
   authUser: "11111111-1111-4111-8111-111111111111",
   campaign: "44444444-4444-4444-8444-444444444444",
+  claim: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
   company: "77777777-7777-4777-8777-777777777777",
   correlation: "88888888-8888-4888-8888-888888888888",
   draft: "99999999-9999-4999-8999-999999999999",
@@ -54,6 +55,7 @@ function claim(
     aiRunId: ids.aiRun,
     baseStepPosition: null,
     campaignId: ids.campaign,
+    claimToken: ids.claim,
     company: { domain: "warp.example", name: "Warp" },
     companyId: ids.company,
     draftId: ids.draft,
@@ -171,6 +173,7 @@ function port(overrides: Partial<CampaignCopyDraftPort> = {}) {
 describe("campaign copy draft error codes", () => {
   it("states the set the SQL allow-list and the column constraint hold", () => {
     expect([...campaignCopyDraftErrorCodes]).toEqual([
+      "campaign_copy_base_stale",
       "campaign_copy_grounding_invalid",
       "campaign_copy_output_invalid",
       "configuration_unavailable",
@@ -232,6 +235,8 @@ describe("requesting a campaign copy draft", () => {
     ["campaign_locked", "campaign_locked"],
     ["company_brain_pending", "company_brain_pending"],
     ["draft_in_flight", "campaign_copy_draft_conflict"],
+    ["idempotency_conflict", "campaign_copy_draft_conflict"],
+    ["invalid_request", "campaign_copy_draft_conflict"],
     ["prompt_unavailable", "campaign_copy_draft_unavailable"],
     ["role_brain_not_approved", "role_brain_not_approved"],
     ["role_not_found", "campaign_copy_draft_role_not_found"],
@@ -304,6 +309,25 @@ describe("running one campaign copy draft attempt", () => {
     },
   );
 
+  it("turns a busy lease into a retryable result without asking the provider", async () => {
+    const database = port({
+      claimCampaignCopyDraft: vi.fn().mockResolvedValue({ outcome: "busy" }),
+    });
+    const provider = drafter(succeeded(validSteps));
+
+    const result = await runCampaignCopyDraft(
+      database,
+      provider,
+      sanitizer(),
+      ids.job,
+    );
+
+    expect(result).toMatchObject({ outcome: "retryable_failure" });
+    expect(provider.draft).not.toHaveBeenCalled();
+    expect(database.completeCampaignCopyDraft).not.toHaveBeenCalled();
+    expect(database.failCampaignCopyDraft).not.toHaveBeenCalled();
+  });
+
   it("treats a job id that is not a UUID as not found", async () => {
     const database = port();
     const result = await runCampaignCopyDraft(
@@ -332,6 +356,7 @@ describe("running one campaign copy draft attempt", () => {
     expect(result).toMatchObject({ outcome: "retryable_failure" });
     expect(database.failCampaignCopyDraft).toHaveBeenCalledWith({
       aiRunId: ids.aiRun,
+      claimToken: ids.claim,
       errorCode: "provider_unknown_failure",
       jobId: ids.job,
       retryable: true,
@@ -357,6 +382,7 @@ describe("running one campaign copy draft attempt", () => {
       expect(result).toMatchObject({ outcome });
       expect(database.failCampaignCopyDraft).toHaveBeenCalledWith({
         aiRunId: ids.aiRun,
+        claimToken: ids.claim,
         errorCode,
         jobId: ids.job,
         retryable,
@@ -394,6 +420,7 @@ describe("running one campaign copy draft attempt", () => {
     expect(result).toMatchObject({ outcome: "failed" });
     expect(database.failCampaignCopyDraft).toHaveBeenCalledWith({
       aiRunId: ids.aiRun,
+      claimToken: ids.claim,
       errorCode: "campaign_copy_output_invalid",
       jobId: ids.job,
       retryable: false,
@@ -413,6 +440,7 @@ describe("running one campaign copy draft attempt", () => {
     expect(result).toMatchObject({ outcome: "failed" });
     expect(database.failCampaignCopyDraft).toHaveBeenCalledWith({
       aiRunId: ids.aiRun,
+      claimToken: ids.claim,
       errorCode: "campaign_copy_output_invalid",
       jobId: ids.job,
       retryable: false,
@@ -443,6 +471,7 @@ describe("running one campaign copy draft attempt", () => {
     expect(result).toMatchObject({ outcome: "failed" });
     expect(database.failCampaignCopyDraft).toHaveBeenCalledWith({
       aiRunId: ids.aiRun,
+      claimToken: ids.claim,
       errorCode: "campaign_copy_grounding_invalid",
       jobId: ids.job,
       retryable: false,

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   loadCampaignSequence,
   loadCampaignSequenceHistory,
+  loadCampaignSequenceVersion,
   requestCampaignCopyDraft,
   saveCampaignSequence,
 } from "@provena/application";
@@ -193,6 +194,24 @@ export async function saveCampaignSequenceAction(
   if (!input.success)
     return state({ code: "invalid-request", status: "error" });
 
+  const current = await executeSequenceCommand((database) =>
+    loadCampaignSequence(
+      database,
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      input.data.roleId,
+    ),
+  );
+  if (current === null) {
+    return state({ code: "unavailable", status: "error" });
+  }
+  if (!current.ok) {
+    if (current.error.code === "campaign_sequence_forbidden") {
+      redirect("/not-authorized");
+    }
+    return state({ code: "not-found", status: "error" });
+  }
+  const sourceVersion = current.snapshot.currentVersion;
+
   const result = await executeSequenceCommand((database) =>
     saveCampaignSequence(database, campaignBodySanitizer, {
       actorAuthUserId: actor.authUserId,
@@ -206,8 +225,17 @@ export async function saveCampaignSequenceAction(
       // Nothing else writes a version yet, so every save from this editor is a
       // person editing. The agent and a restore carry their own origins.
       origin: "cpl_edited",
-      // Provenance is what a draft was written against, and nothing drafts yet.
-      provenance: null,
+      // Human edits preserve the source pins of the copy they modify. The save
+      // still compares the posted current pointer, so a concurrent edit cannot
+      // attach these pins to a different version.
+      provenance:
+        sourceVersion === null
+          ? null
+          : Object.freeze({
+              companyBrainVersionId: sourceVersion.companyBrainVersionId,
+              jobDescriptionVersionId: sourceVersion.jobDescriptionVersionId,
+              roleBrainVersionId: sourceVersion.roleBrainVersionId,
+            }),
       restoredFromVersionId: null,
       roleId: input.data.roleId,
       steps: input.data.steps,
@@ -363,27 +391,29 @@ export async function restoreCampaignSequenceVersionAction(
   if (!input.success)
     return state({ code: "invalid-request", status: "error" });
 
-  const history = await executeSequenceCommand((database) =>
-    loadCampaignSequenceHistory(
+  const sourceResult = await executeSequenceCommand((database) =>
+    loadCampaignSequenceVersion(
       database,
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
       input.data.roleId,
+      input.data.versionId,
     ),
   );
-  if (history === null) return state({ code: "unavailable", status: "error" });
-  if (!history.ok) {
-    if (history.error.code === "campaign_sequence_forbidden") {
+  if (sourceResult === null)
+    return state({ code: "unavailable", status: "error" });
+  if (!sourceResult.ok) {
+    if (sourceResult.error.code === "campaign_sequence_forbidden") {
       redirect("/not-authorized");
     }
-    return state({ code: "not-found", status: "error" });
+    return state({
+      code:
+        sourceResult.error.code === "campaign_sequence_version_not_found"
+          ? "restore-source-missing"
+          : "not-found",
+      status: "error",
+    });
   }
-
-  const source = history.snapshot.versions.find(
-    (version) => version.id === input.data.versionId,
-  );
-  if (source === undefined) {
-    return state({ code: "restore-source-missing", status: "error" });
-  }
+  const source = sourceResult.version;
   if (source.steps.length === 0) {
     return state({ code: "restore-source-empty", status: "error" });
   }

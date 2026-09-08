@@ -3,7 +3,7 @@
 -- reloaded in the claim -- never carried in the event.
 begin;
 
-select plan(30);
+select plan(33);
 
 select ok(
   exists (
@@ -554,6 +554,63 @@ select is(
   (select requested.outcome from redraft_request as requested),
   'created',
   'a redraft that says what is wrong is written'
+);
+
+select is(
+  (
+    select replayed.outcome
+    from base_version
+    cross join lateral private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000007011',
+      '00000000-0000-4000-8000-000000007001',
+      '00000000-0000-4000-8000-000000007031',
+      'step', base_version.version_id, 2::smallint, '[0, 3]'::jsonb, 'manual',
+      '["too_generic", "weak_subject"]'::jsonb,
+      'It reads like a template.', 'Lead with the build system.',
+      '00000000-0000-4000-8000-0000000070a7',
+      '00000000-0000-4000-8000-0000000070f8'
+    ) as replayed
+  ),
+  'replayed',
+  'an exact replay keeps the original draft request identity'
+);
+
+select is(
+  (
+    select replayed.outcome
+    from base_version
+    cross join lateral private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000007011',
+      '00000000-0000-4000-8000-000000007001',
+      '00000000-0000-4000-8000-000000007031',
+      'step', base_version.version_id, 2::smallint, '[0, 7]'::jsonb, 'manual',
+      '["too_generic", "weak_subject"]'::jsonb,
+      'It reads like a template.', 'Lead with the build system.',
+      '00000000-0000-4000-8000-0000000070a7',
+      '00000000-0000-4000-8000-0000000070f8'
+    ) as replayed
+  ),
+  'idempotency_conflict',
+  'the requested offsets are part of draft idempotency identity'
+);
+
+select is(
+  (
+    select replayed.outcome
+    from base_version
+    cross join lateral private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000007011',
+      '00000000-0000-4000-8000-000000007001',
+      '00000000-0000-4000-8000-000000007031',
+      'step', base_version.version_id, 2::smallint, '[0, 3]'::jsonb, 'manual',
+      '["too_generic", "weak_subject"]'::jsonb,
+      'The subject is generic.', 'Lead with the build system.',
+      '00000000-0000-4000-8000-0000000070a7',
+      '00000000-0000-4000-8000-0000000070f8'
+    ) as replayed
+  ),
+  'idempotency_conflict',
+  'feedback and redraft instructions are part of draft idempotency identity'
 );
 
 select is(

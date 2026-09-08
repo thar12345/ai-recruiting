@@ -15,6 +15,7 @@ const ids = {
   aiRun: "66666666-6666-4666-8666-666666666666",
   authUser: "11111111-1111-4111-8111-111111111111",
   campaign: "44444444-4444-4444-8444-444444444444",
+  claim: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
   company: "77777777-7777-4777-8777-777777777777",
   correlation: "88888888-8888-4888-8888-888888888888",
   draft: "99999999-9999-4999-8999-999999999999",
@@ -91,6 +92,7 @@ const claimHeader = {
   aiRunId: ids.aiRun,
   baseStepPosition: null,
   campaignId: ids.campaign,
+  claimToken: ids.claim,
   companyDomain: "warp.example",
   companyId: ids.company,
   companyName: "Warp",
@@ -294,6 +296,7 @@ describe("campaign copy draft repository", () => {
       await expect(
         port.completeCampaignCopyDraft({
           aiRunId: ids.aiRun,
+          claimToken: ids.claim,
           costMinor: 4,
           inputTokenCount: 10,
           jobId: ids.job,
@@ -321,6 +324,7 @@ describe("campaign copy draft repository", () => {
     await expect(
       port.failCampaignCopyDraft({
         aiRunId: ids.aiRun,
+        claimToken: ids.claim,
         // The dead-letter code belongs to the workflow, not to an attempt, and
         // `fail_campaign_copy_draft` raises 22023 on it.
         errorCode: "workflow_retries_exhausted" as never,
@@ -337,6 +341,7 @@ describe("campaign copy draft repository", () => {
     await expect(
       port.failCampaignCopyDraft({
         aiRunId: ids.aiRun,
+        claimToken: ids.claim,
         errorCode: "campaign_copy_grounding_invalid",
         jobId: ids.job,
         retryable: false,
@@ -431,6 +436,7 @@ describe("campaign copy draft SQL casts", () => {
       (port) =>
         port.completeCampaignCopyDraft({
           aiRunId: ids.aiRun,
+          claimToken: ids.claim,
           costMinor: 4,
           inputTokenCount: 10,
           jobId: ids.job,
@@ -466,6 +472,7 @@ describe("campaign copy draft SQL casts", () => {
       (port) =>
         port.failCampaignCopyDraft({
           aiRunId: ids.aiRun,
+          claimToken: ids.claim,
           errorCode: "provider_timeout",
           jobId: ids.job,
           retryable: true,

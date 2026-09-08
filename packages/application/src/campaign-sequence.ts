@@ -63,6 +63,15 @@ export type CampaignVersionSnapshot = Readonly<{
   versionNumber: number;
 }>;
 
+export type CampaignSequenceSourceProvenanceSnapshot = Readonly<{
+  companyBrainVersionNumber: number | null;
+  companyBrainVersionIsCurrent: boolean | null;
+  jobDescriptionVersionNumber: number | null;
+  jobDescriptionVersionIsCurrent: boolean | null;
+  roleBrainVersionNumber: number | null;
+  roleBrainVersionIsCurrent: boolean | null;
+}>;
+
 export type CampaignSequenceSnapshot = Readonly<{
   campaignId: string | null;
   clientReviewedAt: Date | null;
@@ -81,6 +90,8 @@ export type CampaignSequenceSnapshot = Readonly<{
   companyDomain: string | null;
   /** Null while the Role's campaign has not been opened. */
   currentVersion: CampaignVersionSnapshot | null;
+  /** Source pins for the current version, including whether each has moved on. */
+  currentVersionProvenance?: CampaignSequenceSourceProvenanceSnapshot | null;
   currentVersionId: string | null;
   /**
    * `screens.md` SC9. The Role's job description address, for the toolbar's
@@ -131,6 +142,16 @@ export type LoadCampaignSequenceHistoryPortResult =
  * truncated list as the whole story.
  */
 export const campaignVersionHistoryLimit = 50;
+
+export type LoadCampaignSequenceVersionPortResult =
+  | Readonly<{
+      outcome: "loaded";
+      provenance: CampaignSequenceSourceProvenanceSnapshot;
+      version: CampaignVersionSnapshot;
+    }>
+  | Readonly<{
+      outcome: "actor_forbidden" | "role_not_found" | "version_not_found";
+    }>;
 
 /** One step as the editor posted it, before sanitisation. */
 export type CampaignSequenceStepDraft = Readonly<{
@@ -206,6 +227,11 @@ export interface CampaignSequencePort {
     actor: CampaignSequenceActor,
     roleId: string,
   ) => Promise<LoadCampaignSequenceHistoryPortResult>;
+  readonly loadCampaignSequenceVersion: (
+    actor: CampaignSequenceActor,
+    roleId: string,
+    versionId: string,
+  ) => Promise<LoadCampaignSequenceVersionPortResult>;
   readonly saveCampaignSequence: (
     command: SaveCampaignSequencePortCommand,
   ) => Promise<SaveCampaignSequencePortResult>;
@@ -281,6 +307,57 @@ export async function loadCampaignSequenceHistory(
       return Object.freeze({ error: sequenceForbidden, ok: false });
     case "role_not_found":
       return Object.freeze({ error: sequenceRoleNotFound, ok: false });
+  }
+}
+
+export type LoadCampaignSequenceVersionResult =
+  | Readonly<{
+      ok: true;
+      provenance: CampaignSequenceSourceProvenanceSnapshot;
+      version: CampaignVersionSnapshot;
+    }>
+  | Readonly<{
+      error:
+        | CampaignSequenceForbidden
+        | CampaignSequenceRoleNotFound
+        | Readonly<{
+            code: "campaign_sequence_version_not_found";
+            kind: "not_found";
+          }>;
+      ok: false;
+    }>;
+
+/** Read one exact immutable version without depending on the bounded history page. */
+export async function loadCampaignSequenceVersion(
+  port: CampaignSequencePort,
+  actor: CampaignSequenceActor,
+  roleId: string,
+  versionId: string,
+): Promise<LoadCampaignSequenceVersionResult> {
+  const result = await port.loadCampaignSequenceVersion(
+    actor,
+    roleId,
+    versionId,
+  );
+  switch (result.outcome) {
+    case "loaded":
+      return Object.freeze({
+        ok: true,
+        provenance: result.provenance,
+        version: result.version,
+      });
+    case "actor_forbidden":
+      return Object.freeze({ error: sequenceForbidden, ok: false });
+    case "role_not_found":
+      return Object.freeze({ error: sequenceRoleNotFound, ok: false });
+    case "version_not_found":
+      return Object.freeze({
+        error: Object.freeze({
+          code: "campaign_sequence_version_not_found",
+          kind: "not_found",
+        }),
+        ok: false,
+      });
   }
 }
 

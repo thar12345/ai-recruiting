@@ -75,6 +75,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "normalize",
   "num_nonnulls",
   "octet_length",
+  "pg_advisory_xact_lock",
   "pg_attribute",
   "pg_auth_members",
   "pg_constraint",

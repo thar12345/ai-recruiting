@@ -82,9 +82,12 @@ are sanitised by `packages/domain/src/campaign-copy` before they reach the
 command, and a coarse markup check in the database refuses a tag outside `p`,
 `br`, `a`, `ul` and `li` as a backstop. The Sequence card on the Role Outreach
 tab reads the stored sequence and, once the Role Brain is approved and the
-campaign is not launched, is the editor: an active Member writes two or three
-steps by hand and saves them through `saveCampaignSequenceAction`, and every
-save appends a version. The body is a hand-built `contenteditable` with a link
+campaign is not launched, is the editor: an active Member starts with three
+steps on days 0, 3 and 7, may keep two or three, and saves them through
+`saveCampaignSequenceAction`; every material save appends a version. Human
+edits preserve the source pointers carried by the version they edit. The card
+names those Role Brain, Company Brain and JD versions and warns when one is no
+longer current. The body is a hand-built `contenteditable` with a link
 and a bullet-list button, and with one-click inserts for the Role's job
 description address and the Company's website whenever
 `private.load_campaign_sequence` carries them: it projects the address only
@@ -98,10 +101,12 @@ and the document's own markup when it cannot, and the server sanitiser is the
 authority either way: an unregistered variable, a link that is not `https:` or
 `mailto:`, a missing subject on the first step and two steps on the same day are
 refused by name against the field at fault, and a stale lock version is refused
-as a conflict that names whoever saved first and overwrites nothing. Every
-version the campaign has had is listed in the card's history sheet through
-`private.load_campaign_sequence_versions`, which reads the newest fifty and says
-when it left older ones behind; a version is readable there, and restorable.
+as a conflict that names whoever saved first and overwrites nothing. The card's
+history sheet reads the newest fifty through
+`private.load_campaign_sequence_versions` and says when it left older ones
+behind. `private.load_campaign_sequence_version` point-reads any exact older
+version under the same active-Member and Role authorization, including for
+restore.
 Restoring appends rather than rewinds: the Server Action takes a version
 identifier, re-reads that version's steps from the database rather than trusting
 anything the browser posted, and writes them through the same
@@ -174,7 +179,12 @@ no tools, and puts the result through the same sanitiser and policy a manual
 save uses. Output the schema rejects, and copy the grounding validator refuses —
 an invented link, a compensation figure, an anti-pattern, a claim to know the
 recipient — persist no version; proper nouns the sources lack are recorded on
-the draft row rather than refused. The card names six failure states of its own
+the draft row rather than refused. Draft request identity includes offsets and
+feedback/instructions, and requests serialize with first human saves per Role.
+Claims carry a two-minute lease and exact token; expired work is reclaimable,
+only the current token may complete or fail, and completion rechecks the exact
+base version. A late result becomes `campaign_copy_base_stale` and cannot
+overwrite newer human copy. The card names six failure states of its own
 — configuration missing, provider out of credit, refusal, timeout, invalid
 output and retries exhausted — and everything else reads as one "could not
 finish"; every one of them keeps writing the sequence by hand open.

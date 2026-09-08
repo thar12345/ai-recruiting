@@ -4,7 +4,7 @@
 -- through a direct insert, which is what a hand-crafted request would reach.
 begin;
 
-select plan(58);
+select plan(67);
 
 select ok(
   exists (
@@ -23,6 +23,27 @@ select ok(
 
 select is(
   (
+    select pg_catalog.count(*)::integer
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid in (
+      pg_catalog.to_regprocedure(
+        'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
+        || 'jsonb,text,jsonb,text,text,uuid,uuid)'
+      ),
+      pg_catalog.to_regprocedure(
+        'private.save_campaign_sequence(uuid,uuid,uuid,bigint,uuid,jsonb,text,'
+        || 'uuid,jsonb,text,uuid)'
+      )
+    )
+      and function_row.prosrc like '%pg_advisory_xact_lock%'
+      and function_row.prosrc like '%campaign-role:%'
+  ),
+  2,
+  'first save and first draft creation serialize on the same Role lock'
+);
+
+select is(
+  (
     select pg_catalog.array_agg(
       function_row.proname
       || ':' || pg_catalog.pg_get_userbyid(function_row.proowner)
@@ -34,14 +55,14 @@ select is(
     where function_row.oid in (
       pg_catalog.to_regprocedure('private.claim_campaign_copy_draft(uuid)'),
       pg_catalog.to_regprocedure(
-        'private.complete_campaign_copy_draft(uuid,uuid,jsonb,jsonb,jsonb,'
+        'private.complete_campaign_copy_draft(uuid,uuid,uuid,jsonb,jsonb,jsonb,'
         || 'integer,integer,bigint)'
       ),
       pg_catalog.to_regprocedure(
         'private.dead_letter_campaign_copy_draft(uuid)'
       ),
       pg_catalog.to_regprocedure(
-        'private.fail_campaign_copy_draft(uuid,uuid,text,boolean)'
+        'private.fail_campaign_copy_draft(uuid,uuid,uuid,text,boolean)'
       ),
       pg_catalog.to_regprocedure(
         'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
@@ -77,10 +98,10 @@ select is(
     from pg_catalog.unnest(
       array[
         'private.claim_campaign_copy_draft(uuid)',
-        'private.complete_campaign_copy_draft(uuid,uuid,jsonb,jsonb,jsonb,'
+        'private.complete_campaign_copy_draft(uuid,uuid,uuid,jsonb,jsonb,jsonb,'
         || 'integer,integer,bigint)',
         'private.dead_letter_campaign_copy_draft(uuid)',
-        'private.fail_campaign_copy_draft(uuid,uuid,text,boolean)'
+        'private.fail_campaign_copy_draft(uuid,uuid,uuid,text,boolean)'
       ]
     ) as signatures(signature)
     where pg_catalog.has_function_privilege(
@@ -103,10 +124,10 @@ select ok(
     cross join pg_catalog.unnest(
       array[
         'private.claim_campaign_copy_draft(uuid)',
-        'private.complete_campaign_copy_draft(uuid,uuid,jsonb,jsonb,jsonb,'
+        'private.complete_campaign_copy_draft(uuid,uuid,uuid,jsonb,jsonb,jsonb,'
         || 'integer,integer,bigint)',
         'private.dead_letter_campaign_copy_draft(uuid)',
-        'private.fail_campaign_copy_draft(uuid,uuid,text,boolean)',
+        'private.fail_campaign_copy_draft(uuid,uuid,uuid,text,boolean)',
         'private.request_campaign_copy_draft(uuid,uuid,uuid,text,uuid,smallint,'
         || 'jsonb,text,jsonb,text,text,uuid,uuid)'
       ]
@@ -653,7 +674,9 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
+  'sequence', (select campaign_row.current_version_id from app.campaigns as campaign_row
+    where campaign_row.role_id = '00000000-0000-4000-8000-000000006031'),
+  null, '[0, 3]'::jsonb, 'manual', null, null, null,
   '00000000-0000-4000-8000-0000000060b1',
   '00000000-0000-4000-8000-0000000060f8'
 ) as created;
@@ -847,8 +870,8 @@ select is(
     cross join lateral private.claim_campaign_copy_draft(created.job_id)
       as claimed
   ),
-  'stale',
-  'a second claim of the same delivery finds nothing to run'
+  'busy',
+  'a second claim cannot overlap the active lease'
 );
 
 -- ---------------------------------------------------------------------------
@@ -857,10 +880,11 @@ select is(
 
 select throws_ok(
   format(
-    $fail$select private.fail_campaign_copy_draft(%L::uuid, %L::uuid,
+    $fail$select private.fail_campaign_copy_draft(%L::uuid, %L::uuid, %L::uuid,
       'not_a_registered_code', false)$fail$,
     (select created.job_id from requested_draft as created),
-    (select created.ai_run_id from requested_draft as created)
+    (select created.ai_run_id from requested_draft as created),
+    (select claimed.claim_token from claimed_draft as claimed limit 1)
   ),
   '22023',
   'Campaign copy failure input is invalid.',
@@ -869,10 +893,11 @@ select throws_ok(
 
 select throws_ok(
   format(
-    $fail$select private.fail_campaign_copy_draft(%L::uuid, %L::uuid,
+    $fail$select private.fail_campaign_copy_draft(%L::uuid, %L::uuid, %L::uuid,
       'workflow_retries_exhausted', false)$fail$,
     (select created.job_id from requested_draft as created),
-    (select created.ai_run_id from requested_draft as created)
+    (select created.ai_run_id from requested_draft as created),
+    (select claimed.claim_token from claimed_draft as claimed limit 1)
   ),
   '22023',
   'Campaign copy failure input is invalid.',
@@ -884,7 +909,9 @@ select is(
     select failed.outcome
     from requested_draft as created
     cross join lateral private.fail_campaign_copy_draft(
-      created.job_id, created.ai_run_id, 'provider_timeout', true
+      created.job_id, created.ai_run_id,
+      (select claimed.claim_token from claimed_draft as claimed limit 1),
+      'provider_timeout', true
     ) as failed
   ),
   'failed',
@@ -922,7 +949,10 @@ select is(
     select failed.outcome
     from requested_draft as created
     cross join lateral private.fail_campaign_copy_draft(
-      created.job_id, created.ai_run_id, 'campaign_copy_grounding_invalid', false
+      created.job_id, created.ai_run_id,
+      (select job_row.claim_token from app.job_runs as job_row
+        where job_row.id = created.job_id),
+      'campaign_copy_grounding_invalid', false
     ) as failed
   ),
   'failed',
@@ -948,11 +978,11 @@ select is(
     select replayed.outcome
     from requested_draft as created
     cross join lateral private.fail_campaign_copy_draft(
-      created.job_id, created.ai_run_id, 'provider_refused', false
+      created.job_id, created.ai_run_id, null, 'provider_refused', false
     ) as replayed
   ),
-  'replayed',
-  'a second failure for a settled draft changes nothing'
+  'not_found',
+  'a settled draft cannot be failed without its expired claim token'
 );
 
 -- ---------------------------------------------------------------------------
@@ -994,6 +1024,8 @@ from second_draft as created
 cross join lateral private.complete_campaign_copy_draft(
   created.job_id,
   created.ai_run_id,
+  (select job_row.claim_token from app.job_runs as job_row
+    where job_row.id = created.job_id),
   '[{"dayOffset":0,"subject":"A role at Warp","body":"<p>Opening.</p>",
      "variables":[]},
     {"dayOffset":3,"subject":null,"body":"<p>Following up.</p>",
@@ -1073,19 +1105,20 @@ select is(
 
 select is(
   (
-    select replayed.outcome || ':' || (replayed.version_id = completed.version_id)::text
+    select replayed.outcome
     from second_draft as created
     cross join completed_draft as completed
     cross join lateral private.complete_campaign_copy_draft(
       created.job_id,
       created.ai_run_id,
+      null,
       '[{"dayOffset":0,"subject":"Different","body":"<p>Different.</p>"},
         {"dayOffset":3,"body":"<p>Also different.</p>"}]'::jsonb,
       '[]'::jsonb, '{"steps":[]}'::jsonb, 1, 1, 1
     ) as replayed
   ),
-  'replayed:true',
-  'a replayed completion answers with the version it wrote and appends no second one'
+  'stale',
+  'a settled draft cannot be completed without its expired claim token'
 );
 
 -- A draft whose copy matches the current version must not append a version,
@@ -1097,7 +1130,8 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
+  'sequence', (select completed.version_id from completed_draft as completed),
+  null, '[0, 3]'::jsonb, 'manual', '["too_long"]'::jsonb, null, null,
   '00000000-0000-4000-8000-0000000060b4',
   '00000000-0000-4000-8000-0000000060fb'
 ) as created;
@@ -1121,6 +1155,8 @@ select is(
     cross join lateral private.complete_campaign_copy_draft(
       created.job_id,
       created.ai_run_id,
+      (select job_row.claim_token from app.job_runs as job_row
+        where job_row.id = created.job_id),
       '[{"dayOffset":0,"subject":"A role at Warp","body":"<p>Opening.</p>",
          "variables":[]},
         {"dayOffset":3,"subject":null,"body":"<p>Following up.</p>",
@@ -1154,7 +1190,9 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
+  'sequence', (select campaign_row.current_version_id from app.campaigns as campaign_row
+    where campaign_row.role_id = '00000000-0000-4000-8000-000000006031'),
+  null, '[0, 3]'::jsonb, 'manual', '["too_long"]'::jsonb, null, null,
   '00000000-0000-4000-8000-0000000060b5',
   '00000000-0000-4000-8000-0000000060fc'
 ) as created;
@@ -1211,7 +1249,9 @@ from private.request_campaign_copy_draft(
   '00000000-0000-4000-8000-000000006011',
   '00000000-0000-4000-8000-000000006001',
   '00000000-0000-4000-8000-000000006031',
-  'sequence', null, null, '[0, 3]'::jsonb, 'manual', null, null, null,
+  'sequence', (select campaign_row.current_version_id from app.campaigns as campaign_row
+    where campaign_row.role_id = '00000000-0000-4000-8000-000000006031'),
+  null, '[0, 3]'::jsonb, 'manual', '["too_long"]'::jsonb, null, null,
   '00000000-0000-4000-8000-0000000060b6',
   '00000000-0000-4000-8000-0000000060fd'
 ) as created;
@@ -1377,6 +1417,166 @@ select throws_ok(
   '23505',
   null,
   'a second in-flight draft for the same campaign is refused by the index'
+);
+
+-- ---------------------------------------------------------------------------
+-- Claim fencing and a human save racing a draft completion
+-- ---------------------------------------------------------------------------
+
+create temporary table first_audit_claim on commit drop as
+select claimed.*
+from pending_draft as created
+cross join lateral private.claim_campaign_copy_draft(created.job_id) as claimed;
+
+select is(
+  (
+    select claimed.outcome || ':' || (claimed.claim_token is not null)::text
+      || ':' || job_row.execution_attempt_count::text
+    from first_audit_claim as claimed
+    join app.job_runs as job_row on job_row.id = claimed.job_id
+    limit 1
+  ),
+  'claimed:true:1',
+  'a claim receives a token, lease and first execution-attempt count'
+);
+
+select is(
+  (
+    select claimed.outcome
+    from pending_draft as created
+    cross join lateral private.claim_campaign_copy_draft(created.job_id) as claimed
+  ),
+  'busy',
+  'an active lease refuses an overlapping worker with a controlled busy outcome'
+);
+
+update app.job_runs as job_row
+set lease_expires_at = pg_catalog.transaction_timestamp() - interval '1 second'
+from pending_draft as created
+where job_row.id = created.job_id;
+
+create temporary table recovered_audit_claim on commit drop as
+select claimed.*
+from pending_draft as created
+cross join lateral private.claim_campaign_copy_draft(created.job_id) as claimed;
+
+select is(
+  (
+    select recovered.outcome
+      || ':' || (recovered.claim_token <> first_claim.claim_token)::text
+      || ':' || job_row.execution_attempt_count::text
+    from recovered_audit_claim as recovered
+    cross join first_audit_claim as first_claim
+    join app.job_runs as job_row on job_row.id = recovered.job_id
+    limit 1
+  ),
+  'claimed:true:2',
+  'an expired lease is recovered under a fresh token and attempt count'
+);
+
+select is(
+  (
+    select completed.outcome || ':' || job_row.status::text
+      || ':' || (job_row.claim_token = recovered.claim_token)::text
+    from pending_draft as created
+    cross join first_audit_claim as first_claim
+    cross join recovered_audit_claim as recovered
+    cross join lateral private.complete_campaign_copy_draft(
+      created.job_id, created.ai_run_id, first_claim.claim_token,
+      '[{"dayOffset":0,"subject":"Old","body":"<p>Old.</p>","variables":[]},
+        {"dayOffset":3,"subject":null,"body":"<p>Old follow-up.</p>",
+         "variables":[]}]'::jsonb,
+      '[]'::jsonb, '{"steps":[]}'::jsonb, 1, 1, 1
+    ) as completed
+    join app.job_runs as job_row on job_row.id = created.job_id
+    limit 1
+  ),
+  'stale:processing:true',
+  'an expired worker token cannot settle or disturb the recovered claim'
+);
+
+create temporary table audit_human_save on commit drop as
+select saved.*
+from app.campaigns as campaign_row
+join app.campaign_versions as source_version
+  on source_version.id = campaign_row.current_version_id
+cross join lateral private.save_campaign_sequence(
+  '00000000-0000-4000-8000-000000006011',
+  '00000000-0000-4000-8000-000000006001',
+  '00000000-0000-4000-8000-000000006031',
+  campaign_row.lock_version,
+  campaign_row.current_version_id,
+  '[{"dayOffset":0,"subject":"Human copy","body":"<p>Human opening.</p>"},
+    {"dayOffset":3,"subject":null,"body":"<p>Human follow-up.</p>"}]'::jsonb,
+  'cpl_edited', null,
+  pg_catalog.jsonb_build_object(
+    'roleBrainVersionId', source_version.role_brain_version_id,
+    'companyBrainVersionId', source_version.company_brain_version_id,
+    'jobDescriptionVersionId', source_version.job_description_version_id
+  ),
+  'campaign-audit-human-save',
+  '00000000-0000-4000-8000-0000000060d1'
+) as saved
+where campaign_row.role_id = '00000000-0000-4000-8000-000000006031';
+
+select is(
+  (select saved.outcome from audit_human_save as saved),
+  'saved',
+  'a human save may finish while an earlier draft is leased'
+);
+
+select is(
+  (
+    select loaded.role_brain_version_number::text
+      || ':' || loaded.company_brain_version_number::text
+      || ':' || loaded.job_description_version_number::text
+      || ':' || loaded.role_brain_version_is_current::text
+      || ':' || loaded.company_brain_version_is_current::text
+      || ':' || loaded.job_description_version_is_current::text
+    from audit_human_save as saved
+    cross join lateral private.load_campaign_sequence_version(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006031', saved.version_id
+    ) as loaded
+  ),
+  '1:1:1:true:true:true',
+  'a human edit preserves and exposes the agent source provenance and freshness'
+);
+
+select is(
+  (
+    select completed.outcome
+    from pending_draft as created
+    cross join lateral private.complete_campaign_copy_draft(
+      created.job_id, created.ai_run_id,
+      (select recovered.claim_token from recovered_audit_claim as recovered limit 1),
+      '[{"dayOffset":0,"subject":"Stale agent","body":"<p>Stale.</p>","variables":[]},
+        {"dayOffset":3,"subject":null,"body":"<p>Stale follow-up.</p>",
+         "variables":[]}]'::jsonb,
+      '[]'::jsonb, '{"steps":[]}'::jsonb, 1, 1, 1
+    ) as completed
+  ),
+  'stale',
+  'a draft based on older copy cannot complete over a newer human version'
+);
+
+select is(
+  (
+    select (campaign_row.current_version_id = saved.version_id)::text
+      || ':' || draft_row.status || ':' || draft_row.error_code
+      || ':' || pg_catalog.count(version_row.id)::text
+    from audit_human_save as saved
+    cross join pending_draft as created
+    join app.campaigns as campaign_row on campaign_row.id = created.campaign_id
+    join app.campaign_copy_drafts as draft_row on draft_row.id = created.draft_id
+    join app.campaign_versions as version_row
+      on version_row.campaign_id = campaign_row.id
+    group by campaign_row.current_version_id, saved.version_id,
+      draft_row.status, draft_row.error_code
+  ),
+  'true:failed:campaign_copy_base_stale:2',
+  'stale completion keeps the human pointer and persists no agent version'
 );
 
 rollback;

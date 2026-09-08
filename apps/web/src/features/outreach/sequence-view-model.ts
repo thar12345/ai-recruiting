@@ -5,6 +5,7 @@ import type {
   CampaignCopyDraftStateSnapshot,
   CampaignSequenceHistorySnapshot,
   CampaignSequenceSnapshot,
+  CampaignSequenceSourceProvenanceSnapshot,
   CampaignVersionOrigin,
   CampaignVersionSnapshot,
 } from "@provena/application";
@@ -59,6 +60,7 @@ export type CampaignDraftFailure = (typeof campaignDraftFailures)[number];
  * compiler genuinely cannot know about.
  */
 const failureByErrorCode = {
+  campaign_copy_base_stale: "unknown",
   campaign_copy_grounding_invalid: "unknown",
   campaign_copy_output_invalid: "invalidOutput",
   configuration_unavailable: "configuration",
@@ -176,8 +178,16 @@ export type CampaignSequenceVersionView = Readonly<{
   createdAt: string;
   id: string;
   origin: CampaignVersionOrigin;
+  sourceProvenance?: CampaignSequenceSourceProvenanceView | null;
   steps: readonly CampaignSequenceStepView[];
   versionNumber: number;
+}>;
+
+export type CampaignSequenceSourceProvenanceView = Readonly<{
+  companyBrainVersionNumber: number | null;
+  jobDescriptionVersionNumber: number | null;
+  roleBrainVersionNumber: number | null;
+  stale: boolean;
 }>;
 
 /**
@@ -419,6 +429,7 @@ function toStepViews(
 function toVersionView(
   sanitizer: CampaignBodySanitizerPort,
   version: CampaignVersionSnapshot | null,
+  provenance: CampaignSequenceSourceProvenanceSnapshot | null = null,
 ): CampaignSequenceVersionView | null {
   if (version === null) return null;
   return Object.freeze({
@@ -426,6 +437,22 @@ function toVersionView(
     createdAt: version.createdAt.toISOString(),
     id: version.id,
     origin: version.origin,
+    sourceProvenance:
+      provenance === null ||
+      (version.roleBrainVersionId === null &&
+        version.companyBrainVersionId === null &&
+        version.jobDescriptionVersionId === null)
+        ? null
+        : Object.freeze({
+            companyBrainVersionNumber: provenance.companyBrainVersionNumber,
+            jobDescriptionVersionNumber: provenance.jobDescriptionVersionNumber,
+            roleBrainVersionNumber: provenance.roleBrainVersionNumber,
+            stale: [
+              provenance.roleBrainVersionIsCurrent,
+              provenance.companyBrainVersionIsCurrent,
+              provenance.jobDescriptionVersionIsCurrent,
+            ].some((current) => current === false),
+          }),
     steps: toStepViews(sanitizer, version),
     versionNumber: version.versionNumber,
   });
@@ -520,7 +547,11 @@ export function toCampaignSequenceView(
     clientReview: toClientReview(snapshot, reviewedVersion),
     clientReviewedVersionId: snapshot.clientReviewedVersionId,
     companyBrainPending,
-    currentVersion: toVersionView(sanitizer, snapshot.currentVersion),
+    currentVersion: toVersionView(
+      sanitizer,
+      snapshot.currentVersion,
+      snapshot.currentVersionProvenance ?? null,
+    ),
     currentVersionId: snapshot.currentVersionId,
     draft:
       draft === null
