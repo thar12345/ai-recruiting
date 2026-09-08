@@ -201,6 +201,28 @@ describe("the send handler", () => {
     });
   });
 
+  it("passes the provider's own step through for the command to corroborate", async () => {
+    // The command resolves an execution only where this agrees with its own
+    // release history. If this field never arrived the agreement rule would be
+    // unreachable in production while still looking implemented in the command.
+    const fake = store();
+    await createSendConfirmationHandler({ store: fake.port }).applyMatched(
+      context({ envelope: envelope({ stepOrdinal: 2 }) }),
+    );
+    expect(fake.calls.sends[0]?.providerStep).toBe(2);
+  });
+
+  it("sends no step rather than a default when the provider omits one", async () => {
+    // A defaulted step would be corroborated against the earliest unclaimed
+    // execution and could agree with it by coincidence, resolving an execution
+    // on a value the provider never sent.
+    const fake = store();
+    await createSendConfirmationHandler({ store: fake.port }).applyMatched(
+      context({ envelope: envelope({ stepOrdinal: null }) }),
+    );
+    expect(fake.calls.sends[0]?.providerStep).toBeNull();
+  });
+
   it("attributes a send that does carry a message id", async () => {
     // The positive half: proves the null above comes from the absent id rather
     // than from the handler never attributing at all.
