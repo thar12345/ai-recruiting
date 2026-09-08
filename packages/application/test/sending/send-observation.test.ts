@@ -105,6 +105,8 @@ function store(
     enrollment?: SendEnrollmentSnapshot;
     sendOutcome?: SendConfirmationOutcome;
     sendSnapshotMissing?: boolean;
+    /** The day the command says it counted against. `undefined` means agreeing. */
+    sendingDay?: string | null;
     settleOutcome?: Awaited<
       ReturnType<SendingFactStore["settleAttribution"]>
     >["outcome"];
@@ -137,7 +139,8 @@ function store(
         calls.sends.push(request);
         return {
           outcome: options.sendOutcome ?? "recorded",
-          sendingDay: policyDay,
+          sendingDay:
+            options.sendingDay === undefined ? policyDay : options.sendingDay,
         };
       },
       recordSequenceCompleted: async (request) => {
@@ -274,6 +277,45 @@ describe("the send handler", () => {
       freezeContactedAt: null,
       freezeFirstSentAt: null,
     });
+  });
+
+  it("refuses when the command counted the send against a different day", async () => {
+    // The two days are computed under different locks. Disagreement means the
+    // send was counted against an allowance the plan did not assume, which is
+    // silent unless the returned day is actually read.
+    const fake = store({ sendingDay: "2026-09-20" });
+    const result = await createSendConfirmationHandler({
+      store: fake.port,
+    }).applyMatched(context());
+    expect(result).toEqual({
+      errorCode: "sending_send_day_disagreement",
+      outcome: "rejected",
+      permanent: true,
+    });
+    // The write already happened and stays durable; it is the delivery that
+    // fails, so replay must still find the fact recorded.
+    expect(fake.calls.sends).toHaveLength(1);
+  });
+
+  it("applies when both computations of the day agree", async () => {
+    // The positive half: proves the comparison is a real gate rather than the
+    // handler ignoring the returned day, which is how it read before.
+    const fake = store({ sendingDay: policyDay });
+    expect(
+      await createSendConfirmationHandler({ store: fake.port }).applyMatched(
+        context(),
+      ),
+    ).toEqual({ outcome: "applied" });
+  });
+
+  it("applies when the command reports no day to compare", async () => {
+    // A null day is the no-ledger-row case, not a disagreement.
+    const fake = store({ sendingDay: null });
+    expect(
+      await createSendConfirmationHandler({ store: fake.port }).applyMatched(
+        context(),
+      ),
+    ).toEqual({ outcome: "applied" });
   });
 
   it("refuses permanently when the plan cannot resolve the policy zone", async () => {

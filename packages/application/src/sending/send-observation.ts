@@ -294,7 +294,21 @@ export function createSendConfirmationHandler(
       switch (result.outcome) {
         case "duplicate":
         case "recorded":
-          return applied;
+          // The command owns the sending day and computes it under its own lock;
+          // this slice computes one too, from a snapshot read outside that lock.
+          // They can only differ if the policy moved between the two, which
+          // means the send was counted against an allowance the plan did not
+          // assume — a real race, not a hypothetical, and silent if unchecked.
+          //
+          // The fact stays durable and applied; what fails is the DELIVERY, so a
+          // human sees it before more sends are released against a day nobody
+          // agrees on. Permanent, because re-reading reaches the same
+          // disagreement, and safe to dead-letter after a successful write
+          // because replay is keyed on the observation and answers `duplicate`.
+          return result.sendingDay !== null &&
+            result.sendingDay !== plan.value.sendingDay
+            ? rejected("sending_send_day_disagreement", true)
+            : applied;
         case "attribution_conflict":
         case "observation_mismatch":
           // The evidence and the row disagree. A retry re-reads the same rows
