@@ -302,11 +302,11 @@
     "PUB-07": {
       "linear": "PRO-104",
       "agent": "integrated_validator",
-      "path": "/private/tmp/provena-outreach-sending",
-      "branch": "feat/publish-export-contracts",
+      "path": "/private/tmp/provena-outreach-export-storage",
+      "branch": "feat/publish-heyreach-exports",
       "base": "69c358915e5f0a4685e8e79c103d46c5fc2d54cd",
-      "state": "Clean application-only immutable export orchestrator; independent81 tests, owner84 app plus5 domain tests/typecheck/lint passed. No adapter/route/SQL; M6 waits M5.",
-      "head": "1cb8b7e8d37893c629616856db8a462ddf0e048a",
+      "state": "M6 green. Migration applies from scratch: 42601 quoted, suppression Company resolved through app.campaigns, audit insert corrected. Out-of-scope exportSummary/exportId reverted (publicationKeys exact-key match would throw). authorize_heyreach_export_object no longer re-derives auth.uid() in a definer owned by provena_migrator, which lacks auth schema usage and made the bucket authorize nothing; the storage.objects policies supply the subject, matching authorize_intake_transcript_object. Suite 42 drives those policies, and adds the suppression coverage the population's Company resolution depends on plus an SQL nothing_to_export case. Two Playwright specs that had never passed now do: the fixture lacked the SET option on provena_web and mis-shaped the port results, so not_created surfaced as export_outcome_unknown. pnpm db:reset clean, db:test 2370 across 58 suites, check:foundation exit 0, backup:recovery:smoke passed, test:e2e 155+1+12 exit 0.",
+      "head": "723bc98",
       "handoff": "/private/tmp/provena-pub-07-handoff.md",
       "storagePreparation": {
         "path": "/private/tmp/provena-outreach-export-storage",
@@ -452,6 +452,7 @@
     }
   },
   "observations": [
+    "Database foundation is not deterministic: `test:worker-foundation` failed on PR319 head 015c0ce and passed unchanged on rerun, on a three-file test-only diff that job does not read. Leading candidate is `verifyLocalSupabaseTopology`, whose four loopback port probes carry a 1s socket timeout and are started concurrently with every non-loopback address probe; a loopback `timed-out` is then treated exactly like `refused` and the whole topology is `unsafe`, though the module's own comment keeps timer expiry as non-evidence. Unproven without the runtime lease. Do not extend the timeout or retry the gate; that is an owner decision. Latent, not the CI cause: the lane asserts a global count of zero pending/processing rows for its two event types and claims by type, so it assumes exclusive ownership of `company-brain.generate.requested.v1` and `role-sending.setup.requested.v1` on a shared stack.",
     "Root checkout pnpm check was stopped during formatting because it recursively scanned unrelated pre-existing .claude worktrees; no files were changed. Rerun exact checks in clean detached baseline worktree.",
     "Manual historical spike scripts are not registered by application/build/test/runtime; do not execute them. New proof tooling must not inherit their historical limits or secret-output/capture behavior.",
     "Baseline CI scan false positive independently confirmed by the Enrichment agent: call-gate schema-field prose in b98890a line164, not a credential. Added only that historical fingerprint to the existing baseline; current prose reworded without changing the contract.",

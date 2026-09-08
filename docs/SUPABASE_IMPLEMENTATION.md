@@ -102,7 +102,8 @@ supabase/
 │   ├── 20260907045029_improve_strategy_filter_coverage.sql
 │   ├── 20260907051537_launch_requires_verified_email.sql
 │   ├── 20260907053807_contact_enrichment_ledger.sql
-│   └── 20260907085155_provider_connection_probe_crust.sql
+│   ├── 20260907085155_provider_connection_probe_crust.sql
+│   └── 20260907103253_heyreach_export.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -422,13 +423,13 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260907085155`, adding the protected Crust discovery
-lease, scoped probe observation, monotonic billing stop and active-pair Settings
-summary. The database runtime floor and worker minimum remain `20260907053807`,
-which adds fenced Contact Enrichment work and atomic settlement. The web minimum remains `20260907051537`, which makes the
-Launch membership operand email-eligible and replaces the sending summary
-scalar with its exact six-status count object. The web runtime requires that
-new read shape. Protected publication and scoped snapshot reads remain at
+The checked maximum and web minimum are `20260907103253`, adding immutable
+HeyReach export commit/replay/download and same-snapshot Members export history.
+The database runtime floor and worker minimum remain `20260907053807`, which
+adds fenced Contact Enrichment work and atomic settlement. The intervening
+`20260907085155` adds the protected Crust discovery lease, observation, billing
+stop and Settings summary. The web also retains the `20260907051537` Launch
+email-eligible operand and exact six-status count shape. Protected publication and scoped snapshot reads remain at
 `20260907023923`. The intervening `20260907045029` adds the inactive
 Strategy generation v6 Filter-coverage refinement without changing those read
 contracts. Role Brain diff claims,
@@ -940,21 +941,69 @@ Supabase documents Vault as Public Alpha, so live-token use has a hard productio
 
 ### Storage implementation
 
-The transcript migration creates the first private bucket; the other rows are
-reserved target contracts:
+The transcript and M6 migrations create the two private buckets below. Imports
+and integration-artifacts remain reserved target contracts:
 
 | Bucket                  | Path convention                                         | Initial limits                                                       |
 | ----------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
 | `intake-transcripts`    | `<company_id>/<role_id>/<artifact_id>/transcript.<ext>` | 900,000 bytes; `.txt`, `.md`, or `.vtt` with matching text MIME only |
+| `heyreach-exports`      | `<company_id>/<role_id>/<artifact_id>/heyreach-v1.csv`  | 5 MiB; `text/csv`, insert-only immutable objects                     |
 | `imports`               | `<company_id>/<import_id>/<sanitized_name>`             | 10 MiB; CSV/plain text only                                          |
 | `integration-artifacts` | `<provider>/<company_id>/<artifact_id>/<name>`          | 20 MiB; generated CSV/JSON/text artifacts only                       |
 
-The live `intake-transcripts` policies call a fixed security-definer active-Member/Role ownership check and authenticated browser uploads use user-scoped Storage calls. The server validates filename, size, MIME, UTF-8, parse safety, and checksum before upload; the protected database command then commits `file_artifacts`, `intake_transcripts`, and `transcript_lines` atomically. If the metadata command fails, the server attempts to delete the uploaded object. A later reconciliation job remains responsible for objects left by interrupted cleanup. The other bucket rows are target contracts and remain uncreated.
+The live `intake-transcripts` policies call a fixed security-definer active-Member/Role ownership check and authenticated browser uploads use user-scoped Storage calls. The server validates filename, size, MIME, UTF-8, parse safety, and checksum before upload; the protected database command then commits `file_artifacts`, `intake_transcripts`, and `transcript_lines` atomically. If the metadata command fails, the server attempts to delete the uploaded object. A later reconciliation job remains responsible for objects left by interrupted cleanup. The imports and integration-artifacts bucket rows remain uncreated.
 
 pgTAP and authenticated browser tests prove the transcript path is scoped to an
 active Member and matching Role/Company, invalid paths and metadata fail closed,
 and accepted VTT bytes round-trip through private Storage without becoming
 publicly enumerable.
+
+M6's `heyreach-exports` bucket has only authenticated INSERT and SELECT policies.
+Each policy supplies `auth.uid()` as the `p_auth_user_id` argument to
+`private.authorize_heyreach_export_object(uuid,text,text)`, which binds that
+subject to an active Member and the exact Company/Role/artifact path. As in
+`authorize_intake_transcript_object`, the function does not re-derive the subject
+in-body: it is `security definer` owned by `provena_migrator`, which holds no
+`auth` schema usage, and the policies are its only reachable callers because
+`authenticated` has EXECUTE but no usage on schema `private`. INSERT can precede
+metadata commit on a fresh path while the Role/Company/campaign permits a new
+export. SELECT requires an immutable committed same-Role artifact; archived
+committed history remains readable. There is no UPDATE/DELETE policy, signed
+URL, orphan download, overwrite or cleanup. The SSR adapter checks actual bytes
+against the committed size and SHA-256, cancelling reads past the bounded size.
+Both bucket bytes and exported metadata are included in backup classification.
+
+M6 exact function catalogue (all owned by `provena_migrator`, empty search path):
+
+| Signature in `private`                                                               | Runtime EXECUTE                   |
+| ------------------------------------------------------------------------------------ | --------------------------------- |
+| `load_heyreach_export_replay(uuid,uuid,uuid,jsonb,uuid)`                             | `provena_web`                     |
+| `load_heyreach_export_candidates(uuid,uuid,uuid,jsonb)`                              | `provena_web`                     |
+| `create_heyreach_export(uuid,uuid,uuid,jsonb,jsonb,uuid,text,text,bigint,uuid,uuid)` | `provena_web`                     |
+| `load_heyreach_export_download(uuid,uuid,uuid,uuid)`                                 | `provena_web`                     |
+| `load_heyreach_exports(uuid,uuid,uuid)`                                              | `provena_web`                     |
+| `authorize_heyreach_export_object(uuid,text,text)`                                   | `authenticated` only              |
+| `heyreach_export_scope(jsonb)`                                                       | none; internal validation         |
+| `heyreach_export_request_hash(uuid,jsonb)`                                           | none; internal canonical hashing  |
+| `heyreach_export_population(uuid,jsonb)`                                             | none; internal locked population  |
+| `heyreach_export_receipt(uuid,jsonb)`                                                | none; internal receipt projection |
+| `protect_heyreach_export_artifact()`                                                 | none; trigger only                |
+
+M6 replaces `load_campaign_members(uuid,uuid,uuid,integer,integer)` without
+changing its `provena_web` grant or same-snapshot DTO. One aggregate per member
+projects `exportedAt`; awaiting LinkedIn members precede exported members within
+their protected batch/status rank before OFFSET/LIMIT. Explicit repeat exports
+never multiply rows or totals.
+
+`exports_immutable` and `export_rows_immutable` reuse
+`reject_immutable_product_row()`. `file_artifacts_heyreach_immutable` invokes
+`protect_heyreach_export_artifact()` and blocks update/delete of an OLD HeyReach
+artifact and UPDATE conversion of another purpose into HeyReach. Other artifact
+workflows keep their existing guards. Migrations recreate these guards during
+isolated recovery; backup restores the classified immutable rows and original
+objects, with no runtime privilege to disable a guard. No retention sweeper is
+introduced. Actual local SQL/Storage and recovery acceptance is required before
+release; source declarations and fake tests do not establish that evidence.
 
 ## Database tests
 
@@ -1208,6 +1257,14 @@ Create the reusable infrastructure foundation in this order:
     model or seeded connection is added. Only MAX advances; runtime minima stay
     at their prior revisions. A missing database function remains unavailable
     rather than allowing an unguarded provider request.
+
+38. the HeyReach export revision `20260907103253`, adding campaign-scoped UUID
+    request identity and canonical hash to immutable exports, five web protected
+    signatures and the private 5 MiB CSV bucket. It composes factual export
+    history into the existing Members snapshot and global ordering. MAX and web
+    minimum advance; worker and database runtime minima remain unchanged. The
+    guarded action and original-byte attachment route are wired; PUB08 owns the
+    later sheet/control. No HeyReach API or candidate pipeline transition occurs.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

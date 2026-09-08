@@ -131,6 +131,7 @@ test("restores and clears exact classified Storage objects with in-memory creden
       { bytes: 3, path: archivePath, sha256: "d".repeat(64) },
     ],
     storageBuckets: [
+      { disposition: "exported", name: "heyreach-exports", objects: [] },
       {
         disposition: "exported",
         name: "intake-transcripts",
@@ -160,17 +161,25 @@ test("restores and clears exact classified Storage objects with in-memory creden
         return {
           status: 0,
           stdout: JSON.stringify({
-            Buckets: [{ Name: "intake-transcripts" }],
+            Buckets: [
+              { Name: "heyreach-exports" },
+              { Name: "intake-transcripts" },
+            ],
           }),
         };
       }
       if (operation.includes("s3api list-objects-v2")) {
-        return { status: 0, stdout: JSON.stringify({ Contents: objects }) };
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            Contents: operation.includes("heyreach-exports") ? [] : objects,
+          }),
+        };
       }
       if (operation.includes("s3api put-object")) {
         objects.push({
-          ETag: storageManifest.storageBuckets[0]!.objects[0]!.etag,
-          Key: storageManifest.storageBuckets[0]!.objects[0]!.key,
+          ETag: storageManifest.storageBuckets[1]!.objects[0]!.etag,
+          Key: storageManifest.storageBuckets[1]!.objects[0]!.key,
           Size: 3,
         });
         return { status: 0, stdout: "{}" };

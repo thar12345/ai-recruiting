@@ -1,3 +1,4 @@
+import { verifyHeyReachExportDatabaseAccess } from "./verify-heyreach-export-database-access.ts";
 import { verifyEnrichmentConnectionDatabaseAccess } from "./verify-enrichment-connection-database-access.ts";
 import { randomUUID } from "node:crypto";
 import { verifyEnrichmentDatabaseAccess } from "./verify-enrichment-database-access.ts";
@@ -139,7 +140,67 @@ interface SendingPolicyRow {
 const sendingSyncFixtureMailboxes: readonly SendingSyncFixtureMailbox[] =
   Object.freeze(["first", "second", "third"]);
 
-function fail(): never {
+export const workerFoundationCheckMarker = "provena_worker_foundation_check";
+
+/**
+ * A refusal is opaque without saying which check refused, and a CI log is the
+ * one place a fixture address, envelope or connection string must never reach.
+ * Both names and values therefore pass a strict allowlist that admits the
+ * statuses, outcomes, reason codes and counts these comparisons already hold
+ * and withholds anything else, so widening a call site cannot widen the output.
+ */
+const safeDiagnosticValue = /^[A-Za-z0-9][A-Za-z0-9 .,:/_-]{0,79}$/u;
+const withheldDiagnosticValue = "withheld";
+
+export interface WorkerFoundationRefusal {
+  readonly check: string;
+  readonly expected: string | null;
+  readonly found: string | null;
+}
+
+function diagnosticValue(value: string): string {
+  return safeDiagnosticValue.test(value) ? value : withheldDiagnosticValue;
+}
+
+export function formatWorkerFoundationRefusal(
+  check: string,
+  detail?: Readonly<{ expected: string; found: string }>,
+): string {
+  const named = `${workerFoundationCheckMarker}:${diagnosticValue(check)}`;
+  return detail === undefined
+    ? named
+    : `${named} expected=${diagnosticValue(detail.expected)} found=${diagnosticValue(detail.found)}`;
+}
+
+/**
+ * Only this lane's own fixed marker line is readable; nothing else on stderr
+ * is. A swallowed stage failure still marks the run before cleanup adds its
+ * own, so the first marker is the earliest refusal rather than the last.
+ */
+export function parseWorkerFoundationRefusal(
+  stderr: string,
+): WorkerFoundationRefusal | null {
+  const matched =
+    /(?:^|\n)provena_worker_foundation_check:([A-Za-z0-9][A-Za-z0-9 .,:/_-]{0,79})(?: expected=([A-Za-z0-9][A-Za-z0-9 .,:/_-]{0,79}) found=([A-Za-z0-9][A-Za-z0-9 .,:/_-]{0,79}))?\r?(?:\n|$)/u.exec(
+      stderr,
+    );
+  if (matched === null) return null;
+  return {
+    check: matched[1] ?? "",
+    expected: matched[2] ?? null,
+    found: matched[3] ?? null,
+  };
+}
+
+/**
+ * Names the refusing check on stderr, then throws the unchanged fixed message.
+ * What each caller enforces is untouched; only what it reports is not.
+ */
+function fail(
+  check: string,
+  detail?: Readonly<{ expected: string; found: string }>,
+): never {
+  console.error(formatWorkerFoundationRefusal(check, detail));
   throw new Error(failureMessage);
 }
 
@@ -147,7 +208,12 @@ async function requireReadyTopology(
   runtime: Parameters<typeof verifyLocalSupabaseTopology>[0],
 ): Promise<void> {
   const topology = await verifyLocalSupabaseTopology(runtime);
-  if (!("state" in topology) || topology.state !== "ready") fail();
+  if (!("state" in topology) || topology.state !== "ready")
+    fail("supabase_topology_ready", {
+      expected: "ready",
+      found:
+        "state" in topology ? topology.state : `failure:${topology.failure}`,
+    });
 }
 
 function createFixture(
@@ -195,7 +261,11 @@ async function requireNoClaimableRows(owner: Client): Promise<void> {
          )`,
       [[...dispatchableEventTypes]],
     );
-    if (result.rows[0]?.row_count !== "0") fail();
+    if (result.rows[0]?.row_count !== "0")
+      fail("outbox_free_of_lane_event_types", {
+        expected: "0",
+        found: result.rows[0]?.row_count ?? "no_row",
+      });
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -328,7 +398,10 @@ async function requireFixturesAbsent(
       tasks.rows[0]?.row_count !== "0" ||
       effects.rows[0]?.row_count !== "0"
     ) {
-      fail();
+      fail("lane_fixtures_absent", {
+        expected: "events 0, tasks 0, effects 0",
+        found: `events ${events.rows[0]?.row_count ?? "no_row"}, tasks ${tasks.rows[0]?.row_count ?? "no_row"}, effects ${effects.rows[0]?.row_count ?? "no_row"}`,
+      });
     }
     await owner.query("commit");
   } catch (error) {
@@ -412,7 +485,11 @@ async function lapseProviderEffectLease(
          and effect_row.status = 'processing'`,
       [identity.scope, identity.idempotencyKey],
     );
-    if (result.rowCount !== 1) fail();
+    if (result.rowCount !== 1)
+      fail("provider_effect_lease_lapsed", {
+        expected: "1 row",
+        found: `${result.rowCount ?? 0} rows`,
+      });
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -426,7 +503,11 @@ function providerEffectIdentityFor(subjectId: string): ProviderEffectIdentity {
     provider: "instantly",
     subjectId,
   });
-  if (!identity.ok) fail();
+  if (!identity.ok)
+    fail("provider_effect_identity_derived", {
+      expected: "ok",
+      found: identity.error.code,
+    });
   return identity.value;
 }
 
@@ -487,7 +568,10 @@ async function requireOnePerformAcrossConnections(
         (losers[0]?.outcome === "confirmed" && losers[0].replayed)
       )
     ) {
-      fail();
+      fail("provider_effect_one_winner_under_race", {
+        expected: "performed 1, winners 1, losers 1",
+        found: `performed ${performed}, winners ${winners.length}, losers ${losers.length}, loser outcome ${losers[0]?.outcome ?? "none"}`,
+      });
     }
   } finally {
     await second.close();
@@ -524,7 +608,11 @@ async function requireAmbiguityVisible(
     },
     { leaseSeconds, now: new Date() },
   );
-  if (result.outcome !== "ambiguous") fail();
+  if (result.outcome !== "ambiguous")
+    fail("provider_effect_ambiguous_outcome", {
+      expected: "ambiguous",
+      found: result.outcome,
+    });
 
   const row = await readProviderEffectRow(owner, identity);
   if (
@@ -532,7 +620,10 @@ async function requireAmbiguityVisible(
     row.state !== "ambiguous" ||
     row.reason_code !== "provider_exposes_no_queryable_resource"
   ) {
-    fail();
+    fail("provider_effect_ambiguity_row", {
+      expected: "processing, ambiguous, provider_exposes_no_queryable_resource",
+      found: `${row?.status ?? "no_row"}, ${row?.state ?? "none"}, ${row?.reason_code ?? "none"}`,
+    });
   }
 }
 
@@ -565,7 +656,10 @@ async function verifyProviderEffects(
         `Provider effect conformance: ${failure.name}: ${failure.detail ?? ""}`,
       );
     }
-    fail();
+    fail("provider_effect_conformance", {
+      expected: `${results.length} scenarios, 0 failed`,
+      found: `${results.length} scenarios, ${failures.length} failed`,
+    });
   }
 
   await requireOnePerformAcrossConnections(worker, createSubjectId());
@@ -704,7 +798,13 @@ async function readSendingSyncInbox(
      where inbox_row.id = $1::uuid`,
     [sendingInboxId],
   );
-  return rows[0] ?? fail();
+  return (
+    rows[0] ??
+    fail("sending_inbox_row_readable", {
+      expected: "1 row",
+      found: `${rows.length} rows`,
+    })
+  );
 }
 
 async function readSendingSyncDomain(
@@ -723,7 +823,13 @@ async function readSendingSyncDomain(
      where domain_row.id = $1::uuid`,
     [sendingDomainId],
   );
-  return rows[0] ?? fail();
+  return (
+    rows[0] ??
+    fail("sending_domain_row_readable", {
+      expected: "1 row",
+      found: `${rows.length} rows`,
+    })
+  );
 }
 
 async function countDomainMappingsFor(
@@ -760,7 +866,11 @@ async function readGlobalConnection(
      ${globalInstantlyConnection}`,
     [],
   );
-  if (rows.length > 1) fail();
+  if (rows.length > 1)
+    fail("global_connection_row_unique", {
+      expected: "at most 1 row",
+      found: `${rows.length} rows`,
+    });
   return rows[0] ?? null;
 }
 
@@ -798,7 +908,10 @@ async function requireCasePolicy(owner: Client): Promise<void> {
     policy?.minimum_warmup_hours !== sendingSyncCasePolicy.minimumWarmupHours ||
     policy.minimum_health_score !== sendingSyncCasePolicy.minimumHealthScore
   ) {
-    fail();
+    fail("sending_policy_matches_shared_cases", {
+      expected: `1 row, ${sendingSyncCasePolicy.minimumWarmupHours} warm-up hours, ${sendingSyncCasePolicy.minimumHealthScore} health score`,
+      found: `${rows.length} rows, ${policy?.minimum_warmup_hours ?? "none"} warm-up hours, ${policy?.minimum_health_score ?? "none"} health score`,
+    });
   }
 }
 
@@ -815,9 +928,15 @@ async function requireRuntimeRefusal(
     await attempt();
   } catch (error) {
     if (error instanceof RuntimeDatabaseError) return;
-    fail();
+    fail("adapter_refuses_with_runtime_error", {
+      expected: "RuntimeDatabaseError",
+      found: "other_error",
+    });
   }
-  fail();
+  fail("adapter_refuses_with_runtime_error", {
+    expected: "RuntimeDatabaseError",
+    found: "no_error",
+  });
 }
 
 async function verifySendingSync(
@@ -833,7 +952,10 @@ async function verifySendingSync(
     (await store.loadConnectionStatus({ provider: "instantly" })) !== null ||
     (await readGlobalConnection(owner)) !== null
   ) {
-    fail();
+    fail("no_connection_row_before_probe", {
+      expected: "absent",
+      found: "present",
+    });
   }
 
   const listed = await store.listMailboxesForSync({ limit: 100 });
@@ -850,7 +972,13 @@ async function verifySendingSync(
       candidate.lastHealthSyncAt !== null ||
       candidate.warmupStatus !== "not_started"
     ) {
-      fail();
+      fail(`sending_mailbox_listed_for_sync:${mailbox}`, {
+        expected: "listed, unmapped, unsynced, not_started",
+        found:
+          candidate === undefined
+            ? "not_listed"
+            : `listed, mapped ${candidate.providerMappingId !== null}, synced ${candidate.lastHealthSyncAt !== null}, ${candidate.warmupStatus}`,
+      });
     }
   }
 
@@ -873,7 +1001,10 @@ async function verifySendingSync(
       untouched.last_health_sync_at,
     )
   ) {
-    fail();
+    fail("rejected_observation_left_row_untouched", {
+      expected: untouched.warmup_status,
+      found: afterRejections.warmup_status,
+    });
   }
 
   for (const observationCase of sendingSyncObservationCases) {
@@ -885,15 +1016,22 @@ async function verifySendingSync(
       result.inboxStatus !== observationCase.expected.inboxStatus ||
       result.domainStatus !== observationCase.expected.domainStatus
     ) {
-      console.error(`Sending sync case failed: ${observationCase.name}`);
-      fail();
+      fail(`sending_sync_observation_case:${observationCase.name}`, {
+        expected: `${observationCase.expected.inboxStatus}, ${observationCase.expected.domainStatus}`,
+        found: `${result.inboxStatus}, ${result.domainStatus}`,
+      });
     }
     if (
       observationCase.mailbox === "first" &&
       observationCase.expected.inboxStatus === "ready"
     ) {
       const row = await readSendingSyncInbox(owner, firstInboxId);
-      const startedAt = observationCase.write.warmupStartedAt ?? fail();
+      const startedAt =
+        observationCase.write.warmupStartedAt ??
+        fail(`sending_sync_case_warmup_started_at:${observationCase.name}`, {
+          expected: "an instant",
+          found: "none",
+        });
       const floorMilliseconds =
         sendingSyncCasePolicy.minimumWarmupHours * 3_600_000;
       if (
@@ -907,7 +1045,10 @@ async function verifySendingSync(
         ) ||
         !sameInstant(row.last_health_sync_at, observationCase.write.observedAt)
       ) {
-        fail();
+        fail(`ready_mailbox_row:${observationCase.name}`, {
+          expected: "ready, warmed, safe-to-send and synced",
+          found: `${row.warmup_status}, score ${row.warmup_health_score ?? "none"}, safe-to-send ${row.safe_to_send_at !== null}`,
+        });
       }
     }
   }
@@ -917,7 +1058,12 @@ async function verifySendingSync(
     owner,
     fixture.sendingDomainId,
   );
-  const firstCase = sendingSyncObservationCases[0] ?? fail();
+  const firstCase =
+    sendingSyncObservationCases[0] ??
+    fail("shared_observation_cases_present", {
+      expected: "at least 1 case",
+      found: "0 cases",
+    });
   if (
     finalFirst.warmup_status !== "not_started" ||
     finalFirst.warmup_started_at !== null ||
@@ -929,7 +1075,10 @@ async function verifySendingSync(
       firstCase.write.observedAt,
     )
   ) {
-    fail();
+    fail("final_sync_state_after_cases", {
+      expected: "mailbox not_started, domain ready",
+      found: `mailbox ${finalFirst.warmup_status}, domain ${finalDomain.status}`,
+    });
   }
 
   await requireRuntimeRefusal(() =>
@@ -938,21 +1087,34 @@ async function verifySendingSync(
       sendingInboxId: firstInboxId,
     }),
   );
-  if ((await countMappingsFor(owner, firstInboxId)) !== "0") fail();
+  const mappingsAfterRefusal = await countMappingsFor(owner, firstInboxId);
+  if (mappingsAfterRefusal !== "0")
+    fail("refused_provisioning_left_no_mapping", {
+      expected: "0 mappings",
+      found: `${mappingsAfterRefusal} mappings`,
+    });
 
   await store.recordConnectionProbe({
     errorCode: null,
     provider: "instantly",
     status: "connected",
   });
-  const connected = (await readGlobalConnection(owner)) ?? fail();
+  const connected =
+    (await readGlobalConnection(owner)) ??
+    fail("connection_row_created_by_probe", {
+      expected: "1 row",
+      found: "no row",
+    });
   if (
     connected.status !== "connected" ||
     connected.connected_at === null ||
     connected.last_health_check_at === null ||
     connected.last_error_code !== null
   ) {
-    fail();
+    fail("connected_probe_row", {
+      expected: "connected, dated, no error",
+      found: `${connected.status}, connected-at ${connected.connected_at !== null}, error ${connected.last_error_code ?? "none"}`,
+    });
   }
   await store.recordConnectionProbe({
     errorCode: "rate_limited",
@@ -960,7 +1122,12 @@ async function verifySendingSync(
     status: "degraded",
   });
   const degraded = await store.loadConnectionStatus({ provider: "instantly" });
-  const degradedRow = (await readGlobalConnection(owner)) ?? fail();
+  const degradedRow =
+    (await readGlobalConnection(owner)) ??
+    fail("connection_row_after_degraded_probe", {
+      expected: "1 row",
+      found: "no row",
+    });
   if (
     degraded?.status !== "degraded" ||
     degraded.lastErrorCode !== "rate_limited" ||
@@ -971,7 +1138,10 @@ async function verifySendingSync(
     ) ||
     !sameInstant(degradedRow.connected_at, connected.connected_at)
   ) {
-    fail();
+    fail("degraded_probe_row", {
+      expected: "degraded, rate_limited, first connected_at retained",
+      found: `${degradedRow.status}, ${degradedRow.last_error_code ?? "none"}`,
+    });
   }
   await requireRuntimeRefusal(() =>
     store.recordConnectionProbe({
@@ -996,20 +1166,27 @@ async function verifySendingSync(
     }),
   );
   const mapped = await readSendingSyncInbox(owner, firstInboxId);
+  const mappingsAfterProvisioning = await countMappingsFor(owner, firstInboxId);
   if (
     provisioned.providerMappingId !== provisionedAgain.providerMappingId ||
-    (await countMappingsFor(owner, firstInboxId)) !== "1" ||
+    mappingsAfterProvisioning !== "1" ||
     mapped.provider_mapping_id !== provisioned.providerMappingId ||
     mapped.provider_connection_id === null
   ) {
-    fail();
+    fail("provisioned_mailbox_mapping", {
+      expected: "1 mapping reused and attached to the connection",
+      found: `${mappingsAfterProvisioning} mappings, connection ${mapped.provider_connection_id !== null}, repeat reused ${provisioned.providerMappingId === provisionedAgain.providerMappingId}`,
+    });
   }
   const relisted = await store.listMailboxesForSync({ limit: 100 });
   if (
     relisted.find(({ sendingInboxId }) => sendingInboxId === firstInboxId)
       ?.providerMappingId !== provisioned.providerMappingId
   ) {
-    fail();
+    fail("relisted_mailbox_keeps_mapping", {
+      expected: "the recorded mapping",
+      found: `${relisted.length} listed, mapping retained false`,
+    });
   }
 }
 
@@ -1031,7 +1208,11 @@ async function verifyProvisioning(
   const intent =
     (await store.loadIntent({
       sendingDomainId: fixture.sendingDomainId,
-    })) ?? fail();
+    })) ??
+    fail("domain_order_intent_readable", {
+      expected: "1 intent",
+      found: "none",
+    });
   if (
     intent.companyId !== fixture.companyId ||
     intent.roleId !== fixture.roleId ||
@@ -1040,11 +1221,19 @@ async function verifyProvisioning(
     intent.failureCode !== null ||
     intent.mailboxes.length !== sendingSyncFixtureMailboxes.length
   ) {
-    fail();
+    fail("domain_order_intent_fields", {
+      expected: `requested, no failure code, ${sendingSyncFixtureMailboxes.length} mailboxes`,
+      found: `${intent.domainStatus}, ${intent.failureCode ?? "no failure code"}, ${intent.mailboxes.length} mailboxes`,
+    });
   }
   const orderedLocalParts = [...sendingSyncFixtureMailboxes].sort();
   intent.mailboxes.forEach((mailbox, index) => {
-    const label = orderedLocalParts[index] ?? fail();
+    const label =
+      orderedLocalParts[index] ??
+      fail("intent_mailbox_count_matches_fixture", {
+        expected: `${orderedLocalParts.length} mailboxes`,
+        found: `${intent.mailboxes.length} mailboxes`,
+      });
     if (
       mailbox.localPart !== label ||
       mailbox.sendingInboxId !== fixture.mailboxes[label].id ||
@@ -1053,26 +1242,39 @@ async function verifyProvisioning(
       mailbox.lastName !== "Mailbox" ||
       mailbox.warmupStatus !== "not_started"
     ) {
-      fail();
+      fail(`intent_mailbox_identity:${label}`, {
+        expected: "matching local part, name and not_started",
+        found: `${mailbox.localPart}, ${mailbox.warmupStatus}`,
+      });
     }
   });
   const mailboxIntent =
     (await store.loadMailboxIntent({
       sendingInboxId: first.id,
-    })) ?? fail();
+    })) ??
+    fail("mailbox_order_intent_readable", {
+      expected: "1 intent",
+      found: "none",
+    });
   if (
     mailboxIntent.sendingDomainId !== fixture.sendingDomainId ||
     mailboxIntent.domainStatus !== "requested" ||
     mailboxIntent.mailbox.sendingInboxId !== first.id ||
     mailboxIntent.mailbox.email !== first.email
   ) {
-    fail();
+    fail("mailbox_order_intent_fields", {
+      expected: "the fixture domain and requested status",
+      found: `${mailboxIntent.domainStatus}, same domain ${mailboxIntent.sendingDomainId === fixture.sendingDomainId}`,
+    });
   }
   if (
     (await store.loadIntent({ sendingDomainId: randomUUID() })) !== null ||
     (await store.loadMailboxIntent({ sendingInboxId: randomUUID() })) !== null
   ) {
-    fail();
+    fail("unknown_order_intent_is_absent", {
+      expected: "none",
+      found: "an intent",
+    });
   }
   await requireRuntimeRefusal(() =>
     store.loadIntent({ sendingDomainId: "domain-1" }),
@@ -1108,7 +1310,10 @@ async function verifyProvisioning(
     (await store.loadIntent({ sendingDomainId: fixture.sendingDomainId }))
       ?.domainStatus !== "provisioning"
   ) {
-    fail();
+    fail("accepted_order_attached_domain", {
+      expected: "provisioning, 1 domain mapping, mailbox attached",
+      found: `${provisioning.status}, mapping ${provisioning.provider_mapping_id !== null}, connection ${provisioning.provider_connection_id !== null}`,
+    });
   }
 
   await requireRuntimeRefusal(() =>
@@ -1141,7 +1346,10 @@ async function verifyProvisioning(
     (await readSendingSyncInbox(owner, first.id)).warmup_status !==
       "not_started"
   ) {
-    fail();
+    fail("failed_domain_leaves_mailboxes_alone", {
+      expected: "failed, provider_unavailable",
+      found: `${failedDomain.status}, ${failedDomain.failure_code ?? "no failure code"}`,
+    });
   }
 
   await store.recordInboxOrderFailed({
@@ -1167,7 +1375,10 @@ async function verifyProvisioning(
     (await store.loadMailboxIntent({ sendingInboxId: second.id }))?.mailbox
       .warmupStatus !== "failed"
   ) {
-    fail();
+    fail("failed_mailbox_order", {
+      expected: "failed, mailbox_invalid",
+      found: `${failedInbox.warmup_status}, ${failedInbox.health_status}`,
+    });
   }
 }
 
@@ -1226,7 +1437,11 @@ async function removeSendingSyncRows(
        returning strategy_row.id::text`,
       [fixture.roleId, fixture.companyId],
     );
-    if (deletedStrategy.rowCount !== 1) fail();
+    if (deletedStrategy.rowCount !== 1)
+      fail("strategy_fixture_removed", {
+        expected: "1 row",
+        found: `${deletedStrategy.rowCount ?? 0} rows`,
+      });
     await owner.query("reset role");
     await owner.query("set local session_replication_role = origin");
     await owner.query("set local role provena_migrator");
@@ -1303,7 +1518,11 @@ async function requireSendingSyncRowsAbsent(
       fixture.memberId,
     ],
   );
-  if (rows[0]?.row_count !== "0") fail();
+  if (rows[0]?.row_count !== "0")
+    fail("sending_fixture_rows_removed", {
+      expected: "0",
+      found: rows[0]?.row_count ?? "no_row",
+    });
 }
 
 async function requireInsufficientPrivilege(
@@ -1318,9 +1537,18 @@ async function requireInsufficientPrivilege(
     ) {
       return;
     }
-    fail();
+    fail("web_login_refused_worker_function", {
+      expected: `SQLSTATE ${insufficientPrivilegeCode}`,
+      found:
+        error instanceof DatabaseError
+          ? `SQLSTATE ${error.code ?? "none"}`
+          : "other_error",
+    });
   }
-  fail();
+  fail("web_login_refused_worker_function", {
+    expected: `SQLSTATE ${insufficientPrivilegeCode}`,
+    found: "no_error",
+  });
 }
 
 async function requireWebLoginRefused(web: Client): Promise<void> {
@@ -1365,7 +1593,11 @@ async function requireWebLoginRefused(web: Client): Promise<void> {
 
 export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
-  if (!("session" in prepared)) fail();
+  if (!("session" in prepared))
+    fail("local_supabase_session_prepared", {
+      expected: "a session",
+      found: prepared.failure,
+    });
 
   const owner = new Client({
     application_name: "provena_worker_access_verify_owner",
@@ -1379,13 +1611,17 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     connectionTimeoutMillis: 10_000,
     query_timeout: 10_000,
   });
+  const lanePair = {
+    expected: "2 dispatchable event types",
+    found: `${dispatchableEventTypes.length} event types`,
+  };
   const published = createFixture(
-    dispatchableEventTypes[0] ?? fail(),
+    dispatchableEventTypes[0] ?? fail("lane_event_types_present", lanePair),
     "company",
     null,
   );
   const deadLettered = createFixture(
-    dispatchableEventTypes[1] ?? fail(),
+    dispatchableEventTypes[1] ?? fail("lane_event_types_present", lanePair),
     "sending_domain",
     randomUUID(),
   );
@@ -1455,7 +1691,10 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
           !dispatchableEventTypes.includes(event.eventType),
       )
     ) {
-      fail();
+      fail("worker_claims_exactly_its_fixtures", {
+        expected: `${eventIds.length} rows on the lane token at attempt 0`,
+        found: `${claimed.length} rows`,
+      });
     }
 
     const secondClaim = await worker.claim({
@@ -1466,7 +1705,11 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       now: new Date(),
       workerId,
     });
-    if (secondClaim.length !== 0) fail();
+    if (secondClaim.length !== 0)
+      fail("leased_rows_are_not_reclaimed", {
+        expected: "0 rows",
+        found: `${secondClaim.length} rows`,
+      });
 
     const wrongTokenPublication = await worker.markPublished({
       claimToken: randomUUID(),
@@ -1474,7 +1717,11 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       id: published.id,
       now: new Date(),
     });
-    if (wrongTokenPublication !== "claim_lost") fail();
+    if (wrongTokenPublication !== "claim_lost")
+      fail("wrong_token_cannot_publish", {
+        expected: "claim_lost",
+        found: wrongTokenPublication,
+      });
 
     const publication = await worker.markPublished({
       claimToken,
@@ -1482,10 +1729,18 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       id: published.id,
       now: new Date(),
     });
-    if (publication !== "finalized") fail();
+    if (publication !== "finalized")
+      fail("lease_holder_publishes", {
+        expected: "finalized",
+        found: publication,
+      });
 
     const claimedDeadLetter = claimed.find(({ id }) => id === deadLettered.id);
-    if (claimedDeadLetter === undefined) fail();
+    if (claimedDeadLetter === undefined)
+      fail("dead_letter_fixture_was_claimed", {
+        expected: "the second fixture",
+        found: "not claimed",
+      });
     const failureNow = new Date();
     const plan = planOutboxFailure({
       attemptCount: claimedDeadLetter.attemptCount,
@@ -1494,7 +1749,11 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       firstEligibleAt: claimedDeadLetter.firstEligibleAt,
       now: failureNow,
     });
-    if (plan.decision !== "dead_letter") fail();
+    if (plan.decision !== "dead_letter")
+      fail("permanent_failure_plans_dead_letter", {
+        expected: "dead_letter",
+        found: plan.decision,
+      });
     const failure = await worker.recordFailure({
       claimToken,
       errorCode: "outbox_event_unregistered",
@@ -1502,16 +1761,21 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       now: failureNow,
       plan,
     });
-    if (failure !== "finalized") fail();
-    if (
-      (await countOpenTasks(
-        owner,
-        `outbox_event:${deadLettered.id}`,
-        "provider_failure",
-      )) !== "1"
-    ) {
-      fail();
-    }
+    if (failure !== "finalized")
+      fail("dead_letter_finalizes", {
+        expected: "finalized",
+        found: failure,
+      });
+    const raisedTasks = await countOpenTasks(
+      owner,
+      `outbox_event:${deadLettered.id}`,
+      "provider_failure",
+    );
+    if (raisedTasks !== "1")
+      fail("dead_letter_raised_one_open_task", {
+        expected: "1 open task",
+        found: `${raisedTasks} open tasks`,
+      });
 
     // The dispatcher raises the same key after a dead letter; a repeat must
     // find the open task rather than add a second one.
@@ -1529,16 +1793,16 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       now: new Date(),
       plan,
     });
-    if (
-      repeatedFailure !== "claim_lost" ||
-      (await countOpenTasks(
-        owner,
-        `outbox_event:${deadLettered.id}`,
-        "provider_failure",
-      )) !== "1"
-    ) {
-      fail();
-    }
+    const repeatedTasks = await countOpenTasks(
+      owner,
+      `outbox_event:${deadLettered.id}`,
+      "provider_failure",
+    );
+    if (repeatedFailure !== "claim_lost" || repeatedTasks !== "1")
+      fail("repeated_raise_reuses_the_open_task", {
+        expected: "claim_lost and 1 open task",
+        found: `${repeatedFailure} and ${repeatedTasks} open tasks`,
+      });
 
     await worker.raise({
       dedupeKey: providerEffectDedupeKey,
@@ -1547,15 +1811,16 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       subjectType: "provider_effect",
       type: "provider_failure",
     });
-    if (
-      (await countOpenTasks(
-        owner,
-        providerEffectDedupeKey,
-        "provider_failure",
-      )) !== "1"
-    ) {
-      fail();
-    }
+    const effectTasks = await countOpenTasks(
+      owner,
+      providerEffectDedupeKey,
+      "provider_failure",
+    );
+    if (effectTasks !== "1")
+      fail("provider_effect_raised_one_open_task", {
+        expected: "1 open task",
+        found: `${effectTasks} open tasks`,
+      });
 
     const state = await readFixtureState(owner, eventIds);
     const publishedState = state.find(({ id }) => id === published.id);
@@ -1569,10 +1834,17 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       deadLetteredState.claim_token !== null ||
       deadLetteredState.last_error_code !== "outbox_event_unregistered"
     ) {
-      fail();
+      fail("final_outbox_row_states", {
+        expected: "2 rows, succeeded and dead_lettered, both unleased",
+        found: `${state.length} rows, ${publishedState?.status ?? "missing"} and ${deadLetteredState?.status ?? "missing"}`,
+      });
     }
 
     await verifyPublicationDatabaseAccess(
+      resolveLocalDatabaseConnectionUrl(),
+      localWebDatabaseUrl,
+    );
+    await verifyHeyReachExportDatabaseAccess(
       resolveLocalDatabaseConnectionUrl(),
       localWebDatabaseUrl,
     );
@@ -1628,7 +1900,11 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
         await removeSendingSyncRows(owner, sendingSyncFixture);
         await requireSendingSyncRowsAbsent(owner, sendingSyncFixture);
         await removeGlobalConnection(owner);
-        if ((await readGlobalConnection(owner)) !== null) fail();
+        if ((await readGlobalConnection(owner)) !== null)
+          fail("probe_connection_row_removed", {
+            expected: "no row",
+            found: "1 row",
+          });
       } catch {
         failed = true;
       }
@@ -1640,7 +1916,11 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     if (!prepared.session.dispose()) failed = true;
   }
 
-  if (failed) fail();
+  if (failed)
+    fail("lane_completed_and_cleaned_up", {
+      expected: "every stage and cleanup succeeded",
+      found: "a stage or cleanup failed",
+    });
 }
 
 export async function runLocalWorkerDatabaseAccessCli(

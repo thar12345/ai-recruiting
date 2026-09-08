@@ -560,6 +560,7 @@ export {
   canonicalHeyReachExportRequestV1,
   checksumHeyReachExportRequestV1,
   heyReachCsvV1Columns,
+  heyReachExportFileNameV1,
   parseHeyReachExportRequest,
   parseHeyReachExportScope,
   renderHeyReachCsvV1,

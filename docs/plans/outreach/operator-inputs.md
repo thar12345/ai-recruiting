@@ -42,3 +42,11 @@ late-billing evidence and the existing billed-discovery stop. This is an
 activation responsibility, not an application audit-read admission rule or a
 new gate on provider-free implementation. No new provider call or activation
 is authorized by this clarification.
+
+M6 release preflight, 2026-09-07: the checked baseline has no export writer, but
+that does not prove a hosted `app.exports` table is empty. M6 refuses any legacy
+rows before requiring immutable request identity. An operator must confirm the
+actual target is empty under the deployment runbook or stop for a reviewed
+migration/recovery decision. Do not fabricate idempotency keys, reconstruct
+original scope from current membership, or delete existing exports to pass the
+gate. Local synthetic migration, Storage and restore verification can continue.

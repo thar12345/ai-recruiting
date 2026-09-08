@@ -774,6 +774,7 @@ export type {
   CampaignMembersSnapshotPort,
   CampaignPublicationBatchRead,
   HeyReachExportHistoryRow,
+  HeyReachExportHistoryQuery,
 } from "./campaign-members.ts";
 
 export {
@@ -905,6 +906,33 @@ export type {
   SendingMailObservation,
   SendingMailPageResult,
 } from "./sending-campaign-port.ts";
+
+export {
+  createHeyReachExport,
+  parseHeyReachExportArtifact,
+  parseHeyReachExportReceipt,
+  parseHeyReachExportDownloadDescriptor,
+  parseHeyReachExportSnapshot,
+  heyReachExportMaximumBytes,
+  type HeyReachExportArtifact,
+  type HeyReachExportDownloadQuery,
+  type HeyReachExportDownloadDescriptor,
+  type HeyReachExportDownloadRead,
+  type HeyReachExportReadPort,
+  type HeyReachExportCandidate,
+  type HeyReachExportCandidateRead,
+  type HeyReachExportCommit,
+  type HeyReachExportCommitResult,
+  type HeyReachExportPorts,
+  type HeyReachExportQuery,
+  type HeyReachExportReceipt,
+  type HeyReachExportRefusal,
+  type HeyReachExportReplayRead,
+  type HeyReachExportResult,
+  type HeyReachExportSkippedMember,
+  type HeyReachExportSnapshot,
+  type HeyReachExportUpload,
+} from "./heyreach-export.ts";
 
 export {
   runEnrichmentMember,

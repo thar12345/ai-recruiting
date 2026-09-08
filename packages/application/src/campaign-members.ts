@@ -58,6 +58,9 @@ export type CampaignPublicationBatchRead = Readonly<{
   statusCounts: Readonly<Record<CampaignMembershipStatus, number>>;
   dismissed: boolean;
 }>;
+export type HeyReachExportHistoryQuery = CampaignPublicationActor &
+  Readonly<{ roleId: string }>;
+
 export type HeyReachExportHistoryRow = Readonly<{
   exportId: string;
   createdAt: Date;

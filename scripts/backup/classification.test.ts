@@ -30,6 +30,7 @@ test("loads the checked production classification", () => {
 
   assert.equal(classification.formatVersion, 1);
   assert.deepEqual(classification.storageBuckets, [
+    { disposition: "exported", name: "heyreach-exports" },
     {
       disposition: "exported",
       name: "intake-transcripts",

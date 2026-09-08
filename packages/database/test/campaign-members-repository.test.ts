@@ -1,3 +1,4 @@
+import { createHeyReachExportRepository } from "../src/heyreach-export-repository.ts";
 import { describe, expect, it, vi } from "vitest";
 import type {
   CampaignMemberEnrichmentFacetRead,
@@ -81,6 +82,8 @@ function setup(
       return [];
     if (statement.includes("load_campaign_members(")) return baseValue;
     if (statement.includes("load_campaign_publication_batches("))
+      return [{ outcome: "loaded", row: null }];
+    if (statement.includes("load_heyreach_exports("))
       return [{ outcome: "loaded", row: null }];
     if (statement === "fail facet") {
       poisoned = true;
@@ -482,6 +485,99 @@ describe("one-handle publication snapshot", () => {
       );
     },
   );
+});
+
+describe("M6 Role-scoped export history seam", () => {
+  it("passes the actual protected Role on the exact same transaction handle with no facet/pagination fields", async () => {
+    const handles: CampaignPublicationQueryExecutor[] = [];
+    const queries: unknown[] = [];
+    const h = setup(base, {
+      exports: (execute) => {
+        handles.push(execute);
+        const reader = createHeyReachExportRepository(
+          execute,
+          () => new Error("safe export failure"),
+        );
+        return async (received) => {
+          queries.push(received);
+          return reader.loadExportHistory(received);
+        };
+      },
+    });
+    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: { exports: { kind: "available", value: [] } },
+    });
+    expect(handles).toEqual([h.execute]);
+    expect(queries).toEqual([
+      {
+        actorMemberId: query.actorMemberId,
+        actorAuthUserId: query.actorAuthUserId,
+        roleId: summary.roleId,
+      },
+    ]);
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+  });
+  it("isolates a failed export read before the later facets on the same handle", async () => {
+    const handles: CampaignPublicationQueryExecutor[] = [];
+    const h = setup(base, {
+      exports: (execute) => async () => {
+        handles.push(execute);
+        await execute`fail facet`;
+        return { kind: "available", value: [] };
+      },
+      enrichment: (execute) => ({
+        loadEnrichmentMemberFacets: async () => {
+          handles.push(execute);
+          await execute`later facet`;
+          return { kind: "unavailable" };
+        },
+      }),
+    });
+    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        exports: { kind: "unavailable" },
+        enrichment: { kind: "unavailable" },
+      },
+    });
+    expect(handles).toEqual([h.execute, h.execute]);
+    expect(
+      h.calls.findIndex((sql) => sql.startsWith("rollback to")),
+    ).toBeLessThan(h.calls.indexOf("later facet"));
+    expect(h.transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("retries the whole Members transaction when its actual export repository preserves an explicit abort", async () => {
+  const h = setup();
+  let attempts = 0;
+  const passedRoles: unknown[] = [];
+  const transaction: CampaignMembersReadTransaction = async (read) => {
+    attempts += 1;
+    return h.transaction((execute) =>
+      read(async (sql, ...values) => {
+        if (sql.join("?").includes("load_heyreach_exports(")) {
+          passedRoles.push(values[2]);
+          if (attempts === 1) throw { code: "40001" };
+        }
+        return execute(sql, ...values);
+      }),
+    );
+  };
+  const port = createCampaignMembersRepository(transaction, {
+    exports: (execute) =>
+      createHeyReachExportRepository(
+        execute,
+        () => new Error("safe export failure"),
+      ).loadExportHistory,
+  });
+  expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
+    outcome: "loaded",
+    snapshot: { exports: { kind: "available", value: [] } },
+  });
+  expect(attempts).toBe(2);
+  expect(passedRoles).toEqual([summary.roleId, summary.roleId]);
 });
 
 describe("M7 bounded detail and declared scope seam", () => {
