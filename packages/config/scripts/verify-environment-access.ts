@@ -106,6 +106,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/e2e/outreach-enrichment-worker-fixture.ts",
     new Set(["exit", "kill", "once", "pid", "send"]),
   ],
+  ["apps/web/e2e/sourcing-run-harness-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/sourcing-run-harness.ts", new Set(["exit", "once", "send"])],
   ["apps/web/e2e/strategy-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/strategy-harness.ts", new Set(["exit", "once", "send"])],
   [
@@ -229,6 +231,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-sourcing-run-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-worker-database-access.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -271,6 +277,10 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "apps/web/src/features/outreach/components/members-refresher.tsx",
     new Set(["getComputedStyle", "setInterval", "clearInterval"]),
+  ],
+  [
+    "apps/web/src/features/roles/sourcing-run/sourcing-run-panel.tsx",
+    new Set(["setInterval", "clearInterval"]),
   ],
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
