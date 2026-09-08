@@ -81,6 +81,7 @@ test("loads the checked production classification", () => {
     "app.mailbox_send_ledger",
     "app.sourcing_endpoint_call_gates",
     "app.sourcing_provider_attempts",
+    "app.sourcing_run_jobs",
   ]) {
     assert.deepEqual(
       exported.find((entry) => entry.name === name),

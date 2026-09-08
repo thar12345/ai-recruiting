@@ -414,6 +414,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_run_jobs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_results",
       "disposition": "exported"
     },

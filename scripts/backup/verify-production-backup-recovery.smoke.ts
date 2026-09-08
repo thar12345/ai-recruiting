@@ -162,9 +162,9 @@ const fixtureRowIncrements = Object.freeze({
   "app.company_brains": 1n,
   "app.feedback_events": 1n,
   "app.idempotency_records": 6n,
-  "app.job_runs": 3n,
+  "app.job_runs": 4n,
   "app.members": 2n,
-  "app.outbox_events": 4n,
+  "app.outbox_events": 5n,
   "app.role_brain_approvals": 1n,
   "app.role_brain_items": 1n,
   "app.role_brain_versions": 2n,
@@ -173,6 +173,7 @@ const fixtureRowIncrements = Object.freeze({
   "app.strategies": 2n,
   "app.sourcing_endpoint_call_gates": 1n,
   "app.sourcing_provider_attempts": 1n,
+  "app.sourcing_run_jobs": 1n,
   "app.sourcing_runs": 1n,
   "app.strategy_agent_turns": 1n,
   "app.strategy_ai_submission_buckets": 3n,
@@ -317,6 +318,9 @@ async function runSmoke(): Promise<void> {
   const modernCompanyBrainItemId = randomUUID();
   const modernStrategyId = randomUUID();
   const sourcingRunId = randomUUID();
+  const sourcingJobId = randomUUID();
+  const sourcingOutboxEventId = randomUUID();
+  const sourcingCorrelationId = randomUUID();
   const sourcingAttemptId = randomUUID();
   const sourcingClaimToken = randomUUID();
   const sourcingPermitId = randomUUID();
@@ -1254,8 +1258,26 @@ async function runSmoke(): Promise<void> {
       await source.query(
         `insert into app.sourcing_runs(
            id,role_id,run_number,source,strategy_version_id,
-           role_brain_version_id,company_brain_version_id,requested_by_member_id
-         ) values($1::uuid,$2::uuid,1,'crust_search',$3::uuid,$4::uuid,$5::uuid,$6::uuid)`,
+           role_brain_version_id,company_brain_version_id,requested_batch_size,
+           status,provider_query_json,requested_by_member_id
+         ) values(
+           $1::uuid,$2::uuid,1,'crust_search',$3::uuid,$4::uuid,$5::uuid,
+           100,'queued',jsonb_build_object(
+             'fields',jsonb_build_array(
+               'crustdata_person_id','basic_profile.name',
+               'basic_profile.headline','basic_profile.current_title',
+               'basic_profile.location',
+               'professional_network.profile_picture_permalink',
+               'social_handles.professional_network_identifier.profile_url',
+               'experience.employment_details.current',
+               'experience.employment_details.past','education.schools'
+             ),
+             'filters',jsonb_build_object(),'limit',100,
+             'sorts',jsonb_build_array(jsonb_build_object(
+               'field','crustdata_person_id','order','asc'
+             ))
+           ),$6::uuid
+         )`,
         [
           sourcingRunId,
           modernRoleId,
@@ -1263,6 +1285,167 @@ async function runSmoke(): Promise<void> {
           modernRoleBrainVersionId,
           modernCompanyBrainVersionId,
           modernMemberId,
+        ],
+      );
+      await source.query(
+        `insert into app.outbox_events(
+           id,aggregate_type,aggregate_id,event_type,payload_json,
+           payload_schema_version,idempotency_key,correlation_id,causation_id
+         ) values(
+           $1::uuid,'sourcing_run',$2::uuid,
+           'provena/sourcing-run.execute.requested.v1',
+           jsonb_build_object(
+             'schemaVersion',1,'recordId',$2::uuid,
+             'outboxEventId',$1::uuid,'companyId',$3::uuid,
+             'roleId',$4::uuid,'candidacyId',null,
+             'correlationId',$5::uuid,'causationId',null
+           ),1,$6::text,$5::uuid,null
+         )`,
+        [
+          sourcingOutboxEventId,
+          sourcingRunId,
+          modernCompanyId,
+          modernRoleId,
+          sourcingCorrelationId,
+          `sourcing:run:${sourcingRunId}:generation:1:initial`,
+        ],
+      );
+      await source.query(
+        `insert into app.job_runs(
+           id,job_type,workload_lane,subject_type,subject_id,status,
+           attempt_number,idempotency_key,input_json,correlation_id,
+           trigger_kind,workflow_outbox_event_id
+         ) values(
+           $1::uuid,'execute-sourcing-run-v1','bulk','sourcing_run',$2::uuid,
+           'pending',1,$3::text,jsonb_build_object(
+             'companyId',$4::uuid,'roleId',$5::uuid,'sourcingRunId',$2::uuid
+           ),$6::uuid,'sourcing_run_initial',$7::uuid
+         )`,
+        [
+          sourcingJobId,
+          sourcingRunId,
+          `sourcing.run:${sourcingRunId}:generation:1`,
+          modernCompanyId,
+          modernRoleId,
+          sourcingCorrelationId,
+          sourcingOutboxEventId,
+        ],
+      );
+      await source.query(
+        `with documents as materialized (
+           select
+             jsonb_build_object(
+               'schemaVersion',1,'provider','crust',
+               'fixtureKind','backup_recovery'
+             ) as capability_context,
+             jsonb_build_object(
+               'schemaVersion',2,'apiVersion','2025-11-01',
+               'fixtureKind','backup_recovery'
+             ) as search_admission_proof,
+             '[]'::jsonb as indexed_value_checks,
+             jsonb_build_object() as filters,
+             jsonb_build_object(
+               'apiVersion','2025-11-01',
+               'fields',jsonb_build_array(
+                 'crustdata_person_id','basic_profile.name',
+                 'basic_profile.headline','basic_profile.current_title',
+                 'basic_profile.location',
+                 'professional_network.profile_picture_permalink',
+                 'social_handles.professional_network_identifier.profile_url',
+                 'experience.employment_details.current',
+                 'experience.employment_details.past','education.schools'
+               )
+             ) as projection,
+             jsonb_build_object(
+               'excludedLinkedInProfileUrls',jsonb_build_array(),
+               'schemaVersion',1
+             ) as exclusions,
+             jsonb_build_object(
+               'fields',jsonb_build_array(
+                 'crustdata_person_id','basic_profile.name',
+                 'basic_profile.headline','basic_profile.current_title',
+                 'basic_profile.location',
+                 'professional_network.profile_picture_permalink',
+                 'social_handles.professional_network_identifier.profile_url',
+                 'experience.employment_details.current',
+                 'experience.employment_details.past','education.schools'
+               ),
+               'filters',jsonb_build_object(),'limit',100,
+               'sorts',jsonb_build_array(jsonb_build_object(
+                 'field','crustdata_person_id','order','asc'
+               ))
+             ) as request
+         )
+         insert into app.sourcing_run_jobs(
+           job_run_id,sourcing_run_id,role_id,company_id,strategy_id,
+           strategy_version_id,strategy_approval_id,strategy_content_checksum,
+           strategy_grounding_checksum,strategy_root_lock_version,
+           role_brain_id,role_brain_version_id,role_brain_content_checksum,
+           role_brain_lock_version,company_brain_id,company_brain_version_id,
+           company_brain_content_checksum,company_brain_lock_version,
+           requester_member_id,initial_outbox_event_id,request_schema_version,
+           sourcing_contract_version,run_policy_version,scoring_policy_version,
+           thresholds_version,search_cost_policy_version,as_of_date_utc,
+           api_version,compiler_id,filters_schema_version,
+           criteria_schema_version,mapping_contract_id,filter_hash,
+           request_hash,projection_hash,exclusion_hash,exclusion_count,
+           provider_exclusion_maximum,serialized_request_bytes,
+           capability_context_schema_version,capability_context_json,
+           capability_context_checksum,search_admission_proof_json,
+           search_admission_proof_checksum,indexed_value_checks_json,
+           indexed_value_checks_checksum,scoring_cost_policy_id,
+           scoring_maximum_milli_credits,initial_search_credit_ceiling_milli,
+           authorized_search_credit_ceiling_milli,
+           automatic_replacement_requests,member_replacement_requests_maximum,
+           work_generation
+         )
+         select
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
+           $8::text,$9::text,$10::bigint,$11::uuid,$12::uuid,
+           $13::text,$14::bigint,$15::uuid,$16::uuid,$17::text,$18::bigint,
+           $19::uuid,$20::uuid,1,1,1,1,1,1,'2026-09-08'::date,
+           '2025-11-01','strategy-crustdata-compiler-v2',2,1,
+           'crust-person-search-2025-11-01.strategy-filters-v2',
+           private.strategy_sha256(private.strategy_canonical_json(filters)),
+           private.strategy_sha256(private.strategy_canonical_json(request)),
+           private.strategy_sha256(private.strategy_canonical_json(projection)),
+           private.strategy_sha256(private.strategy_canonical_json(exclusions)),
+           0,5000,pg_catalog.octet_length(request::text),1,
+           capability_context,
+           private.strategy_sha256(
+             private.strategy_canonical_json(capability_context)
+           ),
+           search_admission_proof,
+           private.strategy_sha256(
+             private.strategy_canonical_json(search_admission_proof)
+           ),
+           indexed_value_checks,
+           private.strategy_sha256(
+             private.strategy_canonical_json(indexed_value_checks)
+           ),
+           'synthetic-backup-scoring-v1',42000,100000,100000,0,1,1
+         from documents`,
+        [
+          sourcingJobId,
+          sourcingRunId,
+          modernRoleId,
+          modernCompanyId,
+          modernStrategyId,
+          modernExpectation.strategy.appliedVersionId,
+          modernExpectation.strategy.approvalId,
+          modernExpectation.strategy.appliedContentChecksum,
+          modernExpectation.strategy.appliedGroundingChecksum,
+          modernExpectation.strategy.rootLockVersion,
+          modernRoleBrainId,
+          modernRoleBrainVersionId,
+          modernExpectation.roleBrain.contentChecksum,
+          modernExpectation.roleBrain.lockVersion,
+          modernCompanyBrainId,
+          modernCompanyBrainVersionId,
+          modernExpectation.companyBrain.contentChecksum,
+          modernExpectation.companyBrain.lockVersion,
+          modernMemberId,
+          sourcingOutboxEventId,
         ],
       );
       await source.query(
@@ -1473,6 +1656,17 @@ async function runSmoke(): Promise<void> {
             await source.query(
               "delete from app.sourcing_provider_attempts where id=$1::uuid",
               [sourcingAttemptId],
+            );
+            await source.query(
+              "delete from app.sourcing_run_jobs where sourcing_run_id=$1::uuid",
+              [sourcingRunId],
+            );
+            await source.query("delete from app.job_runs where id=$1::uuid", [
+              sourcingJobId,
+            ]);
+            await source.query(
+              "delete from app.outbox_events where id=$1::uuid",
+              [sourcingOutboxEventId],
             );
             await source.query(
               "delete from app.crust_token_rate_gate where singleton",
