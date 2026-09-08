@@ -8,6 +8,7 @@ import {
   appendConcurrentSequenceVersion,
   createOutreachFixture,
   markSequenceClientReviewed,
+  type OutreachFixtureState,
 } from "./outreach-fixture";
 
 type MembersFixturePerson = Readonly<{
@@ -52,12 +53,23 @@ export async function createMembersFixture(
     sequence?: boolean;
     launched?: boolean;
     excludedName?: string;
-    readyName?: string;
+    readyNames?: readonly string[];
+    /**
+     * The Role's sending state. `ready` gives it a warmed mailbox; `warming`
+     * gives it a domain still warming and no mailbox that can send, which is
+     * the state Publish has to work in (requirements: publishing runs
+     * enrichment, and sending starts at Launch).
+     */
+    sending?: OutreachFixtureState;
   }> = {},
 ) {
-  const fixture = await createOutreachFixture("ready", memberId, {
-    approveRoleBrain: options.brainApproved ?? true,
-  });
+  const fixture = await createOutreachFixture(
+    options.sending ?? "ready",
+    memberId,
+    {
+      approveRoleBrain: options.brainApproved ?? true,
+    },
+  );
   if (options.sequence !== false) {
     await appendConcurrentSequenceVersion(fixture.roleId, memberId);
     if (options.reviewed !== false && options.brainApproved !== false)
@@ -104,8 +116,8 @@ export async function createMembersFixture(
       options.excludedName === undefined
         ? null
         : await candidate(options.excludedName, false);
-    if (options.readyName !== undefined)
-      await candidate(options.readyName, true);
+    for (const readyName of options.readyNames ?? [])
+      await candidate(readyName, true);
     const batchSlots = [
       ...new Set(candidates.map((person) => person.batch ?? 0)),
     ];
@@ -219,6 +231,57 @@ export async function readPublishedMemberships(
       fullName: row.full_name,
       batchId: row.publication_batch_id,
     }));
+  });
+}
+
+/** The status the protected command actually gave each published membership. */
+export async function readPublishedMembershipStatuses(
+  roleId: string,
+): Promise<readonly Readonly<{ fullName: string; status: string }>[]> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{ full_name: string; status: string }>(
+      `select people.full_name, memberships.status::text as status
+         from app.campaign_memberships as memberships
+         join app.people as people on people.id = memberships.person_id
+        where memberships.role_id = $1::uuid
+        order by people.full_name`,
+      [roleId],
+    );
+    return result.rows.map((row) => ({
+      fullName: row.full_name,
+      status: row.status,
+    }));
+  });
+}
+
+/**
+ * The campaign row itself, so a case about publishing into a launched campaign
+ * can show the launch was left alone rather than only that no error appeared.
+ */
+export async function readCampaignLaunchState(roleId: string): Promise<
+  Readonly<{
+    status: string;
+    launchedVersionId: string | null;
+    launchedAt: string | null;
+  }>
+> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{
+      status: string;
+      launched_version_id: string | null;
+      launched_at: Date | null;
+    }>(
+      "select status::text as status, launched_version_id, launched_at from app.campaigns where role_id=$1::uuid",
+      [roleId],
+    );
+    const row = result.rows[0];
+    if (row === undefined) throw new Error("Synthetic campaign missing");
+    return {
+      status: row.status,
+      launchedVersionId: row.launched_version_id,
+      launchedAt:
+        row.launched_at === null ? null : row.launched_at.toISOString(),
+    };
   });
 }
 

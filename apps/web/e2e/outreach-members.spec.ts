@@ -164,7 +164,7 @@ test.describe("stored Outreach Members", () => {
           reviewed: scenario !== "review_needed",
           brainApproved: scenario !== "brain_locked",
           ...(scenario === "ready_pool"
-            ? { readyName: "Synthetic ready candidate" }
+            ? { readyNames: ["Synthetic ready candidate"] }
             : {}),
         },
       );
