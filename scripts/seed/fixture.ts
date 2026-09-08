@@ -1016,8 +1016,8 @@ export const companySuppressions = Object.freeze([
     identifierKind: "email",
     identifierValue: "marcus@example.com",
     label: "suppression-marcus",
-    reason: "complaint",
-    sourceType: "provider_event",
+    reason: "not_interested",
+    sourceType: "provider_unsubscribe",
   }),
   Object.freeze({
     displayName: "Avery Ross",

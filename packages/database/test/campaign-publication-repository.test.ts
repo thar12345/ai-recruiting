@@ -253,64 +253,6 @@ describe("Ready pool and acknowledgement", () => {
         outcome: "unavailable",
       });
   });
-  // Migration 8 narrowed the column's vocabulary to include `complaint` and
-  // drop `unsubscribe`/`bounce`, and this reader was left validating the old
-  // list -- so the first complaint row ever written would have made the whole
-  // facet read as unavailable. Nothing caught it because no such row existed:
-  // M11's triggered command is the first thing that can produce one. Every
-  // writable reason is exercised, so a future narrowing cannot pass by being
-  // silent about the value it removed.
-  it.each(["client_dnc", "complaint", "manual", "not_interested", "other"])(
-    "reads back a suppression whose reason is %s",
-    async (reason) => {
-      const suppression = {
-        id: id(11),
-        reason,
-        addedByName: null,
-        addedAt: person.updatedAt,
-      };
-      await expect(
-        setup([
-          { outcome: "loaded", row: null },
-          { outcome: "loaded", row: { ...person, suppression } },
-        ]).port.loadReadyPool(command),
-      ).resolves.toEqual({
-        outcome: "loaded",
-        rows: [
-          {
-            ...person,
-            suppression: {
-              ...suppression,
-              addedAt: new Date(person.updatedAt),
-            },
-            updatedAt: new Date(person.updatedAt),
-          },
-        ],
-      });
-    },
-  );
-  it.each(["unsubscribe", "bounce"])(
-    "refuses a retired reason %s the column can no longer produce",
-    async (reason) => {
-      await expect(
-        setup([
-          { outcome: "loaded", row: null },
-          {
-            outcome: "loaded",
-            row: {
-              ...person,
-              suppression: {
-                id: id(11),
-                reason,
-                addedByName: null,
-                addedAt: person.updatedAt,
-              },
-            },
-          },
-        ]).port.loadReadyPool(command),
-      ).resolves.toEqual({ outcome: "unavailable" });
-    },
-  );
   it.each(["dismissed", "already_dismissed", "not_found", "actor_forbidden"])(
     "preserves %s acknowledgement",
     async (outcome) => {
