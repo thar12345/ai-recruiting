@@ -10,6 +10,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
 import { waitForLandmark } from "./landmarks";
+import { withSettingsEnrichmentLedger } from "./settings-enrichment-fixture";
 
 const settings = englishMessages.Product.Settings;
 const copy = settings.connections;
@@ -17,6 +18,7 @@ const fixtureFailure = "Synthetic Crust Settings fixture failed.";
 
 type Health = "connected" | "degraded" | "disconnected" | "revoked";
 type Fixture = Readonly<{
+  connectionId: string;
   write(
     health: Health,
     error: string | null,
@@ -45,6 +47,7 @@ async function withCrustFixture(
     );
     if (existing.rows.length !== 0) throw new Error(fixtureFailure);
     await operation({
+      connectionId: id,
       async write(health, error, credits) {
         // A later health failure must preserve a previously observed balance.
         // Use the strict fake/observation parser, never paid discovery or a raw key.
@@ -134,6 +137,132 @@ async function openCrustCard(page: Page) {
     .locator('[data-slot="card"]')
     .filter({ has: page.getByText(copy.crust.name, { exact: true }) });
 }
+
+function figureRow(
+  card: Awaited<ReturnType<typeof openCrustCard>>,
+  name: string,
+) {
+  return card.locator("dl > div").filter({ hasText: name });
+}
+
+test("renders the sequential 99, 100, 101 and bounce ledger truth", async ({
+  page,
+  syntheticSession,
+}) => {
+  await withCrustFixture(async (connection) => {
+    await connection.write("connected", null, null);
+    await withSettingsEnrichmentLedger(
+      syntheticSession.ids.memberId,
+      connection.connectionId,
+      async (ledger) => {
+        await ledger.addNonQualifyingAttempts();
+        let card = await openCrustCard(page);
+        await expect(
+          card.getByText(copy.crust.creditsNotReported, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          figureRow(card, copy.crust.figures.notCounted),
+        ).toContainText(
+          "Errors 1 · couldn't check 1 · couldn't confirm the person 1",
+        );
+        await expect(
+          figureRow(card, copy.crust.figures.creditsPerVerified),
+        ).toContainText("Not yet");
+        await expect(
+          figureRow(card, copy.crust.figures.creditsPerVerified),
+        ).toContainText("2 known credits over 0 verified");
+        await expect(
+          figureRow(card, copy.crust.figures.creditsPerVerified),
+        ).toContainText("2 attempts with credits not reported");
+
+        await ledger.addQualifyingAttempts(99);
+        await page.reload();
+        card = await openCrustCard(page);
+        await expect(
+          figureRow(card, copy.crust.figures.first100),
+        ).toContainText("Not yet · 99 of 100");
+        await expect(
+          figureRow(card, copy.crust.figures.latest100),
+        ).toContainText("Not yet · 99 of 100");
+
+        await ledger.addQualifyingAttempts(1);
+        await page.reload();
+        const firstAt100 = figureRow(card, copy.crust.figures.first100);
+        const latestAt100 = figureRow(card, copy.crust.figures.latest100);
+        await expect(firstAt100).toContainText("1% · 1 of 100");
+        await expect(latestAt100).toContainText("1% · 1 of 100");
+        const lockedFirst100 = await firstAt100.textContent();
+        expect(lockedFirst100).toContain("Locked");
+
+        await ledger.addQualifyingAttempts(1);
+        await page.reload();
+        await expect(figureRow(card, copy.crust.figures.first100)).toHaveText(
+          lockedFirst100 ?? "",
+        );
+        await expect(
+          figureRow(card, copy.crust.figures.latest100),
+        ).toContainText("0% · 0 of 100");
+        const costAt101 = await figureRow(
+          card,
+          copy.crust.figures.creditsPerVerified,
+        ).textContent();
+        expect(costAt101).toContain("known credits over 1 verified");
+
+        await ledger.bounceVerifiedContact();
+        await page.reload();
+        await expect(
+          figureRow(card, copy.crust.figures.first100),
+        ).toContainText("0% · 0 of 100");
+        await expect(
+          figureRow(card, copy.crust.figures.latest100),
+        ).toContainText("0% · 0 of 100");
+        await expect(
+          figureRow(card, copy.crust.figures.creditsPerVerified),
+        ).toHaveText(costAt101 ?? "");
+      },
+    );
+  });
+});
+
+test("isolates Settings health and figure read failures in both directions", async ({
+  page,
+  syntheticSession,
+}) => {
+  await withCrustFixture(async (connection) => {
+    await connection.write("degraded", "synthetic_unknown_code", 42);
+    await withSettingsEnrichmentLedger(
+      syntheticSession.ids.memberId,
+      connection.connectionId,
+      async (ledger) => {
+        await ledger.addQualifyingAttempts(100);
+        let card = await openCrustCard(page);
+        await expect(
+          card.getByText(copy.statuses.unavailable, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          figureRow(card, copy.crust.figures.first100),
+        ).toContainText("1% · 1 of 100");
+        await expect(
+          card.getByText("42 credits remaining.", { exact: true }),
+        ).toBeVisible();
+
+        await connection.write("connected", null, 42);
+        await ledger.makeFiguresUnsafe();
+        await page.reload();
+        card = await openCrustCard(page);
+        await expect(
+          card.getByText(copy.statuses.connected, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          card.getByText(copy.crust.figuresUnavailable, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          card.getByText("42 credits remaining.", { exact: true }),
+        ).toBeVisible();
+      },
+    );
+  });
+});
 
 test("reads absent, known, unknown and exhausted Crust balances from persisted Settings state", async ({
   page,
