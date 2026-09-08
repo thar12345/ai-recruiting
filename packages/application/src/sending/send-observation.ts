@@ -107,27 +107,18 @@ export interface SendingFactStore {
    * send alone — unresolved version or step belongs in observation staging
    * rather than inventing an id to satisfy a required foreign key.
    *
-   * `providerStep` is the provider's own statement of which step it sent, and it
-   * is EVIDENCE, never authority. The command resolves an execution only where
-   * this step and the enrollment's earliest unclaimed scheduled execution agree
-   * — the same discipline `find_enrollment_for_webhook` applies to a supplied
-   * enrollment id, which it checks against the address mapping rather than
-   * letting it override one. Disagreement, an absent step, or no candidate all
-   * leave every execution untouched.
+   * No execution is resolved from a webhook send at all. The provider does
+   * supply a `step`, but it is a current-position field — the spike observed a
+   * reply reporting step 1 for a reply to step 2, and left the send semantics
+   * explicitly unconfirmed — so resolving on it would be the collapse "solely by
+   * enrollment and current position" this slice must prevent. Sent history is
+   * therefore ABSENT until `settleAttribution` writes it from the provider's own
+   * outbound history, rather than being present and possibly wrong.
    *
-   * Agreement is required because `step` alone is a current-position field: the
-   * spike observed a reply reporting step 1 for a reply to step 2, and left the
-   * send semantics explicitly unconfirmed. Resolving on it alone would be the
-   * collapse "solely by enrollment and current position" that this slice must
-   * prevent. Two independent signals concurring is not "solely", and they can
-   * only disagree when a callback was lost — which is exactly when attribution
-   * is genuinely ambiguous and must not be guessed.
-   *
-   * The VERSION stays unresolved either way. §3.6 is strict about it because
-   * provider copy reevaluation lag makes the current pointer no evidence of the
-   * words actually sent; the step is a question about which message, not which
-   * words. `sending_observations_execution_check` permits either link to be null
-   * independently under `attributed`, so the split is representable.
+   * The same payload carries no message id, no subject and no body: `email_id`
+   * appears only on `reply_received`. So content is unresolved on every
+   * webhook-path send, not merely on some, and every one of them writes
+   * `body_text = ''` against a linked observation marking content unavailable.
    *
    * The outbound `app.messages` row it writes MUST carry the link back to the
    * observation this send came from. `app.messages.body_text` is `not null`, and
@@ -147,8 +138,6 @@ export interface SendingFactStore {
       freezeFirstSentAt: Date | null;
       observationId: string;
       occurredAt: Date;
-      /** The provider's own step. Evidence for the command to corroborate. */
-      providerStep: number | null;
       sentBodyText: string | null;
       sequenceEnrollmentId: string;
       sequenceStepExecutionId: string | null;
@@ -274,11 +263,6 @@ export function createSendConfirmationHandler(
         freezeFirstSentAt: plan.value.freezeFirstSentAt,
         observationId: context.observationId,
         occurredAt: context.envelope.occurredAt,
-        // Passed through unchanged. The command corroborates it against its own
-        // release history; this slice neither derives it nor defaults it, so a
-        // provider that omits the step leaves every execution untouched rather
-        // than resolving to whatever position happens to be next.
-        providerStep: context.envelope.stepOrdinal,
         sentBodyText:
           plan.value.content.state === "available"
             ? plan.value.content.bodyText
