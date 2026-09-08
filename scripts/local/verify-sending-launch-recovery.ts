@@ -68,6 +68,7 @@ function workerClient(name: string) {
 interface Fixture {
   readonly campaignId: string;
   readonly correlationId: string;
+  readonly inboxId: string;
   readonly outboxEventId: string;
   readonly providerCampaignId: string;
   readonly transitionId: string;
@@ -224,10 +225,52 @@ async function seedFixture(owner: Client, ordinal: number): Promise<Fixture> {
   return {
     campaignId,
     correlationId: row.correlation_id,
+    inboxId,
     outboxEventId: row.outbox_event_id,
     providerCampaignId,
     transitionId,
   };
+}
+
+function immediateProvider(externalId: string) {
+  let snapshot: SendingCampaignSnapshot | null = null,
+    creates = 0;
+  const provider: Pick<
+    SendingCampaignPort,
+    "createCampaign" | "readCampaign" | "listCampaigns"
+  > = {
+    async createCampaign(input) {
+      creates++;
+      snapshot = {
+        id: externalId,
+        name: input.name,
+        status: "draft",
+        rawStatus: 0,
+        mailboxEmails: [input.mailboxEmail],
+        dailyLimit: input.day.totalDailyLimit,
+        dailyMaxLeads: 30,
+        day: input.day,
+        stopOnReply: true,
+        openTracking: false,
+        linkTracking: false,
+        unsubscribeHeader: false,
+        sequences: input.copy.sequences,
+      };
+      return { outcome: "accepted", value: snapshot };
+    },
+    async readCampaign() {
+      return snapshot === null
+        ? { outcome: "ambiguous", reasonCode: "synthetic_not_observed" }
+        : { outcome: "accepted", value: snapshot };
+    },
+    async listCampaigns() {
+      return {
+        outcome: "accepted",
+        value: { items: [], nextCursor: null, pagination: "exhausted" },
+      };
+    },
+  };
+  return { provider, createCount: () => creates };
 }
 
 function barrier() {
@@ -352,6 +395,90 @@ async function runDuplicateDelivery(
   return fixture.outboxEventId;
 }
 
+async function runWarmupDowngrade(
+  fixture: Fixture,
+  owner: Client,
+  store: ReturnType<typeof createSendingLaunchRepository>,
+) {
+  const loaded = (await store.loadSendingLaunchEvent({
+    transitionId: fixture.transitionId,
+    correlationId: fixture.correlationId,
+  })) as { intent?: unknown };
+  if (loaded.intent === undefined) throw new Error("race_intent_missing");
+  const fake = immediateProvider(randomUUID()),
+    entered = barrier(),
+    release = barrier();
+  const invoke = (recheck: typeof store.recheckSendingLaunchControl) =>
+    runSendingLaunch(
+      {
+        launch: {
+          bindsPreparedRequestHash: store.bindsPreparedRequestHash,
+          load: store.loadSendingLaunch,
+          recordSerialization: store.recordSendingLaunchSerialization,
+        },
+        controls: {
+          claim: store.claimSendingLaunchControl,
+          recheck,
+          settle: store.settleSendingLaunchControl,
+          readSettlement: store.readSendingLaunchSettlement,
+        },
+        provider: fake.provider,
+        sanitizer,
+      },
+      {
+        intent: loaded.intent,
+        correlationId: fixture.correlationId,
+        priorUnknownSettlement: null,
+      },
+      { now: () => new Date() },
+    );
+  const raced = invoke(async (input) => {
+    entered.release();
+    await release.wait;
+    return store.recheckSendingLaunchControl(input);
+  });
+  await Promise.race([
+    entered.wait,
+    new Promise<never>((_, reject) =>
+      setTimeout(
+        () => reject(new Error("precreate_recheck_not_reached")),
+        5_000,
+      ),
+    ),
+  ]);
+  await owner.query(
+    "update app.sending_inboxes set warmup_health_score=0 where id=$1",
+    [fixture.inboxId],
+  );
+  release.release();
+  const held = await raced;
+  const queued = await owner.query<{ state: string }>(
+    "select state from app.provider_campaign_control_requests where id=$1",
+    [fixture.outboxEventId],
+  );
+  if (
+    held.outcome !== "blocked" ||
+    held.reason !== "held" ||
+    fake.createCount() !== 0 ||
+    queued.rows[0]?.state !== "queued"
+  )
+    throw new Error("warmup_downgrade_not_fenced");
+  await owner.query(
+    "update app.sending_inboxes set warmup_health_score=99 where id=$1",
+    [fixture.inboxId],
+  );
+  const recovered = await invoke(store.recheckSendingLaunchControl);
+  if (recovered.outcome !== "settled" || fake.createCount() !== 1)
+    throw new Error("warmup_recovery_not_replayed");
+  const finalized = await store.finalizeSendingLaunch({
+    transitionId: fixture.transitionId,
+    requestId: fixture.outboxEventId,
+    desiredGeneration: 1,
+  });
+  if ((finalized as { outcome?: string }).outcome !== "prepared")
+    throw new Error("warmup_recovery_not_finalized");
+}
+
 async function verifySendingLaunchRecovery() {
   const owner = workerClient("snd06_recovery_owner"),
     workerOne = workerClient("snd06_recovery_worker_one"),
@@ -370,7 +497,8 @@ async function verifySendingLaunchRecovery() {
     await seedCommon(owner);
     verificationStage = "seed_fixtures";
     const success = await seedFixture(owner, 1),
-      raced = await seedFixture(owner, 2);
+      raced = await seedFixture(owner, 2),
+      downgraded = await seedFixture(owner, 3);
     verificationStage = "set_roles";
     await Promise.all([
       workerOne.query("set role provena_worker"),
@@ -380,6 +508,9 @@ async function verifySendingLaunchRecovery() {
     ]);
     const first = createSendingLaunchRepository(queryExecutor(workerOne)),
       second = createSendingLaunchRepository(queryExecutor(workerTwo));
+
+    verificationStage = "warmup_downgrade";
+    await runWarmupDowngrade(downgraded, owner, first);
 
     verificationStage = "success_run";
     const successRequest = await runDuplicateDelivery(

@@ -205,7 +205,9 @@ of `config.instantlyApiKey` (`INSTANTLY_API_KEY`, optional in
 `packages/config/src/internal/runtime-env.ts`). The SND-06 campaign port is
 `null` unless that key exists and the independent, nonsecret
 `SND06_INACTIVE_CAMPAIGN_ENABLED` value is exactly `1`; absent, blank, `0`, or
-unparseable values stay off. Provisioning and warm-up ports remain key-only.
+unparseable values stay off. A disabled consumer leaves launch intent pending
+for explicit replay after enablement rather than terminally failing it.
+Provisioning and warm-up ports remain key-only.
 
 ### 3.1 The nine SDK calls (twelve port methods)
 

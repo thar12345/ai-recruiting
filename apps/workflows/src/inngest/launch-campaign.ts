@@ -43,22 +43,20 @@ export function createLaunchCampaign(
       retries: 8,
       concurrency: [{ limit: 6 }, { key: "event.data.recordId", limit: 1 }],
       triggers: [providerCampaignLaunchRequestedEvent],
-      onFailure: async ({ event, step }) =>
-        step.run("record-launch-dead-letter", () =>
+      onFailure: async ({ event, step }) => {
+        if (provider === null)
+          return { outcome: "held", reason: "provider_not_configured" };
+        return step.run("record-launch-dead-letter", () =>
           deadLetterSendingLaunch(database, event.data.event.data),
-        ),
+        );
+      },
     },
     async ({ event, step }) => {
       const envelope = providerCampaignLaunchRequestedEnvelopeSchema.parse(
         event.data,
       );
       if (provider === null) {
-        return step.run("record-provider-not-configured", () =>
-          database.failSendingLaunch(
-            envelope.recordId,
-            "provider_not_configured",
-          ),
-        );
+        return { outcome: "held", reason: "provider_not_configured" };
       }
       const loaded = await step.run("load-pinned-launch-input", async () => {
         const result = await database.loadSendingLaunchEvent({
@@ -102,10 +100,10 @@ export function createLaunchCampaign(
           readSettlement: database.readSendingLaunchSettlement,
         },
       };
-      const result = await step.run(
-        "prepare-or-reconcile-inactive-campaign",
+      return step.run(
+        "prepare-reconcile-and-finalize-inactive-campaign",
         async () => {
-          const outcome = await runSendingLaunch(
+          const result = await runSendingLaunch(
             { ...ports, provider, sanitizer },
             {
               intent: input.intent,
@@ -115,33 +113,24 @@ export function createLaunchCampaign(
             { now },
           );
           if (
-            outcome.outcome === "settlement_unknown" ||
-            outcome.outcome === "unavailable" ||
-            (outcome.outcome === "blocked" &&
+            result.outcome === "settlement_unknown" ||
+            result.outcome === "unavailable" ||
+            (result.outcome === "blocked" &&
               ["held", "in_flight", "predecessor_unresolved"].includes(
-                outcome.reason,
+                result.reason,
               ))
           )
             throw new RetryAfterError("sending_launch_retry", "60s");
-          return outcome;
-        },
-      );
-      if (result.outcome === "copy_refused") {
-        return step.run("record-copy-refusal", () =>
-          database.failSendingLaunch(envelope.recordId, `copy_${result.code}`),
-        );
-      }
-      if (result.outcome !== "settled") {
-        return step.run("record-launch-refusal", () =>
-          database.failSendingLaunch(
-            envelope.recordId,
-            `launch_${result.reason}`,
-          ),
-        );
-      }
-      const finalized = await step.run(
-        "persist-inactive-campaign-result",
-        async () => {
+          if (result.outcome === "copy_refused")
+            return database.failSendingLaunch(
+              envelope.recordId,
+              `copy_${result.code}`,
+            );
+          if (result.outcome !== "settled")
+            return database.failSendingLaunch(
+              envelope.recordId,
+              `launch_${result.reason}`,
+            );
           const outcome = await database.finalizeSendingLaunch({
             transitionId: envelope.recordId,
             requestId: result.requestId,
@@ -157,7 +146,6 @@ export function createLaunchCampaign(
           return outcome;
         },
       );
-      return finalized;
     },
   );
 }

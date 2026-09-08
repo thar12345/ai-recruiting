@@ -72,18 +72,19 @@ const provider = {
   listCampaigns: vi.fn(),
 };
 const sanitizer = { sanitize: vi.fn() };
+const events = [
+  {
+    name: "provena/provider-campaign.launch.requested.v1",
+    data: envelope,
+  },
+] as const;
 
 async function execute(
   fn: ReturnType<typeof createLaunchCampaign>,
   stepErrors: unknown[] = [],
 ) {
   return new InngestTestEngine({ function: fn }).execute({
-    events: [
-      {
-        name: "provena/provider-campaign.launch.requested.v1",
-        data: envelope,
-      },
-    ],
+    events: [...events],
     transformCtx: (ctx) => {
       const mocked = mockCtx(ctx);
       const original = mocked.step.run;
@@ -141,7 +142,7 @@ describe("launch-campaign-v1", () => {
     expect(provider).not.toHaveProperty("activateCampaign");
   });
 
-  it("fails closed without a configured provider and performs no provider operation", async () => {
+  it("holds without a configured provider and leaves the transition replayable", async () => {
     const db = database();
     const fn = createLaunchCampaign(
       new Inngest({ id: "test" }),
@@ -149,12 +150,31 @@ describe("launch-campaign-v1", () => {
       null,
       sanitizer as never,
     );
-    await execute(fn);
-    expect(db.failSendingLaunch).toHaveBeenCalledWith(
-      id(2),
-      "provider_not_configured",
-    );
+    const held = await execute(fn);
+    expect(held.result).toEqual({
+      outcome: "held",
+      reason: "provider_not_configured",
+    });
+    expect(db.failSendingLaunch).not.toHaveBeenCalled();
     expect(application.runSendingLaunch).not.toHaveBeenCalled();
+
+    vi.mocked(application.runSendingLaunch).mockResolvedValue({
+      outcome: "settled",
+      requestId: id(1),
+      resolution: "confirmed",
+      projection: "current",
+      replayed: false,
+    });
+    const enabled = createLaunchCampaign(
+      new Inngest({ id: "test" }),
+      db,
+      provider,
+      sanitizer as never,
+    );
+    const replayed = await execute(enabled);
+    expect(replayed.error).toBeUndefined();
+    expect(db.finalizeSendingLaunch).toHaveBeenCalledOnce();
+    expect(application.runSendingLaunch).toHaveBeenCalledOnce();
   });
 
   it("persists a copy-policy refusal without finalizing or retrying", async () => {
@@ -214,39 +234,80 @@ describe("launch-campaign-v1", () => {
     ]);
   });
 
-  it("retries finalization from its own durable step", async () => {
+  it("reruns reconciliation when finalization retries despite cached prior steps", async () => {
     const db = database();
-    vi.mocked(application.runSendingLaunch).mockResolvedValue({
-      outcome: "settled",
-      requestId: id(1),
-      resolution: "confirmed",
-      projection: "current",
-      replayed: true,
-    });
-    vi.mocked(db.finalizeSendingLaunch).mockResolvedValue({ outcome: "retry" });
+    vi.mocked(application.runSendingLaunch)
+      .mockResolvedValueOnce({
+        outcome: "settled",
+        requestId: id(1),
+        resolution: "rejected_retryable",
+        projection: "evidence_only",
+        replayed: false,
+      })
+      .mockResolvedValueOnce({
+        outcome: "settled",
+        requestId: id(1),
+        resolution: "confirmed",
+        projection: "current",
+        replayed: false,
+      });
+    vi.mocked(db.finalizeSendingLaunch)
+      .mockResolvedValueOnce({ outcome: "retry" })
+      .mockResolvedValueOnce({ outcome: "prepared" });
     const fn = createLaunchCampaign(
       new Inngest({ id: "test" }),
       db,
       provider,
       sanitizer as never,
     );
-    const stepErrors: unknown[] = [];
-    const first = await execute(fn, stepErrors);
-    const second = await execute(fn, stepErrors);
+    const engine = new InngestTestEngine({ function: fn });
+    const first = await engine.execute({ events: [...events] });
 
     expect(first.error).toMatchObject({
       message: "sending_launch_finalize_retry",
       name: "RetryAfterError",
     });
-    expect(second.error).toMatchObject({
-      message: "sending_launch_finalize_retry",
-      name: "RetryAfterError",
+    const durableState = Object.values(first.state);
+    expect(durableState).toHaveLength(1);
+    const [cachedLoadState] = durableState;
+    expect(cachedLoadState).toBeDefined();
+    const cachedLoad = await cachedLoadState;
+    const replay = await new InngestTestEngine({ function: fn }).execute({
+      events: [...events],
+      steps: [
+        {
+          id: "load-pinned-launch-input",
+          handler: () => cachedLoad,
+        },
+      ],
     });
+    expect(replay.error).toBeUndefined();
+    expect(replay.result).toEqual({ outcome: "prepared" });
+    expect(db.loadSendingLaunchEvent).toHaveBeenCalledOnce();
+    expect(application.runSendingLaunch).toHaveBeenCalledTimes(2);
     expect(db.finalizeSendingLaunch).toHaveBeenCalledTimes(2);
-    expect(stepErrors).toEqual([
-      expect.objectContaining({ name: "RetryAfterError", retryAfter: "60" }),
-      expect.objectContaining({ name: "RetryAfterError", retryAfter: "60" }),
-    ]);
+  });
+
+  it("does not execute a provider path for a terminal transition replay", async () => {
+    const db = database();
+    vi.mocked(db.loadSendingLaunchEvent).mockResolvedValue({
+      outcome: "blocked",
+      reason: "lifecycle_unavailable",
+    });
+    const fn = createLaunchCampaign(
+      new Inngest({ id: "test" }),
+      db,
+      provider,
+      sanitizer as never,
+    );
+    const result = await execute(fn);
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "blocked",
+      reason: "lifecycle_unavailable",
+    });
+    expect(application.runSendingLaunch).not.toHaveBeenCalled();
+    expect(db.finalizeSendingLaunch).not.toHaveBeenCalled();
   });
 
   it("dead-letters the exact transition after bounded retries", async () => {

@@ -1,7 +1,7 @@
 -- SND-06 blocking-review recovery: frozen launch input and fenced finalization.
 -- Synthetic fixtures only. No provider is contacted and nothing sends.
 begin;
-select plan(18);
+select plan(22);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.s6(n integer) returns uuid language sql immutable as $fn$
@@ -99,9 +99,28 @@ insert into s6_results select 'claim',pg_catalog.to_jsonb(claimed) from
   private.claim_provider_campaign_control(
     (select (value->>'requestId')::uuid from s6_results where name='event'),
     pg_temp.s6(111),pg_temp.s6(112),120) claimed;
-insert into s6_results select 'recheck',private.recheck_sending_launch_control(
+set local role provena_migrator;
+update app.sending_inboxes set warmup_health_score=0 where id=pg_temp.s6(61);
+set local role provena_worker;
+insert into s6_results select 'recheck-downgraded',private.recheck_sending_launch_control(
   (select (value->>'requestId')::uuid from s6_results where name='event'),
   pg_temp.s6(111),1,pg_temp.s6(112),1);
+insert into s6_results select 'not-dispatched',private.settle_sending_launch_control(
+  (select (value->>'requestId')::uuid from s6_results where name='event'),
+  pg_temp.s6(111),1,pg_temp.s6(112),1,'not_dispatched','not_dispatched',null);
+set local role provena_migrator;
+update app.sending_inboxes set warmup_health_score=99 where id=pg_temp.s6(61);
+set local role provena_worker;
+insert into s6_results select 'reclaim',pg_catalog.to_jsonb(claimed) from
+  private.claim_provider_campaign_control(
+    (select (value->>'requestId')::uuid from s6_results where name='event'),
+    pg_temp.s6(113),pg_temp.s6(114),120) claimed;
+insert into s6_results select 'recheck',private.recheck_sending_launch_control(
+  (select (value->>'requestId')::uuid from s6_results where name='event'),
+  (select (value->>'owner_token')::uuid from s6_results where name='reclaim'),
+  (select (value->>'owner_generation')::bigint from s6_results where name='reclaim'),
+  (select (value->>'effect_token')::uuid from s6_results where name='reclaim'),
+  (select (value->>'effect_generation')::bigint from s6_results where name='reclaim'));
 insert into s6_results select 'dead-letter-active',private.fail_sending_launch(
   pg_temp.s6(101),'retries_exhausted');
 set local role provena_migrator;
@@ -109,8 +128,16 @@ set local role provena_migrator;
 select is((select value->'source' from s6_results where name='reloaded'),
   (select value->'source' from s6_results where name='loaded'),
   'retry reloads the exact frozen sender and policy day after mutable rows change');
+select is((select (value->>'outcome')||':'||(value->>'reason') from s6_results
+  where name='recheck-downgraded'),'blocked:held',
+  'the fenced pre-create recheck observes a warm-up downgrade');
+select is((select value->>'outcome' from s6_results where name='not-dispatched'),'settled',
+  'a refused pre-create admission records exact-fence no-dispatch evidence');
+select is((select state from app.provider_campaign_control_requests where id=
+  (select (value->>'requestId')::uuid from s6_results where name='event')),'claimed',
+  'not-dispatched control is replayable and can be claimed after readiness recovers');
 select is((select value->>'outcome' from s6_results where name='recheck'),'ready',
-  'recheck carries the durable correlation and returns a usable exact intent');
+  'replay rechecks recovered readiness and returns a usable exact intent');
 select is((select value->'intent'->>'requestId' from s6_results where name='recheck'),
   (select value->>'requestId' from s6_results where name='event'),
   'recheck returns the exact claimed request rather than a synthetic correlation');
@@ -120,7 +147,11 @@ select is((select value->>'outcome' from s6_results where name='dead-letter-acti
 set local role provena_worker;
 insert into s6_results select 'settled',private.settle_sending_launch_control(
   (select (value->>'requestId')::uuid from s6_results where name='event'),
-  pg_temp.s6(111),1,pg_temp.s6(112),1,'confirmed','readback',pg_temp.s6(901)::text);
+  (select (value->>'owner_token')::uuid from s6_results where name='reclaim'),
+  (select (value->>'owner_generation')::bigint from s6_results where name='reclaim'),
+  (select (value->>'effect_token')::uuid from s6_results where name='reclaim'),
+  (select (value->>'effect_generation')::bigint from s6_results where name='reclaim'),
+  'confirmed','readback',pg_temp.s6(901)::text);
 set local role provena_web;
 insert into s6_results select 'paused',pg_catalog.to_jsonb(paused) from private.pause_campaign(
   pg_temp.s6(11),pg_temp.s6(1),pg_temp.s6(71),0,pg_temp.s6(121)) paused;
@@ -195,6 +226,9 @@ set local role provena_worker;
 insert into s6_results select 'collision-finalize',private.finalize_sending_launch(
   (select (value->>'transitionId')::uuid from s6_results where name='join-two'),
   (select (value->>'requestId')::uuid from s6_results where name='join-two'),1);
+insert into s6_results select 'terminal-replay',private.load_sending_launch_event(
+  (select (value->>'transitionId')::uuid from s6_results where name='join-two'),
+  (select (value->>'correlationId')::uuid from s6_results where name='join-two'));
 set local role provena_migrator;
 
 select is((select (value->>'outcome')||':'||(value->>'reason') from s6_results
@@ -205,6 +239,9 @@ select is((select value->>'outcome' from s6_results where name='collision-finali
 select is((select failure_code from app.provider_campaign_transitions where id=
   (select (value->>'transitionId')::uuid from s6_results where name='join-two')),
   'external_id_conflict','the collision is retained as a named terminal failure');
+select is((select (value->>'outcome')||':'||(value->>'reason') from s6_results
+  where name='terminal-replay'),'blocked:lifecycle_unavailable',
+  'a terminal failed transition cannot re-enter provider creation');
 
 select * from finish();
 rollback;

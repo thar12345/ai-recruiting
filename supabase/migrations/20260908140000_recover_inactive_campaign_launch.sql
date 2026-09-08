@@ -195,6 +195,10 @@ begin
     or o.payload_json->>'recordId' is distinct from t.id::text
     or o.payload_json->>'correlationId' is distinct from p_correlation_id::text
     then return pg_catalog.jsonb_build_object('outcome','missing'); end if;
+  if t.state='done' then return pg_catalog.jsonb_build_object('outcome','prepared'); end if;
+  if t.state in ('failed','superseded') then
+    return pg_catalog.jsonb_build_object('outcome','blocked','reason','lifecycle_unavailable');
+  end if;
   select * into p from app.provider_campaigns where id=t.provider_campaign_id for no key update;
   select * into s from app.provider_campaign_serializations where transition_id=t.id;
   select * into c from app.campaigns where id=t.campaign_id;
@@ -286,17 +290,47 @@ $function$;
 create function private.recheck_sending_launch_control(p_request_id uuid,p_owner_token uuid,p_owner_generation bigint,p_effect_token uuid,p_effect_generation bigint)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype;
-  t app.provider_campaign_transitions%rowtype; now_at timestamptz:=pg_catalog.clock_timestamp();
-  correlation_value uuid;
+  t app.provider_campaign_transitions%rowtype; c app.campaigns%rowtype;
+  r app.roles%rowtype; co app.companies%rowtype; d app.sending_domains%rowtype;
+  i app.sending_inboxes%rowtype; policy_row app.sending_policy%rowtype;
+  now_at timestamptz:=pg_catalog.clock_timestamp(); correlation_value uuid;
 begin
   select * into q from app.provider_campaign_control_requests where id=p_request_id;
-  select * into p from app.provider_campaigns where id=q.provider_campaign_id;
   select * into t from app.provider_campaign_transitions where id=q.subject_id;
   if q.id is null then return pg_catalog.jsonb_build_object('outcome','blocked','reason','missing'); end if;
+  select * into c from app.campaigns where id=t.campaign_id for key share;
+  select * into p from app.provider_campaigns where id=q.provider_campaign_id for update;
+  select * into t from app.provider_campaign_transitions where id=q.subject_id for update;
+  select * into q from app.provider_campaign_control_requests where id=p_request_id for update;
+  select * into r from app.roles where id=t.role_id for key share;
+  select * into co from app.companies where id=t.company_id for key share;
+  select * into i from app.sending_inboxes where id=p.sending_inbox_id for key share;
+  select * into d from app.sending_domains where id=i.sending_domain_id for key share;
+  select * into policy_row from app.sending_policy where id for key share;
   select correlation_id into correlation_value from app.outbox_events where id=t.outbox_event_id;
   if q.state<>'claimed' or q.claim_token is distinct from p_owner_token or q.claim_generation<>p_owner_generation
     or p.owner_claim_token is distinct from p_owner_token or p.owner_claim_generation<>p_owner_generation
     or q.lease_expires_at<=now_at or t.desired_generation<>p.desired_generation then return pg_catalog.jsonb_build_object('outcome','blocked','reason','stale'); end if;
+  if t.state<>'running' or t.kind not in ('launch','join') or t.step<>'create'
+    or q.provider_campaign_id<>p.id or q.subject_kind<>'provider_campaign_transition'
+    or q.subject_id<>t.id or q.operation<>'create' or q.request_hash<>t.request_hash
+    or q.desired_generation<>t.desired_generation
+    or p.campaign_id<>t.campaign_id or p.role_id<>t.role_id or p.company_id<>t.company_id
+    or p.provider_connection_id is null or i.provider_connection_id is null
+    or p.provider_connection_id<>i.provider_connection_id
+    or p.desired_state<>'inactive' or p.retired_at is not null
+    or c.id is null or c.status<>'launched' or c.role_id<>t.role_id or c.company_id<>t.company_id
+    or c.launched_version_id is distinct from (t.inputs_json->>'campaignVersionId')::uuid
+    or r.id is null or r.status='archived' or r.company_id<>t.company_id
+    or co.id is null or co.status<>'active'
+    or i.id is null or i.retired_at is not null or i.halted_at is not null
+    or d.id is null or d.retired_at is not null or d.role_id<>t.role_id or d.company_id<>t.company_id
+    then return pg_catalog.jsonb_build_object('outcome','blocked','reason','lifecycle_unavailable'); end if;
+  if policy_row.id is null or not i.warmup_enabled
+    or i.warmup_status in ('paused','failed','retired')
+    or not private.inbox_warmup_is_ready(i.warmup_started_at,i.warmup_health_score,
+      policy_row.minimum_warmup_hours,policy_row.minimum_health_score,now_at)
+    then return pg_catalog.jsonb_build_object('outcome','blocked','reason','held'); end if;
   return pg_catalog.jsonb_build_object('outcome','ready','intent',private.load_sending_launch_event(t.id,correlation_value)->'intent',
     'fence',pg_catalog.jsonb_build_object('ownerToken',p_owner_token,'ownerGeneration',p_owner_generation,
       'effectToken',p_effect_token,'effectGeneration',p_effect_generation,
@@ -322,7 +356,7 @@ begin
     or q.claim_generation<>p_owner_generation or p.owner_claim_token is distinct from p_owner_token
     or p.owner_claim_generation<>p_owner_generation then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
   effect_key := 'v1|instantly_campaign_create|'||q.subject_id::text;
-  if p_resolution='rejected_retryable' then
+  if p_resolution in ('rejected_retryable','not_dispatched') then
     select private.release_provider_effect_fenced('provider_effect:instantly',effect_key,p_effect_token,p_effect_generation) into released;
     if not released then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
     update app.provider_campaign_control_requests set state='queued',claim_token=null,claim_generation=null,

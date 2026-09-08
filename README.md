@@ -176,7 +176,9 @@ bounds under conformance tests. `launch-campaign-v1` persists and reconciles
 one inactive provider campaign per ready mailbox, including mailboxes that
 become ready after Launch, only when the independent, default-off
 `SND06_INACTIVE_CAMPAIGN_ENABLED=1` gate and `INSTANTLY_API_KEY` are both set.
-The gate does not control domain provisioning or warm-up sync. Activation and
+Missing configuration leaves durable launch intent pending rather than failing
+it, so an operator can replay the event after enablement. The gate does not
+control domain provisioning or warm-up sync. Activation and
 lead release remain unavailable, so nothing sends. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
