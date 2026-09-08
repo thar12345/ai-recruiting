@@ -3159,9 +3159,6 @@ model strategy_agent_turns {
   input_envelope_checksum                                                                                                    String
   input_utf8_byte_count                                                                                                      Int
   input_code_point_count                                                                                                     Int
-  capability_context_schema_version                                                                                          Int?
-  capability_context_json                                                                                                    Json?
-  capability_context_checksum                                                                                                String?
   requester_member_id                                                                                                        String                          @db.Uuid
   prompt_version_id                                                                                                          String                          @db.Uuid
   prompt_schema_hash                                                                                                         String
@@ -3171,6 +3168,9 @@ model strategy_agent_turns {
   result_assistant_message_id                                                                                                String?                         @unique(map: "strategy_agent_turns_result_message_key") @db.Uuid
   result_proposal_id                                                                                                         String?                         @unique(map: "strategy_agent_turns_result_proposal_key") @db.Uuid
   created_at                                                                                                                 DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  capability_context_schema_version                                                                                          Int?
+  capability_context_json                                                                                                    Json?
+  capability_context_checksum                                                                                                String?
   strategy_versions                                                                                                          strategy_versions               @relation(fields: [base_strategy_version_id, strategy_id, role_id, company_id, base_strategy_content_checksum], references: [id, strategy_id, role_id, company_id, content_checksum], onUpdate: NoAction, map: "strategy_agent_turns_base_version_fkey")
   company_brains                                                                                                             company_brains                  @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "strategy_agent_turns_company_brain_scope_fkey")
   company_brain_versions                                                                                                     company_brain_versions          @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "strategy_agent_turns_company_version_fkey")
@@ -3344,11 +3344,11 @@ model strategy_generation_jobs {
   predecessor_job_run_id                                                                               String?                         @unique(map: "strategy_generation_jobs_predecessor_key") @db.Uuid
   coverage_checksum                                                                                    String
   input_manifest_checksum                                                                              String
+  result_strategy_version_id                                                                           String?                         @db.Uuid
+  created_at                                                                                           DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   capability_context_schema_version                                                                    Int?
   capability_context_json                                                                              Json?
   capability_context_checksum                                                                          String?
-  result_strategy_version_id                                                                           String?                         @db.Uuid
-  created_at                                                                                           DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   strategy_versions_strategy_generation_jobs_base_strategy_version_id_strategy_idTostrategy_versions   strategy_versions?              @relation("strategy_generation_jobs_base_strategy_version_id_strategy_idTostrategy_versions", fields: [base_strategy_version_id, strategy_id], references: [id, strategy_id], onUpdate: NoAction, map: "strategy_generation_jobs_base_version_fkey")
   company_brains                                                                                       company_brains                  @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "strategy_generation_jobs_company_brain_scope_fkey")
   company_brain_versions                                                                               company_brain_versions          @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "strategy_generation_jobs_company_version_fkey")

@@ -115,7 +115,14 @@ target architecture is not evidence that a product path is live.
   passed setup, access and all 63 pgTAP files, then exposed that the standalone
   Strategy-review concurrency harness still used an unmapped local prompt
   fixture. The fixture now uses the canonical synthetic V1 testkit identity;
-  replacement exact-head workflows are pending.
+  at head `f51ddd680f5a1a1b9dc2f909b9c2a61a2a85ee90`, Database run
+  `34249033368` then passed that concurrency gate and failed only Prisma drift
+  because the six appended capability-context columns were declared out of
+  physical order. CI run `34249033220` passed generation, formatting, lint and
+  typechecking before its hosted-provisioning tests exposed the same new
+  revision missing from their synthetic migration inventory. The Prisma field
+  order and revision-78 fixture are corrected; replacement exact-head workflows
+  are pending.
 
 Update this file on the stack tip after every published PR, rebase, retarget,
 meaningful CI result, provider probe or newly discovered blocker.
