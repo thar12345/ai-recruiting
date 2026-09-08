@@ -14,10 +14,10 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("the correctness migration raises MAX and the worker/runtime minima", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908120000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908120000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908120000");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908120000");
+    expect(MAX_SCHEMA_REVISION).toBe("20260908021000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908021000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908021000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908021000");
   });
   it.each([
     {

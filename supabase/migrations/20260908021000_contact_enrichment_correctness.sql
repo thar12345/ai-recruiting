@@ -427,7 +427,7 @@ grant execute on function private.claim_enrichment_attempt(uuid,bigint,bigint,uu
 to provena_worker;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260908120000','20260908120000',null);
+values('20260908021000','20260908021000',null);
 
 reset search_path;
 reset role;

@@ -516,10 +516,10 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260908020000",
   }),
   Object.freeze({
-    filename: "20260908120000_contact_enrichment_correctness.sql",
+    filename: "20260908021000_contact_enrichment_correctness.sql",
     name: "contact_enrichment_correctness",
     statements: Object.freeze(["select 76"]),
-    version: "20260908120000",
+    version: "20260908021000",
   }),
 ]);
 
@@ -660,8 +660,8 @@ test("reads an existing hosted schema as the restricted migrator role", async ()
           return {
             rows: [
               {
-                current_revision: "20260908120000",
-                minimum_runtime_revision: "20260908120000",
+                current_revision: "20260908021000",
+                minimum_runtime_revision: "20260908021000",
               },
             ],
           };
@@ -722,7 +722,7 @@ test("limits the migrator role to the protected migration-state read", async () 
           rows: [
             {
               current_revision: inventory.at(-1)?.version,
-              minimum_runtime_revision: "20260908120000",
+              minimum_runtime_revision: "20260908021000",
             },
           ],
         };
@@ -815,8 +815,8 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260908120000";
-    revision = "20260908120000";
+    floor = "20260908021000";
+    revision = "20260908021000";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
@@ -833,8 +833,8 @@ test("does not extend the retired empty-staging floor exception to M4", async ()
     await assert.rejects(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
-    floor = "20260908120000";
-    revision = "20260908120000";
+    floor = "20260908021000";
+    revision = "20260908021000";
     await assert.doesNotReject(() =>
       verifyHostedReleaseCompatibility(config, inventory, true),
     );
