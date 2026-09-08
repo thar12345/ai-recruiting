@@ -201,6 +201,7 @@ describe("outbox dispatcher", () => {
           "provena/provider-command.execute.requested.v1",
           "provena/provider.reconcile.requested.v1",
           "provena/publication.enrich.requested.v1",
+          "provena/reply.classify.requested.v1",
           "provena/role-sending.mailbox.requested.v1",
           "provena/role-sending.setup.requested.v1",
           "provena/webhook.process.requested.v1",

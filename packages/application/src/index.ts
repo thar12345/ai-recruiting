@@ -912,6 +912,29 @@ export {
   type ReleaseMembersResult,
   type SequenceReleaseStore,
 } from "./sending/release-members.ts";
+export {
+  captureReply,
+  captureUnattributedInbound,
+  type CaptureReplyResult,
+  type ConversationThreadBindingOutcome,
+  type EnsureConversationResult,
+  type InboundReplyContent,
+  type ObservationApplicationOutcome,
+  type RecordReplyResult,
+  type ReplyCaptureStorePort,
+  type ReplyFactContext,
+} from "./sending/reply-capture.ts";
+export {
+  acknowledgeReplyHandoff,
+  dispatchReplyHandoffs,
+  type AcknowledgeReplyHandoffResult,
+  type DispatchReplyHandoffsResult,
+  type PendingReplyHandoff,
+  type ReplyHandoffAcknowledgementOutcome,
+  type ReplyHandoffAnnouncerPort,
+  type ReplyHandoffSettlement,
+  type ReplyHandoffStorePort,
+} from "./sending/reply-handoff.ts";
 export type {
   SendingCampaignPort,
   SendingCampaignMethod,

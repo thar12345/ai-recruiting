@@ -39,6 +39,7 @@ describe("outbox event registry", () => {
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
       "provena/publication.enrich.requested.v1",
+      "provena/reply.classify.requested.v1",
       "provena/role-brain.diff.requested.v1",
       "provena/role-brain.generate.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
@@ -349,6 +350,7 @@ describe("outbox event registry", () => {
       "provena/provider-command.execute.requested.v1",
       "provena/provider.reconcile.requested.v1",
       "provena/publication.enrich.requested.v1",
+      "provena/reply.classify.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
       "provena/webhook.process.requested.v1",
@@ -365,6 +367,113 @@ describe("outbox event registry", () => {
     expect(Object.isFrozen(a3CompanyBrainOutboxEventNames)).toBe(true);
     expect(Object.isFrozen(a4StrategyOutboxEventNames)).toBe(true);
     expect(Object.isFrozen(genericOutboxEventNames)).toBe(true);
+  });
+
+  describe("provena/reply.classify.requested.v1", () => {
+    const candidacyId = "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e";
+    const roleId = "b68118bf-023e-42e9-9a16-4018e7c23f26";
+
+    function replyEnvelope(
+      overrides: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      return { ...envelope({ candidacyId, roleId }), ...overrides };
+    }
+
+    it("accepts the envelope private.record_reply actually writes", () => {
+      expect(
+        validateOutboxEvent(
+          "provena/reply.classify.requested.v1",
+          1,
+          replyEnvelope(),
+        ),
+      ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    });
+
+    it("is published by the generic dispatcher, not a capability lane", () => {
+      // A reply is not Role Brain, Company Brain or Strategy work. If it fell
+      // into one of those exclusive sets its dispatcher would claim it and the
+      // generic lane would never publish it at all.
+      expect(genericOutboxEventNames).toContain(
+        "provena/reply.classify.requested.v1",
+      );
+      for (const owned of [
+        a2OutboxEventNames,
+        a3CompanyBrainOutboxEventNames,
+        a4StrategyOutboxEventNames,
+      ]) {
+        expect(owned).not.toContain("provena/reply.classify.requested.v1");
+      }
+    });
+
+    it.each(["candidacyId", "companyId", "roleId", "outboxEventId"] as const)(
+      "refuses an envelope whose %s is null",
+      (field) => {
+        expect(
+          validateOutboxEvent(
+            "provena/reply.classify.requested.v1",
+            1,
+            replyEnvelope({ [field]: null }),
+          ),
+        ).toMatchObject({
+          error: { code: "invalid_event_payload", paths: [field] },
+          ok: false,
+        });
+      },
+    );
+
+    it("refuses a causation identifier the producer never writes", () => {
+      expect(
+        validateOutboxEvent(
+          "provena/reply.classify.requested.v1",
+          1,
+          replyEnvelope({ causationId: roleId }),
+        ),
+      ).toMatchObject({
+        error: { code: "invalid_event_payload", paths: ["causationId"] },
+        ok: false,
+      });
+    });
+
+    it("refuses a reply body smuggled onto the envelope", () => {
+      // The whole point of an IDs-only handoff. A reply quotes a human, so an
+      // event carrying one would put personal data into Inngest's durable step
+      // history, where no retention policy of ours reaches it.
+      expect(
+        validateOutboxEvent(
+          "provena/reply.classify.requested.v1",
+          1,
+          replyEnvelope({
+            bodyText: "Thanks, but I am not looking right now.",
+          }),
+        ).ok,
+      ).toBe(false);
+    });
+
+    it("refuses an address smuggled onto the envelope", () => {
+      expect(
+        validateOutboxEvent(
+          "provena/reply.classify.requested.v1",
+          1,
+          replyEnvelope({ replyFrom: "candidate@example.com" }),
+        ),
+      ).toMatchObject({
+        error: { code: "event_payload_contains_personal_data" },
+        ok: false,
+      });
+    });
+
+    it("refuses an unsupported schema version rather than guessing", () => {
+      expect(
+        validateOutboxEvent(
+          "provena/reply.classify.requested.v1",
+          2,
+          replyEnvelope(),
+        ),
+      ).toMatchObject({
+        error: { code: "unsupported_schema_version" },
+        ok: false,
+      });
+    });
   });
 
   it("declares a lane for every entry so the alarms can classify a backlog", () => {

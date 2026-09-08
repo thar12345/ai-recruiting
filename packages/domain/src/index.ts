@@ -640,3 +640,20 @@ export {
   deriveInstantlyDeliveryKey,
   type InstantlyDeliveryIdentityFields,
 } from "./sending/webhook-identity.ts";
+export {
+  decideConversationThreadBinding,
+  evaluateReplyAttribution,
+  evaluateReplyHandoffAcknowledgement,
+  planReplyHandoffRedispatch,
+  replyHandoffDispatchBatchSize,
+  replyHandoffMaximumAttempts,
+  replyHandoffRetryDelaysMs,
+  type ConversationThreadBindingDecision,
+  type ReplyAttributionDecision,
+  type ReplyAttributionRefusal,
+  type ReplyEnrollmentFacts,
+  type ReplyHandoffAcknowledgement,
+  type ReplyHandoffAcknowledgementDecision,
+  type ReplyHandoffDispatchPlan,
+  type ReplyIdentityEvidence,
+} from "./sending/reply-capture.ts";

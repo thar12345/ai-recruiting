@@ -229,6 +229,35 @@ export type ProviderCampaignLaunchRequestedEnvelope = z.infer<
   typeof providerCampaignLaunchRequestedEnvelopeSchema
 >;
 
+/**
+ * `private.record_reply` is the producer for this event. `recordId` is the
+ * inbound `app.messages.id`; the reply, its body and the pending handoff are all
+ * reloaded from PostgreSQL by whatever consumer eventually classifies it.
+ *
+ * There is no such consumer. Triage does not exist, so this event is published
+ * and nothing subscribes to it — which is the honest state, and deliberately not
+ * the same as the handoff being delivered. `app.reply_classification_handoffs`
+ * stays `pending` until Triage acknowledges the exact dispatch generation;
+ * publishing this event is not that acknowledgement and never advances it.
+ *
+ * `companyId` is required rather than nullable even though
+ * `app.sequence_enrollments.company_id` is nullable for a LinkedIn enrollment. A
+ * reply that cannot be scoped to a Company cannot be triaged, so it dead-letters
+ * loudly here instead of reaching a consumer as an unscopable event. The reply
+ * handler refuses a non-email enrollment before `record_reply` is reached, so
+ * this bound is the second of two rather than the only one.
+ */
+export const replyClassificationRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.uuid(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
 /** Lead controls carry only the immutable transition and owning aggregate IDs. */
 export const enrollmentControlRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
@@ -245,6 +274,10 @@ export type EnrollmentControlRequestedEnvelope = z.infer<
   typeof enrollmentControlRequestedEnvelopeSchema
 >;
 
+export type ReplyClassificationRequestedEnvelope = z.infer<
+  typeof replyClassificationRequestedEnvelopeSchema
+>;
+
 export type OutboxEventName =
   | "provena/campaign-copy.draft.requested.v1"
   | "provena/company-brain.generate.requested.v1"
@@ -255,6 +288,7 @@ export type OutboxEventName =
   | "provena/provider-campaign.launch.requested.v1"
   | "provena/provider.reconcile.requested.v1"
   | "provena/publication.enrich.requested.v1"
+  | "provena/reply.classify.requested.v1"
   | "provena/role-brain.diff.requested.v1"
   | "provena/role-brain.generate.requested.v1"
   | "provena/role-sending.mailbox.requested.v1"
@@ -321,6 +355,11 @@ export const outboxEventRegistry: Readonly<
   "provena/publication.enrich.requested.v1": Object.freeze({
     lane: "integration",
     schema: publicationEnrichmentRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/reply.classify.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: replyClassificationRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/role-brain.diff.requested.v1": Object.freeze({
