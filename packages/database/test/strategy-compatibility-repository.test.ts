@@ -110,12 +110,16 @@ describe("Strategy compatibility repository", () => {
           strategyVersionNumber: 2,
         },
       ]);
+    const afterState = {
+      criteria,
+      filters: { ...filters, schemaVersion: 2 as const },
+    };
     await expect(
       createStrategyCompatibilityRepository(execute).confirmCompatibilityReview(
         {
           actorAuthUserId: ids.auth,
           actorMemberId: ids.member,
-          afterState: { criteria, filters: { ...filters, schemaVersion: 2 } },
+          afterState,
           baseCompanyBrainVersionId: ids.companyBrain,
           baseRoleBrainVersionId: ids.roleBrain,
           correlationId: ids.correlation,
@@ -140,5 +144,7 @@ describe("Strategy compatibility repository", () => {
     const sql = execute.mock.calls[0]?.[0].join("?") ?? "";
     expect(sql).toContain("private.confirm_strategy_compatibility_review");
     expect(execute.mock.calls[0]).toHaveLength(20);
+    expect(execute.mock.calls[0]?.[11]).toBe(JSON.stringify(afterState));
+    expect(execute.mock.calls[0]?.[14]).toBe("[]");
   });
 });

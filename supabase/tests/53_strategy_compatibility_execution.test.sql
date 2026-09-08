@@ -4,13 +4,20 @@ begin;
 
 select no_plan();
 
+set local role provena_migrator;
+
 select ok(
   exists (
     select 1 from app.schema_revisions
     where revision = '20260908094100'
       and minimum_runtime_revision = '20260908022000'
+  )
+  and exists (
+    select 1 from app.schema_revisions
+    where revision = '20260908111224'
+      and minimum_runtime_revision = '20260908022000'
   ),
-  'A5-04 preserves the M7 runtime floor'
+  'A5-04 and its claimed-settlement follow-up preserve the current runtime floor'
 );
 
 select ok(
@@ -51,7 +58,6 @@ select results_eq(
   'production V6/V2 remain V1 while V7/V3 select the V2 pair'
 );
 
-set local role provena_migrator;
 insert into app.ai_prompt_versions (
   id, capability, version_number, provider, model_default,
   prompt_template, output_schema_json, schema_hash, activated_at
@@ -72,8 +78,6 @@ insert into app.ai_prompt_versions (
     'becd8db71aa9cecebeb388ec285cd8f8e3ff3758a9bfc5d027d29e8720d3dc9d',
     pg_catalog.transaction_timestamp()
   );
-reset role;
-
 select results_eq(
   $$
     select private.strategy_prompt_mapping_contract_id(id)

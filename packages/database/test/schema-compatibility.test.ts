@@ -14,9 +14,9 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("A5-04 requires executable Strategy contracts while preserving the current database floor", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908094853");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908094853");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908094853");
+    expect(MAX_SCHEMA_REVISION).toBe("20260908111224");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908111224");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908111224");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

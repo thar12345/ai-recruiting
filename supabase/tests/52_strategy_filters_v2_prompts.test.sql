@@ -6,7 +6,7 @@ select ok(
   exists (
     select 1 from app.schema_revisions
     where revision = '20260908094853'
-      and minimum_runtime_revision = '20260907221500'
+      and minimum_runtime_revision = '20260908022000'
   ),
   'the inactive Filters V2 prompts preserve the runtime compatibility floor'
 );

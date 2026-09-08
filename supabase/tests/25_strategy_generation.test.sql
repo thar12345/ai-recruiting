@@ -1,6 +1,6 @@
 begin;
 
-select plan(138);
+select plan(139);
 
 select ok(
   exists (
@@ -477,11 +477,11 @@ insert into app.ai_prompt_versions (
   '00000000-0000-4000-9000-000000002581',
   'strategy_generation',
   10,
-  'pgtap',
-  'pgtap-strategy-model',
-  'Use only supplied synthetic Brain facts.',
-  '{"type":"object"}'::jsonb,
-  pg_catalog.repeat('c', 64)
+  'testkit',
+  'strategy-generator-fake',
+  'Synthetic local-only Strategy prompt.',
+  '{"additionalProperties":false,"properties":{"schemaVersion":{"const":1}},"required":["schemaVersion"],"type":"object"}'::jsonb,
+  'becd8db71aa9cecebeb388ec285cd8f8e3ff3758a9bfc5d027d29e8720d3dc9d'
 );
 
 update app.ai_prompt_versions
@@ -733,11 +733,11 @@ insert into app.ai_prompt_versions (
   '00000000-0000-4000-9000-000000002673',
   'strategy_generation_provenance_fixture',
   1,
-  'pgtap',
-  'pgtap-decoy-model',
-  'Synthetic provenance-negative fixture.',
-  '{"type":"object"}'::jsonb,
-  pg_catalog.repeat('d', 64)
+  'testkit',
+  'strategy-generator-fake',
+  'Synthetic local-only Strategy prompt.',
+  '{"additionalProperties":false,"properties":{"schemaVersion":{"const":1}},"required":["schemaVersion"],"type":"object"}'::jsonb,
+  'becd8db71aa9cecebeb388ec285cd8f8e3ff3758a9bfc5d027d29e8720d3dc9d'
 );
 
 create function pg_temp.insert_invalid_strategy_ai_provenance(
@@ -1374,6 +1374,43 @@ select is(
   'the successor registers an independent exact workflow run'
 );
 
+set local role provena_migrator;
+update app.ai_prompt_versions
+set retired_at=pg_catalog.transaction_timestamp()
+where id='00000000-0000-4000-9000-000000002581';
+
+set local role provena_worker;
+savepoint retired_generation_claim;
+select claim.outcome as retired_generation_claim_outcome
+from retry_request as requested
+cross join lateral private.claim_strategy_generation(
+  requested.job_id,
+  requested.outbox_event_id,
+  'pgtap-strategy-run-2',
+  requested.correlation_id,
+  '00000000-0000-4000-9000-000000002659',
+  120
+) as claim
+\gset
+rollback to savepoint retired_generation_claim;
+
+select is(
+  :'retired_generation_claim_outcome'::text,
+  'prompt_retired',
+  'an unclaimed generation job fails closed after its pinned prompt retires'
+);
+
+set local role provena_migrator;
+alter table app.ai_prompt_versions
+  disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions
+set retired_at=null
+where id='00000000-0000-4000-9000-000000002581';
+alter table app.ai_prompt_versions
+  enable trigger ai_prompt_versions_immutable;
+
+set local role provena_worker;
+
 create temporary table retry_claim on commit drop as
 select claim.*
 from retry_request as requested
@@ -1391,6 +1428,13 @@ select results_eq(
   $$values ('claimed'::text, 1)$$,
   'a Member retry starts a fresh bounded provider execution lineage'
 );
+
+set local role provena_migrator;
+update app.ai_prompt_versions
+set retired_at=pg_catalog.transaction_timestamp()
+where id='00000000-0000-4000-9000-000000002581';
+
+set local role provena_worker;
 
 create temporary table successful_completion on commit drop as
 select completed.*
@@ -1416,8 +1460,17 @@ select results_eq(
   $$select outcome, version_number, filter_count, criterion_count, source_count,
       version_id is not null from successful_completion$$,
   $$values ('created'::text, 1, 1, 1, 2, true)$$,
-  'exact grounded coordinates create one strict immutable Strategy version'
+  'an exact claimed generation settles after its pinned prompt retires mid-flight'
 );
+
+set local role provena_migrator;
+alter table app.ai_prompt_versions
+  disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions
+set retired_at=null
+where id='00000000-0000-4000-9000-000000002581';
+alter table app.ai_prompt_versions
+  enable trigger ai_prompt_versions_immutable;
 
 set constraints all immediate;
 set constraints all deferred;
@@ -3243,9 +3296,10 @@ insert into app.ai_prompt_versions (
   prompt_template, output_schema_json, schema_hash, activated_at
 ) values (
   '00000000-0000-4000-9000-000000002651',
-  'strategy_generation', 11, 'pgtap', 'pgtap-strategy-model-v2',
-  'Use only supplied synthetic Brain facts.',
-  '{"type":"object"}'::jsonb, pg_catalog.repeat('1', 64),
+  'strategy_generation', 11, 'testkit', 'strategy-generator-fake',
+  'Synthetic browser-only Strategy prompt.',
+  '{"additionalProperties":false,"properties":{"schemaVersion":{"const":1}},"required":["schemaVersion"],"type":"object"}'::jsonb,
+  'becd8db71aa9cecebeb388ec285cd8f8e3ff3758a9bfc5d027d29e8720d3dc9d',
   pg_catalog.clock_timestamp()
 );
 

@@ -99,8 +99,19 @@ target architecture is not evidence that a product path is live.
   Database `34238031835` during local-foundation health verification after all
   migrations applied: the prompt seed recorded `20260908094100` instead of the
   retained `20260907221500` runtime floor. The migration and its pgTAP
-  assertion now agree with the runtime compatibility contract; replacement
-  exact-head workflows are pending.
+  assertion now agree with the runtime compatibility contract. The replacement
+  Database run `34239548092` then passed setup/access and exposed stale
+  full-suite prompt-fixture assumptions. The replacement CI run `34239548085`
+  passed its earlier phases and then failed one of 163 production browser cases:
+  the Filters V1 compatibility-repair fixture did not render the appended V2
+  version after confirmation. A new additive migration retains strict prompt
+  retirement for new work while allowing an exactly claimed in-flight result
+  to settle; fixture-only identities remain outside production mapping. All 78
+  revisions and 63 pgTAP files pass on a fresh isolated database. The browser
+  failure was a database-adapter serialization defect: explicit JSON encoding
+  now preserves the canonical after-state and empty warnings array at the SQL
+  boundary, with focused adapter/schema tests passing. Replacement exact-head
+  workflows are pending.
 
 Update this file on the stack tip after every published PR, rebase, retarget,
 meaningful CI result, provider probe or newly discovered blocker.
