@@ -111,6 +111,7 @@ values
   ('slack_installations'),
   ('sourcing_endpoint_call_gates'),
   ('sourcing_provider_attempts'),
+  ('sourcing_run_jobs'),
   ('sourcing_run_results'),
   ('sourcing_runs'),
   ('strategies'),
