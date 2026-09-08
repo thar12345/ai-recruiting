@@ -427,8 +427,17 @@ apply, revoke, and the matching read. Applying suppression now writes the
 constraints close the reason vocabulary and require bounced selections to be
 cleared; unused per-person copy columns are removed. Publish and suppression now
 share bounded identifier normalization, and suppression finds all matching
-Persons while keeping Membership changes Company scoped. The dormant Person-wide
-enrollment cascade awaits Sending's scoped replacement before consumers ship. The protected
+Persons while keeping Membership changes Company scoped. The enrollment cascade
+is Company scoped as well, in one shared body behind both the Member command and
+a worker-only triggered command that accepts attributable provider complaint
+evidence only; a bounce writes no suppression row and V1 has no unsubscribe
+signal. Stopping appends immutable enrollment control transitions, each naming an
+explicit provider campaign, plus one hold row per independent cause, where
+clearing one cause never clears another and terminal causes cannot be lifted. A
+LinkedIn enrollment is held and stopping but produces no transition and is not
+counted as queued. Worker-only readback writers settle a stop only on lead-scoped
+proof about that transition's own provider campaign. Nothing consumes any of it:
+no event is dispatched, no worker runs and no web action exists. The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
 Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only
 enrichment intent. Its Members and batch reads share one repeatable-read,

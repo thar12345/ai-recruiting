@@ -533,8 +533,31 @@ for `email_bounced`; the two unused personalization columns are removed.
 Publish and suppression share bounded SQL/TypeScript identifier normalization.
 Suppression finds every matching Person, holds the strong Company guard before
 sorted Person/contact-safety and descendant locks, and scopes Membership changes
-to that Company. The existing Person-wide dormant enrollment cascade still awaits Sending's final replacement;
-no provider stop or email-send path is activated here.
+to that Company. The enrollment cascade is Company-scoped too: one shared body,
+`private.cascade_company_suppression`, now runs behind both the Member command
+and a worker-only `private.apply_triggered_company_suppression` that accepts
+attributable provider complaint evidence and nothing else -- a bounce writes no
+suppression row, and V1 has no unsubscribe signal, which migration 8 retired
+from the vocabulary. That replacement also corrects the reason list the Member
+command validated, which had never agreed with the column since migration 8.
+Stopping an enrollment appends an immutable `app.enrollment_control_transitions`
+row scoped to an explicit provider campaign, and an `app.enrollment_holds` row
+per independent cause; clearing one cause never clears another and no command
+lifts a terminal suppression, manual or archive hold. A LinkedIn enrollment
+takes the hold and moves to `stopping` but produces no transition and is not
+counted as queued, because no stop path is wired for it. The transition, not the
+provider control request derived from it, is the durable safety intent, so a
+control request abandoned when a Pause supersedes its campaign generation leaves
+the intent standing and recoverable -- recovery appends a successor rather than
+re-queueing the same subject, because a provider effect key is derived from the
+subject and a second request over one subject cannot settle once the first
+completed its effect. Worker-only readback writers settle a stop only on
+lead-scoped proof about that transition's own provider campaign; absent sends, a
+stale interest status, a campaign-level Completed and an unresolved add each
+leave it open, and two unsuccessful readbacks raise an operator task. None of it
+is reachable: no dispatcher claims the enrollment control events, no outbox row
+is appended, no worker consumes them, no web action exists, and no provider stop
+or email-send path is activated here.
 The Company page's sending register
 is a read-only projection of the same stored domains and mailboxes the Outreach
 tab sets up; setup belongs to a Role, so the register records and never orders.

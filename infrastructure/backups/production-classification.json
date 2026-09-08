@@ -130,6 +130,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.enrollment_control_transitions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.enrollment_holds",
+      "disposition": "exported"
+    },
+    {
       "name": "app.export_rows",
       "disposition": "exported"
     },

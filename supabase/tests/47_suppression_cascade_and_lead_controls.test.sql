@@ -1,0 +1,948 @@
+-- SND-10/M11: Company-scoped suppression cascade, the worker-callable command,
+-- enrollment control transitions and orthogonal holds.
+--
+-- Synthetic fixtures only. No provider is contacted and nothing sends.
+--
+-- One assertion per statement, deliberately: a set-returning assertion counts
+-- once to the runner and N times to a call-counting shim, and this suite's
+-- declared plan must not depend on which rule the reader applies.
+--
+-- The negative claims here are the point of the suite. "A stop does not
+-- complete from absent sends" and "clearing one hold never clears another" are
+-- both satisfied by a database that does nothing at all, so each is paired with
+-- a positive control that must pass for the same fixture -- otherwise the
+-- assertion proves only that the code path was never reached.
+begin;
+select plan(84);
+grant provena_web, provena_worker to postgres with inherit false, set true;
+
+create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
+  select ('47000000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
+$fn$;
+
+create function pg_temp.m11_snapshot() returns jsonb language sql immutable as $fn$
+  select '{
+    "schemaVersion": 1,
+    "readiness": {"minimumWarmupHours": 336, "minimumHealthScore": 80, "inboxDailySendCap": 30},
+    "dayPolicy": {"dailyCap": 30, "rampStart": 10, "rampIncrement": 4, "rampRestartDays": 7,
+      "timeZone": "America/Chicago", "weekdays": [1,2,3,4,5],
+      "windowStartMinute": 480, "windowEndMinute": 960},
+    "releaseIntervalMinutes": 30, "bounceRateHalt": 0.02,
+    "complaintRateHalt": 0.001, "rateMinimumSends": 50
+  }'::jsonb;
+$fn$;
+
+insert into auth.users(id) values (pg_temp.m11(1));
+set local role provena_migrator;
+
+insert into app.members(id, auth_user_id, email, display_name) values
+  (pg_temp.m11(11), pg_temp.m11(1), 'm11-cpl@example.test', 'Synthetic M11 CPL');
+
+-- Two Companies. The same Person is a candidate at both, which is the only
+-- shape that can tell a Company-scoped cascade from a Person-wide one: before
+-- M11 this body updated every enrollment of a matched Person anywhere.
+insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
+  (pg_temp.m11(21), 'M11 Company A', 'm11-company-a', 'UTC', pg_temp.m11(11)),
+  (pg_temp.m11(22), 'M11 Company B', 'm11-company-b', 'UTC', pg_temp.m11(11));
+insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id) values
+  (pg_temp.m11(31), pg_temp.m11(21), 'M11 Role A', 'active', 'UTC', pg_temp.m11(11)),
+  (pg_temp.m11(32), pg_temp.m11(22), 'M11 Role B', 'active', 'UTC', pg_temp.m11(11));
+insert into app.provider_connections(id, provider, scope_type, scope_key, display_name,
+    status, config_json, capabilities_json, connected_at, created_by_member_id) values
+  (pg_temp.m11(41), 'instantly', 'global', 'global', 'Synthetic Instantly', 'connected',
+    '{}', '{}', now(), pg_temp.m11(11));
+insert into app.sending_domains(id, company_id, role_id, domain_name, status, ordered_at,
+    provisioning_started_at, created_by_member_id) values
+  (pg_temp.m11(51), pg_temp.m11(21), pg_temp.m11(31), 'm11-a.example'::extensions.citext,
+    'warming', now() - interval '30 days', now() - interval '29 days', pg_temp.m11(11)),
+  (pg_temp.m11(52), pg_temp.m11(22), pg_temp.m11(32), 'm11-b.example'::extensions.citext,
+    'warming', now() - interval '30 days', now() - interval '29 days', pg_temp.m11(11));
+insert into app.sending_inboxes(id, sending_domain_id, company_id, local_part, email,
+    first_name, last_name, title, warmup_status, warmup_enabled, warmup_started_at,
+    warmup_health_score, provider_connection_id) values
+  (pg_temp.m11(61), pg_temp.m11(51), pg_temp.m11(21), 'sam',
+    'sam@m11-a.example'::extensions.citext, 'Sam', 'Fixture', 'Head of Talent',
+    'ready', true, now() - interval '500 hours', 99, pg_temp.m11(41)),
+  (pg_temp.m11(62), pg_temp.m11(52), pg_temp.m11(22), 'sam',
+    'sam@m11-b.example'::extensions.citext, 'Sam', 'Fixture', 'Head of Talent',
+    'ready', true, now() - interval '500 hours', 99, pg_temp.m11(41));
+insert into app.campaigns(id, company_id, role_id, created_by_member_id) values
+  (pg_temp.m11(71), pg_temp.m11(21), pg_temp.m11(31), pg_temp.m11(11)),
+  (pg_temp.m11(72), pg_temp.m11(22), pg_temp.m11(32), pg_temp.m11(11));
+insert into app.campaign_versions(id, campaign_id, company_id, version_number,
+    schema_version, created_by_member_id, origin, content_hash) values
+  (pg_temp.m11(81), pg_temp.m11(71), pg_temp.m11(21), 1, 1, pg_temp.m11(11),
+    'cpl_edited', pg_catalog.repeat('a', 64)),
+  (pg_temp.m11(82), pg_temp.m11(72), pg_temp.m11(22), 1, 1, pg_temp.m11(11),
+    'cpl_edited', pg_catalog.repeat('b', 64));
+update app.campaigns set current_version_id = pg_temp.m11(81) where id = pg_temp.m11(71);
+update app.campaigns set current_version_id = pg_temp.m11(82) where id = pg_temp.m11(72);
+
+-- Provider campaigns: one live at each Company, plus a retired one at Company A
+-- on a second mailbox, and a campaign with no provider campaign at all.
+insert into app.provider_campaigns(id, campaign_id, role_id, company_id, sending_inbox_id,
+    provider_connection_id, launch_state, provider_mapping_id) values
+  (pg_temp.m11(91), pg_temp.m11(71), pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(61),
+    pg_temp.m11(41), 'queued', null),
+  (pg_temp.m11(92), pg_temp.m11(72), pg_temp.m11(32), pg_temp.m11(22), pg_temp.m11(62),
+    pg_temp.m11(41), 'queued', null);
+
+-- One Person, candidate and published member at both Companies.
+insert into app.people(id, full_name) values
+  (pg_temp.m11(101), 'Synthetic M11 Person');
+insert into app.contact_methods(id, person_id, kind, classification, value,
+    normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.m11(111), pg_temp.m11(101), 'email', 'personal',
+    'M11.Person@Example.Test'::extensions.citext,
+    private.normalize_email('M11.Person@Example.Test')::extensions.citext,
+    now(), now());
+
+insert into app.candidacies(id, role_id, person_id, current_state_event_id, surfaced_at) values
+  (pg_temp.m11(121), pg_temp.m11(31), pg_temp.m11(101), pg_temp.m11(131), now()),
+  (pg_temp.m11(122), pg_temp.m11(32), pg_temp.m11(101), pg_temp.m11(132), now());
+insert into app.candidate_state_events(id, candidacy_id, sequence_number, role_id,
+    company_id, to_state, actor_kind, source_type, occurred_at) values
+  (pg_temp.m11(131), pg_temp.m11(121), 1, pg_temp.m11(31), pg_temp.m11(21),
+    'surfaced', 'system', 'manual', now()),
+  (pg_temp.m11(132), pg_temp.m11(122), 1, pg_temp.m11(32), pg_temp.m11(22),
+    'surfaced', 'system', 'manual', now());
+
+insert into app.campaign_publication_batches(id, campaign_id, campaign_version_id,
+    published_by_member_id, idempotency_key, confirmed_at, request_hash) values
+  (pg_temp.m11(141), pg_temp.m11(71), pg_temp.m11(81), pg_temp.m11(11),
+    'm11-batch-a', now(), pg_catalog.repeat('c', 64)),
+  (pg_temp.m11(142), pg_temp.m11(72), pg_temp.m11(82), pg_temp.m11(11),
+    'm11-batch-b', now(), pg_catalog.repeat('d', 64));
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+    publication_batch_id, candidacy_id, role_id, person_id, published_at, status) values
+  (pg_temp.m11(151), pg_temp.m11(71), pg_temp.m11(81), pg_temp.m11(141),
+    pg_temp.m11(121), pg_temp.m11(31), pg_temp.m11(101), now(), 'enrolled'),
+  (pg_temp.m11(152), pg_temp.m11(72), pg_temp.m11(82), pg_temp.m11(142),
+    pg_temp.m11(122), pg_temp.m11(32), pg_temp.m11(101), now(), 'enrolled');
+
+-- Three enrollments: an email one at each Company, and a LinkedIn one at
+-- Company A. The LinkedIn row has no mailbox by M10's channel check and so no
+-- provider campaign to scope a stop to.
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    idempotency_key, company_id, sending_inbox_id) values
+  (pg_temp.m11(161), pg_temp.m11(151), pg_temp.m11(81), pg_temp.m11(121), pg_temp.m11(101),
+    'email', pg_temp.m11(111), 'active', pg_temp.m11(41), 'm11-enr-a', pg_temp.m11(21),
+    pg_temp.m11(61)),
+  (pg_temp.m11(162), pg_temp.m11(152), pg_temp.m11(82), pg_temp.m11(122), pg_temp.m11(101),
+    'email', pg_temp.m11(111), 'active', pg_temp.m11(41), 'm11-enr-b', pg_temp.m11(22),
+    pg_temp.m11(62));
+
+create temporary table m11_results(name text primary key, value jsonb) on commit drop;
+grant select, insert, update on m11_results to provena_web, provena_worker;
+
+-- ---------------------------------------------------------------------------
+-- Privileges. `apply_company_suppression` is REPLACED rather than dropped, so
+-- its grants must survive untouched; an accidental drop/create would silently
+-- widen or remove access, which is asserted here rather than assumed.
+-- ---------------------------------------------------------------------------
+
+select ok(
+  pg_catalog.has_function_privilege('provena_web',
+    'private.apply_company_suppression(uuid,uuid,uuid,text,text,text,jsonb,timestamptz,uuid)',
+    'EXECUTE'),
+  'replacing apply_company_suppression preserves the web grant it already had');
+select ok(
+  not pg_catalog.has_function_privilege('provena_worker',
+    'private.apply_company_suppression(uuid,uuid,uuid,text,text,text,jsonb,timestamptz,uuid)',
+    'EXECUTE'),
+  'replacing apply_company_suppression does not widen it to the worker');
+select ok(
+  not pg_catalog.has_function_privilege('authenticated',
+    'private.apply_company_suppression(uuid,uuid,uuid,text,text,text,jsonb,timestamptz,uuid)',
+    'EXECUTE'),
+  'the Member suppression command stays unreachable from authenticated');
+select ok(
+  pg_catalog.has_function_privilege('provena_worker',
+    'private.apply_triggered_company_suppression(uuid,uuid,uuid,uuid,text,text,uuid,timestamptz,uuid)',
+    'EXECUTE'),
+  'the triggered command is executable by the worker');
+select ok(
+  not pg_catalog.has_function_privilege('provena_web',
+    'private.apply_triggered_company_suppression(uuid,uuid,uuid,uuid,text,text,uuid,timestamptz,uuid)',
+    'EXECUTE'),
+  'the triggered command is NOT reachable from the web app');
+select ok(
+  not pg_catalog.has_function_privilege('provena_web',
+    'private.cascade_company_suppression(uuid,uuid[],uuid,uuid,app.actor_kind,uuid,uuid,timestamptz)',
+    'EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker',
+    'private.cascade_company_suppression(uuid,uuid[],uuid,uuid,app.actor_kind,uuid,uuid,timestamptz)',
+    'EXECUTE'),
+  'the shared cascade body is an internal helper granted to nobody');
+select ok(
+  (select relrowsecurity from pg_catalog.pg_class
+    where oid = 'app.enrollment_control_transitions'::regclass)
+  and (select relrowsecurity from pg_catalog.pg_class
+    where oid = 'app.enrollment_holds'::regclass),
+  'both new stores enable row level security');
+select ok(
+  pg_catalog.has_table_privilege('provena_backup', 'app.enrollment_control_transitions', 'SELECT')
+  and pg_catalog.has_table_privilege('provena_backup', 'app.enrollment_holds', 'SELECT'),
+  'backup can read both new stores');
+select ok(
+  not pg_catalog.has_table_privilege('provena_web', 'app.enrollment_control_transitions', 'SELECT')
+  and not pg_catalog.has_table_privilege('provena_worker', 'app.enrollment_holds', 'INSERT'),
+  'product callers receive no direct access to either new store');
+select ok(
+  exists(select 1 from app.schema_revisions
+    where revision = '20260908040000' and minimum_runtime_revision = '20260907221500'),
+  'M11 records its revision at the standing floor rather than below it');
+
+-- ---------------------------------------------------------------------------
+-- The reason vocabulary, which migration 8 and this function have never agreed
+-- on. Both directions, because only asserting the accepted half would pass over
+-- a function that accepts everything.
+-- ---------------------------------------------------------------------------
+
+set local role provena_web;
+select is(
+  (select outcome from private.apply_company_suppression(
+    pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(21), 'Vocabulary probe', 'complaint',
+    'manual',
+    pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'kind', 'email', 'rawValue', 'Vocab.Probe@Example.Test',
+      'normalizedValue', 'vocab.probe@example.test')),
+    now(), pg_catalog.gen_random_uuid())),
+  'created',
+  'complaint is accepted, matching the column vocabulary migration 8 installed');
+
+-- The important half: `unsubscribe` must come back as a NAMED OUTCOME. Before
+-- M11 it passed this validation and died on the column check, which is a
+-- private.* function raising where it contracts to return an outcome row. If
+-- that regressed, this statement would error rather than fail.
+select is(
+  (select outcome from private.apply_company_suppression(
+    pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(21), 'Vocabulary probe', 'unsubscribe',
+    'manual',
+    pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'kind', 'email', 'rawValue', 'Vocab.Probe2@Example.Test',
+      'normalizedValue', 'vocab.probe2@example.test')),
+    now(), pg_catalog.gen_random_uuid())),
+  'invalid_request',
+  'unsubscribe is refused as a named outcome, not as a raised exception');
+select is(
+  (select outcome from private.apply_company_suppression(
+    pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(21), 'Vocabulary probe', 'bounce',
+    'manual',
+    pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'kind', 'email', 'rawValue', 'Vocab.Probe3@Example.Test',
+      'normalizedValue', 'vocab.probe3@example.test')),
+    now(), pg_catalog.gen_random_uuid())),
+  'invalid_request',
+  'bounce is refused too: a dead address is not a person objecting');
+reset role;
+set local role provena_migrator;
+
+-- ---------------------------------------------------------------------------
+-- Company scope. This is the assertion M11 exists for, and the one most likely
+-- to be true-but-not-load-bearing, so Company B's rows are read explicitly
+-- rather than inferred from a count.
+-- ---------------------------------------------------------------------------
+
+set local role provena_web;
+insert into m11_results(name, value)
+select 'suppress_a', pg_catalog.to_jsonb(result)
+from private.apply_company_suppression(
+  pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(21), 'Synthetic M11 Person',
+  'not_interested', 'manual',
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'kind', 'email', 'rawValue', 'M11.Person@Example.Test',
+    'normalizedValue', 'm11.person@example.test')),
+  now(), pg_catalog.gen_random_uuid()) as result;
+reset role;
+set local role provena_migrator;
+
+select is((select value ->> 'outcome' from m11_results where name = 'suppress_a'),
+  'created', 'suppressing at Company A creates the suppression');
+select is(
+  (select status::text from app.campaign_memberships where id = pg_temp.m11(151)),
+  'blocked', 'the Company A membership is blocked');
+select is(
+  (select blocked_reason from app.campaign_memberships where id = pg_temp.m11(151)),
+  'suppressed', 'the Company A membership records the suppressed reason');
+select is(
+  (select status::text from app.sequence_enrollments where id = pg_temp.m11(161)),
+  'stopping', 'the Company A enrollment moves to stopping');
+
+-- Company B, same Person, untouched. Read positively rather than as "no other
+-- rows changed": a cascade that did nothing at all would satisfy that.
+select is(
+  (select status::text from app.campaign_memberships where id = pg_temp.m11(152)),
+  'enrolled', 'the Company B membership is NOT blocked by Company A''s suppression');
+select is(
+  (select blocked_reason from app.campaign_memberships where id = pg_temp.m11(152)),
+  null, 'the Company B membership carries no blocked reason');
+select is(
+  (select status::text from app.sequence_enrollments where id = pg_temp.m11(162)),
+  'active', 'the Company B enrollment is still active');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
+    where company_id = pg_temp.m11(22)),
+  0, 'no control transition is written against Company B');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_holds
+    where sequence_enrollment_id = pg_temp.m11(162)),
+  0, 'the Company B enrollment takes no hold');
+
+-- The stop intent that was written, and its mandatory scope.
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(161)),
+  1, 'exactly one stop transition is written for the Company A enrollment');
+select is(
+  (select provider_campaign_id from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(161)),
+  pg_temp.m11(91), 'the transition names the Company A provider campaign explicitly');
+select is(
+  (select kind || '/' || cause || '/' || desired_target
+    from app.enrollment_control_transitions where sequence_enrollment_id = pg_temp.m11(161)),
+  'stop/suppression/stopped', 'the transition is a suppression stop toward stopped');
+select is(
+  (select control_generation from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(161)),
+  1::bigint, 'the first control on an enrollment is generation 1');
+select is(
+  (select cause from app.enrollment_holds
+    where sequence_enrollment_id = pg_temp.m11(161) and cleared_at is null),
+  'suppression', 'the Company A enrollment takes the terminal suppression hold');
+select is(
+  (select (value ->> 'queued_provider_stop_count')::integer from m11_results
+    where name = 'suppress_a'),
+  1, 'the queued count is the one stop actually queued');
+
+-- No outbox row, deliberately: no dispatcher claims these event types yet, and
+-- an unclaimed row is never dead-lettered either.
+select is(
+  (select outbox_event_id from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(161)),
+  null, 'M11 appends no outbox row for an event no dispatcher claims');
+
+-- ---------------------------------------------------------------------------
+-- LinkedIn: held and stopping, but never counted as queued. Asserted
+-- positively, because a count that quietly inflates is the failure this
+-- criterion exists to prevent.
+-- ---------------------------------------------------------------------------
+
+insert into app.people(id, full_name) values (pg_temp.m11(102), 'Synthetic M11 LinkedIn Person');
+insert into app.contact_methods(id, person_id, kind, classification, value,
+    normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.m11(112), pg_temp.m11(102), 'email', 'personal',
+    'M11.Li@Example.Test'::extensions.citext,
+    private.normalize_email('M11.Li@Example.Test')::extensions.citext, now(), now());
+insert into app.candidacies(id, role_id, person_id, current_state_event_id, surfaced_at) values
+  (pg_temp.m11(123), pg_temp.m11(31), pg_temp.m11(102), pg_temp.m11(133), now());
+insert into app.candidate_state_events(id, candidacy_id, sequence_number, role_id,
+    company_id, to_state, actor_kind, source_type, occurred_at) values
+  (pg_temp.m11(133), pg_temp.m11(123), 1, pg_temp.m11(31), pg_temp.m11(21),
+    'surfaced', 'system', 'manual', now());
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+    publication_batch_id, candidacy_id, role_id, person_id, published_at, status, linkedin_only_at) values
+  (pg_temp.m11(153), pg_temp.m11(71), pg_temp.m11(81), pg_temp.m11(141),
+    pg_temp.m11(123), pg_temp.m11(31), pg_temp.m11(102), now(), 'linkedin_only', now());
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    idempotency_key) values
+  (pg_temp.m11(163), pg_temp.m11(153), pg_temp.m11(81), pg_temp.m11(123), pg_temp.m11(102),
+    'linkedin', null, 'active', pg_temp.m11(41), 'm11-enr-li');
+
+set local role provena_web;
+insert into m11_results(name, value)
+select 'suppress_li', pg_catalog.to_jsonb(result)
+from private.apply_company_suppression(
+  pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(21), 'Synthetic M11 LinkedIn Person',
+  'manual', 'manual',
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'kind', 'email', 'rawValue', 'M11.Li@Example.Test',
+    'normalizedValue', 'm11.li@example.test')),
+  now(), pg_catalog.gen_random_uuid()) as result;
+reset role;
+set local role provena_migrator;
+
+select is(
+  (select status::text from app.campaign_memberships where id = pg_temp.m11(153)),
+  'blocked', 'a LinkedIn-only membership is blocked by suppression');
+select is(
+  (select status::text from app.sequence_enrollments where id = pg_temp.m11(163)),
+  'stopping', 'the LinkedIn enrollment moves to stopping');
+select is(
+  (select cause from app.enrollment_holds
+    where sequence_enrollment_id = pg_temp.m11(163) and cleared_at is null),
+  'suppression', 'the LinkedIn enrollment takes the terminal suppression hold');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(163)),
+  0, 'no control transition is invented for an enrollment with no provider campaign');
+select is(
+  (select (value ->> 'queued_provider_stop_count')::integer from m11_results
+    where name = 'suppress_li'),
+  0, 'the queued count is 0, not 1: nothing was queued for the LinkedIn lead');
+select is(
+  (select (value ->> 'stopped_sequence_member_count')::integer from m11_results
+    where name = 'suppress_li'),
+  2, 'the historical membership+enrollment operand still counts the LinkedIn rows');
+
+-- ---------------------------------------------------------------------------
+-- A retired provider campaign is still a scope. The composite key targets
+-- provider_campaigns' unique CONSTRAINT, not its partial live index -- asserted
+-- end to end rather than reasoned from the catalogue.
+-- ---------------------------------------------------------------------------
+
+insert into app.people(id, full_name) values (pg_temp.m11(103), 'Synthetic M11 Retired-scope Person');
+insert into app.contact_methods(id, person_id, kind, classification, value,
+    normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.m11(113), pg_temp.m11(103), 'email', 'personal',
+    'M11.Retired@Example.Test'::extensions.citext,
+    private.normalize_email('M11.Retired@Example.Test')::extensions.citext, now(), now());
+insert into app.candidacies(id, role_id, person_id, current_state_event_id, surfaced_at) values
+  (pg_temp.m11(124), pg_temp.m11(31), pg_temp.m11(103), pg_temp.m11(134), now());
+insert into app.candidate_state_events(id, candidacy_id, sequence_number, role_id,
+    company_id, to_state, actor_kind, source_type, occurred_at) values
+  (pg_temp.m11(134), pg_temp.m11(124), 1, pg_temp.m11(31), pg_temp.m11(21),
+    'surfaced', 'system', 'manual', now());
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+    publication_batch_id, candidacy_id, role_id, person_id, published_at, status) values
+  (pg_temp.m11(154), pg_temp.m11(71), pg_temp.m11(81), pg_temp.m11(141),
+    pg_temp.m11(124), pg_temp.m11(31), pg_temp.m11(103), now(), 'enrolled');
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    idempotency_key, company_id, sending_inbox_id) values
+  (pg_temp.m11(164), pg_temp.m11(154), pg_temp.m11(81), pg_temp.m11(124), pg_temp.m11(103),
+    'email', pg_temp.m11(113), 'active', pg_temp.m11(41), 'm11-enr-retired',
+    pg_temp.m11(21), pg_temp.m11(61));
+
+update app.provider_campaigns set retired_at = now() where id = pg_temp.m11(91);
+
+set local role provena_web;
+insert into m11_results(name, value)
+select 'suppress_retired', pg_catalog.to_jsonb(result)
+from private.apply_company_suppression(
+  pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(21), 'Synthetic M11 Retired-scope Person',
+  'manual', 'manual',
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'kind', 'email', 'rawValue', 'M11.Retired@Example.Test',
+    'normalizedValue', 'm11.retired@example.test')),
+  now(), pg_catalog.gen_random_uuid()) as result;
+reset role;
+set local role provena_migrator;
+
+select is(
+  (select provider_campaign_id from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(164)),
+  pg_temp.m11(91),
+  'a retired provider campaign still scopes a stop: the composite key is not the partial index');
+select is(
+  (select (value ->> 'queued_provider_stop_count')::integer from m11_results
+    where name = 'suppress_retired'),
+  1, 'the stop against the retired campaign is counted as queued');
+update app.provider_campaigns set retired_at = null where id = pg_temp.m11(91);
+
+-- No provider campaign at all raises an operator task rather than skipping.
+insert into app.people(id, full_name) values (pg_temp.m11(104), 'Synthetic M11 Unscopable Person');
+insert into app.contact_methods(id, person_id, kind, classification, value,
+    normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.m11(114), pg_temp.m11(104), 'email', 'personal',
+    'M11.Unscopable@Example.Test'::extensions.citext,
+    private.normalize_email('M11.Unscopable@Example.Test')::extensions.citext, now(), now());
+insert into app.candidacies(id, role_id, person_id, current_state_event_id, surfaced_at) values
+  (pg_temp.m11(125), pg_temp.m11(32), pg_temp.m11(104), pg_temp.m11(135), now());
+insert into app.candidate_state_events(id, candidacy_id, sequence_number, role_id,
+    company_id, to_state, actor_kind, source_type, occurred_at) values
+  (pg_temp.m11(135), pg_temp.m11(125), 1, pg_temp.m11(32), pg_temp.m11(22),
+    'surfaced', 'system', 'manual', now());
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+    publication_batch_id, candidacy_id, role_id, person_id, published_at, status) values
+  (pg_temp.m11(155), pg_temp.m11(72), pg_temp.m11(82), pg_temp.m11(142),
+    pg_temp.m11(125), pg_temp.m11(32), pg_temp.m11(104), now(), 'enrolled');
+-- Deliberately on Company B's mailbox with Company B's provider campaign
+-- deleted, so no row of any kind can be found for the pair.
+delete from app.provider_campaigns where id = pg_temp.m11(92);
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    idempotency_key, company_id, sending_inbox_id) values
+  (pg_temp.m11(165), pg_temp.m11(155), pg_temp.m11(82), pg_temp.m11(125), pg_temp.m11(104),
+    'email', pg_temp.m11(114), 'active', pg_temp.m11(41), 'm11-enr-unscopable',
+    pg_temp.m11(22), pg_temp.m11(62));
+
+set local role provena_web;
+insert into m11_results(name, value)
+select 'suppress_unscopable', pg_catalog.to_jsonb(result)
+from private.apply_company_suppression(
+  pg_temp.m11(11), pg_temp.m11(1), pg_temp.m11(22), 'Synthetic M11 Unscopable Person',
+  'manual', 'manual',
+  pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+    'kind', 'email', 'rawValue', 'M11.Unscopable@Example.Test',
+    'normalizedValue', 'm11.unscopable@example.test')),
+  now(), pg_catalog.gen_random_uuid()) as result;
+reset role;
+set local role provena_migrator;
+
+select is(
+  (select status::text from app.sequence_enrollments where id = pg_temp.m11(165)),
+  'stopping', 'an unscopable enrollment still moves to stopping');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(165)),
+  0, 'no transition is written when no provider campaign can be named');
+select ok(
+  exists(select 1 from app.operator_tasks
+    where dedupe_key = 'enrollment_stop_unscopable:' || pg_temp.m11(165)::text
+      and status = 'open'),
+  'an unscopable stop raises an operator task instead of being skipped silently');
+select is(
+  (select (value ->> 'queued_provider_stop_count')::integer from m11_results
+    where name = 'suppress_unscopable'),
+  0, 'an unscopable stop is not counted as queued');
+
+-- ---------------------------------------------------------------------------
+-- Stop completion. Every negative claim below is paired with the positive
+-- control at the end, which uses the same transition and fixture: without it,
+-- all of these would also pass against a function that never confirms anything.
+-- ---------------------------------------------------------------------------
+
+set local role provena_worker;
+-- Dispatch is what makes a corroborated lead state admissible at all.
+reset role;
+set local role provena_migrator;
+update app.enrollment_control_transitions
+set state = 'running', dispatched_at = now() - interval '1 minute'
+where sequence_enrollment_id = pg_temp.m11(161);
+-- The worker role cannot read the table directly, so the subject id is pinned
+-- here. Reading it through a role that is not allowed to would test the
+-- fixture's privileges rather than the command's.
+insert into m11_results(name, value)
+select 'transition_161', pg_catalog.jsonb_build_object('id', id)
+from app.enrollment_control_transitions where sequence_enrollment_id = pg_temp.m11(161);
+set local role provena_worker;
+
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 1,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(91), 'scope', 'lead',
+      'observedAt', now(), 'sendsObserved', 0))),
+  'unconfirmed',
+  'absence of sends does not complete a stop');
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 1,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(91), 'scope', 'lead',
+      'observedAt', now(), 'leadInterestStatus', 3))),
+  'unconfirmed',
+  'a stale interest status of 3 does not complete a stop');
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 1,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(91), 'scope', 'campaign',
+      'observedAt', now(), 'leadState', 'completed'))),
+  'unconfirmed',
+  'a campaign-level Completed does not complete one lead''s stop');
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 1,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(92), 'scope', 'lead',
+      'observedAt', now(), 'leadInterestStatus', -1))),
+  'scope_mismatch',
+  'evidence about a different provider campaign is refused, however conclusive');
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 99,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(91), 'scope', 'lead',
+      'observedAt', now(), 'leadInterestStatus', -1))),
+  'stale_generation',
+  'a readback fenced to another generation cannot settle this control');
+reset role;
+set local role provena_migrator;
+select is(
+  (select state from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(161)),
+  'running',
+  'the transition is still open after every inconclusive readback');
+select ok(
+  exists(select 1 from app.operator_tasks
+    where dedupe_key = 'enrollment_stop_unconfirmed:'
+      || (select value ->> 'id' from m11_results where name = 'transition_161')
+      and status = 'open'),
+  'two unsuccessful readbacks raise an operator task and keep liability');
+
+-- Pending add liability. M10 defines `not_observed` as the unsettled state, so
+-- even conclusive stop evidence must not finish cancellation over it.
+reset role;
+set local role provena_migrator;
+insert into app.mailbox_send_ledger(company_id, sending_inbox_id, policy_day,
+    policy_snapshot_json, send_time_zone, window_start_at, window_end_at,
+    total_allowance, ramp_day)
+values (pg_temp.m11(21), pg_temp.m11(61), date '2026-09-08', pg_temp.m11_snapshot(),
+  'America/Chicago', timestamptz '2026-09-08 13:00:00+00',
+  timestamptz '2026-09-08 21:00:00+00', 10, 1);
+insert into app.send_release_batches(id, company_id, role_id, campaign_id,
+    provider_campaign_id, sending_inbox_id, ledger_day, campaign_version_id,
+    run_id, slot_key, request_hash, sender_inputs_json, frozen_member_count,
+    excluded_json, correlation_id)
+values (pg_temp.m11(171), pg_temp.m11(21), pg_temp.m11(31), pg_temp.m11(71),
+  pg_temp.m11(91), pg_temp.m11(61), date '2026-09-08', pg_temp.m11(81),
+  pg_temp.m11(172), 'm11-slot-1', pg_catalog.repeat('7', 64), '{}'::jsonb, 1,
+  '{"excluded": [], "schemaVersion": 1}'::jsonb, pg_temp.m11(173));
+insert into app.send_release_batch_members(id, release_batch_id, sending_inbox_id,
+    sequence_enrollment_id, campaign_membership_id, candidacy_id, person_id,
+    contact_method_id, normalized_email, outcome)
+values (pg_temp.m11(181), pg_temp.m11(171), pg_temp.m11(61), pg_temp.m11(161),
+  pg_temp.m11(151), pg_temp.m11(121), pg_temp.m11(101), pg_temp.m11(111),
+  private.normalize_email('M11.Person@Example.Test'), 'not_observed');
+set local role provena_worker;
+
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 1,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(91), 'scope', 'lead',
+      'observedAt', now(), 'leadInterestStatus', -1))),
+  'pending_add_unresolved',
+  'an unresolved add retains liability even against conclusive stop evidence');
+
+-- Resolve the add as definitely refused: the lead was never created, so there
+-- is nothing outstanding and the same evidence now settles. This is the control
+-- that proves the assertion above is about the add and not about the readback.
+reset role;
+set local role provena_migrator;
+update app.send_release_batch_members
+set outcome = 'definitely_refused', evidence_kind = 'per_item_response',
+  refusal_code = 'synthetic_refusal', settled_at = now()
+where id = pg_temp.m11(181);
+set local role provena_worker;
+
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 1,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(91), 'scope', 'lead',
+      'observedAt', now(), 'leadInterestStatus', -1))),
+  'stopped',
+  'the documented interest-status readback completes the stop');
+reset role;
+set local role provena_migrator;
+select is(
+  (select state || '/' || resolution from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(161)),
+  'done/confirmed', 'the settled transition records confirmed evidence');
+select is(
+  (select status::text from app.sequence_enrollments where id = pg_temp.m11(161)),
+  'suppressed', 'the confirmed stop moves the enrollment from stopping to suppressed');
+
+-- ---------------------------------------------------------------------------
+-- Two full stop -> resume -> stop cycles. One cycle would pass over an
+-- implementation that reuses a single row, so this does two.
+-- ---------------------------------------------------------------------------
+
+set local role provena_migrator;
+update app.sequence_enrollments set status = 'paused', completed_at = null
+where id = pg_temp.m11(161);
+-- Each control settles before the next is created: the partial unique index
+-- permits exactly one open control per enrollment, which is itself asserted
+-- below.
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state, dispatched_at, resolution,
+    settled_at, readback_at, observed_scope)
+values (pg_temp.m11(191), pg_temp.m11(161), pg_temp.m11(91), pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(151), pg_temp.m11(101), pg_temp.m11(111),
+  'resume', 'mailbox_health', 2, 'active', pg_catalog.repeat('e', 64), 'member',
+  pg_temp.m11(11), 'done', now(), 'confirmed', now(), now(), 'lead');
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state, dispatched_at, resolution,
+    settled_at, readback_at, observed_scope)
+values (pg_temp.m11(192), pg_temp.m11(161), pg_temp.m11(91), pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(151), pg_temp.m11(101), pg_temp.m11(111),
+  'stop', 'manual', 3, 'stopped', pg_catalog.repeat('f', 64), 'member',
+  pg_temp.m11(11), 'done', now(), 'confirmed', now(), now(), 'lead');
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state, dispatched_at)
+values (pg_temp.m11(193), pg_temp.m11(161), pg_temp.m11(91), pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(151), pg_temp.m11(101), pg_temp.m11(111),
+  'stop', 'manual', 4, 'stopped', pg_catalog.repeat('9', 64), 'member',
+  pg_temp.m11(11), 'running', now());
+
+select is(
+  (select pg_catalog.count(distinct id)::integer from app.enrollment_control_transitions
+    where sequence_enrollment_id = pg_temp.m11(161)),
+  4, 'two stop-resume-stop cycles leave four distinct transition subjects');
+select is(
+  (select pg_catalog.count(distinct control_generation)::integer
+    from app.enrollment_control_transitions where sequence_enrollment_id = pg_temp.m11(161)),
+  4, 'each carries its own generation, so none can be mistaken for another');
+
+-- The last stop cannot replay the first stop's completed effect.
+set local role provena_worker;
+select is(
+  (select outcome from private.record_enrollment_stopped(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    pg_catalog.gen_random_uuid(), 1,
+    pg_catalog.jsonb_build_object(
+      'providerCampaignId', pg_temp.m11(91), 'scope', 'lead',
+      'observedAt', now(), 'leadInterestStatus', -1))),
+  'already_settled',
+  'the first stop is settled history and cannot be replayed by a later cycle');
+reset role;
+set local role provena_migrator;
+
+-- One open control per enrollment: a second is the same intent, not a new one.
+select throws_ok($$
+  insert into app.enrollment_control_transitions(sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, kind, cause, control_generation, desired_target, request_hash, actor_kind)
+  values ('47000000-0000-4000-8000-000000000161', '47000000-0000-4000-8000-000000000091',
+    '47000000-0000-4000-8000-000000000071', '47000000-0000-4000-8000-000000000031',
+    '47000000-0000-4000-8000-000000000021', '47000000-0000-4000-8000-000000000151',
+    '47000000-0000-4000-8000-000000000101', 'stop', 'manual', 5, 'stopped',
+    repeat('1', 64), 'system')
+$$, '23505', null, 'a second open control on one enrollment is refused');
+
+-- ---------------------------------------------------------------------------
+-- Orthogonal holds. All causes present at once, not pairwise: a pairwise test
+-- passes against an implementation that keeps only the most recent hold.
+-- ---------------------------------------------------------------------------
+
+insert into app.enrollment_holds(sequence_enrollment_id, company_id,
+    campaign_membership_id, cause, applied_by_actor_kind, applied_by_member_id)
+values
+  (pg_temp.m11(164), pg_temp.m11(21), pg_temp.m11(154), 'mailbox_unusable', 'member', pg_temp.m11(11)),
+  (pg_temp.m11(164), pg_temp.m11(21), pg_temp.m11(154), 'mailbox_health', 'member', pg_temp.m11(11)),
+  (pg_temp.m11(164), pg_temp.m11(21), pg_temp.m11(154), 'replied_on_other_role', 'member', pg_temp.m11(11)),
+  (pg_temp.m11(164), pg_temp.m11(21), pg_temp.m11(154), 'manual', 'member', pg_temp.m11(11)),
+  (pg_temp.m11(164), pg_temp.m11(21), pg_temp.m11(154), 'archive', 'member', pg_temp.m11(11));
+
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_holds
+    where sequence_enrollment_id = pg_temp.m11(164) and cleared_at is null),
+  6, 'all six causes coexist on one enrollment');
+
+set local role provena_worker;
+select is(
+  (select private.clear_enrollment_hold(pg_temp.m11(164), 'mailbox_health', pg_temp.m11(11))),
+  'cleared', 'clearing mailbox health succeeds');
+reset role;
+set local role provena_migrator;
+
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_holds
+    where sequence_enrollment_id = pg_temp.m11(164) and cleared_at is null),
+  5, 'clearing one cause leaves the other five standing');
+select ok(
+  exists(select 1 from app.enrollment_holds where sequence_enrollment_id = pg_temp.m11(164)
+    and cause = 'replied_on_other_role' and cleared_at is null),
+  'clearing mailbox health does not clear a reply hold');
+select ok(
+  exists(select 1 from app.enrollment_holds where sequence_enrollment_id = pg_temp.m11(164)
+    and cause = 'mailbox_unusable' and cleared_at is null),
+  'clearing mailbox health does not clear a mailbox-unusable hold');
+select ok(
+  exists(select 1 from app.enrollment_holds where sequence_enrollment_id = pg_temp.m11(164)
+    and cause = 'suppression' and cleared_at is null),
+  'clearing mailbox health does not clear the terminal suppression hold');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_holds
+    where sequence_enrollment_id = pg_temp.m11(164) and cause = 'mailbox_health'
+      and cleared_at is not null),
+  1, 'the cleared hold is retained as history rather than deleted');
+
+set local role provena_worker;
+select is(
+  (select private.clear_enrollment_hold(pg_temp.m11(164), 'suppression', pg_temp.m11(11))),
+  'cause_not_clearable', 'no command may lift a terminal suppression intent');
+reset role;
+set local role provena_migrator;
+select ok(
+  exists(select 1 from app.enrollment_holds where sequence_enrollment_id = pg_temp.m11(164)
+    and cause = 'suppression' and cleared_at is null),
+  'the suppression hold survives the attempt to clear it');
+
+-- The table refuses it too, independently of what the function believes. A
+-- guard in front of a constraint would make the constraint untested.
+select throws_ok($$
+  update app.enrollment_holds
+  set cleared_at = now(), cleared_by_member_id = '47000000-0000-4000-8000-000000000011'
+  where sequence_enrollment_id = '47000000-0000-4000-8000-000000000164'
+    and cause = 'archive'
+$$, '23514', null, 'the terminal check refuses a direct clear, not only the command');
+
+select is(
+  (select private.enrollment_paused_reason(pg_temp.m11(164))),
+  'suppression', 'the display projection names the highest-priority active cause');
+
+-- ---------------------------------------------------------------------------
+-- Abandonment. M9 abandons a control request whose campaign generation a Pause
+-- superseded; the safety intent must outlive it.
+-- ---------------------------------------------------------------------------
+
+-- The ordinal M9's own allocator would hand out, and the counter moved with it,
+-- rather than an arbitrary high number that a later contiguity rule would refuse.
+insert into app.provider_campaign_control_requests(id, provider_campaign_id,
+    control_ordinal, subject_kind, subject_id, operation, request_hash, desired_generation)
+values (pg_temp.m11(201), pg_temp.m11(91),
+  (select next_control_ordinal from app.provider_campaigns where id = pg_temp.m11(91)),
+  'enrollment_control_transition',
+  pg_temp.m11(193), 'lead_stop', pg_catalog.repeat('2', 64), 1);
+update app.provider_campaigns set next_control_ordinal = next_control_ordinal + 1
+where id = pg_temp.m11(91);
+
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer from private.list_enrollment_control_recovery(100)
+    where transition_id = pg_temp.m11(193)),
+  0, 'intent carried by a live queued request is not offered to recovery');
+reset role;
+set local role provena_migrator;
+
+-- M9's settled check permits settlement columns only on `settled`, so an
+-- abandoned request carries none. That is the state a superseded lead control
+-- lands in, and the transition below must survive it.
+update app.provider_campaign_control_requests
+set state = 'abandoned'
+where id = pg_temp.m11(201);
+
+select is(
+  (select state from app.enrollment_control_transitions where id = pg_temp.m11(193)),
+  'running', 'the transition is still unsettled after its control request is abandoned');
+select is(
+  (select settled_at from app.enrollment_control_transitions where id = pg_temp.m11(193)),
+  null, 'an abandoned request settles nothing about the safety intent');
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer from private.list_enrollment_control_recovery(100)
+    where transition_id = pg_temp.m11(193)),
+  1, 'recovery offers the intent again once no live request carries it');
+reset role;
+set local role provena_migrator;
+
+-- ---------------------------------------------------------------------------
+-- Immutability
+-- ---------------------------------------------------------------------------
+
+select throws_ok($$
+  update app.enrollment_control_transitions set cause = 'reply'
+  where id = '47000000-0000-4000-8000-000000000192'
+$$, '23514', null, 'a transition''s cause is immutable');
+select throws_ok($$
+  delete from app.enrollment_control_transitions
+  where id = '47000000-0000-4000-8000-000000000192'
+$$, '23514', null, 'transitions are append-only');
+select throws_ok($$
+  update app.enrollment_control_transitions set state = 'pending'
+  where id = '47000000-0000-4000-8000-000000000192'
+$$, '23514', null, 'a settled transition cannot be reopened');
+select throws_ok($$
+  delete from app.enrollment_holds
+  where sequence_enrollment_id = '47000000-0000-4000-8000-000000000164'
+$$, '23514', null, 'holds are append-only');
+
+-- ---------------------------------------------------------------------------
+-- The worker-callable command
+-- ---------------------------------------------------------------------------
+
+insert into app.people(id, full_name) values (pg_temp.m11(105), 'Synthetic M11 Complaint Person');
+insert into app.contact_methods(id, person_id, kind, classification, value,
+    normalized_value, first_seen_at, last_seen_at) values
+  (pg_temp.m11(115), pg_temp.m11(105), 'email', 'personal',
+    'M11.Complaint@Example.Test'::extensions.citext,
+    private.normalize_email('M11.Complaint@Example.Test')::extensions.citext, now(), now());
+insert into app.candidacies(id, role_id, person_id, current_state_event_id, surfaced_at) values
+  (pg_temp.m11(126), pg_temp.m11(31), pg_temp.m11(105), pg_temp.m11(136), now());
+insert into app.candidate_state_events(id, candidacy_id, sequence_number, role_id,
+    company_id, to_state, actor_kind, source_type, occurred_at) values
+  (pg_temp.m11(136), pg_temp.m11(126), 1, pg_temp.m11(31), pg_temp.m11(21),
+    'surfaced', 'system', 'manual', now());
+insert into app.campaign_memberships(id, campaign_id, campaign_version_id,
+    publication_batch_id, candidacy_id, role_id, person_id, published_at, status) values
+  (pg_temp.m11(156), pg_temp.m11(71), pg_temp.m11(81), pg_temp.m11(141),
+    pg_temp.m11(126), pg_temp.m11(31), pg_temp.m11(105), now(), 'enrolled');
+
+-- The complaint's source is a real delivery row rather than a bare identifier.
+-- `company_suppressions.source_id` carries no foreign key today, so a synthetic
+-- uuid would pass -- and would keep passing only until a later slice constrains
+-- the column, at which point this suite would fail on somebody else's correct
+-- migration rather than on anything M11 does. Using an actual row asserts the
+-- same behaviour and is exact in both states.
+insert into app.webhook_inbox(id, provider_connection_id, provider, external_event_id,
+    event_type, payload_json, payload_sha256, signature_verified_at, received_at,
+    next_attempt_at, retention_expires_at, correlation_id) values
+  (pg_temp.m11(211), pg_temp.m11(41), 'instantly', 'm11-synthetic-complaint',
+    'lead.interest.updated', '{}'::jsonb, pg_catalog.repeat('3', 64), now(), now(),
+    now(), now() + interval '30 days', pg_temp.m11(214));
+
+set local role provena_worker;
+select is(
+  (select outcome from private.apply_triggered_company_suppression(
+    pg_temp.m11(41), pg_temp.m11(21), pg_temp.m11(105), pg_temp.m11(115),
+    'manual', 'provider_event', pg_temp.m11(211), now(), pg_catalog.gen_random_uuid())),
+  'invalid_request',
+  'the triggered command accepts complaint evidence only, never a manual reason');
+select is(
+  (select outcome from private.apply_triggered_company_suppression(
+    pg_temp.m11(41), pg_temp.m11(21), pg_temp.m11(105), pg_temp.m11(115),
+    'complaint', 'manual', pg_temp.m11(211), now(), pg_catalog.gen_random_uuid())),
+  'invalid_request',
+  'a complaint must be attributable to a provider event, not a manual source');
+select is(
+  (select outcome from private.apply_triggered_company_suppression(
+    pg_temp.m11(212), pg_temp.m11(21), pg_temp.m11(105), pg_temp.m11(115),
+    'complaint', 'provider_event', pg_temp.m11(211), now(), pg_catalog.gen_random_uuid())),
+  'actor_forbidden',
+  'an unknown provider connection authorizes nothing');
+select is(
+  (select outcome from private.apply_triggered_company_suppression(
+    pg_temp.m11(41), pg_temp.m11(21), pg_temp.m11(105), pg_temp.m11(115),
+    'complaint', 'provider_event', pg_temp.m11(211), now(), pg_catalog.gen_random_uuid())),
+  'created',
+  'attributable complaint evidence creates the suppression');
+reset role;
+set local role provena_migrator;
+
+select is(
+  (select created_by_actor_kind::text from app.company_suppressions
+    where source_id = pg_temp.m11(211)),
+  'provider', 'the provider is the actor, never a Member');
+select is(
+  (select created_by_member_id from app.company_suppressions
+    where source_id = pg_temp.m11(211)),
+  null, 'no Member id is attributed to a provider complaint');
+select is(
+  (select status::text from app.campaign_memberships where id = pg_temp.m11(156)),
+  'blocked', 'the triggered command runs the same cascade and blocks the membership');
+
+set local role provena_worker;
+select is(
+  (select outcome from private.apply_triggered_company_suppression(
+    pg_temp.m11(41), pg_temp.m11(21), pg_temp.m11(105), pg_temp.m11(115),
+    'complaint', 'provider_event', pg_temp.m11(211), now(), pg_catalog.gen_random_uuid())),
+  'already_suppressed',
+  'replaying the same provider observation is an outcome, not a second suppression');
+reset role;
+set local role provena_migrator;
+select is(
+  (select pg_catalog.count(*)::integer from app.company_suppressions
+    where source_id = pg_temp.m11(211)),
+  1, 'the replay wrote no second suppression row');
+
+select * from finish();
+rollback;

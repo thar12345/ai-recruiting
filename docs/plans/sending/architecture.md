@@ -897,13 +897,35 @@ first confirmed send and non-terminal enrollments.
 
 Migration 8 rewrites suppression reason to
 `client_dnc | manual | complaint | not_interested | other`, after asserting no
-existing `unsubscribe`/`bounce` row. Migration 11 extracts
-`private.cascade_company_suppression(company, person, suppression, correlation)`
-returning `stopped_sequence_member_count, queued_provider_stop_count`.
+existing `unsubscribe`/`bounce` row. It leaves
+`private.apply_company_suppression` validating the retired vocabulary, so
+migration 11 corrects that list in the same replacement described below:
+`complaint` was refused as `invalid_request` although the column accepts it, and
+`unsubscribe` passed the function only to raise on the column's check, which a
+`private.*` function contracting to return a named outcome must not do.
+Migration 11 extracts
+`private.cascade_company_suppression(company, persons, suppression, correlation,
+actor)` returning `blocked_member_count, stopping_enrollment_count,
+queued_provider_stop_count`. It takes **every** normalized matching Person
+rather than one, because an identifier can match several and the preserved
+replacement resolves that set already; the actor parameters carry the Member or
+provider connection through to the redacted audit row.
 It preserves **Publish replacement 1 → 2 → Sending 11**: the suppressed reason,
 normalized matching of every Person, Company guard and same-Company cascade.
 Memberships selected through campaigns of that Company become blocked/suppressed;
 non-terminal and unresolved-add enrollments acquire permanent suppression intent.
+Company scope is read through the membership's campaign, never through
+`sequence_enrollments.company_id`, which is null for a LinkedIn enrollment by
+migration 10's channel check and is a denormalization for key integrity rather
+than a scoping authority. Only an email enrollment has a provider campaign to
+scope a stop to: a LinkedIn enrollment moves to `stopping` and takes the terminal
+suppression hold but produces no transition and is not counted as queued, because
+no HeyReach stop path is wired and a count that inflates would report a cessation
+nobody performed. Where the pair resolves to no provider campaign at all, the
+cascade raises a `sending_attention` operator task rather than skipping silently;
+a retired provider campaign still scopes the stop, since the transition's
+composite key targets `provider_campaigns`' unique constraint and not its partial
+live index.
 Never mutate the other Company's memberships/enrollments. Retain Publish's
 pgTAP 37/38 assertions in 47 plus two-Company and normalization-race cases.
 
@@ -933,6 +955,20 @@ its name and consumes both events for ordered lead-control transitions; it uses 
 documents that reset; continuation behavior is a pilot gate, never an invented
 write to provider execution status. Same enrollment stop→resume→stop is three
 subjects, so the final stop cannot replay the first completed effect.
+
+The transition, not the provider control request migration 9's lane derives from
+it, is the durable safety intent. That lane abandons a request whose campaign
+generation a later Pause superseded, so a stop that pinned one would be discarded
+rather than retried, leaving the person live at the provider while Provena's rows
+read suppressed. The transition therefore carries a per-enrollment
+`control_generation` only, stays unsettled when its request is abandoned, and is
+offered again by `private.list_enrollment_control_recovery` once no live request
+carries it. Recovery supersedes that row and appends a successor rather than
+queueing a second request over it: a provider effect key is derived from the
+subject and operation, never from the request, so a second request over one
+subject reaches the same effect and cannot settle once the first completed it.
+That the abandonment loses nothing is a property of holding the intent in this
+table; it is not a guarantee the control lane provides.
 
 `record_enrollment_stopped(transition, claim_token, generation, scoped_readback)`
 projects suppressed/stopped/paused only from the current transition and proven
