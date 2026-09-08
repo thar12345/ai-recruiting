@@ -605,7 +605,9 @@ unavailable port. Enrollment controls share the provider campaign's ordinal
 control lane and a one-minute recovery scan re-drives queued, expired and open
 intent after event retries are exhausted. Runnable recovery and permanent Stop
 operator attention have independent bounded inventories, so old operator work
-cannot starve controls that can progress. Permanent Resume rejection terminates;
+cannot starve controls that can progress. Repairable ineligibility and unavailable
+provider scope remain audit-visible under bounded durable backoff, while direct
+event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
 sends email, and no Slack, HeyReach or webhook
 integration is wired. Contact Enrichment also uses the separate account-discovery

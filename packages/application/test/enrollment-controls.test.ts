@@ -223,6 +223,27 @@ describe("processEnrollmentControl", () => {
     expect(targetProvider.listLeads).toHaveBeenCalledTimes(1);
   });
 
+  it("does not record a second failure when dispatch atomically defers Resume", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.markEnrollmentControlDispatched).mockResolvedValue(
+      "ineligible",
+    );
+    const targetProvider = provider();
+
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-2" },
+      ),
+    ).resolves.toEqual({ outcome: "blocked", reasonCode: "ineligible" });
+    expect(targetStore.recordEnrollmentControlFailure).not.toHaveBeenCalled();
+    expect(targetProvider.stopLead).not.toHaveBeenCalled();
+  });
+
   it("releases an exact queue/effect claim after a retryable rejection", async () => {
     const targetStore = store();
     const targetProvider = provider();

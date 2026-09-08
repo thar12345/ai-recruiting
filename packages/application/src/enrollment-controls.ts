@@ -222,12 +222,13 @@ export async function processEnrollmentControl(
       transitionId: claim.transitionId,
     });
     if (marked !== "dispatched") {
-      await ports.store.recordEnrollmentControlFailure({
-        claimToken: command.claimToken,
-        errorCode: marked === "ineligible" ? "resume_ineligible" : "claim_lost",
-        permanent: false,
-        transitionId: claim.transitionId,
-      });
+      if (marked !== "ineligible")
+        await ports.store.recordEnrollmentControlFailure({
+          claimToken: command.claimToken,
+          errorCode: "claim_lost",
+          permanent: false,
+          transitionId: claim.transitionId,
+        });
       return Object.freeze({
         outcome: marked === "ineligible" ? "blocked" : "retry",
         reasonCode: marked,

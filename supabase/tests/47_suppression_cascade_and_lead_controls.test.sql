@@ -13,7 +13,7 @@
 -- a positive control that must pass for the same fixture -- otherwise the
 -- assertion proves only that the code path was never reached.
 begin;
-select plan(147);
+select plan(162);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
@@ -271,6 +271,88 @@ select is(
   'bounce is refused too: a dead address is not a person objecting');
 reset role;
 set local role provena_migrator;
+
+create temporary table m11_scope_replay(
+  provider_campaign_id uuid not null,
+  provider_mapping_id uuid not null,
+  enrollment_id uuid not null,
+  transition_id uuid not null,
+  owner_token uuid not null,
+  effect_token uuid not null
+) on commit drop;
+insert into m11_scope_replay
+select pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(),
+  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(),
+  pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid();
+grant select on m11_scope_replay to provena_worker;
+
+insert into app.provider_object_mappings(id, provider_connection_id, object_type,
+    internal_type, internal_id, external_id, metadata_json, first_seen_at)
+select provider_mapping_id, pg_temp.m11(41), 'campaign', 'provider_campaign',
+  provider_campaign_id, 'm11-repaired-scope', '{}'::jsonb, now()
+from m11_scope_replay;
+insert into app.provider_campaigns(id, campaign_id, role_id, company_id,
+    sending_inbox_id, provider_connection_id, launch_state, retired_at)
+select provider_campaign_id, pg_temp.m11(71), pg_temp.m11(31), pg_temp.m11(21),
+  pg_temp.m11(61), pg_temp.m11(41), 'queued', now()
+from m11_scope_replay;
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    completed_at, idempotency_key, company_id, sending_inbox_id)
+select enrollment_id, pg_temp.m11(151), pg_temp.m11(81), pg_temp.m11(121),
+  pg_temp.m11(101), 'email', pg_temp.m11(111), 'stopped', pg_temp.m11(41), now(),
+  'm11-scope-replay', pg_temp.m11(21), pg_temp.m11(61)
+from m11_scope_replay;
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state)
+select transition_id, enrollment_id, provider_campaign_id, pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(151), pg_temp.m11(101),
+  pg_temp.m11(111), 'stop', 'manual', 1, 'stopped', pg_catalog.repeat('c', 64),
+  'member', pg_temp.m11(11), 'pending'
+from m11_scope_replay;
+select private.append_enrollment_control_event(
+  (select transition_id from m11_scope_replay), pg_catalog.gen_random_uuid());
+
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    (select transition_id from m11_scope_replay), 'm11-scope-replay',
+    (select owner_token from m11_scope_replay),
+    (select effect_token from m11_scope_replay), 300)),
+  'scope_unavailable', 'a missing provider mapping is classified without losing intent');
+reset role;
+set local role provena_migrator;
+select is(
+  (select recovery_reason || '/' || recovery_attempts::text
+   from app.enrollment_control_transitions
+   where id = (select transition_id from m11_scope_replay)),
+  'scope_unavailable/1', 'transient scope failure persists its recovery evidence');
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(100)
+   where transition_id = (select transition_id from m11_scope_replay)),
+  0, 'transient scope replay waits for its durable backoff');
+reset role;
+set local role provena_migrator;
+update app.provider_campaigns
+set provider_mapping_id = (select provider_mapping_id from m11_scope_replay)
+where id = (select provider_campaign_id from m11_scope_replay);
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    (select transition_id from m11_scope_replay), 'm11-scope-replay',
+    (select owner_token from m11_scope_replay),
+    (select effect_token from m11_scope_replay), 300)),
+  'claimed', 'event replay can claim transient scope work immediately after repair');
+reset role;
+set local role provena_migrator;
+select is(
+  (select recovery_reason from app.enrollment_control_transitions
+   where id = (select transition_id from m11_scope_replay)),
+  null, 'successful scope replay clears the transient classification');
 
 -- ---------------------------------------------------------------------------
 -- Company scope. This is the assertion M11 exists for, and the one most likely
@@ -1135,6 +1217,18 @@ select is(
   'ineligible', 'an unverified contact blocks Resume before any provider call');
 reset role;
 set local role provena_migrator;
+select is(
+  (select recovery_reason || '/' || recovery_attempts::text
+   from app.enrollment_control_transitions where id = pg_temp.m11(196)),
+  'ineligible/1', 'ineligible Resume is durably classified with an attempt');
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(100)
+   where transition_id = pg_temp.m11(196)),
+  0, 'ineligible Resume does not immediately consume scheduled recovery again');
+reset role;
+set local role provena_migrator;
 update app.contact_methods set verification_status = 'verified', verified_at = now()
 where id = pg_temp.m11(111);
 set local role provena_worker;
@@ -1147,6 +1241,10 @@ select is(private.mark_enrollment_control_request_dispatched(pg_temp.m11(196), p
   'dispatched', 'resume dispatch is recorded before readback');
 reset role;
 set local role provena_migrator;
+select is(
+  (select recovery_reason from app.enrollment_control_transitions
+   where id = pg_temp.m11(196)),
+  null, 'an eligible direct replay clears the durable recovery classification');
 update app.contact_methods
 set verification_status = 'invalid', invalidated_at = now(), invalid_reason = 'synthetic'
 where id = pg_temp.m11(111);
@@ -1161,6 +1259,10 @@ select is(
   'ineligible', 'eligibility is rechecked after dispatch before projecting Resume');
 reset role;
 set local role provena_migrator;
+select is(
+  (select recovery_reason || '/' || recovery_attempts::text
+   from app.enrollment_control_transitions where id = pg_temp.m11(196)),
+  'ineligible/2', 'post-dispatch ineligibility remains durably recoverable');
 update app.contact_methods
 set verification_status = 'verified', invalidated_at = null, invalid_reason = null
 where id = pg_temp.m11(111);
@@ -1559,6 +1661,86 @@ select is(
    join m11_operator_backlog as backlog on backlog.transition_id = recovery.transition_id
    where backlog.ordinal = 27),
   1, 'a newer runnable control is recovered behind more than 25 permanent Stops');
+reset role;
+set local role provena_migrator;
+
+create temporary table m11_deferred_backlog(
+  ordinal integer primary key,
+  enrollment_id uuid not null,
+  transition_id uuid not null
+) on commit drop;
+insert into m11_deferred_backlog(ordinal, enrollment_id, transition_id)
+select ordinal, pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+from pg_catalog.generate_series(1, 54) as ordinal;
+
+insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
+    candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
+    completed_at, idempotency_key, company_id, sending_inbox_id)
+select backlog.enrollment_id, pg_temp.m11(151), pg_temp.m11(81), pg_temp.m11(121),
+  pg_temp.m11(101), 'email', pg_temp.m11(111), 'stopped', pg_temp.m11(41), now(),
+  'm11-deferred-backlog-' || backlog.ordinal::text, pg_temp.m11(21), pg_temp.m11(61)
+from m11_deferred_backlog as backlog;
+
+insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
+    provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
+    person_id, contact_method_id, kind, cause, control_generation, desired_target,
+    request_hash, actor_kind, actor_member_id, state, recovery_attempts,
+    recovery_reason, recovery_not_before, created_at)
+select backlog.transition_id, backlog.enrollment_id, pg_temp.m11(91), pg_temp.m11(71),
+  pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(151), pg_temp.m11(101), pg_temp.m11(111),
+  case when backlog.ordinal <= 26 then 'resume' else 'stop' end,
+  case when backlog.ordinal <= 26 then 'mailbox_health' else 'manual' end,
+  1, case when backlog.ordinal <= 26 then 'active' else 'stopped' end,
+  pg_catalog.repeat('b', 64), 'member', pg_temp.m11(11), 'pending',
+  case when backlog.ordinal <= 53 then 1 else 0 end,
+  case when backlog.ordinal <= 26 then 'ineligible'
+    when backlog.ordinal <= 53 then 'scope_unavailable' else null end,
+  case when backlog.ordinal <= 53 then now() + interval '15 minutes' else null end,
+  now() - case when backlog.ordinal <= 53 then interval '1 day' else interval '0 seconds' end
+from m11_deferred_backlog as backlog;
+grant select on m11_deferred_backlog to provena_worker;
+
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
+   where recovery_reason = 'ineligible' and id in (
+     select transition_id from m11_deferred_backlog)),
+  26, 'more than one recovery batch of ineligible controls remains audit-visible');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
+   where recovery_reason = 'scope_unavailable' and id in (
+     select transition_id from m11_deferred_backlog)),
+  27, 'more than one recovery batch of transient scope failures remains audit-visible');
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(25) as recovery
+   join m11_deferred_backlog as backlog on backlog.transition_id = recovery.transition_id
+   where backlog.ordinal <= 26),
+  0, 'deferred ineligible controls consume no runnable recovery slots');
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(25) as recovery
+   join m11_deferred_backlog as backlog on backlog.transition_id = recovery.transition_id
+   where backlog.ordinal between 27 and 53),
+  0, 'deferred scope failures consume no runnable recovery slots');
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(25) as recovery
+   join m11_deferred_backlog as backlog on backlog.transition_id = recovery.transition_id
+   where backlog.ordinal = 54),
+  1, 'newer runnable safety work progresses behind both deferred backlogs');
+reset role;
+set local role provena_migrator;
+update app.enrollment_control_transitions
+set recovery_not_before = now() - interval '1 second'
+where id = (select transition_id from m11_deferred_backlog where ordinal = 27);
+set local role provena_worker;
+select is(
+  (select pg_catalog.count(*)::integer
+   from private.list_enrollment_control_recovery(25) as recovery
+   join m11_deferred_backlog as backlog on backlog.transition_id = recovery.transition_id
+   where backlog.ordinal = 27),
+  1, 'a transient scope failure returns to recovery when its durable backoff expires');
 reset role;
 set local role provena_migrator;
 

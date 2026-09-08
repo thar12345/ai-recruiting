@@ -649,7 +649,10 @@ share each provider campaign's ordinal control lane, require fenced dispatch and
 fresh lead-scoped readback, and are scanned every minute for queued, expired or
 otherwise open recovery work after event retries are exhausted. Runnable work
 and permanent Stop attention use independent bounded inventories, so operator
-backlog cannot consume recovery capacity. A permanently rejected Resume
+backlog cannot consume recovery capacity. Repairable deterministic ineligibility
+and unavailable provider scope stay audit-visible with bounded durable backoff;
+they do not monopolize a recovery batch, and direct event replay rechecks them
+immediately after repair. A permanently rejected Resume
 terminates honestly; a permanently rejected mandatory Stop stays open with an
 operator task rather than being abandoned. The `SendingCampaignPort` adapter has
 synthetic coverage for campaign/day configuration, scoped lead control, webhook

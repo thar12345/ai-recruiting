@@ -861,6 +861,9 @@ model enrollment_control_transitions {
   effect_claim_token                 String?                             @db.Uuid
   effect_claim_generation            BigInt?
   claim_mode                         String?
+  recovery_attempts                  Int                                 @default(0)
+  recovery_reason                    String?
+  recovery_not_before                DateTime?                           @db.Timestamptz(6)
   observed_interest_status           Int?
   observed_lead_state                String?
   observed_scope                     String?
@@ -3470,30 +3473,6 @@ model provider_campaign_control_requests {
   provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
   enrollment_control_transitions                 enrollment_control_transitions?
-
-/*
-  id                             String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_campaign_id           String                          @db.Uuid
-  control_ordinal                BigInt
-  subject_kind                   String
-  subject_id                     String                          @db.Uuid
-  operation                      String
-  request_hash                   String
-  desired_generation             BigInt
-  claim_token                    String?                         @db.Uuid
-  claim_generation               BigInt?
-  lease_expires_at               DateTime?                       @db.Timestamptz(6)
-  state                          String                          @default("queued")
-  resolution                     String?
-  projection                     String?
-  external_id                    String?
-  reason                         String?
-  created_at                     DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                     DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at                     DateTime?                       @db.Timestamptz(6)
-  provider_campaigns             provider_campaigns              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
-  enrollment_control_transitions enrollment_control_transitions?
-*/
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")
