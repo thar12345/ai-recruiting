@@ -209,6 +209,7 @@ declare
   currency_value text;
   company_id_value uuid;
   effect_ok boolean;
+  retryable_failure boolean;
 begin
   -- Accepted results retain the reviewed M4 contact-selection path. Failures
   -- settle below in one transaction so retry state and audit evidence agree.
@@ -263,6 +264,8 @@ begin
   failure_code := case when not effect_ok then 'ambiguous'
     when p_result->>'outcome'='ambiguous' then 'ambiguous'
     else p_result->>'errorCode' end;
+  retryable_failure := failure_code in ('ambiguous','provider_rate_limited','provider_unavailable')
+    or (failure_code='provider_timeout' and p_result->'dispatched'='false'::jsonb);
 
   update app.enrichment_attempts set status='failed',outcome='error',error_code=failure_code,
     completed_at=now_value,provider_credits_used=credit_value,
@@ -332,13 +335,12 @@ begin
     update app.enrichment_work_items set state='failed',reason_code='ambiguous',
       claim_token=null,lease_expires_at=null,next_eligible_at=null,updated_at=now_value
     where id=work.id;
-  elsif admitted_count>=policy.retry_budget_attempts then
+  elsif retryable_failure and admitted_count>=policy.retry_budget_attempts then
     update app.enrichment_work_items set state='failed',reason_code='retries_exhausted',
       claim_token=null,lease_expires_at=null,
       next_eligible_at=first_admission+pg_catalog.make_interval(hours=>policy.retry_budget_hours),
       updated_at=now_value where id=work.id;
-  elsif failure_code in ('ambiguous','provider_rate_limited','provider_unavailable')
-    or (failure_code='provider_timeout' and p_result->'dispatched'='false'::jsonb) then
+  elsif retryable_failure then
     retry_at := greatest(
       now_value+private.enrichment_retry_delay(attempt.id,attempt.attempt_number,
         policy.person_call_spacing_seconds,policy.retry_budget_hours::bigint*3600),
@@ -387,9 +389,9 @@ begin
   result := private.invalidate_contact_method_for_bounce_before_correctness(
     p_contact_method_id,p_campaign_membership_id,p_observed_at,
     p_delivery_event_id,p_correlation_id);
-  if result->>'outcome' not in ('invalid_request','not_found') then
+  if result->>'outcome' in ('invalidated','already_terminal','selection_mismatch','status_conflict') then
     update app.contact_methods set invalid_reason='bounce'
-    where id=p_contact_method_id and invalid_reason='hard_bounce';
+    where id=p_contact_method_id and invalid_reason is distinct from 'bounce';
   end if;
   return result;
 end

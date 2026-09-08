@@ -569,16 +569,18 @@ select pg_temp.ce_fixture(33);
 select pg_temp.ce_fixture(34);
 select pg_temp.ce_fixture(35);
 select pg_temp.ce_fixture(36);
+select pg_temp.ce_fixture(37);
+select pg_temp.ce_fixture(38);
 update app.provider_connections set status='connected',last_error_code=null,
   config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 select private.register_enrichment_work(batch_id,request_id,0)
-  from ce_cases where slot in(29,30,32,33,34,35,36) order by slot;
+  from ce_cases where slot in(29,30,32,33,34,35,36,37,38) order by slot;
 set local role provena_migrator;
 update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work
-  where fixture.slot in(29,30,32,33,34,35,36) and work.campaign_membership_id=fixture.member_id;
+  where fixture.slot in(29,30,32,33,34,35,36,37,38) and work.campaign_membership_id=fixture.member_id;
 set local role provena_worker;
 insert into ce_results select 'timeout-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=29;
@@ -710,6 +712,44 @@ select ok(private.enrichment_retry_delay(pg_temp.ce_id(35000+n),n,60,86400)
     and pg_catalog.make_interval(secs=>60*pg_catalog.power(2,n-1)*1.2),
   'attempt '||n||' exponential delay stays inside deterministic +/-20 percent jitter')
 from generate_series(1,5) as attempts(n);
+
+-- A terminal provider result keeps its exact reason even when it is the fifth
+-- admitted call. The rolling budget rewrites only retryable outcomes.
+select pg_temp.ce_past_attempt(37,n) from generate_series(1,4) as attempts(n);
+select pg_temp.ce_past_attempt(38,n) from generate_series(1,4) as attempts(n);
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'fifth-invalid-request',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=37;
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_invalid_request","dispatched":false,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_invalid_request',
+  'a fifth terminal invalid request preserves its exact reason')
+from ce_results where name='fifth-invalid-request';
+set local role provena_migrator;
+update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
+  next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+set local role provena_worker;
+insert into ce_results select 'fifth-malformed-response',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
+  from ce_cases where slot=38;
+select is(private.fail_enrichment_attempt((value#>>'{fence,attemptId}')::uuid,0,
+  (value#>>'{fence,claimToken}')::uuid,
+  '{"outcome":"failed","errorCode":"provider_response_malformed","dispatched":true,"metadata":{"creditsUsed":null,"requestId":null,"retryAfterMs":null,"rateRemaining":null}}',
+  pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_response_malformed',
+  'a fifth terminal malformed response preserves its exact reason')
+from ce_results where name='fifth-malformed-response';
+set local role provena_migrator;
+select is((select count(*)::integer from app.enrichment_attempts
+  where campaign_membership_id in(pg_temp.ce_id(37201),pg_temp.ce_id(38201))),10,
+  'terminal fifth-attempt settlements retain all ten immutable attempts');
+select ok((select state='failed' and reason_code='provider_invalid_request' and next_eligible_at is null
+  from app.enrichment_work_items where id=(select work_id from ce_cases where slot=37)),
+  'terminal invalid request stores no rolling-budget eligibility time');
+select ok((select state='failed' and reason_code='provider_response_malformed' and next_eligible_at is null
+  from app.enrichment_work_items where id=(select work_id from ce_cases where slot=38)),
+  'terminal malformed response stores no rolling-budget eligibility time');
 
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
