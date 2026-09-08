@@ -1,0 +1,947 @@
+-- SND-11/M12: observations, identity, provisional conversations, the reply and
+-- its Triage handoff, and resource cursors.
+--
+-- Synthetic fixtures only. No provider is contacted and nothing sends. M12
+-- reduces no fact into domain state, so most of this suite is about what does
+-- NOT happen when a fact is recorded.
+--
+-- A declared plan rather than no_plan(): a suite that raises mid-way stops
+-- producing results, and only a declared plan makes the missing ones visible.
+begin;
+select plan(87);
+grant provena_web, provena_worker to postgres with inherit false, set true;
+
+create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
+  select ('49000000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
+$fn$;
+create function pg_temp.sha(seed text) returns text language sql immutable as $fn$
+  select pg_catalog.encode(pg_catalog.sha256(seed::bytea), 'hex');
+$fn$;
+
+insert into auth.users(id) values (pg_temp.ob(1));
+set local role provena_migrator;
+
+insert into app.members(id, auth_user_id, email, display_name)
+  values (pg_temp.ob(11), pg_temp.ob(1), 'observations-cpl@example.test', 'Observation synthetic CPL');
+insert into app.companies(id, name, slug, time_zone, created_by_member_id) values
+  (pg_temp.ob(20), 'Observation Company A', 'observation-company-a', 'UTC', pg_temp.ob(11)),
+  (pg_temp.ob(21), 'Observation Company B', 'observation-company-b', 'UTC', pg_temp.ob(11));
+insert into app.provider_connections(
+  id, provider, scope_type, scope_key, display_name, status, connected_at,
+  config_json, capabilities_json)
+  values (pg_temp.ob(30), 'instantly', 'global', 'global', 'Synthetic sending',
+    'connected', now(), '{}', '{}');
+
+create temporary table ob_slot(
+  slot integer primary key, role_id uuid, campaign_id uuid, version_id uuid,
+  batch_id uuid, membership_id uuid, candidacy_id uuid, person_id uuid,
+  enrollment_id uuid, inbox_id uuid, provider_campaign_id uuid) on commit drop;
+grant select on ob_slot to provena_web, provena_worker;
+
+-- One published candidate per slot, carried through the checked candidacy doors
+-- so no membership exists without a real published candidate, then released
+-- into an enrollment with the Company and mailbox M10 requires.
+create function pg_temp.ob_slot(
+  p_slot integer, p_company uuid, p_person uuid, p_email text, p_local text,
+  p_claim_address boolean default true)
+returns void language plpgsql as $fn$
+declare
+  rid uuid := pg_temp.ob(p_slot * 1000 + 1);
+  cid uuid := pg_temp.ob(p_slot * 1000 + 2);
+  vid uuid := pg_temp.ob(p_slot * 1000 + 3);
+  bid uuid := pg_temp.ob(p_slot * 1000 + 4);
+  mid uuid := pg_temp.ob(p_slot * 1000 + 5);
+  did uuid := pg_temp.ob(p_slot * 1000 + 6);
+  iid uuid := pg_temp.ob(p_slot * 1000 + 7);
+  pcid uuid := pg_temp.ob(p_slot * 1000 + 8);
+  eid uuid := pg_temp.ob(p_slot * 1000 + 9);
+  ctid uuid := pg_temp.ob(p_slot * 1000 + 10);
+  candidacy uuid;
+begin
+  insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id)
+    values (rid, p_company, 'Observation fixture ' || p_slot, 'active', 'UTC', pg_temp.ob(11));
+  insert into app.campaigns(id, company_id, role_id, created_by_member_id)
+    values (cid, p_company, rid, pg_temp.ob(11));
+  insert into app.campaign_versions(
+    id, campaign_id, company_id, version_number, schema_version,
+    created_by_member_id, origin, content_hash)
+    values (vid, cid, p_company, 1, 1, pg_temp.ob(11), 'cpl_edited', pg_catalog.repeat('c', 64));
+  insert into app.campaign_steps(
+    campaign_version_id, position, day_offset, subject_template, body_template,
+    template_variables_json)
+    values (vid, 1, 0, 'Synthetic subject', '<p>Synthetic body.</p>', '[]'),
+      (vid, 2, 3, null, '<p>Synthetic follow-up.</p>', '[]');
+  update app.campaigns set current_version_id = vid where id = cid;
+
+  insert into app.people(id, full_name) values (p_person, 'Observation person ' || p_slot)
+    on conflict (id) do nothing;
+  insert into app.contact_methods(
+    id, person_id, classification, value, normalized_value, verification_status,
+    verified_at, first_seen_at, last_seen_at)
+    values (ctid, p_person, 'personal', p_email, private.normalize_email(p_email),
+      'verified', now() - interval '2 hours', now() - interval '3 hours', now() - interval '2 hours');
+
+  select created.candidacy_id into candidacy
+  from private.open_candidacy(rid, p_person, 'system', null, null, null, null,
+    'observation_fixture', null, now(), null, null) as created;
+  perform * from private.transition_candidate(candidacy, 'cpl_approved', 'member',
+    pg_temp.ob(11), null, null, null, 'review_action', null, null, null, now(), null, null, null);
+
+  insert into app.campaign_publication_batches(
+    id, campaign_id, campaign_version_id, published_by_member_id, idempotency_key,
+    confirmed_at, request_hash)
+    values (bid, cid, vid, pg_temp.ob(11), 'observation-fixture-' || p_slot,
+      now() - interval '2 hours',
+      private.campaign_publication_request_hash(array[candidacy]));
+  insert into app.campaign_memberships(
+    id, campaign_id, campaign_version_id, publication_batch_id, candidacy_id,
+    role_id, person_id, status, published_at, selected_contact_method_id)
+    values (mid, cid, vid, bid, candidacy, rid, p_person, 'email_eligible',
+      now() - interval '2 hours', ctid);
+  perform * from private.transition_candidate(candidacy, 'published', 'member',
+    pg_temp.ob(11), null, null, null, 'campaign_membership', mid, null, null,
+    now(), null, null, null);
+
+  insert into app.sending_domains(
+    id, company_id, role_id, domain_name, created_by_member_id, provider_connection_id)
+    values (did, p_company, rid, 'observation-' || p_slot || '.example', pg_temp.ob(11), pg_temp.ob(30));
+  insert into app.sending_inboxes(
+    id, sending_domain_id, company_id, local_part, email, first_name, last_name,
+    title, provider_connection_id)
+    values (iid, did, p_company, p_local, p_local || '@observation-' || p_slot || '.example',
+      'Sender', 'Synthetic', 'Head of Talent', pg_temp.ob(30));
+  insert into app.provider_campaigns(
+    id, campaign_id, role_id, company_id, sending_inbox_id, provider_connection_id)
+    values (pcid, cid, rid, p_company, iid, pg_temp.ob(30));
+
+  insert into app.sequence_enrollments(
+    id, campaign_membership_id, campaign_version_id, candidacy_id, person_id,
+    channel, contact_method_id, status, provider_connection_id, company_id,
+    sending_inbox_id, enrolled_at, idempotency_key)
+    values (eid, mid, vid, candidacy, p_person, 'email', ctid, 'active',
+      pg_temp.ob(30), p_company, iid, now() - interval '90 minutes',
+      'observation-enrollment-' || p_slot);
+  if p_claim_address then
+    insert into app.sending_address_ownership(
+      sending_inbox_id, company_id, normalized_email, person_id,
+      provider_campaign_id, sequence_enrollment_id, claimed_at)
+      values (iid, p_company, private.normalize_email(p_email), p_person, pcid, eid,
+        now() - interval '90 minutes');
+  end if;
+
+  insert into ob_slot values (p_slot, rid, cid, vid, bid, mid, candidacy, p_person, eid, iid, pcid);
+end
+$fn$;
+
+select pg_temp.ob_slot(1, pg_temp.ob(20), pg_temp.ob(9001), 'lead.one@example.test', 'alex');
+select pg_temp.ob_slot(2, pg_temp.ob(21), pg_temp.ob(9002), 'lead.two@example.test', 'jamie');
+select pg_temp.ob_slot(3, pg_temp.ob(20), pg_temp.ob(9003), 'lead.three@example.test', 'robin');
+-- Slot 4 claims no address, so it is free to be given a contradictory one later.
+select pg_temp.ob_slot(4, pg_temp.ob(20), pg_temp.ob(9004), 'lead.four@example.test', 'sam', false);
+set constraints all immediate;
+set constraints all deferred;
+
+-- One inbox delivery, so an observation can carry real protected evidence.
+create temporary table ob_inbox(label text primary key, inbox_row uuid) on commit drop;
+grant select on ob_inbox to provena_web, provena_worker;
+with key_row as (
+  insert into app.webhook_dedupe_keys(
+    provider_connection_id, event_type, payload_sha256, dedupe_key, expires_at)
+  values (pg_temp.ob(30), 'email_sent', pg_temp.sha('inbox-payload'),
+    pg_temp.sha('inbox-delivery'), now() + interval '7 days')
+  returning id)
+insert into app.webhook_inbox(
+  id, provider_connection_id, provider, webhook_dedupe_key_id, event_type,
+  payload_json, payload_sha256, signature_verified_at, received_at,
+  next_attempt_at, retention_expires_at, correlation_id)
+select pg_temp.ob(700), pg_temp.ob(30), 'instantly', key_row.id, 'email_sent',
+  '{"event_type":"email_sent"}'::jsonb, pg_temp.sha('inbox-payload'), now(), now(),
+  now(), now() + interval '30 days', pg_temp.ob(900)
+from key_row;
+insert into ob_inbox values ('one', pg_temp.ob(700));
+
+-- ---------------------------------------------------------------------------
+-- The fact is immutable; only its two markers move
+-- ---------------------------------------------------------------------------
+
+insert into app.sending_observations(
+  id, provider_connection_id, provider, kind, source, webhook_inbox_id,
+  occurred_at, evidence_sha256, association_state, sequence_enrollment_id,
+  application_state, correlation_id)
+select pg_temp.ob(800), pg_temp.ob(30), 'instantly', 'send', 'webhook', pg_temp.ob(700),
+  now() - interval '1 hour', pg_temp.sha('fact-immutable'), 'attributed',
+  slot.enrollment_id, 'pending', pg_temp.ob(900)
+from ob_slot as slot where slot.slot = 1;
+
+select throws_ok(
+  pg_catalog.format('delete from app.sending_observations where id = %L', pg_temp.ob(800)),
+  '55000',
+  'Sending observations are immutable.',
+  'a recorded fact cannot be deleted');
+
+select throws_ok(
+  pg_catalog.format(
+    'update app.sending_observations set occurred_at = now() where id = %L', pg_temp.ob(800)),
+  '55000',
+  'Sending observation facts are immutable; only attribution and application markers may change.',
+  'the provider''s own time for the fact cannot be rewritten');
+
+select throws_ok(
+  pg_catalog.format(
+    'update app.sending_observations set evidence_sha256 = %L where id = %L',
+    pg_temp.sha('rewritten'), pg_temp.ob(800)),
+  '55000',
+  null,
+  'the content identity of the fact cannot be rewritten');
+
+select throws_ok(
+  pg_catalog.format(
+    'update app.sending_observations set kind = ''reply'' where id = %L', pg_temp.ob(800)),
+  '55000',
+  null,
+  'a send cannot be turned into a reply after the fact');
+
+select throws_ok(
+  pg_catalog.format(
+    'update app.sending_observations set webhook_inbox_id = null where id = %L', pg_temp.ob(800)),
+  '55000',
+  null,
+  'a fact cannot be cut loose from the delivery that evidenced it');
+
+select lives_ok(
+  pg_catalog.format(
+    'update app.sending_observations set application_state = ''applied'', applied_at = now() where id = %L',
+    pg_temp.ob(800)),
+  'the application marker may move, which is what lets a consumer settle a fact it did not write');
+
+select throws_ok(
+  pg_catalog.format(
+    'update app.sending_observations set application_state = ''pending'', applied_at = null where id = %L',
+    pg_temp.ob(800)),
+  '55000',
+  'An applied observation cannot be unapplied.',
+  'an applied fact cannot be returned to the queue and applied a second time');
+
+-- ---------------------------------------------------------------------------
+-- The shape constraints, reached directly rather than through the command
+-- ---------------------------------------------------------------------------
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    webhook_inbox_id, occurred_at, evidence_sha256, association_state,
+    application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'send', 'webhook',
+    '49000000-0000-4000-8000-000000000700', now(),
+    '1111111111111111111111111111111111111111111111111111111111111111',
+    'attributed', 'pending', '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'an attributed fact without an enrollment is refused');
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    webhook_inbox_id, occurred_at, evidence_sha256, association_state,
+    application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'send', 'webhook',
+    '49000000-0000-4000-8000-000000000700', now(),
+    '2222222222222222222222222222222222222222222222222222222222222222',
+    'conflict', 'pending', '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'a conflict without a stated reason is refused, so no conflict is unexplained');
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    webhook_inbox_id, occurred_at, evidence_sha256, association_state,
+    campaign_version_id, application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'send', 'webhook',
+    '49000000-0000-4000-8000-000000000700', now(),
+    '3333333333333333333333333333333333333333333333333333333333333333',
+    'unresolved', '49000000-0000-4000-8000-000000001003', 'pending',
+    '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'an unattributed fact cannot carry an execution version, so no version is invented to fill a link');
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    occurred_at, evidence_sha256, association_state, application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'send', 'webhook', now(),
+    '4444444444444444444444444444444444444444444444444444444444444444',
+    'unresolved', 'pending', '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'a fact claiming webhook provenance must name the delivery that carried it');
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    webhook_inbox_id, occurred_at, evidence_sha256, association_state,
+    application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'send', 'reconcile',
+    '49000000-0000-4000-8000-000000000700', now(),
+    '5555555555555555555555555555555555555555555555555555555555555555',
+    'unresolved', 'pending', '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'a reconcile-sourced fact cannot claim a webhook delivery it did not come from');
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    webhook_inbox_id, occurred_at, evidence_sha256, association_state,
+    application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'informational', 'webhook',
+    '49000000-0000-4000-8000-000000000700', now(),
+    '6666666666666666666666666666666666666666666666666666666666666666',
+    'unresolved', 'pending', '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'an informational fact cannot sit pending, waiting for a consumer that will never come');
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    webhook_inbox_id, occurred_at, evidence_sha256, association_state,
+    application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'hard_bounce', 'webhook',
+    '49000000-0000-4000-8000-000000000700', now(),
+    '7777777777777777777777777777777777777777777777777777777777777777',
+    'unresolved', 'not_applicable', '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'a known fact cannot be marked as needing no consumer, which is how one would go missing');
+
+-- ---------------------------------------------------------------------------
+-- Recording a fact
+-- ---------------------------------------------------------------------------
+
+create temporary table ob_rec(label text primary key, outcome text,
+  observation_id uuid, application_state text) on commit drop;
+grant select, insert on ob_rec to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_rec
+select 'attributed', recorded.outcome, recorded.observation_id, recorded.application_state
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'hard_bounce', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-1',
+  now() - interval '30 minutes', now() - interval '31 minutes',
+  pg_temp.sha('bounce-fact'), (select enrollment_id from ob_slot where slot = 1),
+  null, '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_rec
+select 'replayed', recorded.outcome, recorded.observation_id, recorded.application_state
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'hard_bounce', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-1',
+  now(), now(), pg_temp.sha('bounce-fact'),
+  (select enrollment_id from ob_slot where slot = 1), null,
+  '49000000-0000-4000-8000-000000000901') as recorded;
+
+insert into ob_rec
+select 'unresolved', recorded.outcome, recorded.observation_id, recorded.application_state
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'unattributed_inbound', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-2',
+  now(), null, pg_temp.sha('unattributed-fact'), null, null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_rec
+select 'conflicted', recorded.outcome, recorded.observation_id, recorded.application_state
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-3',
+  now(), null, pg_temp.sha('conflict-fact'), null, 'ambiguous_address_ownership',
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_rec
+select 'informational', recorded.outcome, recorded.observation_id, recorded.application_state
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'informational', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), null, null,
+  now(), null, pg_temp.sha('informational-fact'), null, null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_rec
+select 'unknownconn', recorded.outcome, recorded.observation_id, recorded.application_state
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-0000000000ff', 'send', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), null, null,
+  now(), null, pg_temp.sha('orphan-fact'), null, null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+set local role provena_migrator;
+
+select is((select outcome from ob_rec where label = 'attributed'), 'recorded',
+  'an attributable known fact is recorded');
+
+select is((select application_state from ob_rec where label = 'attributed'), 'pending',
+  'a known fact awaiting its consumer stays pending rather than finalizing as applied');
+
+select is((select outcome from ob_rec where label = 'replayed'), 'duplicate',
+  'the same fact arriving twice is a duplicate whatever path it came by');
+
+select is(
+  (select observation_id from ob_rec where label = 'replayed'),
+  (select observation_id from ob_rec where label = 'attributed'),
+  'the duplicate answers with the fact already stored');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sending_observations
+   where evidence_sha256 = pg_temp.sha('bounce-fact')),
+  1,
+  'a duplicate fact is stored once, so no count can be incremented twice by a redelivery');
+
+select is((select outcome from ob_rec where label = 'unresolved'), 'attribution_pending',
+  'a known fact with no identity is retained as awaiting attribution, not discarded');
+
+select is((select outcome from ob_rec where label = 'conflicted'), 'conflict',
+  'contradictory identity is retained as a conflict rather than resolved by guessing');
+
+select is(
+  (select sequence_enrollment_id from app.sending_observations
+   where evidence_sha256 = pg_temp.sha('conflict-fact')),
+  null,
+  'a conflicting fact is attached to no enrollment, so no wrong owner is recorded');
+
+select is((select outcome from ob_rec where label = 'unknownconn'), 'not_found',
+  'a fact for an unknown connection is refused');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sending_observations
+   where evidence_sha256 = pg_temp.sha('orphan-fact')),
+  0,
+  'the refused fact stored nothing');
+
+-- ---------------------------------------------------------------------------
+-- What recording a fact must NOT do
+-- ---------------------------------------------------------------------------
+
+select is(
+  (select status::text from app.campaign_memberships
+   where id = (select membership_id from ob_slot where slot = 1)),
+  'email_eligible',
+  'recording a hard bounce leaves the membership status untouched');
+
+select is(
+  (select blocked_reason from app.campaign_memberships
+   where id = (select membership_id from ob_slot where slot = 1)),
+  null,
+  'recording a hard bounce blocks nothing, because a bounce is not a suppression');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.company_suppressions),
+  0,
+  'no fact recorded here writes a suppression row');
+
+-- Measures what M12's commands did, and says only that. Whether some later
+-- slice raises a task of its own is not what this transaction can observe.
+select is(
+  (select pg_catalog.count(*)::integer from app.operator_tasks),
+  0,
+  'no command in this suite raised an operator task');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.message_delivery_events),
+  0,
+  'recording a bounce fact writes no delivery event, which the consumer owns');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.contact_methods
+   where verification_status = 'invalid'),
+  0,
+  'recording a bounce invalidates no address, which is M7''s command and not this one');
+
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 1)),
+  'active',
+  'recording a bounce does not move the enrollment, terminal or otherwise');
+
+select is(
+  (select application_state || ':' || association_state from app.sending_observations
+   where evidence_sha256 = pg_temp.sha('informational-fact')),
+  'not_applicable:unresolved',
+  'an informational fact finalizes as needing no consumer and claims no identity');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sending_observations
+   where application_state = 'pending'),
+  3,
+  'exactly the three known facts are pending; the informational one is not queued behind them');
+
+-- ---------------------------------------------------------------------------
+-- The identity matcher
+-- ---------------------------------------------------------------------------
+
+create temporary table ob_match(label text primary key, outcome text,
+  enrollment_id uuid, company_id uuid) on commit drop;
+grant select, insert on ob_match to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_match
+select 'exact', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 1),
+  'lead.one@example.test', null) as found;
+
+insert into ob_match
+select 'casing', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 1),
+  '  Lead.One@Example.Test  ', null) as found;
+
+insert into ob_match
+select 'agreeingid', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 1),
+  'lead.one@example.test', (select enrollment_id from ob_slot where slot = 1)) as found;
+
+insert into ob_match
+select 'disagreeingid', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 1),
+  'lead.one@example.test', (select enrollment_id from ob_slot where slot = 2)) as found;
+
+insert into ob_match
+select 'wrongcampaign', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 2),
+  'lead.one@example.test', null) as found;
+
+insert into ob_match
+select 'unknownaddress', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 1),
+  'nobody@example.test', null) as found;
+
+insert into ob_match
+select 'noaddress', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 1),
+  null, null) as found;
+set local role provena_migrator;
+
+select is((select outcome from ob_match where label = 'exact'), 'matched',
+  'an address owned in the named provider campaign matches its enrollment');
+
+select is(
+  (select enrollment_id from ob_match where label = 'exact'),
+  (select enrollment_id from ob_slot where slot = 1),
+  'the match names the enrollment that actually owns the address');
+
+select is(
+  (select company_id from ob_match where label = 'exact'),
+  pg_temp.ob(20),
+  'the match carries the owning Company, which scopes everything a consumer may then do');
+
+select is((select outcome from ob_match where label = 'casing'), 'matched',
+  'the provider''s casing and padding do not defeat the match, because the address is normalized');
+
+select is((select outcome from ob_match where label = 'agreeingid'), 'matched',
+  'a supplied enrollment id that agrees with the address mapping is accepted');
+
+select is((select outcome from ob_match where label = 'disagreeingid'), 'conflict',
+  'a supplied enrollment id that disagrees is contradictory evidence, not authority');
+
+select is(
+  (select enrollment_id from ob_match where label = 'disagreeingid'),
+  null,
+  'the contradicted match names no enrollment, so the custom id cannot override the mapping');
+
+select is((select outcome from ob_match where label = 'wrongcampaign'), 'unmatched',
+  'an address owned in a different provider campaign is not matched');
+
+select is((select outcome from ob_match where label = 'unknownaddress'), 'unmatched',
+  'an address Provena never sent to is unmatched');
+
+select is((select outcome from ob_match where label = 'noaddress'), 'unmatched',
+  'a delivery carrying no address is unmatched rather than matched to something');
+
+-- Two mailboxes in one provider campaign owning the same address is
+-- contradictory. A cross-owner merge on an address match would be worse than
+-- no match at all, so it must read as a conflict.
+insert into app.sending_address_ownership(
+  sending_inbox_id, company_id, normalized_email, person_id, provider_campaign_id,
+  sequence_enrollment_id, claimed_at)
+select other.inbox_id, pg_temp.ob(20), 'lead.one@example.test', other.person_id,
+  slot.provider_campaign_id, other.enrollment_id, now()
+from ob_slot as slot, ob_slot as other
+where slot.slot = 1 and other.slot = 4;
+
+set local role provena_worker;
+insert into ob_match
+select 'twoowners', found.outcome, found.sequence_enrollment_id, found.company_id
+from private.find_enrollment_for_webhook(
+  '49000000-0000-4000-8000-000000000030',
+  (select provider_campaign_id from ob_slot where slot = 1),
+  'lead.one@example.test', null) as found;
+set local role provena_migrator;
+
+select is((select outcome from ob_match where label = 'twoowners'), 'conflict',
+  'one address owned twice in one provider campaign is a conflict, never a chosen winner');
+
+select is(
+  (select enrollment_id from ob_match where label = 'twoowners'),
+  null,
+  'the ambiguous match names no enrollment, so no reply lands in the wrong candidacy');
+
+-- ---------------------------------------------------------------------------
+-- Provisional conversations
+-- ---------------------------------------------------------------------------
+
+create temporary table ob_conv(label text primary key, outcome text,
+  conversation_id uuid) on commit drop;
+grant select, insert on ob_conv to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_conv
+select 'created', made.outcome, made.conversation_id
+from private.ensure_enrollment_conversation(
+  (select enrollment_id from ob_slot where slot = 2),
+  '49000000-0000-4000-8000-000000000900') as made;
+insert into ob_conv
+select 'again', made.outcome, made.conversation_id
+from private.ensure_enrollment_conversation(
+  (select enrollment_id from ob_slot where slot = 2),
+  '49000000-0000-4000-8000-000000000901') as made;
+insert into ob_conv
+select 'othercompany', made.outcome, made.conversation_id
+from private.ensure_enrollment_conversation(
+  (select enrollment_id from ob_slot where slot = 3),
+  '49000000-0000-4000-8000-000000000900') as made;
+insert into ob_conv
+select 'missing', made.outcome, made.conversation_id
+from private.ensure_enrollment_conversation(
+  '49000000-0000-4000-8000-0000000000ee',
+  '49000000-0000-4000-8000-000000000900') as made;
+set local role provena_migrator;
+
+select is((select outcome from ob_conv where label = 'created'), 'created',
+  'an enrollment gets a conversation before any provider thread exists');
+
+select is(
+  (select external_thread_id from app.conversations
+   where id = (select conversation_id from ob_conv where label = 'created')),
+  null,
+  'the provisional conversation carries no thread, so a null thread is never its own key');
+
+select is((select outcome from ob_conv where label = 'again'), 'existing',
+  'a second call returns the mapping rather than a second conversation');
+
+select is(
+  (select conversation_id from ob_conv where label = 'again'),
+  (select conversation_id from ob_conv where label = 'created'),
+  'the repeat call names the same conversation');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_conversations),
+  2,
+  'two enrollments produced exactly two mappings');
+
+select is((select outcome from ob_conv where label = 'missing'), 'not_found',
+  'an enrollment that does not exist gets no conversation');
+
+select throws_ok(
+  pg_catalog.format($$
+    insert into app.enrollment_conversations(sequence_enrollment_id, conversation_id,
+      company_id, role_id, candidacy_id)
+    select %L, conversation_id, company_id, role_id, candidacy_id
+    from app.enrollment_conversations limit 1$$,
+    (select enrollment_id from ob_slot where slot = 2)),
+  '23505',
+  null,
+  'an enrollment cannot be mapped to two conversations');
+
+create temporary table ob_bind(label text primary key, outcome text) on commit drop;
+grant select, insert on ob_bind to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_bind
+select 'first', bound.outcome
+from private.bind_sending_conversation_thread(
+  (select conversation_id from ob_conv where label = 'created'), 'thread-alpha',
+  '49000000-0000-4000-8000-000000000030') as bound;
+insert into ob_bind
+select 'same', bound.outcome
+from private.bind_sending_conversation_thread(
+  (select conversation_id from ob_conv where label = 'created'), 'thread-alpha',
+  '49000000-0000-4000-8000-000000000030') as bound;
+insert into ob_bind
+select 'different', bound.outcome
+from private.bind_sending_conversation_thread(
+  (select conversation_id from ob_conv where label = 'created'), 'thread-beta',
+  '49000000-0000-4000-8000-000000000030') as bound;
+insert into ob_bind
+select 'crossowner', bound.outcome
+from private.bind_sending_conversation_thread(
+  (select conversation_id from ob_conv where label = 'othercompany'), 'thread-alpha',
+  '49000000-0000-4000-8000-000000000030') as bound;
+set local role provena_migrator;
+
+select is((select outcome from ob_bind where label = 'first'), 'bound',
+  'real thread evidence binds the provisional conversation');
+
+select is((select outcome from ob_bind where label = 'same'), 'already_bound',
+  'rebinding the same thread is recognised rather than treated as new evidence');
+
+select is((select outcome from ob_bind where label = 'different'), 'conflict',
+  'a second, different thread for one conversation is a conflict');
+
+select is(
+  (select external_thread_id from app.conversations
+   where id = (select conversation_id from ob_conv where label = 'created')),
+  'thread-alpha',
+  'the refused rebinding left the original thread in place');
+
+select is((select outcome from ob_bind where label = 'crossowner'), 'conflict',
+  'one thread cannot be bound across two Companies, whatever the address evidence says');
+
+select is(
+  (select external_thread_id from app.conversations
+   where id = (select conversation_id from ob_conv where label = 'othercompany')),
+  null,
+  'the refused cross-owner binding wrote nothing');
+
+-- The backstop under the command's refusal above. Asserted directly because the
+-- command returning `conflict` and the database refusing the write are two
+-- separate defences, and mutating the command away shows only that one of them
+-- exists.
+select throws_ok(
+  pg_catalog.format(
+    'update app.conversations set external_thread_id = ''thread-alpha'' where id = %L',
+    (select conversation_id from ob_conv where label = 'othercompany')),
+  '23505',
+  null,
+  'one provider thread cannot be held by two conversations, whatever writes to them');
+
+-- ---------------------------------------------------------------------------
+-- The reply and its handoff commit together
+-- ---------------------------------------------------------------------------
+
+create temporary table ob_reply(label text primary key, outcome text,
+  message_id uuid, handoff_state text, outbox_event_id uuid) on commit drop;
+grant select, insert on ob_reply to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_reply
+select 'first', replied.outcome, replied.message_id, replied.handoff_state, replied.outbox_event_id
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 1),
+  (select observation_id from ob_rec where label = 'attributed'),
+  'provider-message-1', 'Thanks, I am interested.', 'Re: Synthetic subject',
+  now() - interval '10 minutes', false,
+  '49000000-0000-4000-8000-000000000900') as replied;
+insert into ob_reply
+select 'replay', replied.outcome, replied.message_id, replied.handoff_state, replied.outbox_event_id
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 1),
+  (select observation_id from ob_rec where label = 'attributed'),
+  'provider-message-1', 'Thanks, I am interested.', 'Re: Synthetic subject',
+  now(), false, '49000000-0000-4000-8000-000000000901') as replied;
+set local role provena_migrator;
+
+select is((select outcome from ob_reply where label = 'first'), 'recorded',
+  'a matched reply is recorded');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.messages
+   where id = (select message_id from ob_reply where label = 'first')
+     and direction = 'inbound'),
+  1,
+  'the inbound message is stored');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.replies
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  1,
+  'the reply row is stored beside its message');
+
+-- Phrased about the row rather than about the world. Triage does not exist
+-- yet, but "pending" is not a statement about its absence: it is a statement
+-- that nothing has acknowledged this handoff. That stays true after a
+-- classifier lands, and the acknowledgement assertions below are the other
+-- half of the same claim.
+select is(
+  (select state from app.reply_classification_handoffs
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  'pending',
+  'the Triage handoff is written pending');
+
+select ok(
+  (select acknowledged_at is null and acknowledged_generation is null
+     and dispatch_generation = 1 and dispatch_attempt = 0
+   from app.reply_classification_handoffs
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  'it is pending because nothing has acknowledged it, not because nothing could');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.outbox_events
+   where id = (select outbox_event_id from ob_reply where label = 'first')
+     and event_type = 'provena/reply.classify.requested.v1'),
+  1,
+  'the classification request is appended in the same transaction');
+
+select ok(
+  not exists(
+    select 1 from app.outbox_events
+    where id = (select outbox_event_id from ob_reply where label = 'first')
+      and payload_json::text like '%interested%'),
+  'the reply body does not travel in the event, which carries identifiers only');
+
+select is(
+  (select state from app.reply_classification_handoffs
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  'pending',
+  'publishing the event is not acknowledgement, so the handoff is still pending after it');
+
+select is((select outcome from ob_reply where label = 'replay'), 'duplicate',
+  'the same provider message arriving twice is a duplicate');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.messages where direction = 'inbound'),
+  1,
+  'a replayed reply stores no second message');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.reply_classification_handoffs),
+  1,
+  'a replayed reply queues no second handoff');
+
+select is(
+  (select application_state from app.sending_observations
+   where evidence_sha256 = pg_temp.sha('bounce-fact')),
+  'applied',
+  'recording the reply settled the observation that justified it, in the same transaction');
+
+-- Acknowledgement is Triage's, and it is scoped to the dispatch generation.
+create temporary table ob_ack(label text primary key, outcome text) on commit drop;
+grant select, insert on ob_ack to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_ack
+select 'stale', acked.outcome
+from private.acknowledge_reply_handoff(
+  (select message_id from ob_reply where label = 'first'), 7, now()) as acked;
+insert into ob_ack
+select 'current', acked.outcome
+from private.acknowledge_reply_handoff(
+  (select message_id from ob_reply where label = 'first'), 1, now()) as acked;
+insert into ob_ack
+select 'again', acked.outcome
+from private.acknowledge_reply_handoff(
+  (select message_id from ob_reply where label = 'first'), 1, now()) as acked;
+set local role provena_migrator;
+
+select is((select outcome from ob_ack where label = 'stale'), 'stale_generation',
+  'an acknowledgement of a superseded dispatch generation is history, not an acceptance');
+
+select is((select outcome from ob_ack where label = 'current'), 'accepted',
+  'an acknowledgement of the exact current generation is accepted');
+
+select is((select outcome from ob_ack where label = 'again'), 'already_accepted',
+  'a repeated acknowledgement does not accept twice');
+
+select ok(
+  (select acknowledged_at is not null and acknowledged_generation = 1
+   from app.reply_classification_handoffs
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  'acceptance records who answered which generation');
+
+select throws_ok($$
+  update app.reply_classification_handoffs
+  set state = 'accepted', acknowledged_at = null, acknowledged_generation = null$$,
+  '23514', null,
+  'a handoff cannot be accepted without the acknowledgement that accepted it');
+
+-- The backstop under the generation check above. Asserted directly because the
+-- command's refusal and the constraint's refusal are two separate defences, and
+-- a test that only exercises the command cannot tell whether the second exists.
+select throws_ok($$
+  update app.reply_classification_handoffs set acknowledged_generation = 7$$,
+  '23514', null,
+  'a handoff cannot record acknowledgement of a generation it never dispatched');
+
+-- ---------------------------------------------------------------------------
+-- Resource cursors
+-- ---------------------------------------------------------------------------
+
+create temporary table ob_cursor(label text primary key, outcome text,
+  cursor_id uuid, watermark timestamptz) on commit drop;
+grant select, insert on ob_cursor to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_cursor
+select 'first', claimed.outcome, claimed.cursor_id, claimed.watermark_at
+from private.claim_sending_resource_cursor(
+  '49000000-0000-4000-8000-000000000030', 'email', 'poller-a', 60, now()) as claimed;
+insert into ob_cursor
+select 'contended', claimed.outcome, claimed.cursor_id, claimed.watermark_at
+from private.claim_sending_resource_cursor(
+  '49000000-0000-4000-8000-000000000030', 'email', 'poller-b', 60, now()) as claimed;
+insert into ob_cursor
+select 'settled', settled.outcome, null::uuid, null::timestamptz
+from private.settle_sending_resource_cursor(
+  (select cursor_id from ob_cursor where label = 'first'), 'poller-a',
+  '{"page":2}'::jsonb, now() - interval '5 minutes', null, now()) as settled;
+insert into ob_cursor
+select 'lost', settled.outcome, null::uuid, null::timestamptz
+from private.settle_sending_resource_cursor(
+  (select cursor_id from ob_cursor where label = 'first'), 'poller-b',
+  '{"page":9}'::jsonb, now(), null, now()) as settled;
+-- Re-claim before attempting the rewind. Settling releases the lease, so a
+-- second settle by the same owner is refused as lease_lost and never reaches
+-- the watermark at all. Without this claim the rewind assertion below passes
+-- whether or not the watermark is guarded, which makes it no assertion at all —
+-- found by mutating greatest() away and watching the suite stay green.
+insert into ob_cursor
+select 'reclaim', claimed.outcome, claimed.cursor_id, claimed.watermark_at
+from private.claim_sending_resource_cursor(
+  '49000000-0000-4000-8000-000000000030', 'email', 'poller-a', 60, now()) as claimed;
+insert into ob_cursor
+select 'rewind', settled.outcome, null::uuid, null::timestamptz
+from private.settle_sending_resource_cursor(
+  (select cursor_id from ob_cursor where label = 'first'), 'poller-a',
+  null, now() - interval '2 hours', null, now()) as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_cursor where label = 'first'), 'claimed',
+  'a resource cursor is created and claimed on first use');
+
+select is((select outcome from ob_cursor where label = 'contended'), 'unavailable',
+  'a second poller cannot take a cursor another holds');
+
+select is((select outcome from ob_cursor where label = 'settled'), 'settled',
+  'the holder settles its cursor');
+
+select is(
+  (select cursor_json from app.integration_sync_cursors
+   where id = (select cursor_id from ob_cursor where label = 'first')),
+  '{"page":2}'::jsonb,
+  'settling stores the position the poll reached');
+
+select is((select outcome from ob_cursor where label = 'lost'), 'lease_lost',
+  'settling is fenced on the lease owner exactly as finalizing is on the claim token');
+
+select is(
+  (select cursor_json from app.integration_sync_cursors
+   where id = (select cursor_id from ob_cursor where label = 'first')),
+  '{"page":2}'::jsonb,
+  'the refused settlement overwrote nothing');
+
+select is((select outcome from ob_cursor where label = 'reclaim'), 'claimed',
+  'a settled cursor is claimable again, so the rewind below is actually attempted');
+
+select is((select outcome from ob_cursor where label = 'rewind'), 'settled',
+  'the rewinding settlement is accepted by the lease and reaches the watermark');
+
+select ok(
+  (select watermark_at > now() - interval '10 minutes'
+   from app.integration_sync_cursors
+   where id = (select cursor_id from ob_cursor where label = 'first')),
+  'an older watermark never rewinds the one already recorded');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sending_observations),
+  5,
+  'the whole suite recorded exactly the facts it meant to, and no reducer invented another');
+
+select * from finish();
+rollback;

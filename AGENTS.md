@@ -309,6 +309,38 @@ refused. No HeyReach API call is wired. Migration M6
 refuses pre-existing legacy exports rather than inventing their request identity;
 see the operator preflight in the Operations runbook.
 
+The webhook intake and observation database contracts now exist in revision
+`20260908050000`, and nothing consumes them. A provider connection has a
+non-secret `public_id` routing segment that authenticates nothing. Worker-only
+commands accept a delivery into the baseline inbox, claim it under a lease,
+finalize it against the exact claim token and record its failure; content
+identity rather than transport metadata is the replay defence, payload retention
+is thirty days and the dedupe identity seven, so disposable transport expires
+before the payload it guarded. `private.find_enrollment_for_webhook` matches a
+delivery back to an enrollment only when the declared connection, the provider
+campaign and the historical address ownership agree; a supplied enrollment
+identifier that disagrees, and one address owned twice in one provider campaign,
+are both retained as conflicts rather than resolved by guessing.
+`app.sending_observations` stores the immutable fact — its kind, times, content
+identity and protected inbox evidence frozen by trigger, with only its
+attribution and application markers able to move. `app.enrollment_conversations`
+maps an enrollment to a provisional conversation before any provider thread
+exists, and `app.reply_classification_handoffs` holds one durable reply identity
+whose acknowledgement is scoped to the exact dispatch generation.
+`private.record_reply` writes the inbound message, the reply and its pending
+handoff with one identifiers-only event, atomically.
+
+M12 reduces no fact into domain state. A known fact stays `pending` for the
+consumer that owns its reduction, and informational and unknown facts finalize
+inert without raising the generic unknown-type task. A bounce writes no
+suppression and belongs to M7's contact invalidation; a complaint reaches
+suppression only through the shared Company cascade in a later slice; V1 has no
+unsubscribe, and M8 retired that reason from the vocabulary. The route, the
+`process-webhook-inbox-v1` processor, the Instantly payload contracts and the
+webhook configuration are a separate lease and are not checked in: no delivery
+can currently reach these commands. Nothing calls a provider, nothing sends and
+no webhook subscription is created.
+
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
 worker-only commands register, admit, settle, acknowledge and recover it. The

@@ -134,6 +134,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.enrollment_conversations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.enrollment_holds",
       "disposition": "exported"
     },
@@ -278,6 +282,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.reply_classification_handoffs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.reply_label_events",
       "disposition": "exported"
     },
@@ -359,6 +367,10 @@
     },
     {
       "name": "app.sending_inboxes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sending_observations",
       "disposition": "exported"
     },
     {

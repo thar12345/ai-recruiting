@@ -104,7 +104,12 @@ supabase/
 │   ├── 20260907053807_contact_enrichment_ledger.sql
 │   ├── 20260907085155_provider_connection_probe_crust.sql
 │   ├── 20260907103253_heyreach_export.sql
-│   └── 20260907221500_contact_invalidation.sql
+│   ├── 20260907221500_contact_invalidation.sql
+│   ├── 20260908010000_sending_policy_and_ledger.sql
+│   ├── 20260908020000_provider_campaigns_and_launch_intents.sql
+│   ├── 20260908030000_sequence_release.sql
+│   ├── 20260908040000_suppression_cascade_and_triggered_suppression.sql
+│   └── 20260908050000_webhook_intake_and_observations.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -438,11 +443,19 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260907221500`, adding the immutable bounce receipt,
-the worker contact invalidation command, the full enrichment member facet and
-the complete Settings ledger figures. The database runtime floor and worker
-minimum advance to the same revision, because an older worker would apply a
-bounce without a receipt. The web minimum remains `20260907103253`, which adds
+The checked maximum is `20260908050000`, adding durable webhook intake, the
+fenced observation contracts, the provisional enrollment conversation and the
+reply's Triage handoff. The worker minimum advances to the same revision,
+because a worker carrying the inbox processor against an older database would
+fail on missing relations rather than refuse to start; a database must therefore
+reach M12 before the worker carrying it is deployed. The database runtime floor
+stays at `20260907221500`, the bounce-receipt revision: that floor is the
+opposite direction — the oldest application this schema tolerates — and M12 is
+additive, so an older worker is not broken by it, it simply does not drain the
+inbox, which is what durable intake exists to survive. That revision adds the
+immutable bounce receipt, the worker contact invalidation command, the full
+enrichment member facet and the complete Settings ledger figures. The web
+minimum remains `20260907103253`, which adds
 immutable HeyReach export commit/replay/download and same-snapshot Members
 export history. The intervening `20260907085155` adds the protected Crust
 discovery lease, observation, billing stop and Settings summary, and
@@ -1294,6 +1307,21 @@ Create the reusable infrastructure foundation in this order:
     M1's requirement that a bounced membership clear its selection; the
     enrollment keeps its address-to-Person and membership keys. No provider is
     called and no suppression is created.
+
+40. the webhook intake and observation revision `20260908050000`, adding the
+    connection's non-secret routing segment, the fenced
+    accept/claim/finalize commands over the baseline inbox, the identity
+    matcher, the immutable `sending_observations` fact with its replay-safe
+    application markers, the `enrollment_conversations` provisional mapping and
+    thread binding, and the `reply_classification_handoffs` durable pending
+    work. MAX and the worker minimum advance; the database runtime floor and
+    the web minimum do not move. Every command is worker-only. M12 reduces no
+    fact into domain state: a known fact stays `pending` for the consumer that
+    owns its reduction, a bounce belongs to M7's contact invalidation and writes
+    no suppression, and a complaint reaches suppression only through the shared
+    cascade body in a later slice. No route, processor, payload contract or
+    webhook configuration lands here; they are a separate lease. No provider is
+    called, nothing sends and no webhook subscription is created.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

@@ -206,7 +206,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `dispatch-a4-strategy-outbox-v1` (live)         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
-| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
+| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection)           |
 | `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
 | `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
 | `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
@@ -223,6 +223,14 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                            |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
 | `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
+
+`process-webhook-inbox-v1` is the exception to the keyed pattern above, and
+deliberately so. Its claim is scan-shaped — `claim(batchSize, leaseSeconds)`
+returns whatever is due on any connection — and its one-minute recovery cron
+invokes it with no connection in hand, so a per-connection key would bound the
+event-triggered path while the scan walked straight past it. The bound is
+therefore global. Connection identifiers still travel in the envelope and are
+still validated for scope; they are not a concurrency key.
 
 When the SDK supports two concurrency clauses, enforce both the total and keyed value. When a third ordering constraint is needed, use database claims/aggregate versions—not an in-memory mutex. Bulk work never shares a concurrency key with interactive Slack/Triage work.
 

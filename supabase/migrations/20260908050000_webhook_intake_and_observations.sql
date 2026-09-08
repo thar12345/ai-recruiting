@@ -1,0 +1,1235 @@
+begin;
+set local lock_timeout = '5s';
+set local statement_timeout = '30s';
+set role provena_migrator;
+set search_path = '';
+
+-- M12 owns durable webhook intake and the observation contracts that sit on top
+-- of it: the connection's public routing segment, the fenced accept/claim/
+-- finalize commands, the identity matcher, the immutable observation with its
+-- replay-safe application markers, the provisional enrollment-to-conversation
+-- mapping, and the reply plus its Triage handoff written together.
+--
+-- What M12 deliberately does NOT do. It reduces no fact into domain state. A
+-- known fact is recorded and left `pending` for the consumer that owns its
+-- reduction, because SND-11 "cannot finalize a known fact merely because its
+-- consumer has not landed". A bounce belongs to M7's contact invalidation and
+-- writes no suppression; a complaint belongs to SND-13 and reaches suppression
+-- only through M11's shared cascade body, never through a second writer here;
+-- V1 has no unsubscribe, and M8 has retired that reason from the vocabulary, so
+-- an unsubscribe-shaped delivery can only ever be an observation.
+--
+-- The route, the `process-webhook-inbox-v1` processor, the payload contracts and
+-- the webhook configuration are a separate lease and are not in this migration.
+-- Nothing here contacts a provider, sends mail, or creates a subscription.
+--
+-- One decision that lease inherits, recorded here because it is not visible
+-- from either file involved. The Sending processor must NOT route through the
+-- generic `processWebhookDelivery` in `packages/application/src/webhook-inbox`,
+-- for two independent reasons:
+--
+--   1. Its unknown-event branch raises an operator task keyed
+--      `webhook_unknown_event_type:*`. SND-11 requires informational and
+--      unknown facts to finalize without creating that generic task, so
+--      reusing it would trade a correctness criterion for code reuse.
+--   2. `decideWebhookProcessing` skips a delivery whose observation is older
+--      than the last applied watermark for the same resource. A last-observation
+--      watermark may not discard an older distinct fact: a late-arriving send
+--      is still a send, and dropping it is how real sends go missing.
+--
+-- The generic pair belongs to another lane and HeyReach is a planned second
+-- provider, so it is left in place rather than deleted.
+--
+-- A second decision the reader lanes inherit. `kind`, `source`,
+-- `association_state` and `application_state` are closed sets enforced on
+-- write. A reader must NOT re-validate a stored value against the set as it
+-- stands when the read happens: a constraint governs what may be written from
+-- now on and says nothing about what is already stored, so narrowing one later
+-- must not make an existing observation unreadable. M12 itself never does this
+-- — the only closed-set test in a command here checks a caller's argument to
+-- `finalize_webhook_delivery`, not a stored row — and M13's facet reads and
+-- SND-13's reducers must keep it that way. The failure mode is worse on a read
+-- than on a write: a refused write is loud, while a reader that drops rows it
+-- no longer recognises silently discards evidence.
+-- (M8's publication reader had the writer-side narrowing applied to it and had
+-- to be widened back to keep historical `bounce` and `unsubscribe` readable.)
+
+-- ---------------------------------------------------------------------------
+-- The connection's public routing segment
+-- ---------------------------------------------------------------------------
+
+-- A non-secret path segment, not a credential. The bearer is the whole
+-- authentication; this only says which connection a delivery claims to be for,
+-- and the route must answer an unknown segment and a wrong bearer identically
+-- so the segment cannot be enumerated by anyone who does not already hold the
+-- bearer.
+alter table app.provider_connections
+  add column public_id uuid not null default pg_catalog.gen_random_uuid();
+alter table app.provider_connections
+  add constraint provider_connections_public_id_key unique (public_id);
+
+comment on column app.provider_connections.public_id is
+  'Non-secret routing segment for the inbound webhook path. Authenticates nothing: a delivery is authenticated by its bearer alone, and an unknown segment must be answered exactly as a wrong bearer is.';
+
+-- ---------------------------------------------------------------------------
+-- Inbox outcome vocabulary
+-- ---------------------------------------------------------------------------
+
+-- `last_error_code` cannot carry a successful outcome without lying about it,
+-- and the acceptance requires an invalid known payload, an unmatched identity
+-- and a retryable failure to stay distinct. A succeeded row therefore names why
+-- it succeeded, and only a succeeded row may.
+alter table app.webhook_inbox
+  add column outcome_code text;
+alter table app.webhook_inbox
+  add constraint webhook_inbox_outcome_check check ((
+    case
+      when status = 'succeeded'
+        then outcome_code in ('applied', 'informational', 'unknown_event', 'unmatched')
+      else outcome_code is null
+    end) is true);
+
+comment on column app.webhook_inbox.outcome_code is
+  'Why a succeeded delivery succeeded. `applied` changed state; `informational` and `unknown_event` deliberately changed none; `unmatched` found no enrollment. Null on every non-succeeded status, where `last_error_code` carries the failure instead.';
+
+-- ---------------------------------------------------------------------------
+-- Observations
+-- ---------------------------------------------------------------------------
+
+create table app.sending_observations (
+  id uuid primary key default pg_catalog.gen_random_uuid(),
+  provider_connection_id uuid not null,
+  provider text not null,
+  kind text not null,
+  source text not null,
+  -- Evidence references. A webhook-sourced observation names the inbox row it
+  -- came from; a reconcile-sourced one has none and names its cursor instead.
+  webhook_inbox_id uuid,
+  provider_resource_type text,
+  provider_resource_id text,
+  -- Occurrence, resource creation and receipt are three different times and are
+  -- kept apart on purpose: actual-day counting reads occurrence, and paging
+  -- through provider history reads creation chronology.
+  occurred_at timestamptz not null,
+  resource_created_at timestamptz,
+  received_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  -- Content identity. Two deliveries of the same fact collapse here, whatever
+  -- path they arrived by, so a duplicate never counts twice.
+  evidence_sha256 text not null,
+  association_state text not null default 'unresolved',
+  sequence_enrollment_id uuid,
+  campaign_version_id uuid,
+  sequence_step_execution_id uuid,
+  conflict_reason text,
+  -- The application marker. A known fact whose consumer has not landed stays
+  -- `pending` rather than being finalized as though it had been applied.
+  application_state text not null,
+  applied_at timestamptz,
+  correlation_id uuid not null,
+  constraint sending_observations_connection_fkey
+    foreign key (provider_connection_id, provider)
+    references app.provider_connections (id, provider) on delete restrict,
+  constraint sending_observations_inbox_fkey
+    foreign key (webhook_inbox_id, provider_connection_id)
+    references app.webhook_inbox (id, provider_connection_id) on delete restrict,
+  constraint sending_observations_enrollment_fkey
+    foreign key (sequence_enrollment_id)
+    references app.sequence_enrollments (id) on delete restrict,
+  constraint sending_observations_evidence_key
+    unique (provider_connection_id, evidence_sha256),
+  constraint sending_observations_kind_check check ((
+    kind in (
+      'send', 'hard_bounce', 'reply', 'sequence_completed',
+      'spam_complaint', 'stop_echo', 'unattributed_inbound',
+      'informational', 'unknown_event')) is true),
+  constraint sending_observations_source_check check ((
+    source in ('webhook', 'reconcile')) is true),
+  constraint sending_observations_evidence_sha_check check (
+    evidence_sha256 ~ '^[0-9a-f]{64}$'),
+  -- A webhook-sourced fact must name the delivery it came from. Without this a
+  -- fact could claim webhook provenance with no protected evidence behind it.
+  constraint sending_observations_webhook_evidence_check check ((
+    (source = 'webhook') = (webhook_inbox_id is not null)) is true),
+  constraint sending_observations_association_check check ((
+    case association_state
+      when 'attributed' then sequence_enrollment_id is not null
+      when 'conflict' then sequence_enrollment_id is null and conflict_reason is not null
+      when 'unresolved' then sequence_enrollment_id is null and conflict_reason is null
+      else false
+    end) is true),
+  -- Execution links are attribution, so they cannot exist without it. This is
+  -- what stops an unresolved fact inventing a version or step to satisfy a
+  -- required link.
+  constraint sending_observations_execution_check check ((
+    case
+      when association_state = 'attributed' then true
+      else campaign_version_id is null and sequence_step_execution_id is null
+    end) is true),
+  constraint sending_observations_application_check check ((
+    case application_state
+      when 'applied' then applied_at is not null
+      when 'pending' then applied_at is null
+      when 'not_applicable' then applied_at is null
+      else false
+    end) is true),
+  -- An informational or unknown delivery changes nothing by construction, so it
+  -- can never sit in the pending queue waiting for a consumer that will never
+  -- come, and can never claim to have applied anything.
+  constraint sending_observations_inert_kind_check check ((
+    case
+      when kind in ('informational', 'unknown_event')
+        then application_state = 'not_applicable' and association_state = 'unresolved'
+      else application_state <> 'not_applicable'
+    end) is true)
+);
+
+create index sending_observations_pending_idx
+  on app.sending_observations (application_state, occurred_at, id)
+  where application_state = 'pending';
+create index sending_observations_enrollment_idx
+  on app.sending_observations (sequence_enrollment_id, occurred_at, id)
+  where sequence_enrollment_id is not null;
+create index sending_observations_resource_idx
+  on app.sending_observations (provider_connection_id, provider_resource_type, provider_resource_id)
+  where provider_resource_id is not null;
+create index sending_observations_inbox_idx
+  on app.sending_observations (webhook_inbox_id)
+  where webhook_inbox_id is not null;
+
+comment on table app.sending_observations is
+  'One immutable provider fact. Facts are separated from the state transitions they justify: recording one never counts a delivery twice, and a terminal enrollment is not a reason to discard a send, reply or bounce that actually happened. Only the application and attribution markers move after insert.';
+comment on column app.sending_observations.evidence_sha256 is
+  'Content identity of the fact. The provider signs nothing and retries carry their original timestamps, so the replay defence is content, not transport metadata.';
+comment on column app.sending_observations.application_state is
+  'Whether the consumer that owns this fact reduction has applied it. A known fact whose consumer has not landed stays pending; it is never finalized as applied to make an inbox row look complete.';
+comment on column app.sending_observations.occurred_at is
+  'The provider''s own time for the fact. Kept apart from resource_created_at and received_at because actual-day counting reads occurrence while provider paging reads creation.';
+
+-- Fact columns are immutable; the two markers are not. Splitting them here
+-- rather than freezing the whole row is what lets a later consumer settle an
+-- attribution or record an application without a second, rewritable copy of the
+-- fact existing anywhere.
+create function private.protect_sending_observation()
+returns trigger language plpgsql set search_path = '' as $function$
+begin
+  if tg_op = 'DELETE' then
+    raise exception using errcode = '55000',
+      message = 'Sending observations are immutable.';
+  end if;
+  if (old.id, old.provider_connection_id, old.provider, old.kind, old.source,
+      old.webhook_inbox_id, old.provider_resource_type, old.provider_resource_id,
+      old.occurred_at, old.resource_created_at, old.received_at,
+      old.evidence_sha256, old.correlation_id)
+     is distinct from
+     (new.id, new.provider_connection_id, new.provider, new.kind, new.source,
+      new.webhook_inbox_id, new.provider_resource_type, new.provider_resource_id,
+      new.occurred_at, new.resource_created_at, new.received_at,
+      new.evidence_sha256, new.correlation_id) then
+    raise exception using errcode = '55000',
+      message = 'Sending observation facts are immutable; only attribution and application markers may change.';
+  end if;
+  if old.application_state = 'applied' and new.application_state <> 'applied' then
+    raise exception using errcode = '55000',
+      message = 'An applied observation cannot be unapplied.';
+  end if;
+  return new;
+end
+$function$;
+
+create trigger sending_observations_immutable
+before update or delete on app.sending_observations
+for each row execute function private.protect_sending_observation();
+
+-- ---------------------------------------------------------------------------
+-- Provisional conversations
+-- ---------------------------------------------------------------------------
+
+create table app.enrollment_conversations (
+  id uuid primary key default pg_catalog.gen_random_uuid(),
+  sequence_enrollment_id uuid not null,
+  conversation_id uuid not null,
+  company_id uuid not null,
+  role_id uuid not null,
+  candidacy_id uuid not null,
+  campaign_id uuid,
+  created_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  constraint enrollment_conversations_enrollment_key unique (sequence_enrollment_id),
+  constraint enrollment_conversations_enrollment_fkey
+    foreign key (sequence_enrollment_id)
+    references app.sequence_enrollments (id) on delete restrict,
+  -- The conversation's own scope key, so a mapping cannot claim an owner the
+  -- conversation does not have.
+  constraint enrollment_conversations_conversation_fkey
+    foreign key (conversation_id, company_id, role_id, candidacy_id)
+    references app.conversations (id, company_id, role_id, candidacy_id)
+    on delete restrict
+);
+
+create index enrollment_conversations_conversation_idx
+  on app.enrollment_conversations (conversation_id);
+
+comment on table app.enrollment_conversations is
+  'One enrollment to one provisional conversation, created before any provider thread exists. A null external thread is never its own dedupe key, so the conversation is identified by this mapping until real thread evidence binds it.';
+
+-- ---------------------------------------------------------------------------
+-- Reply classification handoff
+-- ---------------------------------------------------------------------------
+
+create table app.reply_classification_handoffs (
+  message_id uuid primary key,
+  state text not null default 'pending',
+  dispatch_attempt integer not null default 0,
+  dispatch_generation integer not null default 1,
+  next_retry_at timestamptz,
+  last_error_code text,
+  acknowledged_at timestamptz,
+  acknowledged_generation integer,
+  created_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  correlation_id uuid not null,
+  constraint reply_classification_handoffs_reply_fkey
+    foreign key (message_id) references app.replies (message_id) on delete restrict,
+  constraint reply_classification_handoffs_state_check check ((
+    state in ('pending', 'accepted', 'failed')) is true),
+  constraint reply_classification_handoffs_attempt_check check (
+    dispatch_attempt >= 0 and dispatch_generation >= 1),
+  -- Acknowledgement is Triage's, and it is scoped to the exact dispatch
+  -- generation it answered. Publisher acceptance is not acknowledgement, so
+  -- only an acknowledged handoff may be accepted.
+  constraint reply_classification_handoffs_ack_check check ((
+    case state
+      when 'accepted'
+        then acknowledged_at is not null and acknowledged_generation is not null
+      else acknowledged_at is null and acknowledged_generation is null
+    end) is true),
+  constraint reply_classification_handoffs_ack_generation_check check ((
+    acknowledged_generation is null
+    or acknowledged_generation <= dispatch_generation) is true)
+);
+
+create index reply_classification_handoffs_due_idx
+  on app.reply_classification_handoffs (state, next_retry_at)
+  where state in ('pending', 'failed');
+
+comment on table app.reply_classification_handoffs is
+  'Durable pending work for Triage, which does not exist yet. A reply and its handoff are written together; the handoff stays pending until Triage acknowledges it for the exact dispatch generation. Publishing the event is not delivery, and no fixture destination is presented as a live one.';
+
+-- ---------------------------------------------------------------------------
+-- Operator task subject
+-- ---------------------------------------------------------------------------
+
+-- The unmatched-identity task names the delivery it could not place. M9 owns
+-- the task type vocabulary; this adds only a subject column beside it.
+alter table app.operator_tasks
+  add column webhook_inbox_id uuid;
+alter table app.operator_tasks
+  add constraint operator_tasks_webhook_inbox_fkey
+    foreign key (webhook_inbox_id) references app.webhook_inbox (id) on delete restrict;
+
+-- ---------------------------------------------------------------------------
+-- Ownership, row-level security and grants
+-- ---------------------------------------------------------------------------
+
+alter table app.sending_observations enable row level security;
+alter table app.enrollment_conversations enable row level security;
+alter table app.reply_classification_handoffs enable row level security;
+
+revoke all privileges on table
+  app.sending_observations,
+  app.enrollment_conversations,
+  app.reply_classification_handoffs
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+grant select on table app.sending_observations to provena_backup;
+grant select on table app.enrollment_conversations to provena_backup;
+grant select on table app.reply_classification_handoffs to provena_backup;
+
+create policy sending_observations_backup_select on app.sending_observations
+  as permissive for select to provena_backup using (true);
+create policy enrollment_conversations_backup_select on app.enrollment_conversations
+  as permissive for select to provena_backup using (true);
+create policy reply_classification_handoffs_backup_select on app.reply_classification_handoffs
+  as permissive for select to provena_backup using (true);
+
+-- ---------------------------------------------------------------------------
+-- Intake: accept
+-- ---------------------------------------------------------------------------
+
+-- One command writes the dedupe identity, the inbox row and the outbox wake, or
+-- writes none of them. An accepted delivery that never enqueues its processing
+-- is a silent loss; an outbox row without its payload is unprocessable.
+--
+-- The caller has already authenticated. `p_authenticated_at` is that fact, and
+-- it is required rather than nullable: an unauthenticated delivery may never
+-- reach durable storage, so there is no shape of this call that records one.
+create function private.accept_webhook_event(
+  p_provider text,
+  p_connection_public_id uuid,
+  p_event_type text,
+  p_payload jsonb,
+  p_payload_sha256 text,
+  p_dedupe_key text,
+  p_authenticated_at timestamptz,
+  p_received_at timestamptz,
+  p_correlation_id uuid)
+returns table (outcome text, webhook_inbox_id uuid, outbox_event_id uuid)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  connection_row app.provider_connections;
+  dedupe_row app.webhook_dedupe_keys;
+  existing_inbox_id uuid;
+  new_inbox_id uuid := pg_catalog.gen_random_uuid();
+  new_outbox_id uuid := pg_catalog.gen_random_uuid();
+begin
+  select * into connection_row
+  from app.provider_connections as connection
+  where connection.public_id = p_connection_public_id
+    and connection.provider = p_provider
+    and connection.revoked_at is null;
+
+  if not found then
+    return query select 'connection_not_found'::text, null::uuid, null::uuid;
+    return;
+  end if;
+
+  -- Content identity, not transport metadata. Instantly signs nothing, supplies
+  -- no delivery id and retries carry the original timestamps, so the only
+  -- defence against a replay is that the same content lands once.
+  insert into app.webhook_dedupe_keys (
+    provider_connection_id, event_type, payload_sha256, dedupe_key, expires_at)
+  values (
+    connection_row.id, p_event_type, p_payload_sha256, p_dedupe_key,
+    p_received_at + interval '7 days')
+  on conflict (provider_connection_id, dedupe_key) do nothing
+  returning * into dedupe_row;
+
+  if dedupe_row.id is null then
+    select key_row.latest_webhook_inbox_id into existing_inbox_id
+    from app.webhook_dedupe_keys as key_row
+    where key_row.provider_connection_id = connection_row.id
+      and key_row.dedupe_key = p_dedupe_key;
+    return query select 'duplicate'::text, existing_inbox_id, null::uuid;
+    return;
+  end if;
+
+  insert into app.webhook_inbox (
+    id, provider_connection_id, provider, external_event_id, webhook_dedupe_key_id,
+    event_type, payload_json, payload_sha256, signature_verified_at, received_at,
+    next_attempt_at, retention_expires_at, correlation_id)
+  values (
+    new_inbox_id, connection_row.id, p_provider, null, dedupe_row.id,
+    p_event_type, p_payload, p_payload_sha256, p_authenticated_at, p_received_at,
+    p_received_at, p_received_at + interval '30 days', p_correlation_id);
+
+  update app.webhook_dedupe_keys as key_row
+  set latest_webhook_inbox_id = new_inbox_id,
+      updated_at = pg_catalog.transaction_timestamp()
+  where key_row.id = dedupe_row.id;
+
+  -- The envelope carries identifiers only. No enrollment is matched at accept,
+  -- so the aggregate identifiers stay null rather than guessing an owner.
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id)
+  values (
+    new_outbox_id,
+    'webhook_inbox',
+    new_inbox_id,
+    'provena/webhook.process.requested.v1',
+    pg_catalog.jsonb_build_object(
+      'schemaVersion', 1,
+      'correlationId', p_correlation_id,
+      'causationId', null,
+      'outboxEventId', new_outbox_id,
+      'companyId', null,
+      'roleId', null,
+      'candidacyId', null,
+      'recordId', new_inbox_id,
+      'providerConnectionId', connection_row.id),
+    1,
+    'webhook.process.requested.v1:' || new_inbox_id::text,
+    p_correlation_id);
+
+  return query select 'accepted'::text, new_inbox_id, new_outbox_id;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Intake: claim and finalize
+-- ---------------------------------------------------------------------------
+
+-- Scan-shaped, because the recovery cron must be able to re-drive a crashed
+-- claim on any connection. That is also why the processor's concurrency bound
+-- is global rather than keyed on the connection: a per-connection key bounds
+-- only the event-triggered path, and this scan walks straight past it.
+create function private.claim_webhook_deliveries(
+  p_worker_id text,
+  p_batch_size integer,
+  p_lease_seconds integer,
+  p_claim_token uuid,
+  p_now timestamptz)
+returns table (
+  webhook_inbox_id uuid,
+  provider_connection_id uuid,
+  provider text,
+  event_type text,
+  payload_json jsonb,
+  attempt_count integer)
+language plpgsql security definer set search_path = '' as $function$
+begin
+  return query
+  with claimable as (
+    select inbox.id
+    from app.webhook_inbox as inbox
+    where inbox.status in ('pending', 'processing')
+      and inbox.next_attempt_at <= p_now
+      -- An expired lease is reclaimable. A crashed worker must not hold work
+      -- for ever, and this is the only path that re-drives it.
+      and (inbox.lease_expires_at is null or inbox.lease_expires_at <= p_now)
+    order by inbox.next_attempt_at, inbox.id
+    limit greatest(p_batch_size, 0)
+    for update skip locked
+  )
+  update app.webhook_inbox as inbox
+  set status = 'processing',
+      claimed_by = p_worker_id,
+      claim_token = p_claim_token,
+      lease_expires_at = p_now + pg_catalog.make_interval(secs => p_lease_seconds),
+      last_attempt_at = p_now,
+      attempt_count = inbox.attempt_count + 1
+  from claimable
+  where inbox.id = claimable.id
+  returning
+    inbox.id, inbox.provider_connection_id, inbox.provider,
+    inbox.event_type, inbox.payload_json, inbox.attempt_count;
+end
+$function$;
+
+-- Finalization is fenced on the exact claim token. A worker whose lease expired
+-- and was reclaimed elsewhere must not be able to finalize the row it lost.
+create function private.finalize_webhook_delivery(
+  p_webhook_inbox_id uuid,
+  p_claim_token uuid,
+  p_outcome_code text,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  updated_count integer;
+begin
+  if p_outcome_code not in ('applied', 'informational', 'unknown_event', 'unmatched') then
+    return query select 'invalid_outcome'::text;
+    return;
+  end if;
+
+  update app.webhook_inbox as inbox
+  set status = 'succeeded',
+      outcome_code = p_outcome_code,
+      processed_at = p_now,
+      claimed_by = null,
+      claim_token = null,
+      lease_expires_at = null,
+      last_error_code = null
+  where inbox.id = p_webhook_inbox_id
+    and inbox.claim_token = p_claim_token;
+  get diagnostics updated_count = row_count;
+
+  return query select case when updated_count = 1 then 'finalized' else 'claim_lost' end;
+end
+$function$;
+
+-- A retryable failure returns the row to the queue with its next attempt time;
+-- an exhausted or permanent one dead-letters it. Both keep the payload, because
+-- the delivery is the only copy of the content that exists: the provider's
+-- activity log carries ids and status but no payload, so nothing is recoverable
+-- from it.
+create function private.record_webhook_failure(
+  p_webhook_inbox_id uuid,
+  p_claim_token uuid,
+  p_error_code text,
+  p_dead_letter boolean,
+  p_next_attempt_at timestamptz,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  updated_count integer;
+begin
+  update app.webhook_inbox as inbox
+  set status = case when p_dead_letter then 'dead_lettered'::app.work_status
+                    else 'pending'::app.work_status end,
+      last_error_code = p_error_code,
+      last_attempt_at = p_now,
+      next_attempt_at = case when p_dead_letter then inbox.next_attempt_at
+                             else coalesce(p_next_attempt_at, p_now) end,
+      claimed_by = null,
+      claim_token = null,
+      lease_expires_at = null
+  where inbox.id = p_webhook_inbox_id
+    and inbox.claim_token = p_claim_token;
+  get diagnostics updated_count = row_count;
+
+  return query select case when updated_count = 1 then 'recorded' else 'claim_lost' end;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Identity matcher
+-- ---------------------------------------------------------------------------
+
+-- A custom id alone is not authority. The declared connection, the provider
+-- campaign and the historical address-to-enrollment mapping must agree, and a
+-- supplied enrollment id must agree with them too rather than override them.
+-- Missing or contradictory identity becomes unattributed evidence, never a
+-- guessed match.
+create function private.find_enrollment_for_webhook(
+  p_provider_connection_id uuid,
+  p_provider_campaign_id uuid,
+  p_lead_email text,
+  p_provena_enrollment_id uuid)
+returns table (
+  outcome text,
+  sequence_enrollment_id uuid,
+  campaign_membership_id uuid,
+  company_id uuid,
+  person_id uuid,
+  sending_inbox_id uuid)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  lead_address text;
+  match_count integer;
+  matched app.sending_address_ownership;
+begin
+  lead_address := private.normalize_email(p_lead_email);
+  if lead_address is null or lead_address = '' then
+    return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return;
+  end if;
+
+  select pg_catalog.count(*) into match_count
+  from app.sending_address_ownership as ownership
+  inner join app.sequence_enrollments as enrollment
+    on enrollment.id = ownership.sequence_enrollment_id
+  where ownership.normalized_email = lead_address
+    and ownership.provider_campaign_id = p_provider_campaign_id
+    and enrollment.provider_connection_id = p_provider_connection_id;
+
+  if match_count = 0 then
+    return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return;
+  end if;
+
+  -- Two owners for one address in one provider campaign is contradictory
+  -- evidence, and retaining it as a conflict is the only safe answer: a
+  -- cross-Company merge on an address match would be worse than no match.
+  if match_count > 1 then
+    return query select 'conflict'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return;
+  end if;
+
+  select ownership.* into matched
+  from app.sending_address_ownership as ownership
+  inner join app.sequence_enrollments as enrollment
+    on enrollment.id = ownership.sequence_enrollment_id
+  where ownership.normalized_email = lead_address
+    and ownership.provider_campaign_id = p_provider_campaign_id
+    and enrollment.provider_connection_id = p_provider_connection_id;
+
+  -- A supplied enrollment id that disagrees with the address mapping is
+  -- contradictory, not authoritative.
+  if p_provena_enrollment_id is not null
+     and p_provena_enrollment_id <> matched.sequence_enrollment_id then
+    return query select 'conflict'::text, null::uuid, null::uuid, null::uuid, null::uuid, null::uuid;
+    return;
+  end if;
+
+  return query
+  select
+    'matched'::text,
+    matched.sequence_enrollment_id,
+    enrollment.campaign_membership_id,
+    matched.company_id,
+    matched.person_id,
+    matched.sending_inbox_id
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = matched.sequence_enrollment_id;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Recording a fact
+-- ---------------------------------------------------------------------------
+
+create function private.record_sending_observation(
+  p_provider_connection_id uuid,
+  p_kind text,
+  p_source text,
+  p_webhook_inbox_id uuid,
+  p_provider_resource_type text,
+  p_provider_resource_id text,
+  p_occurred_at timestamptz,
+  p_resource_created_at timestamptz,
+  p_evidence_sha256 text,
+  p_sequence_enrollment_id uuid,
+  p_conflict_reason text,
+  p_correlation_id uuid)
+returns table (outcome text, observation_id uuid, application_state text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  connection_provider text;
+  existing app.sending_observations;
+  resolved_association text;
+  resolved_application text;
+  new_id uuid := pg_catalog.gen_random_uuid();
+begin
+  select connection.provider into connection_provider
+  from app.provider_connections as connection
+  where connection.id = p_provider_connection_id;
+
+  if connection_provider is null then
+    return query select 'not_found'::text, null::uuid, null::text;
+    return;
+  end if;
+
+  -- Content identity settles duplicates before anything is written, so a
+  -- redelivery of the same fact never increments a count a second time.
+  select * into existing
+  from app.sending_observations as observation
+  where observation.provider_connection_id = p_provider_connection_id
+    and observation.evidence_sha256 = p_evidence_sha256;
+
+  if found then
+    return query select 'duplicate'::text, existing.id, existing.application_state;
+    return;
+  end if;
+
+  if p_kind in ('informational', 'unknown_event') then
+    resolved_association := 'unresolved';
+    resolved_application := 'not_applicable';
+  elsif p_conflict_reason is not null then
+    resolved_association := 'conflict';
+    resolved_application := 'pending';
+  elsif p_sequence_enrollment_id is not null then
+    resolved_association := 'attributed';
+    resolved_application := 'pending';
+  else
+    resolved_association := 'unresolved';
+    resolved_application := 'pending';
+  end if;
+
+  insert into app.sending_observations (
+    id, provider_connection_id, provider, kind, source, webhook_inbox_id,
+    provider_resource_type, provider_resource_id, occurred_at, resource_created_at,
+    evidence_sha256, association_state, sequence_enrollment_id, conflict_reason,
+    application_state, correlation_id)
+  values (
+    new_id, p_provider_connection_id, connection_provider, p_kind, p_source,
+    p_webhook_inbox_id, p_provider_resource_type, p_provider_resource_id,
+    p_occurred_at, p_resource_created_at, p_evidence_sha256, resolved_association,
+    case when resolved_association = 'attributed' then p_sequence_enrollment_id end,
+    case when resolved_association = 'conflict' then p_conflict_reason end,
+    resolved_application, p_correlation_id);
+
+  return query
+  select
+    case resolved_association
+      when 'conflict' then 'conflict'
+      when 'unresolved' then
+        case when resolved_application = 'not_applicable'
+          then 'recorded' else 'attribution_pending' end
+      else 'recorded'
+    end,
+    new_id,
+    resolved_application;
+end
+$function$;
+
+-- The marker transition, kept separate from the fact so that applying a
+-- reduction can never rewrite the evidence that justified it.
+create function private.mark_sending_observation_applied(
+  p_observation_id uuid,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  current_state text;
+begin
+  select observation.application_state into current_state
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if current_state is null then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  if current_state = 'not_applicable' then
+    return query select 'not_applicable'::text;
+    return;
+  end if;
+
+  if current_state = 'applied' then
+    return query select 'already_applied'::text;
+    return;
+  end if;
+
+  update app.sending_observations as observation
+  set application_state = 'applied', applied_at = p_now
+  where observation.id = p_observation_id;
+
+  return query select 'applied'::text;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Conversations
+-- ---------------------------------------------------------------------------
+
+create function private.ensure_enrollment_conversation(
+  p_sequence_enrollment_id uuid,
+  p_correlation_id uuid)
+returns table (outcome text, conversation_id uuid, enrollment_conversation_id uuid)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  enrollment_row app.sequence_enrollments;
+  candidacy_role_id uuid;
+  existing app.enrollment_conversations;
+  new_conversation_id uuid := pg_catalog.gen_random_uuid();
+  new_mapping_id uuid := pg_catalog.gen_random_uuid();
+begin
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::uuid;
+    return;
+  end if;
+
+  select * into existing
+  from app.enrollment_conversations as mapping
+  where mapping.sequence_enrollment_id = p_sequence_enrollment_id;
+
+  if found then
+    return query select 'existing'::text, existing.conversation_id, existing.id;
+    return;
+  end if;
+
+  select candidacy.role_id into candidacy_role_id
+  from app.candidacies as candidacy
+  where candidacy.id = enrollment_row.candidacy_id;
+
+  if candidacy_role_id is null or enrollment_row.company_id is null then
+    return query select 'not_found'::text, null::uuid, null::uuid;
+    return;
+  end if;
+
+  -- Created without a provider thread. A null external_thread_id is never a
+  -- dedupe key, so this mapping is what identifies the conversation until real
+  -- thread evidence arrives.
+  insert into app.conversations (
+    id, company_id, role_id, candidacy_id, channel, provider_connection_id,
+    external_thread_id, status)
+  values (
+    new_conversation_id, enrollment_row.company_id, candidacy_role_id,
+    enrollment_row.candidacy_id, enrollment_row.channel,
+    enrollment_row.provider_connection_id, null, 'open');
+
+  insert into app.enrollment_conversations (
+    id, sequence_enrollment_id, conversation_id, company_id, role_id, candidacy_id)
+  values (
+    new_mapping_id, p_sequence_enrollment_id, new_conversation_id,
+    enrollment_row.company_id, candidacy_role_id, enrollment_row.candidacy_id);
+
+  return query select 'created'::text, new_conversation_id, new_mapping_id;
+end
+$function$;
+
+-- Binding is identity-consistent or it does not happen. Ambiguous or
+-- cross-owner thread evidence is retained as a refusal rather than merged:
+-- an address match cannot prove a human's intended identity, and a wrong merge
+-- would put one Company's reply in another Company's conversation.
+create function private.bind_sending_conversation_thread(
+  p_conversation_id uuid,
+  p_external_thread_id text,
+  p_provider_connection_id uuid)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  conversation_row app.conversations;
+  conflicting_count integer;
+begin
+  select * into conversation_row
+  from app.conversations as conversation
+  where conversation.id = p_conversation_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  if conversation_row.provider_connection_id <> p_provider_connection_id then
+    return query select 'conflict'::text;
+    return;
+  end if;
+
+  if conversation_row.external_thread_id is not null then
+    return query select case
+      when conversation_row.external_thread_id = p_external_thread_id
+        then 'already_bound' else 'conflict' end;
+    return;
+  end if;
+
+  select pg_catalog.count(*) into conflicting_count
+  from app.conversations as other
+  where other.external_thread_id = p_external_thread_id
+    and other.provider_connection_id = p_provider_connection_id
+    and other.id <> p_conversation_id
+    and (other.company_id is distinct from conversation_row.company_id
+      or other.candidacy_id is distinct from conversation_row.candidacy_id);
+
+  if conflicting_count > 0 then
+    return query select 'conflict'::text;
+    return;
+  end if;
+
+  update app.conversations as conversation
+  set external_thread_id = p_external_thread_id,
+      updated_at = pg_catalog.transaction_timestamp()
+  where conversation.id = p_conversation_id;
+
+  return query select 'bound'::text;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Reply and its handoff
+-- ---------------------------------------------------------------------------
+
+-- The reply, its inbound message and the pending Triage handoff commit
+-- together, with the IDs-only event. A reply recorded without its handoff is a
+-- reply nobody will ever triage; a handoff without its reply has nothing to
+-- classify. Neither half is allowed to exist alone.
+create function private.record_reply(
+  p_sequence_enrollment_id uuid,
+  p_observation_id uuid,
+  p_external_message_id text,
+  p_body_text text,
+  p_subject text,
+  p_occurred_at timestamptz,
+  p_address_differs boolean,
+  p_correlation_id uuid)
+returns table (outcome text, message_id uuid, handoff_state text, outbox_event_id uuid)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  enrollment_row app.sequence_enrollments;
+  conversation_result record;
+  candidacy_role_id uuid;
+  campaign_row_id uuid;
+  existing_message_id uuid;
+  new_message_id uuid := pg_catalog.gen_random_uuid();
+  new_outbox_id uuid := pg_catalog.gen_random_uuid();
+begin
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::text, null::uuid;
+    return;
+  end if;
+
+  -- Replay lands on the stored reply rather than writing a second one.
+  select message.id into existing_message_id
+  from app.messages as message
+  where message.provider_connection_id = enrollment_row.provider_connection_id
+    and message.external_message_id = p_external_message_id
+    and message.direction = 'inbound';
+
+  if existing_message_id is not null then
+    return query
+    select 'duplicate'::text, existing_message_id, handoff.state, null::uuid
+    from app.reply_classification_handoffs as handoff
+    where handoff.message_id = existing_message_id;
+    return;
+  end if;
+
+  select * into conversation_result
+  from private.ensure_enrollment_conversation(p_sequence_enrollment_id, p_correlation_id);
+
+  if conversation_result.outcome = 'not_found' then
+    return query select 'not_found'::text, null::uuid, null::text, null::uuid;
+    return;
+  end if;
+
+  select candidacy.role_id into candidacy_role_id
+  from app.candidacies as candidacy
+  where candidacy.id = enrollment_row.candidacy_id;
+
+  select campaign_version.campaign_id into campaign_row_id
+  from app.campaign_versions as campaign_version
+  where campaign_version.id = enrollment_row.campaign_version_id;
+
+  insert into app.messages (
+    id, conversation_id, company_id, role_id, candidacy_id, person_id,
+    channel, direction, sender_actor_kind, sender_person_id,
+    subject, body_text, external_message_id, provider_connection_id,
+    delivery_status, occurred_at)
+  values (
+    new_message_id, conversation_result.conversation_id, enrollment_row.company_id,
+    candidacy_role_id, enrollment_row.candidacy_id, enrollment_row.person_id,
+    enrollment_row.channel, 'inbound', 'person'::app.actor_kind,
+    enrollment_row.person_id, p_subject, p_body_text, p_external_message_id,
+    enrollment_row.provider_connection_id, 'delivered', p_occurred_at);
+
+  insert into app.replies (
+    message_id, campaign_id, match_status, triage_status, received_at,
+    last_activity_at, address_differs)
+  values (
+    new_message_id, campaign_row_id, 'matched', 'unread', p_occurred_at,
+    p_occurred_at, coalesce(p_address_differs, false));
+
+  -- Pending, and it stays pending. No classifier is registered, and publisher
+  -- acceptance of the event below is not Triage's acknowledgement.
+  insert into app.reply_classification_handoffs (
+    message_id, state, correlation_id)
+  values (new_message_id, 'pending', p_correlation_id);
+
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id)
+  values (
+    new_outbox_id,
+    'reply',
+    new_message_id,
+    'provena/reply.classify.requested.v1',
+    pg_catalog.jsonb_build_object(
+      'schemaVersion', 1,
+      'correlationId', p_correlation_id,
+      'causationId', null,
+      'outboxEventId', new_outbox_id,
+      'companyId', enrollment_row.company_id,
+      'roleId', candidacy_role_id,
+      'candidacyId', enrollment_row.candidacy_id,
+      'recordId', new_message_id),
+    1,
+    'reply.classify.requested.v1:' || new_message_id::text,
+    p_correlation_id);
+
+  if p_observation_id is not null then
+    perform private.mark_sending_observation_applied(
+      p_observation_id, pg_catalog.transaction_timestamp());
+  end if;
+
+  return query select 'recorded'::text, new_message_id, 'pending'::text, new_outbox_id;
+end
+$function$;
+
+-- Triage's acknowledgement, scoped to the exact dispatch generation it
+-- answered. A late acknowledgement of a superseded generation is history, not
+-- an acceptance of the current one.
+create function private.acknowledge_reply_handoff(
+  p_message_id uuid,
+  p_dispatch_generation integer,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  handoff_row app.reply_classification_handoffs;
+begin
+  select * into handoff_row
+  from app.reply_classification_handoffs as handoff
+  where handoff.message_id = p_message_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  if handoff_row.state = 'accepted' then
+    return query select 'already_accepted'::text;
+    return;
+  end if;
+
+  if p_dispatch_generation <> handoff_row.dispatch_generation then
+    return query select 'stale_generation'::text;
+    return;
+  end if;
+
+  update app.reply_classification_handoffs as handoff
+  set state = 'accepted',
+      acknowledged_at = p_now,
+      acknowledged_generation = p_dispatch_generation,
+      next_retry_at = null,
+      updated_at = p_now
+  where handoff.message_id = p_message_id;
+
+  return query select 'accepted'::text;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Resource cursors
+-- ---------------------------------------------------------------------------
+
+-- Fair claiming: the cursor least recently started goes first, so one busy
+-- resource cannot starve the others, and an expired lease is reclaimable.
+create function private.claim_sending_resource_cursor(
+  p_provider_connection_id uuid,
+  p_resource_type text,
+  p_lease_owner text,
+  p_lease_seconds integer,
+  p_now timestamptz)
+returns table (outcome text, cursor_id uuid, cursor_json jsonb, watermark_at timestamptz)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  claimed app.integration_sync_cursors;
+begin
+  insert into app.integration_sync_cursors (
+    provider_connection_id, resource_type)
+  values (p_provider_connection_id, p_resource_type)
+  on conflict do nothing;
+
+  update app.integration_sync_cursors as sync_cursor
+  set lease_owner = p_lease_owner,
+      lease_expires_at = p_now + pg_catalog.make_interval(secs => p_lease_seconds),
+      last_started_at = p_now,
+      updated_at = p_now
+  where sync_cursor.id = (
+    select inner_cursor.id
+    from app.integration_sync_cursors as inner_cursor
+    where inner_cursor.provider_connection_id = p_provider_connection_id
+      and inner_cursor.resource_type = p_resource_type
+      and (inner_cursor.lease_expires_at is null or inner_cursor.lease_expires_at <= p_now)
+    order by inner_cursor.last_started_at asc nulls first, inner_cursor.id
+    limit 1
+    for update skip locked)
+  returning * into claimed;
+
+  if claimed.id is null then
+    return query select 'unavailable'::text, null::uuid, null::jsonb, null::timestamptz;
+    return;
+  end if;
+
+  return query select 'claimed'::text, claimed.id, claimed.cursor_json, claimed.watermark_at;
+end
+$function$;
+
+-- A watermark records how far a poll got. It never moves backwards, and it is
+-- explicitly not a filter on which facts may be recorded: an older distinct
+-- fact arriving late is still a fact, and discarding it because a newer one was
+-- seen first is how real sends go missing.
+create function private.settle_sending_resource_cursor(
+  p_cursor_id uuid,
+  p_lease_owner text,
+  p_cursor_json jsonb,
+  p_watermark_at timestamptz,
+  p_error_code text,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  updated_count integer;
+begin
+  update app.integration_sync_cursors as sync_cursor
+  set cursor_json = coalesce(p_cursor_json, sync_cursor.cursor_json),
+      watermark_at = greatest(sync_cursor.watermark_at, p_watermark_at),
+      last_succeeded_at = case when p_error_code is null then p_now
+                               else sync_cursor.last_succeeded_at end,
+      last_error_code = p_error_code,
+      lease_owner = null,
+      lease_expires_at = null,
+      updated_at = p_now
+  where sync_cursor.id = p_cursor_id
+    and sync_cursor.lease_owner = p_lease_owner;
+  get diagnostics updated_count = row_count;
+
+  return query select case when updated_count = 1 then 'settled' else 'lease_lost' end;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Function privileges
+-- ---------------------------------------------------------------------------
+
+revoke all privileges on function
+  private.protect_sending_observation(),
+  private.accept_webhook_event(text,uuid,text,jsonb,text,text,timestamptz,timestamptz,uuid),
+  private.claim_webhook_deliveries(text,integer,integer,uuid,timestamptz),
+  private.finalize_webhook_delivery(uuid,uuid,text,timestamptz),
+  private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz),
+  private.find_enrollment_for_webhook(uuid,uuid,text,uuid),
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid),
+  private.mark_sending_observation_applied(uuid,timestamptz),
+  private.ensure_enrollment_conversation(uuid,uuid),
+  private.bind_sending_conversation_thread(uuid,text,uuid),
+  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid),
+  private.acknowledge_reply_handoff(uuid,integer,timestamptz),
+  private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz),
+  private.settle_sending_resource_cursor(uuid,text,jsonb,timestamptz,text,timestamptz)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+-- Every M12 command is worker-only. The Member-facing reads over this state are
+-- M13's, and no web caller reaches these.
+grant execute on function
+  private.accept_webhook_event(text,uuid,text,jsonb,text,text,timestamptz,timestamptz,uuid)
+  to provena_worker;
+grant execute on function
+  private.claim_webhook_deliveries(text,integer,integer,uuid,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.finalize_webhook_delivery(uuid,uuid,text,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.find_enrollment_for_webhook(uuid,uuid,text,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid)
+  to provena_worker;
+grant execute on function
+  private.mark_sending_observation_applied(uuid,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.ensure_enrollment_conversation(uuid,uuid)
+  to provena_worker;
+grant execute on function
+  private.bind_sending_conversation_thread(uuid,text,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid)
+  to provena_worker;
+grant execute on function
+  private.acknowledge_reply_handoff(uuid,integer,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.settle_sending_resource_cursor(uuid,text,jsonb,timestamptz,text,timestamptz)
+  to provena_worker;
+
+-- M12 introduces worker-only tables and commands, so the worker minimum moves
+-- to this revision: a worker carrying the inbox processor against an older
+-- database would fail on missing relations rather than refuse to start. The
+-- database compatibility floor does not move. It is the opposite direction —
+-- the oldest code this schema tolerates — and M12 is additive, so an older
+-- worker is not broken by it, it simply does not drain the inbox, which is
+-- exactly what durable intake exists to survive. The recorded floor is the
+-- highest already applied; stored floors may not step backwards.
+insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
+values ('20260908050000', '20260908022000', null);
+
+reset search_path;
+reset role;
+
+commit;

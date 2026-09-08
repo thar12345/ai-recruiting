@@ -319,6 +319,66 @@ hold once M1 requires a bounced membership to clear its selection. The enrollmen
 keeps its address-to-Person key and its membership key, and still records the
 address it used.
 
+### Webhook intake and observations
+
+Land an authenticated provider delivery durably, then separate the facts it
+carries from the state transitions they justify.
+
+- `provider_connections.public_id`: a non-secret routing segment for the inbound
+  path, unique and generated. It authenticates nothing; the bearer is the whole
+  authentication, and an unknown segment must be answered exactly as a wrong
+  bearer is so the segment cannot be enumerated by anyone without the bearer.
+- `webhook_inbox.outcome_code`: `applied` | `informational` | `unknown_event` |
+  `unmatched`, and only on a `succeeded` row. `last_error_code` cannot carry a
+  successful outcome without lying about it, and an invalid known payload, an
+  unmatched identity and a retryable failure must stay distinct.
+- `sending_observations`: one immutable provider fact — kind, connection,
+  provider resource identity, occurrence, resource-creation and receipt times
+  kept apart, content `evidence_sha256`, protected `webhook_inbox_id` evidence,
+  an `unresolved` | `attributed` | `conflict` association and a `pending` |
+  `applied` | `not_applicable` application marker; UQ
+  `(provider_connection_id, evidence_sha256)`. A trigger refuses every delete
+  and every change to a fact column, permitting only the two markers to move,
+  and refuses returning an applied fact to the queue.
+- `enrollment_conversations`: one enrollment to one provisional conversation,
+  unique on the enrollment and keyed to the conversation's own owner scope. It
+  exists because a null provider thread is never its own dedupe key.
+- `reply_classification_handoffs`: one durable reply identity with
+  `pending` | `accepted` | `failed`, dispatch attempt and generation,
+  `next_retry_at` and Triage's acknowledgement, which is scoped to the exact
+  generation it answered.
+- `operator_tasks.webhook_inbox_id`: the delivery a task could not place.
+
+M12 (`20260908050000_webhook_intake_and_observations`) adds the worker-only
+`private.accept_webhook_event`, which writes the dedupe identity, the inbox row
+and the processing wake in one command or none of them. Dedupe is content
+identity rather than transport metadata: the provider signs nothing, supplies no
+delivery identifier and retries carry their original timestamps, so the only
+defence against a replay is that the same content lands once. Payload retention
+is thirty days and the dedupe identity expires after seven, above the provider's
+three-day retention, so disposable transport identity expires before the payload
+it guarded. `claim_webhook_deliveries` is scan-shaped so the one-minute recovery
+cron can re-drive a crashed claim on any connection; `finalize_webhook_delivery`
+and `record_webhook_failure` are fenced on the exact claim token.
+`find_enrollment_for_webhook` requires the declared connection, the provider
+campaign and the historical address ownership to agree, and treats a supplied
+enrollment identifier that disagrees as contradictory evidence rather than
+authority; two owners of one address in one provider campaign is a conflict, not
+a chosen winner.
+
+M12 reduces no fact into domain state. A known fact is recorded and left
+`pending` for the consumer that owns its reduction, because this slice cannot
+finalize a known fact merely because its consumer has not landed. A bounce
+belongs to M7's contact invalidation above and writes no suppression row; a
+complaint reaches suppression only through the shared Company cascade, never
+through a second writer here; V1 has no unsubscribe. `record_reply` is the one
+place a fact and a transition commit together, writing the inbound message, the
+reply and its pending handoff with an identifiers-only event: a reply without a
+handoff is a reply nobody will triage, and publisher acceptance of that event is
+not Triage's acknowledgement. No route, processor, payload contract or webhook
+configuration lands here; nothing calls a provider, nothing sends, and no
+webhook subscription is created.
+
 The five protected export functions validate the active Member pair and exact
 Role. Same-key replay precedes current eligibility; commit serializes on the
 campaign, locks Person/descendant rows in the shared order and compares the
