@@ -152,6 +152,17 @@ export interface ReplyCaptureStorePort {
    * Enrollments already in a terminal status are left alone in every case. That
    * is the difference between recording history and rewriting it, and it is why
    * a bounce that arrives after a reply keeps its own disposition.
+   *
+   * One assumption this consumer relies on, recorded because it is invisible
+   * until it breaks: the command resolves the conversation, the membership and
+   * the stop from the `sequenceEnrollmentId` it was given, and returns no
+   * enrollment of its own. There is therefore no second identity here to
+   * disagree with the one the caller matched, and nothing for the caller to
+   * cross-check. If a later revision returns the enrollment it settled on, that
+   * stops being true: the caller must then compare it against the one it asked
+   * for and refuse a mismatch, because a writer that resolves its own subject
+   * can resolve a different one than the caller meant — which on this path
+   * would file a reply into another person's conversation.
    */
   readonly recordReply: (
     command: Readonly<{
