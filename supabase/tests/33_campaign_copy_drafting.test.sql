@@ -4,7 +4,7 @@
 -- through a direct insert, which is what a hand-crafted request would reach.
 begin;
 
-select plan(71);
+select plan(74);
 
 select ok(
   exists (
@@ -1497,6 +1497,24 @@ select is(
 
 select is(
   (
+    select failed.outcome || ':' || job_row.status::text
+      || ':' || (job_row.claim_token = recovered.claim_token)::text
+    from pending_draft as created
+    cross join first_audit_claim as first_claim
+    cross join recovered_audit_claim as recovered
+    cross join lateral private.fail_campaign_copy_draft(
+      created.job_id, created.ai_run_id, first_claim.claim_token,
+      'campaign_copy_output_invalid', false
+    ) as failed
+    join app.job_runs as job_row on job_row.id = created.job_id
+    limit 1
+  ),
+  'stale:processing:true',
+  'an expired worker token cannot fail or disturb the recovered claim'
+);
+
+select is(
+  (
     select dead_lettered.outcome || ':' || job_row.status::text
       || ':' || (job_row.claim_token = recovered.claim_token)::text
       || ':' || (job_row.lease_expires_at
@@ -1732,6 +1750,110 @@ select is(
   pg_temp.complete_after_campaign_lifecycle_change('archived'),
   'stale:failed:failed:failed:campaign_copy_campaign_locked:true:true',
   'Role archive during generation terminalizes the draft without overwriting copy'
+);
+
+create function pg_temp.settle_after_lone_claim_expiry(p_kind text)
+returns text
+language plpgsql
+set search_path = ''
+as $test$
+declare
+  requested record;
+  first_claim record;
+  recovered_claim record;
+  first_settlement text;
+  recovered_settlement text;
+  current_version_id_value uuid;
+  result_value text;
+begin
+  select campaign_row.current_version_id into current_version_id_value
+  from app.campaigns as campaign_row
+  where campaign_row.role_id = '00000000-0000-4000-8000-000000006031';
+
+  select * into requested from private.request_campaign_copy_draft(
+    '00000000-0000-4000-8000-000000006011',
+    '00000000-0000-4000-8000-000000006001',
+    '00000000-0000-4000-8000-000000006031',
+    'sequence', current_version_id_value, null, '[0, 3]'::jsonb, 'manual',
+    '["too_generic"]'::jsonb, 'Expired settlement.', null,
+    pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid()
+  );
+  select * into first_claim
+  from private.claim_campaign_copy_draft(requested.job_id)
+  where outcome = 'claimed'
+  limit 1;
+
+  update app.job_runs set
+    lease_expires_at = pg_catalog.transaction_timestamp() - interval '1 second'
+  where id = requested.job_id;
+
+  if p_kind = 'success' then
+    select outcome into first_settlement
+    from private.complete_campaign_copy_draft(
+      requested.job_id, requested.ai_run_id, first_claim.claim_token,
+      '[{"dayOffset":0,"subject":"Recovered","body":"<p>Recovered.</p>",
+         "variables":[]},
+        {"dayOffset":3,"subject":null,"body":"<p>Again.</p>",
+         "variables":[]}]'::jsonb,
+      '[]'::jsonb, '{"steps":[]}'::jsonb, 1, 1, 1
+    );
+  else
+    select outcome into first_settlement
+    from private.fail_campaign_copy_draft(
+      requested.job_id, requested.ai_run_id, first_claim.claim_token,
+      'campaign_copy_output_invalid', false
+    );
+  end if;
+
+  select * into recovered_claim
+  from private.claim_campaign_copy_draft(requested.job_id)
+  where outcome = 'claimed'
+  limit 1;
+
+  if p_kind = 'success' then
+    select outcome into recovered_settlement
+    from private.complete_campaign_copy_draft(
+      requested.job_id, requested.ai_run_id, recovered_claim.claim_token,
+      '[{"dayOffset":0,"subject":"Recovered","body":"<p>Recovered.</p>",
+         "variables":[]},
+        {"dayOffset":3,"subject":null,"body":"<p>Again.</p>",
+         "variables":[]}]'::jsonb,
+      '[]'::jsonb, '{"steps":[]}'::jsonb, 1, 1, 1
+    );
+  else
+    select outcome into recovered_settlement
+    from private.fail_campaign_copy_draft(
+      requested.job_id, requested.ai_run_id, recovered_claim.claim_token,
+      'campaign_copy_output_invalid', false
+    );
+  end if;
+
+  select first_settlement || ':'
+      || (first_claim.claim_token <> recovered_claim.claim_token)::text || ':'
+      || recovered_settlement || ':' || job_row.status::text || ':'
+      || ai_row.status::text || ':' || draft_row.status || ':'
+      || (draft_row.status in ('pending', 'processing'))::text
+    into result_value
+  from app.job_runs as job_row
+  join app.campaign_copy_drafts as draft_row
+    on draft_row.job_run_id = job_row.id
+  join app.ai_runs as ai_row on ai_row.id = draft_row.ai_run_id
+  where job_row.id = requested.job_id;
+
+  return result_value;
+end
+$test$;
+
+select is(
+  pg_temp.settle_after_lone_claim_expiry('success'),
+  'recoverable:true:completed:succeeded:succeeded:succeeded:false',
+  'an expired lone completion is reclaimed and settled without active rows'
+);
+
+select is(
+  pg_temp.settle_after_lone_claim_expiry('failure'),
+  'recoverable:true:failed:failed:failed:failed:false',
+  'an expired lone terminal failure is reclaimed and leaves no active rows'
 );
 
 rollback;

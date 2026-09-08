@@ -433,10 +433,16 @@ begin
 
   if p_claim_token is null or job_record.id is null or draft_record.id is null
     or job_record.claim_token is distinct from p_claim_token
-    or job_record.lease_expires_at is null
-    or job_record.lease_expires_at <= pg_catalog.transaction_timestamp()
   then
     return query select 'stale'::text, draft_record.id,
+      null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  if job_record.lease_expires_at is null
+    or job_record.lease_expires_at <= pg_catalog.transaction_timestamp()
+  then
+    return query select 'recoverable'::text, draft_record.id,
       null::uuid, null::integer, null::integer;
     return;
   end if;
@@ -522,12 +528,18 @@ declare
 begin
   select job_row.* into job_record from app.job_runs as job_row
   where job_row.id = p_job_id for update;
-  if p_claim_token is null or job_record.id is null
-    or job_record.claim_token is distinct from p_claim_token
-    or job_record.lease_expires_at is null
+  if p_claim_token is null or job_record.id is null then
+    return query select 'not_found'::text;
+    return;
+  end if;
+  if job_record.claim_token is distinct from p_claim_token then
+    return query select 'stale'::text;
+    return;
+  end if;
+  if job_record.lease_expires_at is null
     or job_record.lease_expires_at <= pg_catalog.transaction_timestamp()
   then
-    return query select 'not_found'::text;
+    return query select 'recoverable'::text;
     return;
   end if;
   return query select * from private.fail_campaign_copy_draft_unfenced(

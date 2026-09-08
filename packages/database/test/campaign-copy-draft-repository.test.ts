@@ -319,6 +319,36 @@ describe("campaign copy draft repository", () => {
     },
   );
 
+  it.each(["not_found", "recoverable", "stale"] as const)(
+    "returns a fieldless %s completion settlement",
+    async (outcome) => {
+      await expect(
+        repository([
+          {
+            draftId: null,
+            outcome,
+            stepCount: null,
+            versionId: null,
+            versionNumber: null,
+          },
+        ]).port.completeCampaignCopyDraft({
+          aiRunId: ids.aiRun,
+          claimToken: ids.claim,
+          costMinor: 4,
+          inputTokenCount: 10,
+          jobId: ids.job,
+          output: { steps: [] },
+          outputTokenCount: 20,
+          steps: [
+            { body: "<p>One.</p>", dayOffset: 0, subject: "A", variables: [] },
+            { body: "<p>Two.</p>", dayOffset: 3, subject: null, variables: [] },
+          ],
+          unverifiedSpans: [],
+        }),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
+
   it("refuses a failure code outside the allow-list without querying", async () => {
     const { execute, port } = repository([{ outcome: "failed" }]);
 
@@ -350,6 +380,21 @@ describe("campaign copy draft repository", () => {
     ).resolves.toStrictEqual({ outcome: "failed" });
     expect(execute).toHaveBeenCalledOnce();
   });
+
+  it.each(["recoverable", "stale"] as const)(
+    "carries the %s failure settlement through",
+    async (outcome) => {
+      await expect(
+        repository([{ outcome }]).port.failCampaignCopyDraft({
+          aiRunId: ids.aiRun,
+          claimToken: ids.claim,
+          errorCode: "campaign_copy_output_invalid",
+          jobId: ids.job,
+          retryable: false,
+        }),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
 
   it("returns the dead-letter outcome and refuses an unknown one", async () => {
     await expect(

@@ -426,7 +426,11 @@ function mapComplete(value: unknown): CompleteCampaignCopyDraftPortResult {
     throw new Error("Invalid campaign copy draft completion result.");
   }
   const row = rows[0]!;
-  if (row.outcome === "not_found" || row.outcome === "stale") {
+  if (
+    row.outcome === "not_found" ||
+    row.outcome === "recoverable" ||
+    row.outcome === "stale"
+  ) {
     return Object.freeze({ outcome: row.outcome });
   }
   const versionId = readUuid(row.versionId);
@@ -636,9 +640,9 @@ export function createCampaignCopyDraftRepository(
         return Object.freeze({
           outcome: mapOutcomeOnly(
             rows,
-            ["failed", "not_found", "replayed"],
+            ["failed", "not_found", "recoverable", "replayed", "stale"],
             "Invalid campaign copy draft failure result.",
-          ) as "failed" | "not_found" | "replayed",
+          ) as "failed" | "not_found" | "recoverable" | "replayed" | "stale",
         });
       } catch {
         throw createError();

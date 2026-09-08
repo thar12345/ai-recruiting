@@ -174,7 +174,13 @@ export type CompleteCampaignCopyDraftCommand = Readonly<{
 
 export type CompleteCampaignCopyDraftPortResult = Readonly<{
   draftId?: string;
-  outcome: "completed" | "not_found" | "replayed" | "stale" | "unchanged";
+  outcome:
+    | "completed"
+    | "not_found"
+    | "recoverable"
+    | "replayed"
+    | "stale"
+    | "unchanged";
   stepCount?: number;
   versionId?: string;
   versionNumber?: number;
@@ -201,7 +207,11 @@ export interface CampaignCopyDraftPort {
       jobId: string;
       retryable: boolean;
     }>,
-  ) => Promise<Readonly<{ outcome: "failed" | "not_found" | "replayed" }>>;
+  ) => Promise<
+    Readonly<{
+      outcome: "failed" | "not_found" | "recoverable" | "replayed" | "stale";
+    }>
+  >;
   readonly requestCampaignCopyDraft: (
     command: RequestCampaignCopyDraftCommand,
   ) => Promise<RequestCampaignCopyDraftPortResult>;
@@ -555,16 +565,27 @@ export async function runCampaignCopyDraft(
   }
 
   const { claim } = claimed;
-  const fail = async (
-    errorCode: CampaignCopyDraftFailureCode,
-  ): Promise<void> => {
-    await port.failCampaignCopyDraft({
+  const fail = async (errorCode: CampaignCopyDraftFailureCode) => {
+    return port.failCampaignCopyDraft({
       aiRunId: claim.aiRunId,
       claimToken: claim.claimToken,
       errorCode,
       jobId,
       retryable: false,
     });
+  };
+
+  const terminalFailure = async (
+    errorCode: CampaignCopyDraftFailureCode,
+  ): Promise<RunCampaignCopyDraftResult> => {
+    const settled = await fail(errorCode);
+    return safeRunResult(
+      jobId,
+      settled.outcome === "recoverable" || settled.outcome === "not_found"
+        ? "retryable_failure"
+        : "failed",
+      { draftId: claim.draftId },
+    );
   };
 
   let drafted: CampaignCopyDraftOutcome;
@@ -594,24 +615,28 @@ export async function runCampaignCopyDraft(
   }
 
   if (drafted.outcome === "failed") {
-    await port.failCampaignCopyDraft({
+    const settled = await port.failCampaignCopyDraft({
       aiRunId: claim.aiRunId,
       claimToken: claim.claimToken,
       errorCode: drafted.errorCode,
       jobId,
       retryable: drafted.retryable,
     });
+    const settlementNeedsRecovery =
+      settled.outcome === "recoverable" || settled.outcome === "not_found";
     return safeRunResult(
       jobId,
-      drafted.retryable ? "retryable_failure" : "failed",
+      settlementNeedsRecovery ||
+        (settled.outcome === "failed" && drafted.retryable)
+        ? "retryable_failure"
+        : "failed",
       { draftId: claim.draftId },
     );
   }
 
   const parsed = campaignCopyDraftOutputSchema.safeParse(drafted.output);
   if (!parsed.success) {
-    await fail("campaign_copy_output_invalid");
-    return safeRunResult(jobId, "failed", { draftId: claim.draftId });
+    return terminalFailure("campaign_copy_output_invalid");
   }
 
   // The same entry point a manual save uses. A model that emits a `<div>` has
@@ -628,8 +653,7 @@ export async function runCampaignCopyDraft(
     ),
   );
   if (!prepared.ok) {
-    await fail("campaign_copy_output_invalid");
-    return safeRunResult(jobId, "failed", { draftId: claim.draftId });
+    return terminalFailure("campaign_copy_output_invalid");
   }
 
   // Day offsets are unique in a sequence the shape check accepted, so the
@@ -652,8 +676,7 @@ export async function runCampaignCopyDraft(
 
   const grounded = groundCampaignCopyDraft(groundedSteps, draftSources(claim));
   if (!grounded.ok) {
-    await fail("campaign_copy_grounding_invalid");
-    return safeRunResult(jobId, "failed", { draftId: claim.draftId });
+    return terminalFailure("campaign_copy_grounding_invalid");
   }
 
   const completed = await port.completeCampaignCopyDraft({
@@ -691,5 +714,11 @@ export async function runCampaignCopyDraft(
       },
     );
   }
-  return safeRunResult(jobId, completed.outcome, { draftId: claim.draftId });
+  return safeRunResult(
+    jobId,
+    completed.outcome === "recoverable" || completed.outcome === "not_found"
+      ? "retryable_failure"
+      : completed.outcome,
+    { draftId: claim.draftId },
+  );
 }

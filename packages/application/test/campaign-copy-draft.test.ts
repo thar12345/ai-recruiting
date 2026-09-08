@@ -17,6 +17,7 @@ const ids = {
   authUser: "11111111-1111-4111-8111-111111111111",
   campaign: "44444444-4444-4444-8444-444444444444",
   claim: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  recoveredClaim: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   company: "77777777-7777-4777-8777-777777777777",
   correlation: "88888888-8888-4888-8888-888888888888",
   draft: "99999999-9999-4999-8999-999999999999",
@@ -292,6 +293,39 @@ describe("running one campaign copy draft attempt", () => {
     expect(result).toMatchObject({ outcome: "unchanged", versionNumber: 1 });
   });
 
+  it("retries an expired successful settlement and lets a fresh claim complete", async () => {
+    const database = port({
+      claimCampaignCopyDraft: vi
+        .fn()
+        .mockResolvedValueOnce({ claim: claim(), outcome: "claimed" })
+        .mockResolvedValueOnce({
+          claim: claim({ claimToken: ids.recoveredClaim }),
+          outcome: "claimed",
+        }),
+      completeCampaignCopyDraft: vi
+        .fn()
+        .mockResolvedValueOnce({ outcome: "recoverable" })
+        .mockResolvedValueOnce({
+          draftId: ids.draft,
+          outcome: "completed",
+          stepCount: 2,
+          versionId: ids.version,
+          versionNumber: 2,
+        }),
+    });
+    const provider = drafter(succeeded(validSteps));
+
+    await expect(
+      runCampaignCopyDraft(database, provider, sanitizer(), ids.job),
+    ).resolves.toMatchObject({ outcome: "retryable_failure" });
+    await expect(
+      runCampaignCopyDraft(database, provider, sanitizer(), ids.job),
+    ).resolves.toMatchObject({ outcome: "completed" });
+    expect(database.completeCampaignCopyDraft).toHaveBeenLastCalledWith(
+      expect.objectContaining({ claimToken: ids.recoveredClaim }),
+    );
+  });
+
   it.each([["already_completed"], ["not_found"], ["stale"]] as const)(
     "returns %s without asking the provider",
     async (outcome) => {
@@ -483,6 +517,76 @@ describe("running one campaign copy draft attempt", () => {
     });
     expect(database.completeCampaignCopyDraft).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      "terminal provider",
+      Object.freeze({
+        errorCode: "provider_refused" as const,
+        outcome: "failed" as const,
+        retryable: false,
+      }),
+      sanitizer(),
+      "provider_refused",
+    ],
+    [
+      "schema",
+      succeeded([validSteps[0]]),
+      sanitizer(),
+      "campaign_copy_output_invalid",
+    ],
+    [
+      "sanitization",
+      succeeded(validSteps),
+      sanitizer(new Set(["<p>Warp is hiring.</p>"])),
+      "campaign_copy_output_invalid",
+    ],
+    [
+      "grounding",
+      succeeded([
+        {
+          body_html: "<p>I saw your work at another company.</p>",
+          day_offset: 0,
+          subject: "A role",
+        },
+        validSteps[1],
+      ]),
+      sanitizer(),
+      "campaign_copy_grounding_invalid",
+    ],
+  ] as const)(
+    "retries an expired %s failure settlement and lets a fresh claim terminalize",
+    async (_label, draftOutcome, bodySanitizer, errorCode) => {
+      const database = port({
+        claimCampaignCopyDraft: vi
+          .fn()
+          .mockResolvedValueOnce({ claim: claim(), outcome: "claimed" })
+          .mockResolvedValueOnce({
+            claim: claim({ claimToken: ids.recoveredClaim }),
+            outcome: "claimed",
+          }),
+        failCampaignCopyDraft: vi
+          .fn()
+          .mockResolvedValueOnce({ outcome: "recoverable" })
+          .mockResolvedValueOnce({ outcome: "failed" }),
+      });
+      const provider = drafter(draftOutcome);
+
+      await expect(
+        runCampaignCopyDraft(database, provider, bodySanitizer, ids.job),
+      ).resolves.toMatchObject({ outcome: "retryable_failure" });
+      await expect(
+        runCampaignCopyDraft(database, provider, bodySanitizer, ids.job),
+      ).resolves.toMatchObject({ outcome: "failed" });
+      expect(database.failCampaignCopyDraft).toHaveBeenLastCalledWith({
+        aiRunId: ids.aiRun,
+        claimToken: ids.recoveredClaim,
+        errorCode,
+        jobId: ids.job,
+        retryable: false,
+      });
+    },
+  );
 
   it("carries no drafted copy into the result the workflow persists", async () => {
     const database = port();

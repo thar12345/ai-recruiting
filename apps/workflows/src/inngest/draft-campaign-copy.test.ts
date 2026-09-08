@@ -175,6 +175,19 @@ describe("campaign copy drafting workflow", () => {
     expect(serialized).not.toContain("Staff Platform Engineer");
   });
 
+  it("retries when successful generation loses its lease before settlement", async () => {
+    vi.mocked(db.completeCampaignCopyDraft).mockResolvedValue({
+      outcome: "recoverable",
+    });
+    const { engine } = workflow(db, "grounded");
+
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toMatchObject({
+      message: "campaign_copy_draft_retryable",
+    });
+  });
+
   it("records unmatched spans as provenance rather than refusing the draft", async () => {
     const { engine } = workflow(db, "unverified_span");
     const result = await engine.execute({ events: [event()] });
@@ -245,6 +258,23 @@ describe("campaign copy drafting workflow", () => {
       errorCode: "provider_credits_exhausted",
       jobId: ids.job,
       retryable: false,
+    });
+  });
+
+  it("retries when a terminal failure loses its lease before settlement", async () => {
+    vi.mocked(db.failCampaignCopyDraft).mockResolvedValue({
+      outcome: "recoverable",
+    });
+    const { engine } = workflow(db, {
+      errorCode: "provider_refused",
+      kind: "failure",
+      retryable: false,
+    });
+
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toMatchObject({
+      message: "campaign_copy_draft_retryable",
     });
   });
 
