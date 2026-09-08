@@ -17,7 +17,9 @@ jobs:
   verify:
     name: Verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Run 34113317309 exhausted 30m during the final browser suite: checks took
+    # 10m19s and production browsers 13.5m, in addition to setup and builds.
+    timeout-minutes: 40
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 

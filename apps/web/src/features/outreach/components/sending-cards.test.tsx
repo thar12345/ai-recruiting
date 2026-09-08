@@ -19,6 +19,16 @@ const mocks = vi.hoisted(() => ({
   updateSendingInboxIdentityAction: vi.fn(),
 }));
 
+// The Launch card reaches the pause and resume Server Actions, whose module is
+// `server-only`. Mocking it keeps this file about what the cards show.
+const reviewActions = vi.hoisted(() => ({
+  pauseCampaignAction: vi.fn(),
+  resumeCampaignAction: vi.fn(),
+  setCampaignClientReviewAction: vi.fn(),
+}));
+
+vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
+
 vi.mock("@/features/outreach/sending-actions", () => ({
   addRoleSendingMailboxAction: mocks.addRoleSendingMailboxAction,
   checkSendingDomainAction: mocks.checkSendingDomainAction,
@@ -42,6 +52,7 @@ import type {
   OutreachInboxView,
   OutreachSendingView,
 } from "@/features/outreach/sending-view-model";
+import type { CampaignControlTarget } from "@/features/outreach/sequence-view-model";
 
 const now = new Date("2026-09-04T12:00:00.000Z");
 
@@ -143,6 +154,18 @@ function view(
       kind: "ready",
       mailboxCount: 1,
     }),
+    ...overrides,
+  });
+}
+
+function control(
+  overrides: Partial<CampaignControlTarget> = {},
+): CampaignControlTarget {
+  return Object.freeze({
+    campaignId: "33333333-3333-4333-8333-333333333333",
+    lockVersion: "0",
+    roleId: "66666666-6666-4666-8666-666666666666",
+    versionId: "44444444-4444-4444-8444-444444444444",
     ...overrides,
   });
 }
@@ -439,7 +462,7 @@ describe("SendingSetupCard", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("reads live from the campaign with a sending icon", () => {
+  it("reads launched from the campaign with a sending icon", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
@@ -450,9 +473,95 @@ describe("SendingSetupCard", () => {
       />,
     );
 
-    const badge = badgeNamed("Live");
+    const badge = badgeNamed("Launched");
     expect(badge.querySelector("svg")).not.toBeNull();
     expect(descriptionText()).toBe("Ready · 1 mailbox · 15 a day");
+  });
+
+  // A paused campaign sends nothing and an archived Role's campaign is stopped
+  // outright. Reading either as the launched state would put a Role that is
+  // silent under a line that says how much it sends a day.
+  it.each([
+    ["paused", "Paused", "Paused to edit · nothing is sending"],
+    ["stopped", "Stopped", "Stopped · the role is archived"],
+  ] as const)(
+    "separates the %s campaign from the launched one",
+    (state, pill, line) => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={view({
+            launchGates: Object.freeze([]),
+            memberCounts: { ...emptyMemberCounts, eligible: 22 },
+            state,
+            summaryLine: Object.freeze({ kind: state }),
+          })}
+        />,
+      );
+
+      expect(badgeNamed(pill).querySelector("svg")).not.toBeNull();
+      expect(descriptionText()).toBe(line);
+    },
+  );
+
+  // The QA finding behind SND-17: an archived Role kept offering new work.
+  it("offers no new sending work while the role is archived", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        roleArchived
+        view={view({
+          campaignId: null,
+          campaignInboxId: null,
+          campaignLockVersion: null,
+          domain: null,
+          inboxes: Object.freeze([]),
+          sendingCapacity: null,
+          state: "no_domain",
+          summaryLine: null,
+        })}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Setup Sending" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("This role is archived")).toBeVisible();
+  });
+
+  it("withdraws the mailbox controls of an archived role", () => {
+    const archived = view({
+      launchGates: Object.freeze([]),
+      memberCounts: { ...emptyMemberCounts, eligible: 22 },
+      state: "stopped",
+      summaryLine: Object.freeze({ kind: "stopped" }),
+    });
+    const editLabel = "Edit sarah@warpcareers.com";
+    // The stopped card is collapsed, so the mailbox rows are opened before
+    // asserting that the correction they normally carry is absent.
+    function expand() {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Toggle sending setup details" }),
+      );
+    }
+
+    const archivedRender = renderWithIntl(
+      <SendingSetupCard roleArchived view={archived} />,
+    );
+    expand();
+
+    expect(screen.getByText("This role is archived")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /add mailbox/iu }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: editLabel }),
+    ).not.toBeInTheDocument();
+
+    // The same mailbox on an active Role still offers it, so the absence above
+    // is the Role's status rather than the mailbox's own state.
+    archivedRender.unmount();
+    renderWithIntl(<SendingSetupCard view={archived} />);
+    expand();
+    expect(screen.getByRole("button", { name: editLabel })).toBeVisible();
   });
 
   it("pairs the ready badge with an icon rather than colour alone", () => {
@@ -860,16 +969,127 @@ describe("LaunchCard", () => {
     ).toBeDisabled();
   });
 
-  it("reports the live campaign rather than its gates", () => {
+  // Nothing in this deployable records a release, a send or a delivery, so the
+  // launched card states the launch, states the stored allowance, and says the
+  // rest is not recorded rather than standing a zero in for it.
+  it("reports the launched campaign without claiming it has sent", () => {
+    renderWithIntl(
+      <LaunchCard
+        control={control()}
+        view={view({ launchGates: Object.freeze([]), state: "live" })}
+      />,
+    );
+
+    expect(screen.getByText("The campaign is launched")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Launched against sarah@warpcareers.com, whose daily allowance is 15 emails.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Sending has not been confirmed")).toBeVisible();
+    expect(screen.queryByText(/under way/iu)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Launch campaign" }),
+    ).not.toBeInTheDocument();
+  });
+
+  // Decision M1: the campaign is paused and resumed from the surface that
+  // stays open once it is launched.
+  it("offers the pause on the launched campaign", () => {
+    renderWithIntl(
+      <LaunchCard
+        control={control()}
+        view={view({ launchGates: Object.freeze([]), state: "live" })}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Pause to edit" })).toBeEnabled();
+  });
+
+  it("says why the campaign cannot be paused when the sequence is unreadable", () => {
     renderWithIntl(
       <LaunchCard
         view={view({ launchGates: Object.freeze([]), state: "live" })}
       />,
     );
 
-    expect(screen.getByText("The campaign is live")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Pause to edit" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/pausing and resuming are unavailable here/iu),
+    ).toBeVisible();
+  });
+
+  // A paused campaign sends nothing. Reading it as live was the whole of the
+  // untruthfulness this ticket exists to remove.
+  it("reads a paused campaign as sending nothing and offers the resume", () => {
+    renderWithIntl(
+      <LaunchCard
+        control={control()}
+        view={view({
+          launchGates: Object.freeze([]),
+          state: "paused",
+          summaryLine: Object.freeze({ kind: "paused" }),
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Paused to edit — nothing is sending"),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+    expect(
+      screen.queryByText("The campaign is launched"),
+    ).not.toBeInTheDocument();
+  });
+
+  // Resuming fences on the version it read; without one the command would be
+  // refused, so the card refuses first and says so in words.
+  it("refuses the resume when no current version could be read", () => {
+    renderWithIntl(
+      <LaunchCard
+        control={control({ versionId: null })}
+        view={view({
+          launchGates: Object.freeze([]),
+          state: "paused",
+          summaryLine: Object.freeze({ kind: "paused" }),
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Resume" })).toBeDisabled();
+    expect(
+      screen.getByText(/current sequence version could not be read/iu),
+    ).toBeVisible();
+  });
+
+  // The QA finding: an archived Role must not offer a launch, and must not
+  // claim more about the provider than Provena recorded.
+  it.each([
+    ["the role status", { roleArchived: true, state: "published" } as const],
+    [
+      "the stopped campaign",
+      { roleArchived: false, state: "stopped" } as const,
+    ],
+  ])("reports an archived role as stopped from %s", (_label, options) => {
+    renderWithIntl(
+      <LaunchCard
+        roleArchived={options.roleArchived}
+        view={view({
+          launchGates: Object.freeze([]),
+          memberCounts: { ...emptyMemberCounts, eligible: 22 },
+          state: options.state,
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Stopped — role archived")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Launch campaign" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Resume" }),
     ).not.toBeInTheDocument();
   });
 });
