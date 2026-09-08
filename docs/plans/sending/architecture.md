@@ -852,6 +852,16 @@ IDs; the worker calls `invalidateContactMethodForBounce` through Enrichment's
 use case in the same sensitive step. Replaying the pair must apply a previously
 unfinished membership projection even when the address's first invalidation was
 already recorded, including two Companies and observation reordering.
+
+**Engineering clarification, 2026-09-07.** M12 persists the closed
+`message_delivery_events` marker `status = 'bounced'` and
+`failure_code = 'hard_bounce'`, exact occurrence time and attributable outbound
+email/recipient scope before calling Enrichment. The
+[Enrichment §3.6 evidence contract](../contact-enrichment/architecture.md#36-s6--bounce-invalidation-migration-7)
+is authoritative for the existing-row association and replay checks. Soft,
+unknown or contradictory evidence cannot invoke invalidation. Tests cover these
+refusals and historical/completed/new-selection replay; unresolved execution,
+step or version alone does not prevent a proven historical contact fact.
 `record_unattributed_inbound`, `record_reply`, `record_sequence_completed`,
 `record_spam_complaint` and `record_stop_echo` all use this fact/reducer protocol.
 

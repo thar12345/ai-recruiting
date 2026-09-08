@@ -19,7 +19,13 @@ jobs:
     runs-on: ubuntu-24.04
     # Run 34113317309 exhausted 30m during the final browser suite: checks took
     # 10m19s and production browsers 13.5m, in addition to setup and builds.
-    timeout-minutes: 40
+    # Raised again after run 34171829362 took 38m34s for a pull request that
+    # changed three Markdown files and nothing else. Six runs of the same
+    # workload that day spanned 27m29s to 38m34s, so the spread is runner
+    # variance rather than what a branch contains, and the worst case already
+    # reached 96% of a 40m ceiling. The bound stays low enough to catch a hung
+    # job and high enough that a slow runner is not reported as a failed check.
+    timeout-minutes: 60
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 

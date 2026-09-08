@@ -1,6 +1,10 @@
 import type { ContactEnrichmentAccountAccess } from "./contact-enrichment-discovery.ts";
 import type { OutreachActor } from "./outreach-sending.ts";
 import {
+  parseEnrichmentVendorFigureOperands,
+  type EnrichmentVendorFigureOperands,
+} from "./enrichment-figures.ts";
+import {
   enrichmentEnum,
   enrichmentNatural,
   enrichmentRecord,
@@ -139,8 +143,13 @@ export type EnrichmentConnectionSummary = Readonly<{
   credits:
     | Readonly<{ outcome: "available"; remaining: number | null }>
     | Readonly<{ outcome: "unavailable" }>;
-  /** CE-07 supplies historical attempt figures; absence is not zero attempts. */
-  figures: Readonly<{ outcome: "unavailable" }>;
+  /** Raw complete ledger operands; percentages are computed only for display. */
+  figures:
+    | Readonly<{
+        outcome: "available";
+        operands: EnrichmentVendorFigureOperands;
+      }>
+    | Readonly<{ outcome: "unavailable" }>;
 }>;
 
 export function parseEnrichmentConnectionHealth(
@@ -192,6 +201,12 @@ export function parseEnrichmentConnectionSummary(
     ? input
     : null;
   const creditValue = envelope?.credits;
+  const figureValue = envelope?.figures;
+  const figureOperands =
+    enrichmentRecord(figureValue, ["outcome", "operands"]) &&
+    figureValue.outcome === "available"
+      ? parseEnrichmentVendorFigureOperands(figureValue.operands)
+      : null;
   return Object.freeze({
     health: parseEnrichmentConnectionHealth(envelope?.health),
     credits:
@@ -203,7 +218,10 @@ export function parseEnrichmentConnectionSummary(
             remaining: creditValue.remaining,
           })
         : Object.freeze({ outcome: "unavailable" }),
-    figures: Object.freeze({ outcome: "unavailable" }),
+    figures:
+      figureOperands === null
+        ? Object.freeze({ outcome: "unavailable" })
+        : Object.freeze({ outcome: "available", operands: figureOperands }),
   });
 }
 

@@ -77,6 +77,8 @@ export type CampaignMembersFacetQuery = CampaignPublicationActor &
   Readonly<{
     /** Resolved by the protected Role read in this snapshot, never accepted directly from the browser. */
     campaignId: string;
+    /** Optional until sibling integration; supplied only from the protected base page. */
+    pageMembershipIds?: readonly string[];
   }>;
 export type CampaignMemberEnrichmentSummaryRow = Readonly<{
   membershipId: string;
