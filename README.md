@@ -178,7 +178,12 @@ become ready after Launch, only when the independent, default-off
 `SND06_INACTIVE_CAMPAIGN_ENABLED=1` gate and `INSTANTLY_API_KEY` are both set.
 Missing configuration leaves durable launch intent pending rather than failing
 it, so an operator can replay the event after enablement. The gate does not
-control domain provisioning or warm-up sync. Activation and
+control domain provisioning or warm-up sync. The last pre-create transaction
+locks and rechecks the active Role, current warming-or-ready owned domain,
+ready mailbox, exact campaign generation and a healthy global Instantly
+connection. If creation may have committed, its exact settlement fence crosses
+durable workflow retries and is reconciled before changed admission can fail
+the transition or permit another create. Activation and
 lead release remain unavailable, so nothing sends. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and

@@ -229,9 +229,94 @@ describe("launch-campaign-v1", () => {
     );
     expect(db.finalizeSendingLaunch).not.toHaveBeenCalled();
     expect(db.failSendingLaunch).not.toHaveBeenCalled();
+    expect(application.runSendingLaunch).toHaveBeenCalledTimes(2);
     expect(stepErrors).toEqual([
       expect.objectContaining({ name: "RetryAfterError", retryAfter: "60" }),
     ]);
+  });
+
+  it("caches an unknown settlement fence and recovers it before changed admission", async () => {
+    const db = database();
+    const settlementFence = {
+      ownerToken: id(12),
+      ownerGeneration: 1,
+      effectToken: id(13),
+      effectGeneration: 1,
+      acquiredAt: 1,
+      expiresAt: 2,
+    };
+    vi.mocked(application.runSendingLaunch)
+      .mockResolvedValueOnce({
+        outcome: "settlement_unknown",
+        requestId: id(1),
+        settlementFence,
+      })
+      .mockResolvedValueOnce({
+        outcome: "settlement_unknown",
+        requestId: id(1),
+        settlementFence,
+      })
+      .mockResolvedValueOnce({
+        outcome: "settled",
+        requestId: id(1),
+        resolution: "confirmed",
+        projection: "current",
+        replayed: true,
+      });
+    const fn = createLaunchCampaign(
+      new Inngest({ id: "test" }),
+      db,
+      provider,
+      sanitizer as never,
+    );
+    const first = await new InngestTestEngine({ function: fn }).execute({
+      events: [...events],
+    });
+    expect(first.error).toMatchObject({
+      message: "sending_launch_retry",
+      name: "RetryAfterError",
+    });
+    const durable = await Promise.all(Object.values(first.state));
+    expect(durable).toHaveLength(2);
+    const cachedLoad = durable.find(
+      (value) => (value as { outcome?: unknown }).outcome === "loaded",
+    );
+    const cachedUnknown = durable.find(
+      (value) =>
+        (value as { outcome?: unknown }).outcome === "settlement_unknown",
+    );
+    expect(cachedLoad).toBeDefined();
+    expect(cachedUnknown).toEqual({
+      outcome: "settlement_unknown",
+      requestId: id(1),
+      settlementFence,
+    });
+
+    vi.mocked(db.loadSendingLaunchEvent).mockResolvedValue({
+      outcome: "blocked",
+      reason: "lifecycle_unavailable",
+    });
+    const replay = await new InngestTestEngine({ function: fn }).execute({
+      events: [...events],
+      steps: [
+        { id: "load-pinned-launch-input", handler: () => cachedLoad },
+        {
+          id: "execute-inactive-campaign-control",
+          handler: () => cachedUnknown,
+        },
+      ],
+    });
+    expect(replay.error).toBeUndefined();
+    expect(replay.result).toEqual({ outcome: "prepared" });
+    expect(db.loadSendingLaunchEvent).toHaveBeenCalledOnce();
+    expect(application.runSendingLaunch).toHaveBeenCalledTimes(3);
+    expect(application.runSendingLaunch).toHaveBeenNthCalledWith(
+      3,
+      expect.anything(),
+      expect.objectContaining({ priorUnknownSettlement: settlementFence }),
+      expect.anything(),
+    );
+    expect(db.failSendingLaunch).not.toHaveBeenCalled();
   });
 
   it("reruns reconciliation when finalization retries despite cached prior steps", async () => {

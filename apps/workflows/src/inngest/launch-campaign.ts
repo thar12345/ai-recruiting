@@ -100,52 +100,72 @@ export function createLaunchCampaign(
           readSettlement: database.readSendingLaunchSettlement,
         },
       };
-      return step.run(
-        "prepare-reconcile-and-finalize-inactive-campaign",
-        async () => {
-          const result = await runSendingLaunch(
-            { ...ports, provider, sanitizer },
-            {
-              intent: input.intent,
-              correlationId: envelope.correlationId,
-              priorUnknownSettlement: null,
-            },
-            { now },
+      const run = (priorUnknownSettlement: unknown) =>
+        runSendingLaunch(
+          { ...ports, provider, sanitizer },
+          {
+            intent: input.intent,
+            correlationId: envelope.correlationId,
+            priorUnknownSettlement,
+          },
+          { now },
+        );
+      const finish = async (result: Awaited<ReturnType<typeof run>>) => {
+        if (
+          result.outcome === "settlement_unknown" ||
+          result.outcome === "unavailable" ||
+          (result.outcome === "blocked" &&
+            ["held", "in_flight", "predecessor_unresolved"].includes(
+              result.reason,
+            ))
+        )
+          throw new RetryAfterError("sending_launch_retry", "60s");
+        if (result.outcome === "copy_refused")
+          return database.failSendingLaunch(
+            envelope.recordId,
+            `copy_${result.code}`,
           );
-          if (
-            result.outcome === "settlement_unknown" ||
-            result.outcome === "unavailable" ||
-            (result.outcome === "blocked" &&
-              ["held", "in_flight", "predecessor_unresolved"].includes(
-                result.reason,
-              ))
-          )
-            throw new RetryAfterError("sending_launch_retry", "60s");
-          if (result.outcome === "copy_refused")
-            return database.failSendingLaunch(
-              envelope.recordId,
-              `copy_${result.code}`,
-            );
-          if (result.outcome !== "settled")
-            return database.failSendingLaunch(
-              envelope.recordId,
-              `launch_${result.reason}`,
-            );
-          const outcome = await database.finalizeSendingLaunch({
-            transitionId: envelope.recordId,
-            requestId: result.requestId,
-            desiredGeneration: intent.desiredGeneration,
-          });
-          if (
-            typeof outcome === "object" &&
-            outcome !== null &&
-            "outcome" in outcome &&
-            outcome.outcome === "retry"
-          )
-            throw new RetryAfterError("sending_launch_finalize_retry", "60s");
-          return outcome;
+        if (result.outcome !== "settled")
+          return database.failSendingLaunch(
+            envelope.recordId,
+            `launch_${result.reason}`,
+          );
+        const outcome = await database.finalizeSendingLaunch({
+          transitionId: envelope.recordId,
+          requestId: result.requestId,
+          desiredGeneration: intent.desiredGeneration,
+        });
+        if (
+          typeof outcome === "object" &&
+          outcome !== null &&
+          "outcome" in outcome &&
+          outcome.outcome === "retry"
+        )
+          throw new RetryAfterError("sending_launch_finalize_retry", "60s");
+        return outcome;
+      };
+      const initial = await step.run(
+        "execute-inactive-campaign-control",
+        async () => {
+          const result = await run(null);
+          // This is the one retryable result that must succeed as a step: its
+          // exact fence is the durable input to every later recovery attempt.
+          if (result.outcome === "settlement_unknown") return result;
+          return finish(result);
         },
       );
+      if (
+        typeof initial === "object" &&
+        initial !== null &&
+        "outcome" in initial &&
+        initial.outcome === "settlement_unknown" &&
+        "settlementFence" in initial
+      ) {
+        return step.run("recover-unknown-launch-settlement", async () =>
+          finish(await run(initial.settlementFence)),
+        );
+      }
+      return initial;
     },
   );
 }

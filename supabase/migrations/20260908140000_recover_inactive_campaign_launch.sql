@@ -292,7 +292,8 @@ returns jsonb language plpgsql volatile security definer set search_path = '' as
 declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype;
   t app.provider_campaign_transitions%rowtype; c app.campaigns%rowtype;
   r app.roles%rowtype; co app.companies%rowtype; d app.sending_domains%rowtype;
-  i app.sending_inboxes%rowtype; policy_row app.sending_policy%rowtype;
+  i app.sending_inboxes%rowtype; pc app.provider_connections%rowtype;
+  policy_row app.sending_policy%rowtype;
   now_at timestamptz:=pg_catalog.clock_timestamp(); correlation_value uuid;
 begin
   select * into q from app.provider_campaign_control_requests where id=p_request_id;
@@ -306,6 +307,7 @@ begin
   select * into co from app.companies where id=t.company_id for key share;
   select * into i from app.sending_inboxes where id=p.sending_inbox_id for key share;
   select * into d from app.sending_domains where id=i.sending_domain_id for key share;
+  select * into pc from app.provider_connections where id=p.provider_connection_id for update;
   select * into policy_row from app.sending_policy where id for key share;
   select correlation_id into correlation_value from app.outbox_events where id=t.outbox_event_id;
   if q.state<>'claimed' or q.claim_token is distinct from p_owner_token or q.claim_generation<>p_owner_generation
@@ -321,10 +323,16 @@ begin
     or p.desired_state<>'inactive' or p.retired_at is not null
     or c.id is null or c.status<>'launched' or c.role_id<>t.role_id or c.company_id<>t.company_id
     or c.launched_version_id is distinct from (t.inputs_json->>'campaignVersionId')::uuid
-    or r.id is null or r.status='archived' or r.company_id<>t.company_id
+    or r.id is null or r.status<>'active' or r.company_id<>t.company_id
     or co.id is null or co.status<>'active'
     or i.id is null or i.retired_at is not null or i.halted_at is not null
-    or d.id is null or d.retired_at is not null or d.role_id<>t.role_id or d.company_id<>t.company_id
+    or d.id is null or d.retired_at is not null or d.status not in ('warming','ready')
+    or d.role_id<>t.role_id or d.company_id<>t.company_id
+    or d.provider_connection_id is null or d.provider_connection_id<>p.provider_connection_id
+    or pc.id is null or pc.provider<>'instantly' or pc.scope_type<>'global'
+    or pc.scope_key<>'global' or pc.company_id is not null or pc.status<>'connected'
+    or pc.connected_at is null or pc.last_health_check_at is null
+    or pc.last_error_code is not null or pc.revoked_at is not null
     then return pg_catalog.jsonb_build_object('outcome','blocked','reason','lifecycle_unavailable'); end if;
   if policy_row.id is null or not i.warmup_enabled
     or i.warmup_status in ('paused','failed','retired')
@@ -529,7 +537,7 @@ $function$;
 
 create function private.fail_sending_launch(p_transition_id uuid,p_code text)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
-declare active_claim boolean;
+declare active_claim boolean; possible_commit boolean;
 begin
   if p_transition_id is null or p_code !~ '^[a-z0-9][a-z0-9_]{0,63}$' then
     raise exception using errcode='22023',message='Launch failure input is invalid.';
@@ -540,6 +548,17 @@ begin
       and q.state='claimed' and q.lease_expires_at>pg_catalog.clock_timestamp()
   ) into active_claim;
   if active_claim then return pg_catalog.jsonb_build_object('outcome','in_flight'); end if;
+  select exists(
+    select 1 from app.provider_campaign_control_requests q
+    left join app.idempotency_records effect_row
+      on effect_row.scope='provider_effect:instantly'
+      and effect_row.idempotency_key='v1|instantly_campaign_create|'||q.subject_id::text
+    where q.subject_kind='provider_campaign_transition' and q.subject_id=p_transition_id
+      and (q.state='claimed'
+        or (q.state='settled' and q.resolution in ('confirmed','ambiguous'))
+        or effect_row.status in ('processing','completed'))
+  ) into possible_commit;
+  if possible_commit then return pg_catalog.jsonb_build_object('outcome','recovery_required'); end if;
   update app.provider_campaign_transitions set state='failed',failure_code=p_code,
     settled_at=pg_catalog.transaction_timestamp()
   where id=p_transition_id and kind in ('launch','join') and state not in ('done','failed','superseded');

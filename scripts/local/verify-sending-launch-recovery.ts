@@ -68,9 +68,11 @@ function workerClient(name: string) {
 interface Fixture {
   readonly campaignId: string;
   readonly correlationId: string;
+  readonly domainId: string;
   readonly inboxId: string;
   readonly outboxEventId: string;
   readonly providerCampaignId: string;
+  readonly roleId: string;
   readonly transitionId: string;
 }
 
@@ -102,8 +104,8 @@ async function seedCommon(owner: Client) {
   );
   await owner.query(
     `insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,
-       status,config_json,capabilities_json,connected_at,created_by_member_id)
-     values ($1,'instantly','global','global','Synthetic Instantly','connected','{}','{}',now(),$2)`,
+       status,config_json,capabilities_json,connected_at,last_health_check_at,created_by_member_id)
+     values ($1,'instantly','global','global','Synthetic Instantly','connected','{}','{}',now(),now(),$2)`,
     [actor.connectionId, actor.memberId],
   );
 }
@@ -125,14 +127,15 @@ async function seedFixture(owner: Client, ordinal: number): Promise<Fixture> {
   verificationStage = `seed_domain_${ordinal}`;
   await owner.query(
     `insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
-       provisioning_started_at,created_by_member_id)
+       provisioning_started_at,provider_connection_id,created_by_member_id)
      values ($1,$2,$3,$4::extensions.citext,'warming',now()-interval '30 days',
-       now()-interval '29 days',$5)`,
+       now()-interval '29 days',$5,$6)`,
     [
       domainId,
       actor.companyId,
       roleId,
       `snd06-${ordinal}.example`,
+      actor.connectionId,
       actor.memberId,
     ],
   );
@@ -225,9 +228,11 @@ async function seedFixture(owner: Client, ordinal: number): Promise<Fixture> {
   return {
     campaignId,
     correlationId: row.correlation_id,
+    domainId,
     inboxId,
     outboxEventId: row.outbox_event_id,
     providerCampaignId,
+    roleId,
     transitionId,
   };
 }
@@ -395,10 +400,13 @@ async function runDuplicateDelivery(
   return fixture.outboxEventId;
 }
 
-async function runWarmupDowngrade(
+async function runAdmissionRace(
   fixture: Fixture,
   owner: Client,
   store: ReturnType<typeof createSendingLaunchRepository>,
+  expectedReason: "held" | "lifecycle_unavailable",
+  mutate: () => Promise<unknown>,
+  restore: () => Promise<unknown>,
 ) {
   const loaded = (await store.loadSendingLaunchEvent({
     transitionId: fixture.transitionId,
@@ -446,10 +454,7 @@ async function runWarmupDowngrade(
       ),
     ),
   ]);
-  await owner.query(
-    "update app.sending_inboxes set warmup_health_score=0 where id=$1",
-    [fixture.inboxId],
-  );
+  await mutate();
   release.release();
   const held = await raced;
   const queued = await owner.query<{ state: string }>(
@@ -458,15 +463,12 @@ async function runWarmupDowngrade(
   );
   if (
     held.outcome !== "blocked" ||
-    held.reason !== "held" ||
+    held.reason !== expectedReason ||
     fake.createCount() !== 0 ||
     queued.rows[0]?.state !== "queued"
   )
     throw new Error("warmup_downgrade_not_fenced");
-  await owner.query(
-    "update app.sending_inboxes set warmup_health_score=99 where id=$1",
-    [fixture.inboxId],
-  );
+  await restore();
   const recovered = await invoke(store.recheckSendingLaunchControl);
   if (recovered.outcome !== "settled" || fake.createCount() !== 1)
     throw new Error("warmup_recovery_not_replayed");
@@ -477,6 +479,122 @@ async function runWarmupDowngrade(
   });
   if ((finalized as { outcome?: string }).outcome !== "prepared")
     throw new Error("warmup_recovery_not_finalized");
+}
+
+async function runUnknownSettlementRecovery(
+  fixture: Fixture,
+  owner: Client,
+  store: ReturnType<typeof createSendingLaunchRepository>,
+) {
+  const loaded = (await store.loadSendingLaunchEvent({
+    transitionId: fixture.transitionId,
+    correlationId: fixture.correlationId,
+  })) as { intent?: unknown };
+  if (loaded.intent === undefined) throw new Error("unknown_intent_missing");
+  const fake = immediateProvider(randomUUID());
+  let hideCommittedSettlement = true;
+  const first = await runSendingLaunch(
+    {
+      launch: {
+        bindsPreparedRequestHash: store.bindsPreparedRequestHash,
+        load: store.loadSendingLaunch,
+        recordSerialization: store.recordSendingLaunchSerialization,
+      },
+      controls: {
+        claim: store.claimSendingLaunchControl,
+        recheck: store.recheckSendingLaunchControl,
+        async settle(input) {
+          await store.settleSendingLaunchControl(input);
+          throw new Error("synthetic_lost_settlement_response");
+        },
+        async readSettlement(input) {
+          if (hideCommittedSettlement) {
+            hideCommittedSettlement = false;
+            return { outcome: "unavailable" };
+          }
+          return store.readSendingLaunchSettlement(input);
+        },
+      },
+      provider: fake.provider,
+      sanitizer,
+    },
+    {
+      intent: loaded.intent,
+      correlationId: fixture.correlationId,
+      priorUnknownSettlement: null,
+    },
+    { now: () => new Date() },
+  );
+  if (first.outcome !== "settlement_unknown" || fake.createCount() !== 1)
+    throw new Error("settlement_unknown_not_retained");
+  await owner.query(
+    "update app.roles set status='paused',paused_at=now() where id=$1",
+    [fixture.roleId],
+  );
+  await owner.query(
+    "update app.sending_inboxes set warmup_health_score=0 where id=$1",
+    [fixture.inboxId],
+  );
+  const deadLetter = await store.failSendingLaunch(
+    fixture.transitionId,
+    "retries_exhausted",
+  );
+  if ((deadLetter as { outcome?: string }).outcome !== "recovery_required")
+    throw new Error("unknown_settlement_dead_lettered");
+  const recovered = await runSendingLaunch(
+    {
+      launch: {
+        bindsPreparedRequestHash: store.bindsPreparedRequestHash,
+        load: store.loadSendingLaunch,
+        recordSerialization: store.recordSendingLaunchSerialization,
+      },
+      controls: {
+        claim: store.claimSendingLaunchControl,
+        recheck: store.recheckSendingLaunchControl,
+        settle: store.settleSendingLaunchControl,
+        readSettlement: store.readSendingLaunchSettlement,
+      },
+      provider: fake.provider,
+      sanitizer,
+    },
+    {
+      intent: loaded.intent,
+      correlationId: fixture.correlationId,
+      priorUnknownSettlement: first.settlementFence,
+    },
+    { now: () => new Date() },
+  );
+  if (
+    recovered.outcome !== "settled" ||
+    recovered.resolution !== "confirmed" ||
+    fake.createCount() !== 1
+  )
+    throw new Error("unknown_settlement_not_recovered");
+  const finalized = await store.finalizeSendingLaunch({
+    transitionId: fixture.transitionId,
+    requestId: fixture.outboxEventId,
+    desiredGeneration: 1,
+  });
+  const evidence = await owner.query<{
+    external_id: string | null;
+    provider_mapping_id: string | null;
+    state: string;
+  }>(
+    `select q.external_id,p.provider_mapping_id,t.state
+       from app.provider_campaign_control_requests q
+       join app.provider_campaigns p on p.id=q.provider_campaign_id
+       join app.provider_campaign_transitions t on t.id=q.subject_id
+      where q.id=$1`,
+    [fixture.outboxEventId],
+  );
+  const row = evidence.rows[0];
+  if (
+    (finalized as { outcome?: string }).outcome !== "prepared" ||
+    row?.external_id === null ||
+    row?.provider_mapping_id === null ||
+    row?.state !== "done"
+  )
+    throw new Error("unknown_settlement_provider_orphaned");
 }
 
 async function verifySendingLaunchRecovery() {
@@ -498,7 +616,16 @@ async function verifySendingLaunchRecovery() {
     verificationStage = "seed_fixtures";
     const success = await seedFixture(owner, 1),
       raced = await seedFixture(owner, 2),
-      downgraded = await seedFixture(owner, 3);
+      unknown = await seedFixture(owner, 3),
+      downgraded = await seedFixture(owner, 4),
+      rolePaused = await seedFixture(owner, 5),
+      domainFailed = await seedFixture(owner, 6),
+      disconnected = await seedFixture(owner, 7),
+      revoked = await seedFixture(owner, 8),
+      wrongProvider = await seedFixture(owner, 9),
+      wrongScope = await seedFixture(owner, 10),
+      missingConnection = await seedFixture(owner, 11),
+      unconfigured = await seedFixture(owner, 12);
     verificationStage = "set_roles";
     await Promise.all([
       workerOne.query("set role provena_worker"),
@@ -509,8 +636,171 @@ async function verifySendingLaunchRecovery() {
     const first = createSendingLaunchRepository(queryExecutor(workerOne)),
       second = createSendingLaunchRepository(queryExecutor(workerTwo));
 
+    verificationStage = "unknown_settlement";
+    await runUnknownSettlementRecovery(unknown, owner, first);
     verificationStage = "warmup_downgrade";
-    await runWarmupDowngrade(downgraded, owner, first);
+    await runAdmissionRace(
+      downgraded,
+      owner,
+      first,
+      "held",
+      () =>
+        owner.query(
+          "update app.sending_inboxes set warmup_health_score=0 where id=$1",
+          [downgraded.inboxId],
+        ),
+      () =>
+        owner.query(
+          "update app.sending_inboxes set warmup_health_score=99 where id=$1",
+          [downgraded.inboxId],
+        ),
+    );
+    verificationStage = "role_paused";
+    await runAdmissionRace(
+      rolePaused,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      () =>
+        owner.query(
+          "update app.roles set status='paused',paused_at=now() where id=$1",
+          [rolePaused.roleId],
+        ),
+      () =>
+        owner.query(
+          "update app.roles set status='active',paused_at=null where id=$1",
+          [rolePaused.roleId],
+        ),
+    );
+    verificationStage = "domain_failed";
+    await runAdmissionRace(
+      domainFailed,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      () =>
+        owner.query(
+          "update app.sending_domains set status='failed' where id=$1",
+          [domainFailed.domainId],
+        ),
+      () =>
+        owner.query(
+          "update app.sending_domains set status='warming' where id=$1",
+          [domainFailed.domainId],
+        ),
+    );
+    verificationStage = "connection_disconnected";
+    await runAdmissionRace(
+      disconnected,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      () =>
+        owner.query(
+          "update app.provider_connections set status='disconnected' where id=$1",
+          [actor.connectionId],
+        ),
+      () =>
+        owner.query(
+          "update app.provider_connections set status='connected' where id=$1",
+          [actor.connectionId],
+        ),
+    );
+    verificationStage = "connection_revoked";
+    await runAdmissionRace(
+      revoked,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      () =>
+        owner.query(
+          "update app.provider_connections set status='revoked',revoked_at=now() where id=$1",
+          [actor.connectionId],
+        ),
+      () =>
+        owner.query(
+          "update app.provider_connections set status='connected',revoked_at=null where id=$1",
+          [actor.connectionId],
+        ),
+    );
+    verificationStage = "connection_wrong_provider";
+    await runAdmissionRace(
+      wrongProvider,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      () =>
+        owner.query(
+          "update app.provider_connections set provider='heyreach' where id=$1",
+          [actor.connectionId],
+        ),
+      () =>
+        owner.query(
+          "update app.provider_connections set provider='instantly' where id=$1",
+          [actor.connectionId],
+        ),
+    );
+    verificationStage = "connection_wrong_scope";
+    await runAdmissionRace(
+      wrongScope,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      () =>
+        owner.query(
+          "update app.provider_connections set scope_type='workspace',scope_key='wrong-workspace' where id=$1",
+          [actor.connectionId],
+        ),
+      () =>
+        owner.query(
+          "update app.provider_connections set scope_type='global',scope_key='global' where id=$1",
+          [actor.connectionId],
+        ),
+    );
+    verificationStage = "connection_missing";
+    await runAdmissionRace(
+      missingConnection,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      async () => {
+        await owner.query(
+          "alter table app.provider_campaigns drop constraint provider_campaigns_provider_connection_id_fkey",
+        );
+        await owner.query(
+          "update app.provider_campaigns set provider_connection_id=$2 where id=$1",
+          [missingConnection.providerCampaignId, randomUUID()],
+        );
+      },
+      async () => {
+        await owner.query(
+          "update app.provider_campaigns set provider_connection_id=$2 where id=$1",
+          [missingConnection.providerCampaignId, actor.connectionId],
+        );
+        await owner.query(
+          `alter table app.provider_campaigns
+             add constraint provider_campaigns_provider_connection_id_fkey
+             foreign key (provider_connection_id) references app.provider_connections(id) on delete restrict`,
+        );
+      },
+    );
+    verificationStage = "connection_unconfigured";
+    await runAdmissionRace(
+      unconfigured,
+      owner,
+      first,
+      "lifecycle_unavailable",
+      () =>
+        owner.query(
+          "update app.provider_connections set last_health_check_at=null where id=$1",
+          [actor.connectionId],
+        ),
+      () =>
+        owner.query(
+          "update app.provider_connections set last_health_check_at=now() where id=$1",
+          [actor.connectionId],
+        ),
+    );
 
     verificationStage = "success_run";
     const successRequest = await runDuplicateDelivery(

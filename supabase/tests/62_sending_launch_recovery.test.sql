@@ -1,7 +1,7 @@
 -- SND-06 blocking-review recovery: frozen launch input and fenced finalization.
 -- Synthetic fixtures only. No provider is contacted and nothing sends.
 begin;
-select plan(22);
+select plan(23);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.s6(n integer) returns uuid language sql immutable as $fn$
@@ -19,13 +19,13 @@ insert into app.companies(id,name,slug,time_zone,created_by_member_id) values
   (pg_temp.s6(21),'SND06 Company','snd06-company','UTC',pg_temp.s6(11));
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
   (pg_temp.s6(31),pg_temp.s6(21),'SND06 Role','active','UTC',pg_temp.s6(11));
-insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
-    provisioning_started_at,created_by_member_id) values
-  (pg_temp.s6(41),pg_temp.s6(21),pg_temp.s6(31),'snd06.example'::extensions.citext,
-    'warming',now()-interval '30 days',now()-interval '29 days',pg_temp.s6(11));
 insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,
-    config_json,capabilities_json,connected_at,created_by_member_id) values
-  (pg_temp.s6(51),'instantly','global','global','Synthetic Instantly','connected','{}','{}',now(),pg_temp.s6(11));
+    config_json,capabilities_json,connected_at,last_health_check_at,created_by_member_id) values
+  (pg_temp.s6(51),'instantly','global','global','Synthetic Instantly','connected','{}','{}',now(),now(),pg_temp.s6(11));
+insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
+    provisioning_started_at,provider_connection_id,created_by_member_id) values
+  (pg_temp.s6(41),pg_temp.s6(21),pg_temp.s6(31),'snd06.example'::extensions.citext,
+    'warming',now()-interval '30 days',now()-interval '29 days',pg_temp.s6(51),pg_temp.s6(11));
 insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,
     last_name,title,warmup_status,warmup_enabled,warmup_started_at,warmup_health_score,
     provider_connection_id) values
@@ -152,6 +152,8 @@ insert into s6_results select 'settled',private.settle_sending_launch_control(
   (select (value->>'effect_token')::uuid from s6_results where name='reclaim'),
   (select (value->>'effect_generation')::bigint from s6_results where name='reclaim'),
   'confirmed','readback',pg_temp.s6(901)::text);
+insert into s6_results select 'dead-letter-settled',private.fail_sending_launch(
+  pg_temp.s6(101),'retries_exhausted');
 set local role provena_web;
 insert into s6_results select 'paused',pg_catalog.to_jsonb(paused) from private.pause_campaign(
   pg_temp.s6(11),pg_temp.s6(1),pg_temp.s6(71),0,pg_temp.s6(121)) paused;
@@ -162,6 +164,8 @@ set local role provena_migrator;
 
 select is((select value->>'outcome' from s6_results where name='settled'),'settled',
   'confirmed create evidence settles before projection');
+select is((select value->>'outcome' from s6_results where name='dead-letter-settled'),
+  'recovery_required','retry exhaustion cannot fail a possibly committed provider create');
 select is((select value->>'outcome' from s6_results where name='paused'),'paused',
   'Pause can advance lifecycle and generation before finalization');
 select is((select value->>'outcome' from s6_results where name='stale-finalize'),'stale',
