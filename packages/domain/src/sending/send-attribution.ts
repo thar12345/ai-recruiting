@@ -95,8 +95,16 @@ export type ObservedSendFact = Readonly<{
 }>;
 
 export type SendEnrollmentSnapshot = Readonly<{
-  /** Set once. A second send never rewrites it and never clears it. */
-  contactedAt: Date | null;
+  /**
+   * `app.campaign_memberships.first_sent_at`. Set once: a second send never
+   * rewrites it and never clears it.
+   *
+   * There is no separate "contacted" fact. `contacted_at` exists on no table in
+   * the chain, and the column comment on `first_sent_at` says M13 counts
+   * contacted members from this fact rather than from enrollment state. Modelling
+   * the two independently would invent a second source of truth for a figure that
+   * is already defined as derived from the first.
+   */
   firstSentAt: Date | null;
   /** The address of the mailbox the enrollment was released on, when known. */
   mailboxAddress: string | null;
@@ -141,8 +149,10 @@ export type SendContent =
 export type SendConfirmationPlan = Readonly<{
   attribution: SendAttribution;
   content: SendContent;
-  /** Non-null only on the send that first establishes contact. */
-  freezeContactedAt: Date | null;
+  /**
+   * Non-null only on the send that first establishes contact. Contacted is
+   * derived from this and is not a second freeze.
+   */
   freezeFirstSentAt: Date | null;
   /**
    * Always null. A send is evidence, never a lifecycle transition: an
@@ -307,8 +317,6 @@ export function planSendConfirmation(
       // that arrived after a reply still contacted the person, and refusing to
       // record that because the enrollment moved on loses a true fact. What the
       // terminal state forbids is a status change, and there is none to make.
-      freezeContactedAt:
-        input.enrollment.contactedAt === null ? input.fact.occurredAt : null,
       freezeFirstSentAt:
         input.enrollment.firstSentAt === null ? input.fact.occurredAt : null,
       sendingDay: day.value,

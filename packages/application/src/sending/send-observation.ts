@@ -97,6 +97,13 @@ export interface SendingFactStore {
    * column is still null — so it is idempotent under concurrency and not merely
    * under replay. A null argument means do not touch.
    *
+   * There is ONE freeze, not two. `app.campaign_memberships.first_sent_at` is
+   * the only column; `contacted_at` exists on no table in the chain, and that
+   * column's own comment says M13 counts contacted members from this fact rather
+   * than from enrollment state. A second freeze parameter would have had no
+   * destination, and taking one would have invented a second source of truth for
+   * a figure already defined as derived.
+   *
    * Computes the sending day itself from the occurrence and the stored policy,
    * so a caller cannot misfile a send against an allowance; the day it used
    * comes back for comparison. A provisional send with no attribution still
@@ -134,7 +141,12 @@ export interface SendingFactStore {
       campaignVersionId: string | null;
       correlationId: string;
       externalMessageId: string | null;
-      freezeContactedAt: Date | null;
+      /**
+       * Kept a parameter rather than derived from `occurredAt` inside the
+       * command: the reconcile path can record an occurrence for a send whose
+       * first-contact freeze belongs to an earlier fact, and collapsing them
+       * would let a late-arriving older send re-stamp a member's first contact.
+       */
       freezeFirstSentAt: Date | null;
       observationId: string;
       occurredAt: Date;
@@ -259,7 +271,6 @@ export function createSendConfirmationHandler(
             : null,
         correlationId: context.correlationId,
         externalMessageId: plan.value.externalMessageId,
-        freezeContactedAt: plan.value.freezeContactedAt,
         freezeFirstSentAt: plan.value.freezeFirstSentAt,
         observationId: context.observationId,
         occurredAt: context.envelope.occurredAt,

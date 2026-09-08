@@ -72,7 +72,6 @@ const context = (
 const enrollment = (
   overrides: Partial<SendEnrollmentSnapshot> = {},
 ): SendEnrollmentSnapshot => ({
-  contactedAt: null,
   firstSentAt: null,
   mailboxAddress: "ada@warp-talent.com",
   status: "active",
@@ -246,29 +245,32 @@ describe("the send handler", () => {
     },
   );
 
-  it("freezes first-send and contacted on the first send only", async () => {
+  it("freezes the first send only once", async () => {
     const first = store();
     await createSendConfirmationHandler({ store: first.port }).applyMatched(
       context(),
     );
     expect(first.calls.sends[0]).toMatchObject({
-      freezeContactedAt: occurredAt,
       freezeFirstSentAt: occurredAt,
     });
 
     const second = store({
-      enrollment: enrollment({
-        contactedAt: new Date("2026-09-01T00:00:00Z"),
-        firstSentAt: new Date("2026-09-01T00:00:00Z"),
-      }),
+      enrollment: enrollment({ firstSentAt: new Date("2026-09-01T00:00:00Z") }),
     });
     await createSendConfirmationHandler({ store: second.port }).applyMatched(
       context(),
     );
-    expect(second.calls.sends[0]).toMatchObject({
-      freezeContactedAt: null,
-      freezeFirstSentAt: null,
-    });
+    expect(second.calls.sends[0]).toMatchObject({ freezeFirstSentAt: null });
+  });
+
+  it("sends no separate contacted freeze, because the column does not exist", async () => {
+    const fake = store();
+    await createSendConfirmationHandler({ store: fake.port }).applyMatched(
+      context(),
+    );
+    expect(Object.keys(fake.calls.sends[0] ?? {})).not.toContain(
+      "freezeContactedAt",
+    );
   });
 
   it("refuses when the command counted the send against a different day", async () => {

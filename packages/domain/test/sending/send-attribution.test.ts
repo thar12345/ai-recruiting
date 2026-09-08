@@ -37,7 +37,6 @@ const fact = (overrides: Partial<ObservedSendFact> = {}): ObservedSendFact => ({
 const enrollment = (
   overrides: Partial<SendEnrollmentSnapshot> = {},
 ): SendEnrollmentSnapshot => ({
-  contactedAt: null,
   firstSentAt: null,
   mailboxAddress: "ada@warp-talent.com",
   status: "active",
@@ -133,7 +132,6 @@ describe("a late send records without reopening a terminal enrollment", () => {
       // record that because the enrollment moved on would lose a true fact.
       const result = value(plan({ enrollment: enrollment({ status }) }));
       expect(result.freezeFirstSentAt).toEqual(occurredAt);
-      expect(result.freezeContactedAt).toEqual(occurredAt);
     },
   );
 
@@ -152,24 +150,20 @@ describe("a late send records without reopening a terminal enrollment", () => {
   });
 });
 
-describe("first-send, contacted and mailbox identity freeze once", () => {
-  it("freezes both on the first send", () => {
-    const result = value(plan());
-    expect(result.freezeFirstSentAt).toEqual(occurredAt);
-    expect(result.freezeContactedAt).toEqual(occurredAt);
+describe("first-send and mailbox identity freeze once", () => {
+  it("freezes the first send", () => {
+    expect(value(plan()).freezeFirstSentAt).toEqual(occurredAt);
   });
 
-  it("freezes neither when both are already set, whatever the new occurrence", () => {
+  it("freezes nothing when it is already set, whatever the new occurrence", () => {
     const result = value(
       plan({
         enrollment: enrollment({
-          contactedAt: new Date("2026-09-01T10:00:00Z"),
           firstSentAt: new Date("2026-09-01T10:00:00Z"),
         }),
       }),
     );
     expect(result.freezeFirstSentAt).toBeNull();
-    expect(result.freezeContactedAt).toBeNull();
   });
 
   it("freezes an earlier occurrence than the one already stored without rewriting it", () => {
@@ -178,22 +172,19 @@ describe("first-send, contacted and mailbox identity freeze once", () => {
     const result = value(
       plan({
         enrollment: enrollment({
-          contactedAt: new Date("2026-09-20T10:00:00Z"),
           firstSentAt: new Date("2026-09-20T10:00:00Z"),
         }),
         fact: fact({ occurredAt: new Date("2026-09-02T10:00:00Z") }),
       }),
     );
     expect(result.freezeFirstSentAt).toBeNull();
-    expect(result.freezeContactedAt).toBeNull();
   });
 
-  it("freezes the two independently", () => {
-    const result = value(
-      plan({ enrollment: enrollment({ firstSentAt: occurredAt }) }),
-    );
-    expect(result.freezeFirstSentAt).toBeNull();
-    expect(result.freezeContactedAt).toEqual(occurredAt);
+  it("offers no second freeze for contacted, which is derived not stored", () => {
+    // `contacted_at` exists on no table; M13 counts contacted members from
+    // first_sent_at. A second freeze field would be a value with no destination,
+    // and modelling the two independently would invent a second source of truth.
+    expect(Object.keys(value(plan()))).not.toContain("freezeContactedAt");
   });
 
   it("refuses attribution when the provider names a different mailbox", () => {
