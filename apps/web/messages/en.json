@@ -1962,6 +1962,8 @@
           "bounced": "The selected email bounced"
         },
         "findingDuration": "{minutes, number} min",
+        "findingDurationSlow": "{minutes, number} min · taking longer than usual",
+        "enrichmentFailed": "Enrichment failed",
         "noVerifiedEmail": "No verified email",
         "exportedAt": "Exported to HeyReach {date}",
         "enrichmentDetailUnavailable": "Enrichment details unavailable",
@@ -2128,6 +2130,66 @@
             "invalid_request": "Publishing is unavailable right now — nothing was published.",
             "precommit_unavailable": "Publishing is unavailable right now — nothing was published.",
             "outcome_unknown": "We could not confirm whether these candidates were published. Retry to check."
+          }
+        }
+      },
+      "enrichment": {
+        "reason": {
+          "providerNotConfigured": "Crust Data isn't configured",
+          "providerNotEntitled": "Contact enrichment isn't enabled on the account",
+          "providerAuthenticationFailed": "Crust Data refused Provena's credential",
+          "providerCreditsExhausted": "The Crust Data account has no credits left",
+          "providerRateLimited": "Crust Data is rate limiting — will retry",
+          "providerUnavailable": "Crust Data didn't answer — will retry",
+          "providerTimeout": "Crust Data timed out — will retry",
+          "providerResponseMalformed": "Crust Data answered in a shape Provena doesn't trust",
+          "providerInvalidRequest": "Crust Data rejected the request for this person",
+          "providerDiscoveryBilled": "A Crust Data connection check was charged — enrichment stopped",
+          "ambiguous": "Couldn't check — retry",
+          "retriesExhausted": "Gave up after {count, plural, =0 {repeated tries} one {# try} other {# tries}}",
+          "missingIdentifier": "No LinkedIn URL on record for this person",
+          "roleInactive": "Paused — the Role was archived",
+          "dispatchFailed": "Enrichment could not start — retry"
+        },
+        "reasonUnavailable": "Enrichment named no reason for this failure",
+        "miss": {
+          "notFound": "No email found",
+          "workOnly": "Only a work email found — not used",
+          "unverified": "Found an email that failed verification",
+          "invalid": "Found an email that is invalid",
+          "identityUncertain": "Couldn't confirm this is the same person"
+        },
+        "halted": "Enrichment stopped {date} UTC · {reason}",
+        "unavailable": "Enrichment work state unavailable for this batch",
+        "retry": {
+          "button": "Retry batch",
+          "accessibleLabel": "Retry enrichment for the {date} UTC batch",
+          "pending": "Queuing retry…",
+          "status": "Retry status",
+          "success": "Retry queued for {count, plural, one {# candidate} other {# candidates}}.",
+          "replayed": "This retry was already queued for {count, plural, one {# candidate} other {# candidates}}.",
+          "unconfirmed": "We could not confirm whether the retry was queued. Refresh members to see this batch's current state before trying again.",
+          "blocked": {
+            "retryBudget": "Retry is not available for this batch yet.",
+            "recovering": "Recovering an interrupted check.",
+            "batchInProgress": "Finishing this batch.",
+            "nothingToRetry": "Nothing in this batch can be retried.",
+            "notFound": "This batch is no longer available for retry.",
+            "invalidRequest": "Retry eligibility could not be read."
+          },
+          "after": "Retry available after {date} UTC.",
+          "waiting": {
+            "retryAfter": "This batch can be retried after {date} UTC.",
+            "batchInProgress": "This batch is still being checked. Wait for the current work to finish.",
+            "recovering": "This batch is recovering. Refresh members to check its progress."
+          },
+          "error": {
+            "invalidRequest": "The retry request could not be read. Refresh members and try again.",
+            "actorForbidden": "Your membership could not be confirmed. Reload the page.",
+            "notFound": "This batch is no longer available for retry. Refresh members.",
+            "staleGeneration": "This batch has changed. Refresh members before retrying.",
+            "nothingToRetry": "This batch has no failures eligible for retry.",
+            "idempotencyConflict": "This request does not match the earlier retry. Refresh members before trying again."
           }
         }
       },

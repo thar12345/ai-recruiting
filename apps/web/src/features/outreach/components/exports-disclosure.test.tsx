@@ -45,6 +45,7 @@ function view(overrides: Partial<MembersView> = {}): MembersView {
       membersSnapshot([linkedinOnly]),
       { outcome: "unavailable" },
       membersNow,
+      null,
     ),
     exports: {
       status: "available",
@@ -139,6 +140,7 @@ describe("the Exports disclosure", () => {
       membersSnapshot([memberFixture(2, { status: "email_eligible" })]),
       { outcome: "unavailable" },
       membersNow,
+      null,
     );
     renderWithIntl(
       <MembersRefreshProvider pendingMembers={false}>

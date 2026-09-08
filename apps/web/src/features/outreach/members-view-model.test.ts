@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  enrichmentDetailFixture,
+  enrichmentFacetsFixture,
+  enrichmentRetryableBatchFixture,
   memberFixture,
   membersNow,
   membersSnapshot,
 } from "@/test/members-fixture";
+import { projectEnrichmentFacet } from "./enrichment-facet";
 import {
   parseMembersPage,
   toMembersGate,
@@ -20,6 +24,7 @@ describe("persisted Members projection", () => {
       membersSnapshot([memberFixture(1), memberFixture(2)]),
       unavailablePool,
       membersNow,
+      null,
     );
     expect(projected.enrichmentAvailable).toBe(false);
     expect(
@@ -46,7 +51,12 @@ describe("persisted Members projection", () => {
         status_unavailable: 1,
       },
     };
-    const projected = toMembersView(snapshot, unavailablePool, membersNow);
+    const projected = toMembersView(
+      snapshot,
+      unavailablePool,
+      membersNow,
+      null,
+    );
     expect(projected.totals).toEqual(
       expect.arrayContaining([
         { bucket: "failed", count: 1 },
@@ -69,6 +79,7 @@ describe("persisted Members projection", () => {
       ]),
       unavailablePool,
       membersNow,
+      null,
     );
     expect(projected.rows[0]).toMatchObject({
       bucket: "still_finding",
@@ -106,7 +117,7 @@ describe("persisted Members projection", () => {
         summary: { ...snapshot.base.summary, offset: 50 },
       },
     };
-    const view = toMembersView(page, unavailablePool, membersNow);
+    const view = toMembersView(page, unavailablePool, membersNow, null);
     expect(view.rows.map((row) => row.id)).toEqual(
       all.slice(50, 100).map((row) => row.membershipId),
     );
@@ -131,6 +142,7 @@ describe("persisted Members projection", () => {
       },
       unavailablePool,
       membersNow,
+      null,
     );
     expect(empty).toMatchObject({
       total: 101,
@@ -142,7 +154,12 @@ describe("persisted Members projection", () => {
   });
 
   it("does not infer failure or a slow threshold from absent enrichment", () => {
-    const view = toMembersView(membersSnapshot(), unavailablePool, membersNow);
+    const view = toMembersView(
+      membersSnapshot(),
+      unavailablePool,
+      membersNow,
+      null,
+    );
     expect(view.rows[0]).toMatchObject({
       bucket: "still_finding",
       findingMinutes: 20,
@@ -161,6 +178,7 @@ describe("persisted Members projection", () => {
       { ...initial, base: { ...initial.base, campaignStatus: "launched" } },
       unavailablePool,
       membersNow,
+      null,
     );
     expect(view.rows.map((row) => row.bucket)).toEqual([
       "status_unavailable",
@@ -189,7 +207,7 @@ describe("persisted Members projection", () => {
       },
     });
     expect(
-      toMembersView(snapshot, unavailablePool, membersNow).rows[0],
+      toMembersView(snapshot, unavailablePool, membersNow, null).rows[0],
     ).toMatchObject({
       bucket: "failed",
       findingMinutes: null,
@@ -215,7 +233,8 @@ describe("persisted Members projection", () => {
       },
     });
     expect(
-      toMembersView(snapshot, unavailablePool, membersNow).rows[0]?.bucket,
+      toMembersView(snapshot, unavailablePool, membersNow, null).rows[0]
+        ?.bucket,
     ).toBe("status_unavailable");
   });
 
@@ -243,6 +262,7 @@ describe("persisted Members projection", () => {
       }),
       unavailablePool,
       membersNow,
+      null,
     );
     expect(view.rows[0]?.bucket).toBe("bounced");
     expect(view.rows[0]).not.toHaveProperty("personId");
@@ -277,7 +297,7 @@ describe("persisted Members projection", () => {
       },
     };
     expect(
-      toMembersView(snapshot, unavailablePool, membersNow).batches,
+      toMembersView(snapshot, unavailablePool, membersNow, null).batches,
     ).toMatchObject({
       status: "available",
       value: [
@@ -290,13 +310,14 @@ describe("persisted Members projection", () => {
       ],
     });
     expect(
-      toMembersView(snapshot, unavailablePool, membersNow).exports,
+      toMembersView(snapshot, unavailablePool, membersNow, null).exports,
     ).toEqual({ status: "unavailable" });
     expect(
       toMembersView(
         { ...snapshot, exports: { kind: "available", value: [] } },
         unavailablePool,
         membersNow,
+        null,
       ).exports,
     ).toEqual({ status: "available", value: [] });
   });
@@ -306,7 +327,7 @@ describe("persisted Members projection", () => {
       memberFixture(1, { status: "completed" }),
       memberFixture(2),
     ]);
-    const view = toMembersView(snapshot, unavailablePool, membersNow);
+    const view = toMembersView(snapshot, unavailablePool, membersNow, null);
     expect(view.batches).toMatchObject({
       status: "available",
       value: [
@@ -323,10 +344,10 @@ describe("persisted Members projection", () => {
   it("keeps the unknown Ready pool separate from an empty pool", () => {
     const snapshot = membersSnapshot([]);
     expect(
-      toMembersView(snapshot, unavailablePool, membersNow).summary,
+      toMembersView(snapshot, unavailablePool, membersNow, null).summary,
     ).toEqual({ kind: "empty", readyCount: null });
     expect(
-      toMembersView(snapshot, { outcome: "loaded", rows: [] }, membersNow)
+      toMembersView(snapshot, { outcome: "loaded", rows: [] }, membersNow, null)
         .summary,
     ).toEqual({ kind: "empty", readyCount: 0 });
   });
@@ -338,6 +359,7 @@ describe("persisted Members projection", () => {
         { ...snapshot, base: { ...snapshot.base, roleArchived: true } },
         unavailablePool,
         membersNow,
+        null,
       ),
     ).toMatchObject({
       archived: true,
@@ -419,5 +441,147 @@ describe("persisted Members projection", () => {
         view: { ...sequence.view, currentVersion: null },
       }),
     ).toBe("no_sequence");
+  });
+});
+
+describe("Enrichment truth on the row", () => {
+  const membershipId = "10000000-0000-4000-8000-000000000001";
+  function refined(bucket: "failed" | "still_finding") {
+    return membersSnapshot([memberFixture(1)], {
+      enrichment: {
+        kind: "available",
+        value: {
+          members: [
+            {
+              membershipId,
+              baseStatus: "pending_enrichment",
+              summary: { baseStatus: "pending_enrichment", bucket },
+            },
+          ],
+          summary: {
+            failedCount: bucket === "failed" ? 1 : 0,
+            stillFindingCount: bucket === "failed" ? 0 : 1,
+          },
+        },
+      },
+    });
+  }
+  function projection(
+    detail = enrichmentDetailFixture(membershipId),
+    pendingSlowAfterMinutes = 15,
+  ) {
+    return projectEnrichmentFacet(
+      enrichmentFacetsFixture({ pendingSlowAfterMinutes, details: [detail] }),
+    );
+  }
+
+  it("carries Enrichment's failure reason and its recorded tries", () => {
+    const row = toMembersView(
+      refined("failed"),
+      unavailablePool,
+      membersNow,
+      projection(
+        enrichmentDetailFixture(membershipId, {
+          failure: { kind: "work", reasonCode: "provider_credits_exhausted" },
+          currentGenerationAttemptCount: 2,
+        }),
+      ),
+    ).rows[0];
+    expect(row).toMatchObject({
+      bucket: "failed",
+      failureReason: "provider_credits_exhausted",
+      failureAttempts: 2,
+      detailUnavailable: null,
+    });
+  });
+
+  it("keeps a failed row silent when the facet names no reason", () => {
+    expect(
+      toMembersView(
+        refined("failed"),
+        unavailablePool,
+        membersNow,
+        projection(),
+      ).rows[0],
+    ).toMatchObject({ bucket: "failed", failureReason: null });
+  });
+
+  it("adds the slowness signal only past the stored threshold", () => {
+    // The fixture publishes each member twenty minutes before `membersNow`.
+    expect(
+      toMembersView(
+        refined("still_finding"),
+        unavailablePool,
+        membersNow,
+        projection(undefined, 15),
+      ).rows[0],
+    ).toMatchObject({
+      bucket: "still_finding",
+      findingMinutes: 20,
+      slowPending: true,
+    });
+    expect(
+      toMembersView(
+        refined("still_finding"),
+        unavailablePool,
+        membersNow,
+        projection(undefined, 45),
+      ).rows[0]?.slowPending,
+    ).toBe(false);
+  });
+
+  it("reports enrichment unavailable when Publish cannot read a published facet", () => {
+    const view = toMembersView(
+      refined("failed"),
+      unavailablePool,
+      membersNow,
+      null,
+    );
+    expect(view.enrichmentAvailable).toBe(false);
+    expect(view.rows[0]).toMatchObject({
+      // The validated reader's bucket stands; only the detail is unavailable.
+      bucket: "failed",
+      failureReason: null,
+      detailUnavailable: "enrichment",
+    });
+  });
+
+  it("attaches a batch's own enrichment state and nothing else's", () => {
+    const view = toMembersView(
+      refined("failed"),
+      unavailablePool,
+      membersNow,
+      projectEnrichmentFacet(
+        enrichmentFacetsFixture({
+          batches: [
+            enrichmentRetryableBatchFixture({
+              kind: "allowed",
+              expectedGeneration: 3,
+              reasonCode: null,
+              retryAfter: null,
+            }),
+          ],
+        }),
+      ),
+    );
+    expect(
+      view.batches.status === "available"
+        ? view.batches.value[0]?.enrichment?.retry
+        : null,
+    ).toEqual({ kind: "allowed", expectedGeneration: 3 });
+  });
+
+  it("leaves a batch without a facet row explicitly empty", () => {
+    const view = toMembersView(
+      refined("failed"),
+      unavailablePool,
+      membersNow,
+      projectEnrichmentFacet(enrichmentFacetsFixture({ batches: [] })),
+    );
+    expect(
+      view.batches.status === "available"
+        ? view.batches.value[0]?.enrichment
+        : undefined,
+    ).toBeNull();
   });
 });

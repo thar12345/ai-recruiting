@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   loadReadyPoolAction: vi.fn(),
   createHeyReachExportAction: vi.fn(),
   loadHeyReachExportPreviewAction: vi.fn(),
+  retryEnrichmentBatchAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => mocks.router,
@@ -35,6 +36,9 @@ vi.mock("@/features/outreach/heyreach-export-actions", () => ({
 vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
   loadHeyReachExportPreviewAction: mocks.loadHeyReachExportPreviewAction,
 }));
+vi.mock("@/features/outreach/enrichment-actions", () => ({
+  retryEnrichmentBatchAction: mocks.retryEnrichmentBatchAction,
+}));
 
 import {
   membersBatchId,
@@ -53,6 +57,7 @@ import {
   toMembersView,
   type MembersData,
   type MembersView,
+  type MemberView,
 } from "../members-view-model";
 import { MembersCard, MembersSkeleton } from "./members-card";
 
@@ -61,6 +66,7 @@ function view(overrides: Partial<MembersView> = {}): MembersView {
     membersSnapshot(),
     { outcome: "unavailable" },
     membersNow,
+    null,
   );
   return {
     ...initial,
@@ -248,6 +254,7 @@ describe("persisted Members card", () => {
             },
             { outcome: "unavailable" },
             membersNow,
+            null,
           ),
         }}
         gate="open"
@@ -407,6 +414,7 @@ describe("persisted Members card", () => {
       membersSnapshot(),
       { outcome: "unavailable" },
       membersNow,
+      null,
     );
     renderWithIntl(
       <MembersCard data={{ status: "ready", view: initial }} gate="open" />,
@@ -439,6 +447,7 @@ describe("persisted Members card", () => {
       membersSnapshot(),
       { outcome: "unavailable" },
       membersNow,
+      null,
     );
     const rendered = renderWithIntl(
       <MembersCard data={{ status: "ready", view: original }} gate="open" />,
@@ -790,5 +799,101 @@ describe("the real Publish entry", () => {
     ).getAllByRole("button", { name: "Close" });
     fireEvent.click(close!);
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+});
+describe("Enrichment's words on the row", () => {
+  function row(overrides: Partial<MemberView>): MemberView {
+    return {
+      id: "10000000-0000-4000-8000-000000000001",
+      fullName: "Synthetic candidate 1",
+      title: "Engineer",
+      company: "Synthetic Company",
+      otherRoleTitle: null,
+      bucket: "still_finding",
+      blockedReason: null,
+      detailUnavailable: null,
+      findingMinutes: null,
+      slowPending: false,
+      failureReason: null,
+      failureAttempts: 0,
+      missReason: null,
+      exportedAt: null,
+      ...overrides,
+    };
+  }
+  function render(member: MemberView) {
+    renderWithIntl(
+      <MembersCard
+        data={data({ rows: [member], enrichmentAvailable: true })}
+        gate="open"
+      />,
+    );
+  }
+
+  it("PS18 states the pending age with no slowness claim", () => {
+    render(row({ findingMinutes: 4 }));
+    expect(screen.getByText("Finding email")).toBeVisible();
+    expect(screen.getByText(/4 min/u)).toBeVisible();
+    expect(
+      screen.queryByText(/taking longer than usual/u),
+    ).not.toBeInTheDocument();
+  });
+
+  it("PS19 adds the slowness signal the stored threshold justified", () => {
+    render(row({ findingMinutes: 22, slowPending: true }));
+    expect(screen.getByText("22 min · taking longer than usual")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /retry/iu }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("PS20 pairs the pill and words with Enrichment's own line", () => {
+    render(row({ bucket: "failed", failureReason: "provider_rate_limited" }));
+    expect(screen.getByText("Failed")).toBeVisible();
+    expect(screen.getByText("Enrichment failed")).toBeVisible();
+    expect(
+      screen.getAllByText("Crust Data is rate limiting — will retry")[0],
+    ).toBeVisible();
+  });
+
+  it("PS20 counts the tries actually recorded rather than a policy figure", () => {
+    render(
+      row({
+        bucket: "failed",
+        failureReason: "retries_exhausted",
+        failureAttempts: 3,
+      }),
+    );
+    expect(screen.getAllByText("Gave up after 3 tries")[0]).toBeVisible();
+  });
+
+  it("PS20 says the reason is unavailable rather than borrowing one", () => {
+    render(row({ bucket: "failed", failureReason: null }));
+    expect(
+      screen.getAllByText("Enrichment named no reason for this failure")[0],
+    ).toBeVisible();
+  });
+
+  it("PS26 keeps the words and carries the miss reason in Detail", () => {
+    render(row({ bucket: "linkedin_only", missReason: "work_only" }));
+    expect(screen.getByText("No verified email")).toBeVisible();
+    expect(
+      screen.getAllByText("Only a work email found — not used")[0],
+    ).toBeVisible();
+  });
+
+  it("says the detail is unavailable when Enrichment cannot be read", () => {
+    renderWithIntl(
+      <MembersCard
+        data={data({
+          rows: [row({ detailUnavailable: "enrichment" })],
+          enrichmentAvailable: false,
+        })}
+        gate="open"
+      />,
+    );
+    expect(
+      screen.getAllByText("Enrichment details unavailable")[0],
+    ).toBeVisible();
   });
 });

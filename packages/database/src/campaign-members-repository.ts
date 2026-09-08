@@ -437,6 +437,9 @@ export function createCampaignMembersRepository(
         `,
             ),
           );
+          // Exactly the declared facet contract: a reader that validates its
+          // input by exact key set must not be handed this snapshot's paging
+          // operands or the Role it already resolved.
           const facetQuery =
             parsed.base.campaignId === null
               ? null

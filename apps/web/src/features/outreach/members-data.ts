@@ -1,10 +1,17 @@
 import "server-only";
 
-import type { ReadyPoolResult } from "@provena/application";
+import {
+  parseEnrichmentMemberFacets,
+  type ReadyPoolResult,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
+import {
+  projectEnrichmentFacet,
+  type EnrichmentProjection,
+} from "./enrichment-facet";
 import {
   membersPageSize,
   toMembersView,
@@ -18,6 +25,9 @@ export async function loadMembersData(
   const actor = await requireActiveMember();
   let database: Database | undefined;
   try {
+    // createDatabase supplies the Enrichment facet reader itself, bound to the
+    // snapshot's own read-only handle and savepoint; an absent or failing facet
+    // leaves every other snapshot read intact.
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
@@ -46,9 +56,26 @@ export async function loadMembersData(
         /* Independent optional read. */
       }
     }
+    // Publish reads the sibling facet through Enrichment's own parser against
+    // the exact page it asked for. A facet it cannot read is unavailable to
+    // Publish; it never becomes a partial or assumed enrichment state.
+    const { base } = result.snapshot;
+    const parsed =
+      base.campaignId === null
+        ? null
+        : parseEnrichmentMemberFacets(result.snapshot.enrichment, {
+            actorAuthUserId: query.actorAuthUserId,
+            actorMemberId: query.actorMemberId,
+            campaignId: base.campaignId,
+            pageMembershipIds: base.rows.map((row) => row.membershipId),
+          });
+    const enrichment: EnrichmentProjection | null =
+      parsed?.kind === "available"
+        ? projectEnrichmentFacet(parsed.value)
+        : null;
     return {
       status: "ready",
-      view: toMembersView(result.snapshot, readyPool, new Date()),
+      view: toMembersView(result.snapshot, readyPool, new Date(), enrichment),
     };
   } catch {
     return { status: "unavailable" };

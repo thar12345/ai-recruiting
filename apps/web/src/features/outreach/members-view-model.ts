@@ -11,6 +11,13 @@ import {
   type CampaignPublicationExclusionReason,
 } from "@provena/domain";
 
+import {
+  projectEnrichmentMember,
+  type EnrichmentBatchView,
+  type EnrichmentFailureReason,
+  type EnrichmentMissReason,
+  type EnrichmentProjection,
+} from "./enrichment-facet";
 import type { CampaignSequenceData } from "./sequence-view-model";
 
 export const membersPageSize = 50;
@@ -54,6 +61,12 @@ export type MemberView = Readonly<{
   blockedReason: CampaignMemberBlockedReason | null;
   detailUnavailable: "enrichment" | "sending" | null;
   findingMinutes: number | null;
+  /** PS19's signal, read from the stored policy threshold; false while it is unknown. */
+  slowPending: boolean;
+  /** PS20's and PS26's Enrichment-owned lines. Null keeps the row silent rather than guessing. */
+  failureReason: EnrichmentFailureReason | null;
+  failureAttempts: number;
+  missReason: EnrichmentMissReason | null;
   exportedAt: string | null;
 }>;
 export type MembersBatchView = Readonly<{
@@ -71,6 +84,8 @@ export type MembersBatchView = Readonly<{
     fullName: string | null;
     reason: CampaignPublicationExclusionReason;
   }>[];
+  /** Null whenever Enrichment supplies no readable facet for this exact batch. */
+  enrichment: EnrichmentBatchView | null;
 }>;
 export type MembersOptionalView<T> =
   | Readonly<{ status: "available"; value: T }>
@@ -138,8 +153,13 @@ export function toMembersView(
   snapshot: CampaignMembersSnapshot,
   readyPool: ReadyPoolResult,
   now: Date,
+  enrichmentFacet: EnrichmentProjection | null,
 ): MembersView {
   const { base } = snapshot;
+  // A facet the snapshot published but Publish cannot read is unavailable to
+  // Publish. Buckets stay as the validated reader computed them.
+  const enrichmentReadable =
+    snapshot.enrichment.kind === "available" && enrichmentFacet !== null;
   const preLaunch =
     base.campaignStatus === "draft" || base.campaignStatus === "ready";
   const enrichment = new Map(
@@ -164,6 +184,24 @@ export function toMembersView(
       sending:
         sendingRow?.baseStatus === row.status ? sendingRow.summary : null,
     });
+    const findingMinutes =
+      projection.bucket === "still_finding"
+        ? Math.max(
+            0,
+            Math.floor((now.getTime() - row.publishedAt.getTime()) / 60_000),
+          )
+        : null;
+    const awaitingEnrichment =
+      row.status === "pending_enrichment" || row.status === "linkedin_only";
+    const detail = enrichmentFacet?.members.get(row.membershipId) ?? null;
+    const member =
+      enrichmentFacet !== null && detail !== null
+        ? projectEnrichmentMember(
+            detail,
+            enrichmentFacet.pendingSlowAfterMinutes,
+            findingMinutes,
+          )
+        : null;
     return {
       id: row.membershipId,
       fullName: row.fullName,
@@ -172,20 +210,23 @@ export function toMembersView(
       otherRoleTitle: row.otherRoleTitle,
       bucket: projection.bucket,
       blockedReason: row.status === "blocked" ? row.blockedReason : null,
-      // Summary facets carry no detailed reason, attempt, mailbox or threading proof.
-      detailUnavailable:
-        row.status === "pending_enrichment" || row.status === "linkedin_only"
-          ? "enrichment"
-          : !preLaunch &&
-              ["email_eligible", "enrolled", "completed"].includes(row.status)
-            ? "sending"
-            : null,
-      findingMinutes:
-        projection.bucket === "still_finding"
-          ? Math.max(
-              0,
-              Math.floor((now.getTime() - row.publishedAt.getTime()) / 60_000),
-            )
+      // Sending summary facets still carry no mailbox or threading proof.
+      detailUnavailable: awaitingEnrichment
+        ? enrichmentReadable && member !== null
+          ? null
+          : "enrichment"
+        : !preLaunch &&
+            ["email_eligible", "enrolled", "completed"].includes(row.status)
+          ? "sending"
+          : null,
+      findingMinutes,
+      slowPending: member?.slowPending ?? false,
+      failureReason:
+        projection.bucket === "failed" ? (member?.failureReason ?? null) : null,
+      failureAttempts: member?.failureAttempts ?? 0,
+      missReason:
+        projection.bucket === "linkedin_only"
+          ? (member?.missReason ?? null)
           : null,
       exportedAt: row.exportedAt?.toISOString() ?? null,
     };
@@ -239,7 +280,7 @@ export function toMembersView(
       )
       .map((bucket) => ({ bucket, count: snapshot.buckets[bucket] })),
     rows,
-    enrichmentAvailable: snapshot.enrichment.kind === "available",
+    enrichmentAvailable: enrichmentReadable,
     sendingAvailable: snapshot.sending.kind === "available",
     unmatchedReplies:
       snapshot.sending.kind === "available"
@@ -283,6 +324,7 @@ export function toMembersView(
                   ...item,
                   fullName: names.get(item.candidacyId) ?? null,
                 })),
+                enrichment: enrichmentFacet?.batches.get(batch.batchId) ?? null,
               };
             }),
           },

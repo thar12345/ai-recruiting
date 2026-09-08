@@ -17,7 +17,13 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
-import { membersRoleId, membersSnapshot } from "@/test/members-fixture";
+import {
+  enrichmentDetailFixture,
+  enrichmentFacetsFixture,
+  memberFixture,
+  membersRoleId,
+  membersSnapshot,
+} from "@/test/members-fixture";
 import { loadMembersData } from "./members-data";
 
 describe("Members protected snapshot loader", () => {
@@ -45,9 +51,14 @@ describe("Members protected snapshot loader", () => {
       offset: 100,
       limit: 50,
     });
+    // The Enrichment facet reader is createDatabase's own default now, so the
+    // loader passes no reader override. The case below proves the facet still
+    // arrives, rather than this asserting the option that used to carry it.
     expect(mocks.createDatabase).toHaveBeenCalledWith(
       "postgresql://test-only",
-      { runtime: "web" },
+      {
+        runtime: "web",
+      },
     );
     expect(mocks.loadReadyPool).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
@@ -99,5 +110,56 @@ describe("Members protected snapshot loader", () => {
       status: "unavailable",
     });
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Publish's read of the Enrichment facet", () => {
+  const actorAuthUserId = "00000000-0000-4000-8000-000000000101";
+  const actorMemberId = "00000000-0000-4000-8000-000000000102";
+  const membershipId = "10000000-0000-4000-8000-000000000001";
+
+  function snapshotWith(value: unknown) {
+    const snapshot = membersSnapshot([memberFixture(1)]);
+    return {
+      outcome: "loaded",
+      snapshot: {
+        ...snapshot,
+        enrichment: { kind: "available", value },
+      },
+    };
+  }
+
+  beforeEach(() => {
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+  });
+
+  it("reads a facet that matches the exact page it asked for", async () => {
+    mocks.loadCampaignMembersSnapshot.mockResolvedValue(
+      snapshotWith(
+        enrichmentFacetsFixture({
+          pendingSlowAfterMinutes: 25,
+          details: [enrichmentDetailFixture(membershipId)],
+        }),
+      ),
+    );
+    const data = await loadMembersData(membersRoleId, 1);
+    expect(data).toMatchObject({
+      status: "ready",
+      view: { enrichmentAvailable: true },
+    });
+  });
+
+  it("treats a facet it cannot read as unavailable and keeps the rest of the snapshot", async () => {
+    mocks.loadCampaignMembersSnapshot.mockResolvedValue(
+      snapshotWith({ members: [], summary: { failedCount: 0 } }),
+    );
+    const data = await loadMembersData(membersRoleId, 1);
+    expect(data).toMatchObject({
+      status: "ready",
+      view: { enrichmentAvailable: false, total: 1 },
+    });
   });
 });

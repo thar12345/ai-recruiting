@@ -16,6 +16,7 @@ import {
 } from "../members-action-state";
 import { dismissMembersBatchAction } from "../members-actions";
 import type { MembersBatchView, MembersView } from "../members-view-model";
+import { EnrichmentRetry } from "./enrichment-retry";
 import { ExportsDisclosure } from "./exports-disclosure";
 import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { MembersRefresher } from "./members-refresher";
@@ -126,6 +127,14 @@ export function LatestMembersBatch({
     >
       <h4 className="type-label font-medium">{t("latestBatch")}</h4>
       <BatchDetails batch={batch} />
+      {/* PS16a: recovery belongs to the batch summary, so exactly one Retry
+          control exists per batch. The Batches disclosure stays a record --
+          the same reason the batch export lives here rather than in it. */}
+      <EnrichmentRetry
+        batch={batch}
+        roleId={view.roleId}
+        enrichmentAvailable={view.enrichmentAvailable}
+      />
       {/* Published LinkedIn-only members are the only people a batch can
           export. The sheet re-reads who is still awaiting one and says so;
           this count decides only whether the batch offers the decision. */}

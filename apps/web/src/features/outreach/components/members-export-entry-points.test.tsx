@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createHeyReachExportAction: vi.fn(),
   dismissMembersBatchAction: vi.fn(),
+  retryEnrichmentBatchAction: vi.fn(),
   loadHeyReachExportPreviewAction: vi.fn(),
   loadReadyPoolAction: vi.fn(),
   publishCampaignMembersAction: vi.fn(),
@@ -20,6 +21,11 @@ vi.mock("@/features/outreach/members-actions", () => ({
 }));
 // MembersCard mounts the Publish entry, which reaches a server-only action at
 // import time regardless of the gate these cases render.
+// MembersCard reaches the batch Retry control, whose action module is
+// server-only and is resolved at import regardless of what these cases render.
+vi.mock("@/features/outreach/enrichment-actions", () => ({
+  retryEnrichmentBatchAction: mocks.retryEnrichmentBatchAction,
+}));
 vi.mock("@/features/outreach/publish-selection-actions", () => ({
   loadReadyPoolAction: mocks.loadReadyPoolAction,
 }));
@@ -67,6 +73,7 @@ function render(
       membersSnapshot(rows),
       { outcome: "unavailable" },
       membersNow,
+      null,
     ),
     ...overrides,
   };

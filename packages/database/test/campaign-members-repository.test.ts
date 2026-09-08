@@ -746,3 +746,37 @@ describe("M7 bounded detail and declared scope seam", () => {
     });
   });
 });
+describe("facet query", () => {
+  it("supplies exactly the declared contract, with this page's membership ids", async () => {
+    const seen: unknown[] = [];
+    const { port } = setup(base, {
+      enrichment: () => ({
+        loadEnrichmentMemberFacets: async (input) => {
+          seen.push(input);
+          return { kind: "unavailable" };
+        },
+      }),
+      sending: () => ({
+        loadMemberSendingFacets: async (input) => {
+          seen.push(input);
+          return { kind: "unavailable" };
+        },
+      }),
+    });
+    await port.loadCampaignMembersSnapshot(query);
+    // The paging operands and the resolved Role must not reach a reader that
+    // validates its input by exact key set.
+    for (const input of seen)
+      expect(Object.keys(input as object).sort()).toEqual([
+        "actorAuthUserId",
+        "actorMemberId",
+        "campaignId",
+        "pageMembershipIds",
+      ]);
+    expect(seen[0]).toMatchObject({
+      campaignId: id(5),
+      // The protected page this snapshot returned, not the whole scope.
+      pageMembershipIds: [id(10)],
+    });
+  });
+});
