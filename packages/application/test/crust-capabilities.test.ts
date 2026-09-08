@@ -1,0 +1,303 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  crustContactCapabilityFields,
+  crustEndpointPaths,
+  crustKnownResponseFields,
+  crustSearchCapabilityFields,
+  loadCrustCapabilitySummary,
+  parseCrustCapabilitySummary,
+  parseSettleCrustCapabilityProbe,
+  projectCrustCapabilityDiscoveryObservation,
+  type CrustAccountCapabilityInventory,
+  type CrustCapability,
+  type CrustEndpointCapability,
+} from "../src/crust-capabilities.ts";
+
+const observedAt = "2026-09-07T12:00:00.000Z";
+const metadata = {
+  creditsUsed: null,
+  requestId: null,
+  retryAfterMs: null,
+  rateRemaining: null,
+};
+const receipts = [
+  { endpoint: "permissions", httpStatus: 200, metadata },
+  { endpoint: "credits", httpStatus: 200, metadata },
+] as const;
+
+function endpoint(
+  capability: CrustCapability,
+  access: CrustEndpointCapability["access"],
+  rate: number | null,
+  enabled: readonly string[],
+): CrustEndpointCapability {
+  return {
+    capability,
+    path: crustEndpointPaths[capability],
+    access,
+    effectiveRateLimitRpm: rate,
+    fields: crustKnownResponseFields.map((field) => ({
+      field,
+      availability: enabled.includes(field) ? "enabled" : "unknown",
+    })),
+  };
+}
+
+function inventory(
+  patch: Partial<CrustAccountCapabilityInventory["endpoints"]> = {},
+  tokenLimitRpm: number | null = null,
+): CrustAccountCapabilityInventory {
+  return {
+    apiVersion: "2025-11-01",
+    tokenLimitRpm,
+    endpoints: {
+      search: endpoint("search", "granted", 30, crustSearchCapabilityFields),
+      profileEnrich: endpoint(
+        "profile_enrich",
+        "granted",
+        15,
+        crustKnownResponseFields,
+      ),
+      contactEnrichment: endpoint(
+        "contact_enrichment",
+        "granted",
+        10,
+        crustContactCapabilityFields,
+      ),
+      ...patch,
+    },
+  };
+}
+
+function success(value: CrustAccountCapabilityInventory) {
+  return {
+    outcome: "available",
+    value: { inventory: value, creditsRemaining: 350 },
+    receipts,
+  };
+}
+
+describe("shared Crust capability projection", () => {
+  it("keeps Search available when Contact is denied", () => {
+    const projected = projectCrustCapabilityDiscoveryObservation(
+      success(
+        inventory({
+          contactEnrichment: endpoint("contact_enrichment", "denied", 10, []),
+        }),
+      ),
+      observedAt,
+    );
+    expect(projected).toMatchObject({
+      accountObservation: {
+        globalStatus: "connected",
+        globalErrorCode: null,
+        tokenLimitRpm: null,
+        endpoints: {
+          search: { access: "granted", effectiveRateLimitRpm: 30 },
+          contactEnrichment: { access: "denied" },
+        },
+      },
+      searchAdmissionProof: {
+        effectiveRateLimitRpm: 30,
+        tokenLimitRpm: null,
+      },
+      contactObservation: {
+        status: "degraded",
+        errorCode: "provider_not_entitled",
+        admissionProof: null,
+      },
+    });
+  });
+
+  it("keeps B contact admission when Search is denied", () => {
+    const projected = projectCrustCapabilityDiscoveryObservation(
+      success(
+        inventory({
+          search: endpoint("search", "denied", 30, []),
+        }),
+      ),
+      observedAt,
+    );
+    expect(projected).toMatchObject({
+      accountObservation: { globalStatus: "connected" },
+      searchAdmissionProof: null,
+      contactObservation: {
+        status: "connected",
+        errorCode: null,
+        admissionProof: {
+          endpointGranted: true,
+          personalEmailGranted: true,
+          personalEmailStatusGranted: true,
+        },
+      },
+    });
+  });
+
+  it("retains a reported aggregate cap and refuses missing endpoint-rate evidence", () => {
+    const projected = projectCrustCapabilityDiscoveryObservation(
+      success(
+        inventory(
+          {
+            search: endpoint(
+              "search",
+              "granted",
+              null,
+              crustSearchCapabilityFields,
+            ),
+          },
+          12,
+        ),
+      ),
+      observedAt,
+    );
+    expect(projected).toMatchObject({
+      accountObservation: { tokenLimitRpm: 12 },
+      searchAdmissionProof: null,
+      profileAdmissionProof: { tokenLimitRpm: 12 },
+    });
+  });
+
+  it("keeps the settlement bundle exact and fenced to canonical UUIDs", () => {
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      success(inventory()),
+      observedAt,
+    );
+    const command = {
+      connectionId: "00000000-0000-4000-8000-000000000001",
+      probeToken: "00000000-0000-4000-8000-000000000002",
+      correlationId: "00000000-0000-4000-8000-000000000003",
+      observation,
+    };
+    expect(parseSettleCrustCapabilityProbe(command)).toEqual(command);
+    expect(
+      parseSettleCrustCapabilityProbe({ ...command, apiKey: "private" }),
+    ).toBeNull();
+  });
+
+  it("rejects nested proofs that do not exactly match the account observation", () => {
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      success(inventory()),
+      observedAt,
+    );
+    const differentProfile = projectCrustCapabilityDiscoveryObservation(
+      success(
+        inventory({
+          profileEnrich: endpoint(
+            "profile_enrich",
+            "granted",
+            16,
+            crustKnownResponseFields,
+          ),
+        }),
+      ),
+      observedAt,
+    );
+    expect(observation?.searchAdmissionProof).not.toBeNull();
+    expect(differentProfile?.profileAdmissionProof).not.toBeNull();
+    const command = {
+      connectionId: "00000000-0000-4000-8000-000000000001",
+      probeToken: "00000000-0000-4000-8000-000000000002",
+      correlationId: "00000000-0000-4000-8000-000000000003",
+    };
+    expect(
+      parseSettleCrustCapabilityProbe({
+        ...command,
+        observation: {
+          ...observation,
+          searchAdmissionProof: {
+            ...observation?.searchAdmissionProof,
+            effectiveRateLimitRpm: 29,
+          },
+        },
+      }),
+    ).toBeNull();
+    expect(
+      parseSettleCrustCapabilityProbe({
+        ...command,
+        observation: {
+          ...observation,
+          profileAdmissionProof: differentProfile?.profileAdmissionProof,
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("rejects a Contact proof borrowed from a differently entitled account", () => {
+    const granted = projectCrustCapabilityDiscoveryObservation(
+      success(inventory()),
+      observedAt,
+    );
+    const denied = projectCrustCapabilityDiscoveryObservation(
+      success(
+        inventory({
+          contactEnrichment: endpoint("contact_enrichment", "denied", 10, []),
+        }),
+      ),
+      observedAt,
+    );
+    expect(
+      parseSettleCrustCapabilityProbe({
+        connectionId: "00000000-0000-4000-8000-000000000001",
+        probeToken: "00000000-0000-4000-8000-000000000002",
+        correlationId: "00000000-0000-4000-8000-000000000003",
+        observation: {
+          ...denied,
+          contactObservation: granted?.contactObservation,
+        },
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("independent Crust capability read", () => {
+  const summary = {
+    provider: "crust" as const,
+    global: {
+      status: "available" as const,
+      observedAt,
+      creditsRemaining: null,
+      tokenLimitRpm: null,
+    },
+    capabilities: {
+      search: { status: "available" as const, effectiveRateLimitRpm: 30 },
+      profileEnrich: {
+        status: "available" as const,
+        effectiveRateLimitRpm: 15,
+      },
+      contactEnrichment: {
+        status: "denied" as const,
+        effectiveRateLimitRpm: 10,
+      },
+    },
+  };
+
+  it("parses only the safe exact summary", () => {
+    expect(parseCrustCapabilitySummary(summary)).toEqual(summary);
+    expect(
+      parseCrustCapabilitySummary({ ...summary, credential: "private" }),
+    ).toBeNull();
+  });
+
+  it("passes the actor to the protected port and contains failures", async () => {
+    const actor = {
+      actorMemberId: "00000000-0000-4000-8000-000000000010",
+      actorAuthUserId: "00000000-0000-4000-8000-000000000011",
+    };
+    const read = vi.fn().mockResolvedValue(summary);
+    expect(
+      await loadCrustCapabilitySummary(
+        { loadCrustCapabilitySummary: read },
+        actor,
+      ),
+    ).toEqual(summary);
+    expect(read).toHaveBeenCalledWith(actor);
+    read.mockRejectedValueOnce(new Error("private database detail"));
+    expect(
+      await loadCrustCapabilitySummary(
+        { loadCrustCapabilitySummary: read },
+        actor,
+      ),
+    ).toBeNull();
+  });
+});

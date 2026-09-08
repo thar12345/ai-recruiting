@@ -28,7 +28,11 @@ const allowed: FakeCrustContactResponse = {
     ],
   },
 };
-const context = { correlationId: "synthetic", deadline: new Date(30_000) };
+const context = {
+  correlationId: "synthetic",
+  deadline: new Date(30_000),
+  tokenLimitRpm: null,
+};
 
 describe("strict network-free discovery fake", () => {
   it("defaults to disabled contact access and never dispatches a credit read", async () => {

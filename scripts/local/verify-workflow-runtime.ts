@@ -895,7 +895,8 @@ async function openProviderReconcileFixture() {
     try {
       await owner.query("set local role provena_migrator");
       const gate = await owner.query<{ count: string }>(
-        "select count(*)::text as count from app.enrichment_call_gate",
+        `select ((select count(*) from app.enrichment_call_gate) +
+          (select count(*) from app.crust_token_rate_gate))::text as count`,
       );
       if (gate.rows[0]?.count !== "0") throw new Error(failureMessage);
       await owner.query("commit");
@@ -978,6 +979,16 @@ async function openProviderReconcileFixture() {
           await owner.query("reset role");
           await owner.query("set local session_replication_role = origin");
           await owner.query("set local role provena_migrator");
+          // The empty-state preflight established ownership of both lazily
+          // created gates. Servers are quiescent; remove only a settled no-key
+          // discovery row with no pacing, permit, attempt, or work liability.
+          await owner.query(`delete from app.crust_token_rate_gate where singleton
+            and discovery_probe_token is null and discovery_permit_expires_at is null
+            and discovery_token_limit_rpm is null and cooldown_until is null
+            and (last_endpoint is null or last_endpoint='discovery')
+            and next_allowed_at<=clock_timestamp()
+            and not exists(select 1 from app.sourcing_provider_attempts)
+            and not exists(select 1 from app.enrichment_attempts)`);
           // Health evaluation owns a fair cursor even with no candidates. It
           // belongs to this fixture's newly created connection; remove only
           // that cursor after the workers are quiescent, before its FK parent.
@@ -992,8 +1003,7 @@ async function openProviderReconcileFixture() {
             "delete from app.provider_connections where id=any($1::uuid[])",
             [ids],
           );
-          // The empty-state preflight established ownership of a lazily created
-          // no-key recovery gate. Never erase a permit, cooldown, or work liability.
+          // Never erase a contact permit, cooldown, or work liability.
           await owner.query(`delete from app.enrichment_call_gate where singleton
             and permit_id is null and work_item_id is null and claim_token is null
             and acquired_at is null and expires_at is null and last_released_at is null
@@ -1004,7 +1014,8 @@ async function openProviderReconcileFixture() {
             `select ((select count(*) from app.provider_connections where id=any($1::uuid[])) +
               (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])) +
               (select count(*) from app.integration_sync_cursors where provider_connection_id=any($1::uuid[])) +
-              (select count(*) from app.enrichment_call_gate))::text as count`,
+              (select count(*) from app.enrichment_call_gate) +
+              (select count(*) from app.crust_token_rate_gate))::text as count`,
             [ids],
           );
           if (residue.rows[0]?.count !== "0") throw new Error(failureMessage);

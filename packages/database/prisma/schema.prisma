@@ -1122,22 +1122,23 @@ model idempotency_records {
 }
 
 model import_rows {
-  id                       String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  import_id                String                     @db.Uuid
-  row_number               Int
-  raw_json                 Json?
-  normalized_json          Json?
-  status                   work_status                @default(pending)
-  error_code               String?
-  person_id                String?                    @db.Uuid
-  candidacy_id             String?                    @db.Uuid
-  suppression_id           String?                    @db.Uuid
-  processed_at             DateTime?                  @db.Timestamptz(6)
-  candidacies              candidacies?               @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  imports                  imports                    @relation(fields: [import_id], references: [id], onUpdate: NoAction)
-  people                   people?                    @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  company_suppressions     company_suppressions?      @relation(fields: [suppression_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  person_profile_snapshots person_profile_snapshots[]
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  import_id                  String                       @db.Uuid
+  row_number                 Int
+  raw_json                   Json?
+  normalized_json            Json?
+  status                     work_status                  @default(pending)
+  error_code                 String?
+  person_id                  String?                      @db.Uuid
+  candidacy_id               String?                      @db.Uuid
+  suppression_id             String?                      @db.Uuid
+  processed_at               DateTime?                    @db.Timestamptz(6)
+  candidacies                candidacies?                 @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  imports                    imports                      @relation(fields: [import_id], references: [id], onUpdate: NoAction)
+  people                     people?                      @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  company_suppressions       company_suppressions?        @relation(fields: [suppression_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  person_profile_snapshots   person_profile_snapshots[]
+  sourcing_provider_attempts sourcing_provider_attempts[]
 
   @@unique([import_id, row_number], map: "import_rows_import_row_key")
   @@index([import_id, status], map: "import_rows_import_status_idx")
@@ -1815,6 +1816,7 @@ model provider_connections {
   sending_outbound_evidence_acknowledgements                                                sending_outbound_evidence_acknowledgements[]
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
+  sourcing_provider_attempts                                                                sourcing_provider_attempts[]
   submission_decisions                                                                      submission_decisions[]
   suppression_events                                                                        suppression_events[]
   webhook_dedupe_keys                                                                       webhook_dedupe_keys[]
@@ -2527,6 +2529,7 @@ model sourcing_runs {
   failure_code                                                                                   String?
   failure_detail                                                                                 String?
   review_bulk_operations                                                                         review_bulk_operations[]
+  sourcing_provider_attempts                                                                     sourcing_provider_attempts[]
   sourcing_run_results                                                                           sourcing_run_results[]
   company_brain_versions                                                                         company_brain_versions?        @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_feedback_reviews_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews strategy_feedback_reviews?     @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews", fields: [strategy_feedback_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_runs_feedback_review_id_fkey")
@@ -4006,6 +4009,83 @@ enum company_fact_source {
   crunchbase
   web_research
   member
+
+  @@schema("app")
+}
+
+/// Immutable A-owned evidence for paid Crust search and profile calls.
+model sourcing_provider_attempts {
+  id                     String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id String                        @db.Uuid
+  provider               String                        @default("crust")
+  endpoint               String
+  work_kind              String
+  work_id                String                        @db.Uuid
+  sourcing_run_id        String?                       @db.Uuid
+  import_row_id          String?                       @db.Uuid
+  generation             BigInt
+  attempt_number         Int
+  idempotency_key        String
+  request_hash           String
+  request_cardinality    Int
+  max_credits_milli      BigInt
+  state                  String                        @default("reserved")
+  claim_token            String                        @db.Uuid
+  permit_id              String                        @db.Uuid
+  lease_expires_at       DateTime                      @db.Timestamptz(6)
+  possible_dispatch_at   DateTime?                     @db.Timestamptz(6)
+  completed_at           DateTime?                     @db.Timestamptz(6)
+  provider_request_id    String?
+  credits_used_milli     BigInt?
+  usage_outcome          String?
+  error_code             String?
+  created_at             DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at             DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  endpoint_call_gates    sourcing_endpoint_call_gates?
+  provider_connections   provider_connections          @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sourcing_provider_attempts_connection_fkey")
+  import_rows            import_rows?                  @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_runs          sourcing_runs?                @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@unique([provider_connection_id, idempotency_key], map: "sourcing_provider_attempts_connection_idempotency_key")
+  @@unique([work_kind, work_id, generation, endpoint, attempt_number], map: "sourcing_provider_attempts_owner_number_key")
+  @@unique([id, endpoint, work_id, generation, claim_token, permit_id], map: "sourcing_provider_attempts_permit_scope_key")
+  @@index([sourcing_run_id, generation, endpoint, attempt_number], map: "sourcing_provider_attempts_run_idx", where: raw("(sourcing_run_id IS NOT NULL)"))
+  @@index([import_row_id, generation, endpoint, attempt_number], map: "sourcing_provider_attempts_import_idx", where: raw("(import_row_id IS NOT NULL)"))
+  @@index([state, lease_expires_at, id], map: "sourcing_provider_attempts_state_lease_idx")
+  @@index([provider_connection_id, id], map: "sourcing_provider_attempts_connection_idx")
+  @@schema("app")
+}
+
+/// Independently paced physical permits for A-owned Crust endpoints.
+model sourcing_endpoint_call_gates {
+  endpoint         String                      @id
+  permit_id        String?                     @db.Uuid
+  attempt_id       String?                     @db.Uuid
+  work_id          String?                     @db.Uuid
+  generation       BigInt?
+  claim_token      String?                     @db.Uuid
+  acquired_at      DateTime?                   @db.Timestamptz(6)
+  expires_at       DateTime?                   @db.Timestamptz(6)
+  last_released_at DateTime?                   @db.Timestamptz(6)
+  next_allowed_at  DateTime                    @default(dbgenerated("'-infinity'::timestamp with time zone")) @db.Timestamptz(6)
+  cooldown_until   DateTime?                   @db.Timestamptz(6)
+  attempt          sourcing_provider_attempts? @relation(fields: [attempt_id, endpoint, work_id, generation, claim_token, permit_id], references: [id, endpoint, work_id, generation, claim_token, permit_id], onUpdate: NoAction, map: "sourcing_endpoint_call_gates_attempt_fkey")
+
+  @@unique([attempt_id, endpoint, work_id, generation, claim_token, permit_id], map: "sourcing_endpoint_call_gates_attempt_scope_key")
+  @@schema("app")
+}
+
+/// Account-wide Crust token pacing; every endpoint locks this row.
+model crust_token_rate_gate {
+  singleton                   Boolean   @id @default(true)
+  last_admission_id           String?   @db.Uuid
+  last_endpoint               String?
+  last_admitted_at            DateTime? @db.Timestamptz(6)
+  next_allowed_at             DateTime  @default(dbgenerated("'-infinity'::timestamp with time zone")) @db.Timestamptz(6)
+  cooldown_until              DateTime? @db.Timestamptz(6)
+  discovery_probe_token       String?   @db.Uuid
+  discovery_permit_expires_at DateTime? @db.Timestamptz(6)
+  discovery_token_limit_rpm   Decimal?  @db.Decimal
 
   @@schema("app")
 }

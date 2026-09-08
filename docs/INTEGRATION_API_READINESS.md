@@ -2,7 +2,7 @@
 
 - Status: mixed current-boundary and future-provider readiness dossier
 - Last verified: 2026-09-07 for the A5 sourcing request/profile/scoring contracts
-  and inert Crustdata probe; 2026-09-04 for the checked A4 Strategy generation,
+  and shared provider-free Crust capability/pacing controls; 2026-09-04 for the checked A4 Strategy generation,
   review, confirmation-only agent, and default-off OpenAI adapter paths;
   2026-09-03 for A3 Company Brain; 2026-09-02 for the Instantly observation;
   2026-08-30 elsewhere
@@ -121,6 +121,23 @@ manual probe. It does not add an executable compiler, database writer, workflow
 event, production client or feature gate. The rest of this dossier remains
 implementation input for future provider slices and must not be read as evidence
 that a target integration is wired.
+
+A5-02 replaces Contact-only account discovery in the existing reconciler and
+publication preflight with one neutral, bounded Search/Profile/Contact inventory
+plus credits read. Missing `CRUSTDATA_API_KEY` remains inert. Validated evidence
+is stored as independent current proofs, legacy Contact consumers keep their
+existing DTO, and a reported aggregate token cap is coordinated across free
+discovery, future A endpoints and B Contact calls without merging their physical
+permits or business budgets. Discovery stages one exact expiring permit on the
+shared token row, blocking all credentialed A/B admissions across both account
+reads. The transport paces the second read from the first read's actual dispatch
+using the strictest durable or newly observed cap, honors a successful first
+read's Retry-After before the second dispatch, and refuses when either boundary
+cannot fit the shared deadline. A successful Retry-After also extends the
+same shared A/B cooldown, and the retained legacy Contact adapter/settlement
+uses the same cap and exact permit lifecycle. Settings can read the three capability outcomes
+independently. No Sourcing Run, Search/Profile call, new workflow registration,
+provider activation or live account request is added by this slice.
 
 ### V1 integration responsibilities
 
@@ -636,7 +653,7 @@ descriptions disabled in Search but enabled in Profile Enrich; its photo field i
 enabled but nullable. This is dated response-entitlement evidence, not proof for
 the workflows-selected key and not a filter grant. A5 therefore keeps
 descriptions in the searchable compatibility matrix while excluding them from
-the unconditional request projection. A5-02 must obtain fresh selected-key
+the unconditional request projection. A5-02 obtains fresh selected-key
 endpoint/projection proof before a paid call, and A5-15 must calibrate actual
 sparse-profile scoring quality before activation.
 

@@ -446,6 +446,9 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
             [connectionId],
           );
           await owner.query(
+            "delete from app.crust_token_rate_gate where singleton",
+          );
+          await owner.query(
             "delete from app.members where id=$1::uuid and auth_user_id=$2::uuid",
             [memberId, authId],
           );

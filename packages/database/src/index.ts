@@ -249,3 +249,7 @@ export {
   createEnrichmentConnectionRepository,
   createEnrichmentDiscoveryProbeRepository,
 } from "./enrichment-connection-repository.ts";
+export {
+  createCrustCapabilityRepository,
+  type CrustCapabilityRepository,
+} from "./crust-capability-repository.ts";

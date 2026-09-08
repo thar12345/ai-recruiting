@@ -2,7 +2,10 @@
 
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
 import { Inngest } from "inngest";
-import type { ContactEnrichmentDiscoveryPort } from "@provena/application";
+import {
+  crustKnownResponseFields,
+  type CrustCapabilityDiscoveryPort,
+} from "@provena/application";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -51,11 +54,11 @@ class FakeReconcileDatabase implements ReconcileProviderDatabase {
       outcome: "healthy",
       sendingInboxId,
     }));
-  reserveEnrichmentDiscoveryProbe = vi
-    .fn<ReconcileProviderDatabase["reserveEnrichmentDiscoveryProbe"]>()
+  reserveCrustCapabilityProbe = vi
+    .fn<ReconcileProviderDatabase["reserveCrustCapabilityProbe"]>()
     .mockResolvedValue({ outcome: "unavailable" });
-  settleEnrichmentDiscoveryProbe = vi
-    .fn<ReconcileProviderDatabase["settleEnrichmentDiscoveryProbe"]>()
+  settleCrustCapabilityProbe = vi
+    .fn<ReconcileProviderDatabase["settleCrustCapabilityProbe"]>()
     .mockResolvedValue({ outcome: "unavailable" });
   latchEnrichmentDiscoveryBilling = vi
     .fn<ReconcileProviderDatabase["latchEnrichmentDiscoveryBilling"]>()
@@ -146,7 +149,7 @@ describe("reconcile provider", () => {
   function reconciler(
     provider: FakeSendingInfrastructureProvider | null,
     target: ReconcileProviderDatabase = database,
-    discovery?: ContactEnrichmentDiscoveryPort,
+    discovery?: CrustCapabilityDiscoveryPort,
   ) {
     return createReconcileProvider(
       new Inngest({ id: "reconcile-provider-test", isDev: true }),
@@ -363,7 +366,7 @@ describe("reconcile provider", () => {
       correlationId,
     });
   });
-  function discovery(billing = false): ContactEnrichmentDiscoveryPort {
+  function discovery(billing = false): CrustCapabilityDiscoveryPort {
     const metadata = {
       creditsUsed: billing ? 1.25 : null,
       requestId: "synthetic-private-diagnostic",
@@ -375,10 +378,42 @@ describe("reconcile provider", () => {
       discover: vi.fn().mockResolvedValue({
         outcome: "available",
         value: {
-          personalEmailGranted: true,
-          personalEmailStatusGranted: true,
-          effectiveRateLimitRpm: null,
-          tokenLimitRpm: null,
+          inventory: {
+            apiVersion: "2025-11-01",
+            tokenLimitRpm: null,
+            endpoints: {
+              search: {
+                capability: "search",
+                path: "/person/search",
+                access: "granted",
+                effectiveRateLimitRpm: 30,
+                fields: crustKnownResponseFields.map((field) => ({
+                  field,
+                  availability: "enabled",
+                })),
+              },
+              profileEnrich: {
+                capability: "profile_enrich",
+                path: "/person/enrich",
+                access: "granted",
+                effectiveRateLimitRpm: 15,
+                fields: crustKnownResponseFields.map((field) => ({
+                  field,
+                  availability: "enabled",
+                })),
+              },
+              contactEnrichment: {
+                capability: "contact_enrichment",
+                path: "/person/contact/enrich",
+                access: "granted",
+                effectiveRateLimitRpm: 15,
+                fields: crustKnownResponseFields.map((field) => ({
+                  field,
+                  availability: "enabled",
+                })),
+              },
+            },
+          },
           creditsRemaining: null,
         },
         receipts: [
@@ -393,7 +428,7 @@ describe("reconcile provider", () => {
     };
   }
   function admitDiscovery() {
-    database.reserveEnrichmentDiscoveryProbe.mockImplementation(
+    database.reserveCrustCapabilityProbe.mockImplementation(
       async (command) => ({
         outcome: "admitted",
         lease: {
@@ -401,10 +436,11 @@ describe("reconcile provider", () => {
           probeToken: command.probeToken,
           startedAt: start.toISOString(),
           expiresAt: new Date(start.valueOf() + 30_000).toISOString(),
+          tokenLimitRpm: null,
         },
       }),
     );
-    database.settleEnrichmentDiscoveryProbe.mockResolvedValue({
+    database.settleCrustCapabilityProbe.mockResolvedValue({
       outcome: "recorded",
     });
     database.latchEnrichmentDiscoveryBilling.mockResolvedValue({
@@ -439,7 +475,7 @@ describe("reconcile provider", () => {
       const sending = vi.spyOn(database, "recordProviderConnectionProbe");
       const mutation = billing
         ? database.latchEnrichmentDiscoveryBilling
-        : database.settleEnrichmentDiscoveryProbe;
+        : database.settleCrustCapabilityProbe;
       mutation.mockRejectedValueOnce(new Error("synthetic-private-db-error"));
       const run = inngestCheckpoints({
         function: reconciler(null, database, provider),
@@ -471,7 +507,7 @@ describe("reconcile provider", () => {
       expect(sending).toHaveBeenCalledTimes(1);
       expect((await run.run()).error).toBeUndefined();
       expect(provider.discover).toHaveBeenCalledTimes(1);
-      expect(database.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+      expect(database.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
       expect(mutation).toHaveBeenCalledTimes(2);
       expect(mutation.mock.calls[1]).toEqual(mutation.mock.calls[0]);
       expect(sending).toHaveBeenCalledTimes(1);
@@ -502,10 +538,10 @@ describe("reconcile provider", () => {
       kind: "step",
       error: undefined,
     });
-    expect(database.settleEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+    expect(database.settleCrustCapabilityProbe).toHaveBeenCalledTimes(1);
     expect((await run.run()).error).toBeUndefined();
     expect(provider.discover).toHaveBeenCalledTimes(1);
-    expect(database.settleEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+    expect(database.settleCrustCapabilityProbe).toHaveBeenCalledTimes(1);
     expect(sending).toHaveBeenCalledTimes(2);
   });
 });

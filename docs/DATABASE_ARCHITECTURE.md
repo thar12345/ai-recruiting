@@ -1,6 +1,6 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive provider prompts. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and production A4 provider activation remain inactive.<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, A4 Strategy generation/review/agent work, and A5-02's shared Crust account-capability evidence plus durable Search/Profile pacing foundations. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and production A4/Crust provider activation remain inactive.<br>
 **Last updated:** September 7, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
@@ -25,6 +25,11 @@ message, turn, source, and full-after-state proposal records are retained with
 the Role, including while archived. The internal readiness lock is present for
 a future A5 start transaction, but no Sourcing Run command uses it. A4 stores
 fixed reviewed production prompt provenance but activates no prompt or provider.
+A5-02 owns a neutral, leased Crust account observation; independent Search,
+Profile and legacy Contact proof projections; A-only attempt/endpoint permit
+ledgers; and one aggregate token-rate row shared with B's existing Contact
+permit. These controls authorize no A call until a later business wrapper binds
+them to an exact Run/import owner, budget and generation.
 These checked contracts do not prove hosted Auth or provider activation; other
 slices continue to make forward-only schema changes when implementation reveals
 a correction.
@@ -709,6 +714,19 @@ Indexes: `(role_id, run_number DESC)`, `(status, created_at)`. A partial UQ on `
 
 A5 contract version 1 freezes one indexed Crust Search response per ordinary Run, with `limit = requested_batch_size`, no automatic cursor request and no refill after local exclusions. The Run stores separate canonical Filter and complete request hashes, one UTC as-of date, the exact projection/sort/exclusion snapshot, API/mapping/compiler/capability versions and scoring/cost-policy pins. Historical identity exclusions are bounded by the lower of fresh provider evidence and 5,000 entries, with a 256 KiB serialized-request ceiling; overflow refuses as `exclusion_capacity_reached` rather than truncating. Search is priced in integer milli-credits: 30 per requested result reserved before the call and actual/unknown usage retained afterward. An ordinary Run has no automatic replacement; a Member may authorize at most one separately priced replacement without releasing an earlier unknown reservation. `qualified_count` always means distinct eligible net-new Tier 1/2 evaluations; only a fully successful Crust completion may use `<20` to trigger expansion.
 
+Revision `20260908020500_share_crust_capability_controls` materializes only the
+shared capability/control foundation. `sourcing_provider_attempts` is immutable,
+owner- and generation-fenced evidence for future Search/Profile calls;
+`sourcing_endpoint_call_gates` holds independent `search` and `profile`
+physical permits; and singleton `crust_token_rate_gate` applies a reported
+account token cap across those A endpoints, free discovery and B Contact calls.
+An observed null cap still takes the row lock but adds no aggregate spacing.
+The paid lock order is business ancestors, endpoint-specific permit, aggregate
+token row, canonical Crust connection, then attempt/effect. A release requires
+the exact endpoint, attempt, owner, generation, claim and permit identities.
+These internal A helpers have no runtime grant in A5-02, so no Search/Profile
+provider call is reachable yet.
+
 Draft-to-Active activation for sourcing is an explicit protected Member command. It checks the exact approved current Role Brain, supported Company Brain and reviewed Strategy in the transition transaction, changes only the Role lifecycle state, and appends an audit. It does not require Slack or sending readiness, start a campaign, request copy, or call a provider. Ordinary edits after a Run starts do not reinterpret that Run's immutable inputs; later starts must use the new exact approvals. A first Crust Run needs no feedback review. Every later Crust Run requires an accepted review of the preceding Crust completion, including an explicitly accepted no-change result; imports neither satisfy nor consume that prerequisite.
 
 #### `people`
@@ -1196,6 +1214,32 @@ probe replay neither renews proof nor clears a billing stop.
 read of health and known/unknown credits, with cohort figures unavailable until
 their own projection lands. No new table, Prisma model or backup classification
 is introduced; the connection and its bounded state remain exported.
+
+Revision `20260908020500_share_crust_capability_controls` keeps that same lease,
+cadence, billing latch, credential and connection row while replacing the live
+probe with one bounded account endpoint inventory plus credits read. Owned keys
+`crustAccountObservationV1`, `sourcingSearchAdmissionV1` and
+`sourcingProfileAdmissionV1` sit beside the unchanged
+`contactEnrichmentObservationV1` and `contactEnrichmentAdmissionV1` wire.
+Global authentication, balance, billing and revocation evidence clears every
+usable proof; an endpoint or required-field denial clears only that endpoint's
+proof. The protected capability summary reports Search, Profile and Contact
+independently from current usable proof and returns no credential, raw provider
+payload or claim identity. Legacy Contact admission and Settings health derive
+from the nested Contact observation, while the connection's status/error
+columns remain account-global. Shared settlement can tighten a newly observed
+aggregate token boundary only by taking the token row before the connection;
+reservation stages an exact expiring discovery permit on that row so every
+other credentialed A/B admission waits across both account reads. The transport
+paces its second read from the first dispatch using the stricter durable or
+newly observed cap. Normal settlement clears the permit and advances the
+boundary from settlement; missing or terminal settlement lets the permit
+expire. A successful Retry-After also extends the shared A/B cooldown. The
+legacy Contact-only compatibility settlement takes the same token-before-
+connection prefix, finalizes only its exact staged permit and clears rather than
+manufactures A proof keys; both discovery transports honor a successful first
+read's Retry-After before their second dispatch. A billing latch keeps a disconnected configuration
+disconnected while still exposing `provider_discovery_billed` as its reason.
 
 Dynamic provider credentials use protected Supabase Vault access under [ADR 0003](./adr/0003-provider-credential-storage.md); `credential_secret_ref` is opaque `text` at this table boundary. The current Vault adapter may store a UUID-form reference, but consumers must not assume that format because AWS Secrets Manager remains the port-compatible contingency. The Vault Public Alpha restore/root-key gate must pass before live tokens. Static boot secrets remain in platform environment stores.
 

@@ -1867,7 +1867,7 @@
         },
         "crust": {
           "name": "Crust Data",
-          "description": "Personal-email lookup for published candidates.",
+          "description": "Candidate search, professional-profile lookup, and personal-email lookup.",
           "retryConnection": "Check the provider configuration. Provena will retry this connection automatically.",
           "retryBatch": "Retry the batch from the Role's Outreach tab once this is fixed.",
           "figuresTitle": "Verified personal email rate",
@@ -1894,7 +1894,41 @@
           },
           "creditsUnavailable": "Credits remaining are temporarily unavailable.",
           "creditsNotReported": "Credits not reported.",
-          "creditsRemaining": "{count, number} credits remaining."
+          "creditsRemaining": "{count, number} credits remaining.",
+          "capabilities": {
+            "title": "Account capabilities",
+            "unavailable": "Capability status is temporarily unavailable. Contact enrichment health is unaffected.",
+            "stale": "The last capability check is stale. Paid work waits for a fresh check.",
+            "notConfigured": "Capabilities have not been checked because Crust Data is not configured.",
+            "checkedUnknown": "Capabilities were checked, but the check time was not reported.",
+            "checkedAt": "Capabilities checked {date}.",
+            "rate": "Up to {count, number} requests per minute.",
+            "statuses": {
+              "available": "Available",
+              "denied": "Not enabled",
+              "stale": "Check stale",
+              "not_configured": "Not configured",
+              "unavailable": "Unavailable"
+            },
+            "details": {
+              "available": "Rate limit not reported.",
+              "denied": "This capability is not enabled on the account.",
+              "stale": "A fresh account check is required before use.",
+              "not_configured": "No provider credential is configured.",
+              "unavailable": "This capability could not be read."
+            },
+            "rows": {
+              "search": {
+                "name": "Candidate search"
+              },
+              "profileEnrich": {
+                "name": "Professional-profile lookup"
+              },
+              "contactEnrichment": {
+                "name": "Contact enrichment"
+              }
+            }
+          }
         }
       }
     },

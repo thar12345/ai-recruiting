@@ -175,6 +175,7 @@ export async function runCrustDataProbe(
   const context = () => ({
     correlationId: "manual-crust-probe",
     deadline: new Date(deps.now() + 30_000),
+    tokenLimitRpm: null,
   });
   const observed = await createCrustAccountDiscovery({
     apiKey,

@@ -154,6 +154,7 @@ const fixtureRowIncrements = Object.freeze({
   "app.enrichment_work_items": 1n,
   "app.enrichment_attempts": 1n,
   "app.enrichment_call_gate": 1n,
+  "app.crust_token_rate_gate": 1n,
   "app.provider_connections": 1n,
   "app.companies": 2n,
   "app.company_brain_items": 1n,
@@ -170,6 +171,9 @@ const fixtureRowIncrements = Object.freeze({
   "app.role_brains": 2n,
   "app.roles": 2n,
   "app.strategies": 2n,
+  "app.sourcing_endpoint_call_gates": 1n,
+  "app.sourcing_provider_attempts": 1n,
+  "app.sourcing_runs": 1n,
   "app.strategy_agent_turns": 1n,
   "app.strategy_ai_submission_buckets": 3n,
   "app.strategy_approvals": 2n,
@@ -312,6 +316,10 @@ async function runSmoke(): Promise<void> {
   const modernCompanyBrainVersionId = randomUUID();
   const modernCompanyBrainItemId = randomUUID();
   const modernStrategyId = randomUUID();
+  const sourcingRunId = randomUUID();
+  const sourcingAttemptId = randomUUID();
+  const sourcingClaimToken = randomUUID();
+  const sourcingPermitId = randomUUID();
   const generationIdempotencyKey = randomUUID();
   const generationCorrelationId = randomUUID();
   const generationDispatchToken = randomUUID();
@@ -1242,6 +1250,58 @@ async function runSmoke(): Promise<void> {
         source,
         enrichmentFixture,
       );
+      if (modernExpectation === undefined) fail();
+      await source.query(
+        `insert into app.sourcing_runs(
+           id,role_id,run_number,source,strategy_version_id,
+           role_brain_version_id,company_brain_version_id,requested_by_member_id
+         ) values($1::uuid,$2::uuid,1,'crust_search',$3::uuid,$4::uuid,$5::uuid,$6::uuid)`,
+        [
+          sourcingRunId,
+          modernRoleId,
+          modernExpectation.strategy.appliedVersionId,
+          modernRoleBrainVersionId,
+          modernCompanyBrainVersionId,
+          modernMemberId,
+        ],
+      );
+      await source.query(
+        `insert into app.sourcing_provider_attempts(
+           id,provider_connection_id,endpoint,work_kind,work_id,sourcing_run_id,
+           generation,attempt_number,idempotency_key,request_hash,request_cardinality,
+           max_credits_milli,state,claim_token,permit_id,lease_expires_at,
+           possible_dispatch_at,completed_at,usage_outcome,error_code
+         ) values(
+           $1::uuid,$2::uuid,'search','sourcing_run',$3::uuid,$3::uuid,
+           0,1,$4,repeat('d',64),1,1000,'unknown',$5::uuid,$6::uuid,
+           clock_timestamp()+interval '1 day',clock_timestamp(),clock_timestamp(),
+           'unknown','provider_unavailable'
+         )`,
+        [
+          sourcingAttemptId,
+          enrichmentFixture.providerId,
+          sourcingRunId,
+          `recovery-smoke:${sourcingAttemptId}`,
+          sourcingClaimToken,
+          sourcingPermitId,
+        ],
+      );
+      await source.query(
+        `insert into app.sourcing_endpoint_call_gates(
+           endpoint,permit_id,attempt_id,work_id,generation,claim_token,
+           acquired_at,expires_at,next_allowed_at
+         ) values(
+           'search',$1::uuid,$2::uuid,$3::uuid,0,$4::uuid,
+           clock_timestamp(),clock_timestamp()+interval '1 day',
+           clock_timestamp()+interval '1 day'
+         )`,
+        [
+          sourcingPermitId,
+          sourcingAttemptId,
+          sourcingRunId,
+          sourcingClaimToken,
+        ],
+      );
       await source.query("set constraints all immediate");
       await source.query("commit");
       enrichmentExpectation = expected;
@@ -1405,6 +1465,21 @@ async function runSmoke(): Promise<void> {
           try {
             await source.query(
               "set local session_replication_role = 'replica'",
+            );
+            await source.query(
+              "delete from app.sourcing_endpoint_call_gates where attempt_id=$1::uuid",
+              [sourcingAttemptId],
+            );
+            await source.query(
+              "delete from app.sourcing_provider_attempts where id=$1::uuid",
+              [sourcingAttemptId],
+            );
+            await source.query(
+              "delete from app.crust_token_rate_gate where singleton",
+            );
+            await source.query(
+              "delete from app.sourcing_runs where id=$1::uuid",
+              [sourcingRunId],
             );
             if (enrichmentExpectation !== undefined)
               await cleanEnrichmentRecoveryFixture(source, enrichmentFixture);

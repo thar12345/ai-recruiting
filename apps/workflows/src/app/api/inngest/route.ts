@@ -34,7 +34,7 @@ import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-o
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
-import { createContactEnrichmentDiscovery } from "../../../lib/contact-enrichment";
+import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
@@ -121,7 +121,7 @@ function createHandlers(config: WorkflowsConfig) {
   const sendingReleaseCampaign = createSendingReleaseCampaign(config, {
     fetchApi: fetch,
   });
-  const enrichmentDiscovery = createContactEnrichmentDiscovery(config, {
+  const crustDiscovery = createWorkflowCrustCapabilityDiscovery(config, {
     fetchApi: fetch,
   });
   const strategyAi = createStrategyAiPorts(config);
@@ -175,13 +175,13 @@ function createHandlers(config: WorkflowsConfig) {
         createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
-        createEnrichPublication(client, database, enrichmentDiscovery),
+        createEnrichPublication(client, database, crustDiscovery),
         createReconcileProvider(
           client,
           database,
           sendingInfrastructure,
           undefined,
-          enrichmentDiscovery,
+          crustDiscovery,
         ),
         createReconcileSending(
           client,

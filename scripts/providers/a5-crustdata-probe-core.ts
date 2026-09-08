@@ -1,5 +1,5 @@
 import type {
-  ContactEnrichmentCallContext,
+  ContactEnrichmentDiscoveryContext,
   ContactEnrichmentDiscoveryOutcome,
   ContactEnrichmentDiscoveryPort,
 } from "@provena/application";
@@ -120,9 +120,10 @@ export async function runA5CrustProbe(
   }
   if (!apiKey?.trim())
     return { exitCode: 2, report: report("provider_not_configured") };
-  const context: ContactEnrichmentCallContext = {
+  const context: ContactEnrichmentDiscoveryContext = {
     correlationId: "manual-a5-crust-capability-probe",
     deadline: new Date(dependencies.now() + 30_000),
+    tokenLimitRpm: null,
   };
   const observed = await dependencies.createDiscovery(apiKey).discover(context);
   const safe = safeDiscovery(observed);

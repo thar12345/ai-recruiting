@@ -2,8 +2,8 @@ import "server-only";
 
 import {
   unavailableContactEnrichmentDiscovery,
-  type ContactEnrichmentCallContext,
   type ContactEnrichmentAccountAccess,
+  type ContactEnrichmentDiscoveryContext,
   type ContactEnrichmentDiscoveryEndpoint,
   type ContactEnrichmentDiscoveryErrorCode,
   type ContactEnrichmentDiscoveryOutcome,
@@ -24,6 +24,7 @@ export type CrustAccountDiscoveryOptions = Readonly<{
   fetchApi: typeof fetch;
   now?: () => number;
   random?: () => number;
+  wait?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
 }>;
 
 const urls = Object.freeze({
@@ -31,6 +32,25 @@ const urls = Object.freeze({
     "https://api.crustdata.com/account/endpoints?path=/person/contact/enrich",
   credits: "https://api.crustdata.com/account/credits",
 });
+
+function waitFor(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DeadlineError());
+      return;
+    }
+    const timer = setTimeout(done, milliseconds);
+    function done() {
+      signal.removeEventListener("abort", aborted);
+      resolve();
+    }
+    function aborted() {
+      clearTimeout(timer);
+      reject(new DeadlineError());
+    }
+    signal.addEventListener("abort", aborted, { once: true });
+  });
+}
 
 /**
  * At most two free GETs under one ten-second deadline; construction is inert.
@@ -46,7 +66,7 @@ export function createCrustAccountDiscovery(
   return Object.freeze({
     provider: "crust",
     discover: async (
-      context: ContactEnrichmentCallContext,
+      context: ContactEnrichmentDiscoveryContext,
     ): Promise<ContactEnrichmentDiscoveryOutcome> => {
       const receipts: ContactEnrichmentDiscoveryReceipt[] = [];
       let observedAccess: ContactEnrichmentAccountAccess | null = null;
@@ -63,7 +83,13 @@ export function createCrustAccountDiscovery(
         });
       const deadline =
         context.deadline instanceof Date ? context.deadline.getTime() : NaN;
-      if (!Number.isFinite(deadline)) return failed("provider_invalid_request");
+      if (
+        !Number.isFinite(deadline) ||
+        (context.tokenLimitRpm !== null &&
+          (!Number.isSafeInteger(context.tokenLimitRpm) ||
+            context.tokenLimitRpm < 0))
+      )
+        return failed("provider_invalid_request");
       const startedAt = now();
       const expiresAt = Math.min(deadline, startedAt + 10_000);
       const timeoutMs = expiresAt - startedAt;
@@ -74,6 +100,7 @@ export function createCrustAccountDiscovery(
           ? Math.floor(random * 251)
           : 0;
       const controller = new AbortController();
+      const wait = options.wait ?? waitFor;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
@@ -160,7 +187,9 @@ export function createCrustAccountDiscovery(
           : { ok: true as const, body };
       };
       try {
+        const permissionsDispatchedAt = now();
         const permissionsResponse = await read("permissions");
+        const permissionsReceivedAt = now();
         if (!permissionsResponse.ok)
           return failed(permissionsResponse.errorCode);
         const permissions = parseCrustAccountPermissions(
@@ -168,6 +197,29 @@ export function createCrustAccountDiscovery(
         );
         if (!permissions.ok) return failed(permissions.errorCode);
         observedAccess = permissions.value;
+        const observedTokenLimitRpm = permissions.value.tokenLimitRpm;
+        const tokenLimitRpm =
+          context.tokenLimitRpm === null
+            ? observedTokenLimitRpm
+            : observedTokenLimitRpm === null
+              ? context.tokenLimitRpm
+              : Math.min(context.tokenLimitRpm, observedTokenLimitRpm);
+        if (tokenLimitRpm !== null) {
+          if (tokenLimitRpm === 0) return failed("provider_rate_limited");
+        }
+        const retryAfterMs = receipts[0]?.metadata.retryAfterMs ?? 0;
+        const nextDispatchAt = Math.max(
+          permissionsReceivedAt + retryAfterMs,
+          tokenLimitRpm === null
+            ? permissionsReceivedAt
+            : permissionsDispatchedAt + Math.ceil(60_000 / tokenLimitRpm),
+        );
+        if (nextDispatchAt >= expiresAt) return failed("provider_rate_limited");
+        const waitMs = nextDispatchAt - now();
+        if (waitMs > 0)
+          await Promise.race([wait(waitMs, controller.signal), timeout]);
+        if (controller.signal.aborted || now() < nextDispatchAt)
+          return failed("provider_rate_limited");
         const creditsResponse = await read("credits");
         if (!creditsResponse.ok) return failed(creditsResponse.errorCode);
         const credits = parseCrustAccountCredits(creditsResponse.body);

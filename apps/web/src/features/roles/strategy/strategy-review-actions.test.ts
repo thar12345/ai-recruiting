@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("node:crypto", () => ({ randomUUID: mocks.randomUUID }));
-vi.mock("@provena/application", () => ({
+vi.mock("@provena/application", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@provena/application")>()),
   approveStrategy: mocks.approve,
   editStrategy: mocks.edit,
 }));

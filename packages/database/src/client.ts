@@ -6,6 +6,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
   ContactInvalidationStore,
+  CrustCapabilityDiscoveryProbePort,
+  CrustCapabilityReadPort,
   EnrichmentWorkPort,
   EnrichmentConnectionReadPort,
   EnrichmentDiscoveryProbePort,
@@ -95,6 +97,7 @@ import {
   createEnrichmentConnectionRepository,
   createEnrichmentDiscoveryProbeRepository,
 } from "./enrichment-connection-repository.ts";
+import { createCrustCapabilityRepository } from "./crust-capability-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
 import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
@@ -233,6 +236,8 @@ export interface Database
     HeyReachExportReadPort,
     ApprovedStrategyForSourcingStore,
     ContactInvalidationStore,
+    CrustCapabilityDiscoveryProbePort,
+    CrustCapabilityReadPort,
     EnrichmentWorkPort,
     EnrichmentConnectionReadPort,
     EnrichmentDiscoveryProbePort,
@@ -564,6 +569,9 @@ export function createDatabase(
     executeMemberAccessQuery,
   );
   const enrichmentProbe = createEnrichmentDiscoveryProbeRepository(
+    executeMemberAccessQuery,
+  );
+  const crustCapabilities = createCrustCapabilityRepository(
     executeMemberAccessQuery,
   );
   const enrichmentWork = createEnrichmentWorkRepository(
@@ -994,6 +1002,32 @@ export function createDatabase(
       return enrichmentConnection.loadEnrichmentConnectionSummary(
         ...arguments_,
       );
+    },
+    loadCrustCapabilitySummary: async (
+      ...arguments_: Parameters<
+        CrustCapabilityReadPort["loadCrustCapabilitySummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return crustCapabilities.loadCrustCapabilitySummary(...arguments_);
+    },
+    reserveCrustCapabilityProbe: async (
+      ...arguments_: Parameters<
+        CrustCapabilityDiscoveryProbePort["reserveCrustCapabilityProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return crustCapabilities.reserveCrustCapabilityProbe(...arguments_);
+    },
+    settleCrustCapabilityProbe: async (
+      ...arguments_: Parameters<
+        CrustCapabilityDiscoveryProbePort["settleCrustCapabilityProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return crustCapabilities.settleCrustCapabilityProbe(...arguments_);
     },
     reserveEnrichmentDiscoveryProbe: async (
       ...arguments_: Parameters<

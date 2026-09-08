@@ -22,6 +22,14 @@
     "./strategy": "./src/strategy/unavailable-strategy-generator.ts",
     "./strategy/openai": "./src/strategy/openai-strategy.ts",
     "./strategy/openai-agent": "./src/strategy/openai-strategy-agent.ts",
+    "./crust": {
+      "types": "./src/crust/index.ts",
+      "default": "./src/crust/index.ts"
+    },
+    "./crust/account-contract": {
+      "types": "./src/crust/account-contract.ts",
+      "default": "./src/crust/account-contract.ts"
+    },
     "./outreach/crust": {
       "types": "./src/outreach/crust/index.ts",
       "default": "./src/outreach/crust/index.ts"

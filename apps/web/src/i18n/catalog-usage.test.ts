@@ -160,12 +160,22 @@ function keyMatchersFor(
 }
 
 async function readSourceFiles(): Promise<readonly string[]> {
-  const sources: string[] = [];
+  const files: string[] = [];
   for await (const file of glob(`${sourceRoot}**/*.{ts,tsx}`)) {
     // Tests and test utilities read the catalogue to build fixtures; copy that
     // only a test reaches is still copy the product never renders.
     if (/\.test\.tsx?$/u.test(file) || file.includes("/test/")) continue;
-    sources.push(await readFile(file, "utf8"));
+    files.push(file);
+  }
+  const sources: string[] = [];
+  // Bound open files without serializing every disk read behind the previous
+  // one; CI scheduling latency otherwise grows with the entire source tree.
+  for (let offset = 0; offset < files.length; offset += 16) {
+    sources.push(
+      ...(await Promise.all(
+        files.slice(offset, offset + 16).map((file) => readFile(file, "utf8")),
+      )),
+    );
   }
   return sources;
 }

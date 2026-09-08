@@ -114,6 +114,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.crust_token_rate_gate",
+      "disposition": "exported"
+    },
+    {
       "name": "app.enrichment_attempts",
       "disposition": "exported"
     },
@@ -399,6 +403,14 @@
     },
     {
       "name": "app.slack_installations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_endpoint_call_gates",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_provider_attempts",
       "disposition": "exported"
     },
     {

@@ -36,8 +36,11 @@ event/function remains owned by the feature that introduces its database state
 and user behavior.
 
 A5-01 freezes the future sourcing event names and initial function concurrency
-in this document, but adds none of them to the live registry or route. Its
-request/profile/scoring schemas and manual probe are inert contracts only.
+in this document, but adds none of them to the live registry or route. A5-02
+reuses `reconcile-provider-v1`, its existing schedule and `CRUSTDATA_API_KEY` to
+observe the configured account's Search, Profile and Contact capabilities in
+one leased probe. It adds no event, function, cron or A-side paid call; the A5-01
+request/profile/scoring schemas and manual probe remain inert contracts.
 
 `provena/role-sending.setup.requested.v1` and
 `provena/role-sending.mailbox.requested.v1` are consumed with eight retries and
@@ -504,15 +507,30 @@ Each method accepts an internal validated input plus `ProviderCallContext`, retu
 
 ### Adapter ownership
 
-Contact Enrichment's checked discovery port is separate from its paid adapter.
-Its workflows factory selects a bounded permissions/credits adapter only
-when `CRUSTDATA_API_KEY` is configured. It makes at most two GETs under one
-ten-second deadline with no retry, validates endpoint and both required leaf
-grants, preserves safe per-call receipts and unknown credits, and returns a
-closed `provider_discovery_billed` failure if a discovery response reports a
-charge. The publication parent and existing reconciler call it through the shared
-M5 coordinator described below. Constructing the port makes no request and
-discovery never authorizes a paid contact request by itself.
+Crust account discovery is separate from every paid endpoint adapter. Its
+workflows factory selects one bounded account-capability adapter only when
+`CRUSTDATA_API_KEY` is configured. It performs the unfiltered
+`/account/endpoints` inventory and `/account/credits` reads under one ten-second
+deadline, with no retry and a 256 KiB bound per response. The neutral projection
+retains only the reviewed API version, aggregate/endpoint rates, three endpoint
+states, known field evidence, credits and safe receipts. It emits independent
+Search/Profile proofs plus B's exact existing Contact observation/proof wire.
+Any positive discovery charge becomes the monotonic
+`provider_discovery_billed` account stop. The publication parent and existing
+reconciler share this coordinator; constructing it makes no request and account
+discovery alone authorizes no paid call.
+
+The discovery reservation consumes the first credentialed read and stages an
+exact, expiring discovery permit on the aggregate token row. While that permit
+is active, every other Search, Profile and Contact admission waits. The adapter
+paces the credits read from the permissions request's actual dispatch time by
+the stricter of the durable and newly observed aggregate caps, also honoring a
+successful permissions response's response-relative Retry-After before that
+read, and refuses when either boundary cannot fit the same ten-second deadline. Exact normal
+settlement clears the permit and advances the aggregate boundary from
+settlement; lost, late, billing-stopped or revoked work leaves the permit to
+expire. Thus a slow permissions response or newly reported restrictive cap
+cannot let another endpoint race between the two account reads.
 
 The registered child worker uses the separate
 [`enrichment-member-provider.ts`](../apps/workflows/src/lib/enrichment-member-provider.ts)
@@ -564,22 +582,35 @@ belongs to M4. No child event is added to the outbox registry.
 The parent and reconciler share
 [`enrichment-connection-probe.ts`](../apps/workflows/src/inngest/enrichment-connection-probe.ts).
 A durable step records one request token and timestamp before reservation and
-network work. M5 locks the canonical Crust connection and checks the latest
-accepted request watermark, a thirty-second lease and fifteen-minute minimum
-cadence. Requests older than thirty seconds or over five seconds ahead of DB
-time cannot admit; replay of a token never makes another request. Expired
-unsettled leases clear proof and remain unknown. Retry-After extends the next
-eligible time from settlement time without renewing proof freshness.
+network work. A5-02's shared reservation takes the aggregate token row before
+the canonical Crust connection, then checks the latest accepted request
+watermark, a thirty-second lease and fifteen-minute minimum cadence. Requests
+older than thirty seconds or over five seconds ahead of DB time cannot admit;
+replay of a token never makes another request. Expired unsettled leases clear
+proof and remain unknown. Retry-After extends the next eligible time from
+settlement time without renewing proof freshness and also extends the aggregate
+A/B cooldown before the staged permit is released.
 
 The sensitive discovery step returns only strict safe observation and lease
 evidence. Separate retryable steps persist health or a monotonic positive-charge
 stop; failed writes never become an in-memory success. A late billing receipt
 can stop discovery after lease expiry, while a revoked row remains unchanged
-and receives only a redacted audit. Complete endpoint/personal-email/status
-grants alone can produce fresh proof. Unknown credits can admit; zero credits
-holds the batch, and transient or rate-limited evidence defers it. No healthy
-probe clears a prior batch hold. M4 takes the global gate before the connection
-and retains that lock through admission; M5 takes no gate or batch/Person locks.
+and receives only a redacted audit. Complete endpoint and required-field grants
+plus a positive endpoint rate produce only that endpoint's fresh proof. Unknown
+credits remain unknown; zero credits clears every proof and holds Contact work.
+Transient/account failures clear every proof, while an isolated endpoint denial
+cannot poison another endpoint. No healthy probe clears a prior batch hold.
+Reservation and shared settlement take the aggregate token row before the
+canonical connection, including when the previous cap is null; settlement can
+conservatively tighten a newly observed cap. The reservation's exact staged
+permit blocks every other credentialed A/B admission until normal settlement
+clears it or its thirty-second lease expires. The retained legacy Contact
+adapter accepts the durable aggregate cap, paces its second account read from
+the first dispatch while honoring successful Retry-After, and its compatibility settlement takes the token row before
+the connection to finalize only the exact staged permit. It still clears rather
+than manufactures A proofs. Paid B admission keeps its own physical gate, then
+the aggregate token row, connection and attempt/effect locks. No discovery path
+takes a batch or Person lock.
 
 The reconciler schedules the Crust probe and its unchanged Instantly step
 independently with SDK parallel steps, retaining the existing eight-retry policy

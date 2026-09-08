@@ -14,10 +14,10 @@ import {
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import {
-  FakeContactEnrichmentDiscovery,
   FakeContactEnrichmentProvider,
   RecordingEventPublisher,
 } from "@provena/testkit";
+import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
@@ -74,31 +74,9 @@ function client() {
 }
 
 function discovery() {
-  const provider = new FakeContactEnrichmentDiscovery();
-  provider.respondWith("permissions", {
-    kind: "response",
-    status: 200,
-    body: {
-      api_version: "2025-11-01",
-      token_limit_rpm: null,
-      endpoints: [
-        {
-          path: "/person/contact/enrich",
-          category: "Person",
-          status: "enabled",
-          effective_rate_limit_rpm: null,
-          fields: {
-            enabled: [
-              "contact.personal_emails.email",
-              "contact.personal_emails.status",
-            ],
-            disabled: [],
-          },
-        },
-      ],
-    },
-  });
-  return provider; // The default credit fixture deliberately retains unknown credits.
+  // The shared fake carries the full Search/Profile/Contact inventory while
+  // retaining unknown credits, and never leaves this process.
+  return new FakeCrustCapabilityDiscovery();
 }
 
 function contact(fixture: EnrichmentRuntimeFixture) {
@@ -132,11 +110,11 @@ function contact(fixture: EnrichmentRuntimeFixture) {
   return provider;
 }
 
-/** Inspect the actual safe checkpoint/event boundary, never raw provider results. */
+/** Inspect the actual safe checkpoint/event boundary, never private provider data. */
 function safeHistory(value: unknown) {
   const text = JSON.stringify(value);
   assert.equal(
-    /linkedin[.]com|@example[.]test|personal_emails|profileUrl|claimToken|permitId|x-credits-used/.test(
+    /linkedin[.]com|@example[.]test|profileUrl|claimToken|permitId|x-credits-used/.test(
       text ?? "",
     ),
     false,
@@ -1015,6 +993,7 @@ async function exercise(
   const billing = await billed.discover({
     correlationId: randomUUID(),
     deadline: new Date(Date.now() + 10_000),
+    tokenLimitRpm: null,
   });
   assert.equal(billing.outcome, "failed");
   assert.equal(billing.receipts[0]?.metadata.creditsUsed, 0.25);
@@ -1159,7 +1138,8 @@ export async function verifyEnrichmentIntegration(): Promise<void> {
     await owner.query("set role provena_migrator");
     const existing = await owner.query<{ count: number }>(`select (
       (select count(*) from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global') +
-      (select count(*) from app.enrichment_call_gate))::integer as count`);
+      (select count(*) from app.enrichment_call_gate) +
+      (select count(*) from app.crust_token_rate_gate))::integer as count`);
     assert.equal(
       existing.rows[0]?.count,
       0,

@@ -31,6 +31,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "bool_or",
   "btrim",
   "cardinality",
+  "ceil",
   "char_length",
   "chr",
   "clock_timestamp",

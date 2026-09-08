@@ -64,8 +64,16 @@ create function pg_temp.ce_proof() returns jsonb language sql volatile as $fn$
     'expiresAt',private.enrichment_timestamp(pg_catalog.clock_timestamp()+interval '14 minutes'),'endpointGranted',true,'personalEmailGranted',true,
     'personalEmailStatusGranted',true,'creditsRemaining',null,'effectiveRateLimitRpm',null,'tokenLimitRpm',null);
 $fn$;
+create function pg_temp.ce_connection_config(p_proof jsonb) returns jsonb language sql immutable as $fn$
+  select pg_catalog.jsonb_build_object('contactEnrichmentAdmissionV1',p_proof,
+    'contactEnrichmentObservationV1',pg_catalog.jsonb_build_object('schemaVersion',1,'observedAt',p_proof->'observedAt',
+      'status','connected','errorCode',null,'admissionProof',p_proof,
+      'observedAccess',pg_catalog.jsonb_build_object('personalEmailGranted',true,'personalEmailStatusGranted',true,
+        'effectiveRateLimitRpm',p_proof->'effectiveRateLimitRpm','tokenLimitRpm',p_proof->'tokenLimitRpm'),
+      'creditsRemaining',p_proof->'creditsRemaining','retryAfterMs',null,'billingEvidence',null));
+$fn$;
 insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,connected_at,config_json,capabilities_json)
-  values(pg_temp.ce_id(40),'crust','global','global','Synthetic Crust','connected',now(),pg_catalog.jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()),'{}');
+  values(pg_temp.ce_id(40),'crust','global','global','Synthetic Crust','connected',now(),pg_temp.ce_connection_config(pg_temp.ce_proof()),'{}');
 create function pg_temp.ce_success(p_email text,p_status text default 'deliverable') returns jsonb language sql immutable security definer as $fn$
   select pg_catalog.jsonb_build_object('outcome','accepted','dispatched',true,'metadata',pg_catalog.jsonb_build_object('creditsUsed',1.25,'requestId','synthetic-request','retryAfterMs',null,'rateRemaining',9),
     'value',pg_catalog.jsonb_build_object('identityMatch','matched','discardedBusinessCount',0,'unrecognizedStatusCount',0,
@@ -164,14 +172,16 @@ set local role provena_migrator;
 select ok((select provider_credits_used=1.25 and provider_cost_minor is null and currency is null from app.enrichment_attempts where id=(select (value#>>'{fence,attemptId}')::uuid from ce_results where name='paid')),'known credits retain unknown monetary price');
 select ok((select status='completed' and response_json->>'resourceType'='enrichment_attempt' from app.idempotency_records where idempotency_key='v1|enrich_personal_email|'||(select value#>>'{fence,attemptId}' from ce_results where name='paid')),'generic effect completed only with business settlement');
 select ok((select permit_id is null and next_allowed_at>=last_released_at+interval '6 seconds' from app.enrichment_call_gate where singleton),'settlement releases only owner permit and preserves spacing');
+select is((select last_endpoint from app.crust_token_rate_gate where singleton),'contact','legacy B claim records its admission in the shared aggregate token gate');
 select is((select count(*)::integer from app.audit_events where resource_type='enrichment_attempt' and resource_id=(select (value#>>'{fence,attemptId}')::uuid from ce_results where name='paid')),1,'completion and replay append exactly one audit');
 select ok((select actor_kind='system' and after_json->>'attemptNumber'='1' and not (after_json ? 'emailAddress') and not (after_json ? 'requestId') from app.audit_events
   where resource_type='enrichment_attempt' and resource_id=(select (value#>>'{fence,attemptId}')::uuid from ce_results where name='paid')),'completion audit keeps IDs and controlled outcome without personal/provider metadata');
 select throws_ok($$update app.enrichment_attempts set provider_credits_used=0 where id=(select (value#>>'{fence,attemptId}')::uuid from ce_results where name='paid')$$,'55000',null,'terminal paid evidence is immutable');
 
--- Move only the synthetic gate's completed boundary; no real clock wait or
+-- Move only the synthetic gates' completed boundaries; no real clock wait or
 -- attempt identity rewrite is needed to exercise another person's admission.
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 select pg_temp.ce_fixture(19,1,true,pg_temp.ce_id(6101));
 insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
   values(pg_temp.ce_id(46),pg_temp.ce_id(6101),'email','personal','protected@example.test','protected@example.test','verified',now()-interval '91 days',now()-interval '91 days',now()-interval '91 days');
@@ -185,7 +195,8 @@ select ok((select verification_status='verified' and verified_at<now()-interval 
 select is((select status::text from app.campaign_memberships where id=pg_temp.ce_id(6201)),'linkedin_only','true unverified result is a LinkedIn-only membership');
 
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
-update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()||'{"effectiveRateLimitRpm":0}') where id=pg_temp.ce_id(40);
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.provider_connections set config_json=pg_temp.ce_connection_config(pg_temp.ce_proof()||'{"effectiveRateLimitRpm":0}') where id=pg_temp.ce_id(40);
 set local role provena_worker;
 select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_cooldown','zero observed RPM closes admission without division by zero') from ce_cases where slot=11;
 set local role provena_migrator;
@@ -194,7 +205,7 @@ update app.provider_connections set config_json='{}' where id=pg_temp.ce_id(40);
 set local role provena_worker;
 select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_unavailable','connected alone cannot replace explicit field-grant proof') from ce_cases where slot=3;
 set local role provena_migrator;
-update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
+update app.provider_connections set config_json=pg_temp.ce_connection_config(pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 update app.roles set status='archived',archived_at=now() where id=pg_temp.ce_id(10001);
 set local role provena_worker;
 select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','role_inactive','archived Role holds work before admission') from ce_cases where slot=10;
@@ -275,6 +286,7 @@ select is((select count(*)::integer from app.audit_events where action='enrichme
 
 -- A successful response may also contain unknown statuses; retain the safe tally.
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 insert into ce_results values('mixed-response',jsonb_set(jsonb_set(pg_temp.ce_success('mixed@example.test'),'{value,unrecognizedStatusCount}','1'),'{value,personalObservations}',
   (pg_temp.ce_success('mixed@example.test')#>'{value,personalObservations}')||jsonb_build_array(jsonb_build_object('emailAddress','unknown@example.test','normalizedValue','unknown@example.test','providerStatus','unrecognized','verification','unverified'))));
 set local role provena_worker;
@@ -333,6 +345,7 @@ select is((select count(*)::integer from app.enrichment_attempts where campaign_
 select pg_temp.ce_past_attempt(7,1,false,'ambiguous');
 update app.enrichment_work_items set ambiguity_replacements_used=1 where id=(select work_id from ce_cases where slot=7);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'second-ambiguity',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30)) from ce_cases where slot=7;
 select is(value->>'outcome','admitted','one replacement may be admitted after an earlier ambiguous attempt') from ce_results where name='second-ambiguity';
@@ -361,6 +374,7 @@ insert into ce_results select 'restored-gate',jsonb_build_object('cooldown',cool
 select private.release_enrichment_permit(null,null,null);
 select ok((select to_jsonb(cooldown_until)=value->'cooldown' and to_jsonb(next_allowed_at)=value->'next' from app.enrichment_call_gate cross join ce_results where singleton and name='restored-gate'),'restored gate boundaries are preserved by lazy initialization');
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 
 -- An exception at the final audit boundary rolls back contact, membership,
 -- attempt, provider effect and permit release together.
@@ -394,6 +408,7 @@ select is(private.complete_enrichment_attempt((value#>>'{fence,attemptId}')::uui
 set local role provena_migrator;
 select pg_temp.ce_fixture(20);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 select private.register_enrichment_work(batch_id,request_id,0) from ce_cases where slot=20;
 set local role provena_migrator;
@@ -415,6 +430,7 @@ select pg_temp.ce_fixture(21);
 insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,invalidated_at,invalid_reason,first_seen_at,last_seen_at)
   values(pg_temp.ce_id(47),pg_temp.ce_id(21101),'email','personal','bounced@example.test','bounced@example.test','invalid',now()-interval '1 day','bounced',now()-interval '2 days',now()-interval '1 day');
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 select private.register_enrichment_work(batch_id,request_id,0) from ce_cases where slot=21;
 set local role provena_migrator;
@@ -457,7 +473,7 @@ set local role provena_migrator;
 select ok((select state='waiting' and delivery_ordinal=1 and delivery_correlation_id=pg_temp.ce_id(31) and dispatch_acknowledged_at is null and last_claimed_delivery_ordinal=0 and recovery_count=0 and ambiguity_replacements_used=0
   from app.enrichment_work_items where id=fixture.work_id),'claimed wait renews ordinal/correlation without lost-fanout or ambiguity debit: '||fixture.slot) from ce_cases as fixture where slot in(22,23) order by slot;
 select is((select count(*)::integer from app.enrichment_attempts where campaign_membership_id in(select member_id from ce_cases where slot in(22,23))),0,'claimed-wait renewal creates no admitted attempt');
-update app.provider_connections set config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
+update app.provider_connections set config_json=pg_temp.ce_connection_config(pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 
 -- The durable M5 billing latch dominates a contradictory healthy status/proof.
 -- Its presence is sufficient; malformed historical evidence must never reopen it.
@@ -467,7 +483,7 @@ select private.register_enrichment_work(batch_id,request_id,0) from ce_cases whe
 set local role provena_migrator;
 update ce_cases as fixture set work_id=work.id from app.enrichment_work_items as work where fixture.slot=24 and work.campaign_membership_id=fixture.member_id;
 update app.provider_connections set status='connected',last_error_code=null,
-  config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof(),'contactEnrichmentBillingV1',null) where id=pg_temp.ce_id(40);
+  config_json=pg_temp.ce_connection_config(pg_temp.ce_proof())||jsonb_build_object('contactEnrichmentBillingV1',null) where id=pg_temp.ce_id(40);
 set local role provena_worker;
 select is(private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))#>>'{workState,reasonCode}','provider_discovery_billed','a present null billing latch prevents admission despite healthy status and full proof') from ce_cases where slot=24;
 set local role provena_migrator;
@@ -477,9 +493,10 @@ select ok((select enrichment_halt_code='provider_discovery_billed' from app.camp
 -- Corrected admission carries only the exact primary stored URL. A secondary
 -- identifier cannot substitute for a missing primary.
 update app.provider_connections set status='connected',last_error_code=null,
-  config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
+  config_json=pg_temp.ce_connection_config(pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 select pg_temp.ce_fixture(25);
 select pg_temp.ce_fixture(26);
 select pg_temp.ce_fixture(31);
@@ -572,9 +589,10 @@ select pg_temp.ce_fixture(36);
 select pg_temp.ce_fixture(37);
 select pg_temp.ce_fixture(38);
 update app.provider_connections set status='connected',last_error_code=null,
-  config_json=jsonb_build_object('contactEnrichmentAdmissionV1',pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
+  config_json=pg_temp.ce_connection_config(pg_temp.ce_proof()) where id=pg_temp.ce_id(40);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 select private.register_enrichment_work(batch_id,request_id,0)
   from ce_cases where slot in(29,30,32,33,34,35,36,37,38) order by slot;
@@ -613,6 +631,7 @@ select is((select after_json->>'workState' from app.audit_events
 -- schedule. A provider reset is a lower bound, not a replacement for backoff.
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'rate-limit-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=32;
@@ -626,9 +645,14 @@ select ok((select reason_code='provider_rate_limited'
   and next_eligible_at>=updated_at+interval '300 seconds'
   from app.enrichment_work_items where id=(select work_id from ce_cases where slot=32)),
   'Retry-After is a lower bound for rate-limit retry');
+select ok((select gate.cooldown_until>=work.updated_at+interval '300 seconds'
+  from app.crust_token_rate_gate as gate,app.enrichment_work_items as work
+  where gate.singleton and work.id=(select work_id from ce_cases where slot=32)),
+  'contact rate limiting also preserves the shared account cooldown');
 
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'unavailable-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=33;
@@ -646,6 +670,7 @@ select ok((select reason_code='provider_unavailable' and
 select pg_temp.ce_past_attempt(36,1);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'second-unavailable-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=36;
@@ -666,6 +691,7 @@ select ok((select reason_code='provider_unavailable' and
 
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'ambiguity-retry',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=34;
@@ -686,6 +712,7 @@ select ok((select state='waiting' and reason_code='provider_unavailable'
 select pg_temp.ce_past_attempt(35,n) from generate_series(1,4) as attempts(n);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'fifth-attempt',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=35;
@@ -719,6 +746,7 @@ select pg_temp.ce_past_attempt(37,n) from generate_series(1,4) as attempts(n);
 select pg_temp.ce_past_attempt(38,n) from generate_series(1,4) as attempts(n);
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'fifth-invalid-request',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=37;
@@ -731,6 +759,7 @@ from ce_results where name='fifth-invalid-request';
 set local role provena_migrator;
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'fifth-malformed-response',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=38;
@@ -753,6 +782,7 @@ select ok((select state='failed' and reason_code='provider_response_malformed' a
 
 update app.enrichment_call_gate set last_released_at=now()-interval '2 minutes',
   next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
+update app.crust_token_rate_gate set next_allowed_at=now()-interval '1 minute',cooldown_until=null where singleton;
 set local role provena_worker;
 insert into ce_results select 'account-health',private.claim_enrichment_attempt(work_id,0,0,null,pg_temp.ce_id(30))
   from ce_cases where slot=30;
