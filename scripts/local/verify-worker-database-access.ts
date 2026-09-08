@@ -148,8 +148,16 @@ export const workerFoundationCheckMarker = "provena_worker_foundation_check";
  * Both names and values therefore pass a strict allowlist that admits the
  * statuses, outcomes, reason codes and counts these comparisons already hold
  * and withholds anything else, so widening a call site cannot widen the output.
+ *
+ * `=` is excluded deliberately: it is the delimiter of this marker's own
+ * `expected=` / `found=` grammar, so a value carrying one could forge a field
+ * the parser would read. A description that needs to pair names with values
+ * must use another separator, or it is withheld whole rather than in part.
+ * The 80-character bound is a limit on the value, not on the caller, for the
+ * same reason — an over-long description is withheld entirely, not truncated.
  */
 const safeDiagnosticValue = /^[A-Za-z0-9][A-Za-z0-9 .,:/_-]{0,79}$/u;
+const maximumDiagnosticValueLength = 80;
 const withheldDiagnosticValue = "withheld";
 
 export interface WorkerFoundationRefusal {
@@ -160,6 +168,67 @@ export interface WorkerFoundationRefusal {
 
 function diagnosticValue(value: string): string {
   return safeDiagnosticValue.test(value) ? value : withheldDiagnosticValue;
+}
+
+/**
+ * Describes a caught value using identifiers only. A pg DatabaseError carries
+ * row values and query text in message, detail, where, internalQuery and query,
+ * so none of those are read; code, severity, routine and the refusing relation
+ * name schema objects rather than data. diagnosticValue withholds whatever this
+ * still fails to anticipate.
+ */
+/**
+ * Names one value by its class and the identifier fields it carries, appending
+ * them in descending diagnostic value until `budget` would be exceeded.
+ *
+ * stack is deliberately absent as well as message: Error.stack begins with the
+ * message, so permitting it would quietly undo excluding the message. Fields
+ * pair with `:` because `=` is this marker's own delimiter and is withheld, and
+ * a postgres error carrying every field runs past the bound — being withheld
+ * whole is worse than reporting the SQLSTATE and the refusing rule.
+ */
+function describeOneDiagnostic(value: object, budget: number): string {
+  let described = value.constructor?.name ?? "object";
+  for (const field of [
+    "code",
+    "constraint",
+    "routine",
+    "table",
+    "column",
+    "severity",
+  ] as const) {
+    const carried: unknown = (value as Record<string, unknown>)[field];
+    if (typeof carried !== "string" || carried === "") continue;
+    const extended = `${described} ${field}:${carried}`;
+    if (extended.length > budget) break;
+    described = extended;
+  }
+  return described;
+}
+
+export function describeCaughtDiagnostic(caught: unknown): string {
+  if (typeof caught !== "object" || caught === null)
+    return typeof caught === "string" ? "thrown string" : typeof caught;
+  const described = describeOneDiagnostic(caught, maximumDiagnosticValueLength);
+  // A helper that catches, discards and rethrows a fixed message leaves the real
+  // error on `cause`, so the outer value carries a class and nothing else.
+  // Follow exactly one link: deeper chains are not this lane's shape, and each
+  // hop spends budget the SQLSTATE needs.
+  const cause: unknown = (caught as { readonly cause?: unknown }).cause;
+  if (typeof cause !== "object" || cause === null) return described;
+  const joined = `${described} via `;
+  const remaining = maximumDiagnosticValueLength - joined.length;
+  if (remaining <= 0) return described;
+  return `${joined}${describeOneDiagnostic(cause, remaining)}`;
+}
+
+function reportCleanupRefusal(stage: string, caught: unknown): void {
+  console.error(
+    formatWorkerFoundationRefusal(stage, {
+      expected: "cleanup to complete",
+      found: describeCaughtDiagnostic(caught),
+    }),
+  );
 }
 
 export function formatWorkerFoundationRefusal(
@@ -1863,11 +1932,23 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     await verifyProvisioning(owner, worker, provisioningFixture);
     await requireWebLoginRefused(web);
     await requireReadyTopology(prepared.session.runtime);
-  } catch {
+  } catch (caught) {
+    // An error that reached fail() already named its check above; one that did
+    // not would otherwise leave the lane reporting that something failed
+    // without saying what or where.
+    console.error(
+      formatWorkerFoundationRefusal("stage_failed", {
+        expected: "every stage to complete",
+        found: describeCaughtDiagnostic(caught),
+      }),
+    );
     failed = true;
   } finally {
     if (worker !== undefined) {
-      await worker.close().catch(() => (failed = true));
+      await worker.close().catch((caught: unknown) => {
+        reportCleanupRefusal("cleanup_worker_connection", caught);
+        failed = true;
+      });
     }
     if (ownerConnected && fixturesOwned) {
       try {
@@ -1883,7 +1964,8 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
           dedupeKeys,
           providerEffectSubjectIds,
         );
-      } catch {
+      } catch (caught) {
+        reportCleanupRefusal("cleanup_publication_fixtures", caught);
         failed = true;
       }
     }
@@ -1891,7 +1973,8 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
       try {
         await removeSendingSyncRows(owner, provisioningFixture);
         await requireSendingSyncRowsAbsent(owner, provisioningFixture);
-      } catch {
+      } catch (caught) {
+        reportCleanupRefusal("cleanup_provisioning_rows", caught);
         failed = true;
       }
     }
@@ -1905,15 +1988,37 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
             expected: "no row",
             found: "1 row",
           });
-      } catch {
+      } catch (caught) {
+        reportCleanupRefusal("cleanup_probe_connection", caught);
         failed = true;
       }
     }
     await Promise.all([
-      ownerConnected ? owner.end().catch(() => (failed = true)) : undefined,
-      webConnected ? web.end().catch(() => (failed = true)) : undefined,
+      ownerConnected
+        ? owner.end().catch((caught: unknown) => {
+            reportCleanupRefusal("cleanup_owner_connection", caught);
+            failed = true;
+          })
+        : undefined,
+      webConnected
+        ? web.end().catch((caught: unknown) => {
+            reportCleanupRefusal("cleanup_web_connection", caught);
+            failed = true;
+          })
+        : undefined,
     ]);
-    if (!prepared.session.dispose()) failed = true;
+    if (!prepared.session.dispose()) {
+      // The disposer reports by return value, so there is no error to describe.
+      // Say that outright: a marker shaped like the others would send the next
+      // reader hunting an exception that never existed.
+      console.error(
+        formatWorkerFoundationRefusal("cleanup_session_dispose", {
+          expected: "the session to dispose",
+          found: "disposer returned false without throwing",
+        }),
+      );
+      failed = true;
+    }
   }
 
   if (failed)
@@ -1934,7 +2039,13 @@ export async function runLocalWorkerDatabaseAccessCli(
     await verifyLocalWorkerDatabaseAccess();
     console.log("Local worker database access verification passed.");
     return 0;
-  } catch {
+  } catch (caught) {
+    console.error(
+      formatWorkerFoundationRefusal("unhandled_lane_error", {
+        expected: "the lane to report its own refusal",
+        found: describeCaughtDiagnostic(caught),
+      }),
+    );
     console.error(failureMessage);
     return 1;
   }

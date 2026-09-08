@@ -367,9 +367,13 @@ export async function verifyEnrichmentConnectionDatabaseAccess(
       ).rows[0]?.clear,
       true,
     );
-  } catch {
+  } catch (caught) {
+    // Keep the real error reachable. The fixed message is what the lane asserts
+    // on; the cause is what tells a reader which driver error produced it, and
+    // discarding it here is why a failure could name a scenario and nothing else.
     throw new Error(
       `Synthetic enrichment connection verification failed: ${scenario}.`,
+      { cause: caught },
     );
   } finally {
     await owner.query("rollback").catch(() => undefined);
