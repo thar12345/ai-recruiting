@@ -864,6 +864,25 @@ begin
     return;
   end if;
 
+  -- A message another execution already holds is never repointed, and this is
+  -- refused before anything is written rather than skipped by a `coalesce`.
+  --
+  -- The reason is `record_hard_bounce`'s: Enrichment runs its evidence join —
+  -- delivery to message to execution to enrollment to membership — *before* it
+  -- reads its replay receipt, so moving the link under an applied bounce turns
+  -- the replay of that bounce into `not_found`. An invalidation that happened
+  -- would stop being able to prove it happened. A later attribution disagreeing
+  -- with the link a bounce already hangs from is operator evidence, not a
+  -- correction to apply, so the caller gets a named outcome and the rows stand.
+  if p_message_id is not null and exists (
+    select 1 from app.sequence_step_executions as holder
+    where holder.message_id = p_message_id
+      and holder.id <> p_sequence_step_execution_id)
+  then
+    return query select 'conflict'::text;
+    return;
+  end if;
+
   update app.sending_observations as observation
   set sequence_step_execution_id = p_sequence_step_execution_id,
       campaign_version_id = p_campaign_version_id
@@ -1016,6 +1035,254 @@ begin
   where conversation.id = p_conversation_id;
 
   return query select 'bound'::text;
+end
+$function$;
+
+-- ---------------------------------------------------------------------------
+-- Fact reducers
+-- ---------------------------------------------------------------------------
+
+-- Record that a send physically happened.
+--
+-- A webhook send is provisional by nature: the observed `email_sent` payload
+-- carries `event_type`, `timestamp`, `campaign_id`, `campaign_name`,
+-- `lead_email` and `step` and nothing else — no message identifier and no body
+-- (`docs/plans/sending/requirements.md`, "Verify at Instantly"). The fact is
+-- recorded either way, because the send happened; what stays unresolved is
+-- which step and which copy version it was.
+--
+-- No execution is touched. The provider's `step` is not taken as evidence
+-- either: the one recorded observation of that key's meaning is the reply case,
+-- where it reported the step the lead was *on* rather than the step actioned,
+-- and its send semantics were left explicitly unconfirmed. Choosing an
+-- execution by our own scheduled order instead would assert that sends arrive
+-- in order and that none was missed, which is the same guess wearing different
+-- clothes. Sent history is therefore absent until the reconcile settles it
+-- through `settle_sending_observation_attribution`, which architecture §3.6
+-- prescribes, rather than imprecise.
+--
+-- This never moves `sequence_enrollments.status`. A send arriving after a
+-- reply, a stop or a bounce is recorded in full and moves no lifecycle — it is
+-- history catching up, not a state change — and that is enforced by this
+-- function containing no write to that column rather than by a branch.
+create function private.record_send_confirmed(
+  p_sequence_enrollment_id uuid,
+  p_observation_id uuid,
+  p_external_message_id text,
+  p_sent_body_text text,
+  p_subject text,
+  p_occurred_at timestamptz,
+  p_freeze_first_sent_at timestamptz,
+  p_correlation_id uuid)
+returns table (
+  outcome text,
+  message_id uuid,
+  sending_day date,
+  ledger_counted boolean,
+  sequence_step_execution_id uuid)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  enrollment_row app.sequence_enrollments;
+  observation_row app.sending_observations;
+  policy_row record;
+  conversation_result record;
+  candidacy_role_id uuid;
+  resolved_day date;
+  adopted_message app.messages;
+  existing_message_id uuid;
+  linked_execution_id uuid;
+  new_message_id uuid := pg_catalog.gen_random_uuid();
+  counted boolean := false;
+begin
+  -- Every writer on this row takes the same lock: the observed six seconds
+  -- between `email_sent` and `email_bounced` means the send and bounce writers
+  -- race routinely rather than exceptionally.
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text, null::uuid, null::date, false, null::uuid;
+    return;
+  end if;
+
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  -- The caller's pairing is checked rather than trusted: an observation that
+  -- names a different enrollment, or is not a send, cannot reduce here.
+  if not found
+    or observation_row.kind <> 'send'
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id then
+    return query select 'observation_mismatch'::text, null::uuid, null::date, false, null::uuid;
+    return;
+  end if;
+
+  -- Replay is keyed on the observation, which is the reduction unit. A second
+  -- delivery of the same send returns the message already written and counts
+  -- nothing again.
+  if observation_row.application_state = 'applied' then
+    select message.id into existing_message_id
+    from app.messages as message
+    where message.webhook_inbox_id is not distinct from observation_row.webhook_inbox_id
+      and message.direction = 'outbound'
+      and message.person_id = enrollment_row.person_id
+    limit 1;
+    return query select 'duplicate'::text, existing_message_id, null::date, false,
+      observation_row.sequence_step_execution_id;
+    return;
+  end if;
+
+  select * into policy_row from private.current_sending_policy();
+  resolved_day := (p_occurred_at at time zone policy_row.send_time_zone)::date;
+
+  select candidacy.role_id into candidacy_role_id
+  from app.candidacies as candidacy
+  where candidacy.id = enrollment_row.candidacy_id;
+
+  -- One physical send, one outbound row — adopted rather than deduplicated.
+  --
+  -- `record_hard_bounce` creates the outbound message itself when a bounce
+  -- beats its own send, because a `bounced` execution requires `message_id` by
+  -- check constraint and Enrichment reaches the address only through that link.
+  -- The spike observed `email_bounced` six seconds after `email_sent` and the
+  -- ordering is not guaranteed, so both writers race for the same row and
+  -- whichever loses must attach rather than write a second one.
+  --
+  -- The key is NOT the execution. That would need both writers to resolve the
+  -- same execution, and this command resolves none; "create only when the
+  -- execution has none" is then satisfied by any execution that has none, which
+  -- is every one of them. Nor can the key be a provider identifier: neither
+  -- `email_sent` nor `email_bounced` carries one, so one physical send has no
+  -- provider-side identity at all.
+  --
+  -- What is left is the shape only the bounce writer produces: an outbound
+  -- message of this enrollment's person carrying a `bounced` delivery event and
+  -- no `sent` one. A hard bounce moves the enrollment terminal and cancels its
+  -- remaining executions, so there is at most one such row per enrollment.
+  --
+  -- The case this cannot distinguish, stated rather than assumed away: if an
+  -- older step's `email_sent` were still undelivered when a later step bounced,
+  -- this adopts the later step's row. Steps are at least a day apart and a
+  -- failed webhook delivery was observed retrying an hour later, so it needs a
+  -- multi-day delivery outage; the damage is then confined to sent history,
+  -- which is already unresolved here, because the address is invalidated and
+  -- the enrollment terminated by the bounce either way.
+  select message.* into adopted_message
+  from app.messages as message
+  where message.person_id = enrollment_row.person_id
+    and message.candidacy_id = enrollment_row.candidacy_id
+    and message.direction = 'outbound'
+    and message.channel = enrollment_row.channel
+    and message.provider_connection_id = enrollment_row.provider_connection_id
+    and exists (
+      select 1 from app.message_delivery_events as bounced
+      where bounced.message_id = message.id and bounced.status = 'bounced')
+    and not exists (
+      select 1 from app.message_delivery_events as sent
+      where sent.message_id = message.id and sent.status = 'sent')
+  order by message.occurred_at, message.id
+  limit 1
+  for update;
+
+  if found then
+    -- Upgraded in place with what the bounce writer could not know, and only
+    -- where it knew nothing: the send is the authority on its own subject,
+    -- body, provider identifier and send time, and on nothing already recorded.
+    -- `delivery_status` is deliberately not among them — a send arriving after
+    -- its bounce does not un-bounce the message.
+    update app.messages as message
+    set subject = coalesce(message.subject, p_subject),
+        body_text = case
+          when message.body_text = '' and p_sent_body_text is not null
+          then p_sent_body_text else message.body_text end,
+        external_message_id =
+          coalesce(message.external_message_id, p_external_message_id),
+        sent_at = coalesce(message.sent_at, p_occurred_at)
+    where message.id = adopted_message.id;
+
+    new_message_id := adopted_message.id;
+
+    select execution.id into linked_execution_id
+    from app.sequence_step_executions as execution
+    where execution.message_id = adopted_message.id
+      and execution.sequence_enrollment_id = p_sequence_enrollment_id
+    limit 1;
+  else
+    select * into conversation_result
+    from private.ensure_enrollment_conversation(p_sequence_enrollment_id, p_correlation_id);
+    if conversation_result.outcome = 'not_found' then
+      return query select 'not_found'::text, null::uuid, null::date, false, null::uuid;
+      return;
+    end if;
+
+    -- `body_text` is not null, so an unavailable body is stored as the empty
+    -- string. `webhook_inbox_id` is what lets a reader tell that apart from a
+    -- message that genuinely said nothing: it resolves to the observation, which
+    -- states whether content was ever available. Without the link the rule in
+    -- architecture.md degrades into "empty means whatever the reader assumes".
+    insert into app.messages (
+      id, conversation_id, company_id, role_id, candidacy_id, person_id,
+      channel, direction, sender_actor_kind, sender_sending_inbox_id,
+      sender_provider_connection_id, subject, body_text, external_message_id,
+      provider_connection_id, webhook_inbox_id, delivery_status, sent_at, occurred_at)
+    values (
+      new_message_id, conversation_result.conversation_id, enrollment_row.company_id,
+      candidacy_role_id, enrollment_row.candidacy_id, enrollment_row.person_id,
+      enrollment_row.channel, 'outbound', 'provider'::app.actor_kind,
+      enrollment_row.sending_inbox_id, enrollment_row.provider_connection_id,
+      p_subject, coalesce(p_sent_body_text, ''), p_external_message_id,
+      enrollment_row.provider_connection_id, observation_row.webhook_inbox_id,
+      'sent', p_occurred_at, p_occurred_at);
+  end if;
+
+  -- The shape M7's invalidation reads, and the twin of the bounce writer's row.
+  insert into app.message_delivery_events (
+    message_id, status, provider_connection_id, webhook_inbox_id, occurred_at)
+  values (
+    new_message_id, 'sent', enrollment_row.provider_connection_id,
+    observation_row.webhook_inbox_id, p_occurred_at);
+
+  -- The observation carries the link the adopted row already had. This command
+  -- creates no link of its own, so this can only ever repeat what the bounce
+  -- writer established.
+  if linked_execution_id is not null then
+    update app.sending_observations as observation
+    set sequence_step_execution_id = linked_execution_id
+    where observation.id = p_observation_id;
+  end if;
+
+  -- Frozen once, in the predicate rather than in a branch, so two deliveries
+  -- racing cannot both win.
+  if p_freeze_first_sent_at is not null then
+    update app.campaign_memberships as member
+    set first_sent_at = p_freeze_first_sent_at
+    where member.id = enrollment_row.campaign_membership_id
+      and member.first_sent_at is null;
+  end if;
+
+  -- Counted only against a ledger row that exists. This function never creates
+  -- one: the table requires a policy snapshot, a matching time zone, an
+  -- allowance and a ramp day, and a reducer inventing those would be
+  -- fabricating the allowance the send was supposedly made under. A send for a
+  -- day nothing authorized is recorded as a fact and counted against nothing,
+  -- which is visible rather than quietly wrong.
+  update app.mailbox_send_ledger as ledger
+  set sent_count = coalesce(ledger.sent_count, 0) + 1,
+      last_run_at = p_occurred_at,
+      updated_at = pg_catalog.transaction_timestamp()
+  where ledger.sending_inbox_id = enrollment_row.sending_inbox_id
+    and ledger.policy_day = resolved_day;
+  counted := found;
+
+  perform private.mark_sending_observation_applied(
+    p_observation_id, pg_catalog.transaction_timestamp());
+
+  return query select 'recorded'::text, new_message_id, resolved_day, counted,
+    linked_execution_id;
 end
 $function$;
 
@@ -1458,6 +1725,7 @@ revoke all privileges on function
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
   private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid),
+  private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
   private.claim_reply_classification_handoffs(integer,timestamptz),
   private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz),
@@ -1500,6 +1768,9 @@ grant execute on function
   to provena_worker;
 grant execute on function
   private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)
   to provena_worker;
 grant execute on function
   private.acknowledge_reply_handoff(uuid,integer,timestamptz)

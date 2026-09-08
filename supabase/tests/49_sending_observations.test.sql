@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(99);
+select plan(130);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1023,6 +1023,377 @@ select is(
   (select pg_catalog.count(*)::integer from app.sending_observations),
   5,
   'the whole suite recorded exactly the facts it meant to, and no reducer invented another');
+
+-- ---------------------------------------------------------------------------
+-- record_send_confirmed
+-- ---------------------------------------------------------------------------
+
+create function pg_temp.snapshot() returns jsonb language sql immutable as $fn$
+  select '{
+    "schemaVersion": 1,
+    "readiness": {"minimumWarmupHours": 336, "minimumHealthScore": 80, "inboxDailySendCap": 30},
+    "dayPolicy": {"dailyCap": 30, "rampStart": 10, "rampIncrement": 4, "rampRestartDays": 7,
+      "timeZone": "America/Chicago", "weekdays": [1,2,3,4,5],
+      "windowStartMinute": 480, "windowEndMinute": 960},
+    "releaseIntervalMinutes": 30, "bounceRateHalt": 0.02,
+    "complaintRateHalt": 0.001, "rateMinimumSends": 50
+  }'::jsonb;
+$fn$;
+
+-- Two scheduled executions on slot 3's enrollment, so the command can be shown
+-- leaving every one of them alone, and so a bounce writer's link has somewhere
+-- to point.
+insert into app.sequence_step_executions(
+  id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+  channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
+select pg_temp.ob(770 + step_row.position), slot.enrollment_id, slot.version_id,
+  pg_temp.ob(30), 'email', slot.candidacy_id, step_row.id, 'scheduled',
+  now() - interval '1 hour' + (step_row.position * interval '1 minute'), 1
+from ob_slot as slot
+inner join app.campaign_steps as step_row on step_row.campaign_version_id = slot.version_id
+where slot.slot = 3;
+
+create temporary table ob_send(
+  label text primary key, outcome text, message_id uuid, sending_day date,
+  counted boolean, execution_id uuid) on commit drop;
+grant select, insert on ob_send to provena_web, provena_worker;
+create temporary table ob_obs(label text primary key, observation_id uuid) on commit drop;
+grant select, insert on ob_obs to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_obs
+select 'send3', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'send', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-send-3',
+  now() - interval '20 minutes', null, pg_temp.sha('send-fact-3'),
+  (select enrollment_id from ob_slot where slot = 3), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_send
+select 'unattributed', done.outcome, done.message_id, done.sending_day,
+  done.ledger_counted, done.sequence_step_execution_id
+from private.record_send_confirmed(
+  (select enrollment_id from ob_slot where slot = 3),
+  (select observation_id from ob_obs where label = 'send3'),
+  null, null, 'Synthetic subject', now() - interval '20 minutes',
+  now() - interval '20 minutes', '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_send where label = 'unattributed'), 'recorded',
+  'a send is recorded on the strength of having happened, with no step to place it');
+
+select is(
+  (select body_text from app.messages
+   where id = (select message_id from ob_send where label = 'unattributed')),
+  '',
+  'an unavailable body is stored empty rather than invented');
+
+select ok(
+  (select message.webhook_inbox_id is not null
+   from app.messages as message
+   where message.id = (select message_id from ob_send where label = 'unattributed')),
+  'and carries the delivery link, so a reader can tell unavailable from genuinely empty');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.message_delivery_events as delivery
+   where delivery.message_id = (select message_id from ob_send where label = 'unattributed')
+     and delivery.status = 'sent'
+     and delivery.webhook_inbox_id is not null),
+  1,
+  'the delivery event records the send and resolves back to the delivery that proved it');
+
+select is(
+  (select execution_id from ob_send where label = 'unattributed'),
+  null,
+  'no execution is attributed: the provider evidences neither the step nor the version');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sequence_step_executions
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 3)
+     and status = 'scheduled' and message_id is null),
+  (select pg_catalog.count(*)::integer from app.campaign_steps
+   where campaign_version_id = (select version_id from ob_slot where slot = 3)),
+  'and every execution stays scheduled and unlinked, so no wrong sent history is written');
+
+select is(
+  (select campaign_version_id from app.sending_observations
+   where id = (select observation_id from ob_obs where label = 'send3')),
+  null,
+  'the copy version stays unresolved, because the provider evidences a step and not a version');
+
+select is((select counted from ob_send where label = 'unattributed'), false,
+  'no ledger row exists for the day, so the send is counted against nothing rather than against an invented allowance');
+
+-- A ledger row for the same mailbox and day, so counting can be observed.
+insert into app.mailbox_send_ledger(
+  sending_inbox_id, company_id, policy_day, policy_snapshot_json, send_time_zone,
+  window_start_at, window_end_at, total_allowance, ramp_day, sent_count)
+select slot.inbox_id, pg_temp.ob(20),
+  (now() at time zone 'America/Chicago')::date, pg_temp.snapshot(),
+  'America/Chicago', now() - interval '2 hours', now() + interval '6 hours', 30, 1, 4
+from ob_slot as slot where slot.slot = 1;
+
+set local role provena_worker;
+insert into ob_obs
+select 'send1', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'send', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-send-1',
+  now(), null, pg_temp.sha('send-fact-1'),
+  (select enrollment_id from ob_slot where slot = 1), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+
+insert into ob_send
+select 'counted', done.outcome, done.message_id, done.sending_day,
+  done.ledger_counted, done.sequence_step_execution_id
+from private.record_send_confirmed(
+  (select enrollment_id from ob_slot where slot = 1),
+  (select observation_id from ob_obs where label = 'send1'),
+  null, null, null, now(), now(),
+  '49000000-0000-4000-8000-000000000900') as done;
+
+insert into ob_send
+select 'replay', done.outcome, done.message_id, done.sending_day,
+  done.ledger_counted, done.sequence_step_execution_id
+from private.record_send_confirmed(
+  (select enrollment_id from ob_slot where slot = 1),
+  (select observation_id from ob_obs where label = 'send1'),
+  null, null, null, now(), now(),
+  '49000000-0000-4000-8000-000000000900') as done;
+
+insert into ob_send
+select 'mismatch', done.outcome, done.message_id, done.sending_day,
+  done.ledger_counted, done.sequence_step_execution_id
+from private.record_send_confirmed(
+  (select enrollment_id from ob_slot where slot = 2),
+  (select observation_id from ob_obs where label = 'send1'),
+  null, null, null, now(), now(),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select counted from ob_send where label = 'counted'), true,
+  'a send on a day with a ledger row is counted against it');
+
+select is(
+  (select sent_count from app.mailbox_send_ledger
+   where sending_inbox_id = (select inbox_id from ob_slot where slot = 1)),
+  5,
+  'and the count moves by exactly one');
+
+select is((select outcome from ob_send where label = 'replay'), 'duplicate',
+  'the same observation reduced twice is a duplicate');
+
+select is(
+  (select sent_count from app.mailbox_send_ledger
+   where sending_inbox_id = (select inbox_id from ob_slot where slot = 1)),
+  5,
+  'and the replay counts nothing again, so a redelivery cannot inflate a day');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.messages
+   where direction = 'outbound'
+     and person_id = (select person_id from ob_slot where slot = 1)),
+  1,
+  'nor writes a second outbound message');
+
+select is((select outcome from ob_send where label = 'mismatch'), 'observation_mismatch',
+  'an observation naming a different enrollment is refused rather than trusted');
+
+-- The seam with `record_hard_bounce`. The spike observed `email_bounced` six
+-- seconds after `email_sent` and the ordering is not guaranteed, so the bounce
+-- writer creates the outbound message when it arrives first — a `bounced`
+-- execution requires `message_id` by check constraint. This is that row, built
+-- in the shape that writer produces: linked to an execution, empty body, a
+-- `bounced` delivery event and no `sent` one. Without adoption the send writes
+-- a second outbound row for the same physical send.
+insert into app.messages (
+  id, conversation_id, company_id, role_id, candidacy_id, person_id,
+  channel, direction, sender_actor_kind, sender_sending_inbox_id,
+  sender_provider_connection_id, subject, body_text,
+  provider_connection_id, webhook_inbox_id, delivery_status, occurred_at)
+select pg_temp.ob(780),
+  (select conversation_id from app.messages
+   where id = (select message_id from ob_send where label = 'unattributed')),
+  enrollment.company_id, slot.role_id, enrollment.candidacy_id, enrollment.person_id,
+  enrollment.channel, 'outbound', 'provider'::app.actor_kind,
+  enrollment.sending_inbox_id, enrollment.provider_connection_id,
+  null, '', enrollment.provider_connection_id,
+  (select inbox_row from ob_inbox where label = 'one'),
+  'bounced', now() - interval '6 seconds'
+from ob_slot as slot
+inner join app.sequence_enrollments as enrollment on enrollment.id = slot.enrollment_id
+where slot.slot = 3;
+
+insert into app.message_delivery_events(
+  message_id, status, provider_connection_id, webhook_inbox_id, failure_code, occurred_at)
+select pg_temp.ob(780), 'bounced', enrollment.provider_connection_id,
+  (select inbox_row from ob_inbox where label = 'one'), 'hard_bounce',
+  now() - interval '6 seconds'
+from ob_slot as slot
+inner join app.sequence_enrollments as enrollment on enrollment.id = slot.enrollment_id
+where slot.slot = 3;
+
+update app.sequence_step_executions
+set message_id = pg_temp.ob(780)
+where id = pg_temp.ob(772);
+
+set local role provena_worker;
+insert into ob_obs
+select 'send3b', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'send', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-send-3b',
+  now(), null, pg_temp.sha('send-fact-3b'),
+  (select enrollment_id from ob_slot where slot = 3), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+insert into ob_send
+select 'adopted', done.outcome, done.message_id, done.sending_day,
+  done.ledger_counted, done.sequence_step_execution_id
+from private.record_send_confirmed(
+  (select enrollment_id from ob_slot where slot = 3),
+  (select observation_id from ob_obs where label = 'send3b'),
+  'provider-external-3b', 'Synthetic body', 'Synthetic subject', now(), null,
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_send where label = 'adopted'), 'recorded',
+  'a send whose bounce beat it is recorded as usual');
+
+select is(
+  (select message_id from ob_send where label = 'adopted'),
+  pg_temp.ob(780),
+  'against the message the bounce writer already created for it, rather than a new one');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.messages
+   where direction = 'outbound'
+     and person_id = (select person_id from ob_slot where slot = 3)),
+  2,
+  'so one physical send leaves one outbound row, not two');
+
+select is(
+  (select pg_catalog.count(*)::integer from app.message_delivery_events
+   where message_id = pg_temp.ob(780) and status = 'sent'),
+  1,
+  'and the sent evidence hangs from the same row as the bounced evidence');
+
+select is(
+  (select body_text from app.messages where id = pg_temp.ob(780)),
+  'Synthetic body',
+  'the send fills in what the bounce writer could not know');
+
+select is(
+  (select delivery_status from app.messages where id = pg_temp.ob(780)),
+  'bounced',
+  'and does not un-bounce the message by arriving after it');
+
+select is(
+  (select execution_id from ob_send where label = 'adopted'),
+  pg_temp.ob(772),
+  'the execution the bounce linked comes back, because attribution it established stands');
+
+select is(
+  (select sequence_step_execution_id from app.sending_observations
+   where id = (select observation_id from ob_obs where label = 'send3b')),
+  pg_temp.ob(772),
+  'and the observation carries it, without this command ever choosing an execution itself');
+
+-- The hardest line in the acceptance, tested where getting it wrong rewrites
+-- history: slot 2's enrollment has already replied.
+update app.sequence_enrollments
+set status = 'replied', completed_at = now()
+where id = (select enrollment_id from ob_slot where slot = 2);
+
+set local role provena_worker;
+insert into ob_obs
+select 'send2', recorded.observation_id
+from private.record_sending_observation(
+  '49000000-0000-4000-8000-000000000030', 'send', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-send-2',
+  now(), null, pg_temp.sha('send-fact-2'),
+  (select enrollment_id from ob_slot where slot = 2), null,
+  '49000000-0000-4000-8000-000000000900') as recorded;
+insert into ob_send
+select 'afterreply', done.outcome, done.message_id, done.sending_day,
+  done.ledger_counted, done.sequence_step_execution_id
+from private.record_send_confirmed(
+  (select enrollment_id from ob_slot where slot = 2),
+  (select observation_id from ob_obs where label = 'send2'),
+  null, null, null, now(), now(),
+  '49000000-0000-4000-8000-000000000900') as done;
+set local role provena_migrator;
+
+select is((select outcome from ob_send where label = 'afterreply'), 'recorded',
+  'a send arriving after a reply is still recorded, because it happened');
+
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 2)),
+  'replied',
+  'and moves no lifecycle, so history is never rewritten to say the member was still in sequence');
+
+select ok(
+  (select completed_at is not null from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 2)),
+  'nor reopens a terminal enrollment');
+
+-- ---------------------------------------------------------------------------
+-- settle_sending_observation_attribution
+-- ---------------------------------------------------------------------------
+
+-- The reconcile is what resolves the step `record_send_confirmed` deliberately
+-- leaves open, so this is where a wrong answer turns into wrong sent history.
+create temporary table ob_settle(label text primary key, outcome text) on commit drop;
+grant select, insert on ob_settle to provena_web, provena_worker;
+
+set local role provena_worker;
+insert into ob_settle
+select 'held', settled.outcome
+from private.settle_sending_observation_attribution(
+  (select observation_id from ob_obs where label = 'send3'),
+  pg_temp.ob(771),
+  (select version_id from ob_slot where slot = 3),
+  pg_temp.ob(780), 'provider-external-held', now()) as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_settle where label = 'held'), 'conflict',
+  'a message another execution already holds is refused rather than repointed');
+
+select is(
+  (select message_id from app.sequence_step_executions where id = pg_temp.ob(772)),
+  pg_temp.ob(780),
+  'and the link the bounce hung its evidence from stands, so an applied invalidation can still prove itself');
+
+select is(
+  (select message_id from app.sequence_step_executions where id = pg_temp.ob(771)),
+  null,
+  'while the execution the reconcile proposed is left alone');
+
+set local role provena_worker;
+insert into ob_settle
+select 'settled', settled.outcome
+from private.settle_sending_observation_attribution(
+  (select observation_id from ob_obs where label = 'send3'),
+  pg_temp.ob(771),
+  (select version_id from ob_slot where slot = 3),
+  (select message_id from ob_send where label = 'unattributed'),
+  'provider-external-3', now()) as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_settle where label = 'settled'), 'settled',
+  'a message no other execution holds is settled onto the execution the reconcile resolved');
+
+select is(
+  (select status::text from app.sequence_step_executions where id = pg_temp.ob(771)),
+  'sent',
+  'and the sent history absent at webhook time is written once evidence supports it');
+
+select is(
+  (select campaign_version_id from app.sending_observations
+   where id = (select observation_id from ob_obs where label = 'send3')),
+  (select version_id from ob_slot where slot = 3),
+  'with the copy version the reconcile read off that execution, never off the campaign pointer');
 
 -- ---------------------------------------------------------------------------
 -- Partial indexes name the closed side, not the live side
