@@ -34,7 +34,7 @@ const marcus = entry(
   "Marcus Lee",
   [{ kind: "email", value: "marcus@example.com" }],
   "s-1",
-  "unsubscribe",
+  "complaint",
 );
 const avery = entry(
   "Avery Ross",
@@ -96,7 +96,7 @@ describe("CompanySuppressionCard", () => {
 
     expect(screen.getByText("Marcus Lee")).toBeInTheDocument();
     expect(screen.getByText("marcus@example.com")).toBeInTheDocument();
-    expect(screen.getByText("Unsubscribed")).toBeInTheDocument();
+    expect(screen.getByText("Spam complaint")).toBeInTheDocument();
     expect(screen.getByText("Avery Ross")).toBeInTheDocument();
     expect(screen.getByText("linkedin.com/in/avery-ross")).toBeInTheDocument();
     expect(screen.getByText("Client do-not-contact")).toBeInTheDocument();
