@@ -82,14 +82,14 @@ test.describe("public Publish on the Outreach route", () => {
 
     // Let the action reach the server and commit, then destroy the response on
     // its way back. The browser cannot tell this from a dropped connection.
-    let dropped = false;
+    let droppedResponses = 0;
     await page.route("**/roles/**/outreach**", async (route) => {
-      if (dropped || route.request().method() !== "POST") {
+      if (droppedResponses > 0 || route.request().method() !== "POST") {
         await route.continue();
         return;
       }
       await route.fetch();
-      dropped = true;
+      droppedResponses += 1;
       await route.abort("connectionfailed");
     });
     await dialog
@@ -100,6 +100,11 @@ test.describe("public Publish on the Outreach route", () => {
       dialog.getByText(publish.refusals.outcome_unknown),
     ).toBeVisible();
     await expect(dialog).toBeVisible();
+    // The interception is what this case is about, so the case asserts it fired
+    // rather than inferring it from the outcome: a commit whose response was
+    // never dropped also leaves the dialog reporting an unknown outcome, and
+    // nothing above here can tell the two apart.
+    expect(droppedResponses).toBe(1);
     // Exactly one membership committed, despite the browser never learning so.
     await expect
       .poll(async () => (await readPublishedMemberships(fixture.roleId)).length)
