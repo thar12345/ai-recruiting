@@ -10,7 +10,7 @@
 -- producing results, and only a declared plan makes the missing ones visible:
 -- with no_plan() the count is emitted by finish(), which a raise never reaches.
 begin;
-select plan(81);
+select plan(88);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.wh(n integer) returns uuid language sql immutable as $fn$
@@ -119,7 +119,14 @@ select ok(
     'mark_sending_observation_applied(uuid,timestamptz)',
     'ensure_enrollment_conversation(uuid,uuid)',
     'bind_sending_conversation_thread(uuid,text,uuid)',
-    'record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid)',
+    'record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid)',
+    'record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)',
+    'record_sequence_completed(uuid,uuid,timestamptz,uuid)',
+    'record_hard_bounce(uuid,uuid)',
+    'record_spam_complaint(uuid,uuid)',
+    'record_unattributed_inbound(uuid,uuid)',
+    'record_stop_echo(uuid,uuid)',
+    'settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz)',
     'acknowledge_reply_handoff(uuid,integer,timestamptz)',
     'claim_sending_resource_cursor(uuid,text,text,integer,timestamptz)',
     'settle_sending_resource_cursor(uuid,text,jsonb,timestamptz,text,timestamptz)'

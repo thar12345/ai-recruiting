@@ -1947,8 +1947,15 @@ create function private.record_reply(
   p_subject text,
   p_occurred_at timestamptz,
   p_address_differs boolean,
+  p_webhook_inbox_id uuid,
   p_correlation_id uuid)
-returns table (outcome text, message_id uuid, handoff_state text, outbox_event_id uuid)
+returns table (
+  outcome text,
+  message_id uuid,
+  handoff_state text,
+  outbox_event_id uuid,
+  queued_control_count integer,
+  held_without_control_count integer)
 language plpgsql security definer set search_path = '' as $function$
 declare
   enrollment_row app.sequence_enrollments;
@@ -1956,6 +1963,12 @@ declare
   candidacy_role_id uuid;
   campaign_row_id uuid;
   existing_message_id uuid;
+  descendant_row record;
+  scoped_provider_campaign uuid;
+  next_generation bigint;
+  new_transition_id uuid;
+  queued_count integer := 0;
+  held_count integer := 0;
   new_message_id uuid := pg_catalog.gen_random_uuid();
   new_outbox_id uuid := pg_catalog.gen_random_uuid();
 begin
@@ -1965,7 +1978,8 @@ begin
   for update;
 
   if not found then
-    return query select 'not_found'::text, null::uuid, null::text, null::uuid;
+    return query select 'not_found'::text, null::uuid, null::text, null::uuid,
+      null::integer, null::integer;
     return;
   end if;
 
@@ -1978,7 +1992,8 @@ begin
 
   if existing_message_id is not null then
     return query
-    select 'duplicate'::text, existing_message_id, handoff.state, null::uuid
+    select 'duplicate'::text, existing_message_id, handoff.state, null::uuid,
+      null::integer, null::integer
     from app.reply_classification_handoffs as handoff
     where handoff.message_id = existing_message_id;
     return;
@@ -1988,7 +2003,8 @@ begin
   from private.ensure_enrollment_conversation(p_sequence_enrollment_id, p_correlation_id);
 
   if conversation_result.outcome = 'not_found' then
-    return query select 'not_found'::text, null::uuid, null::text, null::uuid;
+    return query select 'not_found'::text, null::uuid, null::text, null::uuid,
+      null::integer, null::integer;
     return;
   end if;
 
@@ -2004,13 +2020,14 @@ begin
     id, conversation_id, company_id, role_id, candidacy_id, person_id,
     channel, direction, sender_actor_kind, sender_person_id,
     subject, body_text, external_message_id, provider_connection_id,
-    delivery_status, occurred_at)
+    webhook_inbox_id, delivery_status, occurred_at)
   values (
     new_message_id, conversation_result.conversation_id, enrollment_row.company_id,
     candidacy_role_id, enrollment_row.candidacy_id, enrollment_row.person_id,
     enrollment_row.channel, 'inbound', 'person'::app.actor_kind,
     enrollment_row.person_id, p_subject, p_body_text, p_external_message_id,
-    enrollment_row.provider_connection_id, 'delivered', p_occurred_at);
+    enrollment_row.provider_connection_id, p_webhook_inbox_id, 'delivered',
+    p_occurred_at);
 
   insert into app.replies (
     message_id, campaign_id, match_status, triage_status, received_at,
@@ -2046,12 +2063,161 @@ begin
     'reply.classify.requested.v1:' || new_message_id::text,
     p_correlation_id);
 
+  -- ---------------------------------------------------------------------
+  -- The stop half.
+  --
+  -- A reply ends this enrollment and puts the Person's other live work at this
+  -- Company on hold. It is expressed entirely as control INTENT: rows in
+  -- `app.enrollment_control_transitions`, appended and never dispatched here.
+  -- M11's §1.5 ordering is why — a cascade must never acquire another
+  -- campaign's lock while holding Person, so the descendant work is appended
+  -- for the control worker to pick up rather than performed inline. Nothing is
+  -- enqueued either: no dispatcher claims the enrollment control events yet, and
+  -- an event no dispatcher claims is never dead-lettered, so it would become
+  -- permanently pending work raising no operator task.
+  -- ---------------------------------------------------------------------
+
+  update app.sequence_step_executions as execution
+  set status = 'cancelled'
+  where execution.sequence_enrollment_id = p_sequence_enrollment_id
+    and execution.status not in ('sent', 'delivered', 'bounced', 'cancelled', 'failed');
+
+  update app.campaign_memberships as member
+  set status = 'completed'
+  where member.id = enrollment_row.campaign_membership_id;
+
+  -- Person, then the enrollments in id order. Sorted so two replies for one
+  -- Person serialize rather than deadlock, and `for no key update` because this
+  -- reads the Person to find their work rather than changing it.
+  perform 1 from app.people as person
+  where person.id = enrollment_row.person_id
+  for no key update;
+
+  -- `campaign_id` and `role_id` are the membership's, because an enrollment
+  -- carries neither and a control transition's composite scope key needs both.
+  for descendant_row in
+    select enrollment.id, enrollment.channel, enrollment.sending_inbox_id,
+      enrollment.company_id, enrollment.person_id, enrollment.contact_method_id,
+      enrollment.campaign_membership_id, member.campaign_id, member.role_id
+    from app.sequence_enrollments as enrollment
+    inner join app.campaign_memberships as member
+      on member.id = enrollment.campaign_membership_id
+    where enrollment.person_id = enrollment_row.person_id
+      and enrollment.company_id = enrollment_row.company_id
+      and enrollment.status in ('pending', 'active', 'stopping', 'paused')
+    order by enrollment.id
+  loop
+    -- LinkedIn takes the hold and gets no transition. A control transition must
+    -- name the provider campaign it acts in, and there is no LinkedIn provider
+    -- campaign to name; writing one anyway would claim a stop was queued against
+    -- a provider nothing has ever contacted. It is not counted as queued either,
+    -- because a count that includes work nobody will do is the figure an
+    -- operator would use to conclude the stop is in hand.
+    if descendant_row.channel <> 'email' then
+      held_count := held_count + 1;
+      continue;
+    end if;
+
+    -- Resolved per enrollment, and against the enrollment's own mailbox, so a
+    -- Role with several provider campaigns cannot have one enrollment's stop
+    -- scoped to another's. A retired campaign still resolves: it is the right
+    -- scope for a control about work it once held.
+    select provider_campaign.id into scoped_provider_campaign
+    from app.provider_campaigns as provider_campaign
+    where provider_campaign.campaign_id = descendant_row.campaign_id
+      and provider_campaign.sending_inbox_id = descendant_row.sending_inbox_id
+    order by (provider_campaign.retired_at is null) desc,
+      provider_campaign.retired_at desc,
+      provider_campaign.id
+    limit 1;
+
+    if scoped_provider_campaign is null then
+      -- Skipping silently is the worst outcome available: the membership would
+      -- read completed while the lead ran on.
+      perform private.raise_operator_task(
+        'sending_attention',
+        'enrollment_stop_unscopable:' || descendant_row.id::text,
+        'sequence_enrollment',
+        descendant_row.id,
+        'provider_campaign_missing');
+      continue;
+    end if;
+
+    select coalesce(pg_catalog.max(transition.control_generation), 0) + 1
+    into next_generation
+    from app.enrollment_control_transitions as transition
+    where transition.sequence_enrollment_id = descendant_row.id;
+
+    insert into app.enrollment_control_transitions (
+      sequence_enrollment_id, provider_campaign_id, campaign_id, role_id,
+      company_id, campaign_membership_id, person_id, contact_method_id,
+      kind, cause, control_generation, desired_target, request_hash,
+      actor_kind, actor_provider_connection_id)
+    values (
+      descendant_row.id, scoped_provider_campaign, descendant_row.campaign_id,
+      descendant_row.role_id, descendant_row.company_id,
+      descendant_row.campaign_membership_id, descendant_row.person_id,
+      descendant_row.contact_method_id, 'stop',
+      -- The replied enrollment's own stop and the Person's other work are two
+      -- different facts, and M11's vocabulary already separates them. Collapsing
+      -- them would leave an operator unable to tell a member who replied from a
+      -- member stopped because someone else did.
+      case when descendant_row.id = p_sequence_enrollment_id
+        then 'reply' else 'replied_on_other_role' end,
+      next_generation, 'stopped',
+      pg_catalog.encode(
+        extensions.digest(
+          descendant_row.id::text || ':' || next_generation::text
+            || ':stop:reply',
+          'sha256'),
+        'hex'),
+      'provider'::app.actor_kind, enrollment_row.provider_connection_id)
+    -- An enrollment already carrying an open control keeps it: a second stop for
+    -- the same reason is the same intent, not a new one.
+    on conflict do nothing
+    returning app.enrollment_control_transitions.id into new_transition_id;
+
+    if new_transition_id is not null then
+      queued_count := queued_count + 1;
+    end if;
+
+    if descendant_row.id <> p_sequence_enrollment_id then
+      update app.sequence_step_executions as execution
+      set status = 'cancelled'
+      where execution.sequence_enrollment_id = descendant_row.id
+        and execution.status not in ('sent', 'delivered', 'bounced', 'cancelled', 'failed');
+
+      update app.sequence_enrollments as enrollment
+      set status = 'stopping',
+          updated_at = pg_catalog.transaction_timestamp()
+      where enrollment.id = descendant_row.id;
+    end if;
+  end loop;
+
+  -- Moved AFTER the loop, deliberately. The loop reads the live statuses, so
+  -- moving this enrollment to `replied` first would remove it from its own
+  -- cascade and leave the `reply` cause unreachable in production while every
+  -- test that supplied it still passed.
+  --
+  -- `stop_reason` is left null. Its closed set is `manual`, `role_archived`,
+  -- `suppressed` and `reassigned`; a reply is none of those, and widening M10's
+  -- vocabulary from here to make the column look filled would change a contract
+  -- this migration does not own. The disposition is `replied`, which says it.
+  if enrollment_row.status in ('pending', 'active', 'stopping', 'paused') then
+    update app.sequence_enrollments as enrollment
+    set status = 'replied',
+        completed_at = p_occurred_at,
+        updated_at = pg_catalog.transaction_timestamp()
+    where enrollment.id = p_sequence_enrollment_id;
+  end if;
+
   if p_observation_id is not null then
     perform private.mark_sending_observation_applied(
       p_observation_id, pg_catalog.transaction_timestamp());
   end if;
 
-  return query select 'recorded'::text, new_message_id, 'pending'::text, new_outbox_id;
+  return query select 'recorded'::text, new_message_id, 'pending'::text,
+    new_outbox_id, queued_count, held_count;
 end
 $function$;
 
@@ -2369,7 +2535,7 @@ revoke all privileges on function
   private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
-  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid),
+  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
   private.record_hard_bounce(uuid,uuid),
@@ -2417,7 +2583,7 @@ grant execute on function
   private.bind_sending_conversation_thread(uuid,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid)
+  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid)
   to provena_worker;
 grant execute on function
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)
