@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { NonRetriableError, cron, type Inngest } from "inngest";
+import {
+  NonRetriableError,
+  RetryAfterError,
+  cron,
+  type Inngest,
+} from "inngest";
 
 import {
   outboxEventEnvelopeSchema,
@@ -16,6 +21,8 @@ const providerCommandTrigger = Object.freeze({
 export const sendingDayRenewalCron = "*/15 * * * *";
 export const providerCampaignControlRetries = 8;
 export const sendingDayRenewalBatchSize = 100;
+const providerCampaignControlRetryBackoff = "60s";
+const exhaustedFailureCode = "provider_unavailable" as const;
 
 export const providerCampaignCommands = Object.freeze([
   "launch",
@@ -26,23 +33,75 @@ export const providerCampaignCommands = Object.freeze([
   "resume_sends",
 ] as const);
 export type ProviderCampaignCommand = (typeof providerCampaignCommands)[number];
+export const providerCampaignTransitionKinds = Object.freeze([
+  "launch",
+  "join",
+  "pause",
+  "resume",
+  "resume_sends",
+  "authorize_day",
+] as const);
+export type ProviderCampaignTransitionKind =
+  (typeof providerCampaignTransitionKinds)[number];
 
 export type ProviderCampaignControlSummary = Readonly<{
   command: ProviderCampaignCommand | null;
   controlsVisited: number;
-  outcome: "complete" | "waiting_window" | "blocked" | "retry" | "unavailable";
+  failureCode: "provider_unavailable" | null;
+  outcome:
+    | "complete"
+    | "waiting_window"
+    | "blocked"
+    | "retry"
+    | "failed"
+    | "unavailable";
 }>;
 
+export type ProviderCampaignControlExecution = Readonly<{
+  attempt: number;
+  command: ProviderCampaignCommand;
+  envelope: OutboxEventEnvelope;
+  transitionKind: ProviderCampaignTransitionKind;
+}>;
+export type ProviderCampaignControlRenewal = Readonly<{
+  attempt: number;
+  batchSize: number;
+  correlationId: string;
+  now: Date;
+}>;
+export type ProviderCampaignControlExhaustion =
+  | Readonly<{
+      attempt: number;
+      command: ProviderCampaignCommand;
+      envelope: OutboxEventEnvelope;
+      failureCode: typeof exhaustedFailureCode;
+      trigger: "interactive";
+      transitionKind: ProviderCampaignTransitionKind;
+    }>
+  | Readonly<{
+      attempt: number;
+      command: "daily_opening";
+      correlationId: string;
+      failureCode: typeof exhaustedFailureCode;
+      trigger: "renewal";
+    }>;
+
 export interface ProviderCampaignControlRunner {
+  loadTransition(envelope: OutboxEventEnvelope): Promise<
+    | Readonly<{
+        outcome: "ready";
+        transitionKind: ProviderCampaignTransitionKind;
+      }>
+    | Readonly<{ outcome: "unavailable" }>
+  >;
   execute(
-    envelope: OutboxEventEnvelope,
+    input: ProviderCampaignControlExecution,
   ): Promise<ProviderCampaignControlSummary>;
   renew(
-    input: Readonly<{
-      batchSize: number;
-      correlationId: string;
-      now: Date;
-    }>,
+    input: ProviderCampaignControlRenewal,
+  ): Promise<ProviderCampaignControlSummary>;
+  recordExhausted(
+    input: ProviderCampaignControlExhaustion,
   ): Promise<ProviderCampaignControlSummary>;
 }
 
@@ -64,23 +123,87 @@ const productionDependencies: ProviderCampaignControlDependencies =
  */
 export const unavailableProviderCampaignControlRunner: ProviderCampaignControlRunner =
   Object.freeze({
+    loadTransition: async () => ({ outcome: "unavailable" as const }),
     execute: async () => ({
       command: null,
       controlsVisited: 0,
+      failureCode: null,
       outcome: "unavailable" as const,
     }),
     renew: async () => ({
       command: "daily_opening" as const,
       controlsVisited: 0,
+      failureCode: null,
+      outcome: "unavailable" as const,
+    }),
+    recordExhausted: async () => ({
+      command: null,
+      controlsVisited: 0,
+      failureCode: null,
       outcome: "unavailable" as const,
     }),
   });
+
+export function providerCampaignCommandForTransition(
+  transitionKind: ProviderCampaignTransitionKind,
+): ProviderCampaignCommand {
+  switch (transitionKind) {
+    case "authorize_day":
+      return "daily_opening";
+    case "launch":
+    case "join":
+    case "pause":
+    case "resume":
+    case "resume_sends":
+      return transitionKind;
+    default:
+      throw new NonRetriableError("provider_campaign_transition_invalid");
+  }
+}
+
+function requireMatchingCommand(
+  expected: ProviderCampaignCommand,
+  summary: ProviderCampaignControlSummary,
+): ProviderCampaignControlSummary {
+  if (summary.command !== expected) {
+    throw new NonRetriableError("provider_campaign_command_mismatch");
+  }
+  return summary;
+}
+
+function retryUnlessExhausted(
+  attempt: number,
+  summary: ProviderCampaignControlSummary,
+): ProviderCampaignControlSummary {
+  if (summary.outcome === "retry" && attempt < providerCampaignControlRetries) {
+    throw new RetryAfterError(
+      `provider_campaign_control_retry:${exhaustedFailureCode}`,
+      providerCampaignControlRetryBackoff,
+    );
+  }
+  return summary;
+}
+
+function requireRecordedExhaustion(
+  expected: ProviderCampaignCommand,
+  summary: ProviderCampaignControlSummary,
+): ProviderCampaignControlSummary {
+  const checked = requireMatchingCommand(expected, summary);
+  if (
+    checked.outcome !== "failed" ||
+    checked.failureCode !== exhaustedFailureCode
+  ) {
+    throw new Error("provider_campaign_exhaustion_not_recorded");
+  }
+  return checked;
+}
 
 function recordSummary(summary: ProviderCampaignControlSummary): void {
   workflowsLogger.info(
     {
       command: summary.command,
       controls_visited: summary.controlsVisited,
+      failure_code: summary.failureCode,
       outcome: summary.outcome,
     },
     "provider_campaign_control_completed",
@@ -118,13 +241,54 @@ export function createProviderCampaignControl(
       retries: providerCampaignControlRetries,
       triggers: [providerCommandTrigger],
     },
-    async ({ event, step }) => {
+    async ({ attempt, event, step }) => {
       const envelope = parseEnvelope(event.data);
-      const summary = await step.run("execute-provider-command", () =>
-        runner.execute(envelope),
+      const loaded = await step.run("load-transition", () =>
+        runner.loadTransition(envelope),
       );
-      recordSummary(summary);
-      return summary;
+      if (loaded.outcome === "unavailable") {
+        const unavailable = {
+          command: null,
+          controlsVisited: 0,
+          failureCode: null,
+          outcome: "unavailable" as const,
+        };
+        recordSummary(unavailable);
+        return unavailable;
+      }
+      const command = providerCampaignCommandForTransition(
+        loaded.transitionKind,
+      );
+      const summary = await step.run("execute-provider-command", () =>
+        runner
+          .execute({
+            attempt,
+            command,
+            envelope,
+            transitionKind: loaded.transitionKind,
+          })
+          .then((result) => requireMatchingCommand(command, result))
+          .then((result) => retryUnlessExhausted(attempt, result)),
+      );
+      const settled =
+        summary.outcome === "retry"
+          ? await step.run("record-retries-exhausted", () =>
+              runner.recordExhausted({
+                attempt,
+                command,
+                envelope,
+                failureCode: exhaustedFailureCode,
+                trigger: "interactive",
+                transitionKind: loaded.transitionKind,
+              }),
+            )
+          : summary;
+      const checked =
+        summary.outcome === "retry"
+          ? requireRecordedExhaustion(command, settled)
+          : requireMatchingCommand(command, settled);
+      recordSummary(checked);
+      return checked;
     },
   );
 }
@@ -147,16 +311,37 @@ export function createRenewSendingDays(
       retries: providerCampaignControlRetries,
       triggers: [cron(sendingDayRenewalCron)],
     },
-    async ({ step }) => {
+    async ({ attempt, step }) => {
+      const renewal = {
+        attempt,
+        batchSize: sendingDayRenewalBatchSize,
+        correlationId: dependencies.correlationId(),
+        now: dependencies.now(),
+      };
       const summary = await step.run("renew-current-sending-days", () =>
-        runner.renew({
-          batchSize: sendingDayRenewalBatchSize,
-          correlationId: dependencies.correlationId(),
-          now: dependencies.now(),
-        }),
+        runner
+          .renew(renewal)
+          .then((result) => requireMatchingCommand("daily_opening", result))
+          .then((result) => retryUnlessExhausted(attempt, result)),
       );
-      recordSummary(summary);
-      return summary;
+      const settled =
+        summary.outcome === "retry"
+          ? await step.run("record-retries-exhausted", () =>
+              runner.recordExhausted({
+                attempt,
+                command: "daily_opening",
+                correlationId: renewal.correlationId,
+                failureCode: exhaustedFailureCode,
+                trigger: "renewal",
+              }),
+            )
+          : summary;
+      const checked =
+        summary.outcome === "retry"
+          ? requireRecordedExhaustion("daily_opening", settled)
+          : requireMatchingCommand("daily_opening", settled);
+      recordSummary(checked);
+      return checked;
     },
   );
 }

@@ -1020,6 +1020,87 @@ describe("strict immutable boundaries", () => {
     expect(await h.run()).toEqual({ outcome: "unavailable" });
     expect(h.controls.claim).not.toHaveBeenCalled();
   });
+  it.each([
+    { caller: "launch", operation: "activate", transitionKind: "join" },
+    { caller: "launch", operation: "activate", transitionKind: "resume" },
+    { caller: "join", operation: "activate", transitionKind: "launch" },
+    { caller: "resume", operation: "activate", transitionKind: "join" },
+    {
+      caller: "resume_sends",
+      operation: "activate",
+      transitionKind: "resume",
+    },
+    {
+      caller: "daily_opening",
+      operation: "activate",
+      transitionKind: "launch",
+    },
+    {
+      caller: "daily_opening",
+      operation: "activate",
+      transitionKind: "resume_sends",
+    },
+  ] as const)(
+    "rejects $caller/$operation against a $transitionKind transition",
+    async ({ caller, operation, transitionKind }) => {
+      const h = await harness({ caller, operations: [operation] });
+      const metadata = identity(operation, 1, caller);
+      const incompatible = await prepare(operation, 1, source(), {
+        ...metadata,
+        subject: {
+          kind: "provider_campaign_transition",
+          id: metadata.subject.id,
+          transitionKind,
+        },
+      });
+      vi.mocked(h.days.loadNext).mockResolvedValue({
+        outcome: "control",
+        request: h.request,
+        intent: incompatible.intent,
+        source: incompatible.source,
+        safety: safety(),
+      });
+
+      expect(await h.run()).toEqual({ outcome: "unavailable" });
+      expect(h.controls.claim).not.toHaveBeenCalled();
+      expect(h.provider.configureCampaignDay).not.toHaveBeenCalled();
+      expect(h.provider.activateCampaign).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    { caller: "resume", operation: "update", transitionKind: "resume_sends" },
+    {
+      caller: "daily_opening",
+      operation: "configure_day",
+      transitionKind: "launch",
+    },
+    {
+      caller: "launch",
+      operation: "configure_day",
+      transitionKind: "join",
+    },
+  ] as const)(
+    "refuses to prepare $caller/$operation for a $transitionKind transition",
+    async ({ caller, operation, transitionKind }) => {
+      const metadata = identity(operation, 1, caller);
+      await expect(
+        prepareSendingDayControlInput(
+          {
+            identity: {
+              ...metadata,
+              subject: {
+                kind: "provider_campaign_transition",
+                id: metadata.subject.id,
+                transitionKind,
+              },
+            },
+            source: source(),
+          },
+          sanitizer,
+        ),
+      ).resolves.toBeNull();
+    },
+  );
   it("does not accept extra safety operands or truthy booleans", async () => {
     for (const changed of [
       { ...safety(), reviewCurrent: "yes" },

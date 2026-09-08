@@ -1213,7 +1213,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 31 and
+            .data.functionCount == 33 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1232,9 +1232,9 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=31"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=33"
           jq --exit-status '
-            (.data | length) == 31 and
+            (.data | length) == 33 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1250,6 +1250,8 @@ jobs:
               "enrich-campaign-member-v1",
               "enrich-campaign-member-v1-failure",
               "enrich-publication-v1",
+              "execute-provider-command-v1",
+              "execute-provider-command-v1",
               "generate-company-brain-v1",
               "generate-company-brain-v1-failure",
               "generate-role-brain-diff-v1",
@@ -1268,6 +1270,7 @@ jobs:
               "recover-enrollment-controls-v1",
               "redact-webhook-payloads-v1",
               "release-sends-v1",
+              "renew-sending-days-v1",
               "respond-to-strategy-message-v1",
               "respond-to-strategy-message-v1-failure",
               "stop-enrollment-v1"
@@ -1283,6 +1286,8 @@ jobs:
               ["enrich-campaign-member-v1", 1],
               ["enrich-campaign-member-v1-failure", 1],
               ["enrich-publication-v1", 1],
+              ["execute-provider-command-v1", 1],
+              ["execute-provider-command-v1", 1],
               ["generate-company-brain-v1", 1],
               ["generate-company-brain-v1-failure", 1],
               ["generate-role-brain-diff-v1", 1],
@@ -1301,6 +1306,7 @@ jobs:
               ["recover-enrollment-controls-v1", 1],
               ["redact-webhook-payloads-v1", 1],
               ["release-sends-v1", 1],
+              ["renew-sending-days-v1", 1],
               ["respond-to-strategy-message-v1", 1],
               ["respond-to-strategy-message-v1-failure", 1],
               ["stop-enrollment-v1", 2]
