@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(130);
+select plan(145);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1394,6 +1394,263 @@ select is(
    where id = (select observation_id from ob_obs where label = 'send3')),
   (select version_id from ob_slot where slot = 3),
   'with the copy version the reconcile read off that execution, never off the campaign pointer');
+
+-- ---------------------------------------------------------------------------
+-- record_sequence_completed
+-- ---------------------------------------------------------------------------
+
+-- Slot 4's enrollment is the one nothing else in this suite has touched, so its
+-- completion operands are exactly what this block sets. Its two executions are
+-- what the send observations below attach to, because an observation's step
+-- link has to name a real execution of its own enrollment for the distinct
+-- count to mean anything.
+insert into app.sequence_step_executions(
+  id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+  channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
+select pg_temp.ob(790 + step_row.position), slot.enrollment_id, slot.version_id,
+  pg_temp.ob(30), 'email', slot.candidacy_id, step_row.id, 'scheduled',
+  now() - interval '2 days' + (step_row.position * interval '1 day'), 1
+from ob_slot as slot
+inner join app.campaign_steps as step_row on step_row.campaign_version_id = slot.version_id
+where slot.slot = 4;
+
+create temporary table ob_done(label text primary key, outcome text) on commit drop;
+grant select, insert on ob_done to provena_web, provena_worker;
+create temporary table ob_stage(slot integer primary key, state text) on commit drop;
+grant select, insert on ob_stage to provena_web, provena_worker;
+
+insert into ob_stage
+select 4, candidacy.current_pipeline_state::text
+from app.candidacies as candidacy
+where candidacy.id = (select candidacy_id from ob_slot where slot = 4);
+
+create function pg_temp.completion_obs(p_label text, p_slot integer, p_seed text)
+returns void language plpgsql as $fn$
+begin
+  insert into ob_obs
+  select p_label, recorded.observation_id
+  from private.record_sending_observation(
+    '49000000-0000-4000-8000-000000000030', 'sequence_completed', 'webhook',
+    (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+    now(), null, pg_temp.sha(p_seed),
+    (select enrollment_id from ob_slot where slot = p_slot), null,
+    '49000000-0000-4000-8000-000000000900') as recorded;
+end
+$fn$;
+grant execute on function pg_temp.completion_obs(text, integer, text) to provena_worker;
+
+set local role provena_worker;
+select pg_temp.completion_obs('done4a', 4, 'completed-fact-4a');
+insert into ob_done
+select 'nosends', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 4),
+  (select observation_id from ob_obs where label = 'done4a'),
+  now(), '49000000-0000-4000-8000-000000000900') as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_done where label = 'nosends'),
+  'refused_final_step_evidence_unsupported',
+  'an enrollment with no recorded send completes nobody, so campaign expiry alone cannot finish a member');
+
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 4)),
+  'active',
+  'and the enrollment is left active rather than half-moved');
+
+-- One send short of the sequence. This is what the count is for: the step count
+-- decides, not the fact that sending happened.
+insert into app.sending_observations(
+  provider_connection_id, provider, kind, source, webhook_inbox_id,
+  occurred_at, evidence_sha256, association_state, sequence_enrollment_id,
+  sequence_step_execution_id, application_state, applied_at, correlation_id)
+select pg_temp.ob(30), 'instantly', 'send', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'),
+  now() - interval '2 days', pg_temp.sha('completion-send-1'), 'attributed',
+  slot.enrollment_id, pg_temp.ob(791), 'applied', now() - interval '2 days',
+  '49000000-0000-4000-8000-000000000900'
+from ob_slot as slot where slot.slot = 4;
+
+set local role provena_worker;
+select pg_temp.completion_obs('done4b', 4, 'completed-fact-4b');
+insert into ob_done
+select 'oneshort', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 4),
+  (select observation_id from ob_obs where label = 'done4b'),
+  now(), '49000000-0000-4000-8000-000000000900') as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_done where label = 'oneshort'),
+  'refused_final_step_evidence_unsupported',
+  'one send short of the sequence is still short: the step count decides, not the fact that sending happened');
+
+-- The same physical send observed twice, once by webhook and once by the
+-- reconcile's mail-page read: two payloads, two content hashes, two rows, one
+-- settled execution. Counting rows would complete the member here on the
+-- strength of a duplicate.
+insert into app.sending_observations(
+  provider_connection_id, provider, kind, source, provider_resource_type,
+  provider_resource_id, occurred_at, evidence_sha256, association_state,
+  sequence_enrollment_id, sequence_step_execution_id, application_state, applied_at, correlation_id)
+select pg_temp.ob(30), 'instantly', 'send', 'reconcile', 'email',
+  'provider-mail-page-1', now() - interval '2 days',
+  pg_temp.sha('completion-send-1-reconciled'), 'attributed',
+  slot.enrollment_id, pg_temp.ob(791), 'applied', now() - interval '2 days',
+  '49000000-0000-4000-8000-000000000900'
+from ob_slot as slot where slot.slot = 4;
+
+set local role provena_worker;
+select pg_temp.completion_obs('done4c', 4, 'completed-fact-4c');
+insert into ob_done
+select 'duplicate', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 4),
+  (select observation_id from ob_obs where label = 'done4c'),
+  now(), '49000000-0000-4000-8000-000000000900') as settled;
+set local role provena_migrator;
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sending_observations
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 4)
+     and kind = 'send'),
+  2,
+  'two stored records of one physical send, which a row count would read as two sends');
+
+select is((select outcome from ob_done where label = 'duplicate'),
+  'refused_final_step_evidence_unsupported',
+  'and they count once, so a redelivery cannot complete a member early');
+
+-- A genuine second send, on its own execution.
+insert into app.sending_observations(
+  provider_connection_id, provider, kind, source, webhook_inbox_id,
+  occurred_at, evidence_sha256, association_state, sequence_enrollment_id,
+  sequence_step_execution_id, application_state, applied_at, correlation_id)
+select pg_temp.ob(30), 'instantly', 'send', 'webhook',
+  (select inbox_row from ob_inbox where label = 'one'),
+  now() - interval '1 day', pg_temp.sha('completion-send-2'), 'attributed',
+  slot.enrollment_id, pg_temp.ob(792), 'applied', now() - interval '1 day',
+  '49000000-0000-4000-8000-000000000900'
+from ob_slot as slot where slot.slot = 4;
+
+set local role provena_worker;
+select pg_temp.completion_obs('done4d', 4, 'completed-fact-4d');
+insert into ob_done
+select 'completed', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 4),
+  (select observation_id from ob_obs where label = 'done4d'),
+  now() - interval '30 minutes', '49000000-0000-4000-8000-000000000900') as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_done where label = 'completed'), 'completed',
+  'a distinct send for every step of the version, with no reply, completes the enrollment');
+
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 4)),
+  'completed_no_response',
+  'as the no-response disposition rather than a generic terminal state');
+
+select ok(
+  (select completed_at = (now() - interval '30 minutes')
+   from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 4)),
+  'stamped with the observation occurrence, not the moment the reducer happened to run');
+
+select is(
+  (select status::text from app.campaign_memberships
+   where id = (select membership_id from ob_slot where slot = 4)),
+  'completed',
+  'and the member is completed alongside it, which is the figure the runway reads');
+
+select is(
+  (select current_pipeline_state::text from app.candidacies
+   where id = (select candidacy_id from ob_slot where slot = 4)),
+  (select state from ob_stage where slot = 4),
+  'while the candidacy is left exactly where it was, because S7 adds no pipeline state for this');
+
+set local role provena_worker;
+select pg_temp.completion_obs('done4e', 4, 'completed-fact-4e');
+insert into ob_done
+select 'replay', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 4),
+  (select observation_id from ob_obs where label = 'done4e'),
+  now(), '49000000-0000-4000-8000-000000000900') as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_done where label = 'replay'), 'already_completed',
+  'a second completion is a replay, decided before any operand is re-read');
+
+select ok(
+  (select completed_at = (now() - interval '30 minutes')
+   from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 4)),
+  'and does not restamp the completion with the replay time');
+
+-- The refusal ORDER, which is what makes a replied member report the reply
+-- rather than the generic refusal. Slot 2 replied earlier in this suite, so it
+-- is both replied and not active; only the order distinguishes the two answers.
+insert into app.messages (
+  id, conversation_id, company_id, role_id, candidacy_id, person_id,
+  channel, direction, sender_actor_kind, sender_person_id, subject, body_text,
+  provider_connection_id, delivery_status, occurred_at)
+select pg_temp.ob(795), mapping.conversation_id, mapping.company_id, mapping.role_id,
+  mapping.candidacy_id, enrollment.person_id, 'email', 'inbound',
+  'person'::app.actor_kind, enrollment.person_id, 'Re: Synthetic subject',
+  'Synthetic reply body.', enrollment.provider_connection_id, 'delivered', now()
+from app.enrollment_conversations as mapping
+inner join app.sequence_enrollments as enrollment
+  on enrollment.id = mapping.sequence_enrollment_id
+where mapping.sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 2);
+
+insert into app.replies(message_id, match_status, address_differs, received_at, last_activity_at)
+values (pg_temp.ob(795), 'matched', false, now(), now());
+
+set local role provena_worker;
+select pg_temp.completion_obs('done2', 2, 'completed-fact-2');
+insert into ob_done
+select 'replied', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 2),
+  (select observation_id from ob_obs where label = 'done2'),
+  now(), '49000000-0000-4000-8000-000000000900') as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_done where label = 'replied'), 'refused_reply_recorded',
+  'a replied enrollment reports the reply, not the generic refusal it would also satisfy');
+
+-- Slot 3 is not active for a reason that is not a reply: the bounce fixture
+-- above left it alone, so move it deliberately and read the other answer.
+update app.sequence_enrollments
+set status = 'stopped', completed_at = now()
+where id = (select enrollment_id from ob_slot where slot = 3);
+
+set local role provena_worker;
+select pg_temp.completion_obs('done3', 3, 'completed-fact-3');
+insert into ob_done
+select 'notactive', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 3),
+  (select observation_id from ob_obs where label = 'done3'),
+  now(), '49000000-0000-4000-8000-000000000900') as settled;
+
+insert into ob_done
+select 'mismatch', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 1),
+  (select observation_id from ob_obs where label = 'done3'),
+  now(), '49000000-0000-4000-8000-000000000900') as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_done where label = 'notactive'),
+  'refused_enrollment_not_active',
+  'an enrollment stopped for a reason that is not a reply gets the generic refusal, and the two stay distinguishable');
+
+select is((select outcome from ob_done where label = 'mismatch'), 'observation_mismatch',
+  'an observation naming a different enrollment is refused rather than trusted');
 
 -- ---------------------------------------------------------------------------
 -- Partial indexes name the closed side, not the live side

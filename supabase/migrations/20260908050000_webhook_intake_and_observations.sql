@@ -1286,6 +1286,151 @@ begin
 end
 $function$;
 
+-- Per-lead completion, which is a disposition rather than a provider status.
+--
+-- The trigger is `campaign_completed_for_lead_without_reply`, and V1-OUT-83 is
+-- explicit that it is a confirmation and not the authority: the provider's lead
+-- `status` reads Completed for a replied lead and a finished-without-reply lead
+-- alike (observed), and the campaign-level `campaign_completed` may mean nothing
+-- more than schedule expiry with unfinished leads. So every operand is re-read
+-- from Provena's own durable facts under this function's own lock, and the
+-- provider's own claim about the lead contributes nothing.
+--
+-- It writes a completion and nothing else: no reply, no stop, no suppression,
+-- and no pipeline state — S7 keeps the candidacy `in_sequence`, because
+-- completed-with-no-response is an enrollment disposition rather than a stage.
+create function private.record_sequence_completed(
+  p_sequence_enrollment_id uuid,
+  p_observation_id uuid,
+  p_occurred_at timestamptz,
+  p_correlation_id uuid)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  enrollment_row app.sequence_enrollments;
+  observation_row app.sending_observations;
+  distinct_sends integer;
+  step_count integer;
+begin
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if not found
+    or observation_row.kind <> 'sequence_completed'
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id then
+    return query select 'observation_mismatch'::text;
+    return;
+  end if;
+
+  -- Refusal order is load-bearing, not incidental. A replied enrollment is also
+  -- not active, so checking activity first would answer every replied member
+  -- with the generic refusal and lose the reason. Replay comes before both, so
+  -- a redelivery of a completion already applied is never re-decided against
+  -- operands that have moved since.
+  if enrollment_row.status = 'completed_no_response' then
+    perform private.mark_sending_observation_applied(
+      p_observation_id, pg_catalog.transaction_timestamp());
+    return query select 'already_completed'::text;
+    return;
+  end if;
+
+  -- The reply is read as a recorded reply rather than as the `replied` status,
+  -- so the two are independent: a reply recorded without its status move, or a
+  -- status moved by something else, are different situations and this must not
+  -- collapse them. `record_reply` writes `app.replies` in the same transaction
+  -- as the inbound message, so the row is the fact.
+  if exists (
+    select 1
+    from app.replies as reply
+    inner join app.messages as message on message.id = reply.message_id
+    inner join app.enrollment_conversations as mapping
+      on mapping.conversation_id = message.conversation_id
+    where mapping.sequence_enrollment_id = p_sequence_enrollment_id
+      and message.direction = 'inbound')
+  then
+    return query select 'refused_reply_recorded'::text;
+    return;
+  end if;
+
+  if enrollment_row.status <> 'active' then
+    return query select 'refused_enrollment_not_active'::text;
+    return;
+  end if;
+
+  -- FINAL-STEP EVIDENCE.
+  --
+  -- The obvious predicate is "a send attributed to the last step", and it is
+  -- unimplementable: the observed `email_sent` payload carries no message
+  -- identifier, so per-step attribution may never resolve and no member would
+  -- ever complete. A predicate that can never fire is not conservative.
+  --
+  -- So: distinct recorded `send` observations for this enrollment, at least the
+  -- step count of its campaign version.
+  --
+  -- Distinct, and by the strongest key available rather than by the row. A
+  -- webhook redelivery has already collapsed before it reaches here —
+  -- `sending_observations_evidence_key` is unique on content identity, and the
+  -- provider was observed retrying a failed delivery with the original
+  -- timestamps — so `count(*)` would handle that case and calling it distinct
+  -- would be decorative. What a row count does NOT collapse is one physical
+  -- send observed twice by two paths, once by webhook and once by the
+  -- reconcile's mail-page read: two payloads, two hashes, two rows. Those share
+  -- a settled execution link, so distinctness is taken over that link and falls
+  -- back to the row for an unsettled observation.
+  --
+  -- What would make it exact: a provider identifier on `email_sent`, which the
+  -- payload does not carry. Until the reconcile settles an observation there is
+  -- nothing else that ties two records of one physical send together, so an
+  -- unsettled cross-path duplicate can still over-count by one. It over-counts
+  -- toward completing a member whose last step did send, which is the direction
+  -- V1-OUT-83 already treats as recoverable — a later reply is still recorded
+  -- and still reaches Triage — rather than toward sending to someone who is
+  -- finished.
+  select pg_catalog.count(distinct coalesce(
+    observation.sequence_step_execution_id::text, observation.id::text))::integer
+  into distinct_sends
+  from app.sending_observations as observation
+  where observation.sequence_enrollment_id = p_sequence_enrollment_id
+    and observation.kind = 'send';
+
+  select pg_catalog.count(*)::integer into step_count
+  from app.campaign_steps as step
+  where step.campaign_version_id = enrollment_row.campaign_version_id;
+
+  if step_count = 0 or distinct_sends < step_count then
+    return query select 'refused_final_step_evidence_unsupported'::text;
+    return;
+  end if;
+
+  update app.sequence_enrollments as enrollment
+  set status = 'completed_no_response',
+      completed_at = p_occurred_at,
+      updated_at = pg_catalog.transaction_timestamp()
+  where enrollment.id = p_sequence_enrollment_id;
+
+  update app.campaign_memberships as member
+  set status = 'completed'
+  where member.id = enrollment_row.campaign_membership_id;
+
+  perform private.mark_sending_observation_applied(
+    p_observation_id, pg_catalog.transaction_timestamp());
+
+  return query select 'completed'::text;
+end
+$function$;
+
 -- ---------------------------------------------------------------------------
 -- Reply and its handoff
 -- ---------------------------------------------------------------------------
@@ -1726,6 +1871,7 @@ revoke all privileges on function
   private.bind_sending_conversation_thread(uuid,text,uuid),
   private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
+  private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
   private.claim_reply_classification_handoffs(integer,timestamptz),
   private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz),
@@ -1771,6 +1917,9 @@ grant execute on function
   to provena_worker;
 grant execute on function
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)
+  to provena_worker;
+grant execute on function
+  private.record_sequence_completed(uuid,uuid,timestamptz,uuid)
   to provena_worker;
 grant execute on function
   private.acknowledge_reply_handoff(uuid,integer,timestamptz)
