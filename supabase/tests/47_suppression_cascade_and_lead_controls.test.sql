@@ -13,7 +13,7 @@
 -- a positive control that must pass for the same fixture -- otherwise the
 -- assertion proves only that the code path was never reached.
 begin;
-select plan(124);
+select plan(144);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
@@ -172,15 +172,19 @@ select ok(
     'EXECUTE'),
   'the triggered command is executable by the worker');
 select ok(
-  pg_catalog.has_function_privilege('provena_worker',
+  not pg_catalog.has_function_privilege('provena_worker',
     'private.claim_enrollment_control_transition(uuid,text,uuid,integer)', 'EXECUTE')
-  and pg_catalog.has_function_privilege('provena_worker',
+  and not pg_catalog.has_function_privilege('provena_worker',
     'private.mark_enrollment_control_dispatched(uuid,uuid)', 'EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker',
+    'private.claim_enrollment_control_request(uuid,text,uuid,uuid,integer)', 'EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker',
+    'private.mark_enrollment_control_request_dispatched(uuid,uuid)', 'EXECUTE')
   and pg_catalog.has_function_privilege('provena_worker',
     'private.record_enrollment_stopped(uuid,uuid,bigint,jsonb)', 'EXECUTE')
   and not pg_catalog.has_function_privilege('provena_web',
-    'private.claim_enrollment_control_transition(uuid,text,uuid,integer)', 'EXECUTE'),
-  'claim, dispatch, and settlement are worker-only capabilities');
+    'private.claim_enrollment_control_request(uuid,text,uuid,uuid,integer)', 'EXECUTE'),
+  'only the ordered claim, dispatch, and settlement capabilities reach the worker');
 select ok(
   not pg_catalog.has_function_privilege('provena_web',
     'private.apply_triggered_company_suppression(uuid,uuid,uuid,uuid,text,text,uuid,timestamptz,uuid)',
@@ -346,6 +350,34 @@ select is(
     where transition.sequence_enrollment_id = pg_temp.m11(161)),
   'provena/enrollment.stop.requested.v1',
   'M11 appends the registered stop event in the control transaction');
+select ok(
+  (select control_request_id is not null
+   from app.enrollment_control_transitions
+   where sequence_enrollment_id = pg_temp.m11(161)),
+  'durable Stop intent is linked to an M9 queue request in the same transaction');
+select is(
+  (select request.subject_kind || '/' || request.operation
+   from app.enrollment_control_transitions as transition
+   join app.provider_campaign_control_requests as request
+     on request.id = transition.control_request_id
+   where transition.sequence_enrollment_id = pg_temp.m11(161)),
+  'enrollment_control_transition/lead_stop',
+  'the queue request identifies the transition and lead Stop operation');
+select is(
+  (select request.control_ordinal
+   from app.enrollment_control_transitions as transition
+   join app.provider_campaign_control_requests as request
+     on request.id = transition.control_request_id
+   where transition.sequence_enrollment_id = pg_temp.m11(161)),
+  1::bigint, 'the first lead control receives the first campaign-lane ordinal');
+select is(
+  (select request.desired_generation
+   from app.enrollment_control_transitions as transition
+   join app.provider_campaign_control_requests as request
+     on request.id = transition.control_request_id
+   where transition.sequence_enrollment_id = pg_temp.m11(161)),
+  (select desired_generation from app.provider_campaigns where id = pg_temp.m11(91)),
+  'the queued lead control is fenced to the campaign generation at enqueue');
 select is(
   (select pg_catalog.jsonb_object_agg(key, value order by key)
     from app.enrollment_control_transitions as transition
@@ -539,16 +571,45 @@ insert into app.sequence_enrollments(id, campaign_membership_id, campaign_versio
   (pg_temp.m11(169), pg_temp.m11(159), pg_temp.m11(81), pg_temp.m11(129),
     pg_temp.m11(108), 'email', pg_temp.m11(118), 'paused', pg_temp.m11(41),
     'm11-enr-resume-collision', pg_temp.m11(21), pg_temp.m11(61));
+update app.contact_methods set verification_status = 'verified', verified_at = now()
+where id = pg_temp.m11(118);
+update app.campaigns
+set client_reviewed_version_id = pg_temp.m11(81),
+  client_reviewed_by_member_id = pg_temp.m11(11), client_reviewed_at = now(),
+  launched_version_id = pg_temp.m11(81), launched_at = now(), status = 'launched'
+where id = pg_temp.m11(71);
+update app.sending_inboxes set health_status = 'healthy', halted_at = null
+where id = pg_temp.m11(61);
+update app.provider_campaigns
+set launch_state = 'live', desired_state = 'active', observed_state = 'active',
+  observed_generation = 1
+where id = pg_temp.m11(91);
+
+-- These older synthetic controls have not dispatched. Model M9 supersession so
+-- the Resume can become the current lane head without overtaking them.
+update app.provider_campaign_control_requests
+set state = 'abandoned'
+where provider_campaign_id = pg_temp.m11(91) and state = 'queued';
 insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
     provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
     person_id, contact_method_id, kind, cause, control_generation, desired_target,
-    request_hash, actor_kind, state, dispatched_at, claimed_by, claim_token,
-    lease_expires_at)
+    request_hash, actor_kind)
 values (pg_temp.m11(197), pg_temp.m11(169), pg_temp.m11(91), pg_temp.m11(71),
   pg_temp.m11(31), pg_temp.m11(21), pg_temp.m11(159), pg_temp.m11(108),
   pg_temp.m11(118), 'resume', 'mailbox_health', 1, 'active',
-  pg_catalog.repeat('8', 64), 'system', 'running', now(), 'old-resume-worker',
-  pg_temp.m11(187), now() + interval '5 minutes');
+  pg_catalog.repeat('8', 64), 'system');
+select private.append_enrollment_control_event(pg_temp.m11(197), pg_temp.m11(205));
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    pg_temp.m11(197), 'old-resume-worker', pg_temp.m11(187),
+    pg_temp.m11(287), 300)),
+  'claimed', 'the collision fixture owns Resume through the ordered queue');
+select is(
+  private.mark_enrollment_control_request_dispatched(pg_temp.m11(197), pg_temp.m11(187)),
+  'dispatched', 'the colliding Resume records dispatch under its exact queue claim');
+reset role;
+set local role provena_migrator;
 
 set local role provena_web;
 insert into m11_results(name, value)
@@ -582,6 +643,18 @@ select ok(
       and hold.cause = 'suppression' and hold.cleared_at is null
       and transition.kind = 'stop' and transition.outbox_event_id is not null
   ), 'the suppression hold points at the queued Stop, never the old Resume');
+select is(
+  (select state || '/' || resolution
+   from app.provider_campaign_control_requests
+   where subject_id = pg_temp.m11(197)),
+  'settled/ambiguous',
+  'suppression settles the dispatched Resume queue attempt before queuing Stop');
+select is(
+  (select owner_claim_token from app.provider_campaigns where id = pg_temp.m11(91)),
+  null, 'suppression releases the Resume owner before the mandatory Stop waits');
+update app.provider_campaign_control_requests
+set state = 'abandoned'
+where provider_campaign_id = pg_temp.m11(91) and state = 'queued';
 
 -- ---------------------------------------------------------------------------
 -- A retired provider campaign is still a scope. The composite key targets
@@ -715,11 +788,17 @@ set local role provena_migrator;
 insert into m11_results(name, value)
 select 'transition_161', pg_catalog.jsonb_build_object('id', id)
 from app.enrollment_control_transitions where sequence_enrollment_id = pg_temp.m11(161);
+-- Retired-scope and collision fixtures above also created durable controls.
+-- Model their independent M9 supersession before this transition becomes the
+-- lane head; the transition intents remain recoverable.
+update app.provider_campaign_control_requests
+set state = 'abandoned'
+where provider_campaign_id = pg_temp.m11(91) and state = 'queued';
 set local role provena_worker;
 select is(
-  (select outcome from private.claim_enrollment_control_transition(
+  (select outcome from private.claim_enrollment_control_request(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
-    'm11-worker', pg_temp.m11(190), 300)),
+    'm11-worker', pg_temp.m11(190), pg_temp.m11(290), 300)),
   'claimed', 'the worker stores and receives an exact transition claim');
 reset role;
 set local role provena_migrator;
@@ -737,22 +816,23 @@ $$, '55P03', null,
   'the durable owner invariant rejects a concurrent campaign mutation');
 set local role provena_worker;
 select is(
-  (select outcome from private.claim_enrollment_control_transition(
-    pg_temp.m11(194), 'other-transition-worker', pg_temp.m11(189), 300)),
-  'in_flight',
-  'a different transition on the same provider campaign cannot overtake its owner');
+  (select outcome from private.claim_enrollment_control_request(
+    pg_temp.m11(194), 'other-transition-worker', pg_temp.m11(189),
+    pg_temp.m11(289), 300)),
+  'predecessor_unresolved',
+  'a later enrollment control cannot overtake the claimed ordinal predecessor');
 select is(
-  (select outcome from private.claim_enrollment_control_transition(
+  (select outcome from private.claim_enrollment_control_request(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
-    'competing-worker', pg_temp.m11(189), 300)),
+    'competing-worker', pg_temp.m11(189), pg_temp.m11(289), 300)),
   'in_flight', 'a live claim fences a competing worker');
 select is(
-  private.mark_enrollment_control_dispatched(
+  private.mark_enrollment_control_request_dispatched(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
     pg_temp.m11(189)),
   'stale_claim', 'a competing token cannot stamp dispatch');
 select is(
-  private.mark_enrollment_control_dispatched(
+  private.mark_enrollment_control_request_dispatched(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
     pg_temp.m11(190)),
   'dispatched', 'the exact live token stamps dispatch before provider mutation');
@@ -807,6 +887,26 @@ select is(
       'observedAt', now() - interval '1 hour', 'leadInterestStatus', -1))),
   'unconfirmed', 'a conclusive-looking readback older than dispatch cannot settle');
 
+reset role;
+set local role provena_migrator;
+-- This suite created later synthetic controls before exercising readback. They
+-- are abandoned here as if M9 had superseded them, so this transition can prove
+-- repeated recovery without violating the ordinal predecessor rule.
+update app.provider_campaign_control_requests
+set state = 'abandoned'
+where provider_campaign_id = pg_temp.m11(91) and state = 'queued';
+update app.idempotency_records
+set started_at = pg_catalog.clock_timestamp() - interval '10 minutes'
+where scope = 'provider_effect:instantly'
+  and idempotency_key = 'v1|instantly_lead_stop|'
+    || (select value ->> 'id' from m11_results where name = 'transition_161');
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    'm11-recovery-worker', pg_temp.m11(190), pg_temp.m11(291), 300)),
+  'claimed', 'an ambiguous Stop is reclaimed through a fresh ordered request');
+
 select is(
   (select outcome from private.record_enrollment_stopped(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
@@ -816,6 +916,19 @@ select is(
       'observedAt', now(), 'sendsObserved', 0))),
   'unconfirmed',
   'absence of sends does not complete a stop');
+reset role;
+set local role provena_migrator;
+update app.idempotency_records
+set started_at = pg_catalog.clock_timestamp() - interval '10 minutes'
+where scope = 'provider_effect:instantly'
+  and idempotency_key = 'v1|instantly_lead_stop|'
+    || (select value ->> 'id' from m11_results where name = 'transition_161');
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    'm11-recovery-worker', pg_temp.m11(190), pg_temp.m11(292), 300)),
+  'claimed', 'recovery obtains a reconcile-only fence after absent evidence');
 select is(
   (select outcome from private.record_enrollment_stopped(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
@@ -825,6 +938,19 @@ select is(
       'observedAt', now(), 'leadInterestStatus', 3))),
   'unconfirmed',
   'a stale interest status of 3 does not complete a stop');
+reset role;
+set local role provena_migrator;
+update app.idempotency_records
+set started_at = pg_catalog.clock_timestamp() - interval '10 minutes'
+where scope = 'provider_effect:instantly'
+  and idempotency_key = 'v1|instantly_lead_stop|'
+    || (select value ->> 'id' from m11_results where name = 'transition_161');
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    'm11-recovery-worker', pg_temp.m11(190), pg_temp.m11(293), 300)),
+  'claimed', 'recovery retains mandatory Stop intent after another mismatch');
 select is(
   (select outcome from private.record_enrollment_stopped(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
@@ -832,8 +958,8 @@ select is(
     pg_catalog.jsonb_build_object(
       'providerCampaignId', pg_temp.m11(91), 'scope', 'campaign',
       'observedAt', now(), 'leadState', 'completed'))),
-  'unconfirmed',
-  'a campaign-level Completed does not complete one lead''s stop');
+  'readback_invalid',
+  'campaign-level evidence is invalid for one lead''s Stop');
 select is(
   (select outcome from private.record_enrollment_stopped(
     (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
@@ -927,7 +1053,18 @@ update app.send_release_batch_members
 set outcome = 'definitely_refused', evidence_kind = 'per_item_response',
   refusal_code = 'synthetic_refusal', settled_at = now()
 where id = pg_temp.m11(181);
+update app.idempotency_records
+set started_at = pg_catalog.clock_timestamp() - interval '10 minutes'
+where scope = 'provider_effect:instantly'
+  and idempotency_key = 'v1|instantly_lead_stop|'
+    || (select value ->> 'id' from m11_results where name = 'transition_161');
 set local role provena_worker;
+
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    (select (value ->> 'id')::uuid from m11_results where name = 'transition_161'),
+    'm11-recovery-worker', pg_temp.m11(190), pg_temp.m11(294), 300)),
+  'claimed', 'resolved add liability allows scheduled Stop recovery to reclaim');
 
 select is(
   (select outcome from private.record_enrollment_stopped(
@@ -986,8 +1123,9 @@ select 'resume_event', pg_catalog.to_jsonb(
 
 set local role provena_worker;
 select is(
-  (select outcome from private.claim_enrollment_control_transition(
-    pg_temp.m11(196), 'm11-resume-worker', pg_temp.m11(188), 300)),
+  (select outcome from private.claim_enrollment_control_request(
+    pg_temp.m11(196), 'm11-resume-worker', pg_temp.m11(188),
+    pg_temp.m11(288), 300)),
   'ineligible', 'an unverified contact blocks Resume before any provider call');
 reset role;
 set local role provena_migrator;
@@ -995,10 +1133,11 @@ update app.contact_methods set verification_status = 'verified', verified_at = n
 where id = pg_temp.m11(111);
 set local role provena_worker;
 select is(
-  (select outcome from private.claim_enrollment_control_transition(
-    pg_temp.m11(196), 'm11-resume-worker', pg_temp.m11(188), 300)),
+  (select outcome from private.claim_enrollment_control_request(
+    pg_temp.m11(196), 'm11-resume-worker', pg_temp.m11(188),
+    pg_temp.m11(288), 300)),
   'claimed', 'a fully eligible Resume is claimed under its own exact token');
-select is(private.mark_enrollment_control_dispatched(pg_temp.m11(196), pg_temp.m11(188)),
+select is(private.mark_enrollment_control_request_dispatched(pg_temp.m11(196), pg_temp.m11(188)),
   'dispatched', 'resume dispatch is recorded before readback');
 reset role;
 set local role provena_migrator;
@@ -1019,7 +1158,16 @@ set local role provena_migrator;
 update app.contact_methods
 set verification_status = 'verified', invalidated_at = null, invalid_reason = null
 where id = pg_temp.m11(111);
+update app.idempotency_records
+set started_at = pg_catalog.clock_timestamp() - interval '10 minutes'
+where scope = 'provider_effect:instantly'
+  and idempotency_key = 'v1|instantly_lead_resume|' || pg_temp.m11(196)::text;
 set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    pg_temp.m11(196), 'm11-resume-recovery', pg_temp.m11(188),
+    pg_temp.m11(295), 300)),
+  'claimed', 'an eligibility-blocked Resume is reclaimed only after eligibility returns');
 select is(
   (select outcome from private.record_enrollment_resumed(
     pg_temp.m11(196), pg_temp.m11(188), 1,
@@ -1028,6 +1176,18 @@ select is(
       'observedAt', now() - interval '1 hour', 'leadState', 'active',
       'leadInterestStatus', null))),
   'unconfirmed', 'active evidence older than resume dispatch cannot settle');
+reset role;
+set local role provena_migrator;
+update app.idempotency_records
+set started_at = pg_catalog.clock_timestamp() - interval '10 minutes'
+where scope = 'provider_effect:instantly'
+  and idempotency_key = 'v1|instantly_lead_resume|' || pg_temp.m11(196)::text;
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    pg_temp.m11(196), 'm11-resume-recovery', pg_temp.m11(188),
+    pg_temp.m11(296), 300)),
+  'claimed', 'stale Resume readback leaves recoverable reconcile-only intent');
 select is(
   (select outcome from private.record_enrollment_resumed(
     pg_temp.m11(196), pg_temp.m11(188), 1,
@@ -1051,6 +1211,7 @@ declare
   generation_value bigint := 1;
   transition_value uuid;
   token_value uuid;
+  effect_token_value uuid;
   claim_outcome text;
   dispatch_outcome text;
   settlement_outcome text;
@@ -1063,6 +1224,7 @@ begin
     generation_value := generation_value + 1;
     transition_value := pg_catalog.gen_random_uuid();
     token_value := pg_catalog.gen_random_uuid();
+    effect_token_value := pg_catalog.gen_random_uuid();
     update app.sequence_enrollments
     set status = 'stopping', completed_at = null, paused_at = null
     where id = pg_temp.m11(162);
@@ -1078,10 +1240,10 @@ begin
         'sha256'), 'hex'), 'system'
     );
     select claim_result.outcome into claim_outcome
-    from private.claim_enrollment_control_transition(
-      transition_value, 'projection-worker', token_value, 300
+    from private.claim_enrollment_control_request(
+      transition_value, 'projection-worker', token_value, effect_token_value, 300
     ) as claim_result;
-    select private.mark_enrollment_control_dispatched(
+    select private.mark_enrollment_control_request_dispatched(
       transition_value, token_value
     ) into dispatch_outcome;
     if claim_outcome <> 'claimed' or dispatch_outcome <> 'dispatched' then
@@ -1270,22 +1432,15 @@ select is(
 -- superseded; the safety intent must outlive it.
 -- ---------------------------------------------------------------------------
 
--- The ordinal M9's own allocator would hand out, and the counter moved with it,
--- rather than an arbitrary high number that a later contiguity rule would refuse.
-insert into app.provider_campaign_control_requests(id, provider_campaign_id,
-    control_ordinal, subject_kind, subject_id, operation, request_hash, desired_generation)
-values (pg_temp.m11(201), pg_temp.m11(91),
-  (select next_control_ordinal from app.provider_campaigns where id = pg_temp.m11(91)),
-  'enrollment_control_transition',
-  pg_temp.m11(193), 'lead_stop', pg_catalog.repeat('2', 64), 1);
-update app.provider_campaigns set next_control_ordinal = next_control_ordinal + 1
-where id = pg_temp.m11(91);
+-- The M11 helper, rather than a direct row, allocates the next M9 ordinal and
+-- links it back to the durable transition.
+select private.ensure_enrollment_control_request(pg_temp.m11(193));
 
 set local role provena_worker;
 select is(
   (select pg_catalog.count(*)::integer from private.list_enrollment_control_recovery(100)
     where transition_id = pg_temp.m11(193)),
-  0, 'intent carried by a live queued request is not offered to recovery');
+  1, 'scheduled recovery also carries queued intent after event retries are exhausted');
 reset role;
 set local role provena_migrator;
 
@@ -1294,7 +1449,8 @@ set local role provena_migrator;
 -- lands in, and the transition below must survive it.
 update app.provider_campaign_control_requests
 set state = 'abandoned'
-where id = pg_temp.m11(201);
+where id = (select control_request_id from app.enrollment_control_transitions
+            where id = pg_temp.m11(193));
 
 select is(
   (select state from app.enrollment_control_transitions where id = pg_temp.m11(193)),
@@ -1307,6 +1463,42 @@ select is(
   (select pg_catalog.count(*)::integer from private.list_enrollment_control_recovery(100)
     where transition_id = pg_temp.m11(193)),
   1, 'recovery offers the intent again once no live request carries it');
+reset role;
+set local role provena_migrator;
+
+update app.provider_campaign_control_requests
+set state = 'abandoned'
+where provider_campaign_id = pg_temp.m11(91) and state = 'queued';
+set local role provena_worker;
+select is(
+  (select outcome from private.claim_enrollment_control_request(
+    pg_temp.m11(193), 'permanent-stop-worker', pg_temp.m11(297),
+    pg_temp.m11(298), 300)),
+  'claimed', 'permanent-failure fixture takes the exact ordered Stop claim');
+select is(
+  private.mark_enrollment_control_request_dispatched(pg_temp.m11(193), pg_temp.m11(297)),
+  'dispatched', 'permanent rejection is recorded only after dispatch fencing');
+select is(
+  private.record_enrollment_control_failure(
+    pg_temp.m11(193), pg_temp.m11(297), 'provider_rejected_permanently', true),
+  'operator_required', 'a permanent Stop rejection requires operator handling');
+reset role;
+set local role provena_migrator;
+select is(
+  (select state || '/' || failure_code from app.enrollment_control_transitions
+   where id = pg_temp.m11(193)),
+  'ambiguous/provider_rejected_permanently',
+  'mandatory Stop remains open and explicitly records the permanent rejection');
+select ok(
+  exists(select 1 from app.operator_tasks
+    where dedupe_key = 'enrollment_control_permanent:' || pg_temp.m11(193)::text
+      and status = 'open'),
+  'permanent Stop rejection has a durable open operator task');
+set local role provena_worker;
+select is(
+  (select recovery_kind from private.list_enrollment_control_recovery(100)
+   where transition_id = pg_temp.m11(193)),
+  'operator_required', 'scheduled recovery never silently abandons permanent Stop');
 reset role;
 set local role provena_migrator;
 

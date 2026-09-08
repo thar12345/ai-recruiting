@@ -653,6 +653,7 @@ export {
   processEnrollmentControl,
   type EnrollmentControlClaim,
   type EnrollmentControlReadback,
+  type EnrollmentControlRecovery,
   type EnrollmentControlStore,
   type ProcessEnrollmentControlResult,
 } from "./enrollment-controls.ts";

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   EnrollmentControlStore,
-  ProviderIdempotencyPort,
   SendingCampaignPort,
 } from "../src/index.ts";
 import { processEnrollmentControl } from "../src/enrollment-controls.ts";
@@ -14,33 +13,31 @@ const providerCampaignId = id("2");
 const providerConnectionId = id("3");
 const correlationId = id("4");
 const claimToken = id("5");
+const effectToken = id("6");
 const now = new Date("2026-09-08T14:00:00.000Z");
-
-function idempotency(): ProviderIdempotencyPort {
-  return {
-    claim: vi.fn().mockResolvedValue({ outcome: "claimed" }),
-    complete: vi.fn().mockResolvedValue(undefined),
-    fail: vi.fn().mockResolvedValue(undefined),
-    markAmbiguous: vi.fn().mockResolvedValue(undefined),
-    release: vi.fn().mockResolvedValue(undefined),
-  };
-}
 
 function store(): EnrollmentControlStore {
   return {
     claimEnrollmentControl: vi.fn().mockResolvedValue({
       cause: "suppression",
+      claimMode: "perform",
       controlGeneration: 1,
+      controlRequestId: id("7"),
       correlationId,
+      effectClaimToken: effectToken,
+      effectGeneration: 1,
       kind: "stop",
       leadEmail: "person@example.test",
       outcome: "claimed",
+      ownerGeneration: 1,
       providerCampaignExternalId: "provider-campaign-1",
       providerCampaignId,
       providerConnectionId,
       transitionId,
     }),
+    listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
     markEnrollmentControlDispatched: vi.fn().mockResolvedValue("dispatched"),
+    recordEnrollmentControlFailure: vi.fn().mockResolvedValue("retry"),
     releaseEnrollmentControlClaim: vi.fn().mockResolvedValue("released"),
     settleEnrollmentControl: vi
       .fn()
@@ -87,11 +84,10 @@ describe("processEnrollmentControl", () => {
       processEnrollmentControl(
         {
           clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
-          idempotency: idempotency(),
           provider: targetProvider,
           store: targetStore,
         },
-        { claimToken, now, transitionId, workerId: "worker-1" },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
       ),
     ).resolves.toEqual({ outcome: "settled", reasonCode: "stopped" });
     expect(targetStore.markEnrollmentControlDispatched).toHaveBeenCalledWith({
@@ -121,39 +117,31 @@ describe("processEnrollmentControl", () => {
       processEnrollmentControl(
         {
           clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
-          idempotency: idempotency(),
           provider: provider(),
           store: targetStore,
         },
-        { claimToken, now, transitionId, workerId: "worker-1" },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
       ),
     ).resolves.toEqual({ outcome: "retry", reasonCode: "unconfirmed" });
-    expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
-      claimToken,
-      transitionId,
-    });
+    expect(targetStore.releaseEnrollmentControlClaim).not.toHaveBeenCalled();
   });
 
-  it("fails closed without configuration and releases only its own claim", async () => {
+  it("fails closed without configuration before taking a database claim", async () => {
     const targetStore = store();
     await expect(
       processEnrollmentControl(
         {
           clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
-          idempotency: idempotency(),
           provider: null,
           store: targetStore,
         },
-        { claimToken, now, transitionId, workerId: "worker-1" },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-1" },
       ),
     ).resolves.toEqual({
       outcome: "unavailable",
       reasonCode: "provider_not_configured",
     });
-    expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
-      claimToken,
-      transitionId,
-    });
+    expect(targetStore.claimEnrollmentControl).not.toHaveBeenCalled();
     expect(targetStore.markEnrollmentControlDispatched).not.toHaveBeenCalled();
   });
 
@@ -167,14 +155,134 @@ describe("processEnrollmentControl", () => {
       processEnrollmentControl(
         {
           clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
-          idempotency: idempotency(),
           provider: targetProvider,
           store: targetStore,
         },
-        { claimToken, now, transitionId, workerId: "worker-2" },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-2" },
       ),
     ).resolves.toEqual({ outcome: "in_flight", reasonCode: null });
     expect(targetProvider.stopLead).not.toHaveBeenCalled();
+  });
+
+  it("does not touch the provider while an ordinal predecessor is unresolved", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue({
+      outcome: "predecessor_unresolved",
+    });
+    const targetProvider = provider();
+
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-2" },
+      ),
+    ).resolves.toEqual({
+      outcome: "retry",
+      reasonCode: "predecessor_unresolved",
+    });
+    expect(targetProvider.stopLead).not.toHaveBeenCalled();
+  });
+
+  it("performs readback only when an expired or terminal effect is reconciled", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.claimEnrollmentControl).mockResolvedValue({
+      cause: "suppression",
+      claimMode: "reconcile",
+      controlGeneration: 1,
+      controlRequestId: id("7"),
+      correlationId,
+      effectClaimToken: effectToken,
+      effectGeneration: 2,
+      kind: "stop",
+      leadEmail: "person@example.test",
+      outcome: "claimed",
+      ownerGeneration: 2,
+      providerCampaignExternalId: "provider-campaign-1",
+      providerCampaignId,
+      providerConnectionId,
+      transitionId,
+    });
+    const targetProvider = provider();
+
+    await processEnrollmentControl(
+      {
+        clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+        provider: targetProvider,
+        store: targetStore,
+      },
+      { claimToken, effectToken, now, transitionId, workerId: "worker-2" },
+    );
+
+    expect(targetStore.markEnrollmentControlDispatched).not.toHaveBeenCalled();
+    expect(targetProvider.stopLead).not.toHaveBeenCalled();
+    expect(targetProvider.listLeads).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases an exact queue/effect claim after a retryable rejection", async () => {
+    const targetStore = store();
+    const targetProvider = provider();
+    vi.mocked(targetProvider.stopLead).mockResolvedValue({
+      errorCode: "temporary",
+      kind: "transient",
+      outcome: "rejected",
+      retryable: true,
+    });
+
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-2" },
+      ),
+    ).resolves.toEqual({
+      outcome: "retry",
+      reasonCode: "provider_rejected_retryable",
+    });
+    expect(targetStore.releaseEnrollmentControlClaim).toHaveBeenCalledWith({
+      claimToken,
+      transitionId,
+    });
+  });
+
+  it("records a permanent Stop rejection for operator handling", async () => {
+    const targetStore = store();
+    vi.mocked(targetStore.recordEnrollmentControlFailure).mockResolvedValue(
+      "operator_required",
+    );
+    const targetProvider = provider();
+    vi.mocked(targetProvider.stopLead).mockResolvedValue({
+      errorCode: "permanent",
+      kind: "permanent",
+      outcome: "rejected",
+      retryable: false,
+    });
+
+    await expect(
+      processEnrollmentControl(
+        {
+          clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
+          provider: targetProvider,
+          store: targetStore,
+        },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-2" },
+      ),
+    ).resolves.toEqual({
+      outcome: "blocked",
+      reasonCode: "operator_required",
+    });
+    expect(targetStore.recordEnrollmentControlFailure).toHaveBeenCalledWith({
+      claimToken,
+      errorCode: "provider_rejected_permanently",
+      permanent: true,
+      transitionId,
+    });
   });
 
   it("does not touch the provider when Resume eligibility changed before claim", async () => {
@@ -187,11 +295,10 @@ describe("processEnrollmentControl", () => {
       processEnrollmentControl(
         {
           clock: { now: () => new Date("2026-09-08T14:00:01.000Z") },
-          idempotency: idempotency(),
           provider: targetProvider,
           store: targetStore,
         },
-        { claimToken, now, transitionId, workerId: "worker-2" },
+        { claimToken, effectToken, now, transitionId, workerId: "worker-2" },
       ),
     ).resolves.toEqual({ outcome: "blocked", reasonCode: "ineligible" });
     expect(targetProvider.stopLead).not.toHaveBeenCalled();

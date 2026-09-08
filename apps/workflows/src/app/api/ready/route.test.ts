@@ -402,7 +402,9 @@ function databaseHandle(
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
     claimEnrollmentControl: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
     markEnrollmentControlDispatched: vi.fn().mockResolvedValue("stale_claim"),
+    recordEnrollmentControlFailure: vi.fn().mockResolvedValue("stale_claim"),
     releaseEnrollmentControlClaim: vi.fn().mockResolvedValue("stale_claim"),
     settleEnrollmentControl: vi
       .fn()

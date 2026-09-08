@@ -7,16 +7,11 @@ import {
   type EnrollmentControlProvider,
 } from "@provena/application";
 import { enrollmentControlRequestedEnvelopeSchema } from "@provena/contracts";
-import {
-  providerIdempotencyFor,
-  type ProviderEffectStore,
-} from "@provena/database";
 
 const stopEvent = "provena/enrollment.stop.requested.v1";
 const resumeEvent = "provena/enrollment.resume.requested.v1";
 
-export type StopEnrollmentDatabase = EnrollmentControlStore &
-  ProviderEffectStore;
+export type StopEnrollmentDatabase = EnrollmentControlStore;
 
 export function createStopEnrollment(
   inngest: Inngest,
@@ -46,12 +41,12 @@ export function createStopEnrollment(
         const result = await processEnrollmentControl(
           {
             clock: { now: dependencies.now },
-            idempotency: providerIdempotencyFor(database),
             provider,
             store: database,
           },
           {
             claimToken: dependencies.uuid(),
+            effectToken: dependencies.uuid(),
             now: dependencies.now(),
             transitionId: envelope.recordId,
             workerId: `stop-enrollment-v1:${envelope.outboxEventId}`,

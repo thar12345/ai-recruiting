@@ -1,5 +1,3 @@
-import { executeProviderEffect } from "./provider-effects.ts";
-import type { ProviderIdempotencyPort } from "./provider-effects.ts";
 import type {
   SendingCampaignPort,
   SendingLeadSnapshot,
@@ -12,15 +10,23 @@ export type EnrollmentControlClaim =
         | "in_flight"
         | "ineligible"
         | "not_found"
+        | "operator_required"
+        | "predecessor_unresolved"
+        | "retry"
         | "scope_unavailable";
     }>
   | Readonly<{
       cause: string;
+      claimMode: "perform" | "reconcile";
       controlGeneration: number;
+      controlRequestId: string;
       correlationId: string;
+      effectClaimToken: string;
+      effectGeneration: number;
       kind: "resume" | "stop";
       leadEmail: string;
       outcome: "claimed";
+      ownerGeneration: number;
       providerCampaignExternalId: string;
       providerCampaignId: string;
       providerConnectionId: string;
@@ -35,21 +41,44 @@ export type EnrollmentControlReadback = Readonly<{
   scope: "lead";
 }>;
 
+export type EnrollmentControlRecovery = Readonly<{
+  recoveryKind: "operator_required" | "process";
+  transitionId: string;
+}>;
+
 export interface EnrollmentControlStore {
   claimEnrollmentControl(
     command: Readonly<{
       claimToken: string;
+      effectToken: string;
       leaseSeconds: number;
       transitionId: string;
       workerId: string;
     }>,
   ): Promise<EnrollmentControlClaim>;
+  listEnrollmentControlRecovery(
+    limit: number,
+  ): Promise<readonly EnrollmentControlRecovery[]>;
   markEnrollmentControlDispatched(
     command: Readonly<{
       claimToken: string;
       transitionId: string;
     }>,
-  ): Promise<"dispatched" | "stale_claim">;
+  ): Promise<"dispatched" | "ineligible" | "stale_claim">;
+  recordEnrollmentControlFailure(
+    command: Readonly<{
+      claimToken: string;
+      errorCode: string;
+      permanent: boolean;
+      transitionId: string;
+    }>,
+  ): Promise<
+    | "invalid_request"
+    | "not_found"
+    | "operator_required"
+    | "retry"
+    | "stale_claim"
+  >;
   releaseEnrollmentControlClaim(
     command: Readonly<{
       claimToken: string;
@@ -134,43 +163,41 @@ async function readLead(
 export async function processEnrollmentControl(
   ports: Readonly<{
     clock: Readonly<{ now: () => Date }>;
-    idempotency: ProviderIdempotencyPort;
     provider: EnrollmentControlProvider | null;
     store: EnrollmentControlStore;
   }>,
   command: Readonly<{
     claimToken: string;
+    effectToken: string;
     now: Date;
     transitionId: string;
     workerId: string;
   }>,
 ): Promise<ProcessEnrollmentControlResult> {
+  if (ports.provider === null) {
+    return Object.freeze({
+      outcome: "unavailable",
+      reasonCode: "provider_not_configured",
+    });
+  }
+
   const claim = await ports.store.claimEnrollmentControl({
     claimToken: command.claimToken,
+    effectToken: command.effectToken,
     leaseSeconds: 120,
     transitionId: command.transitionId,
     workerId: command.workerId,
   });
   if (claim.outcome !== "claimed") {
+    const blocked =
+      claim.outcome === "scope_unavailable" ||
+      claim.outcome === "ineligible" ||
+      claim.outcome === "operator_required";
+    const retry =
+      claim.outcome === "predecessor_unresolved" || claim.outcome === "retry";
     return Object.freeze({
-      outcome:
-        claim.outcome === "scope_unavailable" || claim.outcome === "ineligible"
-          ? "blocked"
-          : claim.outcome,
-      reasonCode:
-        claim.outcome === "scope_unavailable" || claim.outcome === "ineligible"
-          ? claim.outcome
-          : null,
-    });
-  }
-  if (ports.provider === null) {
-    await ports.store.releaseEnrollmentControlClaim({
-      claimToken: command.claimToken,
-      transitionId: claim.transitionId,
-    });
-    return Object.freeze({
-      outcome: "unavailable",
-      reasonCode: "provider_not_configured",
+      outcome: blocked ? "blocked" : retry ? "retry" : claim.outcome,
+      reasonCode: blocked || retry ? claim.outcome : null,
     });
   }
 
@@ -181,98 +208,70 @@ export async function processEnrollmentControl(
     providerConnectionId: claim.providerConnectionId,
     reconciliationTag: `pvna1.instantly_lead_${claim.kind}.${claim.transitionId}`,
   };
-  const effect = await executeProviderEffect(
-    { idempotency: ports.idempotency },
-    {
-      fingerprint: {
-        effectName: `instantly_lead_${claim.kind}`,
-        provider: "instantly",
-        subjectId: claim.transitionId,
-      },
-      perform: async (identity) => {
-        const marked = await ports.store.markEnrollmentControlDispatched({
-          claimToken: command.claimToken,
-          transitionId: claim.transitionId,
-        });
-        if (marked !== "dispatched") {
-          return {
-            errorCode: "stale_claim",
-            kind: "conflict",
-            outcome: "rejected",
-            retryable: true,
-          };
-        }
-        const callContext = {
-          ...context,
-          idempotencyKey: identity.idempotencyKey,
-          reconciliationTag: identity.reconciliationTag,
-        };
-        const result =
-          claim.kind === "stop"
-            ? await ports.provider!.stopLead(
-                {
-                  campaignId: claim.providerCampaignExternalId,
-                  email: claim.leadEmail,
-                },
-                callContext,
-              )
-            : await ports.provider!.resumeLead(
-                {
-                  campaignId: claim.providerCampaignExternalId,
-                  email: claim.leadEmail,
-                },
-                callContext,
-              );
-        return result.outcome === "accepted"
-          ? { externalId: null, outcome: "accepted" }
-          : result;
-      },
-      reconcile: async (identity) => {
-        const observed = await readLead(ports.provider!, claim, {
-          ...context,
-          idempotencyKey: identity.idempotencyKey,
-          reconciliationTag: identity.reconciliationTag,
-        });
-        if (observed === "unavailable")
-          return {
-            reasonCode: "lead_read_unavailable",
-            state: "indeterminate",
-          };
-        const targetReached =
-          claim.kind === "stop"
-            ? observed !== null &&
-              (observed.interestStatus === -1 ||
-                leadState(observed) === "stopped")
-            : observed !== null &&
-              observed.interestStatus === null &&
-              leadState(observed) === "active";
-        return targetReached
-          ? {
-              externalId: observed?.id ?? null,
-              observedAt: command.now,
-              state: "confirmed",
-            }
-          : { observedAt: command.now, state: "absent" };
-      },
-      resourceType: "sequence_enrollment",
-    },
-    { leaseSeconds: 120, now: command.now },
-  );
 
-  if (!["accepted", "confirmed"].includes(effect.outcome)) {
-    await ports.store.releaseEnrollmentControlClaim({
+  if (claim.claimMode === "perform") {
+    const marked = await ports.store.markEnrollmentControlDispatched({
       claimToken: command.claimToken,
       transitionId: claim.transitionId,
     });
-    return Object.freeze({
-      outcome: effect.outcome === "in_flight" ? "in_flight" : "retry",
-      reasonCode: effect.outcome,
-    });
+    if (marked !== "dispatched") {
+      await ports.store.recordEnrollmentControlFailure({
+        claimToken: command.claimToken,
+        errorCode: marked === "ineligible" ? "resume_ineligible" : "claim_lost",
+        permanent: false,
+        transitionId: claim.transitionId,
+      });
+      return Object.freeze({
+        outcome: marked === "ineligible" ? "blocked" : "retry",
+        reasonCode: marked,
+      });
+    }
+    const result =
+      claim.kind === "stop"
+        ? await ports.provider.stopLead(
+            {
+              campaignId: claim.providerCampaignExternalId,
+              email: claim.leadEmail,
+            },
+            context,
+          )
+        : await ports.provider.resumeLead(
+            {
+              campaignId: claim.providerCampaignExternalId,
+              email: claim.leadEmail,
+            },
+            context,
+          );
+    if (result.outcome === "rejected") {
+      if (result.retryable) {
+        await ports.store.releaseEnrollmentControlClaim({
+          claimToken: command.claimToken,
+          transitionId: claim.transitionId,
+        });
+        return Object.freeze({
+          outcome: "retry",
+          reasonCode: "provider_rejected_retryable",
+        });
+      }
+      const failure = await ports.store.recordEnrollmentControlFailure({
+        claimToken: command.claimToken,
+        errorCode: "provider_rejected_permanently",
+        permanent: true,
+        transitionId: claim.transitionId,
+      });
+      return Object.freeze({
+        outcome: failure === "operator_required" ? "blocked" : "retry",
+        reasonCode: failure,
+      });
+    }
   }
+
   const observed = await readLead(ports.provider, claim, context);
   if (observed === "unavailable") {
-    await ports.store.releaseEnrollmentControlClaim({
+    await ports.store.recordEnrollmentControlFailure({
       claimToken: command.claimToken,
+      errorCode: "lead_read_unavailable",
+      permanent: false,
       transitionId: claim.transitionId,
     });
     return Object.freeze({
@@ -280,6 +279,7 @@ export async function processEnrollmentControl(
       reasonCode: "lead_read_unavailable",
     });
   }
+
   const settled = await ports.store.settleEnrollmentControl({
     claimToken: command.claimToken,
     controlGeneration: claim.controlGeneration,
@@ -293,12 +293,6 @@ export async function processEnrollmentControl(
     },
     transitionId: claim.transitionId,
   });
-  if (settled.outcome !== "stopped" && settled.outcome !== "resumed") {
-    await ports.store.releaseEnrollmentControlClaim({
-      claimToken: command.claimToken,
-      transitionId: claim.transitionId,
-    });
-  }
   return Object.freeze({
     outcome:
       settled.outcome === "stopped" || settled.outcome === "resumed"

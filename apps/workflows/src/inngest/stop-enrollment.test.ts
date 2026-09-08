@@ -16,14 +16,11 @@ const id = (suffix: string) =>
 function database(): StopEnrollmentDatabase {
   return {
     claimEnrollmentControl: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
     markEnrollmentControlDispatched: vi.fn(),
+    recordEnrollmentControlFailure: vi.fn(),
     releaseEnrollmentControlClaim: vi.fn(),
     settleEnrollmentControl: vi.fn(),
-    claimProviderEffect: vi.fn(),
-    completeProviderEffect: vi.fn(),
-    failProviderEffect: vi.fn(),
-    markProviderEffectAmbiguous: vi.fn(),
-    releaseProviderEffect: vi.fn(),
   };
 }
 
@@ -75,14 +72,20 @@ describe("stop-enrollment-v1", () => {
     const companyId = id("6");
     const roleId = id("7");
     const claimToken = id("8");
+    const effectToken = id("9");
     const target = database();
     vi.mocked(target.claimEnrollmentControl).mockResolvedValue({
       cause: "suppression",
+      claimMode: "perform",
       controlGeneration: 1,
+      controlRequestId: id("10"),
       correlationId,
+      effectClaimToken: effectToken,
+      effectGeneration: 1,
       kind: "stop",
       leadEmail: "person@example.test",
       outcome: "claimed",
+      ownerGeneration: 1,
       providerCampaignExternalId: "provider-campaign-1",
       providerCampaignId,
       providerConnectionId: connectionId,
@@ -95,10 +98,6 @@ describe("stop-enrollment-v1", () => {
       outcome: "stopped",
       unconfirmedAttempts: 0,
     });
-    vi.mocked(target.claimProviderEffect).mockResolvedValue({
-      outcome: "claimed",
-    });
-    vi.mocked(target.completeProviderEffect).mockResolvedValue(undefined);
     const provider = {
       listLeads: vi.fn().mockResolvedValue({
         outcome: "accepted",
@@ -131,7 +130,13 @@ describe("stop-enrollment-v1", () => {
       new Inngest({ id: "stop-enrollment-test", isDev: true }),
       target,
       provider,
-      { now: () => instant, uuid: () => claimToken },
+      {
+        now: () => instant,
+        uuid: vi
+          .fn()
+          .mockReturnValueOnce(claimToken)
+          .mockReturnValue(effectToken),
+      },
     );
     const result = await new InngestTestEngine({ function: fn }).execute({
       events: [

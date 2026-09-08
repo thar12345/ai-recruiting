@@ -572,6 +572,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return enrollmentControls.claimEnrollmentControl(...arguments_);
     },
+    listEnrollmentControlRecovery: async (
+      ...arguments_: Parameters<
+        EnrollmentControlStore["listEnrollmentControlRecovery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrollmentControls.listEnrollmentControlRecovery(...arguments_);
+    },
     markEnrollmentControlDispatched: async (
       ...arguments_: Parameters<
         EnrollmentControlStore["markEnrollmentControlDispatched"]
@@ -589,6 +598,15 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return enrollmentControls.releaseEnrollmentControlClaim(...arguments_);
+    },
+    recordEnrollmentControlFailure: async (
+      ...arguments_: Parameters<
+        EnrollmentControlStore["recordEnrollmentControlFailure"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrollmentControls.recordEnrollmentControlFailure(...arguments_);
     },
     settleEnrollmentControl: async (
       ...arguments_: Parameters<

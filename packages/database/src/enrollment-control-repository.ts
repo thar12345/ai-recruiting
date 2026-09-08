@@ -1,5 +1,6 @@
 import type {
   EnrollmentControlClaim,
+  EnrollmentControlRecovery,
   EnrollmentControlStore,
 } from "@provena/application";
 
@@ -21,19 +22,32 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-async function one(
-  run: () => Promise<unknown>,
-): Promise<Record<string, unknown>> {
-  let rows: unknown;
+async function rows(run: () => Promise<unknown>): Promise<readonly unknown[]> {
   try {
-    rows = await run();
+    const value = await run();
+    if (Array.isArray(value)) return value;
   } catch {
     throw new EnrollmentControlRepositoryError("query_failed");
   }
-  const row = Array.isArray(rows) && rows.length === 1 ? record(rows[0]) : null;
+  throw new EnrollmentControlRepositoryError("invalid_result");
+}
+
+async function one(
+  run: () => Promise<unknown>,
+): Promise<Record<string, unknown>> {
+  const value = await rows(run);
+  const row = value.length === 1 ? record(value[0]) : null;
   if (row === null)
     throw new EnrollmentControlRepositoryError("invalid_result");
   return row;
+}
+
+function safeGeneration(value: unknown): value is bigint {
+  return (
+    typeof value === "bigint" &&
+    value >= BigInt(1) &&
+    value <= BigInt(Number.MAX_SAFE_INTEGER)
+  );
 }
 
 function claim(row: Record<string, unknown>): EnrollmentControlClaim {
@@ -43,6 +57,9 @@ function claim(row: Record<string, unknown>): EnrollmentControlClaim {
     outcome === "in_flight" ||
     outcome === "ineligible" ||
     outcome === "not_found" ||
+    outcome === "operator_required" ||
+    outcome === "predecessor_unresolved" ||
+    outcome === "retry" ||
     outcome === "scope_unavailable"
   ) {
     return Object.freeze({ outcome });
@@ -50,10 +67,13 @@ function claim(row: Record<string, unknown>): EnrollmentControlClaim {
   if (
     outcome !== "claimed" ||
     (row["kind"] !== "stop" && row["kind"] !== "resume") ||
+    (row["claimMode"] !== "perform" && row["claimMode"] !== "reconcile") ||
     typeof row["cause"] !== "string" ||
-    typeof row["controlGeneration"] !== "bigint" ||
-    row["controlGeneration"] < BigInt(1) ||
-    row["controlGeneration"] > BigInt(Number.MAX_SAFE_INTEGER) ||
+    !safeGeneration(row["controlGeneration"]) ||
+    !safeGeneration(row["ownerGeneration"]) ||
+    !safeGeneration(row["effectGeneration"]) ||
+    typeof row["controlRequestId"] !== "string" ||
+    typeof row["effectClaimToken"] !== "string" ||
     typeof row["providerConnectionId"] !== "string" ||
     typeof row["providerCampaignId"] !== "string" ||
     typeof row["providerCampaignExternalId"] !== "string" ||
@@ -65,11 +85,16 @@ function claim(row: Record<string, unknown>): EnrollmentControlClaim {
   }
   return Object.freeze({
     cause: row["cause"],
+    claimMode: row["claimMode"],
     controlGeneration: Number(row["controlGeneration"]),
+    controlRequestId: row["controlRequestId"],
     correlationId: row["correlationId"],
+    effectClaimToken: row["effectClaimToken"],
+    effectGeneration: Number(row["effectGeneration"]),
     kind: row["kind"],
     leadEmail: row["leadEmail"],
     outcome,
+    ownerGeneration: Number(row["ownerGeneration"]),
     providerCampaignExternalId: row["providerCampaignExternalId"],
     providerCampaignId: row["providerCampaignId"],
     providerConnectionId: row["providerConnectionId"],
@@ -86,28 +111,79 @@ export function createEnrollmentControlRepository(
         await one(
           () => execute`select outcome, transition_id as "transitionId",
             kind, cause, control_generation as "controlGeneration",
+            control_request_id as "controlRequestId",
+            owner_generation as "ownerGeneration",
+            effect_claim_token as "effectClaimToken",
+            effect_generation as "effectGeneration", claim_mode as "claimMode",
             provider_connection_id as "providerConnectionId",
             provider_campaign_id as "providerCampaignId",
             provider_campaign_external_id as "providerCampaignExternalId",
             lead_email as "leadEmail", correlation_id as "correlationId"
-          from private.claim_enrollment_control_transition(
+          from private.claim_enrollment_control_request(
             ${input.transitionId}::uuid, ${input.workerId}::text,
-            ${input.claimToken}::uuid, ${input.leaseSeconds}::integer)`,
+            ${input.claimToken}::uuid, ${input.effectToken}::uuid,
+            ${input.leaseSeconds}::integer)`,
         ),
+      );
+    },
+    async listEnrollmentControlRecovery(limit) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500)
+        throw new EnrollmentControlRepositoryError("invalid_result");
+      const result = await rows(
+        () => execute`select transition_id as "transitionId",
+          recovery_kind as "recoveryKind"
+        from private.list_enrollment_control_recovery(${limit}::integer)`,
+      );
+      return Object.freeze(
+        result.map((value): EnrollmentControlRecovery => {
+          const row = record(value);
+          if (
+            row === null ||
+            typeof row["transitionId"] !== "string" ||
+            (row["recoveryKind"] !== "process" &&
+              row["recoveryKind"] !== "operator_required")
+          ) {
+            throw new EnrollmentControlRepositoryError("invalid_result");
+          }
+          return Object.freeze({
+            recoveryKind: row["recoveryKind"],
+            transitionId: row["transitionId"],
+          });
+        }),
       );
     },
     async markEnrollmentControlDispatched(input) {
       const row = await one(
-        () => execute`select private.mark_enrollment_control_dispatched(
+        () => execute`select private.mark_enrollment_control_request_dispatched(
           ${input.transitionId}::uuid, ${input.claimToken}::uuid) as outcome`,
       );
-      if (row["outcome"] !== "dispatched" && row["outcome"] !== "stale_claim")
+      if (
+        row["outcome"] !== "dispatched" &&
+        row["outcome"] !== "ineligible" &&
+        row["outcome"] !== "stale_claim"
+      )
+        throw new EnrollmentControlRepositoryError("invalid_result");
+      return row["outcome"];
+    },
+    async recordEnrollmentControlFailure(input) {
+      const row = await one(
+        () => execute`select private.record_enrollment_control_failure(
+          ${input.transitionId}::uuid, ${input.claimToken}::uuid,
+          ${input.errorCode}::text, ${input.permanent}::boolean) as outcome`,
+      );
+      if (
+        row["outcome"] !== "invalid_request" &&
+        row["outcome"] !== "not_found" &&
+        row["outcome"] !== "operator_required" &&
+        row["outcome"] !== "retry" &&
+        row["outcome"] !== "stale_claim"
+      )
         throw new EnrollmentControlRepositoryError("invalid_result");
       return row["outcome"];
     },
     async releaseEnrollmentControlClaim(input) {
       const row = await one(
-        () => execute`select private.release_enrollment_control_claim(
+        () => execute`select private.release_enrollment_control_request(
           ${input.transitionId}::uuid, ${input.claimToken}::uuid) as outcome`,
       );
       if (row["outcome"] !== "released" && row["outcome"] !== "stale_claim")

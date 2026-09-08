@@ -44,6 +44,7 @@ import { createGenerateCompanyBrain } from "../../../inngest/generate-company-br
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
 import { createStopEnrollment } from "../../../inngest/stop-enrollment";
+import { createRecoverEnrollmentControls } from "../../../inngest/recover-enrollment-controls";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
@@ -137,6 +138,11 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createReadyMailboxJoinSweep(client, database),
         createStopEnrollment(client, database, sendingEnrollmentControl),
+        createRecoverEnrollmentControls(
+          client,
+          database,
+          sendingEnrollmentControl,
+        ),
         createDraftCampaignCopy(
           client,
           database,

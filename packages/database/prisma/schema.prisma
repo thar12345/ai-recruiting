@@ -836,47 +836,53 @@ model enrichment_attempts {
 }
 
 model enrollment_control_transitions {
-  id                           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sequence_enrollment_id       String                @unique(map: "enrollment_control_transitions_open_key", where: raw("(state <> ALL (ARRAY['done'::text, 'failed'::text, 'superseded'::text]))")) @db.Uuid
-  provider_campaign_id         String                @db.Uuid
-  campaign_id                  String                @db.Uuid
-  role_id                      String                @db.Uuid
-  company_id                   String                @db.Uuid
-  campaign_membership_id       String                @db.Uuid
-  person_id                    String                @db.Uuid
-  contact_method_id            String?               @db.Uuid
-  kind                         String
-  cause                        String
-  control_generation           BigInt
-  desired_target               String
-  request_hash                 String
-  state                        String                @default("pending")
-  resolution                   String?
-  failure_code                 String?
-  claimed_by                   String?
-  claim_token                  String?               @db.Uuid
-  lease_expires_at             DateTime?             @db.Timestamptz(6)
-  observed_interest_status     Int?
-  observed_lead_state          String?
-  observed_scope               String?
-  readback_at                  DateTime?             @db.Timestamptz(6)
-  unconfirmed_attempts         Int                   @default(0)
-  outbox_event_id              String?               @db.Uuid
-  actor_kind                   actor_kind
-  actor_member_id              String?               @db.Uuid
-  actor_provider_connection_id String?               @db.Uuid
-  dispatched_at                DateTime?             @db.Timestamptz(6)
-  created_at                   DateTime              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at                   DateTime?             @db.Timestamptz(6)
-  provider_connections         provider_connections? @relation(fields: [actor_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "enrollment_control_transition_actor_provider_connection_id_fkey")
-  members                      members?              @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  campaign_memberships         campaign_memberships  @relation(fields: [campaign_membership_id], references: [id], onUpdate: NoAction)
-  contact_methods              contact_methods?      @relation(fields: [contact_method_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  outbox_events                outbox_events?        @relation(fields: [outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  people                       people                @relation(fields: [person_id], references: [id], onUpdate: NoAction)
-  provider_campaigns           provider_campaigns    @relation(fields: [provider_campaign_id, campaign_id, role_id, company_id], references: [id, campaign_id, role_id, company_id], onUpdate: NoAction, map: "enrollment_control_transitions_scope_fkey")
-  sequence_enrollments         sequence_enrollments  @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction)
-  enrollment_holds             enrollment_holds[]
+  id                                 String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence_enrollment_id             String                              @unique(map: "enrollment_control_transitions_open_key", where: raw("(state <> ALL (ARRAY['done'::text, 'failed'::text, 'superseded'::text]))")) @db.Uuid
+  provider_campaign_id               String                              @db.Uuid
+  campaign_id                        String                              @db.Uuid
+  role_id                            String                              @db.Uuid
+  company_id                         String                              @db.Uuid
+  campaign_membership_id             String                              @db.Uuid
+  person_id                          String                              @db.Uuid
+  contact_method_id                  String?                             @db.Uuid
+  kind                               String
+  cause                              String
+  control_generation                 BigInt
+  desired_target                     String
+  request_hash                       String
+  state                              String                              @default("pending")
+  resolution                         String?
+  failure_code                       String?
+  claimed_by                         String?
+  claim_token                        String?                             @db.Uuid
+  lease_expires_at                   DateTime?                           @db.Timestamptz(6)
+  control_request_id                 String?                             @unique(map: "enrollment_control_transitions_control_request_key") @db.Uuid
+  owner_claim_generation             BigInt?
+  effect_claim_token                 String?                             @db.Uuid
+  effect_claim_generation            BigInt?
+  claim_mode                         String?
+  observed_interest_status           Int?
+  observed_lead_state                String?
+  observed_scope                     String?
+  readback_at                        DateTime?                           @db.Timestamptz(6)
+  unconfirmed_attempts               Int                                 @default(0)
+  outbox_event_id                    String?                             @db.Uuid
+  actor_kind                         actor_kind
+  actor_member_id                    String?                             @db.Uuid
+  actor_provider_connection_id       String?                             @db.Uuid
+  dispatched_at                      DateTime?                           @db.Timestamptz(6)
+  created_at                         DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                         DateTime?                           @db.Timestamptz(6)
+  provider_connections               provider_connections?               @relation(fields: [actor_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "enrollment_control_transition_actor_provider_connection_id_fkey")
+  members                            members?                            @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  campaign_memberships               campaign_memberships                @relation(fields: [campaign_membership_id], references: [id], onUpdate: NoAction)
+  contact_methods                    contact_methods?                    @relation(fields: [contact_method_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  outbox_events                      outbox_events?                      @relation(fields: [outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  people                             people                              @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  provider_campaigns                 provider_campaigns                  @relation(fields: [provider_campaign_id, campaign_id, role_id, company_id], references: [id, campaign_id, role_id, company_id], onUpdate: NoAction, map: "enrollment_control_transitions_scope_fkey")
+  provider_campaign_control_requests provider_campaign_control_requests? @relation(fields: [control_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sequence_enrollments               sequence_enrollments                @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction)
+  enrollment_holds                   enrollment_holds[]
 
   @@unique([sequence_enrollment_id, control_generation], map: "enrollment_control_transitions_generation_key")
   @@unique([id, sequence_enrollment_id], map: "enrollment_control_transitions_id_enrollment_key")
@@ -3463,6 +3469,31 @@ model provider_campaign_control_requests {
   settled_expires_at                            DateTime?                                       @db.Timestamptz(6)
   provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
+  enrollment_control_transitions                 enrollment_control_transitions?
+
+/*
+  id                             String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_campaign_id           String                          @db.Uuid
+  control_ordinal                BigInt
+  subject_kind                   String
+  subject_id                     String                          @db.Uuid
+  operation                      String
+  request_hash                   String
+  desired_generation             BigInt
+  claim_token                    String?                         @db.Uuid
+  claim_generation               BigInt?
+  lease_expires_at               DateTime?                       @db.Timestamptz(6)
+  state                          String                          @default("queued")
+  resolution                     String?
+  projection                     String?
+  external_id                    String?
+  reason                         String?
+  created_at                     DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                     DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                     DateTime?                       @db.Timestamptz(6)
+  provider_campaigns             provider_campaigns              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
+  enrollment_control_transitions enrollment_control_transitions?
+*/
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")

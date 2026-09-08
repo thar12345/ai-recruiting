@@ -1,0 +1,849 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+import { Client, type QueryResultRow } from "pg";
+
+const failureMessage =
+  "M11 enrollment-control concurrency verification failed.";
+const databasePortArgument = "--database-port=";
+
+const idNames = [
+  "auth",
+  "member",
+  "companyA",
+  "companyB",
+  "roleA",
+  "roleB",
+  "connection",
+  "mappingA",
+  "mappingB",
+  "domainA",
+  "domainB",
+  "inboxA",
+  "inboxB",
+  "campaignA",
+  "campaignB",
+  "versionA",
+  "versionB",
+  "providerA",
+  "providerB",
+  "publicationA",
+  "publicationB",
+  "sharedPerson",
+  "sharedContact",
+  "suppressionFirstPerson",
+  "suppressionFirstContact",
+  "settlementFirstPerson",
+  "settlementFirstContact",
+  "resumePerson",
+  "resumeContact",
+  "addPerson",
+  "addContact",
+  "sharedCandidacyA",
+  "sharedCandidacyB",
+  "suppressionFirstCandidacy",
+  "settlementFirstCandidacy",
+  "resumeCandidacy",
+  "addCandidacy",
+  "sharedEventA",
+  "sharedEventB",
+  "suppressionFirstEvent",
+  "settlementFirstEvent",
+  "resumeEvent",
+  "addEvent",
+  "sharedMembershipA",
+  "sharedMembershipB",
+  "suppressionFirstMembership",
+  "settlementFirstMembership",
+  "resumeMembership",
+  "addMembership",
+  "suppressionFirstEnrollment",
+  "settlementFirstEnrollment",
+  "resumeEnrollment",
+  "addEnrollment",
+  "suppressionFirstTransition",
+  "settlementFirstTransition",
+  "resumeTransition",
+  "releaseTransition",
+  "serialization",
+  "releaseBatch",
+  "releaseMember",
+  "run",
+] as const;
+
+type Ids = Readonly<Record<(typeof idNames)[number], string>>;
+
+function fail(message: string): never {
+  throw new Error(`${failureMessage} ${message}`);
+}
+
+function databasePort(): number {
+  const raw = process.argv.find((value) =>
+    value.startsWith(databasePortArgument),
+  );
+  const value = Number(raw?.slice(databasePortArgument.length));
+  if (!Number.isSafeInteger(value) || value !== 55_322) {
+    fail("Run only against the disposable isolated database on port 55322.");
+  }
+  return value;
+}
+
+function client(port: number, applicationName: string): Client {
+  return new Client({
+    application_name: applicationName,
+    connectionString: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+}
+
+function makeIds(): Ids {
+  return Object.freeze(
+    Object.fromEntries(idNames.map((name) => [name, randomUUID()])),
+  ) as Ids;
+}
+
+async function seed(owner: Client, ids: Ids): Promise<void> {
+  await owner.query("begin");
+  await owner.query("set constraints all deferred");
+  await owner.query("insert into auth.users(id) values ($1)", [ids.auth]);
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "insert into app.members(id,auth_user_id,email,display_name) values ($1,$2,$3,$4)",
+    [ids.member, ids.auth, `m11-${ids.member}@example.test`, "M11 concurrency"],
+  );
+  await owner.query(
+    `insert into app.companies(id,name,slug,time_zone,created_by_member_id) values
+      ($1,'M11 concurrency A',$3,'UTC',$5),($2,'M11 concurrency B',$4,'UTC',$5)`,
+    [
+      ids.companyA,
+      ids.companyB,
+      `m11-a-${ids.companyA}`,
+      `m11-b-${ids.companyB}`,
+      ids.member,
+    ],
+  );
+  await owner.query(
+    `insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
+      ($1,$3,'M11 A','active','UTC',$5),($2,$4,'M11 B','active','UTC',$5)`,
+    [ids.roleA, ids.roleB, ids.companyA, ids.companyB, ids.member],
+  );
+  await owner.query(
+    `insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,
+      status,config_json,capabilities_json,connected_at,created_by_member_id)
+     values($1,'instantly','global','global','M11 isolated','connected','{}','{}',now(),$2)
+     on conflict(provider,scope_type,scope_key) do nothing`,
+    [ids.connection, ids.member],
+  );
+  await owner.query(
+    `insert into app.provider_object_mappings(id,provider_connection_id,object_type,
+      internal_type,internal_id,external_id,metadata_json,first_seen_at) values
+      ($1,$3,'campaign','provider_campaign',$4,$6,'{}',now()),
+      ($2,$3,'campaign','provider_campaign',$5,$7,'{}',now())`,
+    [
+      ids.mappingA,
+      ids.mappingB,
+      ids.connection,
+      ids.providerA,
+      ids.providerB,
+      `m11-a-${ids.providerA}`,
+      `m11-b-${ids.providerB}`,
+    ],
+  );
+  await owner.query(
+    `insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
+      provisioning_started_at,created_by_member_id) values
+      ($1,$3,$5,$7,'warming',now()-interval '30 days',now()-interval '29 days',$9),
+      ($2,$4,$6,$8,'warming',now()-interval '30 days',now()-interval '29 days',$9)`,
+    [
+      ids.domainA,
+      ids.domainB,
+      ids.companyA,
+      ids.companyB,
+      ids.roleA,
+      ids.roleB,
+      `a-${ids.domainA}.example.test`,
+      `b-${ids.domainB}.example.test`,
+      ids.member,
+    ],
+  );
+  await owner.query(
+    `insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+      first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,
+      warmup_health_score,health_status,provider_connection_id) values
+      ($1,$3,$5,'sender',$7,'M11','A','Recruiter','ready',true,now()-interval '500 hours',99,'healthy',$9),
+      ($2,$4,$6,'sender',$8,'M11','B','Recruiter','ready',true,now()-interval '500 hours',99,'healthy',$9)`,
+    [
+      ids.inboxA,
+      ids.inboxB,
+      ids.domainA,
+      ids.domainB,
+      ids.companyA,
+      ids.companyB,
+      `sender@a-${ids.domainA}.example.test`,
+      `sender@b-${ids.domainB}.example.test`,
+      ids.connection,
+    ],
+  );
+  await owner.query(
+    `insert into app.campaigns(id,company_id,role_id,status,created_by_member_id) values
+      ($1,$3,$5,'draft',$7),($2,$4,$6,'draft',$7)`,
+    [
+      ids.campaignA,
+      ids.campaignB,
+      ids.companyA,
+      ids.companyB,
+      ids.roleA,
+      ids.roleB,
+      ids.member,
+    ],
+  );
+  await owner.query(
+    `insert into app.campaign_versions(id,campaign_id,company_id,version_number,
+      schema_version,created_by_member_id,origin,content_hash) values
+      ($1,$3,$5,1,1,$7,'cpl_edited',repeat('a',64)),
+      ($2,$4,$6,1,1,$7,'cpl_edited',repeat('b',64))`,
+    [
+      ids.versionA,
+      ids.versionB,
+      ids.campaignA,
+      ids.campaignB,
+      ids.companyA,
+      ids.companyB,
+      ids.member,
+    ],
+  );
+  await owner.query(
+    `update app.campaigns set current_version_id=$2,client_reviewed_version_id=$2,
+      client_reviewed_by_member_id=$3,client_reviewed_at=now(),launched_version_id=$2,
+      launched_at=now(),status='launched' where id=$1`,
+    [ids.campaignA, ids.versionA, ids.member],
+  );
+  await owner.query(
+    `update app.campaigns set current_version_id=$2,client_reviewed_version_id=$2,
+      client_reviewed_by_member_id=$3,client_reviewed_at=now(),launched_version_id=$2,
+      launched_at=now(),status='launched' where id=$1`,
+    [ids.campaignB, ids.versionB, ids.member],
+  );
+  await owner.query(
+    `insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+      provider_connection_id,launch_state,desired_state,observed_state,observed_generation,
+      provider_mapping_id) values
+      ($1,$3,$5,$7,$9,$11,'live','active','active',1,$12),
+      ($2,$4,$6,$8,$10,$11,'live','active','active',1,$13)`,
+    [
+      ids.providerA,
+      ids.providerB,
+      ids.campaignA,
+      ids.campaignB,
+      ids.roleA,
+      ids.roleB,
+      ids.companyA,
+      ids.companyB,
+      ids.inboxA,
+      ids.inboxB,
+      ids.connection,
+      ids.mappingA,
+      ids.mappingB,
+    ],
+  );
+
+  const people = [
+    [ids.sharedPerson, ids.sharedContact, "shared"],
+    [ids.suppressionFirstPerson, ids.suppressionFirstContact, "suppress-first"],
+    [ids.settlementFirstPerson, ids.settlementFirstContact, "settle-first"],
+    [ids.resumePerson, ids.resumeContact, "resume"],
+    [ids.addPerson, ids.addContact, "add"],
+  ] as const;
+  for (const [personId, contactId, label] of people) {
+    await owner.query("insert into app.people(id,full_name) values($1,$2)", [
+      personId,
+      `M11 ${label}`,
+    ]);
+    await owner.query(
+      `insert into app.contact_methods(id,person_id,kind,classification,value,
+       normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
+       values($1,$2,'email','personal',$3,$3,'verified',now(),now(),now())`,
+      [contactId, personId, `${label}-${personId}@example.test`],
+    );
+  }
+
+  const subjects = [
+    [
+      ids.sharedCandidacyA,
+      ids.sharedEventA,
+      ids.sharedMembershipA,
+      ids.sharedPerson,
+      ids.roleA,
+      ids.companyA,
+      ids.campaignA,
+      ids.versionA,
+      ids.publicationA,
+    ],
+    [
+      ids.sharedCandidacyB,
+      ids.sharedEventB,
+      ids.sharedMembershipB,
+      ids.sharedPerson,
+      ids.roleB,
+      ids.companyB,
+      ids.campaignB,
+      ids.versionB,
+      ids.publicationB,
+    ],
+    [
+      ids.suppressionFirstCandidacy,
+      ids.suppressionFirstEvent,
+      ids.suppressionFirstMembership,
+      ids.suppressionFirstPerson,
+      ids.roleA,
+      ids.companyA,
+      ids.campaignA,
+      ids.versionA,
+      ids.publicationA,
+    ],
+    [
+      ids.settlementFirstCandidacy,
+      ids.settlementFirstEvent,
+      ids.settlementFirstMembership,
+      ids.settlementFirstPerson,
+      ids.roleA,
+      ids.companyA,
+      ids.campaignA,
+      ids.versionA,
+      ids.publicationA,
+    ],
+    [
+      ids.resumeCandidacy,
+      ids.resumeEvent,
+      ids.resumeMembership,
+      ids.resumePerson,
+      ids.roleA,
+      ids.companyA,
+      ids.campaignA,
+      ids.versionA,
+      ids.publicationA,
+    ],
+    [
+      ids.addCandidacy,
+      ids.addEvent,
+      ids.addMembership,
+      ids.addPerson,
+      ids.roleA,
+      ids.companyA,
+      ids.campaignA,
+      ids.versionA,
+      ids.publicationA,
+    ],
+  ] as const;
+  await owner.query(
+    `insert into app.campaign_publication_batches(id,campaign_id,campaign_version_id,
+      published_by_member_id,idempotency_key,confirmed_at,request_hash) values
+      ($1,$3,$5,$7,$8,now(),repeat('c',64)),
+      ($2,$4,$6,$7,$9,now(),repeat('d',64))`,
+    [
+      ids.publicationA,
+      ids.publicationB,
+      ids.campaignA,
+      ids.campaignB,
+      ids.versionA,
+      ids.versionB,
+      ids.member,
+      `m11-${ids.publicationA}`,
+      `m11-${ids.publicationB}`,
+    ],
+  );
+  for (const [
+    candidacy,
+    event,
+    membership,
+    person,
+    role,
+    company,
+    campaign,
+    version,
+    publication,
+  ] of subjects) {
+    await owner.query(
+      "insert into app.candidacies(id,role_id,person_id,current_state_event_id,surfaced_at) values($1,$2,$3,$4,now())",
+      [candidacy, role, person, event],
+    );
+    await owner.query(
+      `insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,
+       company_id,to_state,actor_kind,source_type,occurred_at)
+       values($1,$2,1,$3,$4,'surfaced','system','manual',now())`,
+      [event, candidacy, role, company],
+    );
+    await owner.query(
+      `insert into app.campaign_memberships(id,campaign_id,campaign_version_id,
+       publication_batch_id,candidacy_id,role_id,person_id,published_at,status)
+       values($1,$2,$3,$4,$5,$6,$7,now(),'enrolled')`,
+      [membership, campaign, version, publication, candidacy, role, person],
+    );
+  }
+  await owner.query(
+    `select outcome from private.transition_candidate(
+      $1,'cpl_approved','member',$2,null,null,null,'manual',null,
+      'M11 concurrency fixture',null,now(),$3,null,'{}')`,
+    [ids.addCandidacy, ids.member, randomUUID()],
+  );
+  await owner.query(
+    `select outcome from private.transition_candidate(
+      $1,'published','member',$2,null,null,null,'campaign_membership',$3,
+      null,null,now(),$4,null,'{}')`,
+    [ids.addCandidacy, ids.member, ids.addMembership, randomUUID()],
+  );
+
+  const enrollments = [
+    [
+      ids.suppressionFirstEnrollment,
+      ids.suppressionFirstMembership,
+      ids.suppressionFirstCandidacy,
+      ids.suppressionFirstPerson,
+      ids.suppressionFirstContact,
+      "active",
+    ],
+    [
+      ids.settlementFirstEnrollment,
+      ids.settlementFirstMembership,
+      ids.settlementFirstCandidacy,
+      ids.settlementFirstPerson,
+      ids.settlementFirstContact,
+      "active",
+    ],
+    [
+      ids.resumeEnrollment,
+      ids.resumeMembership,
+      ids.resumeCandidacy,
+      ids.resumePerson,
+      ids.resumeContact,
+      "paused",
+    ],
+  ] as const;
+  for (const [
+    enrollment,
+    membership,
+    candidacy,
+    person,
+    contact,
+    status,
+  ] of enrollments) {
+    await owner.query(
+      `insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+       candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+       idempotency_key,company_id,sending_inbox_id)
+       values($1,$2,$3,$4,$5,'email',$6,$7,$8,$9,$10,$11)`,
+      [
+        enrollment,
+        membership,
+        ids.versionA,
+        candidacy,
+        person,
+        contact,
+        status,
+        ids.connection,
+        `m11-${enrollment}`,
+        ids.companyA,
+        ids.inboxA,
+      ],
+    );
+  }
+
+  await owner.query(
+    `insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,
+      role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json,settled_at)
+     values($1,$2,$3,$4,$5,'launch','serialise','done',1,repeat('8',64),'{}',now())`,
+    [
+      ids.releaseTransition,
+      ids.providerA,
+      ids.campaignA,
+      ids.roleA,
+      ids.companyA,
+    ],
+  );
+  await owner.query(
+    `insert into app.provider_campaign_serializations(id,provider_campaign_id,campaign_id,
+      transition_id,source_version_id,payload_hash,step_mapping_json,desired_generation,acknowledged_at)
+     values($1,$2,$3,$4,$5,repeat('9',64),'[]',1,now())`,
+    [
+      ids.serialization,
+      ids.providerA,
+      ids.campaignA,
+      ids.releaseTransition,
+      ids.versionA,
+    ],
+  );
+  await owner.query(
+    `insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+      policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,ramp_day)
+     values($1,$2,current_date,'{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,
+      "minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,
+      "rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"UTC",
+      "weekdays":[1,2,3,4,5],"windowStartMinute":0,"windowEndMinute":1439},
+      "releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,
+      "rateMinimumSends":50}', 'UTC',date_trunc('day',now()),
+      date_trunc('day',now())+interval '23 hours 59 minutes',10,1)`,
+    [ids.companyA, ids.inboxA],
+  );
+  await owner.query(
+    `insert into app.send_release_batches(id,company_id,role_id,campaign_id,
+      provider_campaign_id,sending_inbox_id,ledger_day,campaign_version_id,run_id,
+      slot_key,request_hash,serialization_id,sender_inputs_json,frozen_member_count,
+      excluded_json,correlation_id) values($1,$2,$3,$4,$5,$6,current_date,$7,$8,$9,
+      repeat('7',64),$10,'{}',1,'{"excluded":[],"schemaVersion":1}',$11)`,
+    [
+      ids.releaseBatch,
+      ids.companyA,
+      ids.roleA,
+      ids.campaignA,
+      ids.providerA,
+      ids.inboxA,
+      ids.versionA,
+      ids.run,
+      `m11-${ids.releaseBatch}`,
+      ids.serialization,
+      randomUUID(),
+    ],
+  );
+  await owner.query(
+    `insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+      candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+      idempotency_key,company_id,sending_inbox_id,release_batch_id,released_at)
+     values($1,$2,$3,$4,$5,'email',$6,'pending',$7,$8,$9,$10,$11,now())`,
+    [
+      ids.addEnrollment,
+      ids.addMembership,
+      ids.versionA,
+      ids.addCandidacy,
+      ids.addPerson,
+      ids.addContact,
+      ids.connection,
+      `m11-${ids.addEnrollment}`,
+      ids.companyA,
+      ids.inboxA,
+      ids.releaseBatch,
+    ],
+  );
+  await owner.query(
+    `insert into app.send_release_batch_members(id,release_batch_id,sending_inbox_id,
+      sequence_enrollment_id,campaign_membership_id,candidacy_id,person_id,contact_method_id,
+      normalized_email,outcome) select $1,$2,$3,$4,$5,$6,$7,$8,normalized_value,'not_observed'
+      from app.contact_methods where id=$8`,
+    [
+      ids.releaseMember,
+      ids.releaseBatch,
+      ids.inboxA,
+      ids.addEnrollment,
+      ids.addMembership,
+      ids.addCandidacy,
+      ids.addPerson,
+      ids.addContact,
+    ],
+  );
+  await owner.query("commit");
+}
+
+async function setRole(target: Client, role: "provena_web" | "provena_worker") {
+  await target.query(`set role ${role}`);
+}
+
+async function suppression(
+  target: Client,
+  ids: Ids,
+  companyId: string,
+  personId: string,
+) {
+  const label =
+    personId === ids.sharedPerson
+      ? "shared"
+      : personId === ids.suppressionFirstPerson
+        ? "suppress-first"
+        : personId === ids.settlementFirstPerson
+          ? "settle-first"
+          : personId === ids.resumePerson
+            ? "resume"
+            : "add";
+  const email = `${label}-${personId}@example.test`;
+  return target.query<{ outcome: string }>(
+    `select outcome from private.apply_company_suppression(
+      $1,$2,$3,'M11 concurrency','manual','manual',
+      jsonb_build_array(jsonb_build_object('kind','email','rawValue',$5::text,
+        'normalizedValue',$5::text)),now(),$4)`,
+    [ids.member, ids.auth, companyId, randomUUID(), email],
+  );
+}
+
+async function createClaimedControl(
+  owner: Client,
+  worker: Client,
+  ids: Ids,
+  transitionId: string,
+  enrollmentId: string,
+  membershipId: string,
+  personId: string,
+  contactId: string,
+  kind: "resume" | "stop",
+) {
+  await owner.query(
+    `insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
+      provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
+      person_id,contact_method_id,kind,cause,control_generation,desired_target,
+      request_hash,actor_kind) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
+      'mailbox_health',1,$11,encode(extensions.digest($1::uuid::text,'sha256'),'hex'),'system')`,
+    [
+      transitionId,
+      enrollmentId,
+      ids.providerA,
+      ids.campaignA,
+      ids.roleA,
+      ids.companyA,
+      membershipId,
+      personId,
+      contactId,
+      kind,
+      kind === "stop" ? "stopped" : "active",
+    ],
+  );
+  await owner.query("select private.append_enrollment_control_event($1,$2)", [
+    transitionId,
+    randomUUID(),
+  ]);
+  const ownerToken = randomUUID();
+  const claim = await worker.query<{ outcome: string }>(
+    "select outcome from private.claim_enrollment_control_request($1,$2,$3,$4,300)",
+    [transitionId, "m11-concurrency", ownerToken, randomUUID()],
+  );
+  assert.equal(claim.rows[0]?.outcome, "claimed");
+  const marked = await worker.query<{ result: string }>(
+    "select private.mark_enrollment_control_request_dispatched($1,$2) as result",
+    [transitionId, ownerToken],
+  );
+  assert.equal(marked.rows[0]?.result, "dispatched");
+  return ownerToken;
+}
+
+async function expectBlocked<T>(
+  promise: Promise<T>,
+  label: string,
+): Promise<T> {
+  let completed = false;
+  const observed = promise.finally(() => {
+    completed = true;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(
+    completed,
+    false,
+    `${label} did not block on the first transaction`,
+  );
+  return observed;
+}
+
+async function one<T extends QueryResultRow>(
+  target: Client,
+  sql: string,
+  values: unknown[],
+) {
+  const result = await target.query<T>(sql, values);
+  return result.rows[0];
+}
+
+async function main(): Promise<void> {
+  const port = databasePort();
+  let ids = makeIds();
+  const owner = client(port, "m11-concurrency-owner");
+  const webA = client(port, "m11-concurrency-web-a");
+  const webB = client(port, "m11-concurrency-web-b");
+  const workerA = client(port, "m11-concurrency-worker-a");
+  const workerB = client(port, "m11-concurrency-worker-b");
+  const clients = [owner, webA, webB, workerA, workerB];
+  try {
+    await Promise.all(clients.map((target) => target.connect()));
+    const existingConnection = await owner.query<{ id: string }>(
+      "select id from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
+    );
+    if (existingConnection.rows[0]?.id !== undefined) {
+      ids = Object.freeze({
+        ...ids,
+        connection: existingConnection.rows[0].id,
+      });
+    }
+    await seed(owner, ids);
+    await owner.query(
+      "grant provena_web, provena_worker to postgres with inherit false, set true",
+    );
+    await owner.query("set role provena_migrator");
+    await Promise.all([
+      setRole(webA, "provena_web"),
+      setRole(webB, "provena_web"),
+      setRole(workerA, "provena_worker"),
+      setRole(workerB, "provena_worker"),
+    ]);
+
+    const companyRace = await Promise.all([
+      suppression(webA, ids, ids.companyA, ids.sharedPerson),
+      suppression(webB, ids, ids.companyB, ids.sharedPerson),
+    ]);
+    assert.deepEqual(
+      companyRace.map((result) => result.rows[0]?.outcome),
+      ["created", "created"],
+    );
+    const companyCount = await one<{ count: string }>(
+      owner,
+      "select count(distinct company_id)::text as count from app.company_suppressions where person_id=$1",
+      [ids.sharedPerson],
+    );
+    assert.equal(companyCount?.count, "2");
+
+    const suppressionFirstToken = await createClaimedControl(
+      owner,
+      workerA,
+      ids,
+      ids.suppressionFirstTransition,
+      ids.suppressionFirstEnrollment,
+      ids.suppressionFirstMembership,
+      ids.suppressionFirstPerson,
+      ids.suppressionFirstContact,
+      "stop",
+    );
+    await webA.query("begin");
+    await suppression(webA, ids, ids.companyA, ids.suppressionFirstPerson);
+    const settlementAfterSuppression = workerA.query<{ outcome: string }>(
+      `select outcome from private.record_enrollment_stopped($1,$2,1,
+       jsonb_build_object('providerCampaignId',$3::uuid,'scope','lead',
+         'observedAt',clock_timestamp(),'leadInterestStatus',-1))`,
+      [ids.suppressionFirstTransition, suppressionFirstToken, ids.providerA],
+    );
+    const blockedSettlement = expectBlocked(
+      settlementAfterSuppression,
+      "suppression-first settlement",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await webA.query("commit");
+    assert.equal((await blockedSettlement).rows[0]?.outcome, "stopped");
+
+    const settlementFirstToken = await createClaimedControl(
+      owner,
+      workerA,
+      ids,
+      ids.settlementFirstTransition,
+      ids.settlementFirstEnrollment,
+      ids.settlementFirstMembership,
+      ids.settlementFirstPerson,
+      ids.settlementFirstContact,
+      "stop",
+    );
+    await workerA.query("begin");
+    const settled = await workerA.query<{ outcome: string }>(
+      `select outcome from private.record_enrollment_stopped($1,$2,1,
+       jsonb_build_object('providerCampaignId',$3::uuid,'scope','lead',
+         'observedAt',clock_timestamp(),'leadInterestStatus',-1))`,
+      [ids.settlementFirstTransition, settlementFirstToken, ids.providerA],
+    );
+    assert.equal(settled.rows[0]?.outcome, "stopped");
+    const suppressionAfterSettlement = suppression(
+      webB,
+      ids,
+      ids.companyA,
+      ids.settlementFirstPerson,
+    );
+    const blockedSuppression = expectBlocked(
+      suppressionAfterSettlement,
+      "settlement-first suppression",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await workerA.query("commit");
+    assert.equal((await blockedSuppression).rows[0]?.outcome, "created");
+    await owner.query(
+      "update app.provider_campaign_control_requests set state='abandoned' where provider_campaign_id=$1 and state='queued'",
+      [ids.providerA],
+    );
+
+    const resumeToken = await createClaimedControl(
+      owner,
+      workerA,
+      ids,
+      ids.resumeTransition,
+      ids.resumeEnrollment,
+      ids.resumeMembership,
+      ids.resumePerson,
+      ids.resumeContact,
+      "resume",
+    );
+    const resumeSuppression = await suppression(
+      webA,
+      ids,
+      ids.companyA,
+      ids.resumePerson,
+    );
+    assert.equal(resumeSuppression.rows[0]?.outcome, "created");
+    const staleResume = await workerA.query<{ outcome: string }>(
+      `select outcome from private.record_enrollment_resumed($1,$2,1,
+       jsonb_build_object('providerCampaignId',$3::uuid,'scope','lead',
+         'observedAt',clock_timestamp(),'leadState','active','leadInterestStatus',null))`,
+      [ids.resumeTransition, resumeToken, ids.providerA],
+    );
+    assert.equal(staleResume.rows[0]?.outcome, "already_settled");
+    const resumeState = await one<{ status: string }>(
+      owner,
+      "select status::text from app.sequence_enrollments where id=$1",
+      [ids.resumeEnrollment],
+    );
+    assert.equal(resumeState?.status, "stopping");
+    await owner.query(
+      "update app.provider_campaign_control_requests set state='abandoned' where provider_campaign_id=$1 and state='queued'",
+      [ids.providerA],
+    );
+
+    await workerB.query("begin");
+    const addSettlement = await workerB.query<{ outcome: string }>(
+      `select outcome from private.settle_pending_enrollments($1,'per_item_response',true,
+       jsonb_build_array(jsonb_build_object('sequenceEnrollmentId',$2::uuid,
+         'outcome','accepted','providerLeadId','m11-provider-lead',
+         'connectionId',$3::uuid,'providerCampaignId',$4::uuid,
+         'sendingInboxId',$5::uuid,'normalizedEmail',$7::text)),$6)`,
+      [
+        ids.releaseBatch,
+        ids.addEnrollment,
+        ids.connection,
+        ids.providerA,
+        ids.inboxA,
+        randomUUID(),
+        `add-${ids.addPerson}@example.test`,
+      ],
+    );
+    assert.equal(addSettlement.rows[0]?.outcome, "accepted");
+    const stopDuringAdd = suppression(webB, ids, ids.companyA, ids.addPerson);
+    const blockedStop = expectBlocked(stopDuringAdd, "Stop/add overlap");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await workerB.query("commit");
+    assert.equal((await blockedStop).rows[0]?.outcome, "created");
+    const addState = await one<{ status: string; transitions: string }>(
+      owner,
+      `select enrollment.status::text,
+        count(transition.id)::text as transitions
+       from app.sequence_enrollments as enrollment
+       left join app.enrollment_control_transitions as transition
+         on transition.sequence_enrollment_id=enrollment.id
+       where enrollment.id=$1 group by enrollment.status`,
+      [ids.addEnrollment],
+    );
+    assert.equal(addState?.status, "stopping");
+    assert.equal(addState?.transitions, "1");
+
+    console.log(
+      "M11 concurrency verification passed: two-Company race, Stop/add overlap, " +
+        "both suppression/settlement interleavings, and delayed stale Resume.",
+    );
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : "unknown failure";
+    throw new Error(`${failureMessage} ${detail}`, { cause });
+  } finally {
+    await Promise.allSettled(clients.map((target) => target.end()));
+  }
+}
+
+main().catch((cause: unknown) => {
+  console.error(cause instanceof Error ? cause.message : failureMessage);
+  process.exitCode = 1;
+});

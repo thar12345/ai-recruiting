@@ -601,7 +601,11 @@ lead Stop/Resume controls, and the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
-unavailable port. Nothing sends email, and no Slack, HeyReach or webhook
+unavailable port. Enrollment controls share the provider campaign's ordinal
+control lane and a one-minute recovery scan re-drives queued, expired and open
+intent after event retries are exhausted. Permanent Resume rejection terminates;
+permanent mandatory Stop rejection stays open with an operator task. Nothing
+sends email, and no Slack, HeyReach or webhook
 integration is wired. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing
 reconciler share a persisted thirty-second lease, fifteen-minute minimum cadence

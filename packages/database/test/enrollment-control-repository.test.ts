@@ -20,11 +20,16 @@ describe("enrollment control repository", () => {
     const execute = vi.fn<EnrollmentControlQueryExecutor>().mockResolvedValue([
       {
         cause: "suppression",
+        claimMode: "perform",
         controlGeneration: BigInt(2),
+        controlRequestId: id("7"),
         correlationId: id("6"),
+        effectClaimToken: id("8"),
+        effectGeneration: BigInt(3),
         kind: "stop",
         leadEmail: "person@example.test",
         outcome: "claimed",
+        ownerGeneration: BigInt(4),
         providerCampaignExternalId: "provider-campaign-1",
         providerCampaignId: id("4"),
         providerConnectionId: id("3"),
@@ -35,18 +40,20 @@ describe("enrollment control repository", () => {
     await expect(
       createEnrollmentControlRepository(execute).claimEnrollmentControl({
         claimToken: id("2"),
+        effectToken: id("8"),
         leaseSeconds: 120,
         transitionId: id("1"),
         workerId: "stop-enrollment-v1:event",
       }),
     ).resolves.toMatchObject({ controlGeneration: 2, outcome: "claimed" });
     expect(sqlText(execute)).toContain(
-      "from private.claim_enrollment_control_transition(",
+      "from private.claim_enrollment_control_request(",
     );
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       id("1"),
       "stop-enrollment-v1:event",
       id("2"),
+      id("8"),
       120,
     ]);
   });
@@ -58,6 +65,7 @@ describe("enrollment control repository", () => {
     await expect(
       createEnrollmentControlRepository(execute).claimEnrollmentControl({
         claimToken: id("2"),
+        effectToken: id("8"),
         leaseSeconds: 120,
         transitionId: id("1"),
         workerId: "worker",
@@ -96,6 +104,7 @@ describe("enrollment control repository", () => {
     await expect(
       createEnrollmentControlRepository(malformed).claimEnrollmentControl({
         claimToken: id("2"),
+        effectToken: id("8"),
         leaseSeconds: 120,
         transitionId: id("1"),
         workerId: "worker",
