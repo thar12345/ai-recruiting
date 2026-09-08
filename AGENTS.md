@@ -545,19 +545,20 @@ row scoped to an explicit provider campaign, and an `app.enrollment_holds` row
 per independent cause; clearing one cause never clears another and no command
 lifts a terminal suppression, manual or archive hold. A LinkedIn enrollment
 takes the hold and moves to `stopping` but produces no transition and is not
-counted as queued, because no stop path is wired for it. The transition, not the
-provider control request derived from it, is the durable safety intent, so a
-control request abandoned when a Pause supersedes its campaign generation leaves
-the intent standing and recoverable -- recovery appends a successor rather than
-re-queueing the same subject, because a provider effect key is derived from the
-subject and a second request over one subject cannot settle once the first
-completed its effect. Worker-only readback writers settle a stop only on
+counted as queued, because no stop path is wired for it. The transition is the
+durable safety intent and appends a registered IDs-only Stop or Resume event in
+the same transaction. `stop-enrollment-v1` consumes both events, takes an exact
+transition claim plus the shared provider-campaign owner, and calls the explicitly
+scoped Instantly lead-control adapter only when the workflows key is configured.
+Worker-only readback writers settle a stop only on
 lead-scoped proof about that transition's own provider campaign; absent sends, a
 stale interest status, a campaign-level Completed and an unresolved add each
-leave it open, and two unsuccessful readbacks raise an operator task. None of it
-is reachable: no dispatcher claims the enrollment control events, no outbox row
-is appended, no worker consumes them, no web action exists, and no provider stop
-or email-send path is activated here.
+leave it open, and evidence older than dispatch never settles Stop or Resume.
+Resume also rechecks every current local eligibility operand. Two unsuccessful
+Stop readbacks raise an operator task. The existing manual suppression action can
+therefore stop an active email enrollment at the provider. The complaint-triggered
+command remains inactive because no proven complaint producer calls it, and no
+email-send path is activated here.
 The Company page's sending register
 is a read-only projection of the same stored domains and mailboxes the Outreach
 tab sets up; setup belongs to a Role, so the register records and never orders.
@@ -595,7 +596,8 @@ shared key, and its inactive prompts still block new intent, so checked default
 composition makes no A4 call. The only other checked provider network paths are
 the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
-`reconcile-provider-v1` probe and warm-up sync, and the member-enrichment Crust
+`reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
+lead Stop/Resume controls, and the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the

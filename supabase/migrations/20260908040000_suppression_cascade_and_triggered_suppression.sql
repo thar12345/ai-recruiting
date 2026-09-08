@@ -21,7 +21,7 @@ set search_path = '';
 -- ---------------------------------------------------------------------------
 
 -- One row per stop or resume request. Its id is the single-UUID effect subject
--- and, when SND-10's worker lands, the event record id -- so the same
+-- and the registered worker event record id -- so the same
 -- enrollment's stop, resume and second stop are three subjects and the last
 -- stop can never replay the first stop's completed effect.
 --
@@ -72,18 +72,17 @@ create table app.enrollment_control_transitions (
   state text not null default 'pending',
   resolution text,
   failure_code text,
+  claimed_by text,
+  claim_token uuid,
+  lease_expires_at timestamptz,
   -- Readback evidence, retained as history whatever it proved.
   observed_interest_status integer,
   observed_lead_state text,
   observed_scope text,
   readback_at timestamptz,
   unconfirmed_attempts integer not null default 0,
-  -- Null, and no row is appended, deliberately. `private.claim_outbox_events`
-  -- only considers event types in the calling dispatcher's allowlist, and the
-  -- dead-letter sweep sits inside that same predicate, so an event no
-  -- dispatcher claims is never claimed AND never dead-lettered -- it becomes
-  -- permanently pending work that raises no operator task. The enrollment
-  -- control events are appended by the change that registers their consumer.
+  -- The registered IDs-only event is appended in the same transaction as the
+  -- transition, so durable control intent cannot exist without dispatch work.
   outbox_event_id uuid references app.outbox_events(id) on delete restrict,
   actor_kind app.actor_kind not null,
   actor_member_id uuid references app.members(id) on delete restrict,
@@ -135,6 +134,11 @@ create table app.enrollment_control_transitions (
   constraint enrollment_control_transitions_failure_code_check check (
     failure_code is null or failure_code ~ '^[a-z0-9][a-z0-9_]{0,63}$'
   ),
+  constraint enrollment_control_transitions_claim_check check ((
+    (claimed_by is null and claim_token is null and lease_expires_at is null)
+    or (claimed_by is not null and claim_token is not null
+      and lease_expires_at is not null)
+  ) is true),
   constraint enrollment_control_transitions_settled_check check ((
     (state in ('done', 'failed', 'superseded')) = (settled_at is not null)
   ) is true),
@@ -189,6 +193,55 @@ create index enrollment_control_transitions_recovery_idx
 create index enrollment_control_transitions_campaign_idx
   on app.enrollment_control_transitions (provider_campaign_id, id);
 
+-- A provider observation is a durable idempotency subject. This is deliberately
+-- narrower than the Person uniqueness rule: concurrent deliveries of the same
+-- inbox row must converge before identifier aggregation begins.
+create unique index company_suppressions_provider_source_key
+  on app.company_suppressions (source_type, source_id)
+  where source_type = 'provider_event' and source_id is not null;
+
+create table app.triggered_suppression_applications (
+  id uuid not null default pg_catalog.gen_random_uuid(),
+  source_webhook_inbox_id uuid not null,
+  provider_connection_id uuid not null,
+  company_id uuid not null,
+  person_id uuid not null,
+  contact_method_id uuid not null,
+  suppression_id uuid not null,
+  applied_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  correlation_id uuid not null,
+  constraint triggered_suppression_applications_pkey primary key (id),
+  constraint triggered_suppression_applications_source_key
+    unique (source_webhook_inbox_id),
+  constraint triggered_suppression_applications_source_fkey
+    foreign key (source_webhook_inbox_id, provider_connection_id)
+    references app.webhook_inbox (id, provider_connection_id) on delete restrict,
+  constraint triggered_suppression_applications_contact_fkey
+    foreign key (contact_method_id, person_id)
+    references app.contact_methods (id, person_id) on delete restrict,
+  constraint triggered_suppression_applications_suppression_fkey
+    foreign key (suppression_id, company_id)
+    references app.company_suppressions (id, company_id) on delete restrict
+);
+
+comment on table app.triggered_suppression_applications is
+  'Immutable replay receipt joining one attributable Instantly complaint inbox row to the exact Company, Person, contact and suppression it affected.';
+
+create function private.guard_triggered_suppression_application()
+returns trigger language plpgsql security definer set search_path = ''
+as $function$
+begin
+  raise exception using errcode = '23514',
+    message = 'Triggered suppression applications are append-only.';
+end
+$function$;
+create trigger triggered_suppression_applications_immutable
+  before update or delete on app.triggered_suppression_applications
+  for each row execute function private.guard_triggered_suppression_application();
+revoke all privileges on function private.guard_triggered_suppression_application()
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
 comment on table app.enrollment_control_transitions is
   'Immutable per-request lead-control intent, and the durable safety intent behind a suppression stop. Its id is the single-UUID effect subject, so stop, resume and a second stop are three subjects. It outlives an abandoned provider control request by design.';
 comment on column app.enrollment_control_transitions.control_generation is
@@ -196,7 +249,7 @@ comment on column app.enrollment_control_transitions.control_generation is
 comment on column app.enrollment_control_transitions.provider_campaign_id is
   'Mandatory. The composite scope key targets provider_campaigns'' unique constraint rather than its partial live index, so a retired provider campaign still resolves and a readback about work it once held stays in scope.';
 comment on column app.enrollment_control_transitions.outbox_event_id is
-  'Null until a dispatcher registers the enrollment control events. M11 appends no outbox row: an event no dispatcher claims is never claimed and never dead-lettered.';
+  'The registered IDs-only stop/resume event appended in the same transaction as the durable control intent.';
 
 -- The intent is immutable. Only settlement and readback evidence may move, and
 -- only forwards out of a non-terminal state.
@@ -244,6 +297,99 @@ $function$;
 create trigger enrollment_control_transitions_immutable
   before update or delete on app.enrollment_control_transitions
   for each row execute function private.guard_enrollment_control_transition();
+
+-- M9's owner row is the cross-capability mutex. Protect the lease at the table
+-- boundary so an older or future claimant cannot overwrite a live owner merely
+-- because it forgot to repeat the lease predicate in application code. A
+-- failed replacement rolls its surrounding effect claim back atomically.
+create function private.guard_provider_campaign_owner_replacement()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if old.owner_claim_token is not null
+    and old.owner_lease_expires_at > pg_catalog.clock_timestamp()
+    and new.owner_claim_token is not null
+    and new.owner_claim_token is distinct from old.owner_claim_token then
+    raise exception using errcode = '55P03',
+      message = 'Provider campaign owner is already claimed.';
+  end if;
+  return new;
+end
+$function$;
+
+create trigger provider_campaign_owner_replacement_guard
+  before update of owner_claim_token on app.provider_campaigns
+  for each row execute function private.guard_provider_campaign_owner_replacement();
+
+revoke all privileges on function private.guard_provider_campaign_owner_replacement()
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+create function private.append_enrollment_control_event(
+  p_transition_id uuid,
+  p_correlation_id uuid
+)
+returns uuid
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+declare
+  transition_row app.enrollment_control_transitions%rowtype;
+  event_id uuid;
+  event_name text;
+begin
+  select transition.* into transition_row
+  from app.enrollment_control_transitions as transition
+  where transition.id = p_transition_id
+  for update;
+  if transition_row.id is null or p_correlation_id is null then
+    raise exception using errcode = '22023',
+      message = 'Enrollment control event input is invalid.';
+  end if;
+  if transition_row.outbox_event_id is not null then
+    return transition_row.outbox_event_id;
+  end if;
+
+  event_id := pg_catalog.gen_random_uuid();
+  event_name := case transition_row.kind
+    when 'stop' then 'provena/enrollment.stop.requested.v1'
+    else 'provena/enrollment.resume.requested.v1'
+  end;
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id
+  ) values (
+    event_id, 'enrollment_control_transition', transition_row.id, event_name,
+    pg_catalog.jsonb_build_object(
+      'schemaVersion', 1,
+      'correlationId', p_correlation_id,
+      'causationId', null,
+      'outboxEventId', event_id,
+      'companyId', transition_row.company_id,
+      'roleId', transition_row.role_id,
+      'candidacyId', null,
+      'recordId', transition_row.id
+    ),
+    1,
+    event_name || ':' || transition_row.id::text,
+    p_correlation_id
+  );
+  update app.enrollment_control_transitions as transition
+  set outbox_event_id = event_id
+  where transition.id = transition_row.id;
+  return event_id;
+end
+$function$;
+
+revoke all privileges on function
+  private.append_enrollment_control_event(uuid, uuid)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
 
 -- ---------------------------------------------------------------------------
 -- Enrollment holds
@@ -400,6 +546,7 @@ declare
   scoped_provider_campaign uuid;
   next_generation bigint;
   new_transition_id uuid;
+  open_transition app.enrollment_control_transitions%rowtype;
 begin
   update app.campaign_memberships as membership
   set status = 'blocked'::app.campaign_member_status,
@@ -481,18 +628,53 @@ begin
           'provider_campaign_missing'
         );
       else
-        select coalesce(pg_catalog.max(transition.control_generation), 0) + 1
-        into next_generation
+        select transition.* into open_transition
         from app.enrollment_control_transitions as transition
-        where transition.sequence_enrollment_id = enrollment_row.id;
+        where transition.sequence_enrollment_id = enrollment_row.id
+          and transition.state not in ('done', 'failed', 'superseded')
+        for update;
 
-        insert into app.enrollment_control_transitions (
-          sequence_enrollment_id, provider_campaign_id, campaign_id, role_id,
-          company_id, campaign_membership_id, person_id, contact_method_id,
-          kind, cause, control_generation, desired_target, request_hash,
-          actor_kind, actor_member_id, actor_provider_connection_id
-        )
-        values (
+        -- Suppression is a permanent safety intent. A Resume cannot remain the
+        -- current instruction after it arrives; retire it and append a new Stop.
+        -- An existing Stop already performs the physical cessation, whatever
+        -- its original cause. The suppression hold below then makes settlement
+        -- project `suppressed`, so mandatory intent is never swallowed.
+        if open_transition.id is not null and open_transition.kind = 'resume' then
+          update app.enrollment_control_transitions as transition
+          set state = 'superseded',
+            resolution = case
+              when transition.dispatched_at is null then 'not_dispatched'
+              else 'unconfirmed'
+            end,
+            claim_token = null,
+            claimed_by = null,
+            lease_expires_at = null,
+            settled_at = pg_catalog.transaction_timestamp()
+          where transition.id = open_transition.id;
+          open_transition := null;
+        end if;
+
+        if open_transition.id is not null then
+          new_transition_id := open_transition.id;
+          if open_transition.outbox_event_id is null then
+            perform private.append_enrollment_control_event(
+              new_transition_id, p_correlation_id
+            );
+            queued_stops := queued_stops + 1;
+          end if;
+        else
+          select coalesce(pg_catalog.max(transition.control_generation), 0) + 1
+          into next_generation
+          from app.enrollment_control_transitions as transition
+          where transition.sequence_enrollment_id = enrollment_row.id;
+
+          insert into app.enrollment_control_transitions (
+            sequence_enrollment_id, provider_campaign_id, campaign_id, role_id,
+            company_id, campaign_membership_id, person_id, contact_method_id,
+            kind, cause, control_generation, desired_target, request_hash,
+            actor_kind, actor_member_id, actor_provider_connection_id
+          )
+          values (
           -- The enrollment's OWN Company, not the argument. They are equal
           -- while the loop's Company predicate holds, and writing the argument
           -- would make the composite key catch a scoping mistake as a mid-
@@ -511,14 +693,13 @@ begin
             ),
             'hex'
           ),
-          p_actor_kind, p_actor_member_id, p_actor_provider_connection_id
-        )
-        -- An enrollment already carrying an open control keeps it: a second
-        -- stop for the same reason is the same intent, not a new one.
-        on conflict do nothing
-        returning app.enrollment_control_transitions.id into new_transition_id;
+            p_actor_kind, p_actor_member_id, p_actor_provider_connection_id
+          )
+          returning app.enrollment_control_transitions.id into new_transition_id;
 
-        if new_transition_id is not null then
+          perform private.append_enrollment_control_event(
+            new_transition_id, p_correlation_id
+          );
           queued_stops := queued_stops + 1;
         end if;
       end if;
@@ -783,6 +964,10 @@ declare
   effective_identifiers jsonb;
   subject record;
   aggregate_record record;
+  source_row app.webhook_inbox%rowtype;
+  source_provider_campaign uuid;
+  source_address text;
+  replay_suppression_id uuid;
   was_revoked boolean := false;
   cascade_result record;
   result_outcome text;
@@ -790,7 +975,10 @@ declare
 begin
   -- The actor is the connection. A revoked or unknown one authorizes nothing.
   perform 1 from app.provider_connections as connection
-  where connection.id = p_provider_connection_id for share;
+  where connection.id = p_provider_connection_id
+    and connection.provider = 'instantly'
+    and connection.status <> 'revoked'
+  for share;
   if not found then
     return query select 'actor_forbidden'::text, null::uuid, null::integer, null::integer;
     return;
@@ -812,15 +1000,54 @@ begin
     return;
   end if;
 
-  -- Replay is keyed on the observation, before any eligibility is re-derived:
-  -- the same provider event must never produce a second suppression.
-  select suppression.id into target_id
-  from app.company_suppressions as suppression
-  where suppression.company_id = p_company_id
-    and suppression.source_id = p_source_id
-    and suppression.source_type = p_source_type;
-  if target_id is not null then
-    return query select 'already_suppressed'::text, target_id, 0, 0;
+  select inbox.* into source_row
+  from app.webhook_inbox as inbox
+  where inbox.id = p_source_id
+    and inbox.provider_connection_id = p_provider_connection_id
+    and inbox.provider = 'instantly'
+  for share;
+  if source_row.id is null
+    or source_row.event_type <> 'spam_complaint'
+    or pg_catalog.jsonb_typeof(source_row.payload_json) <> 'object'
+    or nullif(source_row.payload_json ->> 'campaign_id', '') is null
+    or private.normalize_email(source_row.payload_json ->> 'lead_email') is null then
+    return query select 'source_not_attributable'::text, null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  source_address := private.normalize_email(source_row.payload_json ->> 'lead_email');
+  select provider_campaign.id into source_provider_campaign
+  from app.provider_object_mappings as mapping
+  join app.provider_campaigns as provider_campaign
+    on provider_campaign.provider_mapping_id = mapping.id
+  join app.sequence_enrollments as enrollment
+    on enrollment.campaign_membership_id in (
+      select membership.id from app.campaign_memberships as membership
+      where membership.campaign_id = provider_campaign.campaign_id
+        and membership.person_id = p_person_id
+    )
+    and enrollment.sending_inbox_id = provider_campaign.sending_inbox_id
+    and enrollment.contact_method_id = p_contact_method_id
+  join app.contact_methods as contact
+    on contact.id = enrollment.contact_method_id
+    and contact.person_id = enrollment.person_id
+  where mapping.provider_connection_id = p_provider_connection_id
+    and mapping.object_type = 'campaign'
+    and mapping.external_id = source_row.payload_json ->> 'campaign_id'
+    and provider_campaign.company_id = p_company_id
+    and provider_campaign.provider_connection_id = p_provider_connection_id
+    and contact.normalized_value = source_address
+  limit 1;
+  if source_provider_campaign is null then
+    return query select 'source_not_attributable'::text, null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  select application.suppression_id into replay_suppression_id
+  from app.triggered_suppression_applications as application
+  where application.source_webhook_inbox_id = p_source_id;
+  if replay_suppression_id is not null then
+    return query select 'already_suppressed'::text, replay_suppression_id, 0, 0;
     return;
   end if;
 
@@ -831,7 +1058,7 @@ begin
   where contact.id = p_contact_method_id
     and contact.person_id = p_person_id
     and contact.kind = 'email';
-  if normalized_address is null then
+  if normalized_address is null or normalized_address is distinct from source_address then
     return query select 'person_not_found'::text, null::uuid, null::integer, null::integer;
     return;
   end if;
@@ -885,6 +1112,16 @@ begin
   perform 1 from app.sequence_enrollments as enrollment
   where enrollment.person_id = any(people_ids) order by enrollment.id for update;
 
+  -- Recheck after the canonical safety/Person/descendant locks. Two workers
+  -- applying the same inbox row cannot both append suppression history.
+  select application.suppression_id into replay_suppression_id
+  from app.triggered_suppression_applications as application
+  where application.source_webhook_inbox_id = p_source_id;
+  if replay_suppression_id is not null then
+    return query select 'already_suppressed'::text, replay_suppression_id, 0, 0;
+    return;
+  end if;
+
   select suppression.id into target_id
   from app.company_suppression_identifiers as existing
   join app.company_suppressions as suppression on suppression.id = existing.suppression_id
@@ -935,6 +1172,14 @@ begin
   values(
     target_id, event_action, p_reason, 'provider'::app.actor_kind,
     p_provider_connection_id, p_occurred_at, p_correlation_id
+  );
+
+  insert into app.triggered_suppression_applications (
+    source_webhook_inbox_id, provider_connection_id, company_id, person_id,
+    contact_method_id, suppression_id, correlation_id
+  ) values (
+    p_source_id, p_provider_connection_id, p_company_id, p_person_id,
+    p_contact_method_id, target_id, p_correlation_id
   );
 
   select * into cascade_result from private.cascade_company_suppression(
@@ -1067,6 +1312,273 @@ comment on function private.enrollment_paused_reason(uuid) is
 -- Fenced readback writers
 -- ---------------------------------------------------------------------------
 
+create function private.enrollment_resume_is_eligible(p_transition_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from app.enrollment_control_transitions as transition
+    join app.sequence_enrollments as enrollment
+      on enrollment.id = transition.sequence_enrollment_id
+    join app.campaign_memberships as membership
+      on membership.id = enrollment.campaign_membership_id
+    join app.campaigns as campaign on campaign.id = membership.campaign_id
+    join app.roles as role on role.id = campaign.role_id
+    join app.companies as company on company.id = role.company_id
+    join app.sending_inboxes as inbox on inbox.id = enrollment.sending_inbox_id
+    join app.sending_domains as domain on domain.id = inbox.sending_domain_id
+      and domain.role_id = role.id
+    join app.contact_methods as contact on contact.id = enrollment.contact_method_id
+      and contact.person_id = enrollment.person_id
+    join app.provider_campaigns as provider_campaign
+      on provider_campaign.id = transition.provider_campaign_id
+      and provider_campaign.campaign_id = campaign.id
+      and provider_campaign.sending_inbox_id = inbox.id
+    join app.provider_connections as connection
+      on connection.id = provider_campaign.provider_connection_id
+    where transition.id = p_transition_id
+      and transition.kind = 'resume'
+      and enrollment.status = 'paused'
+      and enrollment.campaign_version_id = campaign.launched_version_id
+      and membership.status = 'enrolled'
+      and campaign.status = 'launched'
+      and role.status = 'active'
+      and company.status = 'active'
+      and domain.retired_at is null
+      and inbox.retired_at is null
+      and inbox.warmup_status = 'ready'
+      and inbox.health_status = 'healthy'
+      and inbox.halted_at is null
+      and contact.kind = 'email'
+      and contact.classification = 'personal'
+      and contact.verification_status = 'verified'
+      and contact.invalidated_at is null
+      and connection.provider = 'instantly'
+      and connection.status = 'connected'
+      and provider_campaign.retired_at is null
+      and provider_campaign.launch_state = 'live'
+      and provider_campaign.desired_state = 'active'
+      and provider_campaign.observed_state = 'active'
+      and not exists (
+        select 1 from app.enrollment_holds as hold
+        where hold.sequence_enrollment_id = transition.sequence_enrollment_id
+          and hold.cleared_at is null
+      )
+      and not exists (
+        select 1
+        from app.company_suppressions as suppression
+        left join app.company_suppression_identifiers as identifier
+          on identifier.suppression_id = suppression.id
+        where suppression.company_id = transition.company_id
+          and suppression.is_active
+          and (
+            suppression.person_id = transition.person_id
+            or (identifier.kind = 'email'
+              and identifier.normalized_value = contact.normalized_value)
+          )
+      )
+  );
+$function$;
+
+revoke all privileges on function private.enrollment_resume_is_eligible(uuid)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
+create function private.claim_enrollment_control_transition(
+  p_transition_id uuid, p_worker_id text, p_claim_token uuid,
+  p_lease_seconds integer
+)
+returns table (
+  outcome text, transition_id uuid, kind text, cause text,
+  control_generation bigint, provider_connection_id uuid,
+  provider_campaign_id uuid,
+  provider_campaign_external_id text,
+  lead_email text, correlation_id uuid
+)
+language plpgsql volatile security definer set search_path = ''
+as $function$
+declare
+  transition_row app.enrollment_control_transitions%rowtype;
+  owner_row app.provider_campaigns%rowtype;
+  now_value timestamptz := pg_catalog.clock_timestamp();
+  external_campaign text;
+  address_value text;
+  event_correlation uuid;
+begin
+  if p_transition_id is null or p_claim_token is null
+    or nullif(pg_catalog.btrim(p_worker_id), '') is null
+    or p_lease_seconds is null or p_lease_seconds < 1 or p_lease_seconds > 300 then
+    return query select 'invalid_request'::text, null::uuid, null::text,
+      null::text, null::bigint, null::uuid, null::uuid, null::text, null::text, null::uuid;
+    return;
+  end if;
+  select transition.* into transition_row
+  from app.enrollment_control_transitions as transition
+  where transition.id = p_transition_id;
+  if transition_row.id is null then
+    return query select 'not_found'::text, null::uuid, null::text,
+      null::text, null::bigint, null::uuid, null::uuid, null::text, null::text, null::uuid;
+    return;
+  end if;
+  -- Provider campaign is the shared mutation owner across campaign controls,
+  -- lead release, Stop and Resume. Acquire it before the transition row so all
+  -- provider mutations use one parent-to-child lock order.
+  select provider_campaign.* into owner_row
+  from app.provider_campaigns as provider_campaign
+  where provider_campaign.id = transition_row.provider_campaign_id
+  for no key update;
+  select transition.* into transition_row
+  from app.enrollment_control_transitions as transition
+  where transition.id = p_transition_id for update;
+  select event.correlation_id into event_correlation
+  from app.outbox_events as event where event.id = transition_row.outbox_event_id;
+  if transition_row.state in ('done', 'failed', 'superseded') then
+    return query select 'already_settled'::text, transition_row.id,
+      transition_row.kind, transition_row.cause,
+      transition_row.control_generation,
+      (select campaign.provider_connection_id from app.provider_campaigns as campaign
+        where campaign.id = transition_row.provider_campaign_id),
+      transition_row.provider_campaign_id,
+      null::text, null::text, event_correlation;
+    return;
+  end if;
+  if transition_row.claim_token is not null
+    and transition_row.lease_expires_at > now_value then
+    return query select 'in_flight'::text, transition_row.id,
+      transition_row.kind, transition_row.cause,
+      transition_row.control_generation,
+      (select campaign.provider_connection_id from app.provider_campaigns as campaign
+        where campaign.id = transition_row.provider_campaign_id),
+      transition_row.provider_campaign_id,
+      null::text, null::text, event_correlation;
+    return;
+  end if;
+  if transition_row.kind = 'resume'
+    and not private.enrollment_resume_is_eligible(transition_row.id) then
+    return query select 'ineligible'::text, transition_row.id,
+      transition_row.kind, transition_row.cause,
+      transition_row.control_generation, owner_row.provider_connection_id,
+      transition_row.provider_campaign_id,
+      null::text, null::text, event_correlation;
+    return;
+  end if;
+  if owner_row.owner_claim_token is not null
+    and owner_row.owner_lease_expires_at > now_value then
+    return query select 'in_flight'::text, transition_row.id,
+      transition_row.kind, transition_row.cause,
+      transition_row.control_generation, owner_row.provider_connection_id,
+      transition_row.provider_campaign_id,
+      null::text, null::text, event_correlation;
+    return;
+  end if;
+  select mapping.external_id, contact.normalized_value
+  into external_campaign, address_value
+  from app.provider_campaigns as provider_campaign
+  join app.provider_object_mappings as mapping
+    on mapping.id = provider_campaign.provider_mapping_id
+    and mapping.provider_connection_id = provider_campaign.provider_connection_id
+    and mapping.object_type = 'campaign'
+  join app.contact_methods as contact
+    on contact.id = transition_row.contact_method_id
+    and contact.person_id = transition_row.person_id
+  where provider_campaign.id = transition_row.provider_campaign_id;
+  if external_campaign is null or address_value is null then
+    return query select 'scope_unavailable'::text, transition_row.id,
+      transition_row.kind, transition_row.cause,
+      transition_row.control_generation,
+      (select campaign.provider_connection_id from app.provider_campaigns as campaign
+        where campaign.id = transition_row.provider_campaign_id),
+      transition_row.provider_campaign_id,
+      null::text, null::text, event_correlation;
+    return;
+  end if;
+  update app.provider_campaigns as provider_campaign
+  set owner_claim_token = p_claim_token,
+    owner_claim_generation = coalesce(owner_row.owner_claim_generation, 0) + 1,
+    owner_lease_expires_at = now_value
+      + pg_catalog.make_interval(secs => p_lease_seconds),
+    updated_at = now_value
+  where provider_campaign.id = owner_row.id;
+  update app.enrollment_control_transitions as transition
+  set state = 'running', claimed_by = pg_catalog.btrim(p_worker_id),
+    claim_token = p_claim_token,
+    lease_expires_at = now_value + pg_catalog.make_interval(secs => p_lease_seconds)
+  where transition.id = transition_row.id;
+  return query select 'claimed'::text, transition_row.id,
+    transition_row.kind, transition_row.cause,
+    transition_row.control_generation,
+    (select campaign.provider_connection_id from app.provider_campaigns as campaign
+      where campaign.id = transition_row.provider_campaign_id),
+    transition_row.provider_campaign_id,
+    external_campaign, address_value,
+    event_correlation;
+end
+$function$;
+
+create function private.mark_enrollment_control_dispatched(
+  p_transition_id uuid, p_claim_token uuid
+)
+returns text
+language plpgsql volatile security definer set search_path = ''
+as $function$
+begin
+  update app.enrollment_control_transitions as transition
+  set dispatched_at = pg_catalog.clock_timestamp()
+  where transition.id = p_transition_id
+    and transition.state = 'running'
+    and transition.claim_token = p_claim_token
+    and transition.lease_expires_at > pg_catalog.clock_timestamp();
+  if found then return 'dispatched'; end if;
+  return 'stale_claim';
+end
+$function$;
+
+create function private.release_enrollment_control_claim(
+  p_transition_id uuid, p_claim_token uuid
+)
+returns text
+language plpgsql volatile security definer set search_path = ''
+as $function$
+declare
+  transition_row app.enrollment_control_transitions%rowtype;
+begin
+  select transition.* into transition_row
+  from app.enrollment_control_transitions as transition
+  where transition.id = p_transition_id;
+  if transition_row.id is null then return 'stale_claim'; end if;
+  perform 1 from app.provider_campaigns as provider_campaign
+  where provider_campaign.id = transition_row.provider_campaign_id
+  for no key update;
+  update app.enrollment_control_transitions as transition
+  set state = case when transition.dispatched_at is null then 'pending' else 'ambiguous' end,
+    claimed_by = null, claim_token = null, lease_expires_at = null
+  where transition.id = p_transition_id
+    and transition.claim_token = p_claim_token
+    and transition.state = 'running';
+  if found then
+    update app.provider_campaigns as provider_campaign
+    set owner_claim_token = null, owner_claim_generation = null,
+      owner_lease_expires_at = null,
+      updated_at = pg_catalog.clock_timestamp()
+    where provider_campaign.id = transition_row.provider_campaign_id
+      and provider_campaign.owner_claim_token = p_claim_token;
+    return 'released';
+  end if;
+  return 'stale_claim';
+end
+$function$;
+
+revoke all privileges on function
+  private.claim_enrollment_control_transition(uuid, text, uuid, integer),
+  private.mark_enrollment_control_dispatched(uuid, uuid),
+  private.release_enrollment_control_claim(uuid, uuid)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
 -- A stop completes only on proof about THIS transition's provider campaign.
 --
 -- What does not confirm, each of which has been observed to look like success:
@@ -1090,6 +1602,7 @@ set search_path = ''
 as $function$
 declare
   transition_row app.enrollment_control_transitions%rowtype;
+  owner_row app.provider_campaigns%rowtype;
   readback_scope text;
   readback_campaign uuid;
   readback_interest integer;
@@ -1100,12 +1613,18 @@ declare
 begin
   select transition.* into transition_row
   from app.enrollment_control_transitions as transition
-  where transition.id = p_transition_id
-  for update;
+  where transition.id = p_transition_id;
   if transition_row.id is null then
     return query select 'not_found'::text, null::integer;
     return;
   end if;
+  select provider_campaign.* into owner_row
+  from app.provider_campaigns as provider_campaign
+  where provider_campaign.id = transition_row.provider_campaign_id
+  for no key update;
+  select transition.* into transition_row
+  from app.enrollment_control_transitions as transition
+  where transition.id = p_transition_id for update;
   if transition_row.kind <> 'stop' then
     return query select 'not_a_stop'::text, null::integer;
     return;
@@ -1120,6 +1639,16 @@ begin
     return query select 'stale_generation'::text, transition_row.unconfirmed_attempts;
     return;
   end if;
+  if transition_row.claim_token is distinct from p_claim_token
+    or transition_row.lease_expires_at <= pg_catalog.clock_timestamp() then
+    return query select 'stale_claim'::text, transition_row.unconfirmed_attempts;
+    return;
+  end if;
+  if owner_row.owner_claim_token is distinct from p_claim_token
+    or owner_row.owner_lease_expires_at <= pg_catalog.clock_timestamp() then
+    return query select 'stale_claim'::text, transition_row.unconfirmed_attempts;
+    return;
+  end if;
 
   if p_scoped_readback is null
     or pg_catalog.jsonb_typeof(p_scoped_readback) <> 'object'
@@ -1130,11 +1659,16 @@ begin
     return;
   end if;
 
-  readback_scope := p_scoped_readback ->> 'scope';
-  readback_campaign := (p_scoped_readback ->> 'providerCampaignId')::uuid;
-  readback_interest := (p_scoped_readback ->> 'leadInterestStatus')::integer;
-  readback_state := p_scoped_readback ->> 'leadState';
-  readback_observed_at := (p_scoped_readback ->> 'observedAt')::timestamptz;
+  begin
+    readback_scope := p_scoped_readback ->> 'scope';
+    readback_campaign := (p_scoped_readback ->> 'providerCampaignId')::uuid;
+    readback_interest := (p_scoped_readback ->> 'leadInterestStatus')::integer;
+    readback_state := p_scoped_readback ->> 'leadState';
+    readback_observed_at := (p_scoped_readback ->> 'observedAt')::timestamptz;
+  exception when invalid_text_representation or datetime_field_overflow then
+    return query select 'readback_invalid'::text, transition_row.unconfirmed_attempts;
+    return;
+  end;
 
   if readback_scope not in ('lead', 'campaign') then
     return query select 'readback_invalid'::text, transition_row.unconfirmed_attempts;
@@ -1162,7 +1696,9 @@ begin
   end if;
 
   -- The documented stop signal, and the only unambiguous one.
-  if readback_interest = -1 and readback_scope = 'lead' then
+  if readback_interest = -1 and readback_scope = 'lead'
+    and transition_row.dispatched_at is not null
+    and readback_observed_at >= transition_row.dispatched_at then
     confirmed := true;
   -- A corroborated per-lead stopped/completed state also confirms, but only
   -- from a lead-scoped read taken after this control was dispatched. A
@@ -1182,15 +1718,47 @@ begin
       observed_lead_state = readback_state,
       observed_scope = readback_scope,
       readback_at = readback_observed_at,
+      claimed_by = null,
+      claim_token = null,
+      lease_expires_at = null,
       settled_at = pg_catalog.transaction_timestamp()
     where transition.id = p_transition_id;
 
+    update app.provider_campaigns as provider_campaign
+    set owner_claim_token = null, owner_claim_generation = null,
+      owner_lease_expires_at = null,
+      updated_at = pg_catalog.transaction_timestamp()
+    where provider_campaign.id = transition_row.provider_campaign_id
+      and provider_campaign.owner_claim_token = p_claim_token;
+
     update app.sequence_enrollments as enrollment
-    set status = 'suppressed'::app.sequence_status,
-      completed_at = pg_catalog.transaction_timestamp(),
+    set status = case
+        when exists (
+          select 1 from app.enrollment_holds as hold
+          where hold.sequence_enrollment_id = transition_row.sequence_enrollment_id
+            and hold.cause = 'suppression' and hold.cleared_at is null
+        ) then 'suppressed'::app.sequence_status
+        when transition_row.cause in ('manual', 'archive', 'reply')
+          then 'stopped'::app.sequence_status
+        else 'paused'::app.sequence_status
+      end,
+      completed_at = case
+        when transition_row.cause in ('suppression', 'manual', 'archive', 'reply')
+          or exists (
+            select 1 from app.enrollment_holds as hold
+            where hold.sequence_enrollment_id = transition_row.sequence_enrollment_id
+              and hold.cause = 'suppression' and hold.cleared_at is null
+          ) then pg_catalog.transaction_timestamp()
+        else enrollment.completed_at
+      end,
+      paused_at = case
+        when transition_row.cause in (
+          'mailbox_unusable', 'mailbox_health', 'replied_on_other_role'
+        ) then pg_catalog.transaction_timestamp()
+        else enrollment.paused_at
+      end,
       updated_at = pg_catalog.transaction_timestamp()
     where enrollment.id = transition_row.sequence_enrollment_id
-      and transition_row.cause = 'suppression'
       and enrollment.status = 'stopping';
 
     return query select 'stopped'::text, transition_row.unconfirmed_attempts;
@@ -1241,19 +1809,28 @@ set search_path = ''
 as $function$
 declare
   transition_row app.enrollment_control_transitions%rowtype;
+  owner_row app.provider_campaigns%rowtype;
   readback_campaign uuid;
   readback_scope text;
   readback_state text;
+  readback_interest integer;
+  readback_observed_at timestamptz;
   attempts integer;
 begin
   select transition.* into transition_row
   from app.enrollment_control_transitions as transition
-  where transition.id = p_transition_id
-  for update;
+  where transition.id = p_transition_id;
   if transition_row.id is null then
     return query select 'not_found'::text, null::integer;
     return;
   end if;
+  select provider_campaign.* into owner_row
+  from app.provider_campaigns as provider_campaign
+  where provider_campaign.id = transition_row.provider_campaign_id
+  for no key update;
+  select transition.* into transition_row
+  from app.enrollment_control_transitions as transition
+  where transition.id = p_transition_id for update;
   if transition_row.kind <> 'resume' then
     return query select 'not_a_resume'::text, null::integer;
     return;
@@ -1266,41 +1843,68 @@ begin
     return query select 'stale_generation'::text, transition_row.unconfirmed_attempts;
     return;
   end if;
+  if transition_row.claim_token is distinct from p_claim_token
+    or transition_row.lease_expires_at <= pg_catalog.clock_timestamp() then
+    return query select 'stale_claim'::text, transition_row.unconfirmed_attempts;
+    return;
+  end if;
+  if owner_row.owner_claim_token is distinct from p_claim_token
+    or owner_row.owner_lease_expires_at <= pg_catalog.clock_timestamp() then
+    return query select 'stale_claim'::text, transition_row.unconfirmed_attempts;
+    return;
+  end if;
   if p_scoped_readback is null
     or pg_catalog.jsonb_typeof(p_scoped_readback) <> 'object'
     or p_scoped_readback ->> 'providerCampaignId' is null
-    or p_scoped_readback ->> 'scope' is null then
+    or p_scoped_readback ->> 'scope' is null
+    or p_scoped_readback ->> 'observedAt' is null then
     return query select 'readback_invalid'::text, transition_row.unconfirmed_attempts;
     return;
   end if;
-  readback_campaign := (p_scoped_readback ->> 'providerCampaignId')::uuid;
-  readback_scope := p_scoped_readback ->> 'scope';
-  readback_state := p_scoped_readback ->> 'leadState';
+  begin
+    readback_campaign := (p_scoped_readback ->> 'providerCampaignId')::uuid;
+    readback_scope := p_scoped_readback ->> 'scope';
+    readback_state := p_scoped_readback ->> 'leadState';
+    readback_interest := (p_scoped_readback ->> 'leadInterestStatus')::integer;
+    readback_observed_at := (p_scoped_readback ->> 'observedAt')::timestamptz;
+  exception when invalid_text_representation or datetime_field_overflow then
+    return query select 'readback_invalid'::text, transition_row.unconfirmed_attempts;
+    return;
+  end;
   if readback_campaign is distinct from transition_row.provider_campaign_id then
     return query select 'scope_mismatch'::text, transition_row.unconfirmed_attempts;
     return;
   end if;
 
-  -- A resume never proceeds while any hold still stands, whatever the provider
-  -- shows. Health recovery is not consent to resume.
-  if exists (
-    select 1 from app.enrollment_holds as hold
-    where hold.sequence_enrollment_id = transition_row.sequence_enrollment_id
-      and hold.cleared_at is null
-  ) then
-    return query select 'held'::text, transition_row.unconfirmed_attempts;
+  -- A provider readback is evidence, never authorization. Resume rechecks the
+  -- complete local eligibility snapshot after taking the transition lock.
+  if not private.enrollment_resume_is_eligible(transition_row.id) then
+    return query select 'ineligible'::text, transition_row.unconfirmed_attempts;
     return;
   end if;
 
-  if readback_scope = 'lead' and readback_state = 'active' then
+  if readback_scope = 'lead' and readback_state = 'active'
+    and readback_interest is null
+    and transition_row.dispatched_at is not null
+    and readback_observed_at >= transition_row.dispatched_at then
     update app.enrollment_control_transitions as transition
     set state = 'done',
       resolution = 'confirmed',
       observed_lead_state = readback_state,
+      observed_interest_status = readback_interest,
       observed_scope = readback_scope,
-      readback_at = pg_catalog.transaction_timestamp(),
+      readback_at = readback_observed_at,
+      claimed_by = null,
+      claim_token = null,
+      lease_expires_at = null,
       settled_at = pg_catalog.transaction_timestamp()
     where transition.id = p_transition_id;
+    update app.provider_campaigns as provider_campaign
+    set owner_claim_token = null, owner_claim_generation = null,
+      owner_lease_expires_at = null,
+      updated_at = pg_catalog.transaction_timestamp()
+    where provider_campaign.id = transition_row.provider_campaign_id
+      and provider_campaign.owner_claim_token = p_claim_token;
     update app.sequence_enrollments as enrollment
     set status = 'active'::app.sequence_status,
       resumed_at = pg_catalog.transaction_timestamp(),
@@ -1313,8 +1917,9 @@ begin
 
   update app.enrollment_control_transitions as transition
   set observed_lead_state = readback_state,
+    observed_interest_status = readback_interest,
     observed_scope = readback_scope,
-    readback_at = pg_catalog.transaction_timestamp(),
+    readback_at = readback_observed_at,
     unconfirmed_attempts = transition.unconfirmed_attempts + 1
   where transition.id = p_transition_id
   returning transition.unconfirmed_attempts into attempts;
@@ -1394,8 +1999,18 @@ grant select on table app.enrollment_holds to provena_backup;
 create policy enrollment_holds_backup_select on app.enrollment_holds
   as permissive for select to provena_backup using (true);
 
+alter table app.triggered_suppression_applications enable row level security;
+revoke all privileges on table app.triggered_suppression_applications
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+grant select on table app.triggered_suppression_applications to provena_backup;
+create policy triggered_suppression_applications_backup_select
+  on app.triggered_suppression_applications
+  as permissive for select to provena_backup using (true);
+
 revoke all privileges on function
   private.cascade_company_suppression(uuid, uuid[], uuid, uuid, app.actor_kind, uuid, uuid, timestamptz),
+  private.append_enrollment_control_event(uuid, uuid),
   private.guard_enrollment_control_transition(),
   private.guard_enrollment_hold()
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -1406,6 +2021,9 @@ revoke all privileges on function
   private.apply_enrollment_hold(uuid, text, uuid, app.actor_kind, uuid, uuid),
   private.clear_enrollment_hold(uuid, text, uuid),
   private.enrollment_paused_reason(uuid),
+  private.claim_enrollment_control_transition(uuid, text, uuid, integer),
+  private.mark_enrollment_control_dispatched(uuid, uuid),
+  private.release_enrollment_control_claim(uuid, uuid),
   private.record_enrollment_stopped(uuid, uuid, bigint, jsonb),
   private.record_enrollment_resumed(uuid, uuid, bigint, jsonb),
   private.list_enrollment_control_recovery(integer)
@@ -1419,6 +2037,9 @@ grant execute on function
   private.apply_enrollment_hold(uuid, text, uuid, app.actor_kind, uuid, uuid),
   private.clear_enrollment_hold(uuid, text, uuid),
   private.enrollment_paused_reason(uuid),
+  private.claim_enrollment_control_transition(uuid, text, uuid, integer),
+  private.mark_enrollment_control_dispatched(uuid, uuid),
+  private.release_enrollment_control_claim(uuid, uuid),
   private.record_enrollment_stopped(uuid, uuid, bigint, jsonb),
   private.record_enrollment_resumed(uuid, uuid, bigint, jsonb),
   private.list_enrollment_control_recovery(integer)

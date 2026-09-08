@@ -117,6 +117,11 @@ export {
   type SchemaCompatibility,
 } from "./schema-compatibility.ts";
 export {
+  createEnrollmentControlRepository,
+  EnrollmentControlRepositoryError,
+  type EnrollmentControlQueryExecutor,
+} from "./enrollment-control-repository.ts";
+export {
   createCompanySuppressionRepository,
   type CompanySuppressionActorSession,
   type CompanySuppressionQueryExecutor,

@@ -200,9 +200,27 @@ export type ProviderCampaignLaunchRequestedEnvelope = z.infer<
   typeof providerCampaignLaunchRequestedEnvelopeSchema
 >;
 
+/** Lead controls carry only the immutable transition and owning aggregate IDs. */
+export const enrollmentControlRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type EnrollmentControlRequestedEnvelope = z.infer<
+  typeof enrollmentControlRequestedEnvelopeSchema
+>;
+
 export type OutboxEventName =
   | "provena/campaign-copy.draft.requested.v1"
   | "provena/company-brain.generate.requested.v1"
+  | "provena/enrollment.resume.requested.v1"
+  | "provena/enrollment.stop.requested.v1"
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
   | "provena/provider-campaign.launch.requested.v1"
@@ -239,6 +257,16 @@ export const outboxEventRegistry: Readonly<
   "provena/company-brain.generate.requested.v1": Object.freeze({
     lane: "bulk",
     schema: companyBrainGenerationRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/enrollment.resume.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: enrollmentControlRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/enrollment.stop.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: enrollmentControlRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/outbox.scan.requested.v1": Object.freeze({

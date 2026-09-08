@@ -156,7 +156,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 26,
+      function_count: 27,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -243,6 +243,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-respond-to-strategy-message-v1", 1],
         ["provena-workflows-respond-to-strategy-message-v1-failure", 1],
+        ["provena-workflows-stop-enrollment-v1", 2],
       ]);
     } finally {
       vi.unstubAllGlobals();

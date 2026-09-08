@@ -11,6 +11,7 @@ import type {
   EnrichmentDiscoveryProbePort,
   EnrichmentRecoveryPort,
   EnrichmentIntentReadPort,
+  EnrollmentControlStore,
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
   CampaignCopyDraftStatePort,
@@ -77,6 +78,7 @@ import {
 } from "./enrichment-connection-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
+import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
 import { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
 import {
   createCampaignCopyDraftRepository,
@@ -176,6 +178,7 @@ export interface Database
     EnrichmentDiscoveryProbePort,
     EnrichmentRecoveryPort,
     EnrichmentIntentReadPort,
+    EnrollmentControlStore,
     RetryEnrichmentBatchPort,
     CampaignCopyDraftPort,
     CampaignCopyDraftStatePort,
@@ -532,6 +535,9 @@ export function createDatabase(
           () => new RuntimeDatabaseError(),
           suppressionActor,
         );
+  const enrollmentControls = createEnrollmentControlRepository(
+    executeMemberAccessQuery,
+  );
 
   const companyOverview =
     suppressionActor === undefined
@@ -557,6 +563,42 @@ export function createDatabase(
   }
   const database = Object.freeze({
     bindsPreparedRequestHash: true as const,
+    claimEnrollmentControl: async (
+      ...arguments_: Parameters<
+        EnrollmentControlStore["claimEnrollmentControl"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrollmentControls.claimEnrollmentControl(...arguments_);
+    },
+    markEnrollmentControlDispatched: async (
+      ...arguments_: Parameters<
+        EnrollmentControlStore["markEnrollmentControlDispatched"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrollmentControls.markEnrollmentControlDispatched(...arguments_);
+    },
+    releaseEnrollmentControlClaim: async (
+      ...arguments_: Parameters<
+        EnrollmentControlStore["releaseEnrollmentControlClaim"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrollmentControls.releaseEnrollmentControlClaim(...arguments_);
+    },
+    settleEnrollmentControl: async (
+      ...arguments_: Parameters<
+        EnrollmentControlStore["settleEnrollmentControl"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return enrollmentControls.settleEnrollmentControl(...arguments_);
+    },
     approve: async (
       ...arguments_: Parameters<StrategyReviewCommandStore["approve"]>
     ) => {

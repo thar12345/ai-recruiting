@@ -474,6 +474,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.triggered_suppression_applications",
+      "disposition": "exported"
+    },
+    {
       "name": "app.webhook_dedupe_keys",
       "disposition": "exported"
     },

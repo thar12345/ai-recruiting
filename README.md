@@ -435,9 +435,14 @@ signal. Stopping appends immutable enrollment control transitions, each naming a
 explicit provider campaign, plus one hold row per independent cause, where
 clearing one cause never clears another and terminal causes cannot be lifted. A
 LinkedIn enrollment is held and stopping but produces no transition and is not
-counted as queued. Worker-only readback writers settle a stop only on lead-scoped
-proof about that transition's own provider campaign. Nothing consumes any of it:
-no event is dispatched, no worker runs and no web action exists. The protected
+counted as queued. Email controls append registered IDs-only events;
+`stop-enrollment-v1` takes an exact transition claim and the shared provider-
+campaign owner, performs the explicitly scoped Instantly Stop/Resume, and settles
+only from fresh lead-scoped readback. Resume rechecks current local eligibility.
+The manual Company suppression action can therefore stop an active provider lead
+when the workflows Instantly key is configured. Complaint-triggered suppression
+has no producer until a vendor-supported attributable complaint source is proven.
+The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
 Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only
 enrichment intent. Its Members and batch reads share one repeatable-read,
@@ -638,15 +643,17 @@ blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the
 runtime Instantly paths order domains and mailboxes, probe the connection, read
-warm-up state, and prepare inactive campaigns through `launch-campaign-v1`. The
-`SendingCampaignPort` adapter has
-synthetic coverage for campaign/day configuration, scoped lead control, webhook
-metadata and mail pages, but production SND-06 composition exposes only
-create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key
-alone does not enable campaign creation. Activation and lead operations have no caller. Its rich mail
-observations keep nullable provider links explicit; the compatibility reply-sync
-factory is also unused in production. These tests do not establish physical
-pacing, complete history or complaint capability. Hosted Google Auth and A3 provider-account
+warm-up state, prepare inactive campaigns through `launch-campaign-v1`, and
+apply scoped enrollment Stop/Resume controls. The `SendingCampaignPort` adapter
+has synthetic coverage for campaign/day configuration, scoped lead control,
+webhook metadata and mail pages. Production SND-06 campaign creation exposes
+only create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key
+alone does not enable campaign creation. M11 separately projects only the scoped
+lead-control methods when the key is configured. Activation and bulk lead-add
+operations have no caller. Rich mail observations keep nullable provider links
+explicit; the compatibility reply-sync factory is also unused in production.
+These tests do not establish physical pacing, complete history or complaint
+capability. Hosted Google Auth and A3 provider-account
 activation remain inactive until separately approved.
 
 | Route                              | Current surface                                            |

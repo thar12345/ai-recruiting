@@ -42,6 +42,7 @@ values
   ('enrichment_work_items'),
   ('enrollment_control_transitions'),
   ('enrollment_holds'),
+  ('triggered_suppression_applications'),
   ('export_rows'),
   ('exports'),
   ('external_actors'),

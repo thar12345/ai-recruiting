@@ -23,6 +23,11 @@ type InactiveSendingCampaignPort = Pick<
   "createCampaign" | "readCampaign" | "listCampaigns"
 >;
 
+type EnrollmentControlProvider = Pick<
+  SendingCampaignPort,
+  "listLeads" | "resumeLead" | "stopLead"
+>;
+
 /**
  * The telemetry sink every adapter in this app shares. An event is control
  * tokens, a correlation ID, and buckets by construction, so it is logged as
@@ -77,5 +82,24 @@ export function createSendingCampaign(
     createCampaign: adapter.createCampaign,
     readCampaign: adapter.readCampaign,
     listCampaigns: adapter.listCampaigns,
+  });
+}
+
+export function createSendingEnrollmentControl(
+  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  options: Pick<SendingInfrastructureOptions, "fetchApi">,
+): EnrollmentControlProvider | null {
+  if (config.instantlyApiKey === undefined) return null;
+  const adapter = createInstantlySendingCampaign({
+    apiKey: config.instantlyApiKey,
+    fetchApi: options.fetchApi,
+    telemetry: {
+      record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
+    },
+  });
+  return Object.freeze({
+    listLeads: adapter.listLeads,
+    resumeLead: adapter.resumeLead,
+    stopLead: adapter.stopLead,
   });
 }
