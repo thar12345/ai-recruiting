@@ -1,6 +1,19 @@
 // Browser-safe schemas and data contracts are exported from this boundary.
 export {};
 export {
+  activateRoleForSourcingRequestSchema,
+  exactSourcingStrategyIdentitySchema,
+  reviewedIanaTimeZoneSchema,
+  sourcingRunRequestSchemaVersion,
+  sourcingRunStatuses,
+  sourcingRunStatusSchema,
+  startSourcingRunRequestSchema,
+  type ActivateRoleForSourcingRequest,
+  type ExactSourcingStrategyIdentity,
+  type SourcingRunStatus,
+  type StartSourcingRunRequest,
+} from "./sourcing-run.ts";
+export {
   criterionKeySchema,
   filterKeySchema,
   proposedBlockChangeV1Schema,

@@ -232,6 +232,11 @@ export {
   type RoleLifecycleStatus,
 } from "./role-dashboard.ts";
 export {
+  parseReviewedIanaTimeZone,
+  reviewedIanaTimeZoneMaximumCodePoints,
+  type ReviewedIanaTimeZone,
+} from "./iana-time-zone.ts";
+export {
   isValidOptionalRoleCompanyPrimaryDomain,
   isValidOptionalRoleHiringManagerEmail,
   isValidOptionalRoleJobDescriptionUrl,

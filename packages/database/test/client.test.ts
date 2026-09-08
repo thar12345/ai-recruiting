@@ -282,6 +282,24 @@ describe("runtime database client", () => {
     await web.close();
   });
 
+  it("keeps Role activation and Sourcing Run commands and reads web-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.activateRoleForSourcing({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunPreparation({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(worker.startSourcingRun({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(
+      worker.loadSourcingRunSummary({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await worker.close();
+  });
+
   it("keeps Strategy agent member commands web-only and worker commands worker-only", async () => {
     const worker = createDatabase(connectionString, { runtime: "worker" });
     await expect(
@@ -986,7 +1004,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260908170000",
+        currentRevision: "20260908180000",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);
@@ -995,7 +1013,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260908170000",
+      currentRevision: "20260908180000",
       minimumRuntimeRevision: "20260908022000",
       status: "compatible",
     });

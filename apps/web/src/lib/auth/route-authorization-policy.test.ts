@@ -116,6 +116,7 @@ describe("web authorization inventory", () => {
       "features/roles/role-brain/review-actions.ts",
       "features/roles/role-brain/transcript-actions.ts",
       "features/roles/role-intake-actions.ts",
+      "features/roles/sourcing-run/sourcing-run-actions.ts",
       "features/roles/strategy/strategy-agent-actions.ts",
       "features/roles/strategy/strategy-compatibility-actions.ts",
       "features/roles/strategy/strategy-generation-actions.ts",

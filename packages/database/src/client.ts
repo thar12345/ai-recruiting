@@ -52,6 +52,7 @@ import type {
   ReplyHandoffAcknowledgementStorePort,
   ReplyHandoffRecoveryStorePort,
   SendingFactStore,
+  RoleSourcingActivationStore,
   SendingConnectionPort,
   MailboxSendingHealthPort,
   MailboxHealthEvaluationPort,
@@ -66,6 +67,8 @@ import type {
   SendingWebhookDeliveryHealthStore,
   SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionStore,
+  SourcingRunCommandStore,
+  SourcingRunReadStore,
   StrategyAgentCommandStore,
   StrategyAgentProposalCommandStore,
   StrategyAgentStore,
@@ -205,6 +208,7 @@ import {
 import { createStrategyReadinessRepository } from "./strategy-readiness-repository.ts";
 import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
+import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
@@ -308,6 +312,9 @@ export interface Database
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     Partial<SendingDayAuthorizationDatabaseStore>,
+    RoleSourcingActivationStore,
+    SourcingRunCommandStore,
+    SourcingRunReadStore,
     StrategyAgentCommandStore,
     StrategyAgentProposalCommandStore,
     StrategyAgentStore,
@@ -676,6 +683,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const strategyWorkspace = createStrategyWorkspaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingRuns = createSourcingRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2383,6 +2394,42 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyExecution.loadStrategyExecutionReadiness(...arguments_);
+    },
+    activateRoleForSourcing: async (
+      ...arguments_: Parameters<
+        RoleSourcingActivationStore["activateRoleForSourcing"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.activateRoleForSourcing(...arguments_);
+    },
+    loadSourcingRunPreparation: async (
+      ...arguments_: Parameters<
+        SourcingRunCommandStore["loadSourcingRunPreparation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.loadSourcingRunPreparation(...arguments_);
+    },
+    startSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunCommandStore["startSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.startSourcingRun(...arguments_);
+    },
+    loadSourcingRunSummary: async (
+      ...arguments_: Parameters<SourcingRunReadStore["loadSourcingRunSummary"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.loadSourcingRunSummary(...arguments_);
     },
     loadWorkspace: async (
       ...arguments_: Parameters<StrategyReadStore["loadWorkspace"]>

@@ -1,0 +1,138 @@
+import englishMessages from "../messages/en.json";
+import { expect, test } from "./authenticated-test";
+import { waitForLandmark } from "./landmarks";
+import {
+  createStrategyFixture,
+  readStrategyFixtureEvidence,
+} from "./strategy-fixture";
+import { settleLatestStrategyJob } from "./strategy-harness-client";
+import {
+  readSourcingRunFixtureEvidence,
+  withSourcingRunCapabilityFixture,
+} from "./sourcing-run-fixture";
+import { createSyntheticPendingSourcingRun } from "./sourcing-run-harness-client";
+
+const strategy = englishMessages.Product.Role.sourcing.strategy;
+const sourcing = englishMessages.Product.Role.sourcing.live;
+
+test("activates a prepared Draft, refuses unavailable execution, and reloads a persisted pending Run", async ({
+  page,
+  syntheticSession,
+}) => {
+  test.slow();
+  await withSourcingRunCapabilityFixture(async () => {
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+      roleStatus: "draft",
+    });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+    await waitForLandmark(
+      page.getByRole("heading", { level: 2, name: "Strategy v1" }),
+    );
+
+    const execution = page.getByRole("region", {
+      name: strategy.execution.title,
+    });
+    await execution
+      .getByRole("button", { name: strategy.execution.repair.open })
+      .click();
+    const repairDialog = page.getByRole("dialog", {
+      name: strategy.execution.repair.title,
+    });
+    await repairDialog
+      .getByLabel(strategy.execution.repair.reasonLabel)
+      .fill("Use the reviewed executable Filters contract for this Role");
+    await repairDialog
+      .getByRole("button", { name: strategy.execution.repair.confirm })
+      .click();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Strategy v2" }),
+    ).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Approve Strategy v2", exact: true })
+      .click();
+    const approvalDialog = page.getByRole("dialog", {
+      name: "Approve Strategy v2",
+    });
+    await approvalDialog
+      .getByLabel(
+        "I reviewed Filters and Criteria and approve exact Strategy v2.",
+      )
+      .check();
+    await approvalDialog
+      .getByRole("button", { name: strategy.review.approval.approve })
+      .click();
+    await expect
+      .poll(
+        async () => (await readStrategyFixtureEvidence(fixture)).approvalCount,
+      )
+      .toBe(1);
+    await page.reload();
+    await waitForLandmark(
+      page.getByRole("heading", { level: 2, name: sourcing.title }),
+    );
+
+    await page.getByRole("button", { name: sourcing.activation.open }).click();
+    const activationDialog = page.getByRole("dialog", {
+      name: sourcing.activation.dialogTitle,
+    });
+    await activationDialog
+      .getByLabel(sourcing.activation.timeZoneLabel)
+      .fill("America/Toronto");
+    await activationDialog
+      .getByRole("button", { name: sourcing.activation.confirm })
+      .click();
+    await expect
+      .poll(async () => readSourcingRunFixtureEvidence(fixture.roleId))
+      .toMatchObject({
+        executeJobCount: 0,
+        executeOutboxCount: 0,
+        roleStatus: "active",
+        roleTimeZone: "America/Toronto",
+        runCount: 0,
+      });
+    await expect(
+      page.getByRole("button", { name: sourcing.request.open }),
+    ).toBeDisabled();
+    await expect(
+      page.getByText(sourcing.executionUnavailable.title, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(sourcing.request.scoringUnavailable, { exact: true }),
+    ).toBeVisible();
+
+    const created = await createSyntheticPendingSourcingRun(
+      syntheticSession.ids,
+      fixture.roleId,
+    );
+    expect(created).toMatchObject({ runNumber: 1 });
+    await expect(
+      readSourcingRunFixtureEvidence(fixture.roleId),
+    ).resolves.toMatchObject({
+      executeJobCount: 1,
+      executeOutboxCount: 1,
+      roleStatus: "active",
+      runCount: 1,
+    });
+
+    await page.reload();
+    const runPanel = page.locator('[data-slot="sourcing-run-panel"]');
+    await expect(runPanel.getByText("Run 1", { exact: true })).toBeVisible();
+    await expect(
+      runPanel.getByText(sourcing.statuses.queued, { exact: true }),
+    ).toBeVisible();
+    await expect(runPanel.getByText("300", { exact: true })).toBeVisible();
+    await expect(
+      runPanel.getByRole("button", { name: sourcing.request.active }),
+    ).toBeDisabled();
+    await expect(
+      runPanel.getByText(sourcing.polling, { exact: true }),
+    ).toBeVisible();
+  });
+});

@@ -174,7 +174,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 34,
+      function_count: 37,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -242,6 +242,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-a4-strategy-outbox-v1", 2],
+        ["provena-workflows-dispatch-a5-sourcing-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
         ["provena-workflows-draft-campaign-copy-v1", 1],
         ["provena-workflows-draft-campaign-copy-v1-failure", 1],
@@ -251,6 +252,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-publication-v1", 1],
         ["provena-workflows-execute-provider-command-v1", 1],
         ["provena-workflows-execute-provider-command-v1-failure", 1],
+        ["provena-workflows-execute-sourcing-run-v1", 1],
+        ["provena-workflows-execute-sourcing-run-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-role-brain-diff-v1", 1],

@@ -49,6 +49,11 @@ const expectedRequestHashes = Object.freeze({
   500: "e3981b3533dd71fac4b3dda93b746b670bea4119bb7eacbed3420f30450773a6",
 });
 
+const expectedProjectionHash =
+  "6c67ac6600acd4bc19043f696c1d481c9e93d947d2a1a83c93dfc7c7a6879c83";
+const expectedEmptyExclusionHash =
+  "1901e846720c5c8307ea3a12fecbf95dc7ae3e36507387682ddcfe8a995033c3";
+
 const expectedV2FilterHashes: Readonly<Record<string, string>> = Object.freeze({
   current_role_description_only:
     "0342ddaab754c4fc5703979779ea4e21c88ace809284c4b534574ee9d2b9d3b0",
@@ -553,9 +558,12 @@ describe("Strategy Crustdata request builder", () => {
       if (!result.ok) return;
       expect(result.value).toMatchObject({
         apiVersion: strategyCrustdataApiVersion,
+        asOfDateUtc: compiled.asOfDateUtc,
         compilerId: strategyCrustdataCompilerId,
+        exclusionHash: expectedEmptyExclusionHash,
         filterHash: compiled.filterHash,
         mappingContractId: strategyCrustdataMappingContractId,
+        projectionHash: expectedProjectionHash,
         requestHash: expectedRequestHashes[requestedBatchSize],
         serializedRequestBytes: 550,
       });
@@ -605,7 +613,27 @@ describe("Strategy Crustdata request builder", () => {
         },
         requestHash:
           "fd8755c6db0911e6c6d8eb692e5b128746e05619187aef811977e5a837ff3f8b",
+        exclusionHash:
+          "21927b82000a72cc7526ae3a881b00e605f36dac84ff1015d8cf9d223156b3b3",
+        projectionHash: expectedProjectionHash,
         serializedRequestBytes: 662,
+      },
+    });
+
+    const reversed = await buildStrategyCrustdataSearchRequest({
+      compiled: await compileVector(),
+      excludedLinkedInProfileUrls: [
+        "https://www.linkedin.com/in/alpha",
+        "https://linkedin.com/in/Zeta/",
+      ],
+      maximumExclusions: 2,
+      requestedBatchSize: 300,
+    });
+    expect(reversed).toMatchObject({
+      ok: true,
+      value: {
+        exclusionHash:
+          "21927b82000a72cc7526ae3a881b00e605f36dac84ff1015d8cf9d223156b3b3",
       },
     });
   });

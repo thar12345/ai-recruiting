@@ -53,6 +53,7 @@ function databaseHandle(
 ) {
   return {
     bindsPreparedRequestHash: true,
+    activateRoleForSourcing: vi.fn(),
     applyRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -290,6 +291,8 @@ function databaseHandle(
     loadConversation: vi.fn(),
     loadStrategyAgentInput: vi.fn(),
     loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingRunPreparation: vi.fn(),
+    loadSourcingRunSummary: vi.fn(),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     retireRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
@@ -321,6 +324,7 @@ function databaseHandle(
       lockVersion: null,
       outcome: "actor_forbidden",
     }),
+    startSourcingRun: vi.fn(),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

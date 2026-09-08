@@ -608,10 +608,10 @@
           "edit": "Edit"
         },
         "preview": {
-          "title": "Sourcing preview — sample data, not saved.",
-          "description": "Runs, candidates, expansion, review, and imports below are static examples until A5 is implemented.",
+          "title": "Future sourcing results — sample data, not saved.",
+          "description": "Candidate results, expansion, review, and imports below are static examples; the persisted run request above is separate.",
           "badge": "Sample data",
-          "disabledReason": "This sample control is disabled because sourcing is not implemented yet.",
+          "disabledReason": "These result and import controls remain disabled until their owning slices are implemented.",
           "expansionTitle": "Sample expansion suggestion",
           "expansionDescription": "This sample shows how an expansion could appear after a run returns {count, number} net-new qualified profiles.",
           "boundaryTitle": "Sourcing preview unavailable",
@@ -630,7 +630,7 @@
           "action": "Import and score"
         },
         "results": {
-          "title": "Run {number, number} · {date}",
+          "previewTitle": "Sample ranked candidates",
           "summary": "{pulled, number} pulled · {suppressed, number} suppressed · {tierOne, number} Tier 1 · {tierTwo, number} Tier 2 · {tierThree, number} Tier 3",
           "reviewBatch": "Review {count, number}",
           "tableCaption": "Candidates from the selected sourcing run",
@@ -646,15 +646,97 @@
           "visibleSummary": "Showing {shown, number} representative candidates of {total, number} results",
           "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates"
         },
-        "runs": {
-          "title": "Sourcing runs",
-          "batchLabel": "Batch size",
-          "batchOption": "{count, number} candidates",
-          "run": "Run sourcing",
-          "listTitle": "Run history",
-          "listLabel": "Select a sourcing run",
-          "runName": "Run {number, number}",
-          "runSummary": "{pulled, number} pulled · {tierOne, number} T1 · {tierTwo, number} T2"
+        "live": {
+          "title": "Sourcing run",
+          "description": "Activate a prepared Draft, then persist one exact reviewed search request. Provider execution remains separately controlled.",
+          "loading": "Loading sourcing run",
+          "pendingBadge": "Pending",
+          "polling": "Checking the persisted run every five seconds while this page is visible.",
+          "cancel": "Cancel",
+          "boundary": {
+            "title": "Sourcing runs couldn't be loaded",
+            "description": "The Strategy workspace and future result preview are unaffected.",
+            "retry": "Try again"
+          },
+          "readUnavailable": {
+            "title": "Run history unavailable",
+            "description": "The latest persisted run could not be loaded. Activation and request readiness are checked independently."
+          },
+          "controlsUnavailable": {
+            "title": "Run controls unavailable",
+            "description": "Exact activation and request inputs could not be loaded. No work was queued."
+          },
+          "empty": {
+            "title": "No sourcing run yet",
+            "description": "The first exact request will appear here immediately after it commits."
+          },
+          "activation": {
+            "title": "Activate this Draft for sourcing",
+            "description": "Activation rechecks the approved current inputs and changes only the Role lifecycle. It does not start sending or call a provider.",
+            "open": "Review activation",
+            "dialogTitle": "Activate Role for sourcing",
+            "dialogDescription": "Confirm the Role's operating time zone. This activates the exact prepared Draft without starting a run.",
+            "timeZoneLabel": "Reviewed time zone",
+            "timeZoneDescription": "Use an exact IANA time-zone identifier, such as America/Toronto.",
+            "confirm": "Activate Role",
+            "activating": "Activating…"
+          },
+          "request": {
+            "batchLabel": "Requested batch",
+            "batchOption": "{count, number} profiles",
+            "searchEstimate": "Search reservation: up to {credits, number} Crust credits.",
+            "scoringUnavailable": "Scoring-credit ceiling is unavailable until the scoring executor and policy are enabled.",
+            "open": "Review run request",
+            "active": "Run already pending",
+            "dialogTitle": "Request this sourcing run?",
+            "dialogDescription": "Persist one exact request for up to {count, number} profiles. No provider call occurs in this web request.",
+            "confirm": "Request run",
+            "requesting": "Requesting…"
+          },
+          "executionUnavailable": {
+            "title": "Run execution unavailable",
+            "description": "The required executor or cost policy is not enabled. Nothing can be queued and no provider credits are spent."
+          },
+          "feedbackRequired": {
+            "title": "Review the preceding run first",
+            "description": "A repeat Crust run requires its accepted Strategy feedback review. The first-run exception does not apply again."
+          },
+          "queued": {
+            "title": "Sourcing run queued",
+            "description": "Run {number, number} was committed. Reloading will show its persisted state."
+          },
+          "summary": {
+            "run": "Run",
+            "runNumber": "Run {number, number}",
+            "status": "Status",
+            "batch": "Requested profiles",
+            "requested": "Requested",
+            "completed": "{returned, number} returned · {netNew, number} net new · {qualified, number} qualified",
+            "failed": "This run ended without result details. The exact failure remains in protected operational evidence."
+          },
+          "statuses": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Evaluating",
+            "partially_completed": "Partially completed",
+            "completed": "Completed",
+            "failed": "Failed",
+            "cancelled": "Cancelled"
+          },
+          "actionError": {
+            "title": "Sourcing request couldn't be completed",
+            "correlation": "Correlation ID: {id}",
+            "errors": {
+              "accountNotReady": "Current Crust capability or exact Strategy evidence is not ready.",
+              "activeExists": "A sourcing run is already active for this Role. Reload to see it.",
+              "conflict": "The Role, Strategy, or feedback basis changed. Reload before trying again.",
+              "feedbackRequired": "An accepted review of the preceding Crust run is required first.",
+              "inactive": "This Role cannot be activated or searched in its current lifecycle state.",
+              "invalid": "The submitted request is invalid. Reload and try again.",
+              "notFound": "This Role is no longer available.",
+              "unavailable": "Sourcing is temporarily unavailable. No provider call was made."
+            }
+          }
         },
         "strategy": {
           "title": "Strategy",

@@ -234,6 +234,23 @@ export type SourcingSearchAdmissionProofV1 = Readonly<{
   tokenLimitRpm: number | null;
 }>;
 
+/**
+ * Current Search admission evidence. Provider permission and response fields
+ * are independent of a Strategy mapping, so V2 deliberately makes no mapping
+ * authorization claim. Historical V1 proofs remain parseable unchanged.
+ */
+export type SourcingSearchAdmissionProofV2 = Readonly<{
+  schemaVersion: 2;
+  apiVersion: typeof crustCapabilityApiVersion;
+  observedAt: string;
+  expiresAt: string;
+  endpointGranted: true;
+  selectedResponseFields: typeof sourcingProfessionalSearchProjectionV1;
+  creditsRemaining: number | null;
+  effectiveRateLimitRpm: number;
+  tokenLimitRpm: number | null;
+}>;
+
 export type SourcingProfileAdmissionProofV1 = Readonly<{
   schemaVersion: 1;
   apiVersion: typeof crustCapabilityApiVersion;
@@ -595,6 +612,50 @@ export function parseSourcingSearchAdmissionProof(
   });
 }
 
+export function parseSourcingSearchAdmissionProofV2(
+  input: unknown,
+): SourcingSearchAdmissionProofV2 | null {
+  if (
+    !enrichmentRecord(input, [
+      "schemaVersion",
+      "apiVersion",
+      "observedAt",
+      "expiresAt",
+      "endpointGranted",
+      "selectedResponseFields",
+      "creditsRemaining",
+      "effectiveRateLimitRpm",
+      "tokenLimitRpm",
+    ]) ||
+    input.schemaVersion !== 2 ||
+    input.apiVersion !== crustCapabilityApiVersion ||
+    input.endpointGranted !== true ||
+    !proofInterval(input.observedAt, input.expiresAt) ||
+    !credits(input.creditsRemaining) ||
+    !enrichmentNatural(input.effectiveRateLimitRpm) ||
+    input.effectiveRateLimitRpm === 0 ||
+    !capabilityRate(input.tokenLimitRpm) ||
+    !Array.isArray(input.selectedResponseFields) ||
+    input.selectedResponseFields.length !==
+      sourcingProfessionalSearchProjectionV1.length ||
+    input.selectedResponseFields.some(
+      (field, index) => field !== sourcingProfessionalSearchProjectionV1[index],
+    )
+  )
+    return null;
+  return Object.freeze({
+    schemaVersion: 2,
+    apiVersion: crustCapabilityApiVersion,
+    observedAt: input.observedAt,
+    expiresAt: input.expiresAt as string,
+    endpointGranted: true,
+    selectedResponseFields: sourcingProfessionalSearchProjectionV1,
+    creditsRemaining: input.creditsRemaining,
+    effectiveRateLimitRpm: input.effectiveRateLimitRpm,
+    tokenLimitRpm: input.tokenLimitRpm,
+  });
+}
+
 export function parseSourcingProfileAdmissionProof(
   input: unknown,
 ): SourcingProfileAdmissionProofV1 | null {
@@ -678,6 +739,39 @@ export function projectSourcingSearchAdmissionProof(
     schemaVersion: 1,
     apiVersion: crustCapabilityApiVersion,
     mappingContractId: strategyCrustdataMappingContractId,
+    observedAt,
+    expiresAt: expiry,
+    endpointGranted: true,
+    selectedResponseFields: sourcingProfessionalSearchProjectionV1,
+    creditsRemaining,
+    effectiveRateLimitRpm: endpoint.effectiveRateLimitRpm,
+    tokenLimitRpm: inventory.tokenLimitRpm,
+  });
+}
+
+export function projectSourcingSearchAdmissionProofV2(
+  inventory: CrustAccountCapabilityInventory,
+  creditsRemaining: number | null,
+  observedAt: string,
+): SourcingSearchAdmissionProofV2 | null {
+  const expiry = expiresAt(observedAt);
+  const endpoint = inventory.endpoints.search;
+  if (
+    expiry === null ||
+    inventory.apiVersion !== crustCapabilityApiVersion ||
+    !credits(creditsRemaining) ||
+    creditsRemaining === 0 ||
+    endpoint.access !== "granted" ||
+    endpoint.effectiveRateLimitRpm === null ||
+    endpoint.effectiveRateLimitRpm <= 0 ||
+    !sourcingProfessionalSearchProjectionV1.every((field) =>
+      fieldAvailable(endpoint, field),
+    )
+  )
+    return null;
+  return parseSourcingSearchAdmissionProofV2({
+    schemaVersion: 2,
+    apiVersion: crustCapabilityApiVersion,
     observedAt,
     expiresAt: expiry,
     endpointGranted: true,

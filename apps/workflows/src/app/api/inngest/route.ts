@@ -31,11 +31,13 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
+import { createA5SourcingOutboxDispatcher } from "../../../inngest/a5-sourcing-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
+import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createGenerateStrategy } from "../../../inngest/generate-strategy";
@@ -167,6 +169,7 @@ function createHandlers(config: WorkflowsConfig) {
         createOutboxDispatcher(client, database),
         createA2OutboxDispatcher(client, database),
         createA4StrategyOutboxDispatcher(client, database),
+        createA5SourcingOutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
@@ -176,6 +179,7 @@ function createHandlers(config: WorkflowsConfig) {
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
+        createExecuteSourcingRun(client),
         createReconcileProvider(
           client,
           database,

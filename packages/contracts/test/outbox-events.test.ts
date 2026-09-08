@@ -4,6 +4,7 @@ import {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   a4StrategyOutboxEventNames,
+  a5SourcingOutboxEventNames,
   genericOutboxEventNames,
   outboxEventNames,
   outboxEventRegistry,
@@ -45,6 +46,7 @@ describe("outbox event registry", () => {
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
       "provena/sending.reconcile.requested.v1",
+      "provena/sourcing-run.execute.requested.v1",
       "provena/strategy-agent.respond.requested.v1",
       "provena/strategy.generate.requested.v1",
       "provena/webhook.process.requested.v1",
@@ -273,6 +275,30 @@ describe("outbox event registry", () => {
     }
   });
 
+  it("registers an IDs-only Sourcing Run execution in the dedicated A5 lane", () => {
+    const name = "provena/sourcing-run.execute.requested.v1";
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+      ok: true,
+      value: { lane: "bulk" },
+    });
+    expect(a5SourcingOutboxEventNames).toEqual([name]);
+    expect(genericOutboxEventNames).not.toContain(name);
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: payload.recordId },
+      { ...payload, providerRequest: { private: true } },
+      { ...payload, excludedLinkedInProfileUrls: ["private"] },
+      { ...payload, requestedBatchSize: 300 },
+    ]) {
+      expect(validateOutboxEvent(name, 1, invalid).ok).toBe(false);
+    }
+  });
+
   describe.each([
     "provena/role-sending.setup.requested.v1",
     "provena/role-sending.mailbox.requested.v1",
@@ -366,6 +392,9 @@ describe("outbox event registry", () => {
       "provena/strategy-agent.respond.requested.v1",
       "provena/strategy.generate.requested.v1",
     ]);
+    expect(a5SourcingOutboxEventNames).toEqual([
+      "provena/sourcing-run.execute.requested.v1",
+    ]);
     expect(genericOutboxEventNames).toEqual([
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
@@ -386,12 +415,14 @@ describe("outbox event registry", () => {
         ...a2OutboxEventNames,
         ...a3CompanyBrainOutboxEventNames,
         ...a4StrategyOutboxEventNames,
+        ...a5SourcingOutboxEventNames,
         ...genericOutboxEventNames,
       ]),
     ).toEqual(new Set(outboxEventNames));
     expect(Object.isFrozen(a2OutboxEventNames)).toBe(true);
     expect(Object.isFrozen(a3CompanyBrainOutboxEventNames)).toBe(true);
     expect(Object.isFrozen(a4StrategyOutboxEventNames)).toBe(true);
+    expect(Object.isFrozen(a5SourcingOutboxEventNames)).toBe(true);
     expect(Object.isFrozen(genericOutboxEventNames)).toBe(true);
   });
 

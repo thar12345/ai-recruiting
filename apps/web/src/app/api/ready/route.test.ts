@@ -63,6 +63,7 @@ function databaseHandle(
     finalizeSendingLaunch: vi.fn(),
     queueReadySendingMailboxJoins: vi.fn(),
     failSendingLaunch: vi.fn(),
+    activateRoleForSourcing: vi.fn(),
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -221,6 +222,8 @@ function databaseHandle(
     loadConversation: vi.fn(),
     loadStrategyAgentInput: vi.fn(),
     loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingRunPreparation: vi.fn(),
+    loadSourcingRunSummary: vi.fn(),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),
     markCompanyBrainOutboxPublished: vi.fn(),
@@ -277,6 +280,7 @@ function databaseHandle(
       lockVersion: null,
       outcome: "actor_forbidden",
     }),
+    startSourcingRun: vi.fn(),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

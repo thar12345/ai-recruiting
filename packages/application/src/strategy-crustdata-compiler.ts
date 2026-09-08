@@ -97,9 +97,12 @@ export type BuildStrategyCrustdataSearchRequestCommand = Readonly<{
 
 export type PreparedStrategyCrustdataSearchRequest = Readonly<{
   apiVersion: typeof strategyCrustdataApiVersion;
+  asOfDateUtc: string;
   compilerId: StrategyCrustdataCompilerId;
+  exclusionHash: string;
   filterHash: string;
   mappingContractId: StrategyCrustdataMappingContractId;
+  projectionHash: string;
   request: SourcingCrustSearchRequest;
   requestHash: string;
   serializedRequestBytes: number;
@@ -791,18 +794,34 @@ export async function buildStrategyCrustdataSearchRequest(
     mappingContractId: compiled.mappingContractId,
     request,
   });
-  const expectedFilterHash = await sha256(expectedFilterHashInput);
+  const projectionHashInput = canonicalStrategyJson({
+    apiVersion: strategyCrustdataApiVersion,
+    fields: request.fields,
+  });
+  const exclusionHashInput = canonicalStrategyJson({
+    excludedLinkedInProfileUrls: exclusions,
+    schemaVersion: 1,
+  });
+  const [expectedFilterHash, requestHash, projectionHash, exclusionHash] =
+    await Promise.all([
+      sha256(expectedFilterHashInput),
+      sha256(requestHashInput),
+      sha256(projectionHashInput),
+      sha256(exclusionHashInput),
+    ]);
   if (expectedFilterHash !== compiled.filterHash) {
     return buildError("invalid_compiled_filter");
   }
-  const requestHash = await sha256(requestHashInput);
   return Object.freeze({
     ok: true as const,
     value: Object.freeze({
       apiVersion: strategyCrustdataApiVersion,
+      asOfDateUtc: compiled.asOfDateUtc,
       compilerId: compiled.compilerId,
+      exclusionHash,
       filterHash: compiled.filterHash,
       mappingContractId: compiled.mappingContractId,
+      projectionHash,
       request,
       requestHash,
       serializedRequestBytes,

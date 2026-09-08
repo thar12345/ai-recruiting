@@ -10,7 +10,7 @@ const preview = englishMessages.Product.Role.sourcing.preview;
 const controlDescription = `${preview.description} ${preview.disabledReason}`;
 
 describe("SourcingScreen preview", () => {
-  it("labels the deterministic A5 sample and removes fixture Strategy claims", () => {
+  it("labels future results as sample data and removes fake Run history", () => {
     const { container } = renderWithIntl(<SourcingScreen />);
 
     expect(screen.getByRole("heading", { name: preview.title })).toBeVisible();
@@ -37,19 +37,24 @@ describe("SourcingScreen preview", () => {
     expect(
       screen.getByText(/A future CSV import would accept names/u),
     ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Sourcing runs" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Batch size" }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps every A5 preview control disabled and explains why", () => {
     renderWithIntl(<SourcingScreen />);
 
     const controls = [
-      screen.getByRole("combobox", { name: "Batch size" }),
       ...screen.getAllByRole("button"),
       screen.getByLabelText("Candidate CSV"),
       screen.getByRole("textbox", { name: "LinkedIn URLs" }),
     ];
 
-    expect(screen.getAllByRole("button")).toHaveLength(10);
+    expect(screen.getAllByRole("button")).toHaveLength(6);
     for (const control of controls) {
       expect(control).toBeDisabled();
       expect(control).toHaveAccessibleDescription(controlDescription);

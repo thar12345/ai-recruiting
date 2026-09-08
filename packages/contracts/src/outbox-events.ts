@@ -128,6 +128,29 @@ export type StrategyAgentRequestedEnvelope = z.infer<
   typeof strategyAgentRequestedEnvelopeSchema
 >;
 
+export const sourcingRunExecuteRequestedEventName =
+  "provena/sourcing-run.execute.requested.v1" as const;
+
+/**
+ * Initial sourcing execution carries only its durable Run and owning aggregate
+ * IDs. The worker reloads the immutable request, exclusions, policy and account
+ * evidence after it claims the Run. `recordId` is the Sourcing Run ID.
+ */
+export const sourcingRunExecuteRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.uuid().nullable(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type SourcingRunExecuteRequestedEnvelope = z.infer<
+  typeof sourcingRunExecuteRequestedEnvelopeSchema
+>;
+
 /**
  * `private.setup_role_sending` is the producer for this event. `recordId` is
  * the sending domain `app.sending_domains.id`; the consumer loads the domain's
@@ -310,6 +333,7 @@ export type OutboxEventName =
   | "provena/role-sending.mailbox.requested.v1"
   | "provena/role-sending.setup.requested.v1"
   | "provena/sending.reconcile.requested.v1"
+  | typeof sourcingRunExecuteRequestedEventName
   | "provena/strategy-agent.respond.requested.v1"
   | "provena/strategy.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
@@ -404,6 +428,11 @@ export const outboxEventRegistry: Readonly<
     schema: sendingReconcileRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [sourcingRunExecuteRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: sourcingRunExecuteRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/strategy-agent.respond.requested.v1": Object.freeze({
     lane: "interactive",
     schema: strategyAgentRequestedEnvelopeSchema,
@@ -440,10 +469,15 @@ export const a4StrategyOutboxEventNames = Object.freeze([
   "provena/strategy.generate.requested.v1",
 ] as const satisfies readonly OutboxEventName[]);
 
+export const a5SourcingOutboxEventNames = Object.freeze([
+  sourcingRunExecuteRequestedEventName,
+] as const satisfies readonly OutboxEventName[]);
+
 const separatelyOwnedEventNames = new Set<OutboxEventName>([
   ...a2OutboxEventNames,
   ...a3CompanyBrainOutboxEventNames,
   ...a4StrategyOutboxEventNames,
+  ...a5SourcingOutboxEventNames,
 ]);
 
 export const genericOutboxEventNames: readonly OutboxEventName[] =

@@ -46,6 +46,11 @@ export {
   type StrategyWorkspaceQueryExecutor,
 } from "./strategy-workspace-repository.ts";
 export {
+  createSourcingRunRepository,
+  type SourcingRunQueryExecutor,
+  type SourcingRunRepository,
+} from "./sourcing-run-repository.ts";
+export {
   createCompanyBrainRefreshRepository,
   type CompanyBrainRefreshQueryExecutor,
 } from "./company-brain-refresh-repository.ts";

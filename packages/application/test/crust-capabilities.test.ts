@@ -8,7 +8,9 @@ import {
   loadCrustCapabilitySummary,
   parseCrustCapabilitySummary,
   parseSettleCrustCapabilityProbe,
+  parseSourcingSearchAdmissionProofV2,
   projectCrustCapabilityDiscoveryObservation,
+  projectSourcingSearchAdmissionProofV2,
   type CrustAccountCapabilityInventory,
   type CrustCapability,
   type CrustEndpointCapability,
@@ -79,6 +81,53 @@ function success(value: CrustAccountCapabilityInventory) {
 }
 
 describe("shared Crust capability projection", () => {
+  it("projects mapping-neutral V2 Search admission while preserving V1", () => {
+    const value = inventory();
+    const current = projectSourcingSearchAdmissionProofV2(
+      value,
+      350,
+      observedAt,
+    );
+    expect(current).toEqual({
+      schemaVersion: 2,
+      apiVersion: "2025-11-01",
+      observedAt,
+      expiresAt: "2026-09-07T12:15:00.000Z",
+      endpointGranted: true,
+      selectedResponseFields: [
+        "crustdata_person_id",
+        "basic_profile.name",
+        "basic_profile.headline",
+        "basic_profile.current_title",
+        "basic_profile.location",
+        "professional_network.profile_picture_permalink",
+        "social_handles.professional_network_identifier.profile_url",
+        "experience.employment_details.current",
+        "experience.employment_details.past",
+        "education.schools",
+      ],
+      creditsRemaining: 350,
+      effectiveRateLimitRpm: 30,
+      tokenLimitRpm: null,
+    });
+    expect(parseSourcingSearchAdmissionProofV2(current)).toEqual(current);
+    expect(
+      parseSourcingSearchAdmissionProofV2({
+        ...current,
+        mappingContractId: "caller-controlled",
+      }),
+    ).toBeNull();
+
+    const legacy = projectCrustCapabilityDiscoveryObservation(
+      success(value),
+      observedAt,
+    );
+    expect(legacy?.searchAdmissionProof).toMatchObject({
+      schemaVersion: 1,
+      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v1",
+    });
+  });
+
   it("keeps Search available when Contact is denied", () => {
     const projected = projectCrustCapabilityDiscoveryObservation(
       success(

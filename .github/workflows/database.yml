@@ -76,6 +76,9 @@ jobs:
       - name: Verify Strategy review concurrency
         run: pnpm test:strategy-review-foundation
 
+      - name: Verify Sourcing Run concurrency
+        run: pnpm test:sourcing-run-foundation
+
       - name: Verify database drift
         run: pnpm db:drift
 
