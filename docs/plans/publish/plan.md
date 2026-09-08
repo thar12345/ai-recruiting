@@ -1,15 +1,15 @@
 # Publish delivery plan
 
-| Field                    | Value                                                                                                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Status                   | `Active` — integrated planning review complete; implementation not started                                                                                         |
-| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                                                |
-| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json)                               |
-| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                                                    |
-| Target branch            | `main` after the accepted planning change; any stacked predecessor is explicitly recorded by root; phase branches below are proposed, not created                  |
-| Verified repository base | `917a6a458f573ace43e35ff43d5eb74c598b0e62` on `docs/outreach-publishing-and-sending-plans`, after merging `origin/main` `9bd06cefa8b7f7d51907e24c0560e63782d31cc5` |
-| Last verified            | `2026-09-06`; post-main instructions, affected code/fixtures, compatibility and test tooling rechecked                                                             |
-| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                                                   |
+| Field                    | Value                                                                                                                                             |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active` — implementation is tracked in the shared ledger; M9.C4 is allocated but not merged or live                                              |
+| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                               |
+| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json)              |
+| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                                   |
+| Target branch            | `main` after the accepted planning change; any stacked predecessor is explicitly recorded by root; phase branches below are proposed, not created |
+| Verified repository base | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                                           |
+| Last verified            | `2026-09-08`; migration frontier and pending correction ownership reconciled                                                                      |
+| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                                  |
 
 The user approved the reviewed Publish 4, Contact Enrichment 4 and Sending 4.1
 architectures as the implementation-planning baseline. The S2 amendment is
@@ -60,7 +60,7 @@ script inventory or claim that planned checks passed.
 Authority: [requirements 3](./requirements.md), [screens 3.1](./screens.md),
 [architecture 4](./architecture.md),
 [settled decisions](../outreach/decisions.md),
-[binding alignment 3.2](../outreach/arch-alignment.md) and the
+[binding alignment 3.3](../outreach/arch-alignment.md) and the
 [due-diligence ledger](../outreach/architecture-due-diligence.md).
 The [root README](../../../README.md) and checked code establish current
 behavior; the [plan lifecycle](../README.md) and
@@ -159,25 +159,30 @@ strictly M1 → M2 → … → M13, so PUB-07 waits for M5 to merge even though 
 functional prerequisite is M2 alone. M4/M5 preparation and disjoint application
 work may proceed while Publish UI work proceeds; DDL/catalogue merges serialize.
 
-| ID     | PR-sized outcome                                            | Proposed branch                   | Required base/prerequisites                                                      | Migration / pgTAP            | State   |
-| ------ | ----------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- | ---------------------------- | ------- |
-| PUB-01 | Pure publication/read/CSV contracts and conformance vectors | `feat/publish-contracts`          | Approved integrated baseline                                                     | —                            | Planned |
-| PUB-02 | Coherent blocked member and suppression foundation          | `feat/publish-blocked-reasons`    | PUB-01; M1 merge slot                                                            | M1 / 37                      | Planned |
-| PUB-03 | Protected Publish/replay and complete base read contract    | `feat/publish-protected-command`  | PUB-02; M2 merge slot                                                            | M2 / 38; existing 06 updated | Planned |
-| PUB-04 | Verified-email Launch operand and compatible summary        | `feat/publish-launch-eligibility` | PUB-03; M3 merge slot                                                            | M3 / 39                      | Planned |
-| PUB-05 | Persisted Members card and read-only unavailable states     | `feat/publish-members-read`       | PUB-03                                                                           | —                            | Planned |
-| PUB-06 | Ready selection and complete dialog interaction             | `feat/publish-selection-dialog`   | PUB-05; PUB-01 contracts                                                         | —                            | Planned |
-| PUB-07 | Immutable export command, Storage and download boundary     | `feat/publish-immutable-export`   | PUB-03; M5 merged for M6 admission                                               | M6 / 42                      | Planned |
-| PUB-08 | Export sheet, history and explicit one-member action        | `feat/publish-export-sheet`       | PUB-05, PUB-07                                                                   | —                            | Planned |
-| PUB-09 | Enrichment facet and exact-generation Retry integration     | `feat/publish-enrichment-status`  | PUB-05; M4/M7 plus complete consumer/recovery predicates                         | —                            | Planned |
-| PUB-10 | Coherent public Publish action and durable result recovery  | `feat/publish-candidates`         | PUB-04, PUB-06, PUB-09; Enrichment handoff ready                                 | —                            | Planned |
-| PUB-11 | Full Sending facet and truthful dependent controls          | `feat/publish-sending-status`     | PUB-05; M13 full reader/control contract                                         | —                            | Planned |
-| PUB-12 | Integrated acceptance, recovery and operating handoff       | `test/publish-acceptance`         | PUB-04, PUB-08, PUB-10, PUB-11; required external evidence explicitly classified | —                            | Planned |
+| ID     | PR-sized outcome                                            | Proposed branch                   | Required base/prerequisites                                                      | Migration / pgTAP                       | State                         |
+| ------ | ----------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------- |
+| PUB-01 | Pure publication/read/CSV contracts and conformance vectors | `feat/publish-contracts`          | Approved integrated baseline                                                     | —                                       | Planned                       |
+| PUB-02 | Coherent blocked member and suppression foundation          | `feat/publish-blocked-reasons`    | PUB-01; M1 merge slot                                                            | M1 / 37                                 | Planned                       |
+| PUB-03 | Protected Publish/replay and complete base read contract    | `feat/publish-protected-command`  | PUB-02; M2 merge slot                                                            | M2 / 38; existing 06 updated            | Planned                       |
+| PUB-04 | Verified-email Launch operand and compatible summary        | `feat/publish-launch-eligibility` | PUB-03; M3 merge slot                                                            | M3 / 39                                 | Planned                       |
+| PUB-05 | Persisted Members card and read-only unavailable states     | `feat/publish-members-read`       | PUB-03                                                                           | —                                       | Planned                       |
+| PUB-06 | Ready selection and complete dialog interaction             | `feat/publish-selection-dialog`   | PUB-05; PUB-01 contracts                                                         | —                                       | Planned                       |
+| PUB-07 | Immutable export command, Storage and download boundary     | `feat/publish-immutable-export`   | PUB-03; M5 merged for M6 admission                                               | M6 / 42                                 | Planned                       |
+| PUB-08 | Export sheet, history and explicit one-member action        | `fix/publish-heyreach-count`      | PUB-05, PUB-07; M9.C4 follows M9.C3 for its correction                           | M9.C4 correction; existing 42/UI suites | Active; correction not merged |
+| PUB-09 | Enrichment facet and exact-generation Retry integration     | `feat/publish-enrichment-status`  | PUB-05; M4/M7 plus complete consumer/recovery predicates                         | —                                       | Planned                       |
+| PUB-10 | Coherent public Publish action and durable result recovery  | `feat/publish-candidates`         | PUB-04, PUB-06, PUB-09; Enrichment handoff ready                                 | —                                       | Planned                       |
+| PUB-11 | Full Sending facet and truthful dependent controls          | `feat/publish-sending-status`     | PUB-05; M13 full reader/control contract                                         | —                                       | Planned                       |
+| PUB-12 | Integrated acceptance, recovery and operating handoff       | `test/publish-acceptance`         | PUB-04, PUB-08, PUB-10, PUB-11; required external evidence explicitly classified | —                                       | Planned                       |
 
 The pgTAP allocation reflects the completed main integration: existing suite
-36 is occupied, so alignment 3.2 moves planned 36–49 mechanically to 37–50.
+36 is occupied, so alignment 3.3 retains planned suites 37–50.
 Publish owns 37/38/39/42 and preserves existing suite 36. Logical migration
 positions, compatibility-floor positions and the four build waves are unchanged.
+M9.C4 reserves exact timestamp `20260908024000` for the forward correction that
+adds the exact campaign-wide count of current LinkedIn-only memberships that have
+never appeared in an export row. It extends existing suite 42 and UI/E2E coverage,
+raises MAX and WEB_MIN only, and is neither a new phase nor M14. It cannot merge
+until M9.C3 is on main and does not make the pending projection live by itself.
 
 ### Branch/base policy
 

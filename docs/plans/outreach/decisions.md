@@ -205,7 +205,9 @@ notes where they conflict. Requirements drafts must bake these in, not re-open t
   "push leads" step becomes the first release; the CPL still sees a multi-step launch with retry).
 - A5 A stop is confirmed by provider read-back only, never by absence of a send.
 - A6 Halt/resume are per-mailbox effects, never the campaign-level pause.
-- Binding sequence: [architecture alignment revision 3.2](./arch-alignment.md) (13 migrations, pgTAP 37–50; unchanged ownership and compatibility-floor positions).
+- Binding sequence: [architecture alignment revision 3.3](./arch-alignment.md)
+  (13 logical migrations, pgTAP 37–50, plus reviewed M9.C1–C4 forward
+  corrections before M10; no M14–M17).
 
 ## Corrective architecture review status — 2026-09-06
 
@@ -219,6 +221,8 @@ complaint protection, exact-history and Triage promises are not waived by this
 policy approval, the review or a pilot.
 Historical ready-to-build summaries do not certify the corrective drafts.
 
-The delivery baseline includes main `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`.
-Alignment revision 3.2 shifts future pgTAP suites to 37–50 because main now owns
-36; migration order/ownership and product decisions do not change.
+The historical delivery baseline included main
+`9bd06cefa8b7f7d51907e24c0560e63782d31cc5`. Alignment revision 3.3 was reviewed
+against main `6e52836cfcc022682defa77499e7ca8f5c11b57b`; it retains pgTAP 37–50
+and M1–M13 ownership while allocating M9.C1–C4 as serial forward corrections.
+Product decisions do not change, and the amendment claims no hosted application.

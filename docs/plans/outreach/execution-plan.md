@@ -14,7 +14,7 @@ with one integration schedule. Each numbered project phase is one issue and one
 reviewable outcome; waves are checkpoints across several phases.
 
 The owner accepted Publish/Enrichment architecture revision 4 and Sending 4.1.
-[Alignment revision 3.2](./arch-alignment.md) binds ownership, locks, reads,
+[Alignment revision 3.3](./arch-alignment.md) binds ownership, locks, reads,
 migration order and suite allocation. [Settled decisions](./decisions.md) retain
 authority over stale PRD text. Implementation follows the accepted plans and Linear tracking. Hosted deployment,
 provider orders and real sends remain separately gated.
@@ -27,29 +27,24 @@ provider orders and real sends remain separately gated.
 
 ## Current baseline and changed assumptions
 
-Planning HEAD is `917a6a458f573ace43e35ff43d5eb74c598b0e62`, including main
-`9bd06cefa8b7f7d51907e24c0560e63782d31cc5`, verified 2026-09-06. Main was merged
-without conflicts while preserving existing planning changes. Product code,
-tests and root README establish current behavior; architecture tables alone
-do not establish a live feature.
+Revision 3.3 was reviewed against main
+`6e52836cfcc022682defa77499e7ca8f5c11b57b`, verified 2026-09-08. Main contains
+logical M1–M9 through `20260908020000`. Product code, tests and the root README
+establish current behavior; a checked migration or planning row does not prove a
+hosted database or product workflow is live.
 
-Main now includes sequence link inserts and suite 36, newer provider-free test
-composition, real Role intake/Companies reads and revised workflow fixtures.
-Recheck imports, sequence read shapes and fixture builders at each branch cut.
-The planned test range is now **37–50**. Current MAX/WEB_MIN are
-`20260906070000`; WORKER_MIN/MINIMUM_RUNTIME are `20260904200000`; global MIN is
-`20260828111059`. Migration timestamps must be minted when their merge position
-is reached, after any intervening main migrations. Never rename a shipped suite
-or apply a future timestamp copied from a planning example.
+The planned test range remains **37–50** and global MIN remains
+`20260828111059`. Ordinarily migration timestamps are minted when their merge
+position is reached. Alignment 3.3 explicitly reserves the four M9.C1–C4
+timestamps below because M9 is shipped and M10 is not. Never rename a migration
+that has reached a persistent environment or reuse these slots outside their
+named corrections.
 
-No Publish, personal-email enrichment, email sending or reply integration is live.
-Production candidate creation/Ready supply remains another slice. Local tests
-create approved candidates only through a test fixture under existing privileged
-test setup; these plans add no candidate-import bypass. Current sequence history
-and separate review-diff work is in code (PRO-68/PRO-70 are Done). The combined
-Save/mark-reviewed/Resume path still requires its campaign-sequences-owned
-diff-before-resume handoff; a Done status on separate re-tick work does not close
-that dependency. Sending rechecks the exact path before integration.
+Current implementation status is recorded in
+[implementation-state.json](./implementation-state.json) and the root README.
+The correction slots allocated here are pending integration and are not evidence
+of deployment, provider activation, email sending or reply handling. Production
+candidate creation/Ready supply remains separately owned.
 
 ## Work that can proceed together
 
@@ -74,21 +69,30 @@ agents that only wait on the same dependency.
 
 ### Serial migration frontier
 
-| Merge position | Ticket | Suite                   | Compatibility floor raised |
-| -------------- | ------ | ----------------------- | -------------------------- |
-| M1             | PUB-02 | 37                      | MAX                        |
-| M2             | PUB-03 | 38; existing 06 updated | MAX                        |
-| M3             | PUB-04 | 39                      | MAX, WEB                   |
-| M4             | CE-03  | 40                      | MAX, WORKER                |
-| M5             | CE-06  | 41                      | MAX                        |
-| M6             | PUB-07 | 42                      | MAX, WEB                   |
-| M7             | CE-07  | 43                      | MAX, WORKER                |
-| M8             | SND-04 | 44                      | MAX                        |
-| M9             | SND-05 | 45                      | MAX                        |
-| M10            | SND-08 | 46                      | MAX                        |
-| M11            | SND-10 | 47                      | MAX                        |
-| M12            | SND-11 | 48, 49                  | MAX, WORKER                |
-| M13            | SND-16 | 50                      | MAX, WEB                   |
+| Merge position | Ticket              | Suite                             | Compatibility floor raised |
+| -------------- | ------------------- | --------------------------------- | -------------------------- |
+| M1             | PUB-02              | 37                                | MAX                        |
+| M2             | PUB-03              | 38; existing 06 updated           | MAX                        |
+| M3             | PUB-04              | 39                                | MAX, WEB                   |
+| M4             | CE-03               | 40                                | MAX, WORKER                |
+| M5             | CE-06               | 41                                | MAX                        |
+| M6             | PUB-07              | 42                                | MAX, WEB                   |
+| M7             | CE-07               | 43                                | MAX, WORKER                |
+| M8             | SND-04              | 44                                | MAX                        |
+| M9             | SND-05              | 45                                | MAX                        |
+| M9.C1          | CE correction       | Existing 40/43 extended           | MAX, runtime, WEB, WORKER  |
+| M9.C2          | Campaign correction | Existing campaign suites extended | MAX, runtime, WEB, WORKER  |
+| M9.C3          | SND-06 correction   | Existing 45 extended              | MAX, WORKER                |
+| M9.C4          | PUB-08 correction   | Existing 42/UI suites extended    | MAX, WEB                   |
+| M10            | SND-08              | 46                                | MAX                        |
+| M11            | SND-10              | 47                                | MAX                        |
+| M12            | SND-11              | 48, 49                            | MAX, WORKER                |
+| M13            | SND-16              | 50                                | MAX, WEB                   |
+
+M9.C1–C4 use exact timestamps `20260908021000`, `20260908022000`,
+`20260908023000` and `20260908024000` respectively. They are reviewed forward
+corrections between M9 and M10, not M14–M17, and allocate no new pgTAP suites.
+The cumulative runtime/WEB/WORKER floors are defined in alignment 3.3.
 
 Every row merges after the preceding row, even when its semantic prerequisites
 are earlier. For example M6 logically needs M2 but still merges after M5. Code
@@ -99,6 +103,10 @@ history, Prisma projection, catalogue/privilege assertions, backup/retention
 classification and all compatibility changes. No extra migration is silently
 split off to make a ticket appear smaller. Escalate a necessary split as a
 reviewed alignment amendment before execution, preserving coherent deployment.
+For every correction and M10/M11, rebase onto the exact merged predecessor and
+run a clean zero-to-head replay plus a previous-main-to-head upgrade. The next
+position cannot merge on tests from an earlier base. M11 remains one coherent
+`20260908040000` migration unless another reviewed amendment changes that fact.
 
 ### Shared file and resource leases
 

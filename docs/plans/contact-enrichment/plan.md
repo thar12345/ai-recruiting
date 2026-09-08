@@ -2,13 +2,13 @@
 
 | Field                          | Value                                                                                                                                                          |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                         | `Active` — integrated planning review complete; implementation not started                                                                                     |
+| Status                         | `Active` — implementation is tracked in the shared ledger; M9.C1 is allocated but not merged or live                                                           |
 | Owner                          | Tharsihan (Engineer B); the integration owner assigns individual ticket assignees                                                                              |
 | Tracking                       | [Outreach — Contact Enrichment](https://linear.app/provena-os/project/outreach-contact-enrichment-8956c804177b); [ticket map](../outreach/linear-map.json)     |
 | Target branch                  | `main`, after the accepted planning change is merged                                                                                                           |
 | Approved architecture baseline | Contact Enrichment revision 4, with Publish revision 4 and Sending revision 4.1; architecture approval does not authorize a provider call or hosted activation |
-| Verified repository base       | `917a6a458f573ace43e35ff43d5eb74c598b0e62`, including main `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`                                                          |
-| Last verified                  | 2026-09-06; refreshed AGENTS testing contract, provider-free runner, package commands and existing suite 36 rechecked                                          |
+| Verified repository base       | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                                                        |
+| Last verified                  | 2026-09-08; correction ownership, serial frontier and compatibility floors reconciled                                                                          |
 | Review cadence                 | At integrated review, every branch cut or rebase, and any contract, migration-frontier or external-gate change                                                 |
 | Execution status               | All CE tickets planned; no implementation or validation run is claimed by this document                                                                        |
 
@@ -65,6 +65,16 @@ below as new are proposed implementation paths, not evidence that files already
 exist. At branch cut, re-read the root and nearest app instructions and relevant
 installed Next.js guides before changing either app. Check current code again
 when the recorded base changes.
+
+### Reviewed post-M9 correctness position
+
+Alignment 3.3 reserves M9.C1 / `20260908021000` for the pending Contact
+Enrichment correctness migration. It follows M9 because M9 replaced the shared
+provider-effect fencing used by Enrichment, and it must preserve M4/M7 behavior
+while extending suites 40 and 43. M9.C1 raises MAX, the database runtime floor,
+WEB_MIN and WORKER_MIN to its own revision. This is a forward correction to
+existing CE ownership, not a new CE phase or M14, and its allocation is not
+evidence that the branch has merged, been deployed or contacted Crust.
 
 ## Dependency graph and merge protocol
 
@@ -586,7 +596,11 @@ Prisma, access, production builds and browser lanes remain part of the shared
 recipe. UI tickets require both automated Playwright assertions and observed
 computer-use evidence; a screenshot alone does not prove durable recovery.
 
-Merge migrations in the binding global order. Before enabling each consumer,
+Merge migrations in the binding global order, including
+M9 → M9.C1 → M9.C2 → M9.C3 → M9.C4 → M10. M9.C1 must be rebased onto the exact
+merged M9 head and pass both zero-to-head replay and previous-main-to-head
+upgrade validation; later corrections repeat that process from their immediate
+predecessor. Before enabling each consumer,
 verify its actual schema floor and registered event compatibility. Missing
 configuration/entitlement is an expected visible state; healthy probe state
 does not resume a halted batch. Keep failed/held/ambiguous work and committed

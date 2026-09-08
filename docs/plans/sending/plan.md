@@ -2,13 +2,13 @@
 
 | Field                    | Value                                                                                                                                |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Status                   | `Active` — integrated planning review complete; implementation not started                                                           |
+| Status                   | `Active` — implementation is tracked in the shared ledger; M9.C3/M10/M11 remain pending integration                                  |
 | Owner                    | Tharsihan (Engineer B); execution lead assigns one writer per ticket                                                                 |
 | Tracking                 | [Outreach — Sending](https://linear.app/provena-os/project/outreach-sending-524fd0686679); [ticket map](../outreach/linear-map.json) |
 | Target                   | V1 stored, recoverable sending and truthful Outreach/Settings controls                                                               |
 | Target branch            | `main` after recorded predecessor merges; a stack uses an explicitly recorded assignment base                                        |
-| Verified repository base | `917a6a458f573ace43e35ff43d5eb74c598b0e62` (merged `origin/main` at `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`)                      |
-| Last verified            | `2026-09-06`; recheck after each material base change                                                                                |
+| Verified repository base | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                              |
+| Last verified            | `2026-09-08`; correction ownership, M10/M11 admission and compatibility floors reconciled                                            |
 | Review cadence           | Before ticket assignment, after a material base change, at each migration handoff and release gate                                   |
 
 ## Outcome and authority
@@ -141,14 +141,28 @@ contains this allocation before creating a migration or test file.
 | M12 intake, observations, provisional conversations, handoffs and cursors | SND-11 | M7, M10, M11                  | 48, 49            | MAX and WORKER_MIN  |
 | M13 Member commands, health and sole full facets                          | SND-16 | M12                           | 50                | MAX and WEB_MIN     |
 
-MAX moves with every migration. Across all projects WEB_MIN moves only at M3, M6,
-M13 and WORKER_MIN only at M4, M7, M12; Sending does not invent extra minimum-floor
-bumps. Fixed merge order is **M1 → M2 → … → M13**, even where prerequisite rows
+Alignment 3.3 inserts reviewed correction delivery positions M9.C1–C4 between
+M9 and M10 without creating M14–M17 or changing suites 44–50. Sending owns
+M9.C3 / `20260908023000`, which completes SND-06's inactive Launch and
+ready-mailbox-join recovery over M9 and extends suite 45. It follows M9.C2 and
+raises MAX and WORKER_MIN only. M10 remains `20260908030000` and may merge only
+after M9.C4. M11 remains one coherent `20260908040000` migration; unshipped
+follow-up SQL must be folded into that file or receive another reviewed alignment
+amendment. None of these allocations proves a worker or provider path is live.
+
+MAX moves with every migration. In the original M1–M13 positions WEB_MIN moves
+only at M3, M6, M13 and WORKER_MIN only at M4, M7, M12. Alignment 3.3 additionally
+moves the correction floors exactly as its cumulative table specifies. Fixed
+logical order is **M1 → M2 → … → M13**; delivery order after M9 is
+**M9 → M9.C1 → M9.C2 → M9.C3 → M9.C4 → M10**, even where prerequisite rows
 permit independent preparation. Wave 0 has no migrations; wave 1 is M1–M7; wave 2
 is M8–M10; wave 3 is M11–M13. Tickets without migrations may merge when their
 actual dependencies and compatibility tests allow. Future SQL corrections after a
 migration is merged require lead review of the delivery graph; never rewrite an
-applied migration or silently add an unallocated fourteenth migration.
+applied migration or silently add an unallocated fourteenth migration. Each
+correction, M10 and M11 rebases onto the immediately preceding merged head and
+passes both clean replay and previous-main upgrade validation before the next
+position enters review.
 
 Each migration ticket includes its complete owned SQL objects and protected
 commands, application/database adapters, domain validation, privilege/catalogue
@@ -197,9 +211,9 @@ stack is explicitly assigned, its PR targets the recorded immediate predecessor.
 | SND-03 | `provider-contracts` — injected adapter/recovery contracts           | I                | SND-01 proof matrix; work can begin concurrently                                                      | Sending integration author / Planned          |
 | SND-04 | `stored-day-policy` — M8 canonical day ledger                        | I at M7          | SND-01; M1–M7 merged                                                                                  | Sending database author / Planned             |
 | SND-05 | `ordered-campaign-controls` — M9 durable controls/fences             | I after SND-04   | M3, Enrichment M4 executor; SND-02/03 contracts                                                       | Sending database/effect author / Planned      |
-| SND-06 | `launch-and-mailbox-join` — recoverable inactive preparation         | I after SND-05   | SND-02, SND-03                                                                                        | Sending launch author / Planned               |
+| SND-06 | `launch-and-mailbox-join` — recoverable inactive preparation; M9.C3  | I after M9.C2    | SND-02, SND-03; exact correction frontier                                                             | Sending launch author / Active; not merged    |
 | SND-07 | `current-day-activation` — shared authorization and pause/resume     | I after SND-06   | SND-01; SEQ-DIFF for integrating edited Resume                                                        | Sending control author / Planned              |
-| SND-08 | `frozen-release-command` — M10 atomic batch/debits                   | I after SND-05   | SND-04; release tested with closed authorization by default                                           | Sending release author / Planned              |
+| SND-08 | `frozen-release-command` — M10 atomic batch/debits                   | I after M9.C4    | SND-04; release tested with closed authorization by default                                           | Sending release author / Planned              |
 | SND-09 | `release-and-recovery` — sole lead-push worker                       | I after SND-08   | SND-03, SND-06, SND-07 integrated before completion                                                   | Sending release author / Planned              |
 | SND-10 | `scoped-suppression-controls` — M11 repeated stops/holds             | I after SND-08   | M1/M2 normalized cascade; SND-07 control contract                                                     | Sending safety author / Planned               |
 | SND-11 | `durable-webhook-observations` — M12 protected intake/facts          | I after SND-10   | M7 invalidation contract; SND-03 schemas                                                              | Sending observation database author / Planned |

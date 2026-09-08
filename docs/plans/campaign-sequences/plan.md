@@ -1,14 +1,23 @@
 # Campaign sequences implementation plan
 
+> **2026-09-08 delivery amendment:** Alignment 3.3 reserves M9.C2 /
+> `20260908022000` for the pending Campaign/Sequences concurrency, provenance and
+> draft-recovery forward correction. It follows M9.C1 and precedes M9.C3, extends
+> existing Campaign suites, and raises MAX plus runtime/WEB/WORKER floors to its
+> own revision. It is not a new product phase or M14–M17, and this allocation
+> does not claim the correction is merged, deployed or live. The branch must rebase onto
+> the exact merged M9.C1 head and pass zero-to-head replay plus previous-main
+> upgrade validation before merge.
+
 | Field                    | Value                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------- |
-| Status                   | `Done`                                                                            |
+| Status                   | `Done` for CS0–CS7; the separate M9.C2 correctness correction is pending          |
 | Owner                    | Tharsihan (Engineer B)                                                            |
 | Tracking                 | Linear project **Campaign/Sequences**, team `Provena`                             |
 | Target                   | V1 — PRD §3.4 "Campaigns", as rewritten in [`requirements.md`](./requirements.md) |
 | Target branch            | `main`                                                                            |
-| Verified repository base | `56e17178c42f418e8e89ae779911d58b36ce5bfb`                                        |
-| Last verified            | `2026-09-05`                                                                      |
+| Verified repository base | Alignment 3.3 reviewed against `6e52836cfcc022682defa77499e7ca8f5c11b57b`         |
+| Last verified            | `2026-09-08` for the correction delivery position                                 |
 | Review cadence           | At every phase gate, and after any A2/A3 or sending-slice change to a shared seam |
 
 The architecture is [`architecture.md`](./architecture.md); it is the authority

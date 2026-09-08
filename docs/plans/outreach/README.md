@@ -22,9 +22,9 @@ The [root README](../../../README.md) establishes what actually runs today.
 ## Start or resume work
 
 1. Read [settled decisions](./decisions.md), authoritative over stale PRD §3.4.
-2. Read [alignment revision 3.2](./arch-alignment.md): thirteen logical migrations,
-   unique pgTAP **37–50**, shared ownership and four waves. Main now owns suite 36;
-   this numbering reconciliation preserves migration order and product decisions.
+2. Read [alignment revision 3.3](./arch-alignment.md): thirteen logical migrations,
+   unique pgTAP **37–50**, shared ownership and four waves. Its reviewed M9.C1–C4
+   forward-correction frontier preserves M1–M13 and does not create M14–M17.
 3. Read [execution-plan.md](./execution-plan.md) for parallel work, shared resource
    leases, integration gates and release boundaries, then the selected project plan.
 4. Use [ticket-manifest.json](./ticket-manifest.json) for the checked dependency

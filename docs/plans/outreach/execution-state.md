@@ -1,13 +1,13 @@
 # Outreach execution state
 
-**Updated 2026-09-06. Implementation in progress; no Outreach ticket merged yet.**
+**Updated 2026-09-08. Implementation in progress.**
 
 The current machine-readable branch, lease and validation ledger is
-[implementation-state.json](./implementation-state.json). The first independent
-tickets are PUB-01 / PRO-98, CE-01 / PRO-110 and SND-01 / PRO-122; their isolated
-branches share the approved planning baseline. Read the implementation-start
-record below for the owner's current Git/merge authorization. Earlier planning
-records retain their original dates and scope.
+[implementation-state.json](./implementation-state.json); it remains separately
+maintained and may advance independently of this amendment. The manifest and the
+reviewed amendment below own the correction delivery order. Read the
+implementation-start record below for the owner's Git/merge authorization.
+Earlier planning records retain their original dates and scope.
 
 This is the resumption ledger, not proof that a future ticket passed. Read root
 `AGENTS.md`, [README.md](./README.md), [decisions.md](./decisions.md),
@@ -15,18 +15,19 @@ This is the resumption ledger, not proof that a future ticket passed. Read root
 and the selected project's `plan.md`. The issue body and recorded evidence are
 the portable handoff; chat history is not required.
 
-| Fact                             | Recorded value                                                                                                                                              |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Planning branch                  | `docs/outreach-publishing-and-sending-plans`                                                                                                                |
-| Original planning HEAD           | `917a6a458f573ace43e35ff43d5eb74c598b0e62`                                                                                                                  |
-| Main included for implementation | `ff76ef906f6ab425d352858d149227f01fc3d268`                                                                                                                  |
-| Baseline checked                 | 2026-09-06; main merge completed without conflicts                                                                                                          |
-| Architecture acceptance          | Owner accepted reviewed Publish/Enrichment rev 4 and Sending rev 4.1 and requested delivery plans/Linear tracking                                           |
-| Current authorization            | Autonomous implementation, commits, pushes, PRs and exact-head CI/Database-checked merges to main; hosted/provider gates stay separate                      |
-| Implementation branches / PRs    | Three initial ticket branches; planning baseline PR [298](https://github.com/provena-eng/provena-os/pull/298); current details in implementation-state.json |
-| Applied Outreach migrations      | None; next logical migration M1                                                                                                                             |
-| Reserved test suites             | 37–50, after main's existing suite 36                                                                                                                       |
-| Hosted / provider changes        | None authorized or performed by this planning task                                                                                                          |
+| Fact                             | Recorded value                                                                                                                         |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Planning branch                  | `docs/outreach-publishing-and-sending-plans`                                                                                           |
+| Original planning HEAD           | `917a6a458f573ace43e35ff43d5eb74c598b0e62`                                                                                             |
+| Main included for implementation | `ff76ef906f6ab425d352858d149227f01fc3d268`                                                                                             |
+| Baseline checked                 | 2026-09-06; main merge completed without conflicts                                                                                     |
+| Architecture acceptance          | Owner accepted reviewed Publish/Enrichment rev 4 and Sending rev 4.1 and requested delivery plans/Linear tracking                      |
+| Current authorization            | Autonomous implementation, commits, pushes, PRs and exact-head CI/Database-checked merges to main; hosted/provider gates stay separate |
+| Implementation branches / PRs    | Current details belong to implementation-state.json; this amendment records no new implementation branch or PR                         |
+| Checked-in Outreach migrations   | Main contains logical M1–M9 through `20260908020000`; no hosted application is inferred                                                |
+| Correction delivery frontier     | M9.C1 `021000` → C2 `022000` → C3 `023000` → C4 `024000` → M10 `030000`; all full timestamps begin `20260908`                          |
+| Reserved test suites             | 37–50, after main's existing suite 36                                                                                                  |
+| Hosted / provider changes        | None authorized or performed by this planning task                                                                                     |
 
 ## Resume and acquire ownership
 
@@ -50,7 +51,10 @@ the portable handoff; chat history is not required.
    or compaction. Release owned processes and leases. Name the next ready work
    and any remaining risk; never use a percentage as a substitute for evidence.
 
-## Current work and leases
+## Historical planning work and leases
+
+This table records the original planning handoff. Current implementation leases
+belong to `implementation-state.json`; do not infer availability from this table.
 
 | Owner                         | Owned work                                                                              | State                                                       |
 | ----------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -59,6 +63,26 @@ the portable handoff; chat history is not required.
 | Enrichment planning agent     | `docs/plans/contact-enrichment/plan.md`                                                 | Complete; reviewed, indexed and mirrored to Linear          |
 | Sending planning agent        | `docs/plans/sending/plan.md`                                                            | Complete; reviewed, indexed and mirrored to Linear          |
 | Migration / runtime test lane | No implementation migration or server-backed test lease                                 | Free                                                        |
+
+## Reviewed migration amendment — 2026-09-08
+
+Architecture alignment 3.3 inserts four forward-correction positions after
+merged M9 and before unmerged M10. They are delivery positions only, not new
+product phases or M14–M17:
+
+1. M9.C1 / `20260908021000`: Contact Enrichment correctness.
+2. M9.C2 / `20260908022000`: Campaign/Sequences audit and draft recovery.
+3. M9.C3 / `20260908023000`: SND-06 inactive Launch recovery.
+4. M9.C4 / `20260908024000`: PUB-08 exact HeyReach never-exported count.
+
+Each position must rebase onto the previous merged exact head and pass clean
+replay, previous-main upgrade, independent review, and exact-head CI/Database
+before the next position is admitted. M10 retains `20260908030000`; M11 remains
+one `20260908040000` migration. The binding cumulative compatibility floors are
+in [arch-alignment.md](./arch-alignment.md). This documentation commit does not
+rename or apply a migration, inspect a hosted ledger, or make pending behavior
+live. Release ownership must verify no persistent environment has applied an old
+pending timestamp before a correction branch is renamed.
 
 ## Execution handoff record
 
@@ -85,7 +109,7 @@ The current assignments and verification results are in implementation-state.jso
 - Hosted activation and the first real send each require their explicit release
   authority. The owner's architecture acceptance does not imply either.
 
-## Ready work for the implementation task
+## Historical ready work at planning handoff
 
 The first independent contract tickets are PUB-01, CE-01, CE-02, SND-01 and
 SND-02. SND-03 follows SND-01's proof matrix; CE-12 tooling follows CE-01/02.
