@@ -85,6 +85,12 @@ test.describe("writing a Role's campaign sequence", () => {
     await card.getByRole("textbox", { name: editor.bodyLabel }).fill(body);
   }
 
+  async function removeStep(page: Page, position: number): Promise<void> {
+    await stepCard(page, position)
+      .getByRole("button", { name: editor.removeStep })
+      .click();
+  }
+
   // PRD V1-OUT-8/32. The whole point of the slice: it is stored, and it is
   // still there after a reload.
   test("writes two steps, stores them, and reads them back", async ({
@@ -108,6 +114,7 @@ test.describe("writing a Role's campaign sequence", () => {
       "0",
     );
     await writeStep(page, 2, "Floating this back up, {first_name}.", "3");
+    await removeStep(page, 3);
 
     const unsaved = sequenceEditor(page).getByText(editor.unsaved, {
       exact: true,
@@ -158,8 +165,8 @@ test.describe("writing a Role's campaign sequence", () => {
     ).toContainText("Floating this back up, {first_name}.");
   });
 
-  // SC8. Three is the ceiling, and a third step is written the same way.
-  test("adds a third step and stores all three", async ({
+  // SC8. A new sequence starts with three steps, and three is the ceiling.
+  test("starts with three steps and stores all three", async ({
     page,
     syntheticSession,
   }) => {
@@ -173,9 +180,6 @@ test.describe("writing a Role's campaign sequence", () => {
     await stepCard(page, 1).getByLabel(editor.subjectLabel).fill("quick one");
     await writeStep(page, 1, "First email.", "0");
     await writeStep(page, 2, "Second email.", "3");
-    await sequenceEditor(page)
-      .getByRole("button", { name: editor.addStep })
-      .click();
     await writeStep(page, 3, "Last email.", "7");
     await expect(
       sequenceEditor(page).getByRole("button", { name: editor.addStep }),
@@ -292,9 +296,6 @@ test.describe("writing a Role's campaign sequence", () => {
     await stepCard(page, 1).getByLabel(editor.subjectLabel).fill("quick one");
     await writeStep(page, 1, "First email.", "0");
     await writeStep(page, 2, "Second email.", "3");
-    await sequenceEditor(page)
-      .getByRole("button", { name: editor.addStep })
-      .click();
     await writeStep(page, 3, "Third email.", "3");
     await sequenceEditor(page)
       .getByRole("button", { name: editor.save })
@@ -365,6 +366,7 @@ test.describe("writing a Role's campaign sequence", () => {
     await stepCard(page, 1).getByLabel(editor.subjectLabel).fill("quick one");
     await writeStep(page, 1, "The role, in full:", "0");
     await writeStep(page, 2, "And the company:", "3");
+    await removeStep(page, 3);
 
     // The caret is left in the body the insert is meant for, which is how a
     // CPL reaches the toolbar: type, then press the button.
