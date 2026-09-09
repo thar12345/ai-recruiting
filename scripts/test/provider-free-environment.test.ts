@@ -107,15 +107,7 @@ test("blank child overrides take precedence over Next local environment files", 
       providerFreeTestEnvironment({ NODE_ENV: "production" }),
     );
     assert.equal(isolated.status, 0);
-    assert.deepEqual(JSON.parse(isolated.stdout), [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-    ]);
+    assert.deepEqual(JSON.parse(isolated.stdout), ["", "", "", "", "", "", ""]);
     assert.equal(
       (await readFile(path.join(directory, ".env.local"), "utf8")).includes(
         "synthetic-file-openai",
