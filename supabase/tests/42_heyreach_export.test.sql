@@ -9,6 +9,7 @@ insert into auth.users(id) values(pg_temp.exp_id(42001)),(pg_temp.exp_id(42002))
 select ok((select not public and file_size_limit=5242880 and allowed_mime_types=array['text/csv'] from storage.buckets where id='heyreach-exports'),'CSV bucket is private, MIME restricted and capped at 5 MiB');
 set local role provena_migrator;
 select ok(exists(select 1 from app.schema_revisions where revision='20260907103253' and minimum_runtime_revision='20260907053807'),'M6 records its additive revision and retains worker/database runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20260908024000' and minimum_runtime_revision='20260908022000'),'PUB-08 records the exact Members summary contract and retains the Campaign runtime floor');
 select ok((select relrowsecurity from pg_catalog.pg_class where oid='app.exports'::regclass) and (select relrowsecurity from pg_catalog.pg_class where oid='app.export_rows'::regclass),'both immutable export tables retain RLS');
 select ok(pg_catalog.has_table_privilege('provena_backup','app.exports','SELECT') and pg_catalog.has_table_privilege('provena_backup','app.export_rows','SELECT'),'backup retains immutable metadata');
 select ok(not pg_catalog.has_table_privilege('provena_web','app.exports','INSERT') and not pg_catalog.has_table_privilege('authenticated','app.export_rows','SELECT'),'product callers receive no direct export table access');
@@ -132,12 +133,15 @@ select is((select (row_json->>'exportedAt')::timestamptz from private.load_campa
 select is((select summary_json->>'totalMembers' from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),100,50) where summary_json is not null),'54','empty page still carries whole Role totals');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign'))),53,'automatic campaign scope excludes previously exported member once');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('batch',1))),53,'automatic batch scope excludes prior exports too');
+select is((select (summary_json->>'unexportedLinkedinOnlyCount')::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),100,50) where summary_json is not null),53,'repeat exports and replay count one exported membership once on an empty page');
 
 update app.campaign_memberships set status='blocked',blocked_reason='email_bounced',selected_contact_method_id=null where id=pg_temp.exp_id(44002);
+select is((select (summary_json->>'unexportedLinkedinOnlyCount')::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where summary_json is not null),52,'moving one membership to bounced removes it from the current LinkedIn-only count');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('member',2))),1,'named bounced member is manually exportable');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign')) where membership_id=pg_temp.exp_id(44002)),0,'bounced member never enters automatic campaign export');
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',2),45003,46003,pg_temp.exp_members(pg_temp.exp_scope('member',2)))),'created','explicit bounced export succeeds without changing membership stop');
 select is((select blocked_reason from app.campaign_memberships where id=pg_temp.exp_id(44002)),'email_bounced','bounce stop remains');
+select is((select (summary_json->>'unexportedLinkedinOnlyCount')::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),50,50) where summary_json is not null),52,'a bounced manual export does not decrement the LinkedIn-only campaign operand');
 
 -- The population resolves suppression against the Role's Company through
 -- app.campaigns. A wrong Company would silently match nothing and quietly

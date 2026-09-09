@@ -39,6 +39,7 @@ const summary = {
   campaignStatus: "launched",
   roleArchived: false,
   statusCounts: counts,
+  unexportedLinkedinOnlyCount: 0,
   totalMembers: 3,
   offset: 0,
   limit: 1,
@@ -310,6 +311,23 @@ describe("one-handle publication snapshot", () => {
       },
     });
   });
+  it.each([undefined, null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 1])(
+    "fails closed for an invalid exact export count: %j",
+    async (value) => {
+      const { port } = setup([
+        {
+          outcome: "loaded",
+          row: null,
+          summary: { ...summary, unexportedLinkedinOnlyCount: value },
+        },
+        base[1],
+      ]);
+
+      await expect(port.loadCampaignMembersSnapshot(query)).resolves.toEqual({
+        outcome: "unavailable",
+      });
+    },
+  );
   it("keeps full summary at an empty out-of-range archived page", async () => {
     const { port } = setup([
       {

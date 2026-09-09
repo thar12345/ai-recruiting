@@ -281,11 +281,14 @@ snapshot in its own loading/failure boundary, with 50-row pages, complete
 campaign totals and persisted batch/exclusion history. Per-Member batch dismissal
 survives reload and preserves that history. Pending rows refresh every twenty
 seconds while the tab is visible, with automatic refresh paused behind dialogs,
-sheets or a batch-dismissal write. Unavailable enrichment and sending
-detail stays labelled unavailable; export history is stored truth. Archived history is readable without mutation
-controls. No production candidate creation command or Publish button is wired
-yet; the enrichment workers below consume only existing canonical publication
-intent and durable work.
+sheets or a batch-dismissal write. Unavailable enrichment and sending detail
+stays labelled unavailable; export history is stored truth. The campaign-wide
+HeyReach entry uses a protected whole-campaign count of current LinkedIn-only
+members with no export-row lineage, independently of the visible page; bounced
+manual exports and repeat exports do not distort it. Archived history is
+readable without mutation controls. No production candidate creation command or
+Publish button is wired yet; the enrichment workers below consume only existing
+canonical publication intent and durable work.
 
 HeyReach export persistence is implemented through five active-Member-pair-checked
 functions: replay, eligible snapshot, atomic export commit, history, and committed
@@ -297,11 +300,12 @@ returns its original export before checking current eligibility; uncertainty
 retains that key rather than creating another export. Export history shares the
 Members read transaction, and the base projection orders awaiting/exported
 LinkedIn rows globally before pagination without multiplying repeated exports.
-The guarded Server Action is implemented but has no mounted PUB08 control yet.
+Campaign, batch and one-member export sheets call the guarded Server Action;
+one-member scope remains distinct from automatic campaign and batch populations.
 The authenticated Role export attachment route reads the original stored bytes,
 verifies size/hash, and returns a private, uncached CSV download. Storage permits
 scoped inserts and committed reads only; update/delete and orphan download are
-refused. No HeyReach API call or public export button is wired. Migration M6
+refused. No HeyReach API call is wired. Migration M6
 refuses pre-existing legacy exports rather than inventing their request identity;
 see the operator preflight in the Operations runbook.
 

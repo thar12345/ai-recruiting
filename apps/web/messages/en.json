@@ -2023,7 +2023,7 @@
         "noExports": "No exports yet",
         "exportRows": "{count, plural, one {# candidate exported} other {# candidates exported}}",
         "export": {
-          "open": "Export LinkedIn-only to HeyReach",
+          "open": "Export {count, plural, one {# LinkedIn-only candidate} other {# LinkedIn-only candidates}} to HeyReach",
           "openBatch": "Export LinkedIn-only from this batch",
           "openMember": "Export to HeyReach",
           "openBounced": "Add to export",

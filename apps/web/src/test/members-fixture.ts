@@ -204,6 +204,9 @@ export function membersSnapshot(
       rows,
       summary: {
         statusCounts,
+        unexportedLinkedinOnlyCount: rows.filter(
+          (row) => row.status === "linkedin_only" && row.exportedAt === null,
+        ).length,
         totalMembers: rows.length,
         offset: 0,
         limit: 50,

@@ -49,6 +49,8 @@ import { MembersCard } from "./members-card";
 
 const members = englishMessages.Product.Outreach.members;
 const copy = members.export;
+const campaignLabel = (count: number) =>
+  `Export ${count} LinkedIn-only ${count === 1 ? "candidate" : "candidates"} to HeyReach`;
 const linkedinOnly = memberFixture(1, {
   fullName: "Dana Fischer",
   linkedinOnlyAt: new Date("2026-09-07T11:50:00.000Z"),
@@ -96,23 +98,41 @@ beforeEach(() => {
 // `screens.md` §E. The sheet is reached from the header, the batch summary and
 // a row, and each entry point says which people it is about.
 describe("the campaign-wide entry point", () => {
-  it("offers a campaign export while anyone is LinkedIn-only", () => {
+  it("renders the exact one-member campaign count", () => {
     render();
 
-    expect(screen.getAllByRole("button", { name: copy.open })[0]).toBeVisible();
+    expect(
+      screen.getAllByRole("button", { name: campaignLabel(1) })[0],
+    ).toBeVisible();
+  });
+
+  it("renders the exact many-member campaign count", () => {
+    render([
+      linkedinOnly,
+      memberFixture(4, { status: "linkedin_only" }),
+      memberFixture(5, { status: "linkedin_only" }),
+    ]);
+
+    expect(
+      screen.getAllByRole("button", { name: campaignLabel(3) })[0],
+    ).toBeVisible();
   });
 
   it("offers none when nobody is LinkedIn-only", () => {
     render([eligible]);
 
-    expect(screen.queryByRole("button", { name: copy.open })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /LinkedIn-only candidates to HeyReach/u,
+      }),
+    ).toBeNull();
   });
 
   // Nothing new can be exported for an archived Role.
   it("offers none on an archived Role", () => {
     render([linkedinOnly], { archived: true });
 
-    expect(screen.queryByRole("button", { name: copy.open })).toBeNull();
+    expect(screen.queryByRole("button", { name: campaignLabel(1) })).toBeNull();
     expect(screen.queryByRole("button", { name: copy.openBatch })).toBeNull();
     expect(screen.queryByRole("button", { name: copy.openMember })).toBeNull();
   });

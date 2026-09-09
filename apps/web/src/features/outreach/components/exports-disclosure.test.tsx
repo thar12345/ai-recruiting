@@ -31,6 +31,7 @@ import { MembersRefreshProvider } from "./members-refresher";
 
 const members = englishMessages.Product.Outreach.members;
 const copy = members.export;
+const campaignLabel = "Export 1 LinkedIn-only candidate to HeyReach";
 const exportId = "00000000-0000-4000-8000-000000000903";
 
 const linkedinOnly = memberFixture(1, {
@@ -122,7 +123,7 @@ describe("the Exports disclosure", () => {
   it("opens the campaign-wide sheet from the disclosure", async () => {
     const current = render();
 
-    fireEvent.click(screen.getByRole("button", { name: copy.open }));
+    fireEvent.click(screen.getByRole("button", { name: campaignLabel }));
     const sheet = await screen.findByRole("dialog");
     expect(
       within(sheet).getByRole("heading", { name: copy.title }),
@@ -149,7 +150,11 @@ describe("the Exports disclosure", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: members.exports }));
 
-    expect(screen.queryByRole("button", { name: copy.open })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /LinkedIn-only candidates to HeyReach/u,
+      }),
+    ).toBeNull();
     expect(
       screen.getByRole("link", {
         name: "Download the export of Sep 4, 2026, 3:00 PM",
@@ -167,6 +172,6 @@ describe("the Exports disclosure", () => {
         name: "Download the export of Sep 4, 2026, 3:00 PM",
       }),
     ).toBeVisible();
-    expect(screen.queryByRole("button", { name: copy.open })).toBeNull();
+    expect(screen.queryByRole("button", { name: campaignLabel })).toBeNull();
   });
 });
