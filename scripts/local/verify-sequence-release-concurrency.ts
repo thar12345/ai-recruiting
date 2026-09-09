@@ -669,15 +669,27 @@ export async function verifySequenceReleaseConcurrency(
       web.query("rollback"),
     ]);
     if (cleanup && fixtures.length > 0) {
+      const cleanedTransitionIds: string[] = [];
       await owner.query("reset role");
       await owner.query("begin");
       await owner.query("set local session_replication_role=replica");
       await owner.query("set local role provena_migrator");
       for (const fixture of fixtures.toReversed()) {
         const company = fixture.companyId;
+        const transitionIds = (
+          await owner.query<{ id: string }>(
+            "select id::text as id from app.enrollment_control_transitions where company_id=$1::uuid",
+            [company],
+          )
+        ).rows.map(({ id }) => id);
+        cleanedTransitionIds.push(...transitionIds);
         await owner.query(
-          "delete from app.audit_events where correlation_id is not null and (resource_id in(select id from app.campaigns where company_id=$1) or resource_id=any($2::uuid[]))",
-          [company, fixture.people.map((row) => row.contactId)],
+          "delete from app.audit_events where member_id=$3::uuid or (correlation_id is not null and (resource_id in(select id from app.campaigns where company_id=$1) or resource_id=any($2::uuid[])))",
+          [
+            company,
+            fixture.people.map((row) => row.contactId),
+            fixture.memberId,
+          ],
         );
         await owner.query(
           "delete from app.contact_bounce_applications where person_id in(select id from app.people where id=any($1::uuid[]))",
@@ -708,6 +720,44 @@ export async function verifySequenceReleaseConcurrency(
         await owner.query(
           "delete from app.send_release_batch_members where release_batch_id in(select id from app.send_release_batches where company_id=$1)",
           [company],
+        );
+        await owner.query(
+          `delete from app.operator_tasks
+           where dedupe_key=any(
+             select unnest(array[
+               'enrollment_stop_unconfirmed:'||transition_id,
+               'enrollment_control_permanent:'||transition_id
+             ])
+             from unnest($1::uuid[]) as transition(transition_id)
+           )`,
+          [transitionIds],
+        );
+        await owner.query(
+          `delete from app.provider_campaign_control_requests
+           where subject_kind='enrollment_control_transition'
+             and subject_id=any($1::uuid[])`,
+          [transitionIds],
+        );
+        await owner.query(
+          `delete from app.idempotency_records
+           where scope='provider_effect:instantly'
+             and idempotency_key=any(
+               select 'v1|instantly_lead_stop|'||transition_id
+               from unnest($1::uuid[]) as transition(transition_id)
+             )`,
+          [transitionIds],
+        );
+        await owner.query(
+          "delete from app.outbox_events where aggregate_type='enrollment_control_transition' and aggregate_id=any($1::uuid[])",
+          [transitionIds],
+        );
+        await owner.query(
+          "delete from app.enrollment_holds where source_transition_id=any($1::uuid[]) or sequence_enrollment_id in(select id from app.sequence_enrollments where company_id=$2::uuid)",
+          [transitionIds, company],
+        );
+        await owner.query(
+          "delete from app.enrollment_control_transitions where id=any($1::uuid[])",
+          [transitionIds],
         );
         await owner.query(
           "delete from app.sequence_enrollments where company_id=$1",
@@ -824,6 +874,31 @@ export async function verifySequenceReleaseConcurrency(
         await owner.query("set local role provena_migrator");
       }
       await owner.query("commit");
+      const fixtureResidue = await owner.query<{ count: string }>(
+        `select (
+          (select count(*) from app.audit_events where member_id=any($1::uuid[])) +
+          (select count(*) from app.members where id=any($1::uuid[])) +
+          (select count(*) from auth.users where id=any($2::uuid[])) +
+          (select count(*) from app.companies where id=any($3::uuid[])) +
+          (select count(*) from app.roles where id=any($4::uuid[])) +
+          (select count(*) from app.campaigns where id=any($5::uuid[])) +
+          (select count(*) from app.enrollment_control_transitions where id=any($6::uuid[])) +
+          (select count(*) from app.enrollment_holds where source_transition_id=any($6::uuid[])) +
+          (select count(*) from app.provider_campaign_control_requests
+            where subject_kind='enrollment_control_transition' and subject_id=any($6::uuid[])) +
+          (select count(*) from app.outbox_events
+            where aggregate_type='enrollment_control_transition' and aggregate_id=any($6::uuid[]))
+        )::text as count`,
+        [
+          fixtures.map((fixture) => fixture.memberId),
+          fixtures.map((fixture) => fixture.authId),
+          fixtures.map((fixture) => fixture.companyId),
+          fixtures.map((fixture) => fixture.roleId),
+          fixtures.map((fixture) => fixture.campaignId),
+          cleanedTransitionIds,
+        ],
+      );
+      assert.equal(fixtureResidue.rows[0]?.count, "0");
     }
     await Promise.all([owner.end(), first.end(), second.end(), web.end()]);
   }
