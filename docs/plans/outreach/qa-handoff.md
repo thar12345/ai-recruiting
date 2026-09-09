@@ -126,6 +126,7 @@ fixtures and must pass without a real provider.
    pnpm --filter @provena/web exec playwright test \
      e2e/outreach-publish.spec.ts \
      e2e/outreach-members.spec.ts \
+     e2e/heyreach-export.spec.ts \
      e2e/settings-enrichment.spec.ts
    ```
 
@@ -170,6 +171,9 @@ fixtures and must pass without a real provider.
    pnpm test:integration
    pnpm test:enrollment-control-concurrency
    pnpm test:sending-observation-concurrency
+   pnpm exec tsx scripts/local/verify-reply-handoff-concurrency.ts \
+     --database-port=54322 \
+     --confirm-disposable-local
    ```
 
    If a listed script is not present at the recorded SHA, mark it `not present`

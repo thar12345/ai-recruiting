@@ -161,11 +161,13 @@ one membership is email-eligible; the Launch card distinguishes no candidates,
 those still finding an email and those without a verified email using protected
 whole-campaign counts. Once a campaign is launched the same card reports the
 stored campaign state — launched, paused, or stopped because the Role was
-archived — and says plainly that no release, send or delivery is recorded,
-because none is. Although the protected launch, pause and resume functions are
-installed, their public Server Actions and controls fail closed until the
-matching campaign release consumer and recovery path are deployed. Retiring is
-refused once a mailbox has sent and
+archived — and says plainly when no release, send or delivery is recorded.
+The protected launch, pause and resume functions, their public Server Actions
+and controls, and the matching campaign release consumer and recovery path are
+checked. The public controls still fail closed behind the code-level campaign
+runtime gate; activating that gate and the independently default-off provider
+workers remains an environment-owned release decision. Retiring is refused once
+a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
@@ -500,8 +502,9 @@ sheets. Missing sibling details are explicitly unavailable, and archived history
 has no mutation controls. The protected campaign-wide HeyReach operand counts
 current LinkedIn-only Memberships with no export-row lineage independently of
 pagination; bounced manual exports and repeat exports do not alter that count.
-There is still no public Publish action, production candidate creation command
-or sending path. The registered enrichment parent and child
+The protected public Publish action on the Members card writes this durable
+intent and contacts no provider in its transaction. There is still no production
+candidate creation command or enabled sending path. The registered enrichment parent and child
 are described below. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
