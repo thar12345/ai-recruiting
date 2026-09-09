@@ -220,6 +220,7 @@ select is(
       'strategy_ai_submission_policies',
       'enrichment_policy',
       'sourcing_batch_runtime_policy',
+      'sourcing_evaluation_call_permits',
       'sourcing_scoring_cost_policies'
     )
       and not pg_catalog.has_table_privilege(
@@ -242,6 +243,7 @@ select is(
       'strategy_ai_submission_policies',
       'enrichment_policy',
       'sourcing_batch_runtime_policy',
+      'sourcing_evaluation_call_permits',
       'sourcing_scoring_cost_policies'
     )
       and not exists (
