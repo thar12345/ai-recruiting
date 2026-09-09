@@ -690,6 +690,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["enrich-publication-v1", 1\]/u);
   assert.match(sync, /\["evaluate-sourcing-result-v1", 1\]/u);
   assert.match(sync, /\["evaluate-sourcing-result-v1-failure", 1\]/u);
+  assert.match(sync, /\["execute-candidate-import-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1-failure", 1\]/u);
   assert.match(sync, /\["execute-sourcing-run-v1", 1\]/u);

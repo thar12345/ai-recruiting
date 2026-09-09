@@ -622,6 +622,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["enrich-publication-v1", 1\]/u);
   assert.match(sync, /\["evaluate-sourcing-result-v1", 1\]/u);
   assert.match(sync, /\["evaluate-sourcing-result-v1-failure", 1\]/u);
+  assert.match(sync, /\["execute-candidate-import-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1-failure", 1\]/u);
   assert.match(sync, /\["execute-sourcing-run-v1", 1\]/u);
@@ -817,6 +818,7 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(verification, /\["dispatch-a3-company-brain-outbox-v1",\s*2\]/u);
   assert.match(verification, /\["dispatch-a4-strategy-outbox-v1",\s*2\]/u);
   assert.match(verification, /\["dispatch-a5-sourcing-outbox-v1",\s*2\]/u);
+  assert.match(verification, /\["execute-candidate-import-v1",\s*1\]/u);
   assert.match(verification, /\["execute-sourcing-run-v1",\s*1\]/u);
   assert.match(verification, /\["execute-sourcing-run-v1-failure",\s*1\]/u);
   assert.match(verification, /\["generate-company-brain-v1",\s*1\]/u);
