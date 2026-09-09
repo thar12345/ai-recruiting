@@ -1,6 +1,25 @@
 // Browser-safe schemas and data contracts are exported from this boundary.
 export {};
 export {
+  sourcingRunHistorySchema,
+  sourcingRunResultCriterionEvaluationSchema,
+  sourcingRunResultEvaluationSchema,
+  sourcingRunResultProfileSchema,
+  sourcingRunResultsCandidateSchema,
+  sourcingRunResultsPageSchema,
+  sourcingRunResultsRowSchema,
+  type SourcingRunHistory,
+  type SourcingRunHistoryItem,
+  type SourcingRunResultCriterionEvaluation,
+  type SourcingRunResultEducation,
+  type SourcingRunResultEmployment,
+  type SourcingRunResultEvaluation,
+  type SourcingRunResultProfile,
+  type SourcingRunResultsCandidate,
+  type SourcingRunResultsPage,
+  type SourcingRunResultsRow,
+} from "./sourcing-surface.ts";
+export {
   activateRoleForSourcingRequestSchema,
   exactSourcingStrategyIdentitySchema,
   reviewedIanaTimeZoneSchema,

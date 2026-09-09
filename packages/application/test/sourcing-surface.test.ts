@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   confirmRecentContactOverride,
+  loadSourcingRunHistory,
+  loadSourcingRunResultsPage,
   loadSourcingSurfaceSnapshot,
   surfaceSourcingRunResults,
   type ConfirmRecentContactOverrideCommand,
+  type SourcingSurfaceReadStore,
   type SourcingSurfaceSnapshot,
 } from "../src/index.ts";
 
@@ -15,6 +18,22 @@ const actor = Object.freeze({
   actorAuthUserId: id("1"),
   actorMemberId: id("2"),
 });
+
+function readStore(
+  loadSourcingSurfaceSnapshot: SourcingSurfaceReadStore["loadSourcingSurfaceSnapshot"],
+): SourcingSurfaceReadStore {
+  return {
+    loadSourcingRunHistory: vi.fn(async () => ({
+      outcome: "not_found" as const,
+      schemaVersion: 1 as const,
+    })),
+    loadSourcingRunResultsPage: vi.fn(async () => ({
+      outcome: "no_runs" as const,
+      schemaVersion: 1 as const,
+    })),
+    loadSourcingSurfaceSnapshot,
+  };
+}
 
 const snapshot: SourcingSurfaceSnapshot = Object.freeze({
   companyId: id("3"),
@@ -84,6 +103,37 @@ const overrideCommand: ConfirmRecentContactOverrideCommand = Object.freeze({
 });
 
 describe("Sourcing surface application", () => {
+  it("loads protected history and never calls the port for malformed pagination", async () => {
+    const history = vi.fn().mockResolvedValue({
+      history: {
+        companyId: id("3"),
+        latestRunId: null,
+        roleId: id("10"),
+        runs: [],
+        schemaVersion: 1,
+        truncated: false,
+      },
+      outcome: "ready",
+      schemaVersion: 1,
+    });
+    const store = {
+      ...readStore(vi.fn()),
+      loadSourcingRunHistory: history,
+    };
+    await expect(
+      loadSourcingRunHistory(store, { ...actor, roleId: id("10") }),
+    ).resolves.toMatchObject({ outcome: "ready", history: { runs: [] } });
+    await expect(
+      loadSourcingRunResultsPage(store, {
+        ...actor,
+        page: 0,
+        roleId: id("10"),
+        runId: null,
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(store.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+  });
+
   it("loads an exact protected snapshot", async () => {
     const load = vi.fn().mockResolvedValue({
       outcome: "ready",
@@ -91,10 +141,11 @@ describe("Sourcing surface application", () => {
       snapshot,
     });
     await expect(
-      loadSourcingSurfaceSnapshot(
-        { loadSourcingSurfaceSnapshot: load },
-        { ...actor, roleId: snapshot.roleId, runId: snapshot.run.id },
-      ),
+      loadSourcingSurfaceSnapshot(readStore(load), {
+        ...actor,
+        roleId: snapshot.roleId,
+        runId: snapshot.run.id,
+      }),
     ).resolves.toEqual({ outcome: "ready", schemaVersion: 1, snapshot });
     expect(load).toHaveBeenCalledOnce();
   });
@@ -103,11 +154,13 @@ describe("Sourcing surface application", () => {
     await expect(
       loadSourcingSurfaceSnapshot(
         {
-          loadSourcingSurfaceSnapshot: vi.fn().mockResolvedValue({
-            outcome: "ready",
-            schemaVersion: 1,
-            snapshot: { ...snapshot, results: [{ privateEmail: "hidden" }] },
-          }),
+          ...readStore(
+            vi.fn().mockResolvedValue({
+              outcome: "ready",
+              schemaVersion: 1,
+              snapshot: { ...snapshot, results: [{ privateEmail: "hidden" }] },
+            }),
+          ),
         },
         { ...actor, roleId: snapshot.roleId, runId: snapshot.run.id },
       ),

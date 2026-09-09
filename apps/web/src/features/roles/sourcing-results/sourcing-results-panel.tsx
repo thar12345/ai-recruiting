@@ -6,8 +6,11 @@ import {
   AlertCircleIcon,
   CheckCircle2Icon,
   Clock3Icon,
+  EyeIcon,
   ShieldAlertIcon,
 } from "lucide-react";
+import type { Route } from "next";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 
@@ -125,6 +128,46 @@ function ResultEvidence({
           </AlertDescription>
         </Alert>
       ) : null}
+    </div>
+  );
+}
+
+function EvaluationSummary({
+  result,
+}: Readonly<{ result: SourcingSurfaceResultView }>) {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  const evaluation = result.evaluation;
+  if (evaluation.outcome === "not_applicable") return null;
+  if (!("tier" in evaluation)) {
+    return (
+      <div className="rounded-md border bg-muted/30 p-3 text-sm">
+        <p className="font-medium">{t(`evaluation.${evaluation.outcome}`)}</p>
+        <p className="type-caption text-muted-foreground">
+          {t("evaluation.work", {
+            generation: evaluation.workGeneration,
+            status: evaluation.workStatus,
+          })}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={evaluation.tier === 1 ? "success" : "secondary"}>
+          {t("evaluation.tier", { tier: evaluation.tier })}
+        </Badge>
+        <span className="font-medium">
+          {t("evaluation.score", { score: evaluation.score })}
+        </span>
+        {evaluation.hasLimitedEvidence ? (
+          <Badge variant="warning">{t("evaluation.limited")}</Badge>
+        ) : null}
+        {evaluation.manualReviewRequired ? (
+          <Badge variant="warning">{t("evaluation.manual")}</Badge>
+        ) : null}
+      </div>
+      <p>{evaluation.rankingReason}</p>
     </div>
   );
 }
@@ -360,6 +403,7 @@ function ResultCard({
         </div>
 
         <ResultEvidence result={result} />
+        <EvaluationSummary result={result} />
 
         {canOverride ? (
           <div className="flex justify-end">
@@ -408,6 +452,28 @@ export function SourcingResultsPanelSkeleton() {
   );
 }
 
+export function SourcingSelectionNotFound({
+  roleId,
+}: Readonly<{ roleId: string }>) {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  return (
+    <Card data-slot="sourcing-results-not-found">
+      <CardHeader>
+        <CardTitle>{t("selectionNotFound.title")}</CardTitle>
+        <CardDescription>{t("selectionNotFound.description")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button
+          render={<Link href={`/roles/${roleId}/sourcing`} />}
+          variant="outline"
+        >
+          {t("selectionNotFound.latest")}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function SourcingResultsPanel({
   idempotencyKeys,
   state,
@@ -416,6 +482,27 @@ export function SourcingResultsPanel({
   state: SourcingResultsPanelState;
 }>) {
   const t = useTranslations("Product.Role.sourcing.surface");
+  const format = useFormatter();
+  const run = state.run;
+  const progress = state.progress;
+  const limited = state.results.filter(
+    (result) =>
+      result.evaluation.outcome === "available" &&
+      (result.evaluation.hasLimitedEvidence ||
+        result.evaluation.manualReviewRequired),
+  );
+  const tierThree = state.results.filter(
+    (result) =>
+      result.evaluation.outcome === "available" &&
+      result.evaluation.tier === 3 &&
+      !result.evaluation.hasLimitedEvidence &&
+      !result.evaluation.manualReviewRequired,
+  );
+  const primary = state.results.filter(
+    (result) => !limited.includes(result) && !tierThree.includes(result),
+  );
+  const pageHref = (page: number) =>
+    `/roles/${state.roleId}/sourcing?runId=${run?.id ?? ""}&resultsPage=${page}` as Route;
   return (
     <Card
       aria-labelledby="sourcing-live-results-title"
@@ -429,15 +516,15 @@ export function SourcingResultsPanel({
         </CardTitle>
         <CardDescription>{t("description")}</CardDescription>
         <CardAction>
-          {state.run === null ? null : (
+          {run === null ? null : (
             <Badge variant="secondary">
-              {t("run", { number: state.run.number })}
+              {t("run", { number: run.number })}
             </Badge>
           )}
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {state.run === null ? (
+        {run === null ? (
           <div className="rounded-lg border border-dashed p-4">
             <p className="font-medium">{t("empty.title")}</p>
             <p className="text-sm text-muted-foreground">
@@ -446,35 +533,275 @@ export function SourcingResultsPanel({
           </div>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {t("summary", {
-                excluded: state.counts.excluded,
-                reviewable: state.counts.reviewable,
-                total: state.counts.total,
-              })}
-            </p>
+            <div className="grid gap-3 rounded-lg border p-4 lg:grid-cols-3">
+              <div>
+                <p className="type-label">{t("metadata.request")}</p>
+                <p className="text-sm">
+                  {t("metadata.requestValue", {
+                    date: format.dateTime(
+                      new Date(run.createdAt),
+                      "shortDateTime",
+                    ),
+                    requested: run.requestedBatchSize,
+                    source: t(`sources.${run.source}`),
+                  })}
+                </p>
+              </div>
+              <div>
+                <p className="type-label">{t("metadata.completion")}</p>
+                <p className="text-sm">
+                  {t("metadata.completionValue", {
+                    revision: run.completionRevision,
+                    status: t(`statuses.${run.status}`),
+                  })}
+                </p>
+              </div>
+              <div>
+                <p className="type-label">{t("metadata.provenance")}</p>
+                <p className="text-sm">
+                  {t("metadata.provenanceValue", {
+                    company: run.provenance.companyBrainCurrent
+                      ? t("provenance.current")
+                      : t("provenance.historical"),
+                    role: run.provenance.roleBrainCurrent
+                      ? t("provenance.current")
+                      : t("provenance.historical"),
+                    strategy: run.provenance.strategyCurrent
+                      ? t("provenance.current")
+                      : t("provenance.historical"),
+                  })}
+                </p>
+              </div>
+            </div>
+
+            {progress === null ? (
+              <Alert variant="warning">
+                <AlertCircleIcon aria-hidden="true" />
+                <AlertTitle>{t("totalsUnavailable.title")}</AlertTitle>
+                <AlertDescription>
+                  {t("totalsUnavailable.description")}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded-lg border p-4" aria-live="polite">
+                  <p className="font-medium">{t("totals.title")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("totals.results", {
+                      eligible: progress.counts.eligible,
+                      pending:
+                        progress.counts.scoring.pending +
+                        progress.counts.scoring.processing,
+                      returned: progress.counts.returned,
+                      scored: progress.counts.scoring.succeeded,
+                    })}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("totals.tiers", {
+                      tier1: progress.counts.tier1,
+                      tier2: progress.counts.tier2,
+                      tier3: progress.counts.tier3,
+                    })}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-4">
+                  <p className="font-medium">{t("reviewability.title")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("reviewability.summary", {
+                      historical: progress.counts.qualified,
+                      reviewable: progress.currentReviewability.reviewable,
+                      suppressed:
+                        progress.currentReviewability.suppressedSinceCompletion,
+                    })}
+                  </p>
+                  <p className="type-caption text-muted-foreground">
+                    {t("reviewability.description")}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-4 md:col-span-2">
+                  <p className="font-medium">{t("exclusionAudit.title")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("exclusionAudit.summary", {
+                      duplicate: progress.counts.exclusions.duplicate,
+                      identity: progress.counts.exclusions.identityConflict,
+                      recent: progress.counts.exclusions.recentContact,
+                      suppressed: progress.counts.exclusions.suppressed,
+                      total: progress.counts.exclusions.total,
+                    })}
+                  </p>
+                </div>
+                <div className="rounded-lg border p-4 md:col-span-2">
+                  <p className="font-medium">{t("cost.title")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("cost.summary", {
+                      scoringActual: progress.cost.scoring.measuredMilliUsd,
+                      scoringAuthorized:
+                        progress.cost.scoring.authorizedMilliUsd,
+                      searchActual: progress.cost.search.measuredMilliCredits,
+                      searchAuthorized:
+                        progress.cost.search.authorizedMilliCredits,
+                    })}
+                  </p>
+                  {progress.cost.search.unknownMaximumMilliCredits > 0 ||
+                  progress.cost.scoring.unknownMaximumMilliUsd > 0 ? (
+                    <p className="type-caption text-muted-foreground">
+                      {t("cost.unknown", {
+                        scoring: progress.cost.scoring.unknownMaximumMilliUsd,
+                        search: progress.cost.search.unknownMaximumMilliCredits,
+                      })}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                {t("pageSummary", {
+                  page: state.page.number,
+                  pages: state.page.totalPages,
+                  total: state.page.totalRows,
+                })}
+              </p>
+              <Button
+                render={
+                  <Link
+                    href={
+                      `/roles/${state.roleId}/review?runId=${run.id}` as Route
+                    }
+                  />
+                }
+              >
+                <EyeIcon aria-hidden="true" />
+                {t("review")}
+              </Button>
+            </div>
+
             {state.results.length === 0 &&
             state.identityConflicts.length === 0 ? (
               <div className="rounded-lg border border-dashed p-4">
-                <p className="font-medium">{t("pending.title")}</p>
+                <p className="font-medium">
+                  {progress !== null && progress.counts.returned > 0
+                    ? t("emptyBatch.title")
+                    : run.status === "completed"
+                      ? t("zeroMatches.title")
+                      : t("pending.title")}
+                </p>
                 <p className="text-sm text-muted-foreground">
-                  {t("pending.description")}
+                  {progress !== null && progress.counts.returned > 0
+                    ? t("emptyBatch.description")
+                    : run.status === "completed"
+                      ? t("zeroMatches.description")
+                      : t("pending.description")}
                 </p>
               </div>
             ) : (
-              <ul className="grid gap-3 lg:grid-cols-2">
-                {state.identityConflicts.map((conflict) => (
-                  <IdentityConflictCard conflict={conflict} key={conflict.id} />
-                ))}
-                {state.results.map((result) => (
-                  <ResultCard
-                    idempotencyKey={idempotencyKeys[result.resultId]}
-                    key={result.resultId}
-                    result={result}
-                  />
-                ))}
-              </ul>
+              <div className="flex flex-col gap-5">
+                {limited.length === 0 ? null : (
+                  <section aria-labelledby="limited-evidence-title">
+                    <h3
+                      className="mb-2 font-semibold"
+                      id="limited-evidence-title"
+                    >
+                      {t("groups.limited", { count: limited.length })}
+                    </h3>
+                    <p className="mb-3 text-sm text-muted-foreground">
+                      {t("groups.limitedDescription")}
+                    </p>
+                    <ul className="grid gap-3 lg:grid-cols-2">
+                      {limited.map((result) => (
+                        <ResultCard
+                          idempotencyKey={idempotencyKeys[result.resultId]}
+                          key={result.resultId}
+                          result={result}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {primary.length === 0 ? null : (
+                  <section aria-labelledby="ranked-results-title">
+                    <h3
+                      className="mb-3 font-semibold"
+                      id="ranked-results-title"
+                    >
+                      {t("groups.ranked", { count: primary.length })}
+                    </h3>
+                    <ul className="grid gap-3 lg:grid-cols-2">
+                      {primary.map((result) => (
+                        <ResultCard
+                          idempotencyKey={idempotencyKeys[result.resultId]}
+                          key={result.resultId}
+                          result={result}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {tierThree.length === 0 ? null : (
+                  <details className="rounded-lg border p-4">
+                    <summary className="cursor-pointer font-semibold">
+                      {t("groups.tierThree", { count: tierThree.length })}
+                    </summary>
+                    <ul className="mt-3 grid gap-3 lg:grid-cols-2">
+                      {tierThree.map((result) => (
+                        <ResultCard
+                          idempotencyKey={idempotencyKeys[result.resultId]}
+                          key={result.resultId}
+                          result={result}
+                        />
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {state.identityConflicts.length === 0 ? null : (
+                  <section aria-labelledby="identity-conflicts-title">
+                    <h3
+                      className="mb-3 font-semibold"
+                      id="identity-conflicts-title"
+                    >
+                      {t("groups.identity", {
+                        count: state.identityConflicts.length,
+                      })}
+                    </h3>
+                    <ul className="grid gap-3 lg:grid-cols-2">
+                      {state.identityConflicts.map((conflict) => (
+                        <IdentityConflictCard
+                          conflict={conflict}
+                          key={conflict.id}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </div>
             )}
+
+            {state.page.totalPages > 1 ? (
+              <nav
+                aria-label={t("pagination.label")}
+                className="flex items-center justify-between gap-3"
+              >
+                {state.page.number > 1 ? (
+                  <Button
+                    render={<Link href={pageHref(state.page.number - 1)} />}
+                    variant="outline"
+                  >
+                    {t("pagination.previous")}
+                  </Button>
+                ) : (
+                  <span />
+                )}
+                {state.page.number < state.page.totalPages ? (
+                  <Button
+                    render={<Link href={pageHref(state.page.number + 1)} />}
+                    variant="outline"
+                  >
+                    {t("pagination.next")}
+                  </Button>
+                ) : null}
+              </nav>
+            ) : null}
           </>
         )}
       </CardContent>

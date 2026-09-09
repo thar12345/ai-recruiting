@@ -8,6 +8,7 @@ import {
 import { settleLatestStrategyJob } from "./strategy-harness-client";
 import {
   readSourcingRunFixtureEvidence,
+  seedSourcingResultEvidence,
   withSourcingRunCapabilityFixture,
 } from "./sourcing-run-fixture";
 import { createSyntheticPendingSourcingRun } from "./sourcing-run-harness-client";
@@ -189,5 +190,61 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     await expect(
       resultsPanel.getByText(surface.pending.title, { exact: true }),
     ).toBeVisible();
+
+    const evidence = await seedSourcingResultEvidence(
+      fixture.roleId,
+      created.runId,
+    );
+    await page.reload();
+    await expect(
+      page.getByRole("heading", {
+        level: 2,
+        name: englishMessages.Product.Role.sourcing.history.title,
+      }),
+    ).toBeVisible();
+    await expect(resultsPanel.getByText(evidence.tierOneName)).toBeVisible();
+    await expect(resultsPanel.getByText(evidence.limitedName)).toBeVisible();
+    const tierThree = resultsPanel.getByText(evidence.ordinaryTierThreeName);
+    await expect(tierThree).toBeHidden();
+    await resultsPanel
+      .getByText(
+        englishMessages.Product.Role.sourcing.surface.groups.tierThree.replace(
+          "{count, number}",
+          "1",
+        ),
+        { exact: true },
+      )
+      .click();
+    await expect(tierThree).toBeVisible();
+
+    await resultsPanel
+      .getByRole("link", { name: surface.review, exact: true })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(
+        `/roles/${fixture.roleId}/review\\?runId=${created.runId}$`,
+        "u",
+      ),
+    );
+    await expect(page.getByText(evidence.tierOneName)).toBeVisible();
+    await expect(
+      page.getByText("Strong persisted outbound evidence."),
+    ).toBeVisible();
+    await expect(page.getByText("employment.current.0.title")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Reject" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Skip" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /LinkedIn/u })).toHaveCount(0);
+    await expect(
+      page.getByRole("link", {
+        name: englishMessages.Product.Role.sourcing.review.back.replace(
+          "{run, number}",
+          "1",
+        ),
+      }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${fixture.roleId}/sourcing?runId=${created.runId}&resultsPage=1`,
+    );
   });
 });

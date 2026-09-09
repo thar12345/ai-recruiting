@@ -507,6 +507,10 @@ function databaseHandle(
     loadSourcingEvaluationAttemptState: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    loadSourcingRunHistory: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingRunResultsPage: vi
+      .fn()
+      .mockResolvedValue({ outcome: "no_runs" }),
   } satisfies Database;
 }
 

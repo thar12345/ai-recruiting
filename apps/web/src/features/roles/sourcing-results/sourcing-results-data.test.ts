@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
-  loadSummary: vi.fn(),
-  loadSurface: vi.fn(),
+  loadPage: vi.fn(),
+  loadProgress: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
@@ -16,8 +16,8 @@ vi.mock("@provena/application", async (load) => {
   const actual = await load<typeof import("@provena/application")>();
   return {
     ...actual,
-    loadSourcingRunSummary: mocks.loadSummary,
-    loadSourcingSurfaceSnapshot: mocks.loadSurface,
+    loadSourcingRunProgress: mocks.loadProgress,
+    loadSourcingRunResultsPage: mocks.loadPage,
   };
 });
 vi.mock("@provena/config/web-server", () => ({
@@ -32,20 +32,49 @@ vi.mock("@/observability", () => ({ webLogger: { error: vi.fn() } }));
 
 import { loadSourcingResultsPanelData } from "./sourcing-results-data";
 
+const id = (suffix: string) =>
+  `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
+
 const ids = {
-  auth: "00000000-0000-4000-8000-000000000001",
-  company: "00000000-0000-4000-8000-000000000002",
-  member: "00000000-0000-4000-8000-000000000003",
-  role: "00000000-0000-4000-8000-000000000004",
-  run: "00000000-0000-4000-8000-000000000005",
+  auth: id("1"),
+  company: id("2"),
+  member: id("3"),
+  role: id("4"),
+  run: id("5"),
+  strategy: id("6"),
 } as const;
 
-function readySummary(latestRun: Record<string, unknown> | null) {
+function readyPage() {
   return {
-    latestRun,
     outcome: "ready",
-    roleId: ids.role,
-    roleStatus: "active",
+    page: {
+      company: { id: ids.company, name: "Acme" },
+      page: { number: 1, size: 50, totalPages: 0, totalRows: 0 },
+      role: { id: ids.role, title: "VP Sales" },
+      rows: [],
+      run: {
+        companyBrainVersionId: null,
+        completedAt: null,
+        completionRevision: 1,
+        createdAt: "2026-09-08T16:00:00.000Z",
+        failureCode: null,
+        id: ids.run,
+        isLatest: true,
+        provenance: {
+          companyBrainCurrent: false,
+          roleBrainCurrent: true,
+          strategyCurrent: true,
+        },
+        requestedBatchSize: 100,
+        roleBrainVersionId: ids.role,
+        runNumber: 3,
+        source: "crust_search",
+        startedAt: null,
+        status: "running",
+        strategyVersionId: ids.strategy,
+      },
+      schemaVersion: 1,
+    },
     schemaVersion: 1,
   };
 }
@@ -54,6 +83,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.close.mockResolvedValue(undefined);
   mocks.createDatabase.mockReturnValue({ close: mocks.close });
+  mocks.loadProgress.mockResolvedValue({ outcome: "unavailable" });
   mocks.requireActiveMember.mockResolvedValue({
     authUserId: ids.auth,
     id: ids.member,
@@ -61,89 +91,77 @@ beforeEach(() => {
 });
 
 describe("loadSourcingResultsPanelData", () => {
-  it("loads the exact latest Run and projects its independent snapshot", async () => {
-    mocks.loadSummary.mockResolvedValue(
-      readySummary({ id: ids.run, runNumber: 3 }),
-    );
-    mocks.loadSurface.mockResolvedValue({
-      outcome: "ready",
-      schemaVersion: 1,
-      snapshot: {
-        companyId: ids.company,
-        identityConflicts: [],
-        results: [],
-        roleId: ids.role,
-        run: {
-          id: ids.run,
-          isLatest: true,
-          runNumber: 3,
-          source: "crust_search",
-          status: "running",
-        },
-        schemaVersion: 1,
-      },
-    });
-
+  it("loads latest only when the URL has no explicit Run", async () => {
+    mocks.loadPage.mockResolvedValue(readyPage());
     await expect(loadSourcingResultsPanelData(ids.role)).resolves.toMatchObject(
       {
         panel: {
-          counts: { excluded: 0, reviewable: 0, total: 0 },
-          identityConflicts: [],
-          results: [],
+          page: { totalRows: 0 },
+          progress: null,
           run: { id: ids.run, number: 3, status: "running" },
         },
         status: "loaded",
       },
     );
-    expect(mocks.loadSurface).toHaveBeenCalledWith(expect.anything(), {
+    expect(mocks.loadPage).toHaveBeenCalledWith(expect.anything(), {
+      actorAuthUserId: ids.auth,
+      actorMemberId: ids.member,
+      page: 1,
+      roleId: ids.role,
+      runId: null,
+    });
+    expect(mocks.loadProgress).toHaveBeenCalledWith(expect.anything(), {
       actorAuthUserId: ids.auth,
       actorMemberId: ids.member,
       roleId: ids.role,
-      runId: ids.run,
+      sourcingRunId: ids.run,
     });
-    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
-  it("shows a truthful empty state without requesting a fabricated Run", async () => {
-    mocks.loadSummary.mockResolvedValue(readySummary(null));
-
-    await expect(loadSourcingResultsPanelData(ids.role)).resolves.toEqual({
-      panel: {
-        counts: { excluded: 0, reviewable: 0, total: 0 },
-        identityConflicts: [],
-        results: [],
-        roleId: ids.role,
-        run: null,
-      },
-      status: "loaded",
-    });
-    expect(mocks.loadSurface).not.toHaveBeenCalled();
+  it("does not query or substitute latest for a malformed explicit Run", async () => {
+    await expect(
+      loadSourcingResultsPanelData(ids.role, {
+        explicit: true,
+        page: 1,
+        runId: null,
+      }),
+    ).resolves.toEqual({ status: "selection_not_found" });
+    expect(mocks.loadPage).not.toHaveBeenCalled();
   });
 
-  it("treats an unavailable safety read as unavailable rather than zero", async () => {
-    mocks.loadSummary.mockResolvedValue(
-      readySummary({ id: ids.run, runNumber: 1 }),
-    );
-    mocks.loadSurface.mockResolvedValue({ outcome: "unavailable" });
-
+  it("shows a truthful empty state for a Role without Runs", async () => {
+    mocks.loadPage.mockResolvedValue({ outcome: "no_runs", schemaVersion: 1 });
     await expect(loadSourcingResultsPanelData(ids.role)).resolves.toMatchObject(
       {
-        correlationId: expect.any(String),
-        status: "unavailable",
+        panel: { progress: null, results: [], run: null },
+        status: "loaded",
       },
     );
   });
 
-  it("preserves the authorization redirect outside the availability boundary", async () => {
+  it("keeps an explicit foreign Run as controlled not-found", async () => {
+    mocks.loadPage.mockResolvedValue({
+      outcome: "not_found",
+      schemaVersion: 1,
+    });
+    await expect(
+      loadSourcingResultsPanelData(ids.role, {
+        explicit: true,
+        page: 2,
+        runId: ids.run,
+      }),
+    ).resolves.toEqual({ status: "selection_not_found" });
+  });
+
+  it("preserves authorization redirect outside the availability boundary", async () => {
     const signal = new Error("redirect-signal");
-    mocks.loadSummary.mockResolvedValue({
+    mocks.loadPage.mockResolvedValue({
       outcome: "forbidden",
       schemaVersion: 1,
     });
     mocks.redirect.mockImplementationOnce(() => {
       throw signal;
     });
-
     await expect(loadSourcingResultsPanelData(ids.role)).rejects.toBe(signal);
     expect(mocks.close).toHaveBeenCalledOnce();
   });

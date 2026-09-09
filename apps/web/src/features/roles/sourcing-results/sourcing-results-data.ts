@@ -3,10 +3,10 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
-  loadSourcingRunSummary,
-  loadSourcingSurfaceSnapshot,
-  type LoadSourcingRunSummaryResult,
-  type LoadSourcingSurfaceSnapshotResult,
+  loadSourcingRunProgress,
+  loadSourcingRunResultsPage,
+  type LoadSourcingRunProgressResult,
+  type LoadSourcingRunResultsPageResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -20,49 +20,64 @@ import {
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { webLogger } from "@/observability";
 
-type SurfaceInputs = Readonly<{
-  summary: LoadSourcingRunSummaryResult;
-  surface: LoadSourcingSurfaceSnapshotResult | null;
+export type SourcingResultsSelection = Readonly<{
+  explicit: boolean;
+  page: number;
+  runId: string | null;
+}>;
+
+type ResultInputs = Readonly<{
+  page: LoadSourcingRunResultsPageResult;
+  progress: LoadSourcingRunProgressResult | null;
 }>;
 
 function projectLoaded(
   roleId: string,
-  inputs: SurfaceInputs,
+  inputs: ResultInputs,
   correlationId: string,
 ): SourcingResultsSlotState {
-  const { summary, surface } = inputs;
-  if (summary.outcome === "forbidden" || surface?.outcome === "forbidden") {
+  if (
+    inputs.page.outcome === "forbidden" ||
+    inputs.progress?.outcome === "forbidden"
+  ) {
     redirect("/not-authorized");
   }
-  if (summary.outcome === "not_found") {
-    return Object.freeze({ status: "not_found" as const });
+  if (inputs.page.outcome === "not_found") {
+    return Object.freeze({ status: "selection_not_found" as const });
   }
-  if (summary.outcome !== "ready") {
-    return Object.freeze({ correlationId, status: "unavailable" as const });
-  }
-  if (summary.latestRun === null) {
+  if (inputs.page.outcome === "no_runs") {
     return Object.freeze({
       panel: emptySourcingResultsPanel(roleId),
       status: "loaded" as const,
     });
   }
-  if (surface?.outcome !== "ready") {
+  if (inputs.page.outcome !== "ready") {
     return Object.freeze({ correlationId, status: "unavailable" as const });
   }
+  const progress =
+    inputs.progress?.outcome === "available" ? inputs.progress.progress : null;
   return Object.freeze({
-    panel: projectSourcingResultsPanel(surface.snapshot),
+    panel: projectSourcingResultsPanel(inputs.page.page, progress),
     status: "loaded" as const,
   });
 }
 
-/** Load the latest Run identity first, then its independent safety projection. */
+/** Load one exact page and its durable totals; null Run means latest in SQL. */
 export async function loadSourcingResultsPanelData(
   roleId: string,
+  selection: SourcingResultsSelection = Object.freeze({
+    explicit: false,
+    page: 1,
+    runId: null,
+  }),
 ): Promise<SourcingResultsSlotState> {
   const actor = await requireActiveMember();
+  if (selection.explicit && selection.runId === null) {
+    return Object.freeze({ status: "selection_not_found" as const });
+  }
   const correlationId = randomUUID();
   let database: Database | undefined;
-  let inputs: SurfaceInputs;
+  let inputs: ResultInputs;
   try {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
@@ -72,15 +87,20 @@ export async function loadSourcingResultsPanelData(
       actorMemberId: actor.id,
       roleId,
     });
-    const summary = await loadSourcingRunSummary(database, actorCommand);
-    const surface =
-      summary.outcome === "ready" && summary.latestRun !== null
-        ? await loadSourcingSurfaceSnapshot(database, {
+    const page = await loadSourcingRunResultsPage(database, {
+      ...actorCommand,
+      page: selection.page,
+      roleId,
+      runId: selection.runId,
+    });
+    const progress =
+      page.outcome === "ready"
+        ? await loadSourcingRunProgress(database, {
             ...actorCommand,
-            runId: summary.latestRun.id,
+            sourcingRunId: page.page.run.id,
           })
         : null;
-    inputs = { summary, surface };
+    inputs = { page, progress };
   } catch {
     webLogger.error(
       { correlation_id: correlationId },

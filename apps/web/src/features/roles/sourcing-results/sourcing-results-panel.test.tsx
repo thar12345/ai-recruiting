@@ -33,6 +33,25 @@ const ids = {
   run: "00000000-0000-4000-8000-000000000009",
 } as const;
 
+const unavailableFact = (fieldId: string) => ({
+  availability: "absent" as const,
+  fieldId,
+  value: null,
+});
+
+const emptyProfile = {
+  collections: {
+    currentEmploymentTruncated: false,
+    educationTruncated: false,
+    pastEmploymentTruncated: false,
+  },
+  currentEmployment: [],
+  education: [],
+  pastEmployment: [],
+  photoState: "unavailable" as const,
+  profileSummary: unavailableFact("basic_profile.profile_summary"),
+};
+
 function recentResult(
   overrides: Partial<SourcingSurfaceResultView> = {},
 ): SourcingSurfaceResultView {
@@ -44,6 +63,7 @@ function recentResult(
     currentSuppressed: false,
     currentTitle: "VP Sales",
     displayName: "Alex Rivera",
+    evaluation: { outcome: "not_applicable" },
     exclusionReason: "recent_contact_other_role",
     headline: "Revenue leader",
     immutableEligibility: "recent_contact",
@@ -54,6 +74,8 @@ function recentResult(
       recentMessageId: ids.message,
     },
     personId: ids.person,
+    profile: emptyProfile,
+    providerRank: 1,
     recentContact: {
       channel: "email",
       checkedAt: "2026-09-08T16:00:00.000Z",
@@ -66,17 +88,41 @@ function recentResult(
     resultId: ids.result,
     roleId: ids.role,
     runId: ids.run,
+    reviewDisposition: "not_reviewable",
     ...overrides,
   };
 }
 
 function state(result = recentResult()): SourcingResultsPanelState {
   return {
-    counts: { excluded: 1, reviewable: 0, total: 1 },
+    companyName: "Acme",
     identityConflicts: [],
+    page: { number: 1, totalPages: 1, totalRows: 1 },
+    progress: null,
     results: [result],
     roleId: ids.role,
-    run: { id: ids.run, isLatest: true, number: 2, status: "completed" },
+    roleTitle: "VP Sales",
+    run: {
+      companyBrainVersionId: null,
+      completedAt: "2026-09-08T17:00:00.000Z",
+      completionRevision: 1,
+      createdAt: "2026-09-08T16:00:00.000Z",
+      failureCode: null,
+      id: ids.run,
+      isLatest: true,
+      number: 2,
+      provenance: {
+        companyBrainCurrent: true,
+        roleBrainCurrent: true,
+        strategyCurrent: true,
+      },
+      requestedBatchSize: 100,
+      roleBrainVersionId: ids.role,
+      source: "crust_search",
+      startedAt: "2026-09-08T16:01:00.000Z",
+      status: "completed",
+      strategyVersionId: ids.run,
+    },
   };
 }
 
@@ -183,19 +229,49 @@ describe("SourcingResultsPanel", () => {
       <SourcingResultsPanel
         idempotencyKeys={{}}
         state={{
-          counts: { excluded: 0, reviewable: 1, total: 1 },
-          identityConflicts: [],
+          ...state(),
           results: [
             recentResult({
               candidacyId: "00000000-0000-4000-8000-000000000011",
               currentReviewability: "reviewable",
+              evaluation: {
+                allPositiveEvidenceUnknown: false,
+                candidateEvaluationId: ids.idempotency,
+                createdAt: "2026-09-08T17:00:00.000Z",
+                criteria: [
+                  {
+                    criterionId: "relevant_experience",
+                    description: "Relevant leadership experience",
+                    effect: "positive",
+                    evidence: [],
+                    explanation:
+                      "The persisted profile supports the criterion.",
+                    fulfillment: "1",
+                    label: "Relevant experience",
+                    magnitude: 2,
+                    outcome: "matched",
+                    scoreContribution: "20",
+                    severity: "0",
+                  },
+                ],
+                evidenceCoverage: "1",
+                hasLimitedEvidence: false,
+                manualReviewRequired: false,
+                outcome: "available",
+                rankingReason: "Strong relevant experience.",
+                rankingReasonEvidence: [],
+                score: "90",
+                scoringPolicyVersion: 1,
+                thresholdsVersion: 1,
+                tier: 1,
+              },
               exclusionReason: null,
               immutableEligibility: "eligible",
               override: null,
+              reviewDisposition: "pending",
             }),
           ],
-          roleId: ids.role,
-          run: { id: ids.run, isLatest: true, number: 2, status: "evaluating" },
+          run: { ...state().run!, status: "evaluating" },
         }}
       />,
     );
@@ -218,7 +294,7 @@ describe("SourcingResultsPanel", () => {
       <SourcingResultsPanel
         idempotencyKeys={{}}
         state={{
-          counts: { excluded: 1, reviewable: 0, total: 1 },
+          ...state(),
           identityConflicts: [
             {
               displayName: "Conflicting Synthetic Profile",
@@ -227,8 +303,7 @@ describe("SourcingResultsPanel", () => {
             },
           ],
           results: [],
-          roleId: ids.role,
-          run: { id: ids.run, isLatest: true, number: 2, status: "evaluating" },
+          run: { ...state().run!, status: "evaluating" },
         }}
       />,
     );

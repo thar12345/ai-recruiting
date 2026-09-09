@@ -301,6 +301,8 @@ function databaseHandle(
     loadSourcingSearchReceipt: vi.fn(),
     ingestSourcingSearchReceiptChunk: vi.fn(),
     confirmRecentContactOverride: vi.fn(),
+    loadSourcingRunHistory: vi.fn(),
+    loadSourcingRunResultsPage: vi.fn(),
     loadSourcingSurfaceSnapshot: vi.fn(),
     surfaceSourcingRunResults: vi.fn(),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),

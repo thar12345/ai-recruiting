@@ -337,6 +337,12 @@ describe("runtime database client", () => {
       worker.loadSourcingSurfaceSnapshot({} as never),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
+      worker.loadSourcingRunHistory({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunResultsPage({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
       worker.confirmRecentContactOverride({} as never),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).not.toHaveBeenCalled();
@@ -1097,7 +1103,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260909120000",
+        currentRevision: "20260909130000",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);
@@ -1106,7 +1112,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260909120000",
+      currentRevision: "20260909130000",
       minimumRuntimeRevision: "20260908022000",
       status: "compatible",
     });

@@ -7,6 +7,7 @@ import {
   projectCrustCapabilityDiscoveryObservation,
 } from "@provena/application";
 import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
+import { sourcingProfessionalProfileFixtures } from "@provena/testkit";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -19,6 +20,13 @@ export type SourcingRunFixtureEvidence = Readonly<{
   roleStatus: "active" | "archived" | "draft" | "paused";
   roleTimeZone: string;
   runCount: number;
+}>;
+
+export type SourcingResultEvidenceFixture = Readonly<{
+  limitedName: string;
+  ordinaryTierThreeName: string;
+  runId: string;
+  tierOneName: string;
 }>;
 
 function failFixture(): never {
@@ -189,6 +197,214 @@ export async function readSourcingRunFixtureEvidence(
     const row = result.rows[0];
     if (row === undefined) failFixture();
     return Object.freeze(row);
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+/** Seed browser-only persisted score evidence with triggers/FKs disabled locally. */
+export async function seedSourcingResultEvidence(
+  roleId: string,
+  runId: string,
+): Promise<SourcingResultEvidenceFixture> {
+  const owner = new Client({
+    application_name: "provena_e2e_sourcing_result_evidence",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  const tierOneName = "Synthetic Profile Tier One";
+  const limitedName = "Synthetic Limited Evidence Profile";
+  const ordinaryTierThreeName = "Synthetic Ordinary Tier Three";
+  const specs = [
+    {
+      limited: false,
+      manual: false,
+      name: tierOneName,
+      profile: sourcingProfessionalProfileFixtures.strong,
+      reason: "Strong persisted outbound evidence.",
+      score: "92",
+      tier: 1,
+    },
+    {
+      limited: true,
+      manual: true,
+      name: limitedName,
+      profile: sourcingProfessionalProfileFixtures.thin,
+      reason: "Permission-limited evidence requires manual review.",
+      score: "41",
+      tier: 3,
+    },
+    {
+      limited: false,
+      manual: false,
+      name: ordinaryTierThreeName,
+      profile: sourcingProfessionalProfileFixtures.weak,
+      reason: "Persisted evidence produced an ordinary Tier 3 result.",
+      score: "35",
+      tier: 3,
+    },
+  ] as const;
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    const run = await owner.query<{
+      companyId: string;
+      strategyVersionId: string;
+    }>(
+      `select role_row.company_id as "companyId",
+         run_row.strategy_version_id as "strategyVersionId"
+       from app.sourcing_runs run_row
+       join app.roles role_row on role_row.id=run_row.role_id
+       where run_row.id=$1::uuid and run_row.role_id=$2::uuid`,
+      [runId, roleId],
+    );
+    const runRow = run.rows[0];
+    if (runRow === undefined) failFixture();
+    const criterion = await owner.query<{ id: string; key: string }>(
+      `select id,criterion_key as key from app.strategy_criteria
+       where strategy_version_id=$1::uuid order by ordinal limit 1`,
+      [runRow.strategyVersionId],
+    );
+    const criterionRow = criterion.rows[0];
+    if (criterionRow === undefined) failFixture();
+
+    await owner.query("set local session_replication_role=replica");
+    await owner.query("set local role provena_migrator");
+    for (const [index, spec] of specs.entries()) {
+      const personId = randomUUID();
+      const profileId = randomUUID();
+      const resultId = randomUUID();
+      const candidacyId = randomUUID();
+      const evaluationId = randomUUID();
+      await owner.query(
+        `insert into app.people(id,full_name,current_headline,current_company_name,current_title)
+         values($1::uuid,$2::text,'Synthetic professional headline',
+           'Synthetic Growth Systems','Senior SDR')`,
+        [personId, spec.name],
+      );
+      await owner.query(
+        `insert into app.person_profile_snapshots(
+           id,person_id,profile_schema_version,full_name,current_headline,
+           current_company_name,current_title,country_code,profile_json,
+           content_checksum,observed_at,evidence_scope
+         ) values(
+           $1::uuid,$2::uuid,1,$3::text,'Synthetic professional headline',
+           'Synthetic Growth Systems','Senior SDR','CA',$4::jsonb,
+           $5::text,now(),'search'
+         )`,
+        [
+          profileId,
+          personId,
+          spec.name,
+          JSON.stringify(spec.profile),
+          String(index + 1).repeat(64),
+        ],
+      );
+      await owner.query(
+        `insert into app.sourcing_run_results(
+           id,sourcing_run_id,role_id,strategy_version_id,person_id,
+           candidacy_id,profile_snapshot_id,provider_rank,is_net_new,
+           eligibility,exclusion_reason,review_disposition
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
+           $8::integer,true,'eligible',null,'pending'
+         )`,
+        [
+          resultId,
+          runId,
+          roleId,
+          runRow.strategyVersionId,
+          personId,
+          candidacyId,
+          profileId,
+          index + 1,
+        ],
+      );
+      await owner.query(
+        `insert into app.candidate_evaluations(
+           id,sourcing_run_result_id,role_id,person_id,candidacy_id,
+           strategy_version_id,profile_snapshot_id,ai_run_id,score,tier,
+           ranking_reason,thresholds_version,scoring_policy_version,
+           evaluation_schema_version,evidence_coverage,has_limited_evidence,
+           all_positive_evidence_unknown,manual_review_required,
+           ranking_reason_criterion_ids,ranking_reason_evidence_json
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
+           $8::uuid,$9::numeric,$10::smallint,$11::text,1,1,1,$12::numeric,
+           $13::boolean,$14::boolean,$14::boolean,array[$15::text],
+           $16::jsonb
+         )`,
+        [
+          evaluationId,
+          resultId,
+          roleId,
+          personId,
+          candidacyId,
+          runRow.strategyVersionId,
+          profileId,
+          randomUUID(),
+          spec.score,
+          spec.tier,
+          spec.reason,
+          spec.limited ? "0" : "1",
+          spec.limited,
+          spec.manual,
+          criterionRow.key,
+          JSON.stringify([
+            {
+              fieldId: "employment.current.0.title",
+              value: spec.limited ? null : "Senior SDR",
+            },
+          ]),
+        ],
+      );
+      await owner.query(
+        `insert into app.criterion_evaluations(
+           candidate_evaluation_id,strategy_criterion_id,strategy_version_id,
+           outcome,score_contribution,explanation,evidence_json,effect,
+           magnitude,fulfillment,severity,evidence_field_ids
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::text,$5::numeric,$6::text,$7::jsonb,
+           'positive',3,$8::numeric,0,array['employment.current.0.title']::text[]
+         )`,
+        [
+          evaluationId,
+          criterionRow.id,
+          runRow.strategyVersionId,
+          spec.limited ? "unknown" : "matched",
+          spec.limited ? "0" : "30",
+          spec.limited
+            ? "The provider did not return enough evidence."
+            : "The persisted current title supports the criterion.",
+          JSON.stringify([
+            {
+              fieldId: "employment.current.0.title",
+              value: spec.limited ? null : "Senior SDR",
+            },
+          ]),
+          spec.limited ? "0" : "1",
+        ],
+      );
+    }
+    await owner.query(
+      `update app.sourcing_runs set status='evaluating',started_at=coalesce(started_at,now()),
+         returned_count=3,net_new_count=3,qualified_count=1
+       where id=$1::uuid and role_id=$2::uuid`,
+      [runId, roleId],
+    );
+    await owner.query("reset role");
+    await owner.query("set local session_replication_role=origin");
+    await owner.query("commit");
+    return Object.freeze({
+      limitedName,
+      ordinaryTierThreeName,
+      runId,
+      tierOneName,
+    });
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw new Error(fixtureFailureMessage, { cause: error });

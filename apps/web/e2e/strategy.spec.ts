@@ -25,7 +25,6 @@ import {
 
 const strategy = englishMessages.Product.Role.sourcing.strategy;
 const agent = strategy.agent;
-const preview = englishMessages.Product.Role.sourcing.preview;
 
 /**
  * The Strategy panel's own heading, which is what says the route has streamed
@@ -51,33 +50,6 @@ async function expectNoHorizontalOverflow(
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(viewportWidth);
-}
-
-async function expectPreviewIsStatic(page: Page): Promise<void> {
-  const sample = page.locator('[data-slot="sourcing-preview"]');
-  await expect(
-    sample.getByRole("heading", { name: preview.title, exact: true }),
-  ).toBeVisible();
-  await expect(
-    sample.getByText(preview.description, { exact: true }),
-  ).toBeVisible();
-  await expect(
-    sample.getByText(preview.disabledReason, { exact: true }),
-  ).toBeVisible();
-  await expect(sample.locator("form")).toHaveCount(0);
-  await expect(sample.locator("a[href]")).toHaveCount(0);
-
-  const controls = sample.locator(
-    'button, input:not([aria-hidden="true"]), textarea, select',
-  );
-  expect(await controls.count()).toBeGreaterThan(0);
-  const controlDescription = `${preview.description} ${preview.disabledReason}`;
-  for (let index = 0; index < (await controls.count()); index += 1) {
-    await expect(controls.nth(index)).toBeDisabled();
-    await expect(controls.nth(index)).toHaveAccessibleDescription(
-      controlDescription,
-    );
-  }
 }
 
 async function expectBlocksBesideEachOther(
@@ -109,24 +81,6 @@ async function expectBlocksStacked(
   expect(criteriaBox?.y ?? 0).toBeGreaterThan(filtersBox?.y ?? 0);
 }
 
-async function expectNoBoxOverlap(
-  first: Locator,
-  second: Locator,
-): Promise<void> {
-  const [firstBox, secondBox] = await Promise.all([
-    first.boundingBox(),
-    second.boundingBox(),
-  ]);
-  expect(firstBox).not.toBeNull();
-  expect(secondBox).not.toBeNull();
-  const overlaps =
-    (firstBox?.x ?? 0) < (secondBox?.x ?? 0) + (secondBox?.width ?? 0) &&
-    (firstBox?.x ?? 0) + (firstBox?.width ?? 0) > (secondBox?.x ?? 0) &&
-    (firstBox?.y ?? 0) < (secondBox?.y ?? 0) + (secondBox?.height ?? 0) &&
-    (firstBox?.y ?? 0) + (firstBox?.height ?? 0) > (secondBox?.y ?? 0);
-  expect(overlaps).toBe(false);
-}
-
 async function tabTo(page: Page, target: Locator): Promise<void> {
   for (let index = 0; index < 40; index += 1) {
     await page.keyboard.press("Tab");
@@ -144,7 +98,7 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 test.describe("persisted Strategy workspace", () => {
   test.afterAll(async () => retireStrategyFixturePrompt());
 
-  test("queues and renders exact fake-generated Strategy truth with a static A5 preview", async ({
+  test("queues and renders exact fake-generated Strategy truth beside the live A5 surface", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -167,7 +121,7 @@ test.describe("persisted Strategy workspace", () => {
     ).toBeVisible();
     await expect(page.getByText(fixture.roleBrainVersionId)).toBeVisible();
     await expect(page.getByText(fixture.companyBrainVersionId)).toBeVisible();
-    await expectPreviewIsStatic(page);
+    await expect(page.locator('[data-slot="sourcing-preview"]')).toHaveCount(0);
     await expect(page.getByLabel(/prompt/iu)).toHaveCount(0);
 
     const generate = page.getByRole("button", {
@@ -250,7 +204,7 @@ test.describe("persisted Strategy workspace", () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expectPreviewIsStatic(page);
+    await expect(page.locator('[data-slot="sourcing-preview"]')).toHaveCount(0);
     await expect(readStrategyFixtureEvidence(fixture)).resolves.toEqual({
       agentAssistantMessageCount: 0,
       agentJobCount: 0,
@@ -295,13 +249,6 @@ test.describe("persisted Strategy workspace", () => {
       await page.setViewportSize(viewport);
       await expectBlocksStacked(filters, criteria);
       await expectNoHorizontalOverflow(page, viewport.width);
-      if (viewport.width === 320) {
-        const sample = page.locator('[data-slot="sourcing-preview"]');
-        await expectNoBoxOverlap(
-          sample.getByRole("heading", { name: preview.title, exact: true }),
-          sample.getByText(preview.badge, { exact: true }).first(),
-        );
-      }
       await expectNoAccessibilityViolations({
         attachmentName: `strategy-workspace-${viewport.label}-axe-results`,
         page,

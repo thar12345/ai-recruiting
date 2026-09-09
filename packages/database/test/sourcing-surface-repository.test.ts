@@ -95,6 +95,113 @@ const surfaceCommand: SurfaceSourcingRunResultsCommand = Object.freeze({
   sourcingRunId: ids.run,
 });
 
+const unavailable = (sourceFieldId: string) => ({
+  availability: "absent",
+  sourceFieldId,
+  truncation: null,
+  value: null,
+});
+
+function normalizedProfile() {
+  return {
+    apiVersion: "2025-11-01",
+    certifications: unavailable("professional_network.certifications"),
+    collectionEvidence: {
+      currentEmployment: {
+        originalCount: 0,
+        retainedCount: 0,
+        truncated: false,
+      },
+      education: { originalCount: 0, retainedCount: 0, truncated: false },
+      pastEmployment: { originalCount: 0, retainedCount: 0, truncated: false },
+    },
+    currentEmployment: [],
+    education: [],
+    evidenceScope: "search",
+    firstName: unavailable("basic_profile.first_name"),
+    fullName: {
+      availability: "present",
+      sourceFieldId: "basic_profile.full_name",
+      truncation: null,
+      value: "Synthetic Candidate",
+    },
+    headline: unavailable("basic_profile.headline"),
+    honors: unavailable("professional_network.honors"),
+    lastName: unavailable("basic_profile.last_name"),
+    location: {
+      city: unavailable("basic_profile.location_city"),
+      country: unavailable("basic_profile.location_country"),
+      raw: {
+        availability: "present",
+        sourceFieldId: "basic_profile.location_raw",
+        truncation: null,
+        value: "Toronto, Ontario, Canada",
+      },
+      region: unavailable("basic_profile.location_region"),
+    },
+    pastEmployment: [],
+    photoUrl: unavailable("professional_network.photo_url"),
+    professionalNetworkProfileUrl: unavailable(
+      "social_handles.professional_network_profile_url",
+    ),
+    profileSummary: unavailable("basic_profile.profile_summary"),
+    providerPersonId: {
+      availability: "present",
+      sourceFieldId: "basic_profile.provider_person_id",
+      truncation: null,
+      value: 1001,
+    },
+    schemaVersion: 1,
+    skills: unavailable("professional_network.skills"),
+  };
+}
+
+function readyResultsPage() {
+  const candidateResult: Partial<typeof recentContactResult> = {
+    ...recentContactResult,
+  };
+  delete candidateResult.evaluationWorkItemId;
+  return {
+    outcome: "ready",
+    page: {
+      company: { id: ids.company, name: "Example Systems" },
+      page: { number: 1, size: 50, totalPages: 1, totalRows: 1 },
+      role: { id: ids.role, title: "Engineering Lead" },
+      rows: [
+        {
+          ...candidateResult,
+          evaluation: { outcome: "not_applicable" },
+          kind: "candidate",
+          profileSnapshot: normalizedProfile(),
+        },
+      ],
+      run: {
+        companyBrainVersionId: null,
+        completedAt: null,
+        completionRevision: 1,
+        createdAt: "2026-09-08T12:00:00.000Z",
+        failureCode: null,
+        id: ids.run,
+        isLatest: true,
+        provenance: {
+          companyBrainCurrent: false,
+          roleBrainCurrent: true,
+          strategyCurrent: true,
+        },
+        requestedBatchSize: 100,
+        roleBrainVersionId: ids.otherRole,
+        runNumber: 1,
+        source: "crust_search",
+        startedAt: null,
+        status: "evaluating",
+        strategyVersionId: ids.correlation,
+      },
+      schemaVersion: 1,
+    },
+    schemaVersion: 1,
+  };
+}
+
 function readySnapshot() {
   return {
     companyId: ids.company,
@@ -120,6 +227,112 @@ function readySnapshot() {
 }
 
 describe("Sourcing Surface repository", () => {
+  it("maps bounded protected history and checks Role scope", async () => {
+    const databaseResult = {
+      history: {
+        companyId: ids.company,
+        latestRunId: ids.run,
+        roleId: ids.role,
+        runs: [
+          {
+            completedAt: null,
+            completionRevision: 1,
+            createdAt: "2026-09-08T12:00:00.000Z",
+            id: ids.run,
+            qualifiedCount: 0,
+            requestedBatchSize: 100,
+            returnedCount: 1,
+            runNumber: 1,
+            source: "crust_search",
+            status: "evaluating",
+            tierCounts: { tier1: 0, tier2: 0, tier3: 0 },
+          },
+        ],
+        schemaVersion: 1,
+        truncated: false,
+      },
+      outcome: "ready",
+      schemaVersion: 1,
+    };
+    const execute = vi
+      .fn<SourcingSurfaceQueryExecutor>()
+      .mockResolvedValue([{ result: databaseResult }]);
+    await expect(
+      createSourcingSurfaceRepository(execute).loadSourcingRunHistory({
+        actorAuthUserId: ids.auth,
+        actorMemberId: ids.member,
+        roleId: ids.role,
+      }),
+    ).resolves.toMatchObject({
+      outcome: "ready",
+      history: { truncated: false },
+    });
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_sourcing_run_history",
+    );
+  });
+
+  it("projects a strict normalized snapshot without provider IDs or URLs", async () => {
+    const execute = vi
+      .fn<SourcingSurfaceQueryExecutor>()
+      .mockResolvedValue([{ result: readyResultsPage() }]);
+    const loaded = await createSourcingSurfaceRepository(
+      execute,
+    ).loadSourcingRunResultsPage({
+      actorAuthUserId: ids.auth,
+      actorMemberId: ids.member,
+      page: 1,
+      roleId: ids.role,
+      runId: ids.run,
+    });
+    expect(loaded).toMatchObject({
+      outcome: "ready",
+      page: {
+        rows: [
+          {
+            kind: "candidate",
+            profile: {
+              photoState: "unavailable",
+              profileSummary: {
+                fieldId: "basic_profile.profile_summary",
+              },
+            },
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(loaded)).not.toContain("providerPersonId");
+    expect(JSON.stringify(loaded)).not.toContain(
+      "professionalNetworkProfileUrl",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.member,
+      ids.auth,
+      ids.role,
+      ids.run,
+      1,
+    ]);
+  });
+
+  it("fails the entire page closed when a normalized snapshot is malformed", async () => {
+    const result = readyResultsPage();
+    result.page.rows[0]!.profileSnapshot = {
+      ...normalizedProfile(),
+      privateEmail: "hidden@example.test",
+    };
+    await expect(
+      createSourcingSurfaceRepository(
+        vi.fn<SourcingSurfaceQueryExecutor>().mockResolvedValue([{ result }]),
+      ).loadSourcingRunResultsPage({
+        actorAuthUserId: ids.auth,
+        actorMemberId: ids.member,
+        page: 1,
+        roleId: ids.role,
+        runId: ids.run,
+      }),
+    ).rejects.toThrow("Invalid Sourcing Surface database result");
+  });
+
   it("maps the protected snapshot without message content or contact values", async () => {
     const execute = vi
       .fn<SourcingSurfaceQueryExecutor>()

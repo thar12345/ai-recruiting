@@ -37,6 +37,7 @@ export type SourcingSurfaceResultView = Readonly<{
   currentSuppressed: boolean;
   currentTitle: string | null;
   displayName: string;
+  evaluation: SourcingRunResultEvaluation;
   exclusionReason: SourcingResultExclusionReason | null;
   headline: string | null;
   immutableEligibility:
@@ -44,31 +45,114 @@ export type SourcingSurfaceResultView = Readonly<{
   location: string | null;
   override: SourcingOverrideBindingView | null;
   personId: string;
+  profile: SourcingRunResultProfile;
+  providerRank: number | null;
   recentContact: SourcingRecentContactView | null;
   resultId: string;
   roleId: string;
   runId: string;
+  reviewDisposition:
+    "approved" | "not_reviewable" | "pending" | "rejected" | "skipped";
+}>;
+
+export type SourcingResultsProgressView = Readonly<{
+  completion: Readonly<{
+    completedAt: string;
+    kind: "cancelled" | "completed" | "partial_results_retained";
+    revision: number;
+  }> | null;
+  cost: Readonly<{
+    scoring: Readonly<{
+      authorizedMilliUsd: number;
+      measuredMilliUsd: number;
+      reservedMilliUsd: number;
+      unknownMaximumMilliUsd: number;
+    }>;
+    search: Readonly<{
+      authorizedMilliCredits: number;
+      measuredMilliCredits: number;
+      unknownMaximumMilliCredits: number;
+    }>;
+  }>;
+  counts: Readonly<{
+    distinctResults: number;
+    eligible: number;
+    exclusions: Readonly<{
+      duplicate: number;
+      identityConflict: number;
+      recentContact: number;
+      suppressed: number;
+      total: number;
+    }>;
+    limitedEvidence: number;
+    manualReview: number;
+    newlySurfaced: number;
+    qualified: number;
+    quarantined: number;
+    returned: number;
+    scoring: Readonly<{
+      cancelled: number;
+      deadLettered: number;
+      failed: number;
+      pending: number;
+      processing: number;
+      succeeded: number;
+    }>;
+    tier1: number;
+    tier2: number;
+    tier3: number;
+  }>;
+  countsProvisional: boolean;
+  currentReviewability: Readonly<{
+    qualified: number;
+    reviewable: number;
+    suppressedSinceCompletion: number;
+  }>;
 }>;
 
 export type SourcingResultsPanelState = Readonly<{
-  counts: Readonly<{
-    excluded: number;
-    reviewable: number;
-    total: number;
-  }>;
+  companyName: string | null;
   identityConflicts: readonly SourcingIdentityConflictView[];
+  page: Readonly<{
+    number: number;
+    totalPages: number;
+    totalRows: number;
+  }>;
+  progress: SourcingResultsProgressView | null;
   results: readonly SourcingSurfaceResultView[];
   roleId: string;
+  roleTitle: string | null;
   run: Readonly<{
+    companyBrainVersionId: string | null;
+    completedAt: string | null;
+    completionRevision: number;
+    createdAt: string;
+    failureCode: string | null;
     id: string;
     isLatest: boolean;
     number: number;
-    status: string;
+    provenance: Readonly<{
+      companyBrainCurrent: boolean;
+      roleBrainCurrent: boolean;
+      strategyCurrent: boolean;
+    }>;
+    requestedBatchSize: number;
+    roleBrainVersionId: string;
+    source: "candidate_csv" | "crust_search" | "linkedin_url_import";
+    startedAt: string | null;
+    status: SourcingRunStatus;
+    strategyVersionId: string;
   }> | null;
 }>;
 
 export type SourcingResultsSlotState =
   | Readonly<{ panel: SourcingResultsPanelState; status: "loaded" }>
+  | Readonly<{ correlationId: string; status: "unavailable" }>
+  | Readonly<{ status: "not_found" }>
+  | Readonly<{ status: "selection_not_found" }>;
+
+export type SourcingRunHistorySlotState =
+  | Readonly<{ history: SourcingRunHistory; status: "loaded" }>
   | Readonly<{ correlationId: string; status: "unavailable" }>
   | Readonly<{ status: "not_found" }>;
 
@@ -100,3 +184,9 @@ export type SourcingOverrideActionState =
 export const idleSourcingOverrideActionState = Object.freeze({
   status: "idle" as const,
 });
+import type {
+  SourcingRunHistory,
+  SourcingRunResultEvaluation,
+  SourcingRunResultProfile,
+  SourcingRunStatus,
+} from "@provena/contracts/browser";

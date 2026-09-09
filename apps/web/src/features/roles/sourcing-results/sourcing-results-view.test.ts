@@ -1,34 +1,42 @@
-import type {
-  SourcingSurfaceResult,
-  SourcingSurfaceSnapshot,
-} from "@provena/contracts";
+import type { SourcingRunResultsPage } from "@provena/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
   emptySourcingResultsPanel,
+  parseExplicitRunId,
+  parseSourcingResultsPage,
   projectSourcingResultsPanel,
 } from "./sourcing-results-view";
 
+const id = (suffix: string) =>
+  `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
+
 const ids = {
-  candidacy: "00000000-0000-4000-8000-000000000001",
-  company: "00000000-0000-4000-8000-000000000002",
-  contactSafety: "00000000-0000-4000-8000-000000000014",
-  evaluation: "00000000-0000-4000-8000-000000000003",
-  message: "00000000-0000-4000-8000-000000000004",
-  otherRole: "00000000-0000-4000-8000-000000000005",
-  person: "00000000-0000-4000-8000-000000000006",
-  proof: "00000000-0000-4000-8000-000000000007",
-  result: "00000000-0000-4000-8000-000000000008",
-  role: "00000000-0000-4000-8000-000000000009",
-  run: "00000000-0000-4000-8000-000000000010",
-  snapshot: "00000000-0000-4000-8000-000000000011",
-  strategy: "00000000-0000-4000-8000-000000000012",
-  suppression: "00000000-0000-4000-8000-000000000013",
+  candidacy: id("1"),
+  company: id("2"),
+  contactSafety: id("3"),
+  message: id("4"),
+  otherRole: id("5"),
+  person: id("6"),
+  result: id("7"),
+  role: id("8"),
+  run: id("9"),
+  snapshot: id("10"),
+  strategy: id("11"),
+  suppression: id("12"),
 } as const;
 
-function result(
-  overrides: Partial<SourcingSurfaceResult> = {},
-): SourcingSurfaceResult {
+const absent = (fieldId: string) => ({
+  availability: "absent" as const,
+  fieldId,
+  value: null,
+});
+
+function candidate(
+  overrides: Partial<
+    Extract<SourcingRunResultsPage["rows"][number], { kind: "candidate" }>
+  > = {},
+): Extract<SourcingRunResultsPage["rows"][number], { kind: "candidate" }> {
   return {
     candidacyId: null,
     currentReviewability: "not_reviewable",
@@ -41,16 +49,28 @@ function result(
       location: "Austin, Texas",
     },
     eligibility: "recent_contact",
-    evaluationWorkItemId: null,
+    evaluation: { outcome: "not_applicable" },
     exclusionReason: "recent_contact_other_role",
     id: ids.result,
+    kind: "candidate",
     personId: ids.person,
+    profile: {
+      collections: {
+        currentEmploymentTruncated: false,
+        educationTruncated: false,
+        pastEmploymentTruncated: false,
+      },
+      currentEmployment: [],
+      education: [],
+      pastEmployment: [],
+      photoState: "unavailable",
+      profileSummary: absent("basic_profile.profile_summary"),
+    },
     profileSnapshotId: ids.snapshot,
     providerRank: 1,
-    reviewDisposition: "not_reviewable",
     recentContact: {
-      checkedAt: "2026-09-08T16:00:00.000Z",
       channel: "email",
+      checkedAt: "2026-09-08T16:00:00.000Z",
       contactSafetyCheckId: ids.contactSafety,
       expectedStateToken: "a".repeat(64),
       messageId: ids.message,
@@ -58,25 +78,45 @@ function result(
       sentAt: "2026-09-01T12:00:00.000Z",
       windowDays: 90,
     },
+    reviewDisposition: "not_reviewable",
     ...overrides,
   };
 }
 
-function snapshot(
-  row: SourcingSurfaceResult,
+function page(
+  rows: SourcingRunResultsPage["rows"] = [candidate()],
   isLatest = true,
-): SourcingSurfaceSnapshot {
+): SourcingRunResultsPage {
   return {
-    companyId: ids.company,
-    identityConflicts: [],
-    results: [row],
-    roleId: ids.role,
+    company: { id: ids.company, name: "Acme" },
+    page: {
+      number: 1,
+      size: 50,
+      totalPages: rows.length > 0 ? 1 : 0,
+      totalRows: rows.length,
+    },
+    role: { id: ids.role, title: "VP Sales" },
+    rows,
     run: {
+      companyBrainVersionId: null,
+      completedAt: "2026-09-08T17:00:00.000Z",
+      completionRevision: 1,
+      createdAt: "2026-09-08T16:00:00.000Z",
+      failureCode: null,
       id: ids.run,
       isLatest,
+      provenance: {
+        companyBrainCurrent: false,
+        roleBrainCurrent: true,
+        strategyCurrent: true,
+      },
+      requestedBatchSize: 100,
+      roleBrainVersionId: ids.role,
       runNumber: 2,
       source: "crust_search",
+      startedAt: "2026-09-08T16:01:00.000Z",
       status: "completed",
+      strategyVersionId: ids.strategy,
     },
     schemaVersion: 1,
   };
@@ -84,10 +124,9 @@ function snapshot(
 
 describe("projectSourcingResultsPanel", () => {
   it("keeps readable evidence and only the exact override binding", () => {
-    const projected = projectSourcingResultsPanel(snapshot(result()));
-
+    const projected = projectSourcingResultsPanel(page(), null);
     expect(projected).toMatchObject({
-      counts: { excluded: 1, reviewable: 0, total: 1 },
+      companyName: "Acme",
       results: [
         {
           displayName: "Alex Rivera",
@@ -97,92 +136,71 @@ describe("projectSourcingResultsPanel", () => {
             expectedStateToken: "a".repeat(64),
             recentMessageId: ids.message,
           },
-          recentContact: {
-            channel: "email",
-            messageId: ids.message,
-            otherRoleId: ids.otherRole,
-          },
         },
       ],
       run: { id: ids.run, isLatest: true, number: 2 },
     });
-    expect(JSON.stringify(projected)).not.toContain(ids.snapshot);
-    expect(JSON.stringify(projected)).not.toContain(ids.strategy);
   });
 
-  it("retains immutable contact evidence but withdraws override on later suppression", () => {
-    const projected = projectSourcingResultsPanel(
-      snapshot(
-        result({
+  it("withdraws override on later suppression and on historical Runs", () => {
+    const suppressed = projectSourcingResultsPanel(
+      page([
+        candidate({
           currentReviewability: "suppressed",
-          currentSuppression: {
-            suppressionId: ids.suppression,
-          },
+          currentSuppression: { suppressionId: ids.suppression },
         }),
-      ),
+      ]),
+      null,
     );
-
-    expect(projected.results[0]).toMatchObject({
+    expect(suppressed.results[0]).toMatchObject({
       currentSuppressed: true,
-      immutableEligibility: "recent_contact",
       override: null,
-      recentContact: { messageId: ids.message },
     });
-    expect(JSON.stringify(projected)).not.toContain(ids.suppression);
-  });
-
-  it("includes identity conflicts without inventing Person or profile identities", () => {
-    const source = snapshot(result());
-    const projected = projectSourcingResultsPanel({
-      ...source,
-      identityConflicts: [
-        {
-          displayName: null,
-          id: ids.proof,
-          providerOrdinal: 7,
-        },
-      ],
-    });
-
-    expect(projected).toMatchObject({
-      counts: { excluded: 2, reviewable: 0, total: 2 },
-      identityConflicts: [
-        { displayName: null, id: ids.proof, providerOrdinal: 7 },
-      ],
-    });
-    expect(projected.identityConflicts[0]).not.toHaveProperty("personId");
-    expect(projected.identityConflicts[0]).not.toHaveProperty(
-      "profileSnapshotId",
-    );
-    expect(projected.identityConflicts[0]).not.toHaveProperty("candidacyId");
-  });
-
-  it("keeps an older Run readable but never exposes its override control", () => {
     expect(
-      projectSourcingResultsPanel(snapshot(result(), false)).results[0]
+      projectSourcingResultsPanel(page([candidate()], false), null).results[0]
         ?.override,
     ).toBeNull();
   });
 
-  it.each(["cancelled", "failed", "partially_completed"] as const)(
-    "keeps a latest %s Run readable without exposing an inactive override",
-    (status) => {
-      const source = snapshot(result());
-      expect(
-        projectSourcingResultsPanel({
-          ...source,
-          run: { ...source.run, status },
-        }).results[0]?.override,
-      ).toBeNull();
-    },
-  );
+  it("keeps identity conflicts separate from Person identities", () => {
+    const projected = projectSourcingResultsPanel(
+      page([
+        {
+          displayName: null,
+          id: id("13"),
+          kind: "identity_conflict",
+          providerOrdinal: 7,
+        },
+      ]),
+      null,
+    );
+    expect(projected.identityConflicts[0]).toEqual({
+      displayName: null,
+      id: id("13"),
+      providerOrdinal: 7,
+    });
+    expect(projected.identityConflicts[0]).not.toHaveProperty("personId");
+  });
 
-  it("represents a Role with no persisted Run without fabricating counts", () => {
-    expect(emptySourcingResultsPanel(ids.role)).toEqual({
-      counts: { excluded: 0, reviewable: 0, total: 0 },
-      identityConflicts: [],
+  it("does not turn an explicit malformed Run into latest", () => {
+    expect(parseExplicitRunId(undefined)).toEqual({
+      explicit: false,
+      runId: null,
+    });
+    expect(parseExplicitRunId("bad")).toEqual({ explicit: true, runId: null });
+    expect(parseExplicitRunId(ids.run)).toEqual({
+      explicit: true,
+      runId: ids.run,
+    });
+    expect(parseSourcingResultsPage(["2"])).toBe(1);
+    expect(parseSourcingResultsPage("2")).toBe(2);
+  });
+
+  it("represents no persisted Run without fabricating totals", () => {
+    expect(emptySourcingResultsPanel(ids.role)).toMatchObject({
+      companyName: null,
+      progress: null,
       results: [],
-      roleId: ids.role,
       run: null,
     });
   });

@@ -1,13 +1,23 @@
-import type {
-  ConfirmRecentContactOverrideCommand,
-  ConfirmRecentContactOverridePortResult,
-  LoadSourcingSurfaceSnapshotCommand,
-  LoadSourcingSurfaceSnapshotPortResult,
-  SourcingSurfaceResult,
-  SourcingSurfaceSnapshot,
-  SourcingSurfaceStore,
-  SurfaceSourcingRunResultsCommand,
-  SurfaceSourcingRunResultsPortResult,
+import {
+  sourcingProfessionalProfileSnapshotSchema,
+  sourcingRunHistorySchema,
+  sourcingRunResultsPageSchema,
+  type ConfirmRecentContactOverrideCommand,
+  type ConfirmRecentContactOverridePortResult,
+  type LoadSourcingRunHistoryCommand,
+  type LoadSourcingRunHistoryPortResult,
+  type LoadSourcingRunResultsPageCommand,
+  type LoadSourcingRunResultsPagePortResult,
+  type LoadSourcingSurfaceSnapshotCommand,
+  type LoadSourcingSurfaceSnapshotPortResult,
+  type SourcingProfessionalProfileSnapshot,
+  type SourcingRunResultProfile,
+  type SourcingRunResultsPage,
+  type SourcingSurfaceResult,
+  type SourcingSurfaceSnapshot,
+  type SourcingSurfaceStore,
+  type SurfaceSourcingRunResultsCommand,
+  type SurfaceSourcingRunResultsPortResult,
 } from "@provena/application";
 
 export type SourcingSurfaceQueryExecutor = (
@@ -91,6 +101,156 @@ function singleResult(rows: unknown, createError: ErrorFactory): JsonRecord {
   const value = record(row.result);
   if (value === null || value.schemaVersion !== 1) throw createError();
   return value;
+}
+
+function profileTextFact(
+  fact: Readonly<{
+    availability: SourcingRunResultProfile["profileSummary"]["availability"];
+    sourceFieldId: string;
+    value: string | null;
+  }>,
+): SourcingRunResultProfile["profileSummary"] {
+  return Object.freeze({
+    availability: fact.availability,
+    fieldId: fact.sourceFieldId,
+    value: fact.value,
+  });
+}
+
+function profileDateFact(
+  fact: Readonly<{
+    availability: SourcingRunResultProfile["profileSummary"]["availability"];
+    sourceFieldId: string;
+    value: Readonly<{ value: string }> | null;
+  }>,
+): SourcingRunResultProfile["profileSummary"] {
+  return Object.freeze({
+    availability: fact.availability,
+    fieldId: fact.sourceFieldId,
+    value: fact.value?.value ?? null,
+  });
+}
+
+function projectProfile(
+  snapshot: SourcingProfessionalProfileSnapshot,
+): SourcingRunResultProfile {
+  const employment = (
+    rows:
+      | SourcingProfessionalProfileSnapshot["currentEmployment"]
+      | SourcingProfessionalProfileSnapshot["pastEmployment"],
+  ) =>
+    rows.map((row) =>
+      Object.freeze({
+        companyName: profileTextFact(row.companyName),
+        description: profileTextFact(row.description),
+        endDate: profileDateFact(row.endDate),
+        ordinal: row.ordinal,
+        scope: row.scope,
+        startDate: profileDateFact(row.startDate),
+        title: profileTextFact(row.title),
+      }),
+    );
+  return Object.freeze({
+    collections: Object.freeze({
+      currentEmploymentTruncated:
+        snapshot.collectionEvidence.currentEmployment.truncated,
+      educationTruncated: snapshot.collectionEvidence.education.truncated,
+      pastEmploymentTruncated:
+        snapshot.collectionEvidence.pastEmployment.truncated,
+    }),
+    currentEmployment: employment(snapshot.currentEmployment),
+    education: snapshot.education.map((row) =>
+      Object.freeze({
+        degree: profileTextFact(row.degree),
+        description: profileTextFact(row.description),
+        endDate: profileDateFact(row.endDate),
+        fieldOfStudy: profileTextFact(row.fieldOfStudy),
+        ordinal: row.ordinal,
+        school: profileTextFact(row.school),
+        startDate: profileDateFact(row.startDate),
+      }),
+    ),
+    pastEmployment: employment(snapshot.pastEmployment),
+    photoState:
+      snapshot.photoUrl.availability === "present" &&
+      snapshot.photoUrl.value !== null
+        ? "available"
+        : "unavailable",
+    profileSummary: profileTextFact(snapshot.profileSummary),
+  });
+}
+
+function mapHistory(
+  value: JsonRecord,
+  command: LoadSourcingRunHistoryCommand,
+  createError: ErrorFactory,
+): LoadSourcingRunHistoryPortResult {
+  if (value.outcome === "forbidden" || value.outcome === "not_found") {
+    if (!exactKeys(value, ["outcome", "schemaVersion"])) throw createError();
+    return Object.freeze({ outcome: value.outcome, schemaVersion: 1 as const });
+  }
+  if (
+    value.outcome !== "ready" ||
+    !exactKeys(value, ["history", "outcome", "schemaVersion"])
+  )
+    throw createError();
+  const history = sourcingRunHistorySchema.safeParse(value.history);
+  if (!history.success || history.data.roleId !== command.roleId)
+    throw createError();
+  return Object.freeze({
+    history: history.data,
+    outcome: "ready" as const,
+    schemaVersion: 1 as const,
+  });
+}
+
+function mapResultsPage(
+  value: JsonRecord,
+  command: LoadSourcingRunResultsPageCommand,
+  createError: ErrorFactory,
+): LoadSourcingRunResultsPagePortResult {
+  if (
+    value.outcome === "forbidden" ||
+    value.outcome === "no_runs" ||
+    value.outcome === "not_found"
+  ) {
+    if (!exactKeys(value, ["outcome", "schemaVersion"])) throw createError();
+    return Object.freeze({ outcome: value.outcome, schemaVersion: 1 as const });
+  }
+  if (
+    value.outcome !== "ready" ||
+    !exactKeys(value, ["outcome", "page", "schemaVersion"])
+  )
+    throw createError();
+  const rawPage = record(value.page);
+  if (rawPage === null || !Array.isArray(rawPage.rows)) throw createError();
+  const rows = rawPage.rows.map((rawRow) => {
+    const row = record(rawRow);
+    if (row === null || row.kind !== "candidate") return rawRow;
+    const parsedProfile = sourcingProfessionalProfileSnapshotSchema.safeParse(
+      row.profileSnapshot,
+    );
+    if (!parsedProfile.success) throw createError();
+    const candidate = { ...row };
+    delete candidate.profileSnapshot;
+    return Object.freeze({
+      ...candidate,
+      profile: projectProfile(parsedProfile.data),
+    });
+  });
+  const page = sourcingRunResultsPageSchema.safeParse({ ...rawPage, rows });
+  if (
+    !page.success ||
+    page.data.role.id !== command.roleId ||
+    page.data.page.number !== command.page ||
+    (command.runId !== null && page.data.run.id !== command.runId)
+  )
+    throw createError();
+  return Object.freeze({
+    outcome: "ready" as const,
+    page: page.data as SourcingRunResultsPage,
+    schemaVersion: 1 as const,
+  });
 }
 
 function parseRecentContact(
@@ -598,6 +758,31 @@ export function createSourcingSurfaceRepository(
         createError,
       );
       return mapSnapshot(value, command, createError);
+    },
+
+    async loadSourcingRunHistory(command: LoadSourcingRunHistoryCommand) {
+      const value = singleResult(
+        await execute`select private.load_sourcing_run_history(
+          ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+          ${command.roleId}::uuid
+        ) as result`,
+        createError,
+      );
+      return mapHistory(value, command, createError);
+    },
+
+    async loadSourcingRunResultsPage(
+      command: LoadSourcingRunResultsPageCommand,
+    ) {
+      const value = singleResult(
+        await execute`select private.load_sourcing_run_results_page(
+          ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+          ${command.roleId}::uuid, ${command.runId}::uuid,
+          ${command.page}::integer
+        ) as result`,
+        createError,
+      );
+      return mapResultsPage(value, command, createError);
     },
 
     async surfaceSourcingRunResults(command: SurfaceSourcingRunResultsCommand) {

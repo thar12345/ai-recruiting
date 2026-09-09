@@ -2698,6 +2698,26 @@ export function createDatabase(
       }
       return sourcingSurface.loadSourcingSurfaceSnapshot(...arguments_);
     },
+    loadSourcingRunHistory: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceReadStore["loadSourcingRunHistory"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.loadSourcingRunHistory(...arguments_);
+    },
+    loadSourcingRunResultsPage: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceReadStore["loadSourcingRunResultsPage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.loadSourcingRunResultsPage(...arguments_);
+    },
     confirmRecentContactOverride: async (
       ...arguments_: Parameters<
         SourcingSurfaceCommandStore["confirmRecentContactOverride"]

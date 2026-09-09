@@ -778,6 +778,16 @@ current Candidacy projection. Expansion remains explicitly unavailable until
 its separately owned worker exists; A5-09 registers no expansion event and
 makes no provider call by applying the migration.
 
+Revision `20260909130000_show_sourcing_run_results` adds the A5-10 read boundary:
+active-Member-scoped, fifty-Run history and exact fifty-row result pages with
+stored evaluation evidence. Each read independently verifies the Role, Company
+and selected Run. The server repository parses the strict normalized snapshot
+and projects only browser-safe professional facts; provider identities, contact
+data and external URLs never enter the DTO. Durable completion, tier, exclusion,
+current-reviewability and cost totals remain supplied by the exact protected
+Run-progress read, so unavailable aggregates are never presented as zero. These
+reads are provider-free and grant no worker or external effect capability.
+
 Revision `20260908020500_share_crust_capability_controls` materializes only the
 shared capability/control foundation. `sourcing_provider_attempts` is immutable,
 owner- and generation-fenced evidence for future Search/Profile calls;

@@ -825,12 +825,120 @@
             }
           }
         },
+        "history": {
+          "title": "Sourcing run history",
+          "description": "Select an exact persisted run. Direct links keep that selection across reloads.",
+          "loading": "Loading sourcing run history",
+          "empty": "No persisted sourcing runs yet.",
+          "run": "Run {number, number}",
+          "selected": "Selected",
+          "view": "View run",
+          "viewing": "Viewing",
+          "summary": "{date} · {source} · {returned, number} returned · {qualified, number} qualified",
+          "truncated": "Showing the newest 50 runs; older retained history is not included in this view.",
+          "sources": {
+            "crust_search": "Crust Search",
+            "candidate_csv": "Candidate CSV",
+            "linkedin_url_import": "LinkedIn URL import"
+          },
+          "statuses": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Evaluating",
+            "partially_completed": "Partially completed",
+            "completed": "Completed",
+            "failed": "Failed",
+            "cancelled": "Cancelled"
+          },
+          "boundary": {
+            "title": "Run history couldn't be loaded",
+            "description": "The Strategy, run controls, and selected results are checked independently.",
+            "retry": "Try again",
+            "correlation": "Correlation ID: {id}"
+          }
+        },
         "surface": {
           "title": "Live sourcing results",
-          "description": "Persisted profiles and exclusions from the latest sourcing run, after identity and contact-safety checks.",
+          "description": "Persisted profiles, scores and exclusions from the selected sourcing run, after identity and contact-safety checks.",
           "loading": "Loading live sourcing results",
           "run": "Run {number, number}",
-          "summary": "{total, number} returned · {reviewable, number} currently reviewable · {excluded, number} excluded",
+          "review": "Review this batch",
+          "pageSummary": "Page {page, number} of {pages, number} · {total, number} persisted rows",
+          "selectionNotFound": {
+            "title": "That sourcing run isn't available for this Role",
+            "description": "The run link is invalid, belongs to another Role, or is no longer readable. Provena did not substitute a different run.",
+            "latest": "View latest run"
+          },
+          "metadata": {
+            "request": "Run request",
+            "requestValue": "{date} · {source} · requested {requested, number}",
+            "completion": "Persisted lifecycle",
+            "completionValue": "{status} · completion revision {revision, number}",
+            "provenance": "Pinned provenance",
+            "provenanceValue": "Strategy {strategy} · Role Brain {role} · Company Brain {company}"
+          },
+          "sources": {
+            "crust_search": "Crust Search",
+            "candidate_csv": "Candidate CSV",
+            "linkedin_url_import": "LinkedIn URL import"
+          },
+          "statuses": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Evaluating",
+            "partially_completed": "Partially completed",
+            "completed": "Completed",
+            "failed": "Failed",
+            "cancelled": "Cancelled"
+          },
+          "provenance": {
+            "current": "current",
+            "historical": "historical"
+          },
+          "totals": {
+            "title": "Durable run totals",
+            "results": "{returned, number} returned · {eligible, number} eligible · {scored, number} scored · {pending, number} pending",
+            "tiers": "Tier 1 {tier1, number} · Tier 2 {tier2, number} · Tier 3 {tier3, number}"
+          },
+          "totalsUnavailable": {
+            "title": "Run totals unavailable",
+            "description": "This page of persisted rows remains readable, but complete totals and recorded cost could not be verified. They are not shown as zero."
+          },
+          "reviewability": {
+            "title": "Historical versus current safety",
+            "summary": "{historical, number} qualified at completion · {reviewable, number} reviewable now · {suppressed, number} suppressed since completion",
+            "description": "Current Company suppression can reduce reviewability without rewriting the retained run result."
+          },
+          "exclusionAudit": {
+            "title": "Exclusion audit",
+            "summary": "{total, number} total · {suppressed, number} Company suppression · {recent, number} recent contact · {duplicate, number} duplicate · {identity, number} identity conflict"
+          },
+          "cost": {
+            "title": "Recorded cost",
+            "summary": "Search {searchActual, number}/{searchAuthorized, number} measured/authorized milli-credits · scoring {scoringActual, number}/{scoringAuthorized, number} actual/authorized milli-USD",
+            "unknown": "Possible unknown spend remains: Search {search, number} milli-credits · scoring {scoring, number} milli-USD."
+          },
+          "groups": {
+            "limited": "Limited evidence or manual review ({count, number})",
+            "limitedDescription": "These candidates stay prominent even when their score is low because provider permissions or evidence coverage require a human decision.",
+            "ranked": "Ranked and exclusion results ({count, number})",
+            "tierThree": "Show ordinary Tier 3 candidates ({count, number})",
+            "identity": "Identity conflicts ({count, number})"
+          },
+          "evaluation": {
+            "tier": "Tier {tier, number}",
+            "score": "Score {score}",
+            "limited": "Limited evidence",
+            "manual": "Manual review",
+            "pending": "Scoring pending",
+            "failed": "Scoring unavailable",
+            "work": "Generation {generation, number} · {status}"
+          },
+          "pagination": {
+            "label": "Sourcing result pages",
+            "previous": "Previous 50",
+            "next": "Next 50"
+          },
           "boundary": {
             "title": "Live results couldn't be loaded",
             "description": "The persisted run request and sample preview are unaffected.",
@@ -843,6 +951,14 @@
           "pending": {
             "title": "No result rows have settled yet",
             "description": "The run is stored, but its independently persisted result rows are not available yet."
+          },
+          "emptyBatch": {
+            "title": "No new eligible candidates in this fetched batch",
+            "description": "The provider returned profiles, but the selected page has no settled candidate row to display. Exclusions and identity conflicts remain in the audit totals."
+          },
+          "zeroMatches": {
+            "title": "The provider returned zero profiles",
+            "description": "This run has zero total matches. That does not prove the provider pool is exhausted; pool-exhaustion evidence is not available in this read."
           },
           "status": {
             "reviewable": "Reviewable",
@@ -908,6 +1024,73 @@
               "suppressed": "This Person is now suppressed for the Company. Suppression cannot be overridden.",
               "unavailable": "Contact safety could not be rechecked. Nothing was changed."
             }
+          }
+        },
+        "review": {
+          "title": "Run {run, number} review evidence",
+          "description": "Read-only persisted candidates for {role} at {company}.",
+          "readOnly": "Read only",
+          "back": "Back to Run {run, number}",
+          "unknownCompany": "Unknown Company",
+          "unknownRole": "Unknown Role",
+          "unavailable": "Unavailable ({state})",
+          "profile": {
+            "currentUnavailable": "Current role unavailable",
+            "initialsUnavailable": "?",
+            "imageNotFetched": "A profile image was recorded, but this read-only screen does not fetch provider URLs.",
+            "imageUnavailable": "No profile image is available.",
+            "suppressedTitle": "Currently suppressed",
+            "suppressedDescription": "The historical result remains readable, but current Company safety makes it unavailable for review.",
+            "summary": "Profile summary",
+            "location": "Location",
+            "locationUnavailable": "Location unavailable"
+          },
+          "employment": {
+            "title": "Employment timeline",
+            "empty": "No employment timeline was returned.",
+            "unknownTitle": "Title unavailable",
+            "unknownCompany": "Company unavailable",
+            "unknownDate": "Date unavailable",
+            "present": "Present",
+            "dates": "{start} – {end}"
+          },
+          "education": {
+            "title": "Education",
+            "empty": "No education history was returned.",
+            "unknownSchool": "School unavailable",
+            "detailsUnavailable": "Degree and field unavailable"
+          },
+          "criteria": {
+            "title": "Stored scoring evidence",
+            "score": "Tier {tier, number} · score {score}",
+            "limited": "Limited evidence",
+            "manual": "Manual review required",
+            "reason": "Stored ranking reason",
+            "noEvidence": "This criterion stored no supporting field reference.",
+            "valueUnavailable": "Value unavailable"
+          },
+          "evaluation": {
+            "pending": {
+              "title": "Scoring is still pending",
+              "description": "No scored interpretation is shown until its persisted evaluation settles."
+            },
+            "failed": {
+              "title": "Scoring did not finish",
+              "description": "The profile is retained with its controlled scoring failure state."
+            },
+            "not_applicable": {
+              "title": "Not eligible for scoring",
+              "description": "This result was excluded before candidate scoring."
+            }
+          },
+          "empty": {
+            "title": "No ranked candidates on this page",
+            "description": "Excluded evidence remains on the Sourcing tab; no fixture candidates are substituted here."
+          },
+          "pagination": {
+            "label": "Review evidence pages",
+            "previous": "Previous 50",
+            "next": "Next 50"
           }
         },
         "strategy": {

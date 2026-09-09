@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   confirmRecentContactOverrideRequestSchema,
+  sourcingRunResultEvaluationSchema,
+  sourcingRunResultsPageSchema,
   sourcingSurfaceResultSchema,
   sourcingSurfaceSnapshotSchema,
 } from "../src/sourcing-surface.ts";
@@ -53,6 +55,110 @@ const recentContact = Object.freeze({
 });
 
 describe("Sourcing surface contracts", () => {
+  it("accepts exact persisted score evidence and reconciled page totals", () => {
+    const fact = {
+      availability: "absent" as const,
+      fieldId: "basic_profile.profile_summary",
+      value: null,
+    };
+    const evaluation = {
+      allPositiveEvidenceUnknown: false,
+      candidateEvaluationId: id("20"),
+      createdAt: "2026-09-09T12:00:00.000Z",
+      criteria: [
+        {
+          criterionId: "outbound_sales",
+          description: "Has supported outbound experience.",
+          effect: "positive" as const,
+          evidence: [
+            {
+              fieldId: "employment.current.0.title",
+              value: "Senior SDR",
+            },
+          ],
+          explanation: "The current title supports this criterion.",
+          fulfillment: "1",
+          label: "Outbound sales",
+          magnitude: 3 as const,
+          outcome: "matched" as const,
+          scoreContribution: "30",
+          severity: "0",
+        },
+      ],
+      evidenceCoverage: "1",
+      hasLimitedEvidence: false,
+      manualReviewRequired: false,
+      outcome: "available" as const,
+      rankingReason: "Strong outbound evidence.",
+      rankingReasonEvidence: [],
+      score: "90",
+      scoringPolicyVersion: 1 as const,
+      thresholdsVersion: 1 as const,
+      tier: 1 as const,
+    };
+    const candidate = {
+      ...eligible,
+      evaluation,
+      evaluationWorkItemId: undefined,
+      kind: "candidate" as const,
+      profile: {
+        collections: {
+          currentEmploymentTruncated: false,
+          educationTruncated: false,
+          pastEmploymentTruncated: false,
+        },
+        currentEmployment: [],
+        education: [],
+        pastEmployment: [],
+        photoState: "unavailable" as const,
+        profileSummary: fact,
+      },
+    };
+    const row: Partial<typeof candidate> = { ...candidate };
+    delete row.evaluationWorkItemId;
+    const page = {
+      company: { id: id("21"), name: "Example Systems" },
+      page: { number: 1, size: 50, totalPages: 1, totalRows: 1 },
+      role: { id: id("22"), title: "Engineering Lead" },
+      rows: [row],
+      run: {
+        companyBrainVersionId: null,
+        completedAt: null,
+        completionRevision: 1,
+        createdAt: "2026-09-09T11:00:00.000Z",
+        failureCode: null,
+        id: id("23"),
+        isLatest: true,
+        provenance: {
+          companyBrainCurrent: false,
+          roleBrainCurrent: true,
+          strategyCurrent: true,
+        },
+        requestedBatchSize: 100,
+        roleBrainVersionId: id("24"),
+        runNumber: 1,
+        source: "crust_search" as const,
+        startedAt: null,
+        status: "evaluating" as const,
+        strategyVersionId: id("25"),
+      },
+      schemaVersion: 1,
+    };
+    expect(sourcingRunResultsPageSchema.safeParse(page).success).toBe(true);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        page: { ...page.page, totalPages: 2 },
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEvaluationSchema.safeParse({
+        ...evaluation,
+        allPositiveEvidenceUnknown: true,
+      }).success,
+    ).toBe(false);
+  });
+
   it("accepts exact eligible and recent-contact evidence", () => {
     expect(sourcingSurfaceResultSchema.safeParse(eligible).success).toBe(true);
     expect(sourcingSurfaceResultSchema.safeParse(recentContact).success).toBe(

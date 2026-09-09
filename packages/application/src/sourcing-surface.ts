@@ -1,16 +1,42 @@
 import {
   confirmRecentContactOverrideRequestSchema,
+  loadSourcingRunHistoryRequestSchema,
+  loadSourcingRunResultsPageRequestSchema,
   loadSourcingSurfaceSnapshotRequestSchema,
+  sourcingProfessionalProfileSnapshotSchema,
+  sourcingRunHistorySchema,
+  sourcingRunResultsPageSchema,
   sourcingSurfaceSnapshotSchema,
   type ConfirmRecentContactOverrideRequest,
+  type LoadSourcingRunHistoryRequest,
+  type LoadSourcingRunResultsPageRequest,
   type LoadSourcingSurfaceSnapshotRequest,
+  type SourcingRunHistory,
+  type SourcingRunResultsPage,
   type SourcingSurfaceSnapshot,
 } from "@provena/contracts";
+
+export {
+  sourcingProfessionalProfileSnapshotSchema,
+  sourcingRunHistorySchema,
+  sourcingRunResultsPageSchema,
+};
 
 export type {
   SourcingSurfaceIdentityConflict,
   SourcingSurfaceResult,
   SourcingSurfaceSnapshot,
+  SourcingRunHistory,
+  SourcingRunHistoryItem,
+  SourcingProfessionalProfileSnapshot,
+  SourcingRunResultCriterionEvaluation,
+  SourcingRunResultEducation,
+  SourcingRunResultEmployment,
+  SourcingRunResultEvaluation,
+  SourcingRunResultProfile,
+  SourcingRunResultsCandidate,
+  SourcingRunResultsPage,
+  SourcingRunResultsRow,
 } from "@provena/contracts";
 
 export type SourcingSurfaceActor = Readonly<{
@@ -33,10 +59,52 @@ export type LoadSourcingSurfaceSnapshotPortResult =
     }>;
 
 export interface SourcingSurfaceReadStore {
+  readonly loadSourcingRunHistory: (
+    command: LoadSourcingRunHistoryCommand,
+  ) => Promise<LoadSourcingRunHistoryPortResult>;
+  readonly loadSourcingRunResultsPage: (
+    command: LoadSourcingRunResultsPageCommand,
+  ) => Promise<LoadSourcingRunResultsPagePortResult>;
   readonly loadSourcingSurfaceSnapshot: (
     command: LoadSourcingSurfaceSnapshotCommand,
   ) => Promise<LoadSourcingSurfaceSnapshotPortResult>;
 }
+
+export type LoadSourcingRunHistoryCommand = SourcingSurfaceActor &
+  LoadSourcingRunHistoryRequest;
+
+export type LoadSourcingRunHistoryPortResult =
+  | Readonly<{
+      history: SourcingRunHistory;
+      outcome: "ready";
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      outcome: "forbidden" | "not_found";
+      schemaVersion: 1;
+    }>;
+
+export type LoadSourcingRunHistoryResult =
+  | LoadSourcingRunHistoryPortResult
+  | Readonly<{ outcome: "invalid_request" | "unavailable" }>;
+
+export type LoadSourcingRunResultsPageCommand = SourcingSurfaceActor &
+  LoadSourcingRunResultsPageRequest;
+
+export type LoadSourcingRunResultsPagePortResult =
+  | Readonly<{
+      outcome: "ready";
+      page: SourcingRunResultsPage;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      outcome: "forbidden" | "no_runs" | "not_found";
+      schemaVersion: 1;
+    }>;
+
+export type LoadSourcingRunResultsPageResult =
+  | LoadSourcingRunResultsPagePortResult
+  | Readonly<{ outcome: "invalid_request" | "unavailable" }>;
 
 export type LoadSourcingSurfaceSnapshotResult =
   | LoadSourcingSurfaceSnapshotPortResult
@@ -174,6 +242,65 @@ function validActor(actor: SourcingSurfaceActor): boolean {
     canonicalUuidPattern.test(actor.actorAuthUserId) &&
     canonicalUuidPattern.test(actor.actorMemberId)
   );
+}
+
+/** Load a bounded, protected run history independently of selected results. */
+export async function loadSourcingRunHistory(
+  store: SourcingSurfaceReadStore,
+  command: LoadSourcingRunHistoryCommand,
+): Promise<LoadSourcingRunHistoryResult> {
+  if (
+    !hasExactKeys(command, ["actorAuthUserId", "actorMemberId", "roleId"]) ||
+    !validActor(command) ||
+    !loadSourcingRunHistoryRequestSchema.safeParse({ roleId: command.roleId })
+      .success
+  ) {
+    return Object.freeze({ outcome: "invalid_request" as const });
+  }
+  try {
+    const loaded = await store.loadSourcingRunHistory(command);
+    if (loaded.outcome !== "ready") return loaded;
+    const history = sourcingRunHistorySchema.safeParse(loaded.history);
+    return history.success
+      ? Object.freeze({ ...loaded, history: history.data })
+      : Object.freeze({ outcome: "unavailable" as const });
+  } catch {
+    return Object.freeze({ outcome: "unavailable" as const });
+  }
+}
+
+/** Load one exact PostgreSQL page; a null Run selects latest inside the same door. */
+export async function loadSourcingRunResultsPage(
+  store: SourcingSurfaceReadStore,
+  command: LoadSourcingRunResultsPageCommand,
+): Promise<LoadSourcingRunResultsPageResult> {
+  if (
+    !hasExactKeys(command, [
+      "actorAuthUserId",
+      "actorMemberId",
+      "page",
+      "roleId",
+      "runId",
+    ]) ||
+    !validActor(command) ||
+    !loadSourcingRunResultsPageRequestSchema.safeParse({
+      page: command.page,
+      roleId: command.roleId,
+      runId: command.runId,
+    }).success
+  ) {
+    return Object.freeze({ outcome: "invalid_request" as const });
+  }
+  try {
+    const loaded = await store.loadSourcingRunResultsPage(command);
+    if (loaded.outcome !== "ready") return loaded;
+    const page = sourcingRunResultsPageSchema.safeParse(loaded.page);
+    return page.success
+      ? Object.freeze({ ...loaded, page: page.data })
+      : Object.freeze({ outcome: "unavailable" as const });
+  } catch {
+    return Object.freeze({ outcome: "unavailable" as const });
+  }
 }
 
 /** Load one exact Run; malformed or unreadable safety state is never empty data. */
