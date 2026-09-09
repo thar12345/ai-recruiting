@@ -220,6 +220,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stderr", "stdout"]),
   ],
   [
+    "scripts/local/verify-sending-observation-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-worker-database-access.ts",
     new Set(["argv", "exitCode"]),
   ],

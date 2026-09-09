@@ -4,7 +4,7 @@ import {
 } from "@provena/config/workflows";
 import type { NextRequest } from "next/server";
 import { serve } from "inngest/next";
-import { createDatabase } from "@provena/database";
+import { createDatabase, sendingReleaseStoreFor } from "@provena/database";
 import {
   createOpenAIRoleBrainExtractor,
   unavailableRoleBrainExtractor,
@@ -48,11 +48,13 @@ import { createRecoverEnrollmentControls } from "../../../inngest/recover-enroll
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import { createReleaseSends } from "../../../inngest/release-sends";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
   createSendingEnrollmentControl,
+  createSendingReleaseCampaign,
   instantlyTelemetry,
 } from "../../../lib/sending-infrastructure";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
@@ -99,6 +101,9 @@ function createHandlers(config: WorkflowsConfig) {
   const sendingEnrollmentControl = createSendingEnrollmentControl(config, {
     fetchApi: fetch,
   });
+  const sendingReleaseCampaign = createSendingReleaseCampaign(config, {
+    fetchApi: fetch,
+  });
   const enrichmentDiscovery = createContactEnrichmentDiscovery(config, {
     fetchApi: fetch,
   });
@@ -139,6 +144,11 @@ function createHandlers(config: WorkflowsConfig) {
           campaignBodySanitizer,
         ),
         createReadyMailboxJoinSweep(client, database),
+        createReleaseSends(
+          client,
+          sendingReleaseStoreFor(database),
+          sendingReleaseCampaign,
+        ),
         createStopEnrollment(client, database, sendingEnrollmentControl),
         createRecoverEnrollmentControls(
           client,

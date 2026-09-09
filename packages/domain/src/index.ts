@@ -602,6 +602,15 @@ export {
   type SendingDayProofRequirement,
 } from "./sending/day-authorization.ts";
 export {
+  planSendingReleaseOpening,
+  sendingReleaseOpeningStates,
+  type SendingReleaseExitReason,
+  type SendingReleaseOpening,
+  type SendingReleaseOpeningState,
+  type SendingReleasePlan,
+  type SendingReleaseStep,
+} from "./sending/release-opening.ts";
+export {
   deriveSendingStepGapDelays,
   normalizeSendingRecipientFirstName,
 } from "./sending/copy-policy.ts";
@@ -650,3 +659,24 @@ export {
   type ReplyEnrollmentFacts,
   type ReplyIdentityEvidence,
 } from "./sending/reply-capture.ts";
+export {
+  isTerminalSendingEnrollmentStatus,
+  planOutboundAttribution,
+  planSendConfirmation,
+  planSequenceCompletion,
+  type ObservedSendFact,
+  type OutboundAttributionPlan,
+  type OutboundAttributionRefusalReason,
+  type OutboundEvidenceRecord,
+  type SendAttribution,
+  type SendAttributionUnavailableReason,
+  type SendConfirmationPlan,
+  type SendContent,
+  type SendContentUnavailableReason,
+  type SendEnrollmentSnapshot,
+  type SendExecutionCandidate,
+  type SendingEnrollmentStatus,
+  type SequenceCompletionEvidence,
+  type SequenceCompletionPlan,
+  type SequenceCompletionRefusalReason,
+} from "./sending/send-attribution.ts";

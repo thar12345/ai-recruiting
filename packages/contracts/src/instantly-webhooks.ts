@@ -40,7 +40,9 @@ const nullableIdentifier = z
   .nullish()
   .transform((value) => value ?? null);
 const nullableUuid = z
-  .uuid()
+  .string()
+  .trim()
+  .pipe(z.uuid())
   .nullish()
   .transform((value) => value?.toLowerCase() ?? null);
 const nullableEmail = z
@@ -161,14 +163,17 @@ export function parseInstantlyWebhookPayload(
     });
   }
 
-  const isReply = discriminator.data.event_type === "reply_received";
-  const parsed = isReply
-    ? replyEnvelopeSchema.safeParse(payload)
-    : knownEnvelopeSchema.safeParse(payload);
+  const parsed = knownEnvelopeSchema.safeParse(payload);
   if (!parsed.success) {
     return Object.freeze({ errorCode: "invalid_webhook_payload", ok: false });
   }
-  const reply = isReply ? replyEnvelopeSchema.parse(payload) : null;
+  const reply =
+    discriminator.data.event_type === "reply_received"
+      ? replyEnvelopeSchema.safeParse(payload)
+      : null;
+  if (reply !== null && !reply.success) {
+    return Object.freeze({ errorCode: "invalid_webhook_payload", ok: false });
+  }
   return Object.freeze({
     ok: true,
     value: Object.freeze({
@@ -181,10 +186,10 @@ export function parseInstantlyWebhookPayload(
       providerEmailId: parsed.data.email_id,
       providerThreadId: parsed.data.thread_id,
       provenaEnrollmentId: parsed.data.provena_enrollment_id,
-      replyHtml: reply?.reply_html ?? null,
-      replySenderEmail: reply?.email ?? null,
-      replySubject: reply?.reply_subject ?? null,
-      replyText: reply?.reply_text ?? null,
+      replyHtml: reply?.data.reply_html ?? null,
+      replySenderEmail: reply?.data.email ?? null,
+      replySubject: reply?.data.reply_subject ?? null,
+      replyText: reply?.data.reply_text ?? null,
       stepOrdinal: parsed.data.step,
       workspaceId: parsed.data.workspace,
     }),

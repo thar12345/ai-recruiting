@@ -45,6 +45,7 @@
     "test:strategy-review-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-strategy-review-concurrency.ts",
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
     "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322",
+    "test:sending-observation-concurrency": "tsx scripts/local/verify-sending-observation-concurrency.ts --database-port=54322",
     "test:worker-foundation": "tsx scripts/local/verify-worker-database-access.ts",
     "test:integration": "pnpm build:workflows:test && tsx scripts/local/verify-workflow-runtime.ts",
     "test:scripts": "tsx --test scripts/**/*.test.ts",

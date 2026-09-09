@@ -46,6 +46,7 @@ import type {
   ReplyCaptureStorePort,
   ReplyHandoffAcknowledgementStorePort,
   ReplyHandoffRecoveryStorePort,
+  SendingFactStore,
   SendingConnectionPort,
   SendingSyncStore,
   StrategyAgentCommandStore,
@@ -140,6 +141,10 @@ import {
   type SendingSyncDatabaseStore,
 } from "./sending-sync-repository.ts";
 import {
+  createSendingReleaseRepository,
+  type SendingReleaseDatabaseStore,
+} from "./sending-release-repository.ts";
+import {
   createSendingLaunchRepository,
   type SendingLaunchDatabaseStore,
 } from "./sending-launch-repository.ts";
@@ -229,6 +234,8 @@ export interface Database
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
     SendingReplyStore,
+    SendingFactStore,
+    SendingReleaseDatabaseStore,
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     StrategyAgentCommandStore,
@@ -512,6 +519,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingSync = createSendingSyncRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sendingRelease = createSendingReleaseRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1215,6 +1226,24 @@ export function createDatabase(
       }
       return sendingWebhooks.recordSendingObservation(...arguments_);
     },
+    recordHardBounceEvidence: async (
+      ...arguments_: Parameters<SendingWebhookStore["recordHardBounceEvidence"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordHardBounceEvidence(...arguments_);
+    },
+    markSendingObservationApplied: async (
+      ...arguments_: Parameters<
+        SendingWebhookStore["markSendingObservationApplied"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.markSendingObservationApplied(...arguments_);
+    },
     finalizeSendingWebhook: async (
       ...arguments_: Parameters<SendingWebhookStore["finalizeSendingWebhook"]>
     ) => {
@@ -1246,13 +1275,6 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingReplies.bindConversationThread(...arguments_);
-    },
-    markObservationApplied: async (
-      ...arguments_: Parameters<ReplyCaptureStorePort["markObservationApplied"]>
-    ) => {
-      if (closed || options.runtime !== "worker")
-        throw new RuntimeDatabaseError();
-      return sendingReplies.markObservationApplied(...arguments_);
     },
     recordReply: async (
       ...arguments_: Parameters<ReplyCaptureStorePort["recordReply"]>
@@ -1290,6 +1312,54 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingReplies.backfill(...arguments_);
+    },
+    loadSendSnapshot: async (
+      ...arguments_: Parameters<SendingFactStore["loadSendSnapshot"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.loadSendSnapshot(...arguments_);
+    },
+    loadCompletionSnapshot: async (
+      ...arguments_: Parameters<SendingFactStore["loadCompletionSnapshot"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.loadCompletionSnapshot(...arguments_);
+    },
+    markObservationApplied: async (
+      ...arguments_: Parameters<SendingFactStore["markObservationApplied"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.markObservationApplied(...arguments_);
+    },
+    recordSendConfirmed: async (
+      ...arguments_: Parameters<SendingFactStore["recordSendConfirmed"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordSendConfirmed(...arguments_);
+    },
+    recordSequenceCompleted: async (
+      ...arguments_: Parameters<SendingFactStore["recordSequenceCompleted"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordSequenceCompleted(...arguments_);
+    },
+    settleAttribution: async (
+      ...arguments_: Parameters<SendingFactStore["settleAttribution"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.settleAttribution(...arguments_);
     },
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();
@@ -1365,6 +1435,86 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return memberAdministration.listActiveMembers(...arguments_);
+    },
+    listReleaseCampaigns: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.listReleaseCampaigns(...arguments_);
+    },
+    listOpenReleaseBatches: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.listOpenReleaseBatches(...arguments_);
+    },
+    loadReleaseBatch: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.loadReleaseBatch(...arguments_);
+    },
+    loadReleaseOpening: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.loadReleaseOpening(...arguments_);
+    },
+    checkReleaseSafety: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.checkReleaseSafety(...arguments_);
+    },
+    releaseMembers: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.releaseMembers(...arguments_);
+    },
+    requestReleaseDayAuthorization: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.requestReleaseDayAuthorization(...arguments_);
+    },
+    enqueueLeadsAddControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.enqueueLeadsAddControl(...arguments_);
+    },
+    claimLeadsAddControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.claimLeadsAddControl(...arguments_);
+    },
+    recoverPreDispatchLeadsAddControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.recoverPreDispatchLeadsAddControl(...arguments_);
+    },
+    markLeadsAddDispatched: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.markLeadsAddDispatched(...arguments_);
+    },
+    settleLeadsAddControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.settleLeadsAddControl(...arguments_);
+    },
+    retryLeadsAddControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.retryLeadsAddControl(...arguments_);
+    },
+    settleTerminalLeadsAddFailure: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.settleTerminalLeadsAddFailure(...arguments_);
+    },
+    settleLeadsAddBatch: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.settleLeadsAddBatch(...arguments_);
+    },
+    settlePendingEnrollments: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingRelease.settlePendingEnrollments(...arguments_);
     },
     // The warm-up sync's store, reachable from the worker runtime only;
     // `sendingSyncStoreFor(database)` presents these members as the port.

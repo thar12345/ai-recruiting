@@ -10,6 +10,13 @@ const correlationId = "55555555-5555-4555-8555-555555555555";
 const claimToken = "66666666-6666-4666-8666-666666666666";
 const enrollmentId = "77777777-7777-4777-8777-777777777777";
 const campaignId = "88888888-8888-4888-8888-888888888888";
+const observationId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const deliveryEventId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const contactMethodId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const membershipId = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
+const messageId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const executionId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const versionId = "12121212-1212-4212-8212-121212121212";
 const now = new Date("2026-09-09T08:00:00Z");
 
 function executor() {
@@ -61,10 +68,57 @@ function executor() {
       return [
         {
           applicationState: "pending",
-          observationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          observationId,
           outcome: "recorded",
         },
       ];
+    }
+    if (sql.includes("private.record_hard_bounce")) {
+      return [
+        {
+          campaignMembershipId: membershipId,
+          contactMethodId,
+          deliveryEventId,
+          observedAt: "2026-09-09T08:00:00.000Z",
+          outcome: "recorded",
+          sequenceEnrollmentId: enrollmentId,
+        },
+      ];
+    }
+    if (sql.includes("private.load_send_confirmation_snapshot")) {
+      return [
+        {
+          snapshot: {
+            firstSentAt: null,
+            mailboxAddress: "sender@example.com",
+            status: "active",
+            timeZone: "America/Toronto",
+          },
+        },
+      ];
+    }
+    if (sql.includes("private.load_sequence_completion_snapshot")) {
+      return [
+        {
+          snapshot: {
+            allStepsSent: true,
+            hasRecordedReply: false,
+            status: "active",
+          },
+        },
+      ];
+    }
+    if (sql.includes("private.mark_sending_observation_applied")) {
+      return [{ outcome: "applied" }];
+    }
+    if (sql.includes("private.record_send_confirmed")) {
+      return [{ outcome: "recorded", sendingDay: "2026-09-09" }];
+    }
+    if (sql.includes("private.record_sequence_completed")) {
+      return [{ outcome: "completed" }];
+    }
+    if (sql.includes("private.settle_sending_observation_attribution")) {
+      return [{ outcome: "settled" }];
     }
     if (sql.includes("private.finalize_webhook_delivery")) {
       return [{ outcome: "finalized" }];
@@ -147,17 +201,100 @@ describe("sending webhook repository", () => {
         correlationId,
         evidenceSha256: "c".repeat(64),
         kind: "send",
+        observedLeadEmail: " Candidate@Example.COM ",
+        observedMailboxAddress: " Sender@Example.COM ",
+        observedProviderCampaignId: ` ${campaignId} `,
+        observedProvenaEnrollmentId: enrollmentId,
         occurredAt: now,
         providerConnectionId: connectionId,
         providerResourceId: campaignId,
         providerResourceType: "campaign",
         sequenceEnrollmentId: enrollmentId,
+        stepOrdinal: 2,
         webhookInboxId: inboxId,
       }),
     ).resolves.toMatchObject({
       applicationState: "pending",
       outcome: "recorded",
     });
+    const observationCall = execute.mock.calls.find(([strings]) =>
+      strings.join("?").includes("private.record_sending_observation"),
+    );
+    expect(observationCall?.slice(12, 17)).toEqual([
+      2,
+      campaignId,
+      "sender@example.com",
+      "candidate@example.com",
+      enrollmentId,
+    ]);
+    await expect(
+      repository.recordHardBounceEvidence({ correlationId, observationId }),
+    ).resolves.toEqual({
+      campaignMembershipId: membershipId,
+      contactMethodId,
+      deliveryEventId,
+      observedAt: "2026-09-09T08:00:00.000Z",
+      outcome: "recorded",
+      sequenceEnrollmentId: enrollmentId,
+    });
+    await expect(
+      repository.markSendingObservationApplied({
+        now: "2026-09-09T08:00:00.000Z",
+        observationId,
+      }),
+    ).resolves.toEqual({ outcome: "applied" });
+
+    await expect(repository.loadSendSnapshot(enrollmentId)).resolves.toEqual({
+      candidates: [],
+      enrollment: {
+        firstSentAt: null,
+        mailboxAddress: "sender@example.com",
+        status: "active",
+        timeZone: "America/Toronto",
+      },
+    });
+    await expect(
+      repository.loadCompletionSnapshot(enrollmentId),
+    ).resolves.toEqual({
+      allStepsSent: true,
+      enrollmentStatus: "active",
+      hasRecordedReply: false,
+    });
+    await expect(
+      repository.markObservationApplied(observationId, now),
+    ).resolves.toBe("applied");
+    await expect(
+      repository.recordSendConfirmed({
+        correlationId,
+        externalMessageId: null,
+        freezeFirstSentAt: now,
+        observationId,
+        occurredAt: now,
+        sentBodyText: null,
+        sequenceEnrollmentId: enrollmentId,
+        subject: null,
+      }),
+    ).resolves.toEqual({ outcome: "recorded", sendingDay: "2026-09-09" });
+    await expect(
+      repository.recordSequenceCompleted({
+        correlationId,
+        observationId,
+        occurredAt: now,
+        sequenceEnrollmentId: enrollmentId,
+      }),
+    ).resolves.toEqual({ outcome: "completed" });
+    await expect(
+      repository.settleAttribution({
+        campaignVersionId: versionId,
+        externalMessageId: "provider-message-1",
+        messageId,
+        now,
+        observationId,
+        sentBodyText: "Hello Ada",
+        sequenceStepExecutionId: executionId,
+        subject: "A role",
+      }),
+    ).resolves.toEqual({ outcome: "settled" });
 
     await expect(
       repository.finalizeSendingWebhook({
@@ -180,7 +317,7 @@ describe("sending webhook repository", () => {
     await expect(
       repository.redactExpiredSendingWebhookPayloads({ batchSize: 250, now }),
     ).resolves.toBe(2);
-    expect(execute).toHaveBeenCalledTimes(8);
+    expect(execute).toHaveBeenCalledTimes(16);
     const redactionSql = execute.mock.calls
       .map(([strings]) =>
         (strings as unknown as TemplateStringsArray).join("?"),
@@ -209,6 +346,63 @@ describe("sending webhook repository", () => {
         workerId: "worker",
       }),
     ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      repository.settleAttribution({
+        campaignVersionId: versionId,
+        externalMessageId: " provider-message-1 ",
+        messageId,
+        now,
+        observationId,
+        sentBodyText: "Hello Ada",
+        sequenceStepExecutionId: executionId,
+        subject: "A role",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("normalizes nullable refusal columns to the exact application contract", async () => {
+    const execute = vi.fn(async () => [
+      {
+        campaignMembershipId: null,
+        contactMethodId: null,
+        deliveryEventId: null,
+        observedAt: "2026-09-09T08:00:00.000Z",
+        outcome: "message_unresolved",
+        sequenceEnrollmentId: enrollmentId,
+      },
+    ]);
+    const repository = createSendingWebhookRepository(execute);
+
+    await expect(
+      repository.recordHardBounceEvidence({ correlationId, observationId }),
+    ).resolves.toEqual({ outcome: "message_unresolved" });
+  });
+
+  it("fails closed on malformed recorded bounce evidence and marker outcomes", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          campaignMembershipId: membershipId,
+          contactMethodId: null,
+          deliveryEventId,
+          observedAt: "2026-09-09T08:00:00.000Z",
+          outcome: "recorded",
+          sequenceEnrollmentId: enrollmentId,
+        },
+      ])
+      .mockResolvedValueOnce([{ outcome: "pending" }]);
+    const repository = createSendingWebhookRepository(execute);
+
+    await expect(
+      repository.recordHardBounceEvidence({ correlationId, observationId }),
+    ).rejects.toMatchObject({ code: "invalid_result" });
+    await expect(
+      repository.markSendingObservationApplied({
+        now: "2026-09-09T08:00:00.000Z",
+        observationId,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_result" });
   });
 });

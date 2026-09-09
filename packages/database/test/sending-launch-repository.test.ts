@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type {
+  ProviderCampaignSerialization,
+  SendingLaunchSource,
+} from "@provena/application";
 import type { SendingControlIntent } from "@provena/domain";
 
 import {
@@ -27,8 +31,130 @@ const intent: SendingControlIntent = {
   operation: "create",
   requestHash: "a".repeat(64),
 };
+const source: SendingLaunchSource = {
+  mailboxEmail: "sender@example.test",
+  day: {
+    policyDay: "2026-09-09",
+    timezone: "America/Toronto",
+    from: "09:00",
+    to: "17:00",
+    totalDailyLimit: 10,
+  },
+  copy: {
+    versionId: id(20),
+    roleTitle: "Engineer",
+    sender: {
+      inboxId: id(6),
+      firstName: "Asha",
+      lastName: "Singh",
+      title: "Talent Partner",
+      companyName: "Synthetic Co",
+    },
+    steps: [
+      {
+        id: id(21),
+        position: 1,
+        dayOffset: 0,
+        subject: "Synthetic role",
+        body: "<p>Hello {first_name}.</p>",
+      },
+      {
+        id: id(22),
+        position: 2,
+        dayOffset: 3,
+        subject: null,
+        body: "<p>Following up.</p>",
+      },
+    ],
+  },
+};
+const serialization: ProviderCampaignSerialization = {
+  serializerVersion: "sending-copy-v1",
+  sourceVersionId: id(20),
+  senderSnapshot: source.copy.sender,
+  roleTitle: source.copy.roleTitle,
+  sourceSteps: [
+    { sourceStepId: id(21), position: 1, dayOffset: 0 },
+    { sourceStepId: id(22), position: 2, dayOffset: 3 },
+  ],
+  sequences: [
+    {
+      steps: [
+        {
+          type: "email",
+          delay: 3,
+          delay_unit: "days",
+          variants: [{ subject: "Synthetic role", body: "Hello" }],
+        },
+        {
+          type: "email",
+          delay: 0,
+          delay_unit: "days",
+          variants: [{ subject: "", body: "Following up" }],
+        },
+      ],
+    },
+  ],
+  payloadSha256: "b".repeat(64),
+};
 
 describe("sending launch repository", () => {
+  it("persists exact source-step evidence for every provider step", async () => {
+    const execute = vi.fn<SendingLaunchQueryExecutor>().mockResolvedValue([
+      {
+        value: {
+          outcome: "recorded",
+          payloadSha256: serialization.payloadSha256,
+          preparedRequestHash: "c".repeat(64),
+        },
+      },
+    ]);
+
+    await expect(
+      createSendingLaunchRepository(execute).recordSendingLaunchSerialization({
+        intent,
+        source,
+        serialization,
+        preparedRequestHash: "c".repeat(64),
+        correlationId: id(23),
+      }),
+    ).resolves.toMatchObject({ outcome: "recorded", intent });
+
+    expect(JSON.parse(execute.mock.calls[0]?.[5] as string)).toEqual([
+      {
+        position: 1,
+        providerDelay: 3,
+        sourceStepId: id(21),
+        sourcePosition: 1,
+      },
+      {
+        position: 2,
+        providerDelay: 0,
+        sourceStepId: id(22),
+        sourcePosition: 2,
+      },
+    ]);
+  });
+
+  it("refuses incomplete source-step evidence before writing", async () => {
+    const execute = vi.fn<SendingLaunchQueryExecutor>();
+    const incomplete: ProviderCampaignSerialization = {
+      ...serialization,
+      sourceSteps: serialization.sourceSteps.slice(0, 1),
+    };
+
+    await expect(
+      createSendingLaunchRepository(execute).recordSendingLaunchSerialization({
+        intent,
+        source,
+        serialization: incomplete,
+        preparedRequestHash: "c".repeat(64),
+        correlationId: id(23),
+      }),
+    ).rejects.toThrow("sending_launch_invalid_serialization_mapping");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("reconstructs a completed receipt from the protected reader aliases", async () => {
     const acquiredAt = new Date("2026-09-08T12:00:00.000Z");
     const expiresAt = new Date("2026-09-08T12:02:00.000Z");

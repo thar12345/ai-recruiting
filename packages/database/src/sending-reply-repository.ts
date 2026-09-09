@@ -144,16 +144,16 @@ export function createSendingReplyRepository(
       return result.outcome as ConversationThreadBindingOutcome;
     },
 
-    async markObservationApplied(input) {
-      const observationId = uuid(input.observationId);
-      if (observationId === null || !date(input.now))
+    async markObservationApplied(inputObservationId, appliedAt) {
+      const observationId = uuid(inputObservationId);
+      if (observationId === null || !date(appliedAt))
         throw new Error("sending_reply_invalid_input");
       const result = row(
         await query`
         select marked.outcome
         from private.mark_sending_observation_applied(
           ${observationId}::pg_catalog.uuid,
-          ${input.now}::pg_catalog.timestamptz
+          ${appliedAt}::pg_catalog.timestamptz
         ) as marked
       `,
       );

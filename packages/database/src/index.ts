@@ -111,6 +111,12 @@ export {
   type SendingSyncRepositoryErrorCode,
 } from "./sending-sync-repository.ts";
 export {
+  createSendingReleaseRepository,
+  SendingReleaseRepositoryError,
+  sendingReleaseStoreFor,
+  type SendingReleaseDatabaseStore,
+} from "./sending-release-repository.ts";
+export {
   createSendingLaunchRepository,
   sendingLaunchPortsFor,
   type SendingLaunchDatabaseStore,

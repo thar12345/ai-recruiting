@@ -10,7 +10,7 @@
 -- producing results, and only a declared plan makes the missing ones visible:
 -- with no_plan() the count is emitted by finish(), which a raise never reaches.
 begin;
-select plan(102);
+select plan(105);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.wh(n integer) returns uuid language sql immutable as $fn$
@@ -116,23 +116,35 @@ select ok(
     'redact_expired_webhook_payloads(integer,timestamptz)',
     'finalize_webhook_delivery(uuid,uuid,text,timestamptz)',
     'record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz)',
-    'find_enrollment_for_webhook(uuid,uuid,text,uuid)',
-    'record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid)',
+    'find_enrollment_for_webhook(uuid,text,text,uuid)',
+    'record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid)',
     'mark_sending_observation_applied(uuid,timestamptz)',
     'ensure_enrollment_conversation(uuid,uuid)',
     'bind_sending_conversation_thread(uuid,text,uuid)',
     'record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid)',
     'record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)',
     'record_sequence_completed(uuid,uuid,timestamptz,uuid)',
+    'load_send_confirmation_snapshot(uuid)',
+    'load_sequence_completion_snapshot(uuid)',
     'record_hard_bounce(uuid,uuid)',
     'record_spam_complaint(uuid,uuid)',
     'record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid)',
     'record_stop_echo(uuid,uuid)',
-    'settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz)',
+    'settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,text,text,timestamptz)',
     'acknowledge_reply_handoff(uuid,integer,timestamptz)',
     'claim_sending_resource_cursor(uuid,text,text,integer,timestamptz)',
     'settle_sending_resource_cursor(uuid,text,jsonb,timestamptz,text,timestamptz)'
   ]) as s(signature);
+
+select ok(
+  not pg_catalog.has_function_privilege(
+    'provena_worker', 'private.lock_sequence_membership_channel(uuid,text)', 'EXECUTE')
+  and not pg_catalog.has_function_privilege(
+    'provena_web', 'private.lock_sequence_membership_channel(uuid,text)', 'EXECUTE')
+  and pg_catalog.strpos(pg_catalog.obj_description(
+      'private.lock_sequence_membership_channel(uuid,text)'::regprocedure, 'pg_proc'),
+    'future SND-16 reassignment writer') > 0,
+  'the exported lock helper documents the mandatory future SND-16 protocol but grants no reassignment command');
 
 select ok(
   not pg_catalog.has_function_privilege('provena_web', 'private.protect_sending_observation()', 'EXECUTE')

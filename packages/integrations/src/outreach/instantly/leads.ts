@@ -64,6 +64,18 @@ const leadInput = z.object({
   ),
   lastName: plainName.nullable(),
 });
+const addLeadsRequest = z
+  .object({
+    campaignId: providerId,
+    leads: z.array(leadInput).min(1).max(1000),
+  })
+  .refine(
+    (value) =>
+      new Set(value.leads.map((item) => item.email.toLowerCase())).size ===
+        value.leads.length &&
+      new Set(value.leads.map((item) => item.enrollmentId)).size ===
+        value.leads.length,
+  );
 const receipt = z.object({
   status: z.literal("success"),
   total_sent: count,
@@ -125,65 +137,76 @@ export function createLeadOperations(
   "addLeads" | "listLeads" | "stopLead" | "resumeLead"
 > {
   return {
-    addLeads: (input, context) =>
-      execute("addLeads", true, context, async (signal) => {
-        const value = requestValue(
-          z
-            .object({
-              campaignId: providerId,
-              leads: z.array(leadInput).min(1).max(1000),
-            })
-            .refine(
-              (v) =>
-                new Set(v.leads.map((item) => item.email.toLowerCase()))
-                  .size === v.leads.length &&
-                new Set(v.leads.map((item) => item.enrollmentId)).size ===
-                  v.leads.length,
-            ),
-          input,
-        );
-        const raw = responseValue(
-          receipt,
-          await client.leads.bulkAdd(
-            {
-              campaign_id: value.campaignId,
-              leads: value.leads.map((item) => ({
-                email: item.email,
-                first_name: item.firstName,
-                ...(item.lastName === null ? {} : { last_name: item.lastName }),
-                custom_variables: { provena_enrollment_id: item.enrollmentId },
-              })),
-              verify_leads_on_import: false,
-              skip_if_in_workspace: false,
-              skip_if_in_campaign: false,
-              skip_if_in_list: false,
-            },
-            { signal },
-          ),
-        );
-        const created = raw.created_leads ?? [];
-        if (
-          raw.total_sent !== value.leads.length ||
-          raw.leads_uploaded > raw.total_sent ||
-          raw.skipped_count > raw.total_sent ||
-          raw.leads_uploaded + raw.skipped_count > raw.total_sent ||
-          created.length > raw.leads_uploaded ||
-          new Set(created.map((item) => item.id)).size !== created.length ||
-          new Set(created.map((item) => item.index)).size !== created.length ||
-          created.some(
-            (item) =>
-              value.leads[item.index]?.email.toLowerCase() !==
-              item.email.toLowerCase(),
-          )
-        )
-          refuseResponse();
-        return Object.freeze({
-          requested: raw.total_sent,
-          uploaded: raw.leads_uploaded,
-          skipped: raw.skipped_count,
-          created,
+    addLeads: (input, context, dispatchBoundary) => {
+      if (typeof dispatchBoundary !== "function")
+        return Promise.resolve({
+          outcome: "not_dispatched" as const,
+          reasonCode: "dispatch_boundary_required",
         });
-      }),
+      const parsed = addLeadsRequest.safeParse(input);
+      if (!parsed.success)
+        return Promise.resolve({
+          outcome: "rejected" as const,
+          errorCode: "provider_request_invalid",
+          kind: "invalid_request" as const,
+          retryable: false as const,
+        });
+      const value = parsed.data;
+      return execute(
+        "addLeads",
+        true,
+        context,
+        async (signal) => {
+          const raw = responseValue(
+            receipt,
+            await client.leads.bulkAdd(
+              {
+                campaign_id: value.campaignId,
+                leads: value.leads.map((item) => ({
+                  email: item.email,
+                  first_name: item.firstName,
+                  ...(item.lastName === null
+                    ? {}
+                    : { last_name: item.lastName }),
+                  custom_variables: {
+                    provena_enrollment_id: item.enrollmentId,
+                  },
+                })),
+                verify_leads_on_import: false,
+                skip_if_in_workspace: false,
+                skip_if_in_campaign: false,
+                skip_if_in_list: false,
+              },
+              { signal },
+            ),
+          );
+          const created = raw.created_leads ?? [];
+          if (
+            raw.total_sent !== value.leads.length ||
+            raw.leads_uploaded > raw.total_sent ||
+            raw.skipped_count > raw.total_sent ||
+            raw.leads_uploaded + raw.skipped_count > raw.total_sent ||
+            created.length > raw.leads_uploaded ||
+            new Set(created.map((item) => item.id)).size !== created.length ||
+            new Set(created.map((item) => item.index)).size !==
+              created.length ||
+            created.some(
+              (item) =>
+                value.leads[item.index]?.email.toLowerCase() !==
+                item.email.toLowerCase(),
+            )
+          )
+            refuseResponse();
+          return Object.freeze({
+            requested: raw.total_sent,
+            uploaded: raw.leads_uploaded,
+            skipped: raw.skipped_count,
+            created,
+          });
+        },
+        dispatchBoundary,
+      );
+    },
     listLeads: (input, context) =>
       execute("listLeads", false, context, async (signal, tally) => {
         const request = requestValue(

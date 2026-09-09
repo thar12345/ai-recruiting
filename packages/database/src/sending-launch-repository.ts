@@ -101,11 +101,23 @@ export function createSendingLaunchRepository(
       serialization,
       preparedRequestHash,
     }) {
-      const mapping =
-        serialization.sequences[0]?.steps.map((step, index) => ({
+      const providerSteps = serialization.sequences[0]?.steps;
+      if (
+        providerSteps === undefined ||
+        providerSteps.length !== serialization.sourceSteps.length
+      )
+        throw new Error("sending_launch_invalid_serialization_mapping");
+      const mapping = serialization.sourceSteps.map((sourceStep, index) => {
+        const providerStep = providerSteps[index];
+        if (providerStep === undefined)
+          throw new Error("sending_launch_invalid_serialization_mapping");
+        return {
           position: index + 1,
-          providerDelay: step.delay,
-        })) ?? [];
+          providerDelay: providerStep.delay,
+          sourceStepId: sourceStep.sourceStepId,
+          sourcePosition: sourceStep.position,
+        };
+      });
       const result = value(
         await execute`select private.record_sending_launch_serialization(
         ${intent.subject.id}::uuid,${serialization.payloadSha256},${preparedRequestHash},

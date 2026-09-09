@@ -35,6 +35,7 @@ const config = Object.freeze({
     "postgresql://provena_worker_login_blue.project:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
   healthcheckToken: "test-only-healthcheck-token",
   snd06InactiveCampaignEnabled: false,
+  sendingReleaseEnabled: false,
 } as const);
 
 const loadConfig = vi.mocked(loadWorkflowsReadinessConfig);
@@ -401,6 +402,22 @@ function databaseHandle(
     invalidateContactMethodForBounce: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    listReleaseCampaigns: vi.fn(),
+    listOpenReleaseBatches: vi.fn(),
+    loadReleaseBatch: vi.fn(),
+    loadReleaseOpening: vi.fn(),
+    checkReleaseSafety: vi.fn(),
+    releaseMembers: vi.fn(),
+    requestReleaseDayAuthorization: vi.fn(),
+    enqueueLeadsAddControl: vi.fn(),
+    claimLeadsAddControl: vi.fn(),
+    recoverPreDispatchLeadsAddControl: vi.fn(),
+    markLeadsAddDispatched: vi.fn(),
+    settleLeadsAddControl: vi.fn(),
+    retryLeadsAddControl: vi.fn(),
+    settleTerminalLeadsAddFailure: vi.fn(),
+    settleLeadsAddBatch: vi.fn(),
+    settlePendingEnrollments: vi.fn(),
     claimEnrollmentControl: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
     listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
@@ -416,16 +433,23 @@ function databaseHandle(
     findSendingEnrollment: vi.fn(),
     hasInstantlyWebhookConnection: vi.fn().mockResolvedValue(false),
     recordSendingObservation: vi.fn(),
+    recordHardBounceEvidence: vi.fn(),
+    markSendingObservationApplied: vi.fn(),
     recordSendingWebhookFailure: vi.fn(),
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue(0),
     acknowledge: vi.fn(),
     bindConversationThread: vi.fn(),
     ensureConversation: vi.fn(),
-    markObservationApplied: vi.fn(),
     recordReply: vi.fn(),
     recordUnattributedInbound: vi.fn(),
     recoverDue: vi.fn().mockResolvedValue([]),
     backfill: vi.fn(),
+    loadSendSnapshot: vi.fn().mockResolvedValue(null),
+    loadCompletionSnapshot: vi.fn().mockResolvedValue(null),
+    markObservationApplied: vi.fn(),
+    recordSendConfirmed: vi.fn(),
+    recordSequenceCompleted: vi.fn(),
+    settleAttribution: vi.fn(),
   } satisfies Database;
 }
 
@@ -436,6 +460,7 @@ async function expectJson(response: Response, expected: unknown) {
 
 describe("workflows readiness route", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     loadConfig.mockReturnValue(config);
     vi.setSystemTime(new Date("2026-08-28T12:00:00.000Z"));
   });
@@ -470,6 +495,7 @@ describe("workflows readiness route", () => {
       runtimeMinimumSchemaRevision: WORKER_MIN_SCHEMA_REVISION,
       schemaRevision: MAX_SCHEMA_REVISION,
       snd06InactiveCampaignEnabled: false,
+      sendingReleaseEnabled: false,
       status: "ready",
     });
     expect(createRuntimeDatabase).toHaveBeenCalledWith(config.databaseUrl, {

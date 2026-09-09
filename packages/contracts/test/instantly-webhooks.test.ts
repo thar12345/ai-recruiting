@@ -56,6 +56,22 @@ describe("Instantly webhook payloads", () => {
     expect(JSON.stringify(result)).not.toContain("Synthetic campaign");
   });
 
+  it("normalizes bounded UUID evidence without accepting malformed ids", () => {
+    expect(
+      parseInstantlyWebhookPayload({
+        ...payload,
+        campaign_id: ` ${payload.campaign_id} `,
+        provena_enrollment_id: " 11111111-1111-4111-8111-111111111111 ",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        providerCampaignId: payload.campaign_id,
+        provenaEnrollmentId: "11111111-1111-4111-8111-111111111111",
+      },
+    });
+  });
+
   it("preserves bounded reply and differing-sender evidence", () => {
     const result = parseInstantlyWebhookPayload({
       ...payload,
@@ -156,6 +172,7 @@ describe("Instantly webhook payloads", () => {
     null,
     [],
     {},
+    { ...payload, timestamp: undefined },
     { ...payload, event_type: "x".repeat(121) },
     { ...payload, event_type: "candidate@example.com" },
     { ...payload, timestamp: "not-a-time" },

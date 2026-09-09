@@ -44,8 +44,11 @@ function store(
         }
       );
     },
-    markObservationApplied: async (command) => {
-      calls.push({ argument: command, name: "markObservationApplied" });
+    markObservationApplied: async (observationId, appliedAt) => {
+      calls.push({
+        argument: { now: appliedAt, observationId },
+        name: "markObservationApplied",
+      });
       return overrides.markOutcome ?? "applied";
     },
     recordReply: async (command) => {

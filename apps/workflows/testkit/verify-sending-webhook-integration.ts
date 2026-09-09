@@ -258,9 +258,9 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       ensureConversation: async () => {
         throw new Error("unexpected_reply_conversation");
       },
-      markObservationApplied: async () => {
-        throw new Error("unexpected_reply_observation_application");
-      },
+      invalidateContactMethodForBounce: async () => ({
+        outcome: "unavailable" as const,
+      }),
       raise: async () => {
         throw new Error("unexpected_operator_alert");
       },
@@ -299,6 +299,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       claimLost: 0,
       deadLettered: 0,
       informational: 0,
+      pendingConsumer: 0,
       retried: 0,
       unknown: 1,
       unmatched: 0,

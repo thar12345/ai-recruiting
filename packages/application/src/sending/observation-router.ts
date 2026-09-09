@@ -219,3 +219,32 @@ export function createSendingObservationRouter(
     },
   });
 }
+
+export type SendingFactHandlerResult =
+  | Readonly<{ outcome: "applied" }>
+  | Readonly<{
+      outcome: "pending_consumer";
+      reasonCode: string;
+    }>
+  | Readonly<{
+      errorCode: string;
+      outcome: "rejected";
+      permanent: boolean;
+    }>;
+
+export type MatchedSendingFactContext = Readonly<{
+  correlationId: string;
+  envelope: SendingObservationEnvelope;
+  match: SendingEnrollmentMatch;
+  observationId: string;
+  observationState: "applied" | "not_applicable" | "pending";
+  processedAt: Date;
+}>;
+
+export interface SendingFactHandler {
+  readonly factKind: SendingObservationKind;
+  readonly unresolvedFactKind: SendingObservationKind | null;
+  readonly applyMatched: (
+    context: MatchedSendingFactContext,
+  ) => Promise<SendingFactHandlerResult>;
+}
