@@ -17,7 +17,7 @@ set local role provena_migrator;
 select ok(exists(
   select 1 from app.schema_revisions
   where revision='20260909150000'
-    and minimum_runtime_revision='20260907221500'
+    and minimum_runtime_revision='20260908022000'
 ),'A5-12 advances both runtime projections and preserves the database floor');
 
 select ok(
@@ -172,6 +172,25 @@ insert into app.strategies(
 ) values(
   pg_temp.a512_id(50),pg_temp.a512_id(30),pg_temp.a512_id(51),
   pg_temp.a512_id(51),0,pg_temp.a512_id(20)
+);
+
+insert into app.strategies(id,role_id,company_id)
+values(pg_temp.a512_id(53),pg_temp.a512_id(31),pg_temp.a512_id(20));
+insert into app.strategy_versions(
+  id,strategy_id,version_number,source,role_brain_version_id,
+  filters_json,filters_display_text,criteria_display_text,
+  generation_prompt,schema_version
+) values(
+  pg_temp.a512_id(54),pg_temp.a512_id(53),1,'prompt_generated',
+  pg_temp.a512_id(41),'{}'::jsonb,'Legacy filters','Legacy criteria',
+  'Legacy A5-12 validation fixture',1
+);
+select lives_ok(
+  pg_catalog.format(
+    'select private.validate_strategy_v2_version(%L::uuid)',
+    pg_temp.a512_id(54)::text
+  ),
+  'the expansion validator preserves schema-v1 Strategy validation'
 );
 
 insert into app.sourcing_runs(

@@ -1157,7 +1157,7 @@ begin
   if p_strategy_version_id is null then return; end if;
   select * into version_record from app.strategy_versions where id=p_strategy_version_id;
   if version_record.id is null then return; end if;
-  if version_record.creation_channel<>'expansion_confirmed' then
+  if version_record.creation_channel is distinct from 'expansion_confirmed' then
     perform private.validate_strategy_v2_version_pre_expansion(p_strategy_version_id); return;
   end if;
   if version_record.source<>'expansion'::app.strategy_version_source

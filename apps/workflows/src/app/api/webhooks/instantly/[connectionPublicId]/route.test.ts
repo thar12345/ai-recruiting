@@ -19,6 +19,7 @@ const config = Object.freeze({
   a4StrategyAgentAiEnabled: false,
   a4StrategyGenerationAiEnabled: false,
   a5CandidateScoringAiEnabled: false,
+  a5StrategyExpansionAiEnabled: false,
   appEnv: "test",
   appOrigin: "http://127.0.0.1:3001",
   appVersion: "test",
