@@ -20,7 +20,7 @@ const versionId = "12121212-1212-4212-8212-121212121212";
 const now = new Date("2026-09-09T08:00:00Z");
 
 function executor() {
-  return vi.fn(async (strings: TemplateStringsArray) => {
+  return vi.fn(async (strings: TemplateStringsArray, ..._values: unknown[]) => {
     const sql = strings.join("?");
     if (sql.includes("private.has_instantly_webhook_connection")) {
       return [{ exists: true }];
@@ -217,6 +217,27 @@ describe("sending webhook repository", () => {
       applicationState: "pending",
       outcome: "recorded",
     });
+    const observationCall = execute.mock.calls.find(([strings]) =>
+      strings.join("?").includes("private.record_sending_observation"),
+    );
+    expect(observationCall?.slice(1)).toEqual([
+      connectionId,
+      "send",
+      inboxId,
+      "campaign",
+      campaignId,
+      now,
+      null,
+      "c".repeat(64),
+      enrollmentId,
+      null,
+      correlationId,
+      2,
+      campaignId,
+      "sender@example.com",
+      "candidate@example.com",
+      enrollmentId,
+    ]);
     await expect(
       repository.recordHardBounceEvidence({ correlationId, observationId }),
     ).resolves.toEqual({

@@ -160,6 +160,18 @@ function uuid(value: unknown): string | null {
     : null;
 }
 
+function externalId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim();
+  return normalized.length >= 1 && normalized.length <= 200 ? normalized : null;
+}
+
+function observedEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  return normalized.length >= 3 && normalized.length <= 320 ? normalized : null;
+}
+
 function date(value: unknown): value is Date {
   return value instanceof Date && Number.isFinite(value.valueOf());
 }
@@ -481,17 +493,44 @@ export function createSendingWebhookRepository(
         input.sequenceEnrollmentId === null
           ? null
           : uuid(input.sequenceEnrollmentId);
+      const observedEnrollmentId =
+        input.observedProvenaEnrollmentId === null
+          ? null
+          : uuid(input.observedProvenaEnrollmentId);
+      const observedCampaignExternalId =
+        input.observedProviderCampaignId === null
+          ? null
+          : externalId(input.observedProviderCampaignId);
+      const observedMailboxAddress =
+        input.observedMailboxAddress === null
+          ? null
+          : observedEmail(input.observedMailboxAddress);
+      const observedLeadEmail =
+        input.observedLeadEmail === null
+          ? null
+          : observedEmail(input.observedLeadEmail);
       if (
         connectionId === null ||
         inboxId === null ||
         correlationId === null ||
         (input.sequenceEnrollmentId !== null && enrollmentId === null) ||
+        (input.observedProvenaEnrollmentId !== null &&
+          observedEnrollmentId === null) ||
+        (input.observedProviderCampaignId !== null &&
+          observedCampaignExternalId === null) ||
+        (input.observedMailboxAddress !== null &&
+          observedMailboxAddress === null) ||
+        (input.observedLeadEmail !== null && observedLeadEmail === null) ||
         !shaPattern.test(input.evidenceSha256) ||
         !date(input.occurredAt) ||
         (input.conflictReason !== null &&
           input.conflictReason !== "sending_identity_conflict") ||
         (input.providerResourceType === null) !==
-          (input.providerResourceId === null)
+          (input.providerResourceId === null) ||
+        (input.stepOrdinal !== null &&
+          (!Number.isInteger(input.stepOrdinal) ||
+            input.stepOrdinal < 0 ||
+            input.stepOrdinal > 10_000))
       ) {
         throw createError("invalid_input");
       }
@@ -515,7 +554,12 @@ export function createSendingWebhookRepository(
           ${input.evidenceSha256}::pg_catalog.text,
           ${enrollmentId}::pg_catalog.uuid,
           ${input.conflictReason}::pg_catalog.text,
-          ${correlationId}::pg_catalog.uuid
+          ${correlationId}::pg_catalog.uuid,
+          ${input.stepOrdinal}::pg_catalog.int4,
+          ${observedCampaignExternalId}::pg_catalog.text,
+          ${observedMailboxAddress}::pg_catalog.text,
+          ${observedLeadEmail}::pg_catalog.text,
+          ${observedEnrollmentId}::pg_catalog.uuid
         ) as recorded
       `,
       );
