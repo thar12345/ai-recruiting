@@ -84,7 +84,11 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       .toBe(1);
     await page.reload();
     await waitForLandmark(
-      page.getByRole("heading", { level: 2, name: sourcing.title }),
+      page.getByRole("heading", {
+        exact: true,
+        level: 2,
+        name: sourcing.title,
+      }),
     );
 
     await page.getByRole("button", { name: sourcing.activation.open }).click();
@@ -226,11 +230,17 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
         "u",
       ),
     );
-    await expect(page.getByText(evidence.tierOneName)).toBeVisible();
+    const tierOneReview = page
+      .locator("[data-result-id]")
+      .filter({ hasText: evidence.tierOneName });
+    await expect(tierOneReview).toHaveCount(1);
+    await expect(tierOneReview.getByText(evidence.tierOneName)).toBeVisible();
     await expect(
       page.getByText("Strong persisted outbound evidence."),
     ).toBeVisible();
-    await expect(page.getByText("employment.current.0.title")).toBeVisible();
+    await expect(
+      tierOneReview.getByText("employment.current.0.title", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Reject" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Skip" })).toHaveCount(0);
