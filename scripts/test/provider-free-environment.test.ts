@@ -46,7 +46,7 @@ test("hostile provider values are blank through child and grandchild processes",
   };
   const isolated = providerFreeTestEnvironment(inherited);
 
-  assert.deepEqual(childValues(isolated), ["", "", "", "", "", ""]);
+  assert.deepEqual(childValues(isolated), ["", "", "", "", "", "", ""]);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -107,7 +107,15 @@ test("blank child overrides take precedence over Next local environment files", 
       providerFreeTestEnvironment({ NODE_ENV: "production" }),
     );
     assert.equal(isolated.status, 0);
-    assert.deepEqual(JSON.parse(isolated.stdout), ["", "", "", "", "", ""]);
+    assert.deepEqual(JSON.parse(isolated.stdout), [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ]);
     assert.equal(
       (await readFile(path.join(directory, ".env.local"), "utf8")).includes(
         "synthetic-file-openai",

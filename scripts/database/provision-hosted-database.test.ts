@@ -555,7 +555,7 @@ const inventory: readonly MigrationFile[] = Object.freeze([
   Object.freeze({
     filename: "20260908050000_webhook_intake_and_observations.sql",
     name: "webhook_intake_and_observations",
-    statements: Object.freeze(["select 78"]),
+    statements: Object.freeze(["select 82"]),
     version: "20260908050000",
   }),
 ]);
