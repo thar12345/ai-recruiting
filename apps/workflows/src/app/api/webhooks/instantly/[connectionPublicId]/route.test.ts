@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 import {
   createInstantlyWebhookHandler,
   type InstantlyWebhookHandlerDependencies,
-} from "./route";
+} from "./handler";
 
 const connectionPublicId = "11111111-1111-4111-8111-111111111111";
 const secret = "synthetic-instantly-webhook-secret";

@@ -307,6 +307,9 @@ select throws_ok($$
 create temporary table ob_rec(label text primary key, outcome text,
   observation_id uuid, application_state text) on commit drop;
 grant select, insert on ob_rec to provena_web, provena_worker;
+create temporary table ob_operator_task_baseline(task_count integer) on commit drop;
+insert into ob_operator_task_baseline
+select pg_catalog.count(*)::integer from app.operator_tasks;
 
 set local role provena_worker;
 insert into ob_rec
@@ -425,7 +428,8 @@ select is(
 -- Measures what M12's commands did, and says only that. Whether some later
 -- slice raises a task of its own is not what this transaction can observe.
 select is(
-  (select pg_catalog.count(*)::integer from app.operator_tasks),
+  (select pg_catalog.count(*)::integer from app.operator_tasks) -
+    (select task_count from ob_operator_task_baseline),
   0,
   'no command in this suite raised an operator task');
 
