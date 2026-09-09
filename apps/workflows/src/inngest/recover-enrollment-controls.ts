@@ -3,14 +3,14 @@ import { cron, type Inngest } from "inngest";
 
 import {
   processEnrollmentControl,
+  type EnrollmentControlProvider,
   type EnrollmentControlStore,
-  type SendingCampaignPort,
 } from "@provena/application";
 
 export function createRecoverEnrollmentControls(
   inngest: Inngest,
   database: EnrollmentControlStore,
-  provider: SendingCampaignPort | null,
+  provider: EnrollmentControlProvider | null,
   dependencies: Readonly<{ now: () => Date; uuid: () => string }> = {
     now: () => new Date(),
     uuid: randomUUID,

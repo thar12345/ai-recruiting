@@ -653,6 +653,7 @@ export {
   processEnrollmentControl,
   type EnrollmentControlClaim,
   type EnrollmentControlOperatorAttention,
+  type EnrollmentControlProvider,
   type EnrollmentControlReadback,
   type EnrollmentControlRecovery,
   type EnrollmentControlStore,
