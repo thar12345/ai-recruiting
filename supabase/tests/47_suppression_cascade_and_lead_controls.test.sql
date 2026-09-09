@@ -294,7 +294,7 @@ from m11_scope_replay;
 insert into app.provider_campaigns(id, campaign_id, role_id, company_id,
     sending_inbox_id, provider_connection_id, launch_state, retired_at)
 select provider_campaign_id, pg_temp.m11(71), pg_temp.m11(31), pg_temp.m11(21),
-  pg_temp.m11(61), pg_temp.m11(41), 'queued', now()
+  pg_temp.m11(61), pg_temp.m11(41), 'queued', now() - interval '1 day'
 from m11_scope_replay;
 insert into app.sequence_enrollments(id, campaign_membership_id, campaign_version_id,
     candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
