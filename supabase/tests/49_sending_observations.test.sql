@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(279);
+select plan(281);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -18,6 +18,23 @@ $fn$;
 
 insert into auth.users(id) values (pg_temp.ob(1));
 set local role provena_migrator;
+
+create temporary table ob_reply_digest(value text not null) on commit drop;
+set local time zone 'UTC';
+insert into ob_reply_digest
+select private.reply_observation_content_sha256(
+  'message-time-zone', 'thread-time-zone', 'Time-zone stable body', false,
+  'Re: Time-zone stable subject', 'Sender+Tag@Example.test',
+  'Mailbox+Tag@Example.test', timestamptz '2026-09-08 12:34:56.789+00', false);
+set local time zone 'America/Toronto';
+select is(
+  private.reply_observation_content_sha256(
+    'message-time-zone', 'thread-time-zone', 'Time-zone stable body', false,
+    'Re: Time-zone stable subject', 'Sender+Tag@Example.test',
+    'Mailbox+Tag@Example.test', timestamptz '2026-09-08 12:34:56.789+00', false),
+  (select value from ob_reply_digest),
+  'reply content identity is independent of the database session time zone');
+set local time zone 'UTC';
 
 insert into app.members(id, auth_user_id, email, display_name)
   values (pg_temp.ob(11), pg_temp.ob(1), 'observations-cpl@example.test', 'Observation synthetic CPL');
@@ -2704,6 +2721,14 @@ from private.record_unattributed_inbound(
   'unmatched-message-1', 'unmatched-thread-1', 'Changed body', false,
   'Re: unknown', 'stranger@example.test', 'sender@observation-1.example', now(),
   '49000000-0000-4000-8000-000000000900') as done;
+insert into ob_three
+select 'stray-sender-alias-mismatch', done.outcome, done.operator_task_id, null::uuid
+from private.record_unattributed_inbound(
+  (select observation_id from ob_obs where label = 'stray'),
+  'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
+  'Re: unknown', 'stranger+changed@example.test',
+  'sender@observation-1.example', now(),
+  '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
 select is((select outcome from ob_three where label = 'stray'), 'recorded',
@@ -2725,6 +2750,11 @@ select is(
   (select outcome from ob_three where label = 'stray-content-mismatch'),
   'observation_mismatch',
   'an unmatched reducer cannot replace the immutable normalized reply body');
+
+select is(
+  (select outcome from ob_three where label = 'stray-sender-alias-mismatch'),
+  'observation_mismatch',
+  'an unmatched reducer cannot replace the sender with a different plus alias');
 
 select is(
   (select webhook_inbox_id from app.operator_tasks
@@ -3125,7 +3155,7 @@ from private.record_sending_observation(
   'provider-campaign-7', 'wren@observation-7.example',
   'lead.seven@example.test', null,
   'provider-message-7a', null, 'No thanks.', false,
-  'Re: Synthetic subject', null, false) as recorded;
+  'Re: Synthetic subject', 'lead.seven+first@example.test', false) as recorded;
 
 insert into ob_reply2
 select 'wrong-mailbox', replied.outcome, replied.queued_control_count,
@@ -3137,7 +3167,8 @@ from private.record_reply(
   'lead.seven@example.test', 'wrong@observation-7.example', null,
   'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
-  '49000000-0000-4000-8000-000000000900') as replied;
+  '49000000-0000-4000-8000-000000000900',
+  'lead.seven+first@example.test') as replied;
 
 insert into ob_reply2
 select 'wrong-custom-id', replied.outcome, replied.queued_control_count,
@@ -3150,7 +3181,8 @@ from private.record_reply(
   (select enrollment_id from ob_slot where slot = 8),
   'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
-  '49000000-0000-4000-8000-000000000900') as replied;
+  '49000000-0000-4000-8000-000000000900',
+  'lead.seven+first@example.test') as replied;
 
 insert into ob_reply2
 select 'wrong-campaign', replied.outcome, replied.queued_control_count,
@@ -3162,7 +3194,8 @@ from private.record_reply(
   'lead.seven@example.test', 'wren@observation-7.example', null,
   'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
-  '49000000-0000-4000-8000-000000000900') as replied;
+  '49000000-0000-4000-8000-000000000900',
+  'lead.seven+first@example.test') as replied;
 
 insert into ob_reply2
 select 'wrong-connection', replied.outcome, replied.queued_control_count,
@@ -3174,7 +3207,8 @@ from private.record_reply(
   'lead.seven@example.test', 'wren@observation-7.example', null,
   'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
-  '49000000-0000-4000-8000-000000000900') as replied;
+  '49000000-0000-4000-8000-000000000900',
+  'lead.seven+first@example.test') as replied;
 
 insert into ob_reply2
 select 'wrong-address', replied.outcome, replied.queued_control_count,
@@ -3186,24 +3220,25 @@ from private.record_reply(
   'never-owned@example.test', 'wren@observation-7.example', null,
   'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
-  '49000000-0000-4000-8000-000000000900') as replied;
+  '49000000-0000-4000-8000-000000000900',
+  'lead.seven+first@example.test') as replied;
 
 insert into ob_reply2
 select changed.label, replied.outcome, replied.queued_control_count,
   replied.held_without_control_count
 from (values
   ('changed-thread', 'different-thread', 'No thanks.', false,
-    'Re: Synthetic subject', null::text, false),
+    'Re: Synthetic subject', 'lead.seven+first@example.test', false),
   ('changed-body', null, 'Changed body', false,
-    'Re: Synthetic subject', null::text, false),
+    'Re: Synthetic subject', 'lead.seven+first@example.test', false),
   ('changed-availability', null, 'No thanks.', true,
-    'Re: Synthetic subject', null::text, false),
+    'Re: Synthetic subject', 'lead.seven+first@example.test', false),
   ('changed-subject', null, 'No thanks.', false,
-    'Changed subject', null::text, false),
+    'Changed subject', 'lead.seven+first@example.test', false),
   ('changed-sender', null, 'No thanks.', false,
-    'Re: Synthetic subject', 'different@example.test', false),
+    'Re: Synthetic subject', 'lead.seven+second@example.test', false),
   ('changed-address-differs', null, 'No thanks.', false,
-    'Re: Synthetic subject', null::text, true)
+    'Re: Synthetic subject', 'lead.seven+first@example.test', true)
 ) as changed(label, thread_id, body_text, unavailable, subject, sender, address_differs)
 cross join lateral private.record_reply(
   (select enrollment_id from ob_slot where slot = 7),
@@ -3227,7 +3262,8 @@ from private.record_reply(
   null,
   'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
-  '49000000-0000-4000-8000-000000000900') as replied;
+  '49000000-0000-4000-8000-000000000900',
+  'lead.seven+first@example.test') as replied;
 set local role provena_migrator;
 
 select is((select outcome from ob_reply2 where label = 'wrong-mailbox'),
@@ -3259,7 +3295,7 @@ select is((select outcome from ob_reply2 where label = 'changed-subject'),
   'the mutation boundary refuses changed reply subject content');
 select is((select outcome from ob_reply2 where label = 'changed-sender'),
   'observation_mismatch',
-  'the mutation boundary refuses changed normalized reply sender evidence');
+  'the mutation boundary refuses a different plus alias for the reply sender');
 select is((select outcome from ob_reply2 where label = 'changed-address-differs'),
   'observation_mismatch',
   'the mutation boundary refuses changed reply address-difference evidence');

@@ -122,8 +122,8 @@ describe("captureReply", () => {
     });
 
     expect(names(calls)).toEqual([
-      "ensureConversation",
       "recordReply",
+      "ensureConversation",
       "bindConversationThread",
     ]);
   });
@@ -362,18 +362,14 @@ describe("captureReply", () => {
   });
 
   describe("missing enrollment", () => {
-    it("rejects permanently when the conversation cannot be ensured", async () => {
+    it("fails for retry when a successful writer cannot reload its conversation", async () => {
       const { calls, port } = store({ conversation: { outcome: "not_found" } });
 
       await expect(
         captureReply({ alerts: noAlerts, store: port }, context()),
-      ).resolves.toEqual({
-        errorCode: "reply_enrollment_missing",
-        outcome: "rejected",
-        permanent: true,
-      });
+      ).rejects.toThrow("reply_conversation_invariant");
 
-      expect(names(calls)).not.toContain("recordReply");
+      expect(names(calls)).toEqual(["recordReply", "ensureConversation"]);
     });
 
     it("rejects permanently when the writer cannot find the enrollment", async () => {
@@ -390,7 +386,9 @@ describe("captureReply", () => {
   });
 
   it("keeps an observation mismatch pending and raises durable evidence", async () => {
-    const { port } = store({ recorded: { outcome: "observation_mismatch" } });
+    const { calls, port } = store({
+      recorded: { outcome: "observation_mismatch" },
+    });
     const alerts: unknown[] = [];
     await expect(
       captureReply(
@@ -409,6 +407,7 @@ describe("captureReply", () => {
         dedupeKey: `reply_observation_mismatch:${observationId}`,
       }),
     ]);
+    expect(names(calls)).toEqual(["recordReply"]);
   });
 
   it("carries the observed differing address through to the writer", async () => {

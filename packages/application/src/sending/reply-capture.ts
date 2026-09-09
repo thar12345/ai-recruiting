@@ -238,12 +238,11 @@ export type CaptureReplyResult =
 /**
  * Reduce one matched inbound fact into a reply.
  *
- * Order matters and is deliberate. The conversation is ensured first because
- * binding needs its identifier and `record_reply` will ensure it anyway; the
- * reply is recorded next, because it is the fact worth keeping if anything after
- * it fails; the thread is bound last, because a conversation with a message and
- * no bound thread is merely incomplete, whereas a thread bound to a conversation
- * with no message is a claim on an identity we have not earned.
+ * Order matters and is deliberate. `record_reply` first verifies the immutable
+ * observation and atomically ensures the conversation while writing the reply.
+ * Only after that succeeds do we load the conversation identifier and bind the
+ * thread. A conversation with a message and no bound thread is merely incomplete;
+ * an empty conversation created before evidence verification is an unearned claim.
  *
  * A binding conflict does not withdraw the reply. The reply's attribution came
  * from connection, campaign, mailbox, address and custom identifier agreeing;
@@ -284,22 +283,6 @@ export async function captureReply(
     context.evidence.providerCampaignId === null
   ) {
     throw new Error("reply_attribution_invariant");
-  }
-
-  const conversation = await ports.store.ensureConversation({
-    correlationId: context.correlationId,
-    sequenceEnrollmentId: context.facts.sequenceEnrollmentId,
-  });
-
-  if (conversation.outcome === "not_found") {
-    // The enrollment or its candidacy vanished between the match and here. A
-    // retry cannot conjure them, so this is permanent rather than a retry that
-    // will fail identically eight more times.
-    return Object.freeze({
-      errorCode: "reply_enrollment_missing",
-      outcome: "rejected",
-      permanent: true,
-    });
   }
 
   const recorded = await ports.store.recordReply({
@@ -346,6 +329,17 @@ export async function captureReply(
       outcome: "pending_consumer",
       reasonCode: "reply_observation_mismatch",
     });
+  }
+
+  const conversation = await ports.store.ensureConversation({
+    correlationId: context.correlationId,
+    sequenceEnrollmentId: context.facts.sequenceEnrollmentId,
+  });
+  if (conversation.outcome === "not_found") {
+    // `record_reply` just ensured this mapping in the same transaction. Treat a
+    // missing readback as transient repository inconsistency so a replay can
+    // converge through the duplicate path instead of declaring the reply absent.
+    throw new Error("reply_conversation_invariant");
   }
 
   if (recorded.outcome === "duplicate") {

@@ -336,9 +336,9 @@ returns text language sql immutable set search_path = '' as $function$
       coalesce(p_body_text, ''),
       coalesce(p_content_unavailable, true),
       p_subject,
-      private.normalize_email(p_reply_sender_address),
-      private.normalize_email(p_mailbox_address),
-      p_occurred_at,
+      nullif(pg_catalog.lower(pg_catalog.btrim(p_reply_sender_address)), ''),
+      nullif(pg_catalog.lower(pg_catalog.btrim(p_mailbox_address)), ''),
+      extract(epoch from p_occurred_at),
       coalesce(p_address_differs, false))::text,
     'UTF8'), 'sha256'), 'hex')
 $function$;
