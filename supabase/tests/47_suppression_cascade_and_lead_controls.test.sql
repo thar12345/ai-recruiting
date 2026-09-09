@@ -1104,12 +1104,13 @@ values (
 );
 insert into app.send_release_batches(id, company_id, role_id, campaign_id,
     provider_campaign_id, sending_inbox_id, ledger_day, campaign_version_id,
-    run_id, slot_key, request_hash, serialization_id, sender_inputs_json, frozen_member_count,
-    excluded_json, correlation_id)
+    run_id, slot_key, request_hash, serialization_id, desired_generation,
+    sender_inputs_json, policy_snapshot_json, frozen_member_count, excluded_json,
+    correlation_id)
 values (pg_temp.m11(171), pg_temp.m11(21), pg_temp.m11(31), pg_temp.m11(71),
   pg_temp.m11(91), pg_temp.m11(61), date '2026-09-08', pg_temp.m11(81),
   pg_temp.m11(172), 'm11-slot-1', pg_catalog.repeat('7', 64), pg_temp.m11(175),
-  '{}'::jsonb, 1,
+  1, '{}'::jsonb, pg_temp.m11_snapshot(), 1,
   '{"excluded": [], "schemaVersion": 1}'::jsonb, pg_temp.m11(173));
 insert into app.send_release_batch_members(id, release_batch_id, sending_inbox_id,
     sequence_enrollment_id, campaign_membership_id, candidacy_id, person_id,
