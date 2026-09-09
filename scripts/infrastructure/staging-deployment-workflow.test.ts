@@ -144,18 +144,18 @@ test("keeps Vercel auth out of forwarded curl arguments", () => {
 });
 
 test("authenticates cloud Inngest registry probes", () => {
-  assertSignedRegistryProbe(
-    step(
-      "Check staging workflow candidate",
-      "Record staging workflow candidate identity",
-    ),
+  const candidate = step(
+    "Check staging workflow candidate",
+    "Record staging workflow candidate identity",
   );
-  assertSignedRegistryProbe(
-    step(
-      "Check canonical staging workflow",
-      "Sync and verify staging workflow registry",
-    ),
+  const canonical = step(
+    "Check canonical staging workflow",
+    "Sync and verify staging workflow registry",
   );
+  assertSignedRegistryProbe(candidate);
+  assertSignedRegistryProbe(canonical);
+  assert.match(candidate, /[.]function_count == 31/u);
+  assert.match(canonical, /[.]function_count == 31/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -417,6 +417,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_RELEASE_ENABLED",
     "SENTRY_DSN",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "WORKER_DATABASE_URL",
@@ -563,10 +564,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 26/u);
+  assert.match(sync, /\.data[.]functionCount == 31/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=26/u);
-  assert.match(sync, /\([.]data \| length\) == 26/u);
+  assert.match(sync, /functions\?limit=31/u);
+  assert.match(sync, /\([.]data \| length\) == 31/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
     sync,
@@ -578,7 +579,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"recover-enrollment-controls-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -595,10 +596,15 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["join-ready-sending-mailboxes-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1-failure", 1\]/u);
+  assert.match(sync, /\["process-webhook-inbox-v1", 2\]/u);
   assert.match(sync, /\["provision-role-sending-v1", 2\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
+  assert.match(sync, /\["recover-enrollment-controls-v1", 1\]/u);
+  assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
+  assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1", 1\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1-failure", 1\]/u);
+  assert.match(sync, /\["stop-enrollment-v1", 2\]/u);
   assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
   const canary = step(

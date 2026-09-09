@@ -103,3 +103,20 @@ export function createSendingEnrollmentControl(
     stopLead: adapter.stopLead,
   });
 }
+
+/** Full campaign port for the sole lead-release worker. The independent exact
+ * gate prevents launch, probes, and stop recovery from activating new sends. */
+export function createSendingReleaseCampaign(
+  config: Pick<WorkflowsConfig, "instantlyApiKey" | "sendingReleaseEnabled">,
+  options: Pick<SendingInfrastructureOptions, "fetchApi">,
+): SendingCampaignPort | null {
+  if (!config.sendingReleaseEnabled || config.instantlyApiKey === undefined)
+    return null;
+  return createInstantlySendingCampaign({
+    apiKey: config.instantlyApiKey,
+    fetchApi: options.fetchApi,
+    telemetry: {
+      record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
+    },
+  });
+}

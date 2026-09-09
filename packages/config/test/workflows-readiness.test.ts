@@ -19,6 +19,7 @@ describe("workflows readiness environment", () => {
       appVersion: "0123456789abcdef0123456789abcdef01234567",
       databaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       healthcheckToken: hostedWorkflowsEnv.HEALTHCHECK_TOKEN,
+      sendingReleaseEnabled: false,
       snd06InactiveCampaignEnabled: false,
     });
     expect(Object.isFrozen(config)).toBe(true);
@@ -70,6 +71,23 @@ describe("workflows readiness environment", () => {
           SND06_INACTIVE_CAMPAIGN_ENABLED: value,
         }),
       ).toThrow(/SND06_INACTIVE_CAMPAIGN_ENABLED/);
+    }
+  });
+
+  it("reports only an exact sending-release capability enablement", () => {
+    expect(
+      parseWorkflowsReadinessEnv({
+        ...hostedWorkflowsEnv,
+        SENDING_RELEASE_ENABLED: "1",
+      }).sendingReleaseEnabled,
+    ).toBe(true);
+    for (const value of ["0", "true", " 1", "1 "]) {
+      expect(() =>
+        parseWorkflowsReadinessEnv({
+          ...hostedWorkflowsEnv,
+          SENDING_RELEASE_ENABLED: value,
+        }),
+      ).toThrow(/SENDING_RELEASE_ENABLED/);
     }
   });
 });

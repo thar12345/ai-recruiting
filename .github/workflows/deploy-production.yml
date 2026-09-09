@@ -304,6 +304,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
@@ -546,6 +547,9 @@ jobs:
           BOOTSTRAP_DEPLOYMENT_ID: ${{ vars.VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID }}
           BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           PREVIOUS_DEPLOYMENT_ID: ${{ steps.previous_workflows.outputs.id }}
           PREVIOUS_DEPLOYMENT_URL: ${{ steps.previous_workflows.outputs.url }}
           TARGET_SCHEMA_HEAD: ${{ steps.schema.outputs.head }}
@@ -594,7 +598,62 @@ jobs:
               select(.minimum <= $target_head and .maximum >= $target_floor)
             ' "${response_file}")"
             test -n "${serving_window}"
+            test "${INNGEST_ENVIRONMENT}" = "production"
+            registry_signature="$(printf '%s' "${INNGEST_SIGNING_KEY}" | \
+              pnpm exec tsx scripts/infrastructure/create-inngest-get-signature.ts)"
+            registry_file="${RUNNER_TEMP}/production-workflows-previous-registry.json"
+            registry_status="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} curl /api/inngest \
+              --deployment "${PREVIOUS_DEPLOYMENT_URL}" \
+              -- \
+              --silent \
+              --show-error \
+              --fail-with-body \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --header "Accept: application/json" \
+              --header "X-Inngest-Signature: ${registry_signature}" \
+              --output "${registry_file}" \
+              --write-out "%{http_code}")"
+            test "${registry_status}" = "200"
+            previous_function_count="$(jq --exit-status --raw-output '
+              select(
+                .authentication_succeeded == true and
+                (.function_count | type == "number" and . > 0 and . <= 100 and floor == .) and
+                .has_event_key == true and
+                .has_signing_key == true and
+                .mode == "cloud"
+              ) | .function_count
+            ' "${registry_file}")"
+            test -n "${previous_function_count}"
+
+            functions_file="${RUNNER_TEMP}/production-inngest-previous-functions.json"
+            curl --silent --show-error \
+              --fail-with-body \
+              --retry 3 \
+              --retry-all-errors \
+              --retry-delay 2 \
+              --connect-timeout 10 \
+              --max-time 30 \
+              --header "Authorization: Bearer ${INNGEST_API_KEY}" \
+              --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
+              --output "${functions_file}" \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${previous_function_count}"
+            previous_registry_manifest="$(jq --exit-status --compact-output \
+              --argjson expected_count "${previous_function_count}" '
+              select(
+                (.data | length) == $expected_count and
+                all(.data[]; .app.id == "provena-workflows") and
+                all(.data[]; .slug == .id) and
+                all(.data[]; (.isArchived // false) == false) and
+                all(.data[]; (.isPaused // false) == false) and
+                (.page.hasMore // false) == false
+              ) |
+              [.data[] | [.id, (.triggers | length)]] | sort
+            ' "${functions_file}")"
+            test -n "${previous_registry_manifest}"
             echo "format=window" >> "${GITHUB_OUTPUT}"
+            echo "function_count=${previous_function_count}" >> "${GITHUB_OUTPUT}"
+            echo "registry_manifest=${previous_registry_manifest}" >> "${GITHUB_OUTPUT}"
             echo "runtime_maximum=$(jq --raw-output '.maximum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
             echo "runtime_minimum=$(jq --raw-output '.minimum' <<< "${serving_window}")" >> "${GITHUB_OUTPUT}"
             exit 0
@@ -635,6 +694,8 @@ jobs:
           jq --exit-status '. == {"status":"unavailable"}' \
             "${registry_file}" > /dev/null
           echo "format=bootstrap" >> "${GITHUB_OUTPUT}"
+          echo "function_count=0" >> "${GITHUB_OUTPUT}"
+          echo "registry_manifest=[]" >> "${GITHUB_OUTPUT}"
           echo "runtime_maximum=database-independent" >> "${GITHUB_OUTPUT}"
           echo "runtime_minimum=database-independent" >> "${GITHUB_OUTPUT}"
 
@@ -812,6 +873,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
@@ -844,6 +906,7 @@ jobs:
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="A4_STRATEGY_GENERATION_AI_ENABLED=${A4_STRATEGY_GENERATION_AI_ENABLED}" \
             --env="A4_STRATEGY_AGENT_AI_ENABLED=${A4_STRATEGY_AGENT_AI_ENABLED}" \
+            --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
@@ -946,7 +1009,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 26 and
+            .function_count == 31 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1102,7 +1165,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 26 and
+            .function_count == 31 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1156,7 +1219,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 26 and
+            .data.functionCount == 31 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1175,9 +1238,9 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=26"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=31"
           jq --exit-status '
-            (.data | length) == 26 and
+            (.data | length) == 31 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1205,10 +1268,15 @@ jobs:
               "join-ready-sending-mailboxes-v1",
               "launch-campaign-v1",
               "launch-campaign-v1-failure",
+              "process-webhook-inbox-v1",
               "provision-role-sending-v1",
               "reconcile-provider-v1",
+              "recover-enrollment-controls-v1",
+              "redact-webhook-payloads-v1",
+              "release-sends-v1",
               "respond-to-strategy-message-v1",
-              "respond-to-strategy-message-v1-failure"
+              "respond-to-strategy-message-v1-failure",
+              "stop-enrollment-v1"
             ] and
             ([.data[] | [.id, (.triggers | length)]] | sort) == [
               ["dispatch-a2-outbox-v1", 2],
@@ -1233,10 +1301,15 @@ jobs:
               ["join-ready-sending-mailboxes-v1", 1],
               ["launch-campaign-v1", 1],
               ["launch-campaign-v1-failure", 1],
+              ["process-webhook-inbox-v1", 2],
               ["provision-role-sending-v1", 2],
               ["reconcile-provider-v1", 2],
+              ["recover-enrollment-controls-v1", 1],
+              ["redact-webhook-payloads-v1", 1],
+              ["release-sends-v1", 1],
               ["respond-to-strategy-message-v1", 1],
-              ["respond-to-strategy-message-v1-failure", 1]
+              ["respond-to-strategy-message-v1-failure", 1],
+              ["stop-enrollment-v1", 2]
             ] and
             (.page.hasMore // false) == false
           ' "${functions_file}" > /dev/null
@@ -1789,6 +1862,8 @@ jobs:
           PREVIOUS_WEB_RUNTIME_MAXIMUM: ${{ steps.previous_readiness.outputs.runtime_maximum }}
           PREVIOUS_WEB_RUNTIME_MINIMUM: ${{ steps.previous_readiness.outputs.runtime_minimum }}
           PREVIOUS_WORKFLOW_FORMAT: ${{ steps.previous_workflows_readiness.outputs.format }}
+          PREVIOUS_WORKFLOW_FUNCTION_COUNT: ${{ steps.previous_workflows_readiness.outputs.function_count }}
+          PREVIOUS_WORKFLOW_REGISTRY_MANIFEST: ${{ steps.previous_workflows_readiness.outputs.registry_manifest }}
           PREVIOUS_WORKFLOW_RUNTIME_MAXIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_maximum }}
           PREVIOUS_WORKFLOW_RUNTIME_MINIMUM: ${{ steps.previous_workflows_readiness.outputs.runtime_minimum }}
           RECOVERED_WORKFLOW_DEPLOYMENT_ID: ${{ steps.recovery.outputs.workflow_deployment_id }}
@@ -1911,10 +1986,14 @@ jobs:
             "${workflow_health_file}" > /dev/null
 
           recovered_workflow_format="${PREVIOUS_WORKFLOW_FORMAT}"
+          recovered_workflow_function_count="${PREVIOUS_WORKFLOW_FUNCTION_COUNT}"
+          recovered_workflow_registry_manifest="${PREVIOUS_WORKFLOW_REGISTRY_MANIFEST}"
           recovered_workflow_runtime_maximum="${PREVIOUS_WORKFLOW_RUNTIME_MAXIMUM}"
           recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
+            recovered_workflow_function_count=31
+            recovered_workflow_registry_manifest='[["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-a4-strategy-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["generate-strategy-v1",1],["generate-strategy-v1-failure",1],["infrastructure-canary",0],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["reconcile-provider-v1",2],["recover-enrollment-controls-v1",1],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["respond-to-strategy-message-v1",1],["respond-to-strategy-message-v1-failure",1],["stop-enrollment-v1",2]]'
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
             recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi
@@ -1937,6 +2016,8 @@ jobs:
               "${workflow_readiness_file}" > /dev/null
           else
             test "${recovered_workflow_format}" = "window"
+            test "${recovered_workflow_function_count}" -gt 0
+            test -n "${recovered_workflow_registry_manifest}"
             test "${workflow_readiness_status}" = "200"
             jq --exit-status \
               --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
@@ -1984,9 +2065,10 @@ jobs:
               "${registry_file}" > /dev/null
           else
             test "${registry_status}" = "200"
-            jq --exit-status '
+            jq --exit-status \
+              --argjson expected_count "${recovered_workflow_function_count}" '
               .authentication_succeeded == true and
-              .function_count == 26 and
+              .function_count == $expected_count and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2006,69 +2088,16 @@ jobs:
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=26"
-            jq --exit-status '
-              (.data | length) == 26 and
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=${recovered_workflow_function_count}"
+            jq --exit-status \
+              --argjson expected_count "${recovered_workflow_function_count}" \
+              --argjson expected_manifest "${recovered_workflow_registry_manifest}" '
+              (.data | length) == $expected_count and
               all(.data[]; .app.id == "provena-workflows") and
               all(.data[]; .slug == .id) and
               all(.data[]; (.isArchived // false) == false) and
               all(.data[]; (.isPaused // false) == false) and
-              ([.data[].id] | sort) == [
-                "dispatch-a2-outbox-v1",
-                "dispatch-a3-company-brain-outbox-v1",
-                "dispatch-a4-strategy-outbox-v1",
-                "dispatch-outbox-v1",
-              "draft-campaign-copy-v1",
-              "draft-campaign-copy-v1-failure",
-                "enqueue-due-company-brain-refreshes-v1",
-                "enrich-campaign-member-v1",
-                "enrich-campaign-member-v1-failure",
-                "enrich-publication-v1",
-                "generate-company-brain-v1",
-                "generate-company-brain-v1-failure",
-                "generate-role-brain-diff-v1",
-                "generate-role-brain-diff-v1-failure",
-                "generate-role-brain-v1",
-                "generate-role-brain-v1-failure",
-                "generate-strategy-v1",
-                "generate-strategy-v1-failure",
-                "infrastructure-canary",
-                "join-ready-sending-mailboxes-v1",
-                "launch-campaign-v1",
-                "launch-campaign-v1-failure",
-                "provision-role-sending-v1",
-                "reconcile-provider-v1",
-                "respond-to-strategy-message-v1",
-                "respond-to-strategy-message-v1-failure"
-              ] and
-              ([.data[] | [.id, (.triggers | length)]] | sort) == [
-                ["dispatch-a2-outbox-v1", 2],
-                ["dispatch-a3-company-brain-outbox-v1", 2],
-                ["dispatch-a4-strategy-outbox-v1", 2],
-                ["dispatch-outbox-v1", 2],
-              ["draft-campaign-copy-v1", 1],
-              ["draft-campaign-copy-v1-failure", 1],
-                ["enqueue-due-company-brain-refreshes-v1", 1],
-                ["enrich-campaign-member-v1", 1],
-                ["enrich-campaign-member-v1-failure", 1],
-                ["enrich-publication-v1", 1],
-                ["generate-company-brain-v1", 1],
-                ["generate-company-brain-v1-failure", 1],
-                ["generate-role-brain-diff-v1", 1],
-                ["generate-role-brain-diff-v1-failure", 1],
-                ["generate-role-brain-v1", 1],
-                ["generate-role-brain-v1-failure", 1],
-                ["generate-strategy-v1", 1],
-                ["generate-strategy-v1-failure", 1],
-                ["infrastructure-canary", 0],
-                ["join-ready-sending-mailboxes-v1", 1],
-                ["launch-campaign-v1", 1],
-                ["launch-campaign-v1-failure", 1],
-                ["provision-role-sending-v1", 2],
-                ["reconcile-provider-v1", 2],
-                ["respond-to-strategy-message-v1", 1],
-                ["respond-to-strategy-message-v1-failure", 1]
-              ] and
+              ([.data[] | [.id, (.triggers | length)]] | sort) == $expected_manifest and
               (.page.hasMore // false) == false
             ' "${functions_file}" > /dev/null
 

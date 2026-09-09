@@ -62,7 +62,7 @@ test("uses curl-compatible long option arguments", () => {
 
 test("keeps Vercel auth out of forwarded curl arguments", () => {
   const commands = vercelCurlCommands();
-  assert.equal(commands.length, 10);
+  assert.equal(commands.length, 11);
   for (const command of commands) {
     assert.match(command, /--deployment "[^"]+" \\/u);
     assert.match(command, /\n\s+-- \\/u);
@@ -71,40 +71,40 @@ test("keeps Vercel auth out of forwarded curl arguments", () => {
 });
 
 test("authenticates cloud Inngest registry probes", () => {
-  assertSignedRegistryProbe(
-    step(
-      "Check production workflow candidate",
-      "Record production workflow candidate identity",
-    ),
+  const previous = step(
+    "Preflight serving workflow deployment compatibility",
+    "Provision hosted database",
   );
-  assertSignedRegistryProbe(
-    step(
-      "Check canonical production workflow",
-      "Sync and verify production workflow registry",
-    ),
+  const candidate = step(
+    "Check production workflow candidate",
+    "Record production workflow candidate identity",
   );
+  const canonical = step(
+    "Check canonical production workflow",
+    "Sync and verify production workflow registry",
+  );
+  assertSignedRegistryProbe(previous);
+  assertSignedRegistryProbe(candidate);
+  assertSignedRegistryProbe(canonical);
+  assert.match(previous, /[.]function_count \| type == "number"/u);
+  assert.match(candidate, /[.]function_count == 31/u);
+  assert.match(canonical, /[.]function_count == 31/u);
   const recoveryStart = workflow.indexOf(
     "- name: Verify recovered production service",
   );
   assert.notEqual(recoveryStart, -1);
   const recovery = workflow.slice(recoveryStart);
   assertSignedRegistryProbe(recovery);
+  assert.match(recovery, /[.]function_count == \$expected_count/u);
   assert.match(
     recovery,
     /registry_signature_header=\(\)[\s\S]*if \[\[ "\$\{recovered_workflow_format\}" != "bootstrap" \]\]; then[\s\S]*"\$\{registry_signature_header\[@\]\}"/u,
   );
-  assert.doesNotMatch(
-    step(
-      "Preflight serving workflow deployment compatibility",
-      "Provision hosted database",
-    ),
-    /X-Inngest-Signature/u,
-  );
   assert.equal(
     workflow.match(/create-inngest-get-signature[.]ts/gu)?.length,
-    3,
+    4,
   );
-  assert.equal(workflow.match(/X-Inngest-Signature/gu)?.length, 3);
+  assert.equal(workflow.match(/X-Inngest-Signature/gu)?.length, 4);
   assert.doesNotMatch(
     workflow,
     /create-inngest-get-signature[.]ts\s+"\$\{INNGEST_SIGNING_KEY\}"/u,
@@ -343,6 +343,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_RELEASE_ENABLED",
     "SENTRY_DSN",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "WORKER_DATABASE_URL",
@@ -495,10 +496,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 26/u);
+  assert.match(sync, /\.data[.]functionCount == 31/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=26/u);
-  assert.match(sync, /\([.]data \| length\) == 26/u);
+  assert.match(sync, /functions\?limit=31/u);
+  assert.match(sync, /\([.]data \| length\) == 31/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
     sync,
@@ -510,7 +511,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"recover-enrollment-controls-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -527,10 +528,15 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["join-ready-sending-mailboxes-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1", 1\]/u);
   assert.match(sync, /\["launch-campaign-v1-failure", 1\]/u);
+  assert.match(sync, /\["process-webhook-inbox-v1", 2\]/u);
   assert.match(sync, /\["provision-role-sending-v1", 2\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
+  assert.match(sync, /\["recover-enrollment-controls-v1", 1\]/u);
+  assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
+  assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1", 1\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1-failure", 1\]/u);
+  assert.match(sync, /\["stop-enrollment-v1", 2\]/u);
   assert.match(sync, /\([.]page[.]hasMore \/\/ false\) == false/u);
 
   const canary = step(
@@ -667,7 +673,7 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   );
   assert.match(verification, /REGISTRY_RESYNCED/u);
   assert.match(verification, /200\|201\|202\|409/u);
-  assert.match(verification, /\([.]data \| length\) == 26/u);
+  assert.match(verification, /\([.]data \| length\) == \$expected_count/u);
   assert.match(
     verification,
     /all\([.]data\[\]; \([.]isArchived \/\/ false\) == false\)/u,
@@ -676,28 +682,92 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     verification,
     /all\([.]data\[\]; \([.]isPaused \/\/ false\) == false\)/u,
   );
-  assert.match(verification, /\["dispatch-outbox-v1", 2\]/u);
-  assert.match(verification, /\["dispatch-a2-outbox-v1", 2\]/u);
-  assert.match(verification, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
-  assert.match(verification, /\["dispatch-a4-strategy-outbox-v1", 2\]/u);
-  assert.match(verification, /\["generate-company-brain-v1", 1\]/u);
-  assert.match(verification, /\["generate-strategy-v1", 1\]/u);
-  assert.match(verification, /\["generate-strategy-v1-failure", 1\]/u);
-  assert.match(verification, /\["infrastructure-canary", 0\]/u);
-  assert.match(verification, /\["join-ready-sending-mailboxes-v1", 1\]/u);
-  assert.match(verification, /\["launch-campaign-v1", 1\]/u);
-  assert.match(verification, /\["launch-campaign-v1-failure", 1\]/u);
-  assert.match(verification, /\["provision-role-sending-v1", 2\]/u);
-  assert.match(verification, /\["reconcile-provider-v1", 2\]/u);
-  assert.match(verification, /\["respond-to-strategy-message-v1", 1\]/u);
+  assert.match(verification, /\["dispatch-outbox-v1",\s*2\]/u);
+  assert.match(verification, /\["dispatch-a2-outbox-v1",\s*2\]/u);
+  assert.match(verification, /\["dispatch-a3-company-brain-outbox-v1",\s*2\]/u);
+  assert.match(verification, /\["dispatch-a4-strategy-outbox-v1",\s*2\]/u);
+  assert.match(verification, /\["generate-company-brain-v1",\s*1\]/u);
+  assert.match(verification, /\["generate-strategy-v1",\s*1\]/u);
+  assert.match(verification, /\["generate-strategy-v1-failure",\s*1\]/u);
+  assert.match(verification, /\["infrastructure-canary",\s*0\]/u);
+  assert.match(verification, /\["join-ready-sending-mailboxes-v1",\s*1\]/u);
+  assert.match(verification, /\["launch-campaign-v1",\s*1\]/u);
+  assert.match(verification, /\["launch-campaign-v1-failure",\s*1\]/u);
+  assert.match(verification, /\["process-webhook-inbox-v1",\s*2\]/u);
+  assert.match(verification, /\["provision-role-sending-v1",\s*2\]/u);
+  assert.match(verification, /\["reconcile-provider-v1",\s*2\]/u);
+  assert.match(verification, /\["recover-enrollment-controls-v1",\s*1\]/u);
+  assert.match(verification, /\["redact-webhook-payloads-v1",\s*1\]/u);
+  assert.match(verification, /\["release-sends-v1",\s*1\]/u);
+  assert.match(verification, /\["respond-to-strategy-message-v1",\s*1\]/u);
   assert.match(
     verification,
-    /\["respond-to-strategy-message-v1-failure", 1\]/u,
+    /\["respond-to-strategy-message-v1-failure",\s*1\]/u,
   );
+  assert.match(verification, /\["stop-enrollment-v1",\s*2\]/u);
   assert.match(verification, /\([.]page[.]hasMore \/\/ false\) == false/u);
   assert.match(verification, /functions\/infrastructure-canary\/invoke/u);
   assert.match(verification, /[.]data[.]output == \{"status":"ok"\}/u);
   assert.match(verification, /[.]data[.]output == null/u);
+});
+
+test("recovers the exact serving workflow registry instead of forcing the new registry", () => {
+  const preflight = step(
+    "Preflight serving workflow deployment compatibility",
+    "Provision hosted database",
+  );
+  assert.match(
+    preflight,
+    /previous_function_count="\$\(jq[\s\S]*\| [.]function_count/u,
+  );
+  assert.match(preflight, /functions[?]limit=\$\{previous_function_count\}/u);
+  assert.match(
+    preflight,
+    /previous_registry_manifest="\$\(jq[\s\S]*\[[.]data\[\] \| \[[.]id, \([.]triggers \| length\)\]\] \| sort/u,
+  );
+  assert.match(preflight, /function_count=\$\{previous_function_count\}/u);
+  assert.match(
+    preflight,
+    /registry_manifest=\$\{previous_registry_manifest\}/u,
+  );
+  assert.match(preflight, /function_count=0/u);
+  assert.match(preflight, /registry_manifest=\[\]/u);
+
+  const verification = workflow.slice(
+    workflow.indexOf("- name: Verify recovered production service"),
+  );
+  assert.match(
+    verification,
+    /PREVIOUS_WORKFLOW_FUNCTION_COUNT: \$\{\{ steps[.]previous_workflows_readiness[.]outputs[.]function_count \}\}/u,
+  );
+  assert.match(
+    verification,
+    /PREVIOUS_WORKFLOW_REGISTRY_MANIFEST: \$\{\{ steps[.]previous_workflows_readiness[.]outputs[.]registry_manifest \}\}/u,
+  );
+  assert.match(
+    verification,
+    /recovered_workflow_function_count="\$\{PREVIOUS_WORKFLOW_FUNCTION_COUNT\}"/u,
+  );
+  assert.match(
+    verification,
+    /recovered_workflow_registry_manifest="\$\{PREVIOUS_WORKFLOW_REGISTRY_MANIFEST\}"/u,
+  );
+  assert.match(
+    verification,
+    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=31[\s\S]*recovered_workflow_registry_manifest='\[\["dispatch-a2-outbox-v1",2\]/u,
+  );
+  assert.match(
+    verification,
+    /functions[?]limit=\$\{recovered_workflow_function_count\}/u,
+  );
+  assert.match(
+    verification,
+    /--argjson expected_manifest "\$\{recovered_workflow_registry_manifest\}"/u,
+  );
+  assert.match(
+    verification,
+    /\(\[[.]data\[\] \| \[[.]id, \([.]triggers \| length\)\]\] \| sort\) == \$expected_manifest/u,
+  );
 });
 
 test("allows only the two recorded liveness bootstraps", () => {

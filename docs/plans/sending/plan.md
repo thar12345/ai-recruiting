@@ -215,7 +215,7 @@ stack is explicitly assigned, its PR targets the recorded immediate predecessor.
 | SND-06 | `launch-and-mailbox-join` — recoverable inactive preparation; M9.C3  | I after M9.C2    | SND-02, SND-03; exact correction frontier                                                             | Sending launch author / Active; not merged    |
 | SND-07 | `current-day-activation` — shared authorization and pause/resume     | I after SND-06   | SND-01; SEQ-DIFF for integrating edited Resume                                                        | Implemented on pending branch; not on main    |
 | SND-08 | `frozen-release-command` — M10 atomic batch/debits                   | I after M9.C4    | SND-04; release tested with closed authorization by default                                           | Implemented on pending integration; not main  |
-| SND-09 | `release-and-recovery` — sole lead-push worker                       | I after SND-08   | SND-03, SND-06, SND-07 integrated before completion                                                   | Implemented on pending branch; not on main    |
+| SND-09 | `release-and-recovery` — sole lead-push worker                       | I after SND-08   | SND-03, SND-06, SND-07 and M12 integrated                                                             | Implemented on PR #334; gated off by default  |
 | SND-10 | `scoped-suppression-controls` — M11 repeated stops/holds             | I after SND-08   | M1/M2 normalized cascade; SND-07 control contract                                                     | Sending safety author / Planned               |
 | SND-11 | `durable-webhook-observations` — M12 protected intake/facts          | I after SND-10   | M7 invalidation contract; SND-03 schemas                                                              | Sending observation database author / Planned |
 | SND-12 | `actual-send-history` — factual sent settlement and attribution      | I after SND-11   | SND-08, SND-03 outbound contract                                                                      | Sending history author / Planned              |
@@ -452,7 +452,7 @@ and history through rollback. **Handoff:** M10 head/frozen payload contract to 0
 
 **Outcome:** The stored-window thirty-minute release worker alone pushes new leads,
 recovering unfinished batches before fresh admission.
-**Base branch/PR:** I containing SND-08. **Depends on:** SND-03/06/07 integrated. **Tracking:** See the shared Linear ticket map.
+**Base branch/PR:** PR #334 stacked on M12/PR #336. **Depends on:** M12 before merge. **Tracking:** See the shared Linear ticket map.
 **Owned paths:** `release-sends-v1`, release orchestration/fakes and ordered add handler;
 registrations/composition by lease.
 
@@ -463,9 +463,14 @@ timeout after add, delayed visibility, partial pages and takeover recover the sa
 batch. Suppression during HTTP retains cancellation until definitely refused or
 accepted then stopped/read back. Accept only consistent connection/campaign/mailbox/
 address/custom-ID evidence. Late publication needs no relaunch; mailbox remains sticky.
+The database-authored batch request hash is the ordered-control fingerprint. An
+expired claim with no dispatch marker is safely requeued under its current
+fences; once marked, recovery remains reconcile-only. Permanent refusal halts
+the mailbox, unauthorized refusal disconnects the provider connection, and both
+atomically settle the control/batch and raise a deduplicated operator task.
 
 **Validation:** R-registry in this phase; V-workflows/application, V-foundation, V-check; deterministic crash
-matrix and concurrent release/reconcile test. **Exit/recovery:** Startup and repeated
+matrix and real two-session claim/recovery/dispatch-fence test. **Exit/recovery:** Startup and repeated
 runs find never-pushed as well as pushed unfinished work; inactive/proof-blocked
 composition adds nothing. Stop new admission and recover outstanding evidence on
 failure. **Handoff:** Batch-recovery cursors/outcomes and no-duplicate-debit proof to 15/19.
