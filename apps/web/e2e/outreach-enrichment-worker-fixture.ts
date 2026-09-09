@@ -5,6 +5,7 @@ import {
 import { createEnrichCampaignMember } from "../../workflows/src/inngest/enrich-campaign-member.js";
 import { createEnrichPublication } from "../../workflows/src/inngest/enrich-publication.js";
 import { createOutboxDispatcher } from "../../workflows/src/inngest/outbox-dispatcher.js";
+import { inngestCheckpoints } from "../../workflows/src/test/inngest-checkpoints.js";
 
 import {
   runSyntheticEnrichmentWorkerInChild,
@@ -16,6 +17,7 @@ import {
 const composition = {
   InngestTestEngine,
   createChild: createEnrichCampaignMember,
+  createCheckpointRun: inngestCheckpoints,
   createDispatcher: createOutboxDispatcher,
   createParent: createEnrichPublication,
   mockCtx,

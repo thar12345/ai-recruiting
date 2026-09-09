@@ -136,7 +136,8 @@ async function createLedgerScope(roleId: string): Promise<LedgerScope> {
   });
 }
 
-async function insertAttempt(
+async function insertAttemptWithOwner(
+  owner: Client,
   connectionId: string,
   scope: LedgerScope,
   input: Readonly<{
@@ -150,9 +151,8 @@ async function insertAttempt(
     status: "failed" | "succeeded";
   }>,
 ): Promise<void> {
-  await withOwner((owner) =>
-    owner.query(
-      `insert into app.enrichment_attempts (
+  await owner.query(
+    `insert into app.enrichment_attempts (
          id, campaign_membership_id, candidacy_id, person_id,
          provider_connection_id, provider, attempt_number, status, outcome,
          contact_method_id, identity_match, requested_at, completed_at,
@@ -168,26 +168,35 @@ async function insertAttempt(
          timestamptz '2026-01-01 00:00:00+00' + $11::integer * interval '1 second',
          $17::uuid, true
        )`,
-      [
-        randomUUID(),
-        scope.membershipId,
-        scope.candidacyId,
-        scope.personId,
-        connectionId,
-        input.attemptNumber,
-        input.status,
-        input.outcome ?? null,
-        input.contactMethodId ?? null,
-        input.identityMatch ?? null,
-        input.completedOffsetSeconds,
-        input.errorCode ?? null,
-        `settings-acceptance-${scope.workItemId}-${input.attemptNumber}`,
-        input.credits,
-        scope.workItemId,
-        randomUUID(),
-        randomUUID(),
-      ],
-    ),
+    [
+      randomUUID(),
+      scope.membershipId,
+      scope.candidacyId,
+      scope.personId,
+      connectionId,
+      input.attemptNumber,
+      input.status,
+      input.outcome ?? null,
+      input.contactMethodId ?? null,
+      input.identityMatch ?? null,
+      input.completedOffsetSeconds,
+      input.errorCode ?? null,
+      `settings-acceptance-${scope.workItemId}-${input.attemptNumber}`,
+      input.credits,
+      scope.workItemId,
+      randomUUID(),
+      randomUUID(),
+    ],
+  );
+}
+
+async function insertAttempt(
+  connectionId: string,
+  scope: LedgerScope,
+  input: Parameters<typeof insertAttemptWithOwner>[3],
+): Promise<void> {
+  await withOwner((owner) =>
+    insertAttemptWithOwner(owner, connectionId, scope, input),
   );
 }
 
@@ -236,20 +245,22 @@ export async function withSettingsEnrichmentLedger(
         });
       },
       async addQualifyingAttempts(count) {
-        for (let index = 0; index < count; index += 1) {
-          const sequence = qualifying + index;
-          await insertAttempt(connectionId, scope, {
-            attemptNumber: 100 + sequence,
-            completedOffsetSeconds: sequence,
-            ...(sequence === 0
-              ? { contactMethodId: scope.contactMethodId }
-              : {}),
-            credits: sequence === 1 ? null : 1,
-            identityMatch: sequence === 0 ? "matched" : "none",
-            outcome: sequence === 0 ? "verified_personal" : "not_found",
-            status: "succeeded",
-          });
-        }
+        await withOwner(async (owner) => {
+          for (let index = 0; index < count; index += 1) {
+            const sequence = qualifying + index;
+            await insertAttemptWithOwner(owner, connectionId, scope, {
+              attemptNumber: 100 + sequence,
+              completedOffsetSeconds: sequence,
+              ...(sequence === 0
+                ? { contactMethodId: scope.contactMethodId }
+                : {}),
+              credits: sequence === 1 ? null : 1,
+              identityMatch: sequence === 0 ? "matched" : "none",
+              outcome: sequence === 0 ? "verified_personal" : "not_found",
+              status: "succeeded",
+            });
+          }
+        });
         qualifying += count;
       },
       async bounceVerifiedContact() {

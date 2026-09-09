@@ -6,6 +6,7 @@ import { test } from "./authenticated-test";
 import {
   clearSequenceClientReview,
   createMembersFixture,
+  markSyntheticEnrichmentConnectionHealthy,
   agePendingEnrichmentMember,
   publishWhileDialogOpen,
   readCampaignLaunchState,
@@ -15,6 +16,7 @@ import {
   readSendingIntentFootprint,
   restoreSyntheticEnrichmentGlobals,
   runSyntheticEnrichmentWorker,
+  setSyntheticEnrichmentPublicationOrder,
   sanitizeSyntheticWorkerDiagnostic,
   seedSyntheticPreviousEnrichmentGlobals,
   snapshotSyntheticEnrichmentGlobals,
@@ -812,6 +814,18 @@ test.describe("public Publish on the Outreach route", () => {
         name: /^Retry enrichment for the .* UTC batch$/u,
       });
       await expect(retry).toBeEnabled();
+
+      await markSyntheticEnrichmentConnectionHealthy();
+      await page.reload();
+      await expect(
+        card
+          .getByText("Contact enrichment isn't enabled on the account", {
+            exact: true,
+          })
+          .filter({ visible: true }),
+      ).toBeVisible();
+      await expect(retry).toBeEnabled();
+
       await retry.click();
       await expect(
         card.getByText("Retry queued for 1 candidate.", { exact: true }),
@@ -859,7 +873,15 @@ test.describe("public Publish on the Outreach route", () => {
     const fixture = await createMembersFixture(
       syntheticSession.ids.memberId,
       [],
-      { readyNames: Object.values(names) },
+      {
+        readyNames: [
+          names.hit,
+          names.reuse,
+          names.miss,
+          names.failed,
+          names.pending,
+        ],
+      },
     );
     await page.goto(`/roles/${fixture.roleId}/outreach`);
     const card = page.getByRole("region", { name: members.title, exact: true });
@@ -871,6 +893,13 @@ test.describe("public Publish on the Outreach route", () => {
       .getByRole("button", { name: /^Publish 5 candidates$/u })
       .click();
     await expect(dialog).toHaveCount(0);
+    await setSyntheticEnrichmentPublicationOrder(fixture.roleId, [
+      names.hit,
+      names.reuse,
+      names.miss,
+      names.failed,
+      names.pending,
+    ]);
 
     const globals = await snapshotSyntheticEnrichmentGlobals();
     try {
@@ -922,59 +951,52 @@ test.describe("public Publish on the Outreach route", () => {
       await agePendingEnrichmentMember(fixture.roleId, names.pending, 40);
       await page.reload();
 
+      const memberSummary = card.getByRole("list").first();
       await expect(
-        card.getByText("2 email-eligible", { exact: true }),
+        memberSummary.getByText("2 email-eligible", { exact: true }),
       ).toBeVisible();
       await expect(
-        card.getByText("1 LinkedIn-only", { exact: true }),
+        memberSummary.getByText("1 LinkedIn-only", { exact: true }),
       ).toBeVisible();
-      await expect(card.getByText("1 failed", { exact: true })).toBeVisible();
       await expect(
-        card.getByText("1 still finding", { exact: true }),
+        memberSummary.getByText("1 failed", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        memberSummary.getByText("1 still finding", { exact: true }),
       ).toBeVisible();
       for (const name of [names.hit, names.reuse]) {
         const row = card.getByRole("row").filter({ hasText: name });
-        await expect(
-          row.getByText(members.status.emailEligible, { exact: true }),
-        ).toBeVisible();
+        await expect(row.getByRole("cell").nth(1)).toContainText(
+          members.status.emailEligible,
+        );
       }
       const missRow = card.getByRole("row").filter({ hasText: names.miss });
-      await expect(
-        missRow.getByText(members.status.linkedinOnly, { exact: true }),
-      ).toBeVisible();
-      await expect(
-        missRow.getByText("No email found", { exact: true }),
-      ).toBeVisible();
+      const missCells = missRow.getByRole("cell");
+      await expect(missCells.nth(1)).toContainText(members.status.linkedinOnly);
+      await expect(missCells.nth(2)).toContainText("No email found");
       const failedRow = card.getByRole("row").filter({ hasText: names.failed });
-      await expect(
-        failedRow.getByText("Failed", { exact: true }),
-      ).toBeVisible();
-      await expect(
-        failedRow.getByText(
-          "Crust Data answered in a shape Provena doesn't trust",
-          { exact: true },
-        ),
-      ).toBeVisible();
+      const failedCells = failedRow.getByRole("cell");
+      await expect(failedCells.nth(1)).toContainText("Failed");
+      await expect(failedCells.nth(2)).toContainText(
+        "Crust Data answered in a shape Provena doesn't trust",
+      );
       const pendingRow = card
         .getByRole("row")
         .filter({ hasText: names.pending });
       const pendingCells = pendingRow.getByRole("cell");
       const pendingStatusCell = pendingCells.nth(1);
-      const pendingStatusSurface = pendingStatusCell
-        .locator(":scope > div")
-        .first();
-      const pendingStatusText = (await pendingStatusSurface.textContent())
-        ?.replace(/\s+/gu, " ")
-        .trim();
-      const pendingStatus =
-        /^Finding email (\d+) min · taking longer than usual$/u.exec(
-          pendingStatusText ?? "",
-        );
+      await expect(
+        pendingStatusCell.getByText("Finding email", { exact: true }),
+      ).toBeVisible();
+      const pendingAge = pendingStatusCell.getByText(
+        /^(\d+) min · taking longer than usual$/u,
+      );
+      await expect(pendingAge).toBeVisible();
+      const pendingStatus = /^(\d+) min · taking longer than usual$/u.exec(
+        (await pendingAge.textContent()) ?? "",
+      );
       expect(pendingStatus).not.toBeNull();
       expect(Number(pendingStatus?.[1])).toBeGreaterThanOrEqual(39);
-      await expect(
-        pendingStatusCell.locator(":scope > div").nth(1),
-      ).toBeEmpty();
       await expect(pendingCells.nth(2)).toBeEmpty();
       await expect(
         pendingRow.getByRole("button", { name: /retry/iu }),
