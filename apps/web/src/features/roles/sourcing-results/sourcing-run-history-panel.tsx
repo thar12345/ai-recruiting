@@ -26,9 +26,15 @@ function historyButtonVariant(selected: boolean): "outline" | "secondary" {
 export function SourcingRunHistorySkeleton() {
   const t = useTranslations("Product.Role.sourcing.history");
   return (
-    <Card aria-busy="true" aria-label={t("loading")}>
+    <Card
+      aria-busy="true"
+      aria-labelledby="sourcing-run-history-title"
+      aria-label={t("loading")}
+    >
       <CardHeader>
-        <CardTitle>{t("title")}</CardTitle>
+        <CardTitle>
+          <h2 id="sourcing-run-history-title">{t("title")}</h2>
+        </CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-2">
@@ -49,9 +55,14 @@ export function SourcingRunHistoryPanel({
   const t = useTranslations("Product.Role.sourcing.history");
   const format = useFormatter();
   return (
-    <Card data-slot="sourcing-run-history">
+    <Card
+      aria-labelledby="sourcing-run-history-title"
+      data-slot="sourcing-run-history"
+    >
       <CardHeader>
-        <CardTitle>{t("title")}</CardTitle>
+        <CardTitle>
+          <h2 id="sourcing-run-history-title">{t("title")}</h2>
+        </CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent>
