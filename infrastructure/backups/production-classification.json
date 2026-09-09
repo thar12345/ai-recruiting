@@ -423,7 +423,7 @@
     },
     {
       "name": "app.sourcing_evaluation_call_permits",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.sourcing_evaluation_replacement_authorizations",

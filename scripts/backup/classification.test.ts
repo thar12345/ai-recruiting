@@ -63,6 +63,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.sourcing_evaluation_call_permits",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.sourcing_scoring_cost_policies",
     },
     {
@@ -70,7 +74,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 141);
+  assert.equal(exported.length, 140);
   for (const name of [
     "app.contact_bounce_applications",
     "app.crust_token_rate_gate",
@@ -90,7 +94,6 @@ test("loads the checked production classification", () => {
     "app.person_identity_subjects",
     "app.sourcing_endpoint_call_gates",
     "app.sourcing_evaluation_attempts",
-    "app.sourcing_evaluation_call_permits",
     "app.sourcing_evaluation_replacement_authorizations",
     "app.sourcing_evaluation_work_items",
     "app.sourcing_provider_attempts",
