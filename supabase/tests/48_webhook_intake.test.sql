@@ -10,7 +10,7 @@
 -- producing results, and only a declared plan makes the missing ones visible:
 -- with no_plan() the count is emitted by finish(), which a raise never reaches.
 begin;
-select plan(88);
+select plan(100);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.wh(n integer) returns uuid language sql immutable as $fn$
@@ -31,7 +31,7 @@ select ok(
   exists(
     select 1 from app.schema_revisions
     where revision = '20260908050000'
-      and minimum_runtime_revision = '20260907221500'),
+      and minimum_runtime_revision = '20260908022000'),
   'M12 advances MAX and carries the highest floor already applied, because stored floors may not step backwards');
 
 -- Scoped to M12's own row on purpose. The ledger-wide monotonicity assertion
@@ -110,8 +110,10 @@ select ok(
     and not pg_catalog.has_function_privilege('anon', 'private.' || signature, 'EXECUTE'),
   'worker-only exact signature ' || signature)
   from pg_catalog.unnest(array[
+    'has_instantly_webhook_connection(uuid)',
     'accept_webhook_event(text,uuid,text,jsonb,text,text,timestamptz,timestamptz,uuid)',
     'claim_webhook_deliveries(text,integer,integer,uuid,timestamptz)',
+    'redact_expired_webhook_payloads(integer,timestamptz)',
     'finalize_webhook_delivery(uuid,uuid,text,timestamptz)',
     'record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz)',
     'find_enrollment_for_webhook(uuid,uuid,text,uuid)',
@@ -185,6 +187,15 @@ select isnt(
   pg_temp.wh(30)::text,
   'the routing segment is not the connection id, so the path leaks no internal identifier');
 
+set local role provena_worker;
+select ok(private.has_instantly_webhook_connection(
+  (select public_id from wh_conn where label = 'live')),
+  'the worker resolves a live route through the protected function');
+select ok(not private.has_instantly_webhook_connection(
+  (select public_id from wh_conn where label = 'revoked')),
+  'the protected route lookup hides a revoked connection exactly like an unknown one');
+set local role provena_migrator;
+
 -- ---------------------------------------------------------------------------
 -- Accept
 -- ---------------------------------------------------------------------------
@@ -201,7 +212,7 @@ from private.accept_webhook_event(
   'instantly',
   (select public_id from wh_conn where label = 'live'),
   'email_sent',
-  '{"event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test"}'::jsonb,
+  '{"event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test","workspace":"workspace-48"}'::jsonb,
   pg_temp.sha('payload-one'),
   pg_temp.sha('delivery-one'),
   now() - interval '10 minutes',
@@ -212,6 +223,11 @@ set local role provena_migrator;
 
 select is((select outcome from wh_result where label = 'first'), 'accepted',
   'an authenticated delivery for a live connection is accepted');
+
+select is(
+  (select config_json ->> 'workspace_id' from app.provider_connections where id = pg_temp.wh(30)),
+  'workspace-48',
+  'the first authenticated callback persists its non-secret workspace identity on the existing connection');
 
 select is(
   (select pg_catalog.count(*)::integer from app.webhook_inbox
@@ -291,7 +307,7 @@ from private.accept_webhook_event(
   'instantly',
   (select public_id from wh_conn where label = 'live'),
   'email_sent',
-  '{"event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test"}'::jsonb,
+  '{"event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test","workspace":"workspace-48"}'::jsonb,
   pg_temp.sha('payload-one'),
   pg_temp.sha('delivery-one'),
   -- A different receipt time and a different correlation id: the transport
@@ -323,6 +339,58 @@ select is(
 
 select is((select outbox_id from wh_result where label = 'replay'), null,
   'the duplicate reports no new wake, so a caller cannot mistake it for fresh work');
+
+-- The replay window really expires. Use an isolated connection so this proof
+-- cannot perturb the claim/finalization counts below.
+insert into app.provider_connections(
+  id, provider, scope_type, scope_key, display_name, status, connected_at,
+  config_json, capabilities_json, created_by_member_id)
+values (pg_temp.wh(32), 'instantly', 'workspace', 'expiry-proof', 'Expiry proof',
+  'connected', now(), '{}', '{}', pg_temp.wh(11));
+insert into wh_conn
+select 'expiry', public_id from app.provider_connections where id = pg_temp.wh(32);
+
+set local role provena_worker;
+insert into wh_result
+select 'expiry-first', accepted.outcome, accepted.webhook_inbox_id, accepted.outbox_event_id
+from private.accept_webhook_event(
+  'instantly', (select public_id from wh_conn where label = 'expiry'), 'email_sent',
+  '{"event_type":"email_sent","workspace":"workspace-expiry"}'::jsonb,
+  pg_temp.sha('expiry-payload'), pg_temp.sha('expiry-delivery'), now(),
+  now(), pg_temp.wh(920)) as accepted;
+set local role provena_migrator;
+
+select is((select outcome from wh_result where label = 'expiry-first'), 'accepted',
+  'the isolated replay-window fixture is accepted');
+
+update app.webhook_dedupe_keys
+set created_at = now() - interval '8 days',
+    expires_at = now() - interval '1 day'
+where provider_connection_id = pg_temp.wh(32);
+
+set local role provena_worker;
+insert into wh_result
+select 'expiry-reuse', accepted.outcome, accepted.webhook_inbox_id, accepted.outbox_event_id
+from private.accept_webhook_event(
+  'instantly', (select public_id from wh_conn where label = 'expiry'), 'email_sent',
+  '{"event_type":"email_sent","workspace":"workspace-expiry"}'::jsonb,
+  pg_temp.sha('expiry-payload'), pg_temp.sha('expiry-delivery'), now(), now(), pg_temp.wh(921)) as accepted;
+set local role provena_migrator;
+
+select is((select outcome from wh_result where label = 'expiry-reuse'), 'accepted',
+  'identical content is accepted again after its seven-day dedupe window');
+select isnt(
+  (select inbox_id from wh_result where label = 'expiry-reuse'),
+  (select inbox_id from wh_result where label = 'expiry-first'),
+  'expiry creates a fresh inbox delivery rather than returning the old one');
+
+delete from app.outbox_events where aggregate_id in (
+  select inbox_id from wh_result where label in ('expiry-first', 'expiry-reuse'));
+update app.webhook_dedupe_keys set latest_webhook_inbox_id = null
+where provider_connection_id = pg_temp.wh(32);
+delete from app.webhook_inbox where provider_connection_id = pg_temp.wh(32);
+delete from app.webhook_dedupe_keys where provider_connection_id = pg_temp.wh(32);
+delete from app.provider_connections where id = pg_temp.wh(32);
 
 -- The control for the three assertions above: different content under the same
 -- transport must NOT collapse, or "duplicate" would mean nothing.
@@ -691,6 +759,32 @@ select ok(
   (select payload_json is not null and payload_json <> '{}'::jsonb
    from app.webhook_inbox where id = (select inbox_id from wh_pick where label = 'other')),
   'a dead-lettered delivery keeps its payload, which is the only copy that exists');
+
+update app.webhook_inbox
+set received_at = now() - interval '31 days',
+    retention_expires_at = now() - interval '1 day'
+where id = (select inbox_id from wh_pick where label = 'other');
+set local role provena_worker;
+insert into wh_claim
+select 'redacted', redacted_count
+from private.redact_expired_webhook_payloads(1, now());
+insert into wh_claim
+select 'redacted-replay', redacted_count
+from private.redact_expired_webhook_payloads(1, now());
+set local role provena_migrator;
+
+select is((select claimed from wh_claim where label = 'redacted'), 1,
+  'the retention command redacts at most its requested batch');
+select is(
+  (select payload_json from app.webhook_inbox where id = (select inbox_id from wh_pick where label = 'other')),
+  '{"redacted":true}'::jsonb,
+  'expired raw callback content is replaced with a content-free marker');
+select ok(
+  (select payload_redacted_at is not null and status = 'dead_lettered'
+   from app.webhook_inbox where id = (select inbox_id from wh_pick where label = 'other')),
+  'redaction preserves terminal state and records when content was removed');
+select is((select claimed from wh_claim where label = 'redacted-replay'), 0,
+  'a redaction replay is a no-op rather than rewriting retained evidence');
 
 select is(
   (select pg_catalog.count(distinct status)::integer from app.webhook_inbox),

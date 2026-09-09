@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import type { OperatorAlert } from "@provena/application";
+import type { TelemetryRecord } from "@provena/application";
 import type {
   ClaimedSendingWebhook,
   SendingWebhookStore,
@@ -159,13 +160,16 @@ function envelope() {
 describe("process webhook inbox", () => {
   let database: FakeDatabase;
   let fn: ReturnType<typeof createProcessWebhookInbox>;
+  let telemetry: TelemetryRecord[];
 
   beforeEach(() => {
     database = new FakeDatabase();
+    telemetry = [];
     fn = createProcessWebhookInbox(
       new Inngest({ id: "process-webhook-test", isDev: true }),
       database,
       { claimToken: () => claimToken, now: () => now },
+      { record: (fields) => telemetry.push(fields) },
     );
   });
 
@@ -211,6 +215,17 @@ describe("process webhook inbox", () => {
       { claimToken, id: inboxId, now, outcome: "applied" },
     ]);
     expect(database.alerts).toEqual([]);
+    expect(telemetry).toEqual([
+      {
+        attempt: 1,
+        event_type: "email_sent",
+        outcome: "applied",
+        provider: "instantly",
+        provider_connection_id: connectionId,
+        reason_code: null,
+        webhook_inbox_id: inboxId,
+      },
+    ]);
   });
 
   it.each([
@@ -267,6 +282,12 @@ describe("process webhook inbox", () => {
       errorCode: "invalid_webhook_payload",
     });
     expect(JSON.stringify(result)).not.toContain("private@example.com");
+    expect(JSON.stringify(telemetry)).not.toContain("private@example.com");
+    expect(telemetry[0]).toMatchObject({
+      outcome: "dead_lettered",
+      reason_code: "invalid_webhook_payload",
+      webhook_inbox_id: inboxId,
+    });
   });
 
   it("schedules a bounded retry when the observation store is unavailable", async () => {

@@ -417,6 +417,7 @@ function databaseHandle(
     hasInstantlyWebhookConnection: vi.fn().mockResolvedValue(false),
     recordSendingObservation: vi.fn(),
     recordSendingWebhookFailure: vi.fn(),
+    redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue(0),
   } satisfies Database;
 }
 

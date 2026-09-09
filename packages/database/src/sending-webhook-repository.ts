@@ -112,6 +112,12 @@ export interface SendingWebhookStore {
   ) => Promise<"claim_lost" | "recorded">;
 }
 
+export interface SendingWebhookMaintenanceStore {
+  readonly redactExpiredSendingWebhookPayloads: (
+    request: Readonly<{ batchSize: number; now: Date }>,
+  ) => Promise<number>;
+}
+
 export type SendingWebhookRepositoryErrorCode =
   "invalid_input" | "invalid_result" | "query_failed";
 
@@ -173,7 +179,7 @@ function oneRow(
 export function createSendingWebhookRepository(
   execute: SendingWebhookQueryExecutor,
   createError: ErrorFactory = defaultErrorFactory,
-): SendingWebhookStore {
+): SendingWebhookStore & SendingWebhookMaintenanceStore {
   return Object.freeze({
     async hasInstantlyWebhookConnection(
       connectionPublicId: Parameters<
@@ -186,21 +192,14 @@ export function createSendingWebhookRepository(
         execute,
         createError,
         () => execute`
-        select connection.public_id::pg_catalog.text as "publicId"
-        from app.provider_connections as connection
-        where connection.public_id = ${publicId}::pg_catalog.uuid
-          and connection.provider = 'instantly'
-          and connection.revoked_at is null
-        limit 1
+        select private.has_instantly_webhook_connection(
+          ${publicId}::pg_catalog.uuid
+        ) as "exists"
       `,
       );
-      if (!Array.isArray(rows) || rows.length > 1) {
-        throw createError("invalid_result");
-      }
-      if (rows.length === 0) return false;
       const row = oneRow(rows, createError);
-      if (uuid(row.publicId) !== publicId) throw createError("invalid_result");
-      return true;
+      if (typeof row.exists !== "boolean") throw createError("invalid_result");
+      return row.exists;
     },
 
     async acceptInstantlyWebhook(
@@ -279,15 +278,6 @@ export function createSendingWebhookRepository(
         execute,
         createError,
         () => execute`
-        with claimed as (
-          select * from private.claim_webhook_deliveries(
-            ${input.workerId}::pg_catalog.text,
-            ${input.batchSize}::pg_catalog.int4,
-            ${input.leaseSeconds}::pg_catalog.int4,
-            ${claimToken}::pg_catalog.uuid,
-            ${input.now}::pg_catalog.timestamptz
-          )
-        )
         select
           claimed.webhook_inbox_id::text as "id",
           claimed.provider_connection_id::text as "providerConnectionId",
@@ -295,13 +285,16 @@ export function createSendingWebhookRepository(
           claimed.event_type as "eventType",
           claimed.payload_json as "payload",
           claimed.attempt_count as "attemptCount",
-          inbox.correlation_id::text as "correlationId",
-          inbox.received_at as "receivedAt",
-          nullif(connection.config_json ->> 'workspace_id', '') as "providerWorkspaceId"
-        from claimed
-        inner join app.webhook_inbox as inbox on inbox.id = claimed.webhook_inbox_id
-        inner join app.provider_connections as connection
-          on connection.id = claimed.provider_connection_id
+          claimed.correlation_id::text as "correlationId",
+          claimed.received_at as "receivedAt",
+          claimed.provider_workspace_id as "providerWorkspaceId"
+        from private.claim_webhook_deliveries(
+            ${input.workerId}::pg_catalog.text,
+            ${input.batchSize}::pg_catalog.int4,
+            ${input.leaseSeconds}::pg_catalog.int4,
+            ${claimToken}::pg_catalog.uuid,
+            ${input.now}::pg_catalog.timestamptz
+          ) as claimed
       `,
       );
       if (!Array.isArray(rows) || rows.length > input.batchSize) {
@@ -341,6 +334,41 @@ export function createSendingWebhookRepository(
           });
         }),
       );
+    },
+
+    async redactExpiredSendingWebhookPayloads(
+      input: Parameters<
+        SendingWebhookMaintenanceStore["redactExpiredSendingWebhookPayloads"]
+      >[0],
+    ) {
+      if (
+        !Number.isInteger(input.batchSize) ||
+        input.batchSize < 1 ||
+        input.batchSize > 250 ||
+        !date(input.now)
+      ) {
+        throw createError("invalid_input");
+      }
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select redacted.redacted_count as "redactedCount"
+        from private.redact_expired_webhook_payloads(
+          ${input.batchSize}::pg_catalog.int4,
+          ${input.now}::pg_catalog.timestamptz
+        ) as redacted
+      `,
+      );
+      const row = oneRow(rows, createError);
+      if (
+        !Number.isInteger(row.redactedCount) ||
+        (row.redactedCount as number) < 0 ||
+        (row.redactedCount as number) > input.batchSize
+      ) {
+        throw createError("invalid_result");
+      }
+      return row.redactedCount as number;
     },
 
     async findSendingEnrollment(

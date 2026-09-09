@@ -15,8 +15,8 @@ const now = new Date("2026-09-09T08:00:00Z");
 function executor() {
   return vi.fn(async (strings: TemplateStringsArray) => {
     const sql = strings.join("?");
-    if (sql.includes("from app.provider_connections")) {
-      return [{ publicId }];
+    if (sql.includes("private.has_instantly_webhook_connection")) {
+      return [{ exists: true }];
     }
     if (sql.includes("private.accept_webhook_event")) {
       return [
@@ -71,6 +71,9 @@ function executor() {
     }
     if (sql.includes("private.record_webhook_failure")) {
       return [{ outcome: "recorded" }];
+    }
+    if (sql.includes("private.redact_expired_webhook_payloads")) {
+      return [{ redactedCount: 2 }];
     }
     throw new Error("unexpected query");
   });
@@ -174,7 +177,15 @@ describe("sending webhook repository", () => {
         now,
       }),
     ).resolves.toBe("recorded");
-    expect(execute).toHaveBeenCalledTimes(7);
+    await expect(
+      repository.redactExpiredSendingWebhookPayloads({ batchSize: 250, now }),
+    ).resolves.toBe(2);
+    expect(execute).toHaveBeenCalledTimes(8);
+    for (const [strings] of execute.mock.calls) {
+      expect(
+        (strings as unknown as TemplateStringsArray).join("?"),
+      ).not.toMatch(/from app\.(?:provider_connections|webhook_inbox)/u);
+    }
   });
 
   it("fails closed before querying malformed identifiers and policy values", async () => {

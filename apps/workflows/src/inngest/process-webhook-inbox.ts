@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import {
   createSendingObservationRouter,
   type OperatorAlertPort,
+  type ProcessWebhookDeliveryResult,
+  type TelemetryRecord,
+  webhookDeliveryTelemetry,
 } from "@provena/application";
 import {
   parseInstantlyWebhookPayload,
@@ -17,6 +20,8 @@ import type {
   SendingWebhookStore,
 } from "@provena/database";
 import { cron, NonRetriableError, type Inngest } from "inngest";
+
+import { workflowsLogger } from "../observability";
 
 const processRequestedEventName = "provena/webhook.process.requested.v1";
 const processRequestedTrigger = Object.freeze({
@@ -44,6 +49,10 @@ export interface ProcessWebhookInboxDependencies {
   readonly now: () => Date;
 }
 
+export interface ProcessWebhookInboxTelemetry {
+  readonly record: (fields: TelemetryRecord) => void;
+}
+
 export type ProcessWebhookInboxDatabase = SendingWebhookStore &
   OperatorAlertPort;
 
@@ -51,6 +60,16 @@ const productionDependencies: ProcessWebhookInboxDependencies = Object.freeze({
   claimToken: randomUUID,
   now: () => new Date(),
 });
+
+const productionTelemetry: ProcessWebhookInboxTelemetry = Object.freeze({
+  record: (fields: TelemetryRecord) =>
+    workflowsLogger.info(fields, "sending_webhook_delivery"),
+});
+
+type DeliveryResult = Readonly<{
+  reasonCode: string | null;
+  summary: keyof ProcessWebhookInboxSummary;
+}>;
 
 function emptySummary(): ProcessWebhookInboxSummary {
   return {
@@ -113,7 +132,7 @@ async function processOne(
   database: ProcessWebhookInboxDatabase,
   delivery: ClaimedSendingWebhook,
   now: Date,
-): Promise<keyof ProcessWebhookInboxSummary> {
+): Promise<DeliveryResult> {
   const parsed = parseInstantlyWebhookPayload(delivery.payload);
   if (!parsed.ok || parsed.value.eventType !== delivery.eventType) {
     const outcome = await failDelivery(
@@ -123,7 +142,10 @@ async function processOne(
       "invalid_webhook_payload",
       true,
     );
-    return outcome === "claim_lost" ? "claimLost" : "deadLettered";
+    return {
+      reasonCode: "invalid_webhook_payload",
+      summary: outcome === "claim_lost" ? "claimLost" : "deadLettered",
+    };
   }
 
   const router = createSendingObservationRouter({
@@ -179,16 +201,42 @@ async function processOne(
     now,
     outcome: inboxOutcome,
   });
-  if (finalized === "claim_lost") return "claimLost";
-  if (inboxOutcome === "informational") return "informational";
-  if (inboxOutcome === "unknown_event") return "unknown";
-  if (inboxOutcome === "unmatched") return "unmatched";
-  return "applied";
+  if (finalized === "claim_lost")
+    return { reasonCode: "webhook_claim_lost", summary: "claimLost" };
+  if (inboxOutcome === "informational")
+    return { reasonCode: "informational", summary: "informational" };
+  if (inboxOutcome === "unknown_event")
+    return { reasonCode: "unknown_event", summary: "unknown" };
+  if (inboxOutcome === "unmatched")
+    return { reasonCode: "sending_identity_unmatched", summary: "unmatched" };
+  return { reasonCode: null, summary: "applied" };
+}
+
+function telemetryResult(
+  delivery: ClaimedSendingWebhook,
+  result: DeliveryResult,
+): ProcessWebhookDeliveryResult {
+  const outcome: ProcessWebhookDeliveryResult["outcome"] =
+    result.summary === "applied"
+      ? "applied"
+      : result.summary === "claimLost"
+        ? "claim_lost"
+        : result.summary === "deadLettered"
+          ? "dead_lettered"
+          : result.summary === "retried"
+            ? "retry_scheduled"
+            : "accepted_without_state_change";
+  return Object.freeze({
+    outcome,
+    reasonCode: result.reasonCode,
+    webhookInboxId: delivery.id,
+  });
 }
 
 async function processBatch(
   database: ProcessWebhookInboxDatabase,
   dependencies: ProcessWebhookInboxDependencies,
+  telemetry: ProcessWebhookInboxTelemetry,
 ): Promise<ProcessWebhookInboxSummary> {
   const now = dependencies.now();
   const deliveries = await database.claimSendingWebhooks({
@@ -200,9 +248,9 @@ async function processBatch(
   });
   const summary: MutableSummary = emptySummary();
   for (const delivery of deliveries) {
-    let outcome: keyof ProcessWebhookInboxSummary;
+    let result: DeliveryResult;
     try {
-      outcome = await processOne(database, delivery, now);
+      result = await processOne(database, delivery, now);
     } catch {
       const failed = await failDelivery(
         database,
@@ -211,14 +259,20 @@ async function processBatch(
         "webhook_processor_failed",
         false,
       );
-      outcome =
-        failed === "claim_lost"
-          ? "claimLost"
-          : failed === "dead_lettered"
-            ? "deadLettered"
-            : "retried";
+      result = {
+        reasonCode: "webhook_processor_failed",
+        summary:
+          failed === "claim_lost"
+            ? "claimLost"
+            : failed === "dead_lettered"
+              ? "deadLettered"
+              : "retried",
+      };
     }
-    summary[outcome] += 1;
+    telemetry.record(
+      webhookDeliveryTelemetry(delivery, telemetryResult(delivery, result)),
+    );
+    summary[result.summary] += 1;
   }
   return Object.freeze(summary);
 }
@@ -227,6 +281,7 @@ export function createProcessWebhookInbox(
   inngest: Inngest,
   database: ProcessWebhookInboxDatabase,
   dependencies: ProcessWebhookInboxDependencies = productionDependencies,
+  telemetry: ProcessWebhookInboxTelemetry = productionTelemetry,
 ) {
   return inngest.createFunction(
     {
@@ -246,7 +301,7 @@ export function createProcessWebhookInbox(
         }
       }
       return step.run("process-webhook-inbox-batch", () =>
-        processBatch(database, dependencies),
+        processBatch(database, dependencies, telemetry),
       );
     },
   );

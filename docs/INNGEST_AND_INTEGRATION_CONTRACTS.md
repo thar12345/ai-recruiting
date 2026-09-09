@@ -207,6 +207,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `dispatch-a4-strategy-outbox-v1` (live)         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
 | `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection)           |
+| `redact-webhook-payloads-v1`                    | hourly at minute 17                                 | recovery    | 5       | 1 per environment                              |
 | `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
 | `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
 | `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
@@ -336,7 +337,11 @@ Inbound HTTP routes do only verification and durable acceptance:
 
 The inbox processor uses a five-minute claim lease and parses the stored provider payload with a versioned adapter schema. SND-11 records known facts as pending observations for the later feature-owned consumers; informational and unknown events are inert, and unmatched identity is retained with content-free operator evidence. Duplicate delivery returns the original acceptance outcome without repeating business effects.
 
-Raw successful payloads are encrypted/restricted and expire after 30 days; unresolved failures may remain 90 days. Logs retain only delivery IDs, sizes, timestamps, checksums, and safe error classes.
+Raw payload content is restricted and redacted after 30 days in bounded hourly
+batches. A still-pending delivery is dead-lettered before redaction rather than
+being left claimable without its evidence. Hashes, routing identity, outcomes
+and observation references remain; logs retain only delivery IDs, sizes,
+timestamps, checksums, and safe error classes.
 
 ## HTTP ingress routes
 

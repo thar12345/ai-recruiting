@@ -125,6 +125,7 @@ import {
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import {
   createSendingWebhookRepository,
+  type SendingWebhookMaintenanceStore,
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
 import {
@@ -216,6 +217,7 @@ export interface Database
     RoleDashboardPort,
     RoleIntakePort,
     SendingWebhookStore,
+    SendingWebhookMaintenanceStore,
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     StrategyAgentCommandStore,
@@ -1174,6 +1176,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.claimSendingWebhooks(...arguments_);
+    },
+    redactExpiredSendingWebhookPayloads: async (
+      ...arguments_: Parameters<
+        SendingWebhookMaintenanceStore["redactExpiredSendingWebhookPayloads"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.redactExpiredSendingWebhookPayloads(...arguments_);
     },
     findSendingEnrollment: async (
       ...arguments_: Parameters<SendingWebhookStore["findSendingEnrollment"]>

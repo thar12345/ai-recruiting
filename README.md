@@ -452,8 +452,11 @@ content identity and IDs-only process intent atomically. The global
 five-minute fenced claim and a one-minute recovery trigger. It records known
 facts as pending observations for their feature-owned consumers, finalizes
 informational and unknown events without mutation, and preserves unmatched
-identity as content-free operator evidence. It creates no provider subscription,
-calls no provider and sends no email.
+identity as content-free operator evidence. The first authenticated callback
+latches the connection's non-secret workspace identity, and
+`redact-webhook-payloads-v1` removes retained raw payload content in bounded
+hourly batches after thirty days. It creates no provider subscription, calls no
+provider and sends no email.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

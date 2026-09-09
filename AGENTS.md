@@ -339,9 +339,14 @@ IDs-only wake and runs a one-minute recovery scan with global concurrency four,
 eight retries and a five-minute database claim. A known fact is recorded as a
 pending immutable observation for the consumer that owns its reduction;
 informational and unknown facts finalize inert without the generic unknown-type
-task, while unmatched identity creates content-free operator evidence. A bounce
-writes no suppression through this path, V1 has no unsubscribe signal, and no
-webhook subscription is created. Nothing here sends email or calls a provider.
+task, while unmatched identity creates content-free operator evidence. The
+authenticated intake latches the first non-secret workspace identifier on the
+connection, and `redact-webhook-payloads-v1` replaces expired raw payloads with
+a content-free marker in bounded hourly batches. Each processed delivery emits
+the shared content-free webhook telemetry projection: internal identifiers,
+event type, attempt, outcome and safe reason only. A bounce writes no
+suppression through this path, V1 has no unsubscribe signal, and no webhook
+subscription is created. Nothing here sends email or calls a provider.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;

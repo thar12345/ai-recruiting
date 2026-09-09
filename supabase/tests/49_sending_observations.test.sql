@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(211);
+select plan(214);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -314,18 +314,18 @@ set local role provena_worker;
 insert into ob_rec
 select 'attributed', recorded.outcome, recorded.observation_id, recorded.application_state
 from private.record_sending_observation(
-  '49000000-0000-4000-8000-000000000030', 'hard_bounce', 'webhook',
+  '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-1',
   now() - interval '30 minutes', now() - interval '31 minutes',
-  pg_temp.sha('bounce-fact'), (select enrollment_id from ob_slot where slot = 1),
+  pg_temp.sha('reply-fact'), (select enrollment_id from ob_slot where slot = 1),
   null, '49000000-0000-4000-8000-000000000900') as recorded;
 
 insert into ob_rec
 select 'replayed', recorded.outcome, recorded.observation_id, recorded.application_state
 from private.record_sending_observation(
-  '49000000-0000-4000-8000-000000000030', 'hard_bounce', 'webhook',
+  '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-1',
-  now(), now(), pg_temp.sha('bounce-fact'),
+  now(), now(), pg_temp.sha('reply-fact'),
   (select enrollment_id from ob_slot where slot = 1), null,
   '49000000-0000-4000-8000-000000000901') as recorded;
 
@@ -378,7 +378,7 @@ select is(
 
 select is(
   (select pg_catalog.count(*)::integer from app.sending_observations
-   where evidence_sha256 = pg_temp.sha('bounce-fact')),
+   where evidence_sha256 = pg_temp.sha('reply-fact')),
   1,
   'a duplicate fact is stored once, so no count can be incremented twice by a redelivery');
 
@@ -769,12 +769,20 @@ grant select, insert on ob_reply to provena_web, provena_worker;
 
 set local role provena_worker;
 insert into ob_reply
+select 'mismatch', replied.outcome, replied.message_id, replied.handoff_state,
+  replied.outbox_event_id, replied.queued_control_count, replied.held_without_control_count
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 1),
+  (select observation_id from ob_rec where label = 'unresolved'),
+  null, 'Must not be stored.', null, now(), false,
+  (select inbox_row from ob_inbox where label = 'one'), pg_temp.ob(899)) as replied;
+insert into ob_reply
 select 'first', replied.outcome, replied.message_id, replied.handoff_state,
   replied.outbox_event_id, replied.queued_control_count, replied.held_without_control_count
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 1),
   (select observation_id from ob_rec where label = 'attributed'),
-  'provider-message-1', 'Thanks, I am interested.', 'Re: Synthetic subject',
+  null, 'Thanks, I am interested.', 'Re: Synthetic subject',
   now() - interval '10 minutes', false,
   (select inbox_row from ob_inbox where label = 'one'),
   '49000000-0000-4000-8000-000000000900') as replied;
@@ -784,13 +792,16 @@ select 'replay', replied.outcome, replied.message_id, replied.handoff_state,
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 1),
   (select observation_id from ob_rec where label = 'attributed'),
-  'provider-message-1', 'Thanks, I am interested.', 'Re: Synthetic subject',
+  null, 'Thanks, I am interested.', 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
   '49000000-0000-4000-8000-000000000901') as replied;
 set local role provena_migrator;
 
 select is((select outcome from ob_reply where label = 'first'), 'recorded',
   'a matched reply is recorded');
+
+select is((select outcome from ob_reply where label = 'mismatch'), 'observation_mismatch',
+  'a non-reply or unrelated observation is refused before any reply state is written');
 
 select is(
   (select pg_catalog.count(*)::integer from app.messages
@@ -804,6 +815,12 @@ select is(
    where message_id = (select message_id from ob_reply where label = 'first')),
   1,
   'the reply row is stored beside its message');
+
+select is(
+  (select sending_observation_id from app.replies
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  (select observation_id from ob_rec where label = 'attributed'),
+  'the reply records the exact observation used as its null-safe replay identity');
 
 -- Phrased about the row rather than about the world. Triage does not exist
 -- yet, but "pending" is not a statement about its absence: it is a statement
@@ -844,7 +861,7 @@ select is(
   'publishing the event is not acknowledgement, so the handoff is still pending after it');
 
 select is((select outcome from ob_reply where label = 'replay'), 'duplicate',
-  'the same provider message arriving twice is a duplicate');
+  'the same observation with no provider message id is still a duplicate');
 
 select is(
   (select pg_catalog.count(*)::integer from app.messages where direction = 'inbound'),
@@ -858,7 +875,7 @@ select is(
 
 select is(
   (select application_state from app.sending_observations
-   where evidence_sha256 = pg_temp.sha('bounce-fact')),
+   where evidence_sha256 = pg_temp.sha('reply-fact')),
   'applied',
   'recording the reply settled the observation that justified it, in the same transaction');
 
@@ -1234,6 +1251,13 @@ select is(
 
 select is((select outcome from ob_send where label = 'replay'), 'duplicate',
   'the same observation reduced twice is a duplicate');
+
+select is(
+  (select sending_observation_id from app.message_delivery_events
+   where message_id = (select message_id from ob_send where label = 'counted')
+     and status = 'sent'),
+  (select observation_id from ob_obs where label = 'send1'),
+  'the sent delivery event records the exact observation used as its replay identity');
 
 select is(
   (select sent_count from app.mailbox_send_ledger
@@ -1994,12 +2018,38 @@ select pg_temp.ob_slot(6, pg_temp.ob(22), pg_temp.ob(9006), 'lead.six@example.te
 set constraints all immediate;
 set constraints all deferred;
 
+insert into app.provider_object_mappings(
+  id, provider_connection_id, object_type, internal_type, internal_id,
+  external_id, metadata_json, first_seen_at)
+select pg_temp.ob(690), pg_temp.ob(30), 'campaign', 'provider_campaign',
+  slot.provider_campaign_id, 'provider-campaign-6', '{}', now()
+from ob_slot as slot where slot.slot = 6;
+update app.provider_campaigns
+set provider_mapping_id = pg_temp.ob(690)
+where id = (select provider_campaign_id from ob_slot where slot = 6);
+with key_row as (
+  insert into app.webhook_dedupe_keys(
+    provider_connection_id, event_type, payload_sha256, dedupe_key, expires_at)
+  values (pg_temp.ob(30), 'spam_complaint', pg_temp.sha('complaint-inbox-payload'),
+    pg_temp.sha('complaint-inbox-delivery'), now() + interval '7 days')
+  returning id)
+insert into app.webhook_inbox(
+  id, provider_connection_id, provider, webhook_dedupe_key_id, event_type,
+  payload_json, payload_sha256, signature_verified_at, received_at,
+  next_attempt_at, retention_expires_at, correlation_id)
+select pg_temp.ob(701), pg_temp.ob(30), 'instantly', key_row.id, 'spam_complaint',
+  '{"event_type":"spam_complaint","campaign_id":"provider-campaign-6","lead_email":"lead.six@example.test"}'::jsonb,
+  pg_temp.sha('complaint-inbox-payload'), now(), now(), now(),
+  now() + interval '30 days', pg_temp.ob(900)
+from key_row;
+insert into ob_inbox values ('complaint', pg_temp.ob(701));
+
 set local role provena_worker;
 insert into ob_obs
 select 'complaint', recorded.observation_id
 from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'spam_complaint', 'webhook',
-  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  (select inbox_row from ob_inbox where label = 'complaint'), 'email', null,
   now() - interval '2 minutes', null, pg_temp.sha('complaint-fact-6'),
   (select enrollment_id from ob_slot where slot = 6), null,
   '49000000-0000-4000-8000-000000000900') as recorded;
@@ -2302,7 +2352,10 @@ select is(
 
 select is(
   (select pg_catalog.count(*)::integer from app.outbox_events
-   where event_type like '%enrollment%'),
+   where aggregate_type = 'enrollment_control_transition'
+     and aggregate_id = (
+       select id from app.enrollment_control_transitions
+       where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1))),
   0,
   'and enqueued nowhere: no dispatcher claims an enrollment control event, so one appended now would never be dead-lettered either');
 

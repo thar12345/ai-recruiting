@@ -65,8 +65,26 @@ alter table app.provider_connections
 alter table app.provider_connections
   add constraint provider_connections_public_id_key unique (public_id);
 
+-- Instantly includes the workspace identifier in every observed callback. It is
+-- non-secret connection identity, so latch the first authenticated value on the
+-- existing global connection and require later deliveries to agree with it.
+-- Keeping it in config_json preserves the pre-M12 connection row and probe
+-- writer without creating a second source of connection truth.
+
 comment on column app.provider_connections.public_id is
   'Non-secret routing segment for the inbound webhook path. Authenticates nothing: a delivery is authenticated by its bearer alone, and an unknown segment must be answered exactly as a wrong bearer is.';
+
+create function private.has_instantly_webhook_connection(p_public_id uuid)
+returns boolean
+language sql stable security definer set search_path = '' as $function$
+  select exists (
+    select 1
+    from app.provider_connections as connection
+    where connection.public_id = p_public_id
+      and connection.provider = 'instantly'
+      and connection.revoked_at is null
+  );
+$function$;
 
 -- ---------------------------------------------------------------------------
 -- Inbox outcome vocabulary
@@ -273,6 +291,19 @@ create unique index message_delivery_events_observation_key
 comment on column app.message_delivery_events.sending_observation_id is
   'The observation this delivery evidence was reduced from. Null for a row written before observations existed, or by a path that has none.';
 
+alter table app.replies
+  add column sending_observation_id uuid;
+alter table app.replies
+  add constraint replies_sending_observation_fkey
+    foreign key (sending_observation_id)
+    references app.sending_observations (id) on delete restrict;
+create unique index replies_sending_observation_key
+  on app.replies (sending_observation_id)
+  where sending_observation_id is not null;
+
+comment on column app.replies.sending_observation_id is
+  'The exact reply observation reduced into this row. It is the replay key when Instantly supplies no external message id.';
+
 create table app.enrollment_conversations (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   sequence_enrollment_id uuid not null,
@@ -415,6 +446,7 @@ declare
   connection_row app.provider_connections;
   dedupe_row app.webhook_dedupe_keys;
   existing_inbox_id uuid;
+  payload_workspace_id text;
   new_inbox_id uuid := pg_catalog.gen_random_uuid();
   new_outbox_id uuid := pg_catalog.gen_random_uuid();
 begin
@@ -422,11 +454,31 @@ begin
   from app.provider_connections as connection
   where connection.public_id = p_connection_public_id
     and connection.provider = p_provider
-    and connection.revoked_at is null;
+    and connection.revoked_at is null
+  for update;
 
   if not found then
     return query select 'connection_not_found'::text, null::uuid, null::uuid;
     return;
+  end if;
+
+  payload_workspace_id := nullif(pg_catalog.btrim(p_payload ->> 'workspace'), '');
+  if payload_workspace_id is not null then
+    if pg_catalog.length(payload_workspace_id) > 200 then
+      raise exception using errcode = '22023',
+        message = 'Webhook workspace identity is invalid.';
+    end if;
+
+    if nullif(connection_row.config_json ->> 'workspace_id', '') is null then
+      update app.provider_connections as connection
+      set config_json = pg_catalog.jsonb_set(
+            connection.config_json, '{workspace_id}',
+            pg_catalog.to_jsonb(payload_workspace_id), true),
+          updated_at = pg_catalog.transaction_timestamp()
+      where connection.id = connection_row.id
+        and nullif(connection.config_json ->> 'workspace_id', '') is null
+      returning * into connection_row;
+    end if;
   end if;
 
   -- Content identity, not transport metadata. Instantly signs nothing, supplies
@@ -437,7 +489,14 @@ begin
   values (
     connection_row.id, p_event_type, p_payload_sha256, p_dedupe_key,
     p_received_at + interval '7 days')
-  on conflict (provider_connection_id, dedupe_key) do nothing
+  on conflict (provider_connection_id, dedupe_key) do update
+  set event_type = excluded.event_type,
+      payload_sha256 = excluded.payload_sha256,
+      expires_at = excluded.expires_at,
+      latest_webhook_inbox_id = null,
+      created_at = p_received_at,
+      updated_at = pg_catalog.transaction_timestamp()
+  where app.webhook_dedupe_keys.expires_at <= p_received_at
   returning * into dedupe_row;
 
   if dedupe_row.id is null then
@@ -511,13 +570,20 @@ returns table (
   provider text,
   event_type text,
   payload_json jsonb,
-  attempt_count integer)
+  attempt_count integer,
+  correlation_id uuid,
+  received_at timestamptz,
+  provider_workspace_id text)
 language plpgsql security definer set search_path = '' as $function$
 begin
   return query
   with claimable as (
     select inbox.id
     from app.webhook_inbox as inbox
+    inner join app.provider_connections as connection
+      on connection.id = inbox.provider_connection_id
+      and connection.provider = inbox.provider
+      and connection.revoked_at is null
     where inbox.status in ('pending', 'processing')
       and inbox.next_attempt_at <= p_now
       -- An expired lease is reclaimable. A crashed worker must not hold work
@@ -526,19 +592,74 @@ begin
     order by inbox.next_attempt_at, inbox.id
     limit greatest(p_batch_size, 0)
     for update skip locked
+  ), claimed as (
+    update app.webhook_inbox as inbox
+    set status = 'processing',
+        claimed_by = p_worker_id,
+        claim_token = p_claim_token,
+        lease_expires_at = p_now + pg_catalog.make_interval(secs => p_lease_seconds),
+        last_attempt_at = p_now,
+        attempt_count = inbox.attempt_count + 1
+    from claimable
+    where inbox.id = claimable.id
+    returning inbox.*
+  )
+  select claimed.id, claimed.provider_connection_id, claimed.provider,
+    claimed.event_type, claimed.payload_json, claimed.attempt_count,
+    claimed.correlation_id, claimed.received_at,
+    nullif(connection.config_json ->> 'workspace_id', '')
+  from claimed
+  inner join app.provider_connections as connection
+    on connection.id = claimed.provider_connection_id
+    and connection.provider = claimed.provider
+    and connection.revoked_at is null;
+end
+$function$;
+
+-- Raw callbacks may contain addresses and message bodies. Redaction retains the
+-- immutable content hash, routing identity, outcome and observation references
+-- while removing the duplicated payload after its bounded retention window.
+-- A terminally stuck delivery is dead-lettered before redaction so it can never
+-- later be claimed with content that no longer exists.
+alter table app.webhook_inbox add column payload_redacted_at timestamptz;
+
+create function private.redact_expired_webhook_payloads(
+  p_batch_size integer,
+  p_now timestamptz)
+returns table (redacted_count integer)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  affected integer;
+begin
+  if p_batch_size < 1 or p_batch_size > 250 or p_now is null then
+    raise exception using errcode = '22023',
+      message = 'Webhook redaction input is invalid.';
+  end if;
+
+  with expired as (
+    select inbox.id
+    from app.webhook_inbox as inbox
+    where inbox.retention_expires_at <= p_now
+      and inbox.payload_redacted_at is null
+    order by inbox.retention_expires_at, inbox.id
+    limit p_batch_size
+    for update skip locked
   )
   update app.webhook_inbox as inbox
-  set status = 'processing',
-      claimed_by = p_worker_id,
-      claim_token = p_claim_token,
-      lease_expires_at = p_now + pg_catalog.make_interval(secs => p_lease_seconds),
-      last_attempt_at = p_now,
-      attempt_count = inbox.attempt_count + 1
-  from claimable
-  where inbox.id = claimable.id
-  returning
-    inbox.id, inbox.provider_connection_id, inbox.provider,
-    inbox.event_type, inbox.payload_json, inbox.attempt_count;
+  set payload_json = '{"redacted":true}'::jsonb,
+      payload_redacted_at = p_now,
+      status = case when inbox.status in ('pending', 'processing')
+        then 'dead_lettered'::app.work_status else inbox.status end,
+      last_error_code = case when inbox.status in ('pending', 'processing')
+        then 'payload_retention_expired' else inbox.last_error_code end,
+      claimed_by = null,
+      claim_token = null,
+      lease_expires_at = null
+  from expired
+  where inbox.id = expired.id;
+  get diagnostics affected = row_count;
+
+  return query select affected;
 end
 $function$;
 
@@ -957,6 +1078,7 @@ returns table (outcome text, conversation_id uuid, enrollment_conversation_id uu
 language plpgsql security definer set search_path = '' as $function$
 declare
   enrollment_row app.sequence_enrollments;
+  observation_row app.sending_observations;
   candidacy_role_id uuid;
   enrollment_campaign_id uuid;
   existing app.enrollment_conversations;
@@ -1166,11 +1288,10 @@ begin
   -- delivery of the same send returns the message already written and counts
   -- nothing again.
   if observation_row.application_state = 'applied' then
-    select message.id into existing_message_id
-    from app.messages as message
-    where message.webhook_inbox_id is not distinct from observation_row.webhook_inbox_id
-      and message.direction = 'outbound'
-      and message.person_id = enrollment_row.person_id
+    select delivery.message_id into existing_message_id
+    from app.message_delivery_events as delivery
+    where delivery.sending_observation_id = p_observation_id
+      and delivery.status = 'sent'
     limit 1;
     return query select 'duplicate'::text, existing_message_id, null::date, false,
       observation_row.sequence_step_execution_id;
@@ -1282,10 +1403,11 @@ begin
 
   -- The shape M7's invalidation reads, and the twin of the bounce writer's row.
   insert into app.message_delivery_events (
-    message_id, status, provider_connection_id, webhook_inbox_id, occurred_at)
+    message_id, status, provider_connection_id, webhook_inbox_id,
+    sending_observation_id, occurred_at)
   values (
     new_message_id, 'sent', enrollment_row.provider_connection_id,
-    observation_row.webhook_inbox_id, p_occurred_at);
+    observation_row.webhook_inbox_id, p_observation_id, p_occurred_at);
 
   -- The observation carries the link the adopted row already had. This command
   -- creates no link of its own, so this can only ever repeat what the bounce
@@ -1786,9 +1908,9 @@ begin
     return;
   end if;
 
-  -- The observation is the source, so M11's own replay key is the fact's
-  -- identity rather than anything this function invents. A redelivery reaches
-  -- the same guard and returns the same suppression.
+  -- M11 validates the protected webhook artifact itself. The observation
+  -- remains this reducer's exact fact identity, while its immutable inbox link
+  -- supplies M11's source and replay key.
   select * into applied
   from private.apply_triggered_company_suppression(
     observation_row.provider_connection_id,
@@ -1797,7 +1919,7 @@ begin
     enrollment_row.contact_method_id,
     'complaint',
     'provider_event',
-    p_observation_id,
+    observation_row.webhook_inbox_id,
     observation_row.occurred_at,
     p_correlation_id);
 
@@ -1972,6 +2094,7 @@ returns table (
 language plpgsql security definer set search_path = '' as $function$
 declare
   enrollment_row app.sequence_enrollments;
+  observation_row app.sending_observations;
   conversation_result record;
   candidacy_role_id uuid;
   campaign_row_id uuid;
@@ -1996,12 +2119,26 @@ begin
     return;
   end if;
 
-  -- Replay lands on the stored reply rather than writing a second one.
-  select message.id into existing_message_id
-  from app.messages as message
-  where message.provider_connection_id = enrollment_row.provider_connection_id
-    and message.external_message_id = p_external_message_id
-    and message.direction = 'inbound';
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if not found
+    or observation_row.kind <> 'reply'
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or observation_row.provider_connection_id <> enrollment_row.provider_connection_id
+    or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id then
+    return query select 'observation_mismatch'::text, null::uuid, null::text,
+      null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  -- The observation is the replay key. Unlike provider message identity it is
+  -- required for this reducer and remains available when Instantly sends null.
+  select reply.message_id into existing_message_id
+  from app.replies as reply
+  where reply.sending_observation_id = p_observation_id;
 
   if existing_message_id is not null then
     return query
@@ -2010,6 +2147,21 @@ begin
     from app.reply_classification_handoffs as handoff
     where handoff.message_id = existing_message_id;
     return;
+  end if;
+
+  -- A provider message identifier may corroborate identity, but may not cause
+  -- a different observation to adopt an unrelated reply.
+  if p_external_message_id is not null then
+    select message.id into existing_message_id
+    from app.messages as message
+    where message.provider_connection_id = enrollment_row.provider_connection_id
+      and message.external_message_id = p_external_message_id
+      and message.direction = 'inbound';
+    if existing_message_id is not null then
+      return query select 'observation_mismatch'::text, null::uuid, null::text,
+        null::uuid, null::integer, null::integer;
+      return;
+    end if;
   end if;
 
   select * into conversation_result
@@ -2044,10 +2196,10 @@ begin
 
   insert into app.replies (
     message_id, campaign_id, match_status, triage_status, received_at,
-    last_activity_at, address_differs)
+    last_activity_at, address_differs, sending_observation_id)
   values (
     new_message_id, campaign_row_id, 'matched', 'unread', p_occurred_at,
-    p_occurred_at, coalesce(p_address_differs, false));
+    p_occurred_at, coalesce(p_address_differs, false), p_observation_id);
 
   -- Pending, and it stays pending. No classifier is registered, and publisher
   -- acceptance of the event below is not Triage's acknowledgement.
@@ -2224,10 +2376,8 @@ begin
     where enrollment.id = p_sequence_enrollment_id;
   end if;
 
-  if p_observation_id is not null then
-    perform private.mark_sending_observation_applied(
-      p_observation_id, pg_catalog.transaction_timestamp());
-  end if;
+  perform private.mark_sending_observation_applied(
+    p_observation_id, pg_catalog.transaction_timestamp());
 
   return query select 'recorded'::text, new_message_id, 'pending'::text,
     new_outbox_id, queued_count, held_count;
@@ -2538,8 +2688,10 @@ $function$;
 
 revoke all privileges on function
   private.protect_sending_observation(),
+  private.has_instantly_webhook_connection(uuid),
   private.accept_webhook_event(text,uuid,text,jsonb,text,text,timestamptz,timestamptz,uuid),
   private.claim_webhook_deliveries(text,integer,integer,uuid,timestamptz),
+  private.redact_expired_webhook_payloads(integer,timestamptz),
   private.finalize_webhook_delivery(uuid,uuid,text,timestamptz),
   private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz),
   private.find_enrollment_for_webhook(uuid,uuid,text,uuid),
@@ -2566,10 +2718,16 @@ from public, anon, authenticated, service_role, authenticator, supabase_auth_adm
 -- Every M12 command is worker-only. The Member-facing reads over this state are
 -- M13's, and no web caller reaches these.
 grant execute on function
+  private.has_instantly_webhook_connection(uuid)
+  to provena_worker;
+grant execute on function
   private.accept_webhook_event(text,uuid,text,jsonb,text,text,timestamptz,timestamptz,uuid)
   to provena_worker;
 grant execute on function
   private.claim_webhook_deliveries(text,integer,integer,uuid,timestamptz)
+  to provena_worker;
+grant execute on function
+  private.redact_expired_webhook_payloads(integer,timestamptz)
   to provena_worker;
 grant execute on function
   private.finalize_webhook_delivery(uuid,uuid,text,timestamptz)

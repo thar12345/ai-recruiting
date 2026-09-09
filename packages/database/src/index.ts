@@ -91,6 +91,7 @@ export {
   type AcceptedSendingWebhook,
   type ClaimedSendingWebhook,
   type SendingWebhookFinalizationOutcome,
+  type SendingWebhookMaintenanceStore,
   type SendingWebhookQueryExecutor,
   type SendingWebhookRepositoryErrorCode,
   type SendingWebhookStore,
