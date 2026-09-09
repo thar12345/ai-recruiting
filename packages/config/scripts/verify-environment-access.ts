@@ -314,6 +314,8 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["addEventListener", "getSelection", "removeEventListener"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
+  ["packages/application/src/candidate-import.ts", new Set(["crypto"])],
+  ["packages/domain/src/candidate-import.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
