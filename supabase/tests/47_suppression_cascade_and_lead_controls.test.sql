@@ -13,7 +13,7 @@
 -- a positive control that must pass for the same fixture -- otherwise the
 -- assertion proves only that the code path was never reached.
 begin;
-select plan(162);
+select plan(164);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
@@ -222,6 +222,37 @@ select ok(
   not pg_catalog.has_table_privilege('provena_web', 'app.enrollment_control_transitions', 'SELECT')
   and not pg_catalog.has_table_privilege('provena_worker', 'app.enrollment_holds', 'INSERT'),
   'product callers receive no direct access to either new store');
+select ok(
+  exists(
+    select 1
+    from pg_catalog.pg_index as index_row
+    join pg_catalog.pg_class as index_class on index_class.oid = index_row.indexrelid
+    join pg_catalog.pg_attribute as enrollment_column
+      on enrollment_column.attrelid = index_row.indrelid
+      and enrollment_column.attname = 'sequence_enrollment_id'
+    where index_class.relnamespace = 'app'::regnamespace
+      and index_class.relname = 'enrollment_control_transitions_open_key'
+      and index_row.indisunique
+      and index_row.indnkeyatts = 2
+      and index_row.indkey[0] = enrollment_column.attnum
+      and index_row.indkey[1] = 0
+      and index_row.indexprs is not null
+      and index_row.indpred is null
+  ),
+  'open-control uniqueness uses an expression key rather than scalar uniqueness');
+select ok(
+  not exists(
+    select 1
+    from pg_catalog.pg_index as index_row
+    join pg_catalog.pg_attribute as enrollment_column
+      on enrollment_column.attrelid = index_row.indrelid
+      and enrollment_column.attname = 'sequence_enrollment_id'
+    where index_row.indrelid = 'app.enrollment_control_transitions'::regclass
+      and index_row.indisunique
+      and index_row.indnkeyatts = 1
+      and index_row.indkey[0] = enrollment_column.attnum
+  ),
+  'no scalar uniqueness projects enrollment history as one-to-one');
 select ok(
   exists(select 1 from app.schema_revisions
     where revision = '20260908040000' and minimum_runtime_revision = '20260908022000'),

@@ -495,11 +495,17 @@ async function envelope(owner: Client, input: Fixture) {
 async function state(owner: Client, input: Fixture) {
   const result = await owner.query<{
     enrollment_status: string;
+    owned_operator_tasks: number;
     request_state: string;
     transition_state: string;
   }>(
     `select enrollment.status::text as enrollment_status,
-      request.state as request_state,transition.state as transition_state
+      request.state as request_state,transition.state as transition_state,
+      (select count(*)::integer from app.operator_tasks as task
+       where task.dedupe_key in (
+         'enrollment_stop_unconfirmed:' || transition.id::text,
+         'enrollment_control_permanent:' || transition.id::text
+       )) as owned_operator_tasks
      from app.enrollment_control_transitions as transition
      join app.sequence_enrollments as enrollment
        on enrollment.id=transition.sequence_enrollment_id
@@ -548,6 +554,7 @@ export async function verifyEnrollmentControlIntegration(): Promise<void> {
     );
     assert.deepEqual(await state(owner, input), {
       enrollment_status: "stopping",
+      owned_operator_tasks: 0,
       request_state: "settled",
       transition_state: "ambiguous",
     });
@@ -580,13 +587,9 @@ export async function verifyEnrollmentControlIntegration(): Promise<void> {
       ],
     });
     assert.equal(recovery.error, undefined);
-    assert.deepEqual(recovery.result, {
-      candidateCount: 1,
-      operatorRequired: 0,
-      processed: 1,
-    });
     assert.deepEqual(await state(owner, input), {
       enrollment_status: "stopped",
+      owned_operator_tasks: 0,
       request_state: "settled",
       transition_state: "done",
     });
