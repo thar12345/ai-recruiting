@@ -329,7 +329,10 @@ exists, and `app.reply_classification_handoffs` holds one durable reply identity
 whose acknowledgement is scoped to the exact dispatch generation.
 `private.record_reply` writes the inbound message, the reply and its pending
 handoff with one identifiers-only event, atomically. The fact reducers are
-stored contracts, but the SND-11 processor does not call them yet.
+stored contracts; the processor calls only the reply and unattributed-inbound
+reducers. Matched replies stop applicable Sending work in the same transaction,
+while unmatched replies become durable manual-triage evidence without guessing
+an owner. Other fact reducers remain inactive.
 
 `POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
 It requires the configured static Instantly bearer, reads at most 64 KiB once,
@@ -346,7 +349,10 @@ a content-free marker in bounded hourly batches. Each processed delivery emits
 the shared content-free webhook telemetry projection: internal identifiers,
 event type, attempt, outcome and safe reason only. A bounce writes no
 suppression through this path, V1 has no unsubscribe signal, and no webhook
-subscription is created. Nothing here sends email or calls a provider.
+subscription is created. `dispatch-reply-handoffs-v1` fairly claims at most fifty
+pending reply handoffs per minute and republishes an identifiers-only event
+fenced by dispatch generation; publication never accepts Triage work. Nothing
+here sends email or calls a provider.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;

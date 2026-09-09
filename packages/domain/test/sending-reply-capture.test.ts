@@ -245,7 +245,7 @@ describe("planReplyHandoffRedispatch", () => {
   const now = new Date("2026-09-08T12:00:00.000Z");
 
   it("schedules the first retry at the first configured delay", () => {
-    expect(planReplyHandoffRedispatch(0, now)).toEqual({
+    expect(planReplyHandoffRedispatch(1, now)).toEqual({
       attemptCount: 1,
       decision: "retry",
       nextRetryAt: new Date(now.getTime() + replyHandoffRetryDelaysMs[0]!),
@@ -254,9 +254,10 @@ describe("planReplyHandoffRedispatch", () => {
 
   it("walks the configured delays in order", () => {
     for (const [index, delay] of replyHandoffRetryDelaysMs.entries()) {
-      const plan = planReplyHandoffRedispatch(index, now);
+      const attempt = index + 1;
+      const plan = planReplyHandoffRedispatch(attempt, now);
       expect(plan).toEqual({
-        attemptCount: index + 1,
+        attemptCount: attempt,
         decision: "retry",
         nextRetryAt: new Date(now.getTime() + delay),
       });
@@ -265,7 +266,7 @@ describe("planReplyHandoffRedispatch", () => {
 
   it("exhausts the budget rather than retrying forever", () => {
     expect(
-      planReplyHandoffRedispatch(replyHandoffMaximumAttempts - 1, now),
+      planReplyHandoffRedispatch(replyHandoffMaximumAttempts, now),
     ).toEqual({
       attemptCount: replyHandoffMaximumAttempts,
       decision: "exhaust",
@@ -288,7 +289,7 @@ describe("planReplyHandoffRedispatch", () => {
   });
 
   it("never schedules a retry in the past", () => {
-    for (let attempt = 0; attempt < replyHandoffMaximumAttempts; attempt += 1) {
+    for (let attempt = 1; attempt < replyHandoffMaximumAttempts; attempt += 1) {
       const plan = planReplyHandoffRedispatch(attempt, now);
       if (plan.decision === "retry") {
         expect(plan.nextRetryAt.getTime()).toBeGreaterThan(now.getTime());

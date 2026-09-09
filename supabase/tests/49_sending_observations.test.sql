@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(223);
+select plan(228);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -891,6 +891,13 @@ select is(
   1,
   'the classification request is appended in the same transaction');
 
+select is(
+  (select (payload_json ->> 'dispatchGeneration')::integer
+   from app.outbox_events
+   where id = (select outbox_event_id from ob_reply where label = 'first')),
+  1,
+  'the transactional handoff names its initial dispatch generation');
+
 select ok(
   not exists(
     select 1 from app.outbox_events
@@ -935,13 +942,16 @@ select is(
 create temporary table ob_ack(label text primary key, outcome text) on commit drop;
 grant select, insert on ob_ack to provena_web, provena_worker;
 create temporary table ob_dispatch(
-  label text primary key, message_id uuid, generation integer, attempt integer)
+  label text primary key, message_id uuid, company_id uuid, role_id uuid,
+  candidacy_id uuid, correlation_id uuid, generation integer, attempt integer)
   on commit drop;
 grant select, insert on ob_dispatch to provena_web, provena_worker;
 
 set local role provena_worker;
 insert into ob_dispatch
-select 'first', claimed.message_id, claimed.dispatch_generation, claimed.dispatch_attempt
+select 'first', claimed.message_id, claimed.company_id, claimed.role_id,
+  claimed.candidacy_id, claimed.correlation_id,
+  claimed.dispatch_generation, claimed.dispatch_attempt
 from private.claim_reply_classification_handoffs(10, now()) as claimed;
 set local role provena_migrator;
 
@@ -954,6 +964,19 @@ select is((select generation from ob_dispatch where label = 'first'), 2,
 
 select is((select attempt from ob_dispatch where label = 'first'), 1,
   'and counts the attempt, so an unbounded redispatch loop is visible in the row');
+
+select is((select company_id from ob_dispatch where label = 'first'),
+  (select company_id from app.messages where id = (select message_id from ob_reply where label = 'first')),
+  'the claim returns the reply Company without granting the worker a table read');
+select is((select role_id from ob_dispatch where label = 'first'),
+  (select role_id from app.messages where id = (select message_id from ob_reply where label = 'first')),
+  'the claim returns the reply Role from the durable message owner');
+select is((select candidacy_id from ob_dispatch where label = 'first'),
+  (select candidacy_id from app.messages where id = (select message_id from ob_reply where label = 'first')),
+  'the claim returns the reply candidacy from the durable message owner');
+select is((select correlation_id from ob_dispatch where label = 'first'),
+  (select correlation_id from app.reply_classification_handoffs where message_id = (select message_id from ob_reply where label = 'first')),
+  'the claim returns the stored handoff correlation rather than inventing one');
 
 select is(
   (select state from app.reply_classification_handoffs
@@ -994,7 +1017,9 @@ select is((select outcome from ob_ack where label = 'settlestale'), 'stale_gener
 -- rather than a value chosen to be wrong.
 set local role provena_worker;
 insert into ob_dispatch
-select 'second', claimed.message_id, claimed.dispatch_generation, claimed.dispatch_attempt
+select 'second', claimed.message_id, claimed.company_id, claimed.role_id,
+  claimed.candidacy_id, claimed.correlation_id,
+  claimed.dispatch_generation, claimed.dispatch_attempt
 from private.claim_reply_classification_handoffs(10, now() + interval '1 minute') as claimed;
 insert into ob_ack
 select 'published', settled.outcome
@@ -1003,7 +1028,9 @@ from private.settle_reply_classification_dispatch(
   (select generation from ob_dispatch where label = 'second'),
   null, null, now() + interval '1 minute') as settled;
 insert into ob_dispatch
-select 'after-published', claimed.message_id, claimed.dispatch_generation, claimed.dispatch_attempt
+select 'after-published', claimed.message_id, claimed.company_id, claimed.role_id,
+  claimed.candidacy_id, claimed.correlation_id,
+  claimed.dispatch_generation, claimed.dispatch_attempt
 from private.claim_reply_classification_handoffs(10, now() + interval '10 minutes') as claimed;
 set local role provena_migrator;
 

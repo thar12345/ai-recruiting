@@ -246,8 +246,32 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
 
     const database = {
       ...repository,
+      acknowledge: async () => {
+        throw new Error("unexpected_reply_handoff_acknowledgement");
+      },
+      bindConversationThread: async () => {
+        throw new Error("unexpected_reply_thread_binding");
+      },
+      claimDue: async () => {
+        throw new Error("unexpected_reply_handoff_claim");
+      },
+      ensureConversation: async () => {
+        throw new Error("unexpected_reply_conversation");
+      },
+      markObservationApplied: async () => {
+        throw new Error("unexpected_reply_observation_application");
+      },
       raise: async () => {
         throw new Error("unexpected_operator_alert");
+      },
+      recordReply: async () => {
+        throw new Error("unexpected_reply_record");
+      },
+      recordUnattributedInbound: async () => {
+        throw new Error("unexpected_unattributed_reply");
+      },
+      settle: async () => {
+        throw new Error("unexpected_reply_handoff_settlement");
       },
     } as ProcessWebhookInboxDatabase;
     const telemetry: Readonly<Record<string, unknown>>[] = [];

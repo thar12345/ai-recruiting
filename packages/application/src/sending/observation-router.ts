@@ -5,7 +5,8 @@ export type SendingObservationKind =
   | "send"
   | "sequence_completed"
   | "stop_echo"
-  | "unknown_event";
+  | "unknown_event"
+  | "unattributed_inbound";
 
 export type SendingObservationEnvelope = Readonly<{
   eventType: string;
@@ -78,6 +79,7 @@ export type SendingObservationRoute = Readonly<{
   inboxOutcome:
     "informational" | "pending_consumer" | "unknown_event" | "unmatched";
   kind: SendingObservationKind;
+  match: SendingEnrollmentMatch | null;
   operatorReasonCode:
     "sending_identity_conflict" | "sending_identity_unmatched" | null;
   reasonCode:
@@ -98,8 +100,11 @@ function unresolved(
   return Object.freeze({
     associationState: conflict ? "conflict" : "unresolved",
     inboxOutcome: "unmatched",
-    kind,
-    operatorReasonCode: reasonCode,
+    kind: kind === "reply" ? "unattributed_inbound" : kind,
+    match: null,
+    // The unattributed reducer creates the one durable task atomically with
+    // applying its observation. Other fact lanes retain the router task.
+    operatorReasonCode: kind === "reply" ? null : reasonCode,
     reasonCode,
     sequenceEnrollmentId: null,
   });
@@ -152,6 +157,7 @@ export function createSendingObservationRouter(
           associationState: "unresolved",
           inboxOutcome: "informational",
           kind,
+          match: null,
           operatorReasonCode: null,
           reasonCode: null,
           sequenceEnrollmentId: null,
@@ -162,6 +168,7 @@ export function createSendingObservationRouter(
           associationState: "unresolved",
           inboxOutcome: "unknown_event",
           kind,
+          match: null,
           operatorReasonCode: null,
           reasonCode: null,
           sequenceEnrollmentId: null,
@@ -203,6 +210,7 @@ export function createSendingObservationRouter(
         associationState: "attributed",
         inboxOutcome: "pending_consumer",
         kind,
+        match: resolution.match,
         operatorReasonCode: null,
         reasonCode: "sending_fact_consumer_unavailable",
         sequenceEnrollmentId: resolution.match.sequenceEnrollmentId,

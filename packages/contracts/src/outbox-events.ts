@@ -253,7 +253,8 @@ export const replyClassificationRequestedEnvelopeSchema =
       candidacyId: z.uuid(),
       causationId: z.null(),
       companyId: z.uuid(),
-      outboxEventId: z.uuid(),
+      dispatchGeneration: z.number().int().positive(),
+      outboxEventId: z.uuid().nullable(),
       roleId: z.uuid(),
     })
     .strict();

@@ -83,6 +83,7 @@ describe("M12 observation routing", () => {
         associationState: "unresolved",
         inboxOutcome,
         kind,
+        match: null,
         operatorReasonCode: null,
         reasonCode: null,
         sequenceEnrollmentId: null,
@@ -113,6 +114,7 @@ describe("M12 observation routing", () => {
       associationState: "attributed",
       inboxOutcome: "pending_consumer",
       kind: "send",
+      match,
       operatorReasonCode: null,
       reasonCode: "sending_fact_consumer_unavailable",
       sequenceEnrollmentId: match.sequenceEnrollmentId,
@@ -173,8 +175,9 @@ describe("M12 observation routing", () => {
     ).toEqual({
       associationState: "unresolved",
       inboxOutcome: "unmatched",
-      kind: "reply",
-      operatorReasonCode: "sending_identity_unmatched",
+      kind: "unattributed_inbound",
+      match: null,
+      operatorReasonCode: null,
       reasonCode: "sending_identity_unmatched",
       sequenceEnrollmentId: null,
     });

@@ -17,6 +17,7 @@ const messageId = "9f8e7d6c-5b4a-4392-8172-635445362718";
 const observationId = "1a2b3c4d-5e6f-4071-8293-a4b5c6d7e8f9";
 const deliveryId = "2b3c4d5e-6f70-4182-93a4-b5c6d7e8f9a0";
 const connectionId = "3c4d5e6f-7081-4293-a4b5-c6d7e8f9a0b1";
+const noAlerts = { raise: async () => undefined };
 
 type Call = Readonly<{ name: string; argument: unknown }>;
 
@@ -108,7 +109,9 @@ describe("captureReply", () => {
   it("records the reply and binds the thread", async () => {
     const { calls, port } = store();
 
-    await expect(captureReply({ store: port }, context())).resolves.toEqual({
+    await expect(
+      captureReply({ alerts: noAlerts, store: port }, context()),
+    ).resolves.toEqual({
       messageId,
       outcome: "recorded",
       threadBinding: "bound",
@@ -126,7 +129,7 @@ describe("captureReply", () => {
     // thread bound to a conversation holding no message is a claim on an
     // identity we have not earned, so the order is not arbitrary.
     const { calls, port } = store();
-    await captureReply({ store: port }, context());
+    await captureReply({ alerts: noAlerts, store: port }, context());
 
     expect(names(calls).indexOf("recordReply")).toBeLessThan(
       names(calls).indexOf("bindConversationThread"),
@@ -136,7 +139,7 @@ describe("captureReply", () => {
   it("passes the delivery link so an unfetched body is not a confident empty", async () => {
     const { calls, port } = store();
     await captureReply(
-      { store: port },
+      { alerts: noAlerts, store: port },
       context({
         reply: {
           bodyText: null,
@@ -158,7 +161,7 @@ describe("captureReply", () => {
   it("stores a body the provider did supply", async () => {
     const { calls, port } = store();
     await captureReply(
-      { store: port },
+      { alerts: noAlerts, store: port },
       context({
         reply: {
           bodyText: "Thanks, not right now.",
@@ -208,7 +211,9 @@ describe("captureReply", () => {
     ])("refuses %s without writing anything", async (reasonCode, given) => {
       const { calls, port } = store();
 
-      await expect(captureReply({ store: port }, given)).resolves.toEqual({
+      await expect(
+        captureReply({ alerts: noAlerts, store: port }, given),
+      ).resolves.toEqual({
         outcome: "pending_consumer",
         reasonCode,
       });
@@ -223,8 +228,17 @@ describe("captureReply", () => {
   describe("a conflicting thread does not withdraw the reply", () => {
     it("keeps the recorded reply and reports the refused binding", async () => {
       const { calls, port } = store({ bindOutcome: "conflict" });
+      const alerts: unknown[] = [];
 
-      await expect(captureReply({ store: port }, context())).resolves.toEqual({
+      await expect(
+        captureReply(
+          {
+            alerts: { raise: async (alert) => void alerts.push(alert) },
+            store: port,
+          },
+          context(),
+        ),
+      ).resolves.toEqual({
         messageId,
         outcome: "recorded",
         threadBinding: "conflict",
@@ -233,12 +247,20 @@ describe("captureReply", () => {
       // Recorded, and the merge refused. Losing the reply would leave the
       // sequence running against someone who answered it.
       expect(names(calls)).toContain("recordReply");
+      expect(alerts).toEqual([
+        expect.objectContaining({
+          dedupeKey: `reply_thread_identity_conflict:${observationId}`,
+          reasonCode: "reply_thread_identity_conflict",
+        }),
+      ]);
     });
 
     it("reports an already-bound thread as success", async () => {
       const { port } = store({ bindOutcome: "already_bound" });
 
-      await expect(captureReply({ store: port }, context())).resolves.toEqual({
+      await expect(
+        captureReply({ alerts: noAlerts, store: port }, context()),
+      ).resolves.toEqual({
         messageId,
         outcome: "recorded",
         threadBinding: "already_bound",
@@ -253,7 +275,7 @@ describe("captureReply", () => {
         const { calls, port } = store();
 
         const result = await captureReply(
-          { store: port },
+          { alerts: noAlerts, store: port },
           context({
             reply: {
               bodyText: null,
@@ -283,7 +305,9 @@ describe("captureReply", () => {
         recorded: { handoffState: "pending", messageId, outcome: "duplicate" },
       });
 
-      await expect(captureReply({ store: port }, context())).resolves.toEqual({
+      await expect(
+        captureReply({ alerts: noAlerts, store: port }, context()),
+      ).resolves.toEqual({
         messageId,
         outcome: "duplicate",
         threadBinding: "bound",
@@ -299,7 +323,7 @@ describe("captureReply", () => {
       // record_reply already did it inside its own transaction. A second call
       // would be a redundant writer for a marker that is already correct.
       const { calls, port } = store();
-      await captureReply({ store: port }, context());
+      await captureReply({ alerts: noAlerts, store: port }, context());
 
       expect(names(calls)).not.toContain("markObservationApplied");
     });
@@ -310,7 +334,7 @@ describe("captureReply", () => {
       const { calls, port } = store({
         recorded: { handoffState: "pending", messageId, outcome: "duplicate" },
       });
-      await captureReply({ store: port }, context());
+      await captureReply({ alerts: noAlerts, store: port }, context());
 
       expect(names(calls)).toContain("bindConversationThread");
     });
@@ -320,7 +344,9 @@ describe("captureReply", () => {
     it("rejects permanently when the conversation cannot be ensured", async () => {
       const { calls, port } = store({ conversation: { outcome: "not_found" } });
 
-      await expect(captureReply({ store: port }, context())).resolves.toEqual({
+      await expect(
+        captureReply({ alerts: noAlerts, store: port }, context()),
+      ).resolves.toEqual({
         errorCode: "reply_enrollment_missing",
         outcome: "rejected",
         permanent: true,
@@ -332,7 +358,9 @@ describe("captureReply", () => {
     it("rejects permanently when the writer cannot find the enrollment", async () => {
       const { port } = store({ recorded: { outcome: "not_found" } });
 
-      await expect(captureReply({ store: port }, context())).resolves.toEqual({
+      await expect(
+        captureReply({ alerts: noAlerts, store: port }, context()),
+      ).resolves.toEqual({
         errorCode: "reply_enrollment_missing",
         outcome: "rejected",
         permanent: true,
@@ -340,10 +368,32 @@ describe("captureReply", () => {
     });
   });
 
+  it("keeps an observation mismatch pending and raises durable evidence", async () => {
+    const { port } = store({ recorded: { outcome: "observation_mismatch" } });
+    const alerts: unknown[] = [];
+    await expect(
+      captureReply(
+        {
+          alerts: { raise: async (alert) => void alerts.push(alert) },
+          store: port,
+        },
+        context(),
+      ),
+    ).resolves.toEqual({
+      outcome: "pending_consumer",
+      reasonCode: "reply_observation_mismatch",
+    });
+    expect(alerts).toEqual([
+      expect.objectContaining({
+        dedupeKey: `reply_observation_mismatch:${observationId}`,
+      }),
+    ]);
+  });
+
   it("carries the observed differing address through to the writer", async () => {
     const { calls, port } = store();
     await captureReply(
-      { store: port },
+      { alerts: noAlerts, store: port },
       context({
         evidence: {
           ...context().evidence,
@@ -362,7 +412,7 @@ describe("captureReply", () => {
       conversation: { conversationId, outcome: "existing" },
     });
 
-    await captureReply({ store: port }, context());
+    await captureReply({ alerts: noAlerts, store: port }, context());
 
     expect(
       calls.find(({ name }) => name === "bindConversationThread")?.argument,

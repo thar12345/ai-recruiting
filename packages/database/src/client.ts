@@ -43,6 +43,8 @@ import type {
   RoleBrainReviewPort,
   RoleDashboardPort,
   RoleIntakePort,
+  ReplyCaptureStorePort,
+  ReplyHandoffStorePort,
   SendingConnectionPort,
   SendingSyncStore,
   StrategyAgentCommandStore,
@@ -128,6 +130,10 @@ import {
   type SendingWebhookMaintenanceStore,
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
+import {
+  createSendingReplyRepository,
+  type SendingReplyStore,
+} from "./sending-reply-repository.ts";
 import {
   createSendingSyncRepository,
   type SendingSyncDatabaseStore,
@@ -216,8 +222,11 @@ export interface Database
     RoleBrainReviewPort,
     RoleDashboardPort,
     RoleIntakePort,
+    ReplyCaptureStorePort,
+    ReplyHandoffStorePort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SendingReplyStore,
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     StrategyAgentCommandStore,
@@ -509,6 +518,7 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const sendingReplies = createSendingReplyRepository(executeMemberAccessQuery);
   const provisioning = createProvisioningRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -1220,6 +1230,62 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.recordSendingWebhookFailure(...arguments_);
+    },
+    ensureConversation: async (
+      ...arguments_: Parameters<ReplyCaptureStorePort["ensureConversation"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.ensureConversation(...arguments_);
+    },
+    bindConversationThread: async (
+      ...arguments_: Parameters<ReplyCaptureStorePort["bindConversationThread"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.bindConversationThread(...arguments_);
+    },
+    markObservationApplied: async (
+      ...arguments_: Parameters<ReplyCaptureStorePort["markObservationApplied"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.markObservationApplied(...arguments_);
+    },
+    recordReply: async (
+      ...arguments_: Parameters<ReplyCaptureStorePort["recordReply"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.recordReply(...arguments_);
+    },
+    recordUnattributedInbound: async (
+      ...arguments_: Parameters<SendingReplyStore["recordUnattributedInbound"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.recordUnattributedInbound(...arguments_);
+    },
+    claimDue: async (
+      ...arguments_: Parameters<ReplyHandoffStorePort["claimDue"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.claimDue(...arguments_);
+    },
+    settle: async (
+      ...arguments_: Parameters<ReplyHandoffStorePort["settle"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.settle(...arguments_);
+    },
+    acknowledge: async (
+      ...arguments_: Parameters<ReplyHandoffStorePort["acknowledge"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.acknowledge(...arguments_);
     },
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();

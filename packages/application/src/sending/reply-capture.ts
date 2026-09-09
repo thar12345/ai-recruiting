@@ -5,6 +5,7 @@ import {
   type ReplyEnrollmentFacts,
   type ReplyIdentityEvidence,
 } from "@provena/domain";
+import type { OperatorAlertPort } from "../operator-alerts.ts";
 
 /**
  * Reducing one inbound provider fact into a reply.
@@ -54,7 +55,7 @@ export type InboundReplyContent = Readonly<{
    * sent nothing".
    */
   bodyText: string | null;
-  externalMessageId: string;
+  externalMessageId: string | null;
   /** Null is not a dedupe key; an unthreaded reply binds no thread. */
   externalThreadId: string | null;
   subject: string | null;
@@ -65,7 +66,12 @@ export type EnsureConversationResult =
   | Readonly<{ outcome: "not_found" }>;
 
 export type ConversationThreadBindingOutcome =
-  "already_bound" | "bound" | "conflict" | "not_found";
+  | "already_bound"
+  | "bound"
+  | "conflict"
+  | "invalid_thread_id"
+  | "merged"
+  | "not_found";
 
 /**
  * What the stop half of `record_reply` did, reported as two numbers that must
@@ -104,7 +110,8 @@ export type RecordReplyResult =
       messageId: string;
       outcome: "duplicate";
     }>
-  | Readonly<{ outcome: "not_found" }>;
+  | Readonly<{ outcome: "not_found" }>
+  | Readonly<{ outcome: "observation_mismatch" }>;
 
 export type ObservationApplicationOutcome =
   "already_applied" | "applied" | "not_applicable" | "not_found";
@@ -201,7 +208,7 @@ export interface ReplyCaptureStorePort {
        * resolve an empty body as unavailable instead of as an empty message.
        */
       deliveryId: string;
-      externalMessageId: string;
+      externalMessageId: string | null;
       observationId: string;
       occurredAt: Date;
       sequenceEnrollmentId: string;
@@ -222,6 +229,7 @@ export type CaptureReplyResult =
       reasonCode:
         | ReplyAttributionRefusal
         | "reply_identity_conflict"
+        | "reply_observation_mismatch"
         | "reply_unattributed";
     }>
   | Readonly<{
@@ -248,13 +256,20 @@ export type CaptureReplyResult =
  * would be a second, worse failure wearing the first one's justification.
  */
 export async function captureReply(
-  ports: Readonly<{ store: ReplyCaptureStorePort }>,
+  ports: Readonly<{ alerts: OperatorAlertPort; store: ReplyCaptureStorePort }>,
   context: ReplyFactContext,
 ): Promise<CaptureReplyResult> {
   const attribution = evaluateReplyAttribution(context.evidence, context.facts);
   if (attribution.decision === "refuse") {
     // Durable and unreduced. The fact stays pending because the association we
     // were offered is not one we are willing to write into a Company.
+    await ports.alerts.raise({
+      dedupeKey: `${attribution.reasonCode}:${context.observationId}`,
+      reasonCode: attribution.reasonCode,
+      subjectId: context.deliveryId,
+      subjectType: "webhook_inbox",
+      type: "manual_triage",
+    });
     return Object.freeze({
       outcome: "pending_consumer",
       reasonCode: attribution.reasonCode,
@@ -301,6 +316,20 @@ export async function captureReply(
     });
   }
 
+  if (recorded.outcome === "observation_mismatch") {
+    await ports.alerts.raise({
+      dedupeKey: `reply_observation_mismatch:${context.observationId}`,
+      reasonCode: "reply_observation_mismatch",
+      subjectId: context.deliveryId,
+      subjectType: "webhook_inbox",
+      type: "manual_triage",
+    });
+    return Object.freeze({
+      outcome: "pending_consumer",
+      reasonCode: "reply_observation_mismatch",
+    });
+  }
+
   if (recorded.outcome === "duplicate") {
     // A distinct delivery whose content hash differs but whose provider message
     // identifier we have already stored. `record_reply` returns before its own
@@ -330,6 +359,16 @@ export async function captureReply(
           providerConnectionId: context.providerConnectionId,
         });
 
+  if (threadBinding === "conflict") {
+    await ports.alerts.raise({
+      dedupeKey: `reply_thread_identity_conflict:${context.observationId}`,
+      reasonCode: "reply_thread_identity_conflict",
+      subjectId: context.deliveryId,
+      subjectType: "webhook_inbox",
+      type: "manual_triage",
+    });
+  }
+
   return Object.freeze({
     messageId: recorded.messageId,
     outcome: recorded.outcome,
@@ -348,10 +387,10 @@ export async function captureReply(
  * the address-only cross-Company merge this slice exists to prevent, arriving
  * through the back door.
  *
- * The recorded observation is the evidence, and it stays `pending` because no
- * consumer for it exists. The operator task that surfaces it belongs to the
- * router, which raises one for every unmatched kind rather than each handler
- * raising its own.
+ * The recorded observation is the evidence. Production passes it to
+ * `private.record_unattributed_inbound`, which atomically marks it applied and
+ * opens one deduplicated manual-triage task; this pure decision remains useful
+ * to callers that have not yet reached that durable reducer.
  */
 export function captureUnattributedInbound(
   match: Readonly<{ state: "conflict" | "unmatched" }>,

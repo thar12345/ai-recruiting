@@ -11,9 +11,9 @@ set search_path = '';
 -- mapping, and the reply plus its Triage handoff written together.
 --
 -- M12 also owns replay-safe fact reducers so later consumers have one database
--- write path. The SND-11 processor deliberately does not invoke those reducers:
--- it records a known fact as `pending` until its SND-12/13/14 consumer owns the
--- complete effect. A bounce writes no suppression; complaint suppression can
+-- write path. The processor invokes only the SND-14 reply and unattributed
+-- inbound reducers; other known facts remain `pending` until their feature
+-- consumer owns the complete effect. A bounce writes no suppression; complaint suppression can
 -- occur only through M11's shared cascade body, and V1 has no unsubscribe.
 --
 -- The route, `process-webhook-inbox-v1`, payload contracts and configuration
@@ -2311,6 +2311,7 @@ begin
       'correlationId', p_correlation_id,
       'causationId', null,
       'outboxEventId', new_outbox_id,
+      'dispatchGeneration', 1,
       'companyId', enrollment_row.company_id,
       'roleId', candidacy_role_id,
       'candidacyId', enrollment_row.candidacy_id,
@@ -2492,6 +2493,10 @@ create function private.claim_reply_classification_handoffs(
   p_now timestamptz)
 returns table (
   message_id uuid,
+  company_id uuid,
+  role_id uuid,
+  candidacy_id uuid,
+  correlation_id uuid,
   dispatch_generation integer,
   dispatch_attempt integer)
 language plpgsql security definer set search_path = '' as $function$
@@ -2507,18 +2512,25 @@ begin
       handoff.next_retry_at asc nulls first,
       handoff.created_at,
       handoff.message_id
-    limit greatest(p_batch_size, 0)
+    limit greatest(least(p_batch_size, 50), 0)
     for update skip locked
+  ), claimed as (
+    update app.reply_classification_handoffs as handoff
+    set state = 'pending',
+        dispatch_attempt = handoff.dispatch_attempt + 1,
+        dispatch_generation = handoff.dispatch_generation + 1,
+        next_retry_at = p_now + interval '5 minutes',
+        updated_at = p_now
+    from due
+    where handoff.message_id = due.message_id
+    returning handoff.*
   )
-  update app.reply_classification_handoffs as handoff
-  set state = 'pending',
-      dispatch_attempt = handoff.dispatch_attempt + 1,
-      dispatch_generation = handoff.dispatch_generation + 1,
-      next_retry_at = p_now + interval '5 minutes',
-      updated_at = p_now
-  from due
-  where handoff.message_id = due.message_id
-  returning handoff.message_id, handoff.dispatch_generation, handoff.dispatch_attempt;
+  select claimed.message_id, message.company_id, message.role_id,
+    message.candidacy_id, claimed.correlation_id,
+    claimed.dispatch_generation, claimed.dispatch_attempt
+  from claimed
+  inner join app.messages as message on message.id = claimed.message_id
+  order by claimed.created_at, claimed.message_id;
 end
 $function$;
 
@@ -2574,7 +2586,9 @@ begin
   update app.reply_classification_handoffs as handoff
   set state = 'failed',
       last_error_code = p_error_code,
-      next_retry_at = coalesce(p_next_retry_at, p_now + interval '5 minutes'),
+      next_retry_at = case
+        when p_error_code = 'reply_handoff_attempt_budget_exhausted' then null
+        else coalesce(p_next_retry_at, p_now + interval '5 minutes') end,
       updated_at = p_now
   where handoff.message_id = p_message_id;
   return query select 'deferred'::text;

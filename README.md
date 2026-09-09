@@ -450,13 +450,17 @@ is routing only; one configured bearer is the authority. The route reads at most
 content identity and IDs-only process intent atomically. The global
 `process-webhook-inbox-v1` worker has concurrency four, eight retries, a
 five-minute fenced claim and a one-minute recovery trigger. It records known
-facts as pending observations for their feature-owned consumers, finalizes
+facts as pending observations for their feature-owned consumers, except that
+matched replies are reduced to their durable message/reply/handoff and stop
+intent and unmatched replies become operator-owned evidence. It finalizes
 informational and unknown events without mutation, and preserves unmatched
 identity as content-free operator evidence. The first authenticated callback
 latches the connection's non-secret workspace identity, and
 `redact-webhook-payloads-v1` removes retained raw payload content in bounded
-hourly batches after thirty days. It creates no provider subscription, calls no
-provider and sends no email.
+hourly batches after thirty days. `dispatch-reply-handoffs-v1` fairly republishes
+bounded identifiers-only handoff pages with exact generation fencing while
+Triage remains absent. It creates no provider subscription, calls no provider
+and sends no email.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

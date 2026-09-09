@@ -20,7 +20,7 @@ function handoff(
     candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e",
     companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
     correlationId: "3f1a5c7e-9b2d-4a6f-8c11-0d2e4f6a8b3c",
-    dispatchAttempt: 0,
+    dispatchAttempt: 1,
     dispatchGeneration: 1,
     messageId: "9f8e7d6c-5b4a-4392-8172-635445362718",
     roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
@@ -134,7 +134,7 @@ describe("dispatchReplyHandoffs", () => {
   it("schedules a bounded retry when the announcement fails", async () => {
     const test = harness({
       announce: async () => ({ errorCode: "transport_unavailable", ok: false }),
-      due: [handoff({ dispatchAttempt: 0 })],
+      due: [handoff({ dispatchAttempt: 1 })],
     });
 
     await expect(
@@ -159,7 +159,7 @@ describe("dispatchReplyHandoffs", () => {
   it("exhausts rather than retrying a handoff past its budget", async () => {
     const test = harness({
       announce: async () => ({ errorCode: "transport_unavailable", ok: false }),
-      due: [handoff({ dispatchAttempt: 7 })],
+      due: [handoff({ dispatchAttempt: 8 })],
     });
 
     await expect(
@@ -286,19 +286,19 @@ describe("dispatchReplyHandoffs", () => {
     // before the loop ran. A mixed page is the case where the two diverge.
     const test = harness({
       announce: async (given) =>
-        given.dispatchAttempt === 7
+        given.dispatchAttempt === 8
           ? { errorCode: "transport_unavailable", ok: false }
           : given.dispatchAttempt === 1
             ? { errorCode: "transport_unavailable", ok: false }
             : { ok: true },
       due: [
-        handoff({ dispatchAttempt: 0 }),
+        handoff({ dispatchAttempt: 2 }),
         handoff({
           dispatchAttempt: 1,
           messageId: "66666666-6666-4666-8666-666666666666",
         }),
         handoff({
-          dispatchAttempt: 7,
+          dispatchAttempt: 8,
           messageId: "77777777-7777-4777-8777-777777777777",
         }),
       ],

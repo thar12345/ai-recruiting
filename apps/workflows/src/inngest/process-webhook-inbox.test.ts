@@ -74,6 +74,13 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   readonly observations: Parameters<
     SendingWebhookStore["recordSendingObservation"]
   >[0][] = [];
+  readonly replies: Parameters<
+    ProcessWebhookInboxDatabase["recordReply"]
+  >[0][] = [];
+  readonly unattributed: Array<{
+    correlationId: string;
+    observationId: string;
+  }> = [];
   deliveries: readonly ClaimedSendingWebhook[] = [claimed()];
   throwOnObservation = false;
   resolution: Awaited<
@@ -134,6 +141,34 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   raise = async (alert: OperatorAlert) => {
     this.alerts.push(alert);
   };
+  acknowledge = async () => "accepted" as const;
+  bindConversationThread = async () => "bound" as const;
+  claimDue = async () => [];
+  ensureConversation = async () => ({
+    conversationId: testUuid(0x5115),
+    outcome: "created" as const,
+  });
+  markObservationApplied = async () => "applied" as const;
+  recordReply = async (
+    request: Parameters<ProcessWebhookInboxDatabase["recordReply"]>[0],
+  ) => {
+    this.replies.push(request);
+    return {
+      handoffState: "pending",
+      messageId: testUuid(0x5116),
+      outboxEventId: testUuid(0x5117),
+      outcome: "recorded" as const,
+      stop: { heldWithoutControlCount: 0, queuedControlCount: 1 },
+    };
+  };
+  recordUnattributedInbound = async (request: {
+    correlationId: string;
+    observationId: string;
+  }) => {
+    this.unattributed.push(request);
+    return "recorded" as const;
+  };
+  settle = async () => undefined;
 }
 
 function event(data: unknown = {}) {
@@ -243,6 +278,53 @@ describe("process webhook inbox", () => {
       providerResourceType: "campaign",
       sequenceEnrollmentId: enrollmentId,
     });
+  });
+
+  it("reduces a matched reply even when the provider message id is null", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_subject: "Re: Senior engineer",
+          reply_text: "Interested",
+        },
+      }),
+    ];
+    const result = await run();
+    expect(result.result).toMatchObject({ applied: 1 });
+    expect(database.observations[0]).toMatchObject({ kind: "reply" });
+    expect(database.replies).toHaveLength(1);
+    expect(database.replies[0]).toMatchObject({
+      externalMessageId: null,
+      sequenceEnrollmentId: enrollmentId,
+    });
+    expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
+  });
+
+  it("atomically reduces an unmatched reply to operator-owned evidence", async () => {
+    database.resolution = { state: "unmatched" };
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_text: "Who is this?",
+        },
+      }),
+    ];
+    const result = await run();
+    expect(result.result).toMatchObject({ unmatched: 1 });
+    expect(database.observations[0]).toMatchObject({
+      kind: "unattributed_inbound",
+      sequenceEnrollmentId: null,
+    });
+    expect(database.unattributed).toEqual([
+      { correlationId, observationId: testUuid(0x5114) },
+    ]);
+    expect(database.alerts).toEqual([]);
   });
 
   it.each([

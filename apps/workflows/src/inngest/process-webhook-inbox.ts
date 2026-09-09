@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  captureReply,
   createSendingObservationRouter,
   type OperatorAlertPort,
   type ProcessWebhookDeliveryResult,
@@ -18,6 +19,7 @@ import {
 import type {
   ClaimedSendingWebhook,
   SendingWebhookStore,
+  SendingReplyStore,
 } from "@provena/database";
 import { cron, NonRetriableError, type Inngest } from "inngest";
 
@@ -54,6 +56,7 @@ export interface ProcessWebhookInboxTelemetry {
 }
 
 export type ProcessWebhookInboxDatabase = SendingWebhookStore &
+  SendingReplyStore &
   OperatorAlertPort;
 
 const productionDependencies: ProcessWebhookInboxDependencies = Object.freeze({
@@ -163,7 +166,7 @@ async function processOne(
         ? { id: parsed.value.providerCampaignId, type: "campaign" as const }
         : { id: null, type: null };
 
-  await database.recordSendingObservation({
+  const observation = await database.recordSendingObservation({
     conflictReason:
       route.associationState === "conflict" ? route.reasonCode : null,
     correlationId: delivery.correlationId,
@@ -177,6 +180,80 @@ async function processOne(
     webhookInboxId: delivery.id,
   });
 
+  let replyOutcome: "applied" | "unmatched" | null = null;
+  let replyReasonCode: string | null = null;
+  if (parsed.value.eventType === "reply_received") {
+    if (route.kind === "unattributed_inbound") {
+      const reduced = await database.recordUnattributedInbound({
+        correlationId: delivery.correlationId,
+        observationId: observation.observationId,
+      });
+      if (reduced !== "recorded") {
+        replyReasonCode = "reply_observation_mismatch";
+        await database.raise({
+          dedupeKey: `reply_observation_mismatch:${observation.observationId}`,
+          reasonCode: "reply_observation_mismatch",
+          subjectId: delivery.id,
+          subjectType: "webhook_inbox",
+          type: "manual_triage",
+        });
+      }
+      replyReasonCode ??= route.reasonCode;
+      replyOutcome = "unmatched";
+    } else if (route.kind === "reply" && route.match !== null) {
+      const reduced = await captureReply(
+        { alerts: database, store: database },
+        {
+          correlationId: delivery.correlationId,
+          deliveryId: delivery.id,
+          evidence: {
+            fromAddress: parsed.value.replySenderEmail,
+            leadEmail: parsed.value.leadEmail,
+            mailboxAddress: parsed.value.mailboxAddress,
+            providerCampaignId: parsed.value.providerCampaignId,
+            providerLeadId: null,
+            provenaEnrollmentId: parsed.value.provenaEnrollmentId,
+          },
+          facts: {
+            channel: route.match.channel === "email" ? "email" : "linkedin",
+            mailboxAddress: route.match.mailboxAddress,
+            providerLeadId: route.match.providerLeadId,
+            sequenceEnrollmentId: route.match.sequenceEnrollmentId,
+          },
+          now,
+          observationId: observation.observationId,
+          observationState:
+            observation.applicationState === "applied" ? "applied" : "pending",
+          occurredAt: parsed.value.occurredAt,
+          providerConnectionId: delivery.providerConnectionId,
+          reply: {
+            bodyText: parsed.value.replyText,
+            externalMessageId: parsed.value.providerEmailId,
+            externalThreadId: null,
+            subject: parsed.value.replySubject,
+          },
+        },
+      );
+      if (reduced.outcome === "rejected") {
+        const failed = await failDelivery(
+          database,
+          delivery,
+          now,
+          reduced.errorCode,
+          reduced.permanent,
+        );
+        return {
+          reasonCode: reduced.errorCode,
+          summary: failed === "claim_lost" ? "claimLost" : "deadLettered",
+        };
+      }
+      replyOutcome =
+        reduced.outcome === "pending_consumer" ? "unmatched" : "applied";
+      replyReasonCode =
+        reduced.outcome === "pending_consumer" ? reduced.reasonCode : null;
+    }
+  }
+
   if (route.operatorReasonCode !== null) {
     await database.raise({
       dedupeKey: `${route.operatorReasonCode}:${delivery.id}`,
@@ -188,13 +265,17 @@ async function processOne(
   }
 
   const inboxOutcome =
-    route.inboxOutcome === "informational"
-      ? "informational"
-      : route.inboxOutcome === "unknown_event"
-        ? "unknown_event"
-        : route.inboxOutcome === "unmatched"
-          ? "unmatched"
-          : "applied";
+    replyOutcome === "unmatched"
+      ? "unmatched"
+      : replyOutcome === "applied"
+        ? "applied"
+        : route.inboxOutcome === "informational"
+          ? "informational"
+          : route.inboxOutcome === "unknown_event"
+            ? "unknown_event"
+            : route.inboxOutcome === "unmatched"
+              ? "unmatched"
+              : "applied";
   const finalized = await database.finalizeSendingWebhook({
     claimToken: delivery.claimToken,
     id: delivery.id,
@@ -208,7 +289,11 @@ async function processOne(
   if (inboxOutcome === "unknown_event")
     return { reasonCode: "unknown_event", summary: "unknown" };
   if (inboxOutcome === "unmatched")
-    return { reasonCode: "sending_identity_unmatched", summary: "unmatched" };
+    return {
+      reasonCode:
+        replyReasonCode ?? route.reasonCode ?? "sending_identity_unmatched",
+      summary: "unmatched",
+    };
   return { reasonCode: null, summary: "applied" };
 }
 

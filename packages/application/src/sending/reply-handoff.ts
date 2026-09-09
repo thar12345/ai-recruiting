@@ -31,14 +31,24 @@ export type PendingReplyHandoff = Readonly<{
 }>;
 
 export type ReplyHandoffSettlement =
-  | Readonly<{ messageId: string; outcome: "announced" }>
   | Readonly<{
+      dispatchGeneration: number;
+      messageId: string;
+      outcome: "announced";
+    }>
+  | Readonly<{
+      dispatchGeneration: number;
       errorCode: string;
       messageId: string;
       nextRetryAt: Date;
       outcome: "retry_scheduled";
     }>
-  | Readonly<{ errorCode: string; messageId: string; outcome: "exhausted" }>;
+  | Readonly<{
+      dispatchGeneration: number;
+      errorCode: string;
+      messageId: string;
+      outcome: "exhausted";
+    }>;
 
 export interface ReplyHandoffStorePort {
   /**
@@ -131,6 +141,7 @@ export async function dispatchReplyHandoffs(
       // Announced, and still pending. Saying anything stronger here would be
       // this module accepting work on Triage's behalf.
       const settlement: ReplyHandoffSettlement = Object.freeze({
+        dispatchGeneration: handoff.dispatchGeneration,
         messageId: handoff.messageId,
         outcome: "announced",
       });
@@ -146,12 +157,14 @@ export async function dispatchReplyHandoffs(
     const settlement: ReplyHandoffSettlement =
       plan.decision === "retry"
         ? Object.freeze({
+            dispatchGeneration: handoff.dispatchGeneration,
             errorCode: published.errorCode,
             messageId: handoff.messageId,
             nextRetryAt: plan.nextRetryAt,
             outcome: "retry_scheduled",
           })
         : Object.freeze({
+            dispatchGeneration: handoff.dispatchGeneration,
             errorCode: plan.reasonCode,
             messageId: handoff.messageId,
             outcome: "exhausted",

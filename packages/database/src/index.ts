@@ -97,6 +97,12 @@ export {
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
 export {
+  createSendingReplyRepository,
+  type SendingReplyQueryExecutor,
+  type SendingReplyStore,
+  type UnattributedInboundOutcome,
+} from "./sending-reply-repository.ts";
+export {
   createSendingSyncRepository,
   SendingSyncRepositoryError,
   sendingSyncStoreFor,

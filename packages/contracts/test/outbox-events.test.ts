@@ -376,7 +376,11 @@ describe("outbox event registry", () => {
     function replyEnvelope(
       overrides: Record<string, unknown> = {},
     ): Record<string, unknown> {
-      return { ...envelope({ candidacyId, roleId }), ...overrides };
+      return {
+        ...envelope({ candidacyId, roleId }),
+        dispatchGeneration: 1,
+        ...overrides,
+      };
     }
 
     it("accepts the envelope private.record_reply actually writes", () => {
@@ -405,7 +409,7 @@ describe("outbox event registry", () => {
       }
     });
 
-    it.each(["candidacyId", "companyId", "roleId", "outboxEventId"] as const)(
+    it.each(["candidacyId", "companyId", "roleId"] as const)(
       "refuses an envelope whose %s is null",
       (field) => {
         expect(
@@ -420,6 +424,19 @@ describe("outbox event registry", () => {
         });
       },
     );
+
+    it("accepts a recovery announcement without an outbox row", () => {
+      expect(
+        validateOutboxEvent(
+          "provena/reply.classify.requested.v1",
+          1,
+          replyEnvelope({ dispatchGeneration: 3, outboxEventId: null }),
+        ),
+      ).toMatchObject({
+        ok: true,
+        value: { envelope: { dispatchGeneration: 3, outboxEventId: null } },
+      });
+    });
 
     it("refuses a causation identifier the producer never writes", () => {
       expect(

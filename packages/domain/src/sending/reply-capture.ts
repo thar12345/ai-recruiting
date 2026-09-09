@@ -272,19 +272,20 @@ export function planReplyHandoffRedispatch(
   attemptCount: number,
   now: Date,
 ): ReplyHandoffDispatchPlan {
-  const nextAttempt = attemptCount + 1;
-  const delayMs = replyHandoffRetryDelaysMs[nextAttempt - 1];
+  // The claim command increments before returning, so attemptCount names the
+  // failed attempt being settled rather than the attempt before it.
+  const delayMs = replyHandoffRetryDelaysMs[attemptCount - 1];
 
-  if (delayMs === undefined || nextAttempt >= replyHandoffMaximumAttempts) {
+  if (delayMs === undefined || attemptCount >= replyHandoffMaximumAttempts) {
     return Object.freeze({
-      attemptCount: nextAttempt,
+      attemptCount,
       decision: "exhaust",
       reasonCode: "reply_handoff_attempt_budget_exhausted",
     });
   }
 
   return Object.freeze({
-    attemptCount: nextAttempt,
+    attemptCount,
     decision: "retry",
     nextRetryAt: new Date(now.getTime() + delayMs),
   });
