@@ -544,14 +544,25 @@ Retrospective charge headers never authorize a repeat. The manual probe was not 
 or cron.
 
 The checked `SendingCampaignPort` Instantly adapter is explicitly constructed
-with an injected transport and has no production caller. It validates campaign
-and day configuration, scoped lead mutations, webhook metadata and complete
-mail-page responses. Mutating timeouts or undecodable successes retain ambiguity
-for future durable effect/readback orchestration; the adapter never authorizes a
-retry. Rich mail observations retain nullable provider links. The separate legacy
+with an injected transport. `release-sends-v1` is its sole production lead-add
+caller, and composition selects it only when the independent exact-`1`
+`SENDING_RELEASE_ENABLED` gate and `INSTANTLY_API_KEY` are both present. The
+worker recovers unfinished batches before fresh admission, fingerprints its
+ordered control with the database-authored batch hash, rechecks every safety
+operand, then records a fenced dispatch marker immediately before HTTP. An
+expired claim with no marker can release its matching effect and requeue; after
+the marker, uncertain completion remains reconcile-only. Retryable definite
+rejection may release the current fences. Permanent and unauthorized rejection
+atomically settle the control and batch, preserve the conservative debit, gate
+new admission, and create one operator task; unauthorized also disconnects the
+actual provider connection until a successful probe restores it. The adapter
+validates campaign and day configuration, scoped lead mutations, webhook
+metadata and complete mail-page responses. Mutating timeouts or undecodable
+successes retain ambiguity; the adapter never authorizes a retry. Rich mail
+observations retain nullable provider links. The separate legacy
 `ReplySyncPort` wrapper refuses incomplete attribution without advancing a cursor,
-and is also unused by production. No worker, provider credential, runtime gate or
-SQL change accompanies this contract. Synthetic tests prove request/response
+and is also unused by production. No provider credential, runtime gate, or
+hosted activation accompanies this checked contract. Synthetic tests prove request/response
 handling; physical pacing, continuation, complaint and full-history capabilities
 still require the separately authorized proof worksheet.
 

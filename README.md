@@ -183,8 +183,13 @@ locks and rechecks the active Role, current warming-or-ready owned domain,
 ready mailbox, exact campaign generation and a healthy global Instantly
 connection. If creation may have committed, its exact settlement fence crosses
 durable workflow retries and is reconciled before changed admission can fail
-the transition or permit another create. Activation and
-lead release remain unavailable, so nothing sends. The readiness thresholds and Provena's
+the transition or permit another create. `release-sends-v1` is the sole checked
+lead-push worker: it recovers unfinished batches before fresh demand, uses the
+database-authored request hash and a durable dispatch fence, and admits
+permanent or unauthorized provider failure atomically. It composes the provider
+adapter only when both `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are
+present; the independent exact-`1` gate defaults off and is not activated by the
+checked implementation. No Provena worker directly sends email. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.

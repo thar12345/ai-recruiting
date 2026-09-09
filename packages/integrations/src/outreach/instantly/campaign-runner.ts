@@ -1,6 +1,7 @@
 import { RequiredError, ResponseError } from "@instantlyai/sdk";
 import type {
   ProviderCallContext,
+  SendingDispatchBoundary,
   SendingCampaignMethod,
   SendingCampaignResult,
 } from "@provena/application";
@@ -32,6 +33,7 @@ export type CampaignRunner = <T>(
   mutation: boolean,
   context: ProviderCallContext,
   run: (signal: AbortSignal, tally: UnknownEnumTally) => Promise<T>,
+  dispatchBoundary?: SendingDispatchBoundary,
 ) => Promise<SendingCampaignResult<T>>;
 
 const invalid = () =>
@@ -69,9 +71,60 @@ export function createCampaignRunner(
   }>,
 ): CampaignRunner {
   const now = options.now ?? Date.now;
-  return async (method, mutation, context, run) => {
+  return async (method, mutation, context, run, dispatchBoundary) => {
     const started = now();
     const trace = createCallTrace();
+    if (dispatchBoundary !== undefined) {
+      if (context.deadline.getTime() <= now()) {
+        options.telemetry.record(
+          Object.freeze({
+            code: "provider_deadline_expired_before_call",
+            correlationId: context.correlationId,
+            durationBucket: bucketDuration(now() - started),
+            method,
+            outcome: "not_dispatched",
+            provider: "instantly",
+            statusBucket: trace.statusBucket,
+            unknownEnumCount: trace.unknownEnumCount(),
+          }),
+        );
+        return Object.freeze({
+          outcome: "not_dispatched",
+          reasonCode: "provider_deadline_expired_before_call",
+        });
+      }
+      const boundary = await dispatchBoundary();
+      if (
+        typeof boundary !== "object" ||
+        boundary === null ||
+        boundary.outcome !== "marked"
+      ) {
+        const reasonCode =
+          typeof boundary === "object" &&
+          boundary !== null &&
+          boundary.outcome === "not_started" &&
+          typeof boundary.reasonCode === "string" &&
+          boundary.reasonCode.length > 0
+            ? boundary.reasonCode
+            : "dispatch_boundary_invalid";
+        options.telemetry.record(
+          Object.freeze({
+            code: reasonCode,
+            correlationId: context.correlationId,
+            durationBucket: bucketDuration(now() - started),
+            method,
+            outcome: "not_dispatched",
+            provider: "instantly",
+            statusBucket: trace.statusBucket,
+            unknownEnumCount: trace.unknownEnumCount(),
+          }),
+        );
+        return Object.freeze({
+          outcome: "not_dispatched",
+          reasonCode,
+        });
+      }
+    }
     let captured:
       Readonly<{ value: Awaited<ReturnType<typeof run>> }> | undefined;
     const outcome = await callProviderWithDeadline(

@@ -109,7 +109,9 @@ supabase/
 │   ├── 20260908020000_provider_campaigns_and_launch_intents.sql
 │   ├── 20260908030000_sequence_release.sql
 │   ├── 20260908040000_suppression_cascade_and_triggered_suppression.sql
-│   └── 20260908050000_webhook_intake_and_observations.sql
+│   ├── 20260908050000_webhook_intake_and_observations.sql
+│   ├── 20260908060000_release_worker_recovery.sql
+│   └── 20260908061000_release_worker_settlement.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -443,21 +445,20 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260908050000`, adding durable webhook intake, the
-fenced observation contracts, the provisional enrollment conversation and the
-reply's Triage handoff. The worker minimum advances to the same revision,
-because a worker carrying the inbox processor against an older database would
-fail on missing relations rather than refuse to start; a database must therefore
-reach M12 before the worker carrying it is deployed. The database runtime floor
-stays at `20260907221500`, the bounce-receipt revision: that floor is the
+The checked maximum and worker minimum are `20260908061000`, adding the
+release worker's recovery and atomic settlement contracts after M12's durable
+webhook intake, fenced observations, provisional enrollment conversation, and
+reply handoff. A worker carrying these processors against an older database
+would fail on missing relations rather than refuse to start. The database runtime floor
+stays at `20260908022000`, the campaign-sequence audit revision: that floor is the
 opposite direction — the oldest application this schema tolerates — and M12 is
 additive, so an older worker is not broken by it, it simply does not drain the
 inbox, which is what durable intake exists to survive. That revision adds the
-immutable bounce receipt, the worker contact invalidation command, the full
-enrichment member facet and the complete Settings ledger figures. The web
-minimum remains `20260907103253`, which adds
-immutable HeyReach export commit/replay/download and same-snapshot Members
-export history. The intervening `20260907085155` adds the protected Crust
+campaign-sequence audit, exact restoration read, and corrected copy-draft
+outcome contracts. The web minimum remains `20260908024000`, which adds the
+published HeyReach export count after immutable export
+commit/replay/download and same-snapshot Members history. The earlier
+`20260907085155` adds the protected Crust
 discovery lease, observation, billing stop and Settings summary, and
 `20260907053807` adds fenced Contact Enrichment work and atomic settlement. The web also retains the `20260907051537` Launch
 email-eligible operand and exact six-status count shape. Protected publication and scoped snapshot reads remain at
@@ -1322,6 +1323,21 @@ Create the reusable infrastructure foundation in this order:
     cascade body in a later slice. No route, processor, payload contract or
     webhook configuration lands here; they are a separate lease. No provider is
     called, nothing sends and no webhook subscription is created.
+
+41. the release-worker recovery revision `20260908060000`, adding bounded
+    keyset discovery, the exact database-authored release request hash, a
+    fenced provider-dispatch marker, safe recovery of expired claims proven not
+    to have crossed that marker, a connection-aware final recheck, and a
+    connection-readiness admission trigger. All callable doors are worker-only;
+    the trigger helper has no runtime execute grant.
+
+42. the release-worker settlement revision `20260908061000`, adding atomic
+    control/member settlement and terminal provider-failure admission. A
+    permanent refusal fails the batch and halts its mailbox; an unauthorized
+    refusal fails the batch and disconnects its actual provider connection.
+    Both retain the conservative debit and create one deduplicated operator
+    task in the same transaction. These migrations do not activate the
+    default-off runtime gate, call a provider, or send email.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

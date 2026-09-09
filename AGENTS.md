@@ -76,6 +76,19 @@ connection. An unknown create settlement is retained as a durable fence and is
 reconciled before a later retry can reject changed launch admission or mark the
 transition failed.
 
+`release-sends-v1` is now the sole checked lead-push worker. Every thirty
+minutes in the stored weekday window it recovers all unfinished batches before
+fresh demand, uses the release transaction's exact request hash for the ordered
+control, rechecks connection/day/generation/suppression immediately before
+dispatch, and marks the dispatch boundary under the current fence. An expired
+pre-dispatch claim can be safely requeued; a marked or ambiguous claim remains
+reconcile-only. Definite permanent failure halts the mailbox and unauthorized
+failure disconnects the provider connection; both settle batch/control evidence
+and raise one deduplicated operator task atomically. The production adapter is
+selected only when `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are both
+present. The gate is independent, exact-`1`, default-off and not activated by
+this checked implementation.
+
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
 rank by day offset, and a subject on the first step alone; those set-wide rules
@@ -385,7 +398,8 @@ scheduled probe. Safe discovery settlement can retry without another HTTP call,
 and Instantly synchronization is independently checkpointed. These workers never
 clear a batch hold. Registration
 is source behavior, not hosted activation or proof of an end-to-end publication;
-no provider was called for this change and nothing sends email. The detailed
+no provider was called for this change. SND-09 can add leads only under its
+separate default-off gate; no worker in this boundary directly sends email. The detailed
 worker/recovery boundary is in
 [the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
 

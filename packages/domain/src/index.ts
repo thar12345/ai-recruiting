@@ -602,6 +602,15 @@ export {
   type SendingDayProofRequirement,
 } from "./sending/day-authorization.ts";
 export {
+  planSendingReleaseOpening,
+  sendingReleaseOpeningStates,
+  type SendingReleaseExitReason,
+  type SendingReleaseOpening,
+  type SendingReleaseOpeningState,
+  type SendingReleasePlan,
+  type SendingReleaseStep,
+} from "./sending/release-opening.ts";
+export {
   deriveSendingStepGapDelays,
   normalizeSendingRecipientFirstName,
 } from "./sending/copy-policy.ts";
