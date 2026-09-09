@@ -1,7 +1,7 @@
 -- SND-06 blocking-review recovery: frozen launch input and fenced finalization.
 -- Synthetic fixtures only. No provider is contacted and nothing sends.
 begin;
-select plan(23);
+select plan(33);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.s6(n integer) returns uuid language sql immutable as $fn$
@@ -98,7 +98,7 @@ insert into s6_results select 'reloaded',private.load_sending_launch_event(pg_te
 insert into s6_results select 'claim',pg_catalog.to_jsonb(claimed) from
   private.claim_provider_campaign_control(
     (select (value->>'requestId')::uuid from s6_results where name='event'),
-    pg_temp.s6(111),pg_temp.s6(112),120) claimed;
+    pg_temp.s6(111),pg_temp.s6(112),317) claimed;
 set local role provena_migrator;
 update app.sending_inboxes set warmup_health_score=0 where id=pg_temp.s6(61);
 set local role provena_worker;
@@ -115,6 +115,9 @@ insert into s6_results select 'reclaim',pg_catalog.to_jsonb(claimed) from
   private.claim_provider_campaign_control(
     (select (value->>'requestId')::uuid from s6_results where name='event'),
     pg_temp.s6(113),pg_temp.s6(114),120) claimed;
+insert into s6_results select 'not-dispatched-receipt',private.read_sending_launch_settlement(
+  (select (value->>'requestId')::uuid from s6_results where name='event'),
+  pg_temp.s6(111),1,pg_temp.s6(112),1);
 insert into s6_results select 'recheck',private.recheck_sending_launch_control(
   (select (value->>'requestId')::uuid from s6_results where name='event'),
   (select (value->>'owner_token')::uuid from s6_results where name='reclaim'),
@@ -136,6 +139,23 @@ select is((select value->>'outcome' from s6_results where name='not-dispatched')
 select is((select state from app.provider_campaign_control_requests where id=
   (select (value->>'requestId')::uuid from s6_results where name='event')),'claimed',
   'not-dispatched control is replayable and can be claimed after readiness recovers');
+select is((select (value->>'outcome')||':'||(value->>'resolution') from s6_results
+  where name='not-dispatched-receipt'),'settled:not_dispatched',
+  'the prior exact fence remains recoverable after a successor reclaims the queue');
+select is((select acquired_at from app.provider_campaign_control_settlement_receipts
+  where request_id=(select (value->>'requestId')::uuid from s6_results where name='event')
+    and owner_token=pg_temp.s6(111)),
+  (select (value->>'acquired_at')::timestamptz from s6_results where name='claim'),
+  'the receipt preserves the exact acquisition time for a non-default lease');
+select is((select expires_at from app.provider_campaign_control_settlement_receipts
+  where request_id=(select (value->>'requestId')::uuid from s6_results where name='event')
+    and owner_token=pg_temp.s6(111)),
+  (select (value->>'expires_at')::timestamptz from s6_results where name='claim'),
+  'the receipt preserves the exact expiry time for a non-default lease');
+select is((select pg_catalog.count(*)::integer
+  from app.provider_campaign_control_settlement_receipts
+  where request_id=(select (value->>'requestId')::uuid from s6_results where name='event')),1,
+  'the retryable settlement writes one append-only receipt');
 select is((select value->>'outcome' from s6_results where name='recheck'),'ready',
   'replay rechecks recovered readiness and returns a usable exact intent');
 select is((select value->'intent'->>'requestId' from s6_results where name='recheck'),
@@ -246,6 +266,42 @@ select is((select failure_code from app.provider_campaign_transitions where id=
 select is((select (value->>'outcome')||':'||(value->>'reason') from s6_results
   where name='terminal-replay'),'blocked:lifecycle_unavailable',
   'a terminal failed transition cannot re-enter provider creation');
+
+select throws_ok(
+  $$select private.settle_sending_launch_control(
+    pg_temp.s6(9991),pg_temp.s6(9992),1,pg_temp.s6(9993),1,
+    'ambiguous','definite_rejection',null)$$,
+  '22023','Sending launch settlement input is invalid.',
+  'the launch settlement boundary rejects mismatched resolution and reason evidence');
+select throws_ok(
+  $$select private.settle_sending_launch_control(
+    pg_temp.s6(9991),pg_temp.s6(9992),1,pg_temp.s6(9993),1,
+    'confirmed','readback','not-a-provider-campaign-id')$$,
+  '22023','Sending launch settlement input is invalid.',
+  'the launch settlement boundary rejects provider IDs the application cannot parse');
+select throws_ok(
+  $$select private.settle_sending_launch_control(
+    pg_temp.s6(9991),pg_temp.s6(9992),1,pg_temp.s6(9993),1,
+    'confirmed','readback',null)$$,
+  '22023','Sending launch settlement input is invalid.',
+  'the launch settlement boundary rejects a confirmed result without a provider ID');
+select throws_ok(
+  $$insert into app.provider_campaign_control_settlement_receipts(
+      request_id,owner_token,owner_generation,effect_token,effect_generation,
+      acquired_at,expires_at,resolution,projection,external_id,reason)
+    select id,pg_temp.s6(9994),1,pg_temp.s6(9995),1,now(),now()+interval '2 minutes',
+      'not_dispatched','current',null,'not_dispatched'
+    from app.provider_campaign_control_requests limit 1$$,
+  '23514',null,
+  'the immutable receipt table rejects a semantically invalid projection tuple');
+select throws_ok(
+  $$update app.provider_campaign_control_settlement_receipts set reason=reason$$,
+  '23514','Provider campaign control settlement receipts are append-only.',
+  'settlement receipts cannot be updated');
+select throws_ok(
+  $$delete from app.provider_campaign_control_settlement_receipts$$,
+  '23514','Provider campaign control settlement receipts are append-only.',
+  'settlement receipts cannot be deleted');
 
 select * from finish();
 rollback;

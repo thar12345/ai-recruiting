@@ -242,6 +242,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.provider_campaign_control_settlement_receipts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.provider_campaign_serializations",
       "disposition": "exported"
     },

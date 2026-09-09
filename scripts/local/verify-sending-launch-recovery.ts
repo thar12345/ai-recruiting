@@ -597,6 +597,76 @@ async function runUnknownSettlementRecovery(
     throw new Error("unknown_settlement_provider_orphaned");
 }
 
+async function runEvidenceSettlementRecovery(
+  fixture: Fixture,
+  owner: Client,
+  store: ReturnType<typeof createSendingLaunchRepository>,
+  resolution: "ambiguous" | "not_dispatched" | "rejected_retryable",
+  reason: "definite_rejection" | "not_dispatched" | "provider_unknown",
+) {
+  const loaded = (await store.loadSendingLaunchEvent({
+    transitionId: fixture.transitionId,
+    correlationId: fixture.correlationId,
+  })) as { intent?: unknown };
+  if (loaded.intent === undefined)
+    throw new Error(`${resolution}_intent_missing`);
+  const intent = loaded.intent as Parameters<
+    typeof store.claimSendingLaunchControl
+  >[0]["intent"];
+  const claim = await store.claimSendingLaunchControl({
+    intent,
+    correlationId: fixture.correlationId,
+  });
+  if (claim.outcome !== "claimed")
+    throw new Error(`${resolution}_claim_missing`);
+  try {
+    await store.settleSendingLaunchControl({
+      intent,
+      fence: claim.fence,
+      observation: { resolution, externalId: null, reason },
+      correlationId: fixture.correlationId,
+    });
+    throw new Error("synthetic_lost_settlement_response");
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.message !== "synthetic_lost_settlement_response"
+    )
+      throw error;
+  }
+  if (resolution === "ambiguous") {
+    await owner.query(
+      `update app.idempotency_records
+          set started_at=started_at-interval '121 seconds'
+        where scope='provider_effect:instantly'
+          and idempotency_key=$1`,
+      [`v1|instantly_campaign_create|${fixture.transitionId}`],
+    );
+  }
+  const successor = await store.claimSendingLaunchControl({
+    intent,
+    correlationId: fixture.correlationId,
+  });
+  if (
+    successor.outcome !== "claimed" ||
+    successor.fence.ownerToken === claim.fence.ownerToken ||
+    successor.fence.effectToken === claim.fence.effectToken
+  )
+    throw new Error(`${resolution}_successor_claim_${successor.outcome}`);
+  const recovered = await store.readSendingLaunchSettlement({
+    intent,
+    fence: claim.fence,
+    correlationId: fixture.correlationId,
+  });
+  if (
+    recovered.outcome !== "settled" ||
+    recovered.receipt.observation.resolution !== resolution ||
+    recovered.receipt.observation.reason !== reason ||
+    recovered.receipt.projection !== "evidence_only"
+  )
+    throw new Error(`${resolution}_lost_response_not_recovered`);
+}
+
 async function verifySendingLaunchRecovery() {
   const owner = workerClient("snd06_recovery_owner"),
     workerOne = workerClient("snd06_recovery_worker_one"),
@@ -625,7 +695,10 @@ async function verifySendingLaunchRecovery() {
       wrongProvider = await seedFixture(owner, 9),
       wrongScope = await seedFixture(owner, 10),
       missingConnection = await seedFixture(owner, 11),
-      unconfigured = await seedFixture(owner, 12);
+      unconfigured = await seedFixture(owner, 12),
+      retryableSettlement = await seedFixture(owner, 13),
+      notDispatchedSettlement = await seedFixture(owner, 14),
+      ambiguousSettlement = await seedFixture(owner, 15);
     verificationStage = "set_roles";
     await Promise.all([
       workerOne.query("set role provena_worker"),
@@ -638,6 +711,30 @@ async function verifySendingLaunchRecovery() {
 
     verificationStage = "unknown_settlement";
     await runUnknownSettlementRecovery(unknown, owner, first);
+    verificationStage = "retryable_settlement_receipt";
+    await runEvidenceSettlementRecovery(
+      retryableSettlement,
+      owner,
+      first,
+      "rejected_retryable",
+      "definite_rejection",
+    );
+    verificationStage = "not_dispatched_settlement_receipt";
+    await runEvidenceSettlementRecovery(
+      notDispatchedSettlement,
+      owner,
+      first,
+      "not_dispatched",
+      "not_dispatched",
+    );
+    verificationStage = "ambiguous_settlement_receipt";
+    await runEvidenceSettlementRecovery(
+      ambiguousSettlement,
+      owner,
+      first,
+      "ambiguous",
+      "provider_unknown",
+    );
     verificationStage = "warmup_downgrade";
     await runAdmissionRace(
       downgraded,

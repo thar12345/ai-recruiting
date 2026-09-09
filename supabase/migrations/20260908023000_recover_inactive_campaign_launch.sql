@@ -19,6 +19,97 @@ alter table app.provider_campaign_control_requests
       and settled_acquired_at is not null and settled_expires_at > settled_acquired_at)
   ) is true);
 
+create table app.provider_campaign_control_settlement_receipts (
+  id uuid not null default pg_catalog.gen_random_uuid(),
+  request_id uuid not null references app.provider_campaign_control_requests(id) on delete restrict,
+  owner_token uuid not null,
+  owner_generation bigint not null,
+  effect_token uuid not null,
+  effect_generation bigint not null,
+  acquired_at timestamptz not null,
+  expires_at timestamptz not null,
+  resolution text not null,
+  projection text not null,
+  external_id text,
+  reason text not null,
+  settled_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  constraint provider_campaign_control_settlement_receipts_pkey primary key (id),
+  constraint provider_campaign_control_settlement_receipts_fence_key unique (
+    request_id, owner_token, owner_generation, effect_token, effect_generation
+  ),
+  constraint provider_campaign_control_settlement_receipts_generation_check check (
+    owner_generation >= 1 and effect_generation >= 1
+  ),
+  constraint provider_campaign_control_settlement_receipts_lease_check check (
+    expires_at > acquired_at
+  ),
+  constraint provider_campaign_control_settlement_receipts_resolution_check check (
+    resolution in (
+      'confirmed', 'absent', 'rejected_retryable', 'rejected_permanently',
+      'ambiguous', 'not_dispatched'
+    )
+  ),
+  constraint provider_campaign_control_settlement_receipts_projection_check check (
+    projection in ('current', 'evidence_only')
+  ),
+  constraint provider_campaign_control_settlement_receipts_reason_check check (
+    reason in (
+      'readback', 'definite_rejection', 'provider_unknown',
+      'readback_unknown', 'readback_mismatch', 'not_dispatched'
+    )
+  ),
+  constraint provider_campaign_control_settlement_receipts_external_check check (
+    external_id is null
+    or (pg_catalog.btrim(external_id) <> '' and pg_catalog.length(external_id) <= 200)
+  ),
+  constraint provider_campaign_control_settlement_receipts_shape_check check ((
+    (resolution = 'confirmed' and reason = 'readback'
+      and projection in ('current', 'evidence_only')
+      and external_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+    or (resolution = 'absent' and reason = 'readback'
+      and projection = 'evidence_only' and external_id is null)
+    or (resolution in ('rejected_retryable', 'rejected_permanently')
+      and reason = 'definite_rejection' and projection = 'evidence_only'
+      and external_id is null)
+    or (resolution = 'not_dispatched' and reason = 'not_dispatched'
+      and projection = 'evidence_only' and external_id is null)
+    or (resolution = 'ambiguous' and projection = 'evidence_only' and (
+      (reason = 'provider_unknown' and external_id is null)
+      or (reason in ('readback_unknown', 'readback_mismatch') and (
+        external_id is null
+        or external_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      ))
+    ))
+  ) is true)
+);
+
+comment on table app.provider_campaign_control_settlement_receipts is
+  'Append-only exact-fence receipts. A launch control may return to queued after retryable or ambiguous evidence, so recovery cannot depend on the mutable queue row retaining its last settlement.';
+
+create function private.guard_provider_campaign_control_settlement_receipt()
+returns trigger language plpgsql security definer set search_path = '' as $function$
+begin
+  raise exception using errcode = '23514',
+    message = 'Provider campaign control settlement receipts are append-only.';
+end
+$function$;
+
+create trigger provider_campaign_control_settlement_receipts_immutable
+  before update or delete on app.provider_campaign_control_settlement_receipts
+  for each row execute function private.guard_provider_campaign_control_settlement_receipt();
+
+alter table app.provider_campaign_control_settlement_receipts enable row level security;
+revoke all privileges on table app.provider_campaign_control_settlement_receipts
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+grant select on table app.provider_campaign_control_settlement_receipts to provena_backup;
+create policy provider_campaign_control_settlement_receipts_backup_select
+  on app.provider_campaign_control_settlement_receipts
+  as permissive for select to provena_backup using (true);
+revoke all privileges on function private.guard_provider_campaign_control_settlement_receipt()
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+
 alter table app.provider_campaign_serializations
   add column prepared_request_hash text,
   add column pinned_source_json jsonb,
@@ -60,6 +151,8 @@ $function$;
 
 create unique index provider_campaign_serializations_transition_key
   on app.provider_campaign_serializations (transition_id);
+create unique index provider_campaign_serializations_transition_scope_key
+  on app.provider_campaign_serializations (transition_id, provider_campaign_id);
 
 create function private.enqueue_sending_launch_event()
 returns trigger language plpgsql security definer set search_path = '' as $function$
@@ -358,6 +451,28 @@ returns jsonb language plpgsql volatile security definer set search_path = '' as
 declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype;
   result_row record; effect_key text; released boolean;
 begin
+  if p_request_id is null or p_owner_token is null or p_owner_generation is null
+    or p_owner_generation < 1 or p_effect_token is null or p_effect_generation is null
+    or p_effect_generation < 1 or p_resolution is null or p_reason is null
+    or not coalesce((
+      (p_resolution = 'confirmed' and p_reason = 'readback'
+        and p_external_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+      or (p_resolution = 'absent' and p_reason = 'readback' and p_external_id is null)
+      or (p_resolution in ('rejected_retryable', 'rejected_permanently')
+        and p_reason = 'definite_rejection' and p_external_id is null)
+      or (p_resolution = 'not_dispatched' and p_reason = 'not_dispatched'
+        and p_external_id is null)
+      or (p_resolution = 'ambiguous' and (
+        (p_reason = 'provider_unknown' and p_external_id is null)
+        or (p_reason in ('readback_unknown', 'readback_mismatch') and (
+          p_external_id is null
+          or p_external_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+        ))
+      ))
+    ), false) then
+    raise exception using errcode = '22023',
+      message = 'Sending launch settlement input is invalid.';
+  end if;
   select * into q from app.provider_campaign_control_requests where id=p_request_id for update;
   select * into p from app.provider_campaigns where id=q.provider_campaign_id for no key update;
   if q.id is null or q.state<>'claimed' or q.claim_token is distinct from p_owner_token
@@ -367,6 +482,11 @@ begin
   if p_resolution in ('rejected_retryable','not_dispatched') then
     select private.release_provider_effect_fenced('provider_effect:instantly',effect_key,p_effect_token,p_effect_generation) into released;
     if not released then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+    insert into app.provider_campaign_control_settlement_receipts(request_id,owner_token,
+      owner_generation,effect_token,effect_generation,acquired_at,expires_at,resolution,
+      projection,external_id,reason)
+    values(q.id,p_owner_token,p_owner_generation,p_effect_token,p_effect_generation,
+      q.updated_at,q.lease_expires_at,p_resolution,'evidence_only',p_external_id,p_reason);
     update app.provider_campaign_control_requests set state='queued',claim_token=null,claim_generation=null,
       lease_expires_at=null,updated_at=pg_catalog.transaction_timestamp() where id=q.id;
     update app.provider_campaigns set owner_claim_token=null,owner_claim_generation=null,
@@ -377,6 +497,11 @@ begin
     if not private.settle_provider_effect_fenced('provider_effect:instantly',effect_key,p_effect_token,
       p_effect_generation,'ambiguous',p_external_id,'provider_campaign','ambiguous')
       then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+    insert into app.provider_campaign_control_settlement_receipts(request_id,owner_token,
+      owner_generation,effect_token,effect_generation,acquired_at,expires_at,resolution,
+      projection,external_id,reason)
+    values(q.id,p_owner_token,p_owner_generation,p_effect_token,p_effect_generation,
+      q.updated_at,q.lease_expires_at,p_resolution,'evidence_only',p_external_id,p_reason);
     update app.provider_campaign_control_requests set state='queued',claim_token=null,claim_generation=null,
       lease_expires_at=null,updated_at=pg_catalog.transaction_timestamp() where id=q.id;
     update app.provider_campaigns set owner_claim_token=null,owner_claim_generation=null,
@@ -386,10 +511,15 @@ begin
   select * into result_row from private.settle_provider_campaign_control(p_request_id,p_owner_token,
     p_owner_generation,p_effect_token,p_effect_generation,p_resolution,p_reason,p_external_id);
   if result_row.outcome='settled' then
+    insert into app.provider_campaign_control_settlement_receipts(request_id,owner_token,
+      owner_generation,effect_token,effect_generation,acquired_at,expires_at,resolution,
+      projection,external_id,reason)
+    values(q.id,p_owner_token,p_owner_generation,p_effect_token,p_effect_generation,
+      q.updated_at,q.lease_expires_at,p_resolution,result_row.projection,p_external_id,p_reason);
     update app.provider_campaign_control_requests set settled_owner_token=p_owner_token,
       settled_owner_generation=p_owner_generation,settled_effect_token=p_effect_token,
       settled_effect_generation=p_effect_generation,
-      settled_acquired_at=q.lease_expires_at-interval '120 seconds',settled_expires_at=q.lease_expires_at
+      settled_acquired_at=q.updated_at,settled_expires_at=q.lease_expires_at
       where id=q.id;
   end if;
   return pg_catalog.jsonb_build_object('outcome',result_row.outcome,'projection',result_row.projection);
@@ -398,15 +528,17 @@ $function$;
 
 create function private.read_sending_launch_settlement(p_request_id uuid,p_owner_token uuid,p_owner_generation bigint,p_effect_token uuid,p_effect_generation bigint)
 returns jsonb language sql stable security definer set search_path = '' as $function$
-  select case when q.state='settled' and q.settled_owner_token=p_owner_token
-    and q.settled_owner_generation=p_owner_generation and q.settled_effect_token=p_effect_token
-    and q.settled_effect_generation=p_effect_generation then pg_catalog.jsonb_build_object(
-      'outcome','settled','resolution',q.resolution,'projection',q.projection,
-      'externalId',q.external_id,'reason',q.reason,
-      'acquiredAt',(extract(epoch from q.settled_acquired_at)*1000)::bigint,
-      'expiresAt',(extract(epoch from q.settled_expires_at)*1000)::bigint)
-    else pg_catalog.jsonb_build_object('outcome','unavailable') end
-  from app.provider_campaign_control_requests q where q.id=p_request_id
+  select coalesce((
+    select pg_catalog.jsonb_build_object(
+      'outcome','settled','resolution',receipt.resolution,'projection',receipt.projection,
+      'externalId',receipt.external_id,'reason',receipt.reason,
+      'acquiredAt',(extract(epoch from receipt.acquired_at)*1000)::bigint,
+      'expiresAt',(extract(epoch from receipt.expires_at)*1000)::bigint)
+    from app.provider_campaign_control_settlement_receipts receipt
+    where receipt.request_id=p_request_id and receipt.owner_token=p_owner_token
+      and receipt.owner_generation=p_owner_generation and receipt.effect_token=p_effect_token
+      and receipt.effect_generation=p_effect_generation
+  ),pg_catalog.jsonb_build_object('outcome','unavailable'))
 $function$;
 
 create function private.read_completed_sending_launch_control(p_request_id uuid)
