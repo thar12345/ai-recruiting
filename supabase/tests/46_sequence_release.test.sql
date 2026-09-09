@@ -32,7 +32,7 @@ set local role provena_migrator;
 
 select ok(
   exists(select 1 from app.schema_revisions where revision = '20260908030000'
-    and minimum_runtime_revision = '20260907221500'),
+    and minimum_runtime_revision = '20260908022000'),
   'M10 advances MAX and carries the highest floor already applied, because stored floors may not step backwards');
 
 select is(
@@ -253,13 +253,23 @@ values
     'authorize_day', 'verify_day', 'done', 1, pg_catalog.repeat('d', 64),
     '{"schemaVersion": 1}'::jsonb, date '2026-09-08', now());
 
+insert into app.provider_campaign_transitions(id, provider_campaign_id, campaign_id, role_id,
+    company_id, kind, step, state, desired_generation, request_hash, inputs_json, settled_at)
+values
+  (pg_temp.m10(97), pg_temp.m10(91), pg_temp.m10(71), pg_temp.m10(31), pg_temp.m10(21),
+    'resume', 'serialise', 'done', 1, pg_catalog.repeat('e', 64),
+    '{"schemaVersion": 1}'::jsonb, now()),
+  (pg_temp.m10(98), pg_temp.m10(92), pg_temp.m10(72), pg_temp.m10(32), pg_temp.m10(21),
+    'resume', 'serialise', 'done', 1, pg_catalog.repeat('f', 64),
+    '{"schemaVersion": 1}'::jsonb, now());
+
 insert into app.provider_campaign_serializations(
     id, provider_campaign_id, campaign_id, transition_id, source_version_id,
     payload_hash, step_mapping_json, desired_generation, requested_at, acknowledged_at)
 values
-  (pg_temp.m10(1001), pg_temp.m10(91), pg_temp.m10(71), pg_temp.m10(95), pg_temp.m10(81),
+  (pg_temp.m10(1001), pg_temp.m10(91), pg_temp.m10(71), pg_temp.m10(97), pg_temp.m10(81),
     pg_catalog.repeat('1', 64), '[]', 1, now(), null),
-  (pg_temp.m10(1002), pg_temp.m10(92), pg_temp.m10(72), pg_temp.m10(96), pg_temp.m10(82),
+  (pg_temp.m10(1002), pg_temp.m10(92), pg_temp.m10(72), pg_temp.m10(98), pg_temp.m10(82),
     pg_catalog.repeat('2', 64), '[]', 1, now(), now());
 
 update app.provider_campaigns set authorization_state = 'confirmed',
@@ -1605,10 +1615,16 @@ cross join lateral private.transition_candidate(
   null, 'campaign_membership', fixture.membership_id, null, null,
   now(), null, null, null) as transitioned;
 
+insert into app.provider_campaign_transitions(
+    id, provider_campaign_id, campaign_id, role_id, company_id, kind, step,
+    state, desired_generation, request_hash, inputs_json, settled_at)
+values(pg_temp.m10(3401), pg_temp.m10(92), pg_temp.m10(72), pg_temp.m10(32),
+  pg_temp.m10(21), 'resume', 'serialise', 'done', 1, pg_catalog.repeat('8', 64),
+  '{"schemaVersion":1}', now());
 insert into app.provider_campaign_serializations(
     id, provider_campaign_id, campaign_id, transition_id, source_version_id,
     payload_hash, step_mapping_json, desired_generation, requested_at, acknowledged_at)
-values(pg_temp.m10(3400), pg_temp.m10(92), pg_temp.m10(72), pg_temp.m10(96),
+values(pg_temp.m10(3400), pg_temp.m10(92), pg_temp.m10(72), pg_temp.m10(3401),
   pg_temp.m10(84), pg_catalog.repeat('4', 64), '[]', 1, now(), now());
 update app.campaigns set current_version_id = pg_temp.m10(84),
   client_reviewed_version_id = pg_temp.m10(84),
@@ -1781,10 +1797,16 @@ insert into app.provider_campaign_transitions(
 values(pg_temp.m10(4002), pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(33),
   pg_temp.m10(22), 'authorize_day', 'verify_day', 'done', 1,
   pg_catalog.repeat('6', 64), '{"schemaVersion":1}', date '2026-09-08', now());
+insert into app.provider_campaign_transitions(
+    id, provider_campaign_id, campaign_id, role_id, company_id, kind, step,
+    state, desired_generation, request_hash, inputs_json, settled_at)
+values(pg_temp.m10(4004), pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(33),
+  pg_temp.m10(22), 'resume', 'serialise', 'done', 1,
+  pg_catalog.repeat('8', 64), '{"schemaVersion":1}', now());
 insert into app.provider_campaign_serializations(
     id, provider_campaign_id, campaign_id, transition_id, source_version_id,
     payload_hash, step_mapping_json, desired_generation, requested_at, acknowledged_at)
-values(pg_temp.m10(4003), pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(4002),
+values(pg_temp.m10(4003), pg_temp.m10(4001), pg_temp.m10(73), pg_temp.m10(4004),
   pg_temp.m10(85), pg_catalog.repeat('7', 64), '[]', 1, now(), now());
 update app.provider_campaigns set authorization_state = 'confirmed',
   authorized_ledger_day = date '2026-09-08', authorized_transition_id = pg_temp.m10(4002),

@@ -3493,17 +3493,6 @@ model provider_campaign_control_settlement_receipts {
   @@schema("app")
 }
 
-model schema_revisions {
-  revision                 String             @id
-  applied_at               DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  release_sha              String?
-  minimum_runtime_revision String
-  schema_revisions         schema_revisions   @relation("schema_revisionsToschema_revisions", fields: [minimum_runtime_revision], references: [revision], onDelete: NoAction, onUpdate: NoAction, map: "schema_revisions_minimum_runtime_revision_applied")
-  other_schema_revisions   schema_revisions[] @relation("schema_revisionsToschema_revisions")
-
-  @@schema("app")
-}
-
 enum message_direction {
   inbound
   outbound

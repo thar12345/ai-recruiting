@@ -18,6 +18,7 @@ type Fixture = Readonly<{
   mappingId: string;
   providerCampaignId: string;
   transitionId: string;
+  serializationTransitionId: string;
   serializationId: string;
   publicationId: string;
   policyDay: string;
@@ -92,6 +93,7 @@ async function seed(
     mappingId: randomUUID(),
     providerCampaignId: randomUUID(),
     transitionId: randomUUID(),
+    serializationTransitionId: randomUUID(),
     serializationId: randomUUID(),
     publicationId: randomUUID(),
     policyDay,
@@ -243,12 +245,22 @@ async function seed(
       ],
     );
     await owner.query(
+      "insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json,settled_at) values($1,$2,$3,$4,$5,'resume','serialise','done',1,repeat('b',64),'{\"schemaVersion\":1}',now())",
+      [
+        fixture.serializationTransitionId,
+        fixture.providerCampaignId,
+        fixture.campaignId,
+        fixture.roleId,
+        fixture.companyId,
+      ],
+    );
+    await owner.query(
       "insert into app.provider_campaign_serializations(id,provider_campaign_id,campaign_id,transition_id,source_version_id,payload_hash,step_mapping_json,desired_generation,requested_at,acknowledged_at) values($1,$2,$3,$4,$5,repeat('d',64),'[]',1,now(),now())",
       [
         fixture.serializationId,
         fixture.providerCampaignId,
         fixture.campaignId,
-        fixture.transitionId,
+        fixture.serializationTransitionId,
         fixture.versionId,
       ],
     );
@@ -443,10 +455,6 @@ async function prepareBounceEvidence(
   });
 }
 
-async function setRole(connection: Client, role: string): Promise<void> {
-  await connection.query(`set role ${role}`);
-}
-
 export async function verifySequenceReleaseConcurrency(
   ownerUrl: string,
   webUrl: string,
@@ -462,11 +470,6 @@ export async function verifySequenceReleaseConcurrency(
     first.connect(),
     second.connect(),
     web.connect(),
-  ]);
-  await Promise.all([
-    setRole(first, "provena_worker"),
-    setRole(second, "provena_worker"),
-    setRole(web, "provena_web"),
   ]);
   const [firstPid, secondPid, webPid] = await Promise.all([
     pid(first),

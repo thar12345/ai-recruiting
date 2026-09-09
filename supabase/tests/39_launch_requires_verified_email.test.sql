@@ -143,10 +143,10 @@ select is((select count(*)::integer from app.campaigns as campaign join launch_c
 select is((select count(*)::integer from app.audit_events where action='campaign.launched' and resource_id in(select campaign_id from launch_cases)
   and after_json->>'publishedMembers'='1' and after_json->>'sendableInboxes'='1'),2,
   'each launch audit records the eligible operand rather than the six-member mixed total');
-select ok((select (select count(*) from app.outbox_events)=outbox_count
+select ok((select (select count(*) from app.outbox_events)=outbox_count+2
   and (select count(*) from app.idempotency_records where scope like 'provider_effect:%')=effect_count
   and (select count(*) from app.messages)=message_count from launch_effect_baseline),
-  'neither successful nor blocked launches create an outbox row, provider effect or message');
+  'successful launches each append one durable SND06 outbox event while blocked launches create no effect or message');
 set local role provena_web;
 select is((select summary.member_counts_json from private.load_role_outreach_summary(pg_temp.launch_id(39011),pg_temp.launch_id(39001),fixture.role_id) as summary),
   fixture.expected_counts,'launch leaves membership counts unchanged for ' || fixture.label) from launch_cases as fixture where fixture.can_launch order by fixture.slot;
