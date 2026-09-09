@@ -317,9 +317,9 @@ async function insertFixture(owner: Client, input: Fixture): Promise<void> {
     );
     await owner.query(
       `insert into app.sequence_enrollments(id,campaign_membership_id,
-        campaign_version_id,candidacy_id,person_id,channel,contact_method_id,
-        status,provider_connection_id,idempotency_key,company_id,sending_inbox_id)
-       values($1,$2,$3,$4,$5,'email',$6,'active',$7,$8,$9,$10)`,
+       campaign_version_id,candidacy_id,person_id,channel,contact_method_id,
+       status,provider_connection_id,idempotency_key,company_id,sending_inbox_id)
+       values($1,$2,$3,$4,$5,'email',$6,'stopping',$7,$8,$9,$10)`,
       [
         input.enrollmentId,
         input.membershipId,
@@ -337,9 +337,9 @@ async function insertFixture(owner: Client, input: Fixture): Promise<void> {
       `insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
         provider_campaign_id,campaign_id,role_id,company_id,
         campaign_membership_id,person_id,contact_method_id,kind,cause,
-        control_generation,desired_target,request_hash,actor_kind)
+        control_generation,desired_target,request_hash,actor_kind,actor_member_id)
        values($1,$2,$3,$4,$5,$6,$7,$8,$9,'stop','manual',1,'stopped',
-        repeat('c',64),'member')`,
+        repeat('c',64),'member',$10)`,
       [
         input.transitionId,
         input.enrollmentId,
@@ -350,6 +350,7 @@ async function insertFixture(owner: Client, input: Fixture): Promise<void> {
         input.membershipId,
         input.personId,
         input.contactMethodId,
+        input.memberId,
       ],
     );
     const appended = await owner.query<{ id: string }>(
@@ -539,6 +540,23 @@ export async function verifyEnrollmentControlIntegration(): Promise<void> {
     });
     assert.equal(fake.stopCalls(), 1);
     assert.equal(fake.readCalls(), 1);
+
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      const expired = await owner.query(
+        `update app.idempotency_records
+         set started_at=pg_catalog.clock_timestamp()-interval '121 seconds'
+         where scope='provider_effect:instantly'
+           and idempotency_key=$1`,
+        [`v1|instantly_lead_stop|${input.transitionId}`],
+      );
+      if (expired.rowCount !== 1) fail();
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
 
     fake.makeReadable();
     const recovery = await new InngestTestEngine({
