@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { pathToFileURL } from "node:url";
@@ -244,18 +244,26 @@ async function waitForHttp(url: string, child: ChildProcess): Promise<void> {
   throw new Error(failureMessage);
 }
 
-function runInngestApi(arguments_: readonly string[]) {
-  const result = spawnSync(
-    pnpmCommand,
-    ["exec", "inngest", "api", "--raw", ...arguments_],
-    {
-      cwd: repositoryRoot,
-      encoding: "utf8",
-      env: providerFreeTestEnvironment(),
-      stdio: ["ignore", "pipe", "pipe"],
-    },
-  );
-  return result.status === 0 ? parseJson(result.stdout) : undefined;
+async function runInngestApi(
+  pathname: string,
+  init?: Readonly<{ body?: string; method?: "GET" | "POST" }>,
+): Promise<Record<string, unknown> | undefined> {
+  try {
+    const response = await fetch(`http://127.0.0.1:8288/v2${pathname}`, {
+      method: init?.method ?? "GET",
+      signal: AbortSignal.timeout(5_000),
+      ...(init?.body === undefined
+        ? {}
+        : {
+            body: init.body,
+            headers: { "content-type": "application/json" },
+          }),
+    });
+    if (!response.ok) return undefined;
+    return parseJson(await response.text());
+  } catch {
+    return undefined;
+  }
 }
 
 function registeredFunctions(
@@ -291,7 +299,9 @@ async function verifyRegisteredFunctions(): Promise<void> {
   const deadline = Date.now() + startupTimeoutMilliseconds;
   while (Date.now() < deadline) {
     const functions = registeredFunctions(
-      runInngestApi(["get-functions", workflowsAppId, "--limit", "23"]),
+      await runInngestApi(
+        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=23`,
+      ),
     );
     if (
       functions !== undefined &&
@@ -307,13 +317,10 @@ async function verifyRegisteredFunctions(): Promise<void> {
 async function invokeFunction(functionId: string): Promise<string> {
   const deadline = Date.now() + startupTimeoutMilliseconds;
   while (Date.now() < deadline) {
-    const response = runInngestApi([
-      "invoke-function",
-      workflowsAppId,
-      functionId,
-      "--data",
-      "{}",
-    ]);
+    const response = await runInngestApi(
+      `/apps/${encodeURIComponent(workflowsAppId)}/functions/${encodeURIComponent(functionId)}/invoke`,
+      { body: JSON.stringify({ data: {} }), method: "POST" },
+    );
     const runId = asRecord(response?.data)?.runId;
     if (typeof runId === "string" && runId.length > 0) return runId;
     await delay(pollIntervalMilliseconds);
@@ -323,14 +330,19 @@ async function invokeFunction(functionId: string): Promise<string> {
 
 interface CompletedRunDependencies {
   readonly now: () => number;
-  readonly read: (runId: string) => Record<string, unknown> | undefined;
+  readonly read: (
+    runId: string,
+  ) =>
+    | Promise<Record<string, unknown> | undefined>
+    | Record<string, unknown>
+    | undefined;
   readonly wait: (milliseconds: number) => Promise<void>;
 }
 
 const completedRunDependencies: CompletedRunDependencies = {
   now: Date.now,
   read: (runId) =>
-    runInngestApi(["get-function-run", runId, "--include-output"]),
+    runInngestApi(`/runs/${encodeURIComponent(runId)}?includeOutput=true`),
   wait: delay,
 };
 
@@ -342,7 +354,7 @@ export async function waitForCompletedRun(
 ): Promise<Record<string, unknown> | undefined> {
   const deadline = dependencies.now() + timeoutMilliseconds;
   while (dependencies.now() < deadline) {
-    const response = dependencies.read(runId);
+    const response = await dependencies.read(runId);
     const data = asRecord(response?.data);
     if (data?.status === "COMPLETED") {
       const app = asRecord(data.app);
@@ -353,7 +365,7 @@ export async function waitForCompletedRun(
       // The local API can expose COMPLETED before its final-output projection.
       // Poll this same run within the original deadline; callers still validate
       // the exact final output, and a missing output can never satisfy them.
-      if (!Object.hasOwn(data, "output")) {
+      if (!Object.hasOwn(data, "output") || data.output === null) {
         await dependencies.wait(pollIntervalMilliseconds);
         continue;
       }

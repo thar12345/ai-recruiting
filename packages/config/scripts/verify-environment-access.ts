@@ -186,6 +186,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "getuid", "pid", "stdin", "stdout"]),
   ],
   ["scripts/local/setup.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/local/inngest-dev.ts",
+    new Set(["argv", "exitCode", "off", "on", "pid", "platform"]),
+  ],
   ["scripts/local/verify-auth-member-access.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/local/verify-strategy-review-concurrency.ts",

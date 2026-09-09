@@ -57,7 +57,7 @@ test("the workflow smoke refuses an occupied port without stopping its owner", a
   }
 });
 
-function completedRun(output?: Readonly<Record<string, unknown>>) {
+function completedRun(output?: Readonly<Record<string, unknown>> | null) {
   return {
     data: {
       status: "COMPLETED",
@@ -75,7 +75,7 @@ test("completed status waits for the same run's final output without reinvoking"
   const states = [
     { data: { status: "RUNNING" } },
     completedRun(),
-    completedRun(),
+    completedRun(null),
     completedRun(finalOutput),
   ];
   const output = await waitForCompletedRun(
