@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { pathToFileURL } from "node:url";
 
 import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
@@ -44,6 +44,7 @@ const dispatchTimeoutMilliseconds = 60_000;
  */
 const enrichmentIntegrationTimeoutMilliseconds = 240_000;
 const strategyCleanupTimeoutMilliseconds = 75_000;
+const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
 const dispatcherFunctionId = "dispatch-outbox-v1";
@@ -124,20 +125,91 @@ function delay(milliseconds: number): Promise<void> {
 
 export async function requireAvailableLocalPorts(
   ports: readonly number[],
+  timeoutMilliseconds = 1_000,
 ): Promise<void> {
+  const deadline = Date.now() + timeoutMilliseconds;
   for (const port of ports) {
+    const remainingMilliseconds = deadline - Date.now();
+    if (remainingMilliseconds <= 0) throw new Error(failureMessage);
     await new Promise<void>((resolve, reject) => {
       const server = createServer();
-      const fail = (): void => reject(new Error(failureMessage));
+      const sockets = new Set<Socket>();
+      let closing = false;
+      let settled = false;
+      const finish = (error?: Error): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        server.removeListener("error", fail);
+        if (error === undefined) resolve();
+        else reject(new Error(failureMessage));
+      };
+      const fail = (): void => finish(new Error(failureMessage));
+      const timeout = setTimeout(() => {
+        closing = true;
+        try {
+          server.close();
+          for (const socket of sockets) socket.destroy();
+        } catch {
+          // The listener may have failed while the deadline fired.
+        }
+        finish(new Error(failureMessage));
+      }, remainingMilliseconds);
       server.once("error", fail);
+      server.on("connection", (socket) => {
+        sockets.add(socket);
+        socket.once("close", () => sockets.delete(socket));
+        if (closing) socket.destroy();
+      });
       server.listen({ exclusive: true, host: "127.0.0.1", port }, () => {
         server.removeListener("error", fail);
+        closing = true;
         server.close((error) => {
-          if (error === undefined) resolve();
-          else reject(new Error(failureMessage));
+          finish(error ?? undefined);
         });
+        // Stop accepting first, then evict a client that raced the probe.
+        for (const socket of sockets) socket.destroy();
       });
     });
+    if (Date.now() >= deadline) throw new Error(failureMessage);
+  }
+}
+
+interface AvailablePortWaitDependencies {
+  readonly now: () => number;
+  readonly probe: (
+    ports: readonly number[],
+    timeoutMilliseconds: number,
+  ) => Promise<void>;
+  readonly wait: (milliseconds: number) => Promise<void>;
+}
+
+const availablePortWaitDependencies: AvailablePortWaitDependencies = {
+  now: Date.now,
+  probe: requireAvailableLocalPorts,
+  wait: delay,
+};
+
+export async function waitForAvailableLocalPorts(
+  ports: readonly number[],
+  timeoutMilliseconds: number,
+  dependencies: AvailablePortWaitDependencies = availablePortWaitDependencies,
+): Promise<void> {
+  const deadline = dependencies.now() + timeoutMilliseconds;
+  while (true) {
+    const remainingMilliseconds = deadline - dependencies.now();
+    if (remainingMilliseconds <= 0) throw new Error(failureMessage);
+    try {
+      await dependencies.probe(ports, remainingMilliseconds);
+      if (dependencies.now() >= deadline) throw new Error(failureMessage);
+      return;
+    } catch {
+      const waitMilliseconds = deadline - dependencies.now();
+      if (waitMilliseconds <= 0) throw new Error(failureMessage);
+      await dependencies.wait(
+        Math.min(pollIntervalMilliseconds, waitMilliseconds),
+      );
+    }
   }
 }
 
@@ -1268,7 +1340,12 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     let quiescent = false;
     try {
       for (const child of children.reverse()) await stopChild(child);
-      await requireAvailableLocalPorts(requiredOwnedPorts);
+      // pnpm can exit before Docker-backed descendants finish releasing their
+      // listeners. Keep proving quiescence, but allow that bounded handoff.
+      await waitForAvailableLocalPorts(
+        requiredOwnedPorts,
+        portReleaseTimeoutMilliseconds,
+      );
       quiescent = true;
     } finally {
       await providerFixture?.dispose(quiescent);
