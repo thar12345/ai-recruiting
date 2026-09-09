@@ -198,6 +198,7 @@ async function processOne(
       match: route.match,
       observationId: observation.observationId,
       observationState: observation.applicationState,
+      processedAt: now,
     });
     if (reduced.outcome === "rejected") {
       const failed = await failDelivery(

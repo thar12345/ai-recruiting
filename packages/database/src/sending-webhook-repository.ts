@@ -643,6 +643,38 @@ export function createSendingWebhookRepository(
       });
     },
 
+    async markObservationApplied(
+      observationId: Parameters<SendingFactStore["markObservationApplied"]>[0],
+      appliedAt: Parameters<SendingFactStore["markObservationApplied"]>[1],
+    ) {
+      const id = uuid(observationId);
+      if (id === null || !date(appliedAt)) throw createError("invalid_input");
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select marked.outcome
+        from private.mark_sending_observation_applied(
+          ${id}::pg_catalog.uuid,
+          ${appliedAt}::pg_catalog.timestamptz
+        ) as marked
+      `,
+      );
+      const outcome = oneRow(rows, createError).outcome;
+      const outcomes = new Set([
+        "already_applied",
+        "applied",
+        "not_applicable",
+        "not_found",
+      ]);
+      if (typeof outcome !== "string" || !outcomes.has(outcome)) {
+        throw createError("invalid_result");
+      }
+      return outcome as Awaited<
+        ReturnType<SendingFactStore["markObservationApplied"]>
+      >;
+    },
+
     async recordSendConfirmed(
       input: Parameters<SendingFactStore["recordSendConfirmed"]>[0],
     ) {

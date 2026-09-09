@@ -93,6 +93,9 @@ function executor() {
         },
       ];
     }
+    if (sql.includes("private.mark_sending_observation_applied")) {
+      return [{ outcome: "applied" }];
+    }
     if (sql.includes("private.record_send_confirmed")) {
       return [{ outcome: "recorded", sendingDay: "2026-09-09" }];
     }
@@ -212,6 +215,9 @@ describe("sending webhook repository", () => {
       hasRecordedReply: false,
     });
     await expect(
+      repository.markObservationApplied(observationId, now),
+    ).resolves.toBe("applied");
+    await expect(
       repository.recordSendConfirmed({
         correlationId,
         externalMessageId: null,
@@ -265,7 +271,7 @@ describe("sending webhook repository", () => {
     await expect(
       repository.redactExpiredSendingWebhookPayloads({ batchSize: 250, now }),
     ).resolves.toBe(2);
-    expect(execute).toHaveBeenCalledTimes(13);
+    expect(execute).toHaveBeenCalledTimes(14);
     const redactionSql = execute.mock.calls
       .map(([strings]) =>
         (strings as unknown as TemplateStringsArray).join("?"),

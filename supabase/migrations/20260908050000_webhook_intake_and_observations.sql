@@ -1069,11 +1069,24 @@ begin
 
   if p_message_id is not null and (
     p_external_message_id is null
+    or pg_catalog.btrim(p_external_message_id) = ''
+    or p_external_message_id <> pg_catalog.btrim(p_external_message_id)
     or p_sent_body_text is null
     or p_subject is null
   ) then
     return query select 'conflict'::text;
     return;
+  end if;
+
+  -- The external-message unique index is the final invariant, but letting two
+  -- observations race into it would leak a 23505 instead of a domain outcome.
+  -- Serialize only this provider/channel/message identity; after the winner
+  -- commits, the holder check below makes every loser converge to `conflict`.
+  if p_message_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || observation_row.provider_connection_id::text
+        || ':email:' || p_external_message_id,
+      0));
   end if;
 
   -- The message is not caller-selected metadata. It must be the provisional
@@ -1636,11 +1649,19 @@ begin
     where mapping.sequence_enrollment_id = p_sequence_enrollment_id
       and message.direction = 'inbound')
   then
+    perform private.mark_sending_observation_applied(
+      p_observation_id, pg_catalog.transaction_timestamp());
     return query select 'refused_reply_recorded'::text;
     return;
   end if;
 
   if enrollment_row.status <> 'active' then
+    if enrollment_row.status in (
+      'bounced', 'failed', 'replied', 'stopped', 'suppressed'
+    ) then
+      perform private.mark_sending_observation_applied(
+        p_observation_id, pg_catalog.transaction_timestamp());
+    end if;
     return query select 'refused_enrollment_not_active'::text;
     return;
   end if;

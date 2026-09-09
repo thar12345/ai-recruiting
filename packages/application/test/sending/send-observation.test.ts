@@ -21,6 +21,8 @@ import {
 
 const now = new Date("2026-09-15T04:00:00Z");
 const occurredAt = new Date("2026-09-15T03:30:00Z");
+const createdFrom = new Date("2026-09-01T00:00:00Z");
+const createdThrough = new Date("2026-09-30T00:00:00Z");
 const correlationId = "11111111-1111-4111-8111-111111111111";
 const policyDay = "2026-09-14";
 
@@ -63,6 +65,7 @@ const context = (
   },
   observationId: "observation-1",
   observationState: "pending",
+  processedAt: now,
   ...overrides,
 });
 
@@ -90,6 +93,7 @@ const candidate = (
 type StoreCalls = Readonly<{
   sends: Parameters<SendingFactStore["recordSendConfirmed"]>[0][];
   completions: Parameters<SendingFactStore["recordSequenceCompleted"]>[0][];
+  marked: Parameters<SendingFactStore["markObservationApplied"]>[];
   settlements: Parameters<SendingFactStore["settleAttribution"]>[0][];
 }>;
 
@@ -103,6 +107,7 @@ function store(
     sendSnapshotMissing?: boolean;
     /** The day the command says it counted against. `undefined` means agreeing. */
     sendingDay?: string | null;
+    settleErrorObservationId?: string;
     settleOutcome?: Awaited<
       ReturnType<SendingFactStore["settleAttribution"]>
     >["outcome"];
@@ -110,6 +115,7 @@ function store(
 ): Readonly<{ calls: StoreCalls; port: SendingFactStore }> {
   const calls: StoreCalls = {
     completions: [],
+    marked: [],
     sends: [],
     settlements: [],
   };
@@ -131,6 +137,10 @@ function store(
               candidates: options.candidates ?? [candidate()],
               enrollment: options.enrollment ?? enrollment(),
             },
+      markObservationApplied: async (...request) => {
+        calls.marked.push(request);
+        return "applied";
+      },
       recordSendConfirmed: async (request) => {
         calls.sends.push(request);
         return {
@@ -145,6 +155,9 @@ function store(
       },
       settleAttribution: async (request) => {
         calls.settlements.push(request);
+        if (request.observationId === options.settleErrorObservationId) {
+          throw new Error("private store detail");
+        }
         return { outcome: options.settleOutcome ?? "settled" };
       },
     },
@@ -396,7 +409,7 @@ describe("the completion handler", () => {
     expect(fake.calls.completions).toEqual([]);
   });
 
-  it("does not complete a member who replied", async () => {
+  it("finalizes completion as an irreversible no-op when the member replied", async () => {
     const fake = store({
       completionSnapshot: {
         enrollmentStatus: "active",
@@ -407,17 +420,31 @@ describe("the completion handler", () => {
     const result = await createSequenceCompletionHandler({
       store: fake.port,
     }).applyMatched(context());
-    expect(result).toEqual({
-      outcome: "pending_consumer",
-      reasonCode: "sending_completion_reply_recorded",
-    });
+    expect(result).toEqual({ outcome: "applied" });
     expect(fake.calls.completions).toEqual([]);
+    expect(fake.calls.marked).toEqual([["observation-1", now]]);
   });
 
-  it("does not complete a stopped member", async () => {
+  it("finalizes completion as an irreversible no-op for a stopped member", async () => {
     const fake = store({
       completionSnapshot: {
         enrollmentStatus: "stopped",
+        allStepsSent: true,
+        hasRecordedReply: false,
+      },
+    });
+    expect(
+      await createSequenceCompletionHandler({ store: fake.port }).applyMatched(
+        context(),
+      ),
+    ).toEqual({ outcome: "applied" });
+    expect(fake.calls.marked).toEqual([["observation-1", now]]);
+  });
+
+  it("keeps a paused member pending because Resume can make it active", async () => {
+    const fake = store({
+      completionSnapshot: {
+        enrollmentStatus: "paused",
         allStepsSent: true,
         hasRecordedReply: false,
       },
@@ -430,6 +457,7 @@ describe("the completion handler", () => {
       outcome: "pending_consumer",
       reasonCode: "sending_completion_enrollment_not_active",
     });
+    expect(fake.calls.marked).toEqual([]);
   });
 
   it("keeps the fact pending when the command refuses under its own lock", async () => {
@@ -512,7 +540,11 @@ describe("settling a provisional send from outbound history", () => {
         settleOutboundAttribution(
           {
             history: {
-              listOutbound: async () => options.history ?? [historyRecord],
+              listOutbound: async () => ({
+                items: options.history ?? [historyRecord],
+                nextCursor: "next-page",
+                pagination: "more" as const,
+              }),
             },
             provisional: {
               listProvisional: async () =>
@@ -521,8 +553,11 @@ describe("settling a provisional send from outbound history", () => {
             store: fake.port,
           },
           {
-            createdAfter: null,
+            createdFrom,
+            createdThrough,
+            cursor: null,
             pageSize: 50,
+            previousCursors: [],
             providerConnectionId: "connection-1",
             settledAt: now,
           },
@@ -536,6 +571,8 @@ describe("settling a provisional send from outbound history", () => {
     expect(result.settlements).toEqual([
       { observationId: "observation-1", outcome: "bound", reasonCode: null },
     ]);
+    expect(result.pageReadyToCommit).toBe(true);
+    expect(result.unobservedEvidence).toEqual([]);
     expect(fake.calls.settlements[0]).toEqual({
       campaignVersionId: "version-1",
       externalMessageId: "provider-message-1",
@@ -575,6 +612,20 @@ describe("settling a provisional send from outbound history", () => {
       outcome: "refused",
       reasonCode: "evidence_not_found",
     });
+  });
+
+  it("does not treat a nullable provider campaign as positive attribution evidence", async () => {
+    const { fake, run } = settle({
+      history: [{ ...historyRecord, providerCampaignId: null }],
+    });
+    const result = await run();
+    expect(result.settlements[0]).toMatchObject({
+      outcome: "refused",
+      reasonCode: "evidence_not_found",
+    });
+    expect(result.unobservedEvidence).toHaveLength(1);
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(fake.calls.settlements).toEqual([]);
   });
 
   it("refuses when outbound content matches no immutable execution", async () => {
@@ -626,7 +677,60 @@ describe("settling a provisional send from outbound history", () => {
     expect(fake.calls.settlements).toHaveLength(1);
   });
 
-  it("advances the cursor by creation time, not by occurrence", async () => {
+  it("isolates one settlement store failure and blocks page commit", async () => {
+    const secondOccurredAt = new Date(occurredAt.getTime() + 120_000);
+    const secondEvidence = {
+      ...historyRecord,
+      externalMessageId: "provider-message-2",
+      occurredAt: secondOccurredAt,
+      recipientAddress: "second@example.com",
+    };
+    const secondObservation = {
+      ...provisionalSend,
+      observationId: "observation-2",
+      occurredAt: secondOccurredAt,
+      recipientAddress: "second@example.com",
+    };
+    const failingStore = store({
+      settleErrorObservationId: "observation-1",
+    });
+    const { fake, run } = settle({
+      history: [historyRecord, secondEvidence],
+      provisional: [provisionalSend, secondObservation],
+      store: failingStore,
+    });
+
+    const result = await run();
+
+    expect(result.settlements).toEqual([
+      {
+        observationId: "observation-1",
+        outcome: "failed",
+        reasonCode: "settlement_store_unavailable",
+      },
+      { observationId: "observation-2", outcome: "bound", reasonCode: null },
+    ]);
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(fake.calls.settlements).toHaveLength(2);
+  });
+
+  it("surfaces multiple fully lost callbacks without advancing the page", async () => {
+    const lost = {
+      ...historyRecord,
+      externalMessageId: "provider-message-lost-2",
+      occurredAt: new Date(occurredAt.getTime() + 120_000),
+    };
+    const result = await settle({
+      history: [historyRecord, lost],
+      provisional: [],
+    }).run();
+
+    expect(result.unobservedEvidence).toEqual([historyRecord, lost]);
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(result.settlements).toEqual([]);
+  });
+
+  it("preserves an opaque cursor when rows share a creation timestamp", async () => {
     const result = await settle({
       history: [
         {
@@ -636,19 +740,24 @@ describe("settling a provisional send from outbound history", () => {
         },
         {
           ...historyRecord,
-          createdAt: new Date("2026-09-18T09:00:00Z"),
+          createdAt: new Date("2026-09-16T09:00:00Z"),
           externalMessageId: "provider-message-2",
           occurredAt: new Date("2026-09-01T09:00:00Z"),
         },
       ],
     }).run();
-    expect(result.nextCreatedAfter).toEqual(new Date("2026-09-18T09:00:00Z"));
+    expect(result.nextCursor).toBe("next-page");
+    expect(result.pagination).toBe("more");
   });
 
   it("reads every outbound message rather than only the ones with a gap", async () => {
     // A lead's lastStep detects that a gap exists; it cannot reconstruct
     // several missed messages. The page request carries no gap filter.
-    const listOutbound = vi.fn(async () => [historyRecord]);
+    const listOutbound = vi.fn(async () => ({
+      items: [historyRecord],
+      nextCursor: null,
+      pagination: "exhausted" as const,
+    }));
     await settleOutboundAttribution(
       {
         history: { listOutbound },
@@ -656,15 +765,21 @@ describe("settling a provisional send from outbound history", () => {
         store: store().port,
       },
       {
-        createdAfter: null,
+        createdFrom,
+        createdThrough,
+        cursor: "opaque-page-token",
         pageSize: 50,
+        previousCursors: ["older-token"],
         providerConnectionId: "connection-1",
         settledAt: now,
       },
     );
     expect(listOutbound).toHaveBeenCalledWith({
-      createdAfter: null,
+      createdFrom,
+      createdThrough,
+      cursor: "opaque-page-token",
       limit: 50,
+      previousCursors: ["older-token"],
       providerConnectionId: "connection-1",
     });
   });

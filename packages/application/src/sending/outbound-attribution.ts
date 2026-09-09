@@ -1,5 +1,4 @@
 import {
-  outboundHistoryPageBound,
   planOutboundAttribution,
   type OutboundEvidenceRecord,
 } from "@provena/domain";
@@ -47,16 +46,26 @@ export type ProvisionalSendObservation = Readonly<{
 
 export interface OutboundHistoryPort {
   /**
-   * One page of the provider's outbound messages, bounded by creation time.
-   * `createdAfter` is null on a first run.
+   * One page of the provider's outbound messages under a caller-frozen creation
+   * window. The cursor is provider-opaque: deriving it from a timestamp loses
+   * rows when multiple resources share that timestamp.
    */
   readonly listOutbound: (
     request: Readonly<{
-      createdAfter: Date | null;
+      createdFrom: Date;
+      createdThrough: Date;
+      cursor: string | null;
       limit: number;
+      previousCursors: readonly string[];
       providerConnectionId: string;
     }>,
-  ) => Promise<readonly OutboundEvidenceRecord[]>;
+  ) => Promise<
+    Readonly<{
+      items: readonly OutboundEvidenceRecord[];
+      nextCursor: string | null;
+      pagination: "exhausted" | "more";
+    }>
+  >;
 }
 
 export interface ProvisionalSendPort {
@@ -73,19 +82,24 @@ export type OutboundAttributionSettlement = Readonly<{
     | "conflict"
     | "not_attributed"
     | "not_found"
+    | "failed"
     | "refused";
   reasonCode: string | null;
 }>;
 
 export type OutboundAttributionRunResult = Readonly<{
-  /**
-   * The creation-time bound the next page starts after, or null when this page
-   * was empty. Null must not be read as "caught up": an empty page and a page
-   * that failed to load are different, and only the former reaches here.
-   */
-  nextCreatedAfter: Date | null;
+  nextCursor: string | null;
   observationsExamined: number;
+  /** False means the durable cursor owner must replay this exact page. */
+  pageReadyToCommit: boolean;
+  pagination: "exhausted" | "more";
   settlements: readonly OutboundAttributionSettlement[];
+  /**
+   * Provider rows for which no durable send observation exists. SND-12 exposes
+   * every such fact without inventing ownership; SND-15 records and reduces
+   * them before committing this page's cursor.
+   */
+  unobservedEvidence: readonly OutboundEvidenceRecord[];
 }>;
 
 /**
@@ -116,15 +130,21 @@ export async function settleOutboundAttribution(
     store: SendingFactStore;
   }>,
   request: Readonly<{
-    createdAfter: Date | null;
+    createdFrom: Date;
+    createdThrough: Date;
+    cursor: string | null;
     pageSize: number;
+    previousCursors: readonly string[];
     providerConnectionId: string;
     settledAt: Date;
   }>,
 ): Promise<OutboundAttributionRunResult> {
   const page = await ports.history.listOutbound({
-    createdAfter: request.createdAfter,
+    createdFrom: request.createdFrom,
+    createdThrough: request.createdThrough,
+    cursor: request.cursor,
     limit: request.pageSize,
+    previousCursors: request.previousCursors,
     providerConnectionId: request.providerConnectionId,
   });
 
@@ -134,10 +154,18 @@ export async function settleOutboundAttribution(
   });
 
   const settlements: OutboundAttributionSettlement[] = [];
+  const observedExternalMessageIds = new Set(
+    provisional.flatMap((observation) =>
+      observation.boundExternalMessageId === null
+        ? []
+        : [observation.boundExternalMessageId],
+    ),
+  );
+  let settlementFailed = false;
   for (const observation of provisional) {
     const plan = planOutboundAttribution({
       boundExternalMessageId: observation.boundExternalMessageId,
-      candidates: page,
+      candidates: page.items,
       occurrenceToleranceMs: outboundOccurrenceToleranceMs,
       provisional: {
         mailboxAddress: observation.mailboxAddress,
@@ -163,6 +191,7 @@ export async function settleOutboundAttribution(
     // body to agree with one immutable serialization candidate breaks the old
     // circular contract without guessing across an in-flight copy update.
     const evidence = plan.evidence;
+    observedExternalMessageIds.add(evidence.externalMessageId);
     if (evidence.providerStep === null || evidence.bodyText === null) {
       settlements.push(
         Object.freeze({
@@ -194,28 +223,46 @@ export async function settleOutboundAttribution(
     }
     const attribution = attributionCandidates[0]!;
 
-    const result = await ports.store.settleAttribution({
-      campaignVersionId: attribution.campaignVersionId,
-      externalMessageId: evidence.externalMessageId,
-      messageId: attribution.messageId,
-      now: request.settledAt,
-      observationId: observation.observationId,
-      sentBodyText: evidence.bodyText,
-      sequenceStepExecutionId: attribution.sequenceStepExecutionId,
-      subject: evidence.subject,
-    });
-    settlements.push(
-      Object.freeze({
+    try {
+      const result = await ports.store.settleAttribution({
+        campaignVersionId: attribution.campaignVersionId,
+        externalMessageId: evidence.externalMessageId,
+        messageId: attribution.messageId,
+        now: request.settledAt,
         observationId: observation.observationId,
-        outcome: result.outcome === "settled" ? "bound" : result.outcome,
-        reasonCode: result.outcome === "settled" ? null : result.outcome,
-      }),
-    );
+        sentBodyText: evidence.bodyText,
+        sequenceStepExecutionId: attribution.sequenceStepExecutionId,
+        subject: evidence.subject,
+      });
+      settlements.push(
+        Object.freeze({
+          observationId: observation.observationId,
+          outcome: result.outcome === "settled" ? "bound" : result.outcome,
+          reasonCode: result.outcome === "settled" ? null : result.outcome,
+        }),
+      );
+    } catch {
+      settlementFailed = true;
+      settlements.push(
+        Object.freeze({
+          observationId: observation.observationId,
+          outcome: "failed",
+          reasonCode: "settlement_store_unavailable",
+        }),
+      );
+    }
   }
 
+  const unobservedEvidence = page.items.filter(
+    (evidence) => !observedExternalMessageIds.has(evidence.externalMessageId),
+  );
+
   return Object.freeze({
-    nextCreatedAfter: outboundHistoryPageBound(page),
+    nextCursor: page.nextCursor,
     observationsExamined: provisional.length,
+    pageReadyToCommit: !settlementFailed && unobservedEvidence.length === 0,
+    pagination: page.pagination,
     settlements: Object.freeze(settlements),
+    unobservedEvidence: Object.freeze(unobservedEvidence),
   });
 }

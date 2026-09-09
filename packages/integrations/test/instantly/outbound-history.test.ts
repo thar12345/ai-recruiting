@@ -26,7 +26,7 @@ describe("Instantly outbound attribution history", () => {
           {
             bodyHtml: "<p>Hello Ada</p>",
             bodyText: "Hello Ada",
-            campaignId: "campaign-1",
+            campaignId: null,
             createdAt: "2026-09-10T11:00:00Z",
             direction: "outbound" as const,
             externalConversationId: "thread-1",
@@ -52,37 +52,44 @@ describe("Instantly outbound attribution history", () => {
       {
         campaignId: "campaign-1",
         context,
-        historyStart: new Date("2026-09-01T00:00:00Z"),
         mailboxEmail: "sender@example.com",
-        now: () => new Date("2026-09-10T12:00:00Z"),
       },
     );
 
     await expect(
       history.listOutbound({
-        createdAfter: new Date("2026-09-09T00:00:00Z"),
+        createdFrom: new Date("2026-09-09T00:00:00Z"),
+        createdThrough: new Date("2026-09-10T12:00:00Z"),
+        cursor: "opaque-cursor",
         limit: 25,
+        previousCursors: ["prior-cursor"],
         providerConnectionId: "connection-1",
       }),
-    ).resolves.toEqual([
-      {
-        bodyText: "Hello Ada",
-        createdAt: new Date("2026-09-10T11:00:00Z"),
-        externalMessageId: "message-1",
-        mailboxAddress: "sender@example.com",
-        occurredAt: new Date("2026-09-10T10:59:58Z"),
-        providerCampaignId: "campaign-1",
-        providerStep: "0_0_0",
-        recipientAddress: "candidate@example.com",
-        subject: "A role",
-      },
-    ]);
+    ).resolves.toEqual({
+      items: [
+        {
+          bodyText: "Hello Ada",
+          createdAt: new Date("2026-09-10T11:00:00Z"),
+          externalMessageId: "message-1",
+          mailboxAddress: "sender@example.com",
+          occurredAt: new Date("2026-09-10T10:59:58Z"),
+          providerCampaignId: null,
+          providerStep: "0_0_0",
+          recipientAddress: "candidate@example.com",
+          subject: "A role",
+        },
+      ],
+      nextCursor: null,
+      pagination: "exhausted",
+    });
     expect(fetchOutboundPage).toHaveBeenCalledWith(
       expect.objectContaining({
         campaignId: "campaign-1",
+        cursor: "opaque-cursor",
         createdFrom: "2026-09-09T00:00:00.000Z",
         createdThrough: "2026-09-10T12:00:00.000Z",
         mailboxEmail: "sender@example.com",
+        previousCursors: ["prior-cursor"],
       }),
       context,
     );
@@ -101,15 +108,16 @@ describe("Instantly outbound attribution history", () => {
       {
         campaignId: "campaign-1",
         context,
-        historyStart: new Date("2026-09-01T00:00:00Z"),
         mailboxEmail: "sender@example.com",
-        now: () => new Date("2026-09-10T12:00:00Z"),
       },
     );
     await expect(
       history.listOutbound({
-        createdAfter: null,
+        createdFrom: new Date("2026-09-01T00:00:00Z"),
+        createdThrough: new Date("2026-09-10T12:00:00Z"),
+        cursor: null,
         limit: 25,
+        previousCursors: [],
         providerConnectionId: "connection-1",
       }),
     ).rejects.toThrow("instantly_outbound_history_unavailable");
@@ -125,16 +133,17 @@ describe("Instantly outbound attribution history", () => {
       {
         campaignId: "campaign-1",
         context,
-        historyStart: new Date("2026-09-01T00:00:00Z"),
         mailboxEmail: "sender@example.com",
-        now: () => new Date("2026-09-10T12:00:00Z"),
       },
     );
 
     await expect(
       history.listOutbound({
-        createdAfter: null,
+        createdFrom: new Date("2026-09-01T00:00:00Z"),
+        createdThrough: new Date("2026-09-10T12:00:00Z"),
+        cursor: null,
         limit: 25,
+        previousCursors: [],
         providerConnectionId: "connection-2",
       }),
     ).rejects.toThrow("instantly_outbound_history_scope_conflict");

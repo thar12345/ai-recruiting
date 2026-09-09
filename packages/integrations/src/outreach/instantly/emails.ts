@@ -156,9 +156,7 @@ export function createInstantlyOutboundHistory(
   scope: Readonly<{
     campaignId: string;
     context: ProviderCallContext;
-    historyStart: Date;
     mailboxEmail: string;
-    now: () => Date;
   }>,
 ): OutboundHistoryPort {
   return Object.freeze({
@@ -171,35 +169,37 @@ export function createInstantlyOutboundHistory(
       const result = await port.fetchOutboundPage(
         {
           campaignId: scope.campaignId,
-          createdFrom: (
-            request.createdAfter ?? scope.historyStart
-          ).toISOString(),
-          createdThrough: scope.now().toISOString(),
-          cursor: null,
+          createdFrom: request.createdFrom.toISOString(),
+          createdThrough: request.createdThrough.toISOString(),
+          cursor: request.cursor,
           limit: request.limit,
           mailboxEmail: scope.mailboxEmail,
-          previousCursors: [],
+          previousCursors: request.previousCursors,
         },
         scope.context,
       );
       if (result.outcome !== "accepted") {
         throw new Error("instantly_outbound_history_unavailable");
       }
-      return Object.freeze(
-        result.value.items.map((item) =>
-          Object.freeze({
-            bodyText: item.bodyText,
-            createdAt: new Date(item.createdAt),
-            externalMessageId: item.externalMessageId,
-            mailboxAddress: item.mailboxEmail,
-            occurredAt: new Date(item.occurredAt),
-            providerCampaignId: item.campaignId ?? scope.campaignId,
-            providerStep: item.providerStep,
-            recipientAddress: item.toEmails[0] ?? "",
-            subject: item.subject,
-          }),
+      return Object.freeze({
+        items: Object.freeze(
+          result.value.items.map((item) =>
+            Object.freeze({
+              bodyText: item.bodyText,
+              createdAt: new Date(item.createdAt),
+              externalMessageId: item.externalMessageId,
+              mailboxAddress: item.mailboxEmail,
+              occurredAt: new Date(item.occurredAt),
+              providerCampaignId: item.campaignId,
+              providerStep: item.providerStep,
+              recipientAddress: item.toEmails[0] ?? "",
+              subject: item.subject,
+            }),
+          ),
         ),
-      );
+        nextCursor: result.value.nextCursor,
+        pagination: result.value.pagination,
+      });
     },
   });
 }

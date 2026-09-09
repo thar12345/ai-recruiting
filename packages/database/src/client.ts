@@ -1239,6 +1239,14 @@ export function createDatabase(
       }
       return sendingWebhooks.loadCompletionSnapshot(...arguments_);
     },
+    markObservationApplied: async (
+      ...arguments_: Parameters<SendingFactStore["markObservationApplied"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.markObservationApplied(...arguments_);
+    },
     recordSendConfirmed: async (
       ...arguments_: Parameters<SendingFactStore["recordSendConfirmed"]>
     ) => {

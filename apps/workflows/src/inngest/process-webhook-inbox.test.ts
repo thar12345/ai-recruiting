@@ -74,12 +74,17 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   readonly observations: Parameters<
     SendingWebhookStore["recordSendingObservation"]
   >[0][] = [];
+  readonly markedObservationIds: string[] = [];
   readonly sends: Parameters<SendingFactStore["recordSendConfirmed"]>[0][] = [];
   readonly completions: Parameters<
     SendingFactStore["recordSequenceCompleted"]
   >[0][] = [];
   deliveries: readonly ClaimedSendingWebhook[] = [claimed()];
   allStepsSent = true;
+  completionHasReply = false;
+  completionStatus: NonNullable<
+    Awaited<ReturnType<SendingFactStore["loadCompletionSnapshot"]>>
+  >["enrollmentStatus"] = "active";
   throwOnObservation = false;
   resolution: Awaited<
     ReturnType<SendingWebhookStore["findSendingEnrollment"]>
@@ -147,9 +152,13 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   });
   loadCompletionSnapshot = async () => ({
     allStepsSent: this.allStepsSent,
-    enrollmentStatus: "active" as const,
-    hasRecordedReply: false,
+    enrollmentStatus: this.completionStatus,
+    hasRecordedReply: this.completionHasReply,
   });
+  markObservationApplied = async (observationId: string) => {
+    this.markedObservationIds.push(observationId);
+    return "applied" as const;
+  };
   recordSendConfirmed = async (
     request: Parameters<SendingFactStore["recordSendConfirmed"]>[0],
   ) => {
@@ -307,6 +316,27 @@ describe("process webhook inbox", () => {
       outcome: "accepted_without_state_change",
       reason_code: "sending_completion_final_step_evidence_unsupported",
     });
+  });
+
+  it("finalizes a replied completion no-op instead of reclaiming it forever", async () => {
+    database.completionStatus = "replied";
+    database.completionHasReply = true;
+    database.deliveries = [
+      claimed({
+        eventType: "campaign_completed_for_lead_without_reply",
+        payload: payload("campaign_completed_for_lead_without_reply"),
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
+    expect(database.completions).toEqual([]);
+    expect(database.markedObservationIds).toEqual([testUuid(0x5114)]);
+    expect(database.finalized).toEqual([
+      { claimToken, id: inboxId, now, outcome: "applied" },
+    ]);
   });
 
   it("records a bounce campaign as routing evidence, not a message identifier", async () => {

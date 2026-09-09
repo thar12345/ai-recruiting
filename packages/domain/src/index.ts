@@ -642,7 +642,6 @@ export {
 } from "./sending/webhook-identity.ts";
 export {
   isTerminalSendingEnrollmentStatus,
-  outboundHistoryPageBound,
   planOutboundAttribution,
   planSendConfirmation,
   planSequenceCompletion,

@@ -234,6 +234,7 @@ export type MatchedSendingFactContext = Readonly<{
   match: SendingEnrollmentMatch;
   observationId: string;
   observationState: "applied" | "not_applicable" | "pending";
+  processedAt: Date;
 }>;
 
 export interface SendingFactHandler {

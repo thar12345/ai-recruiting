@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   isTerminalSendingEnrollmentStatus,
-  outboundHistoryPageBound,
   planOutboundAttribution,
   planSendConfirmation,
   planSequenceCompletion,
@@ -514,6 +513,15 @@ describe("binding a provisional send to the provider's own outbound history", ()
     });
   });
 
+  it("refuses a provider row whose campaign identity is absent", () => {
+    expect(
+      bind({ candidates: [record({ providerCampaignId: null })] }),
+    ).toEqual({
+      decision: "refuse",
+      reasonCode: "evidence_not_found",
+    });
+  });
+
   it("refuses a record outside the occurrence tolerance", () => {
     expect(
       bind({
@@ -580,26 +588,5 @@ describe("binding a provisional send to the provider's own outbound history", ()
       decision: "refuse",
       reasonCode: "evidence_not_found",
     });
-  });
-
-  it("bounds a history page by creation chronology, not occurrence", () => {
-    // The newest occurrence belongs to the oldest-created row. A cursor taken
-    // from occurrence would advance past the row created later and lose it.
-    expect(
-      outboundHistoryPageBound([
-        record({
-          createdAt: new Date("2026-09-16T09:00:00Z"),
-          occurredAt: new Date("2026-09-20T09:00:00Z"),
-        }),
-        record({
-          createdAt: new Date("2026-09-18T09:00:00Z"),
-          occurredAt: new Date("2026-09-10T09:00:00Z"),
-        }),
-      ]),
-    ).toEqual(new Date("2026-09-18T09:00:00Z"));
-  });
-
-  it("has no page bound for an empty page", () => {
-    expect(outboundHistoryPageBound([])).toBeNull();
   });
 });

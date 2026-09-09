@@ -1,4 +1,5 @@
 import {
+  isTerminalSendingEnrollmentStatus,
   planSendConfirmation,
   planSequenceCompletion,
   type SendEnrollmentSnapshot,
@@ -164,6 +165,10 @@ export interface SendingFactStore {
   readonly loadSendSnapshot: (
     sequenceEnrollmentId: string,
   ) => Promise<SendingSnapshot | null>;
+  readonly markObservationApplied: (
+    observationId: string,
+    appliedAt: Date,
+  ) => Promise<"already_applied" | "applied" | "not_applicable" | "not_found">;
   /**
    * `private.settle_sending_observation_attribution`. Binds the message id the
    * `email_sent` webhook never carried, once outbound history supplies it.
@@ -324,10 +329,21 @@ export function createSequenceCompletionHandler(
       });
 
       if (plan.decision === "refuse") {
-        // Not a failure. The provider said the lead finished; Provena's own
-        // evidence does not support completing this member, and the fact stays
-        // durable and pending so a later repair can replay it rather than a
-        // synthesized completion standing in for it.
+        if (
+          plan.reasonCode === "already_completed" ||
+          plan.reasonCode === "reply_recorded" ||
+          isTerminalSendingEnrollmentStatus(snapshot.enrollmentStatus)
+        ) {
+          const marked = await ports.store.markObservationApplied(
+            context.observationId,
+            context.processedAt,
+          );
+          return marked === "not_found"
+            ? rejected("sending_observation_unavailable", false)
+            : applied;
+        }
+        // Missing send evidence and reversible inactive states remain pending:
+        // later attribution or Resume can make the same durable fact actionable.
         return pending(`sending_completion_${plan.reasonCode}`);
       }
 
@@ -342,13 +358,33 @@ export function createSequenceCompletionHandler(
         case "already_completed":
         case "completed":
           return applied;
-        case "refused_enrollment_not_active":
         case "refused_final_step_evidence_unsupported":
-        case "refused_reply_recorded":
           // The command re-checked under its own lock and disagreed with the
           // snapshot this handler read. The command is the authority; its
           // refusal is recorded as the pending reason rather than overridden.
           return pending(`sending_completion_${result.outcome}`);
+        case "refused_enrollment_not_active":
+        case "refused_reply_recorded": {
+          const current = await ports.store.loadCompletionSnapshot(
+            context.match.sequenceEnrollmentId,
+          );
+          if (current === null) {
+            return rejected("sending_enrollment_unavailable", false);
+          }
+          if (
+            current.hasRecordedReply ||
+            isTerminalSendingEnrollmentStatus(current.enrollmentStatus)
+          ) {
+            const marked = await ports.store.markObservationApplied(
+              context.observationId,
+              context.processedAt,
+            );
+            return marked === "not_found"
+              ? rejected("sending_observation_unavailable", false)
+              : applied;
+          }
+          return pending(`sending_completion_${result.outcome}`);
+        }
         case "observation_mismatch":
           return rejected("sending_completion_observation_mismatch", true);
         case "not_found":

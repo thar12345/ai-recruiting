@@ -455,8 +455,10 @@ record actual outbound history, the first-send marker and the authorized-day led
 without reopening lifecycle. Per-lead completion requires attributed evidence
 for every sequence step plus an active, reply-free enrollment; repeated sends
 for one step cannot stand in for another. Unsupported facts remain pending for
-their feature-owned consumers. The exact outbound-history page adapter is not
-scheduled until the SND-15 durable-pagination owner lands. The worker finalizes
+their feature-owned consumers. The exact outbound-history page adapter preserves
+provider-opaque cursors and surfaces fully lost callbacks as unobserved evidence,
+but does not record them or run on a schedule until the SND-15 durable-recovery
+owner lands. The worker finalizes
 informational and unknown events without mutation, and preserves unmatched
 identity as content-free operator evidence. The first authenticated callback
 latches the connection's non-secret workspace identity, and

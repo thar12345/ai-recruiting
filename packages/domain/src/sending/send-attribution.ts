@@ -411,7 +411,7 @@ export type OutboundEvidenceRecord = Readonly<{
   externalMessageId: string;
   mailboxAddress: string;
   occurredAt: Date;
-  providerCampaignId: string;
+  providerCampaignId: string | null;
   providerStep: string | null;
   recipientAddress: string;
   subject: string;
@@ -516,24 +516,4 @@ export function planOutboundAttribution(
     decision: "bind",
     evidence: only,
   });
-}
-
-/**
- * The bound a history page is read against.
- *
- * Creation chronology, not occurrence: the provider's list endpoint pages by row
- * creation, and a cursor advanced by occurrence walks past rows whose occurrence
- * was corrected after they were created. The distinction is invisible until a
- * backfill, at which point it is a silent gap in sent history.
- */
-export function outboundHistoryPageBound(
-  records: readonly OutboundEvidenceRecord[],
-): Date | null {
-  let newest: number | null = null;
-  for (const record of records) {
-    const createdAt = record.createdAt.getTime();
-    if (!Number.isFinite(createdAt)) continue;
-    if (newest === null || createdAt > newest) newest = createdAt;
-  }
-  return newest === null ? null : new Date(newest);
 }

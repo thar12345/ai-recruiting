@@ -334,8 +334,10 @@ A send records its outbound message, first-send fact and authorized-day ledger
 count without reopening lifecycle. Completion requires attributed send evidence
 for every actual step in the enrollment's immutable version and an active,
 reply-free enrollment; raw send count and campaign-level completion prove
-nothing. Exact outbound-history attribution has a scoped Instantly page adapter,
-but no polling worker is scheduled until SND-15 owns durable pagination.
+nothing. Exact outbound-history attribution has a scoped, opaque-cursor Instantly
+page adapter. It settles known provisional sends and surfaces rows with no durable
+observation without advancing them, but does not record fully lost callbacks; no
+polling worker is scheduled until SND-15 owns durable pagination and recovery.
 
 `POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
 It requires the configured static Instantly bearer, reads at most 64 KiB once,

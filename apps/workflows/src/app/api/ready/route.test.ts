@@ -420,6 +420,7 @@ function databaseHandle(
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue(0),
     loadSendSnapshot: vi.fn().mockResolvedValue(null),
     loadCompletionSnapshot: vi.fn().mockResolvedValue(null),
+    markObservationApplied: vi.fn(),
     recordSendConfirmed: vi.fn(),
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),

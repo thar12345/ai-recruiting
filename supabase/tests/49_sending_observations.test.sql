@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(228);
+select plan(230);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1814,6 +1814,12 @@ set local role provena_migrator;
 select is((select outcome from ob_done where label = 'replied'), 'refused_reply_recorded',
   'a replied enrollment reports the reply, not the generic refusal it would also satisfy');
 
+select is(
+  (select application_state from app.sending_observations
+   where id = (select observation_id from ob_obs where label = 'done2')),
+  'applied',
+  'and the irreversible replied no-op is applied rather than reclaimed forever');
+
 -- Slot 3 is not active for a reason that is not a reply: the bounce fixture
 -- above left it alone, so move it deliberately and read the other answer.
 update app.sequence_enrollments
@@ -1840,6 +1846,12 @@ set local role provena_migrator;
 select is((select outcome from ob_done where label = 'notactive'),
   'refused_enrollment_not_active',
   'an enrollment stopped for a reason that is not a reply gets the generic refusal, and the two stay distinguishable');
+
+select is(
+  (select application_state from app.sending_observations
+   where id = (select observation_id from ob_obs where label = 'done3')),
+  'applied',
+  'and the irreversible stopped no-op is applied rather than reclaimed forever');
 
 select is((select outcome from ob_done where label = 'mismatch'), 'observation_mismatch',
   'an observation naming a different enrollment is refused rather than trusted');
