@@ -1786,14 +1786,17 @@ export async function restoreProductionBackupLocally(
   let primaryFailure = false;
   let cleanupFailed = false;
   let summary: ProductionBackupRecoverySummary | undefined;
+  let stage = "verify_topology";
   try {
     const topology = await verifyLocalSupabaseTopology(
       preparation.session.runtime,
     );
     if (!("state" in topology) || topology.state !== "ready") fail();
 
+    stage = "connect_admin";
     await admin.connect();
     adminConnected = true;
+    stage = "create_recovery_database";
     await admin.query(
       `create database ${quotedDatabaseName(databaseName)} template template0`,
     );
@@ -1806,6 +1809,7 @@ export async function restoreProductionBackupLocally(
       query_timeout: 30_000,
     });
     try {
+      stage = "migrate_recovery_database";
       await target.connect();
       await target.query("create schema extensions authorization postgres");
       await bootstrapManagedCatalogsForRecovery(target);
@@ -1820,6 +1824,7 @@ export async function restoreProductionBackupLocally(
       await target.end();
     }
 
+    stage = "restore_database_archive";
     checked(runner, "docker", ["pull", postgresDumpImage]);
     const environmentPath = writeRestoreEnvironment(bundleRoot);
     try {
@@ -1839,6 +1844,7 @@ export async function restoreProductionBackupLocally(
       query_timeout: 30_000,
     });
     try {
+      stage = "verify_recovered_fixtures";
       await verification.connect();
       if (fixtureExpectation?.modernStrategy !== undefined) {
         await verifyModernStrategyRecoveryReplays(
@@ -1956,6 +1962,7 @@ export async function restoreProductionBackupLocally(
       await verification.end();
     }
   } catch {
+    console.error(`Production backup recovery stage failed: ${stage}.`);
     primaryFailure = true;
   } finally {
     if (databaseCreated && adminConnected) {
