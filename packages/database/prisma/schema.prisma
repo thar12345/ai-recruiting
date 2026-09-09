@@ -1423,10 +1423,10 @@ model members {
   sending_inboxes                                                         sending_inboxes[]
   sending_policy                                                          sending_policy[]
   sourcing_evaluation_replacement_authorizations                          sourcing_evaluation_replacement_authorizations[]
-  sourcing_run_retry_authorizations                                       sourcing_run_retry_authorizations[]
-  sourcing_run_terminal_actions                                           sourcing_run_terminal_actions[]
   sourcing_run_continuations                                              sourcing_run_continuations[]
   sourcing_run_jobs                                                       sourcing_run_jobs[]
+  sourcing_run_retry_authorizations                                       sourcing_run_retry_authorizations[]
+  sourcing_run_terminal_actions                                           sourcing_run_terminal_actions[]
   sourcing_runs                                                           sourcing_runs[]
   sourcing_search_replacement_authorizations                              sourcing_search_replacement_authorizations[]
   strategy_agent_turns                                                    strategy_agent_turns[]
@@ -2292,8 +2292,8 @@ model roles {
   job_description_versions_roles_current_job_description_id_idTojob_description_versions job_description_versions?          @relation("roles_current_job_description_id_idTojob_description_versions", fields: [current_job_description_id, id], references: [id, role_id], onUpdate: NoAction, map: "roles_current_job_description_fkey")
   slack_channels                                                                         slack_channels?                    @relation(fields: [slack_channel_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "roles_slack_channel_company_fkey")
   sending_domains                                                                        sending_domains?
-  sourcing_evaluation_work_items                                                         sourcing_evaluation_work_items[]
   sourcing_evaluation_call_permits                                                       sourcing_evaluation_call_permits[]
+  sourcing_evaluation_work_items                                                         sourcing_evaluation_work_items[]
   sourcing_runs                                                                          sourcing_runs[]
   strategies_strategies_role_id_company_idToroles                                        strategies?                        @relation("strategies_role_id_company_idToroles")
   strategies                                                                             strategies?
@@ -2572,14 +2572,14 @@ model sourcing_run_jobs {
   indexed_value_checks_checksum          String
   scoring_cost_policy_id                 String
   scoring_maximum_milli_credits          BigInt
-  authorized_scoring_ceiling_milli_usd   BigInt
-  reserved_scoring_ceiling_milli_usd     BigInt                 @default(0)
   initial_search_credit_ceiling_milli    BigInt
   authorized_search_credit_ceiling_milli BigInt
   automatic_replacement_requests         Int
   member_replacement_requests_maximum    Int
   work_generation                        BigInt
   created_at                             DateTime               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  authorized_scoring_ceiling_milli_usd   BigInt
+  reserved_scoring_ceiling_milli_usd     BigInt                 @default(0)
   company_brains                         company_brains         @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
   company_brain_versions                 company_brain_versions @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
   job_runs                               job_runs               @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_job_fkey")
@@ -2661,9 +2661,12 @@ model sourcing_runs {
   review_bulk_operations                                                                         review_bulk_operations[]
   sourcing_evaluation_work_items                                                                 sourcing_evaluation_work_items[]
   sourcing_provider_attempts                                                                     sourcing_provider_attempts[]
+  sourcing_run_completion_revisions                                                              sourcing_run_completion_revisions[]
   sourcing_run_continuations                                                                     sourcing_run_continuations[]
   sourcing_run_jobs                                                                              sourcing_run_jobs?
   sourcing_run_results                                                                           sourcing_run_results[]
+  sourcing_run_retry_authorizations                                                              sourcing_run_retry_authorizations?
+  sourcing_run_terminal_actions                                                                  sourcing_run_terminal_actions[]
   company_brain_versions                                                                         company_brain_versions?                     @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_feedback_reviews_sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews strategy_feedback_reviews?                  @relation("sourcing_runs_strategy_feedback_review_idTostrategy_feedback_reviews", fields: [strategy_feedback_review_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_runs_feedback_review_id_fkey")
   members                                                                                        members                                     @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
@@ -2676,9 +2679,6 @@ model sourcing_runs {
   sourcing_search_receipts                                                                       sourcing_search_receipts[]
   sourcing_search_replacement_authorizations                                                     sourcing_search_replacement_authorizations?
   sourcing_search_settlements                                                                    sourcing_search_settlements[]
-  sourcing_run_completion_revisions                                                              sourcing_run_completion_revisions[]
-  sourcing_run_retry_authorizations                                                              sourcing_run_retry_authorizations[]
-  sourcing_run_terminal_actions                                                                  sourcing_run_terminal_actions[]
   strategy_expansion_proposals                                                                   strategy_expansion_proposals[]
   strategy_feedback_reviews_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs       strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs")
 
@@ -4458,7 +4458,6 @@ model sourcing_evaluation_work_items {
   sourcing_evaluation_attempts                   sourcing_evaluation_attempts[]
   sourcing_evaluation_call_permits               sourcing_evaluation_call_permits?
   sourcing_evaluation_replacement_authorizations sourcing_evaluation_replacement_authorizations?
-  sourcing_run_retry_items                       sourcing_run_retry_items?
   candidate_evaluations                          candidate_evaluations?                          @relation("sourcing_evaluation_work_items_accepted", fields: [accepted_evaluation_id, sourcing_run_result_id], references: [id, sourcing_run_result_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_accepted_fkey")
   candidacies                                    candidacies                                     @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_candidacy_fkey")
   contact_safety_checks                          contact_safety_checks                           @relation(fields: [contact_safety_check_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_check_fkey")
@@ -4468,6 +4467,7 @@ model sourcing_evaluation_work_items {
   sourcing_run_results                           sourcing_run_results                            @relation(fields: [sourcing_run_result_id, role_id, person_id, profile_snapshot_id, strategy_version_id], references: [id, role_id, person_id, profile_snapshot_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_result_fkey")
   roles                                          roles                                           @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_role_company_fkey")
   sourcing_runs                                  sourcing_runs                                   @relation(fields: [sourcing_run_id, role_id, strategy_version_id], references: [id, role_id, strategy_version_id], onUpdate: NoAction, map: "sourcing_evaluation_work_items_run_fkey")
+  sourcing_run_retry_items                       sourcing_run_retry_items?
 
   @@unique([id, work_generation], map: "sourcing_evaluation_work_items_id_generation_key")
   @@index([person_id, status, registered_at], map: "sourcing_evaluation_work_items_person_status_idx")
@@ -4644,7 +4644,7 @@ model sourcing_batch_runtime_policy {
 model sourcing_evaluation_call_permits {
   slot_number      Int                             @id @db.SmallInt
   role_id          String?                         @db.Uuid
-  work_item_id     String?                         @unique @db.Uuid
+  work_item_id     String?                         @unique(map: "sourcing_evaluation_call_permits_work_key") @db.Uuid
   work_generation  BigInt?
   delivery_ordinal BigInt?
   claim_token      String?                         @db.Uuid
@@ -4658,7 +4658,7 @@ model sourcing_evaluation_call_permits {
 
 model sourcing_run_retry_authorizations {
   id                                    String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sourcing_run_id                       String                     @unique(map: "sourcing_run_retry_authorizations_run_key") @db.Uuid
+  sourcing_run_id                       String                     @db.Uuid
   role_id                               String                     @db.Uuid
   expected_completion_revision          BigInt
   expected_generation                   BigInt
@@ -4675,11 +4675,12 @@ model sourcing_run_retry_authorizations {
   idempotency_key                       String                     @db.Uuid
   correlation_id                        String                     @db.Uuid
   authorized_at                         DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  members                               members                    @relation(fields: [authorized_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_retry_authorizations_member_fkey")
-  sourcing_runs                         sourcing_runs              @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_retry_authorizations_run_fkey")
+  members                               members                    @relation(fields: [authorized_by_member_id], references: [id], onUpdate: NoAction, map: "sourcing_run_retry_authorizations_member_fkey")
+  sourcing_runs                         sourcing_runs              @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_run_retry_authorizations_run_fkey")
   sourcing_run_retry_items              sourcing_run_retry_items[]
 
   @@unique([id, sourcing_run_id], map: "sourcing_run_retry_authorizations_scope_key")
+  @@unique([sourcing_run_id, role_id], map: "sourcing_run_retry_authorizations_run_key")
   @@unique([authorized_by_member_id, idempotency_key], map: "sourcing_run_retry_authorizations_idempotency_key")
   @@schema("app")
 }
@@ -4692,11 +4693,11 @@ model sourcing_run_retry_items {
   authorized_generation      BigInt
   budget_increment_milli_usd BigInt
   created_at                 DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  authorization              sourcing_run_retry_authorizations @relation(fields: [authorization_id, sourcing_run_id], references: [id, sourcing_run_id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_retry_items_authorization_fkey")
-  work_item                  sourcing_evaluation_work_items    @relation(fields: [work_item_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_retry_items_work_fkey")
-  predecessor_attempt        sourcing_evaluation_attempts      @relation(fields: [predecessor_attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_retry_items_attempt_fkey")
+  predecessor_attempt        sourcing_evaluation_attempts      @relation(fields: [predecessor_attempt_id], references: [id], onUpdate: NoAction, map: "sourcing_run_retry_items_attempt_fkey")
+  authorization              sourcing_run_retry_authorizations @relation(fields: [authorization_id, sourcing_run_id], references: [id, sourcing_run_id], onUpdate: NoAction, map: "sourcing_run_retry_items_authorization_fkey")
+  work_item                  sourcing_evaluation_work_items    @relation(fields: [work_item_id], references: [id], onUpdate: NoAction, map: "sourcing_run_retry_items_work_fkey")
 
-  @@id([authorization_id, work_item_id], map: "sourcing_run_retry_items_pkey")
+  @@id([authorization_id, work_item_id])
   @@schema("app")
 }
 
@@ -4736,7 +4737,7 @@ model sourcing_run_completion_revisions {
   expansion_unavailable_reason     String
   completed_at                     DateTime      @db.Timestamptz(6)
   created_at                       DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sourcing_runs                    sourcing_runs @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_completion_revisions_run_fkey")
+  sourcing_runs                    sourcing_runs @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_run_completion_revisions_run_fkey")
 
   @@unique([sourcing_run_id, completion_revision], map: "sourcing_run_completion_revisions_run_revision_key")
   @@index([role_id, created_at(sort: Desc), id], map: "sourcing_run_completion_revisions_role_created_idx")
@@ -4758,8 +4759,8 @@ model sourcing_run_terminal_actions {
   resulting_completion_revision BigInt
   resulting_status              run_status
   created_at                    DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  members                       members       @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_terminal_actions_member_fkey")
-  sourcing_runs                 sourcing_runs @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_terminal_actions_run_fkey")
+  members                       members       @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction, map: "sourcing_run_terminal_actions_member_fkey")
+  sourcing_runs                 sourcing_runs @relation(fields: [sourcing_run_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "sourcing_run_terminal_actions_run_fkey")
 
   @@unique([actor_member_id, idempotency_key], map: "sourcing_run_terminal_actions_idempotency_key")
   @@unique([sourcing_run_id, action], map: "sourcing_run_terminal_actions_one_action_key")

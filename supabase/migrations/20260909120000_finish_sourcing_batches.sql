@@ -225,7 +225,7 @@ create table app.sourcing_run_retry_authorizations (
   idempotency_key uuid not null,
   correlation_id uuid not null,
   authorized_at timestamptz not null default pg_catalog.transaction_timestamp(),
-  constraint sourcing_run_retry_authorizations_run_key unique(sourcing_run_id),
+  constraint sourcing_run_retry_authorizations_run_key unique(sourcing_run_id, role_id),
   constraint sourcing_run_retry_authorizations_idempotency_key unique(
     authorized_by_member_id,idempotency_key
   ),
