@@ -38,10 +38,12 @@ counts; the Launch card uses them to distinguish an empty pool, enrichment in
 progress and published candidates without a verified email. This gate records
 local campaign state only; no send worker or provider activation is added.
 
-The protected launch, pause and resume database functions are installed, but
-the public Server Actions and controls deliberately fail closed while the
-matching campaign release consumer and recovery path are absent. Completed
-preparation gates therefore do not make Launch available in this deployable.
+The protected launch, pause and resume database functions, their public Server
+Actions and controls, and the matching campaign release consumer and recovery
+path are checked. The public controls deliberately fail closed behind the
+temporary code-level runtime gate, and the provider workers have independent
+default-off gates. Completed preparation gates therefore do not make Launch
+available in the default deployable.
 
 After the launch the Launch card reports the campaign row rather than a send: a
 launched, a paused and a stopped campaign are three separate states, an
