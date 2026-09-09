@@ -43,11 +43,14 @@ import { createCompanyBrainOutboxDispatcher } from "../../../inngest/company-bra
 import { createGenerateCompanyBrain } from "../../../inngest/generate-company-brain";
 import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-brains";
 import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
+import { createStopEnrollment } from "../../../inngest/stop-enrollment";
+import { createRecoverEnrollmentControls } from "../../../inngest/recover-enrollment-controls";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
+  createSendingEnrollmentControl,
   instantlyTelemetry,
 } from "../../../lib/sending-infrastructure";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
@@ -91,6 +94,9 @@ function createHandlers(config: WorkflowsConfig) {
     telemetry: instantlyTelemetry,
   });
   const sendingCampaign = createSendingCampaign(config, { fetchApi: fetch });
+  const sendingEnrollmentControl = createSendingEnrollmentControl(config, {
+    fetchApi: fetch,
+  });
   const enrichmentDiscovery = createContactEnrichmentDiscovery(config, {
     fetchApi: fetch,
   });
@@ -131,6 +137,12 @@ function createHandlers(config: WorkflowsConfig) {
           campaignBodySanitizer,
         ),
         createReadyMailboxJoinSweep(client, database),
+        createStopEnrollment(client, database, sendingEnrollmentControl),
+        createRecoverEnrollmentControls(
+          client,
+          database,
+          sendingEnrollmentControl,
+        ),
         createDraftCampaignCopy(
           client,
           database,

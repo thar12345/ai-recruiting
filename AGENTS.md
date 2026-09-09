@@ -533,8 +533,32 @@ for `email_bounced`; the two unused personalization columns are removed.
 Publish and suppression share bounded SQL/TypeScript identifier normalization.
 Suppression finds every matching Person, holds the strong Company guard before
 sorted Person/contact-safety and descendant locks, and scopes Membership changes
-to that Company. The existing Person-wide dormant enrollment cascade still awaits Sending's final replacement;
-no provider stop or email-send path is activated here.
+to that Company. The enrollment cascade is Company-scoped too: one shared body,
+`private.cascade_company_suppression`, now runs behind both the Member command
+and a worker-only `private.apply_triggered_company_suppression` that accepts
+attributable provider complaint evidence and nothing else -- a bounce writes no
+suppression row, and V1 has no unsubscribe signal, which migration 8 retired
+from the vocabulary. That replacement also corrects the reason list the Member
+command validated, which had never agreed with the column since migration 8.
+Stopping an enrollment appends an immutable `app.enrollment_control_transitions`
+row scoped to an explicit provider campaign, and an `app.enrollment_holds` row
+per independent cause; clearing one cause never clears another and no command
+lifts a terminal suppression, manual or archive hold. A LinkedIn enrollment
+takes the hold and moves to `stopping` but produces no transition and is not
+counted as queued, because no stop path is wired for it. The transition is the
+durable safety intent and appends a registered IDs-only Stop or Resume event in
+the same transaction. `stop-enrollment-v1` consumes both events, takes an exact
+transition claim plus the shared provider-campaign owner, and calls the explicitly
+scoped Instantly lead-control adapter only when the workflows key is configured.
+Worker-only readback writers settle a stop only on
+lead-scoped proof about that transition's own provider campaign; absent sends, a
+stale interest status, a campaign-level Completed and an unresolved add each
+leave it open, and evidence older than dispatch never settles Stop or Resume.
+Resume also rechecks every current local eligibility operand. Two unsuccessful
+Stop readbacks raise an operator task. The existing manual suppression action can
+therefore stop an active email enrollment at the provider. The complaint-triggered
+command remains inactive because no proven complaint producer calls it, and no
+email-send path is activated here.
 The Company page's sending register
 is a read-only projection of the same stored domains and mailboxes the Outreach
 tab sets up; setup belongs to a Role, so the register records and never orders.
@@ -572,11 +596,20 @@ shared key, and its inactive prompts still block new intent, so checked default
 composition makes no A4 call. The only other checked provider network paths are
 the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
-`reconcile-provider-v1` probe and warm-up sync, and the member-enrichment Crust
+`reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
+lead Stop/Resume controls, and the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
 workflows key is configured. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
-unavailable port. Nothing sends email, and no Slack, HeyReach or webhook
+unavailable port. Enrollment controls share the provider campaign's ordinal
+control lane and a one-minute recovery scan re-drives queued, expired and open
+intent after event retries are exhausted. Runnable recovery and permanent Stop
+operator attention have independent bounded inventories, so old operator work
+cannot starve controls that can progress. Repairable ineligibility and unavailable
+provider scope remain audit-visible under bounded durable backoff, while direct
+event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
+permanent mandatory Stop rejection stays open with an operator task. Nothing
+sends email, and no Slack, HeyReach or webhook
 integration is wired. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing
 reconciler share a persisted thirty-second lease, fifteen-minute minimum cadence

@@ -85,6 +85,9 @@ jobs:
       - name: Smoke-test isolated backup recovery
         run: pnpm backup:recovery:smoke
 
+      - name: Verify enrollment-control concurrency
+        run: pnpm test:enrollment-control-concurrency
+
       - name: Verify repository stayed clean
         run: |
           status_file="${RUNNER_TEMP}/provena-git-status"

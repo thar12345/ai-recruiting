@@ -156,6 +156,7 @@ test("runs Strategy review concurrency between database contracts and drift", ()
     "- name: Verify database drift",
     "- name: Smoke-test the local workflow runtime",
     "- name: Smoke-test isolated backup recovery",
+    "- name: Verify enrollment-control concurrency",
     "- name: Verify repository stayed clean",
   ].map((step) => databaseWorkflow.indexOf(step));
 
@@ -165,5 +166,12 @@ test("runs Strategy review concurrency between database contracts and drift", ()
       (index, position) =>
         position === 0 || orderedSteps[position - 1]! < index,
     ),
+  );
+});
+
+test("runs enrollment-control concurrency against the provisioned local database", () => {
+  assert.match(
+    databaseWorkflow,
+    /Verify enrollment-control concurrency[\s\S]*run: pnpm test:enrollment-control-concurrency/u,
   );
 });

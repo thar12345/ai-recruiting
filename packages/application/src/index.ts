@@ -650,6 +650,16 @@ export {
   type SurfaceSuppressionCheck,
 } from "./company-suppression.ts";
 export {
+  processEnrollmentControl,
+  type EnrollmentControlClaim,
+  type EnrollmentControlOperatorAttention,
+  type EnrollmentControlProvider,
+  type EnrollmentControlReadback,
+  type EnrollmentControlRecovery,
+  type EnrollmentControlStore,
+  type ProcessEnrollmentControlResult,
+} from "./enrollment-controls.ts";
+export {
   loadCompanyPage,
   type CompanyOverviewPort,
   type CompanyOverviewSnapshot,

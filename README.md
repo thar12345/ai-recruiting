@@ -427,8 +427,22 @@ apply, revoke, and the matching read. Applying suppression now writes the
 constraints close the reason vocabulary and require bounced selections to be
 cleared; unused per-person copy columns are removed. Publish and suppression now
 share bounded identifier normalization, and suppression finds all matching
-Persons while keeping Membership changes Company scoped. The dormant Person-wide
-enrollment cascade awaits Sending's scoped replacement before consumers ship. The protected
+Persons while keeping Membership changes Company scoped. The enrollment cascade
+is Company scoped as well, in one shared body behind both the Member command and
+a worker-only triggered command that accepts attributable provider complaint
+evidence only; a bounce writes no suppression row and V1 has no unsubscribe
+signal. Stopping appends immutable enrollment control transitions, each naming an
+explicit provider campaign, plus one hold row per independent cause, where
+clearing one cause never clears another and terminal causes cannot be lifted. A
+LinkedIn enrollment is held and stopping but produces no transition and is not
+counted as queued. Email controls append registered IDs-only events;
+`stop-enrollment-v1` takes an exact transition claim and the shared provider-
+campaign owner, performs the explicitly scoped Instantly Stop/Resume, and settles
+only from fresh lead-scoped readback. Resume rechecks current local eligibility.
+The manual Company suppression action can therefore stop an active provider lead
+when the workflows Instantly key is configured. Complaint-triggered suppression
+has no producer until a vendor-supported attributable complaint source is proven.
+The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
 Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only
 enrichment intent. Its Members and batch reads share one repeatable-read,
@@ -629,15 +643,27 @@ blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
 above still belong to their vertical feature owners. Nothing sends email: the
 runtime Instantly paths order domains and mailboxes, probe the connection, read
-warm-up state, and prepare inactive campaigns through `launch-campaign-v1`. The
-`SendingCampaignPort` adapter has
+warm-up state, prepare inactive campaigns through `launch-campaign-v1`, and
+apply scoped enrollment Stop/Resume controls. Lead controls
+share each provider campaign's ordinal control lane, require fenced dispatch and
+fresh lead-scoped readback, and are scanned every minute for queued, expired or
+otherwise open recovery work after event retries are exhausted. Runnable work
+and permanent Stop attention use independent bounded inventories, so operator
+backlog cannot consume recovery capacity. Repairable deterministic ineligibility
+and unavailable provider scope stay audit-visible with bounded durable backoff;
+they do not monopolize a recovery batch, and direct event replay rechecks them
+immediately after repair. A permanently rejected Resume
+terminates honestly; a permanently rejected mandatory Stop stays open with an
+operator task rather than being abandoned. The `SendingCampaignPort` adapter has
 synthetic coverage for campaign/day configuration, scoped lead control, webhook
-metadata and mail pages, but production SND-06 composition exposes only
-create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key
-alone does not enable campaign creation. Activation and lead operations have no caller. Its rich mail
-observations keep nullable provider links explicit; the compatibility reply-sync
-factory is also unused in production. These tests do not establish physical
-pacing, complete history or complaint capability. Hosted Google Auth and A3 provider-account
+metadata and mail pages. Production SND-06 campaign creation exposes only
+create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key alone
+does not enable campaign creation. M11 separately projects only the scoped
+lead-control methods when the key is configured. Activation and bulk lead-add
+operations have no caller. Rich mail observations keep nullable provider links
+explicit; the compatibility reply-sync factory is also unused in production.
+These tests do not establish physical pacing, complete history or complaint
+capability. Hosted Google Auth and A3 provider-account
 activation remain inactive until separately approved.
 
 | Route                              | Current surface                                            |

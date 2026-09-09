@@ -381,6 +381,16 @@ function databaseHandle(
     invalidateContactMethodForBounce: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    claimEnrollmentControl: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
+    listEnrollmentControlRecovery: vi.fn().mockResolvedValue([]),
+    markEnrollmentControlDispatched: vi.fn().mockResolvedValue("stale_claim"),
+    recordEnrollmentControlFailure: vi.fn().mockResolvedValue("not_found"),
+    releaseEnrollmentControlClaim: vi.fn().mockResolvedValue("stale_claim"),
+    settleEnrollmentControl: vi.fn().mockResolvedValue({
+      outcome: "not_found",
+      unconfirmedAttempts: 0,
+    }),
   } satisfies Database;
 }
 

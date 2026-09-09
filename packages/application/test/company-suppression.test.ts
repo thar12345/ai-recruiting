@@ -495,13 +495,13 @@ describe("applyTriggeredCompanySuppression", () => {
     reasonNote: null,
   } as const;
 
-  it("suppresses company-wide from a provider unsubscribe", async () => {
+  it("suppresses company-wide from a provider complaint", async () => {
     const port = writePort({ outcome: "created", suppression: recorded });
 
     const result = await applyTriggeredCompanySuppression(port, {
       ...base,
       deliveryEventId,
-      kind: "unsubscribe",
+      kind: "complaint",
       providerConnectionId,
     });
 
@@ -511,9 +511,9 @@ describe("applyTriggeredCompanySuppression", () => {
         actor: { kind: "provider", providerConnectionId },
         companyId: companyA,
         personId,
-        reason: "unsubscribe",
+        reason: "complaint",
         sourceId: deliveryEventId,
-        sourceType: "provider_unsubscribe",
+        sourceType: "provider_event",
       }),
     );
   });
@@ -558,13 +558,13 @@ describe("applyTriggeredCompanySuppression", () => {
     expect(port.applyCompanySuppression).not.toHaveBeenCalled();
   });
 
-  it("refuses an unsubscribe that names no provider connection", async () => {
+  it("refuses a complaint that names no provider connection", async () => {
     const port = writePort({ outcome: "created", suppression: recorded });
 
     const result = await applyTriggeredCompanySuppression(port, {
       ...base,
       deliveryEventId,
-      kind: "unsubscribe",
+      kind: "complaint",
       providerConnectionId: "   ",
     });
 
@@ -579,7 +579,7 @@ describe("applyTriggeredCompanySuppression", () => {
       ...base,
       deliveryEventId,
       email: null,
-      kind: "unsubscribe",
+      kind: "complaint",
       providerConnectionId,
     });
 
@@ -596,7 +596,7 @@ describe("applyTriggeredCompanySuppression", () => {
       ...base,
       deliveryEventId,
       email: null,
-      kind: "unsubscribe",
+      kind: "complaint",
       personId: null,
       providerConnectionId,
     });
@@ -621,7 +621,7 @@ describe("applyTriggeredCompanySuppression", () => {
     const result = await applyTriggeredCompanySuppression(port, {
       ...base,
       deliveryEventId,
-      kind: "unsubscribe",
+      kind: "complaint",
       providerConnectionId,
     });
 
@@ -636,7 +636,7 @@ describe("applyTriggeredCompanySuppression", () => {
       {
         applyCompanySuppression: () => Promise.reject(new Error("down")),
       },
-      { ...base, deliveryEventId, kind: "unsubscribe", providerConnectionId },
+      { ...base, deliveryEventId, kind: "complaint", providerConnectionId },
     );
 
     expect(result).toEqual({

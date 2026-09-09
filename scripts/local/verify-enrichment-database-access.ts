@@ -209,6 +209,44 @@ async function clean(
     // removed by either runtime login, so only this owner cleanup disables FKs.
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
+    const ownedTransitionIds = (
+      await owner.query<{ id: string }>(
+        `select transition.id::text as id
+         from app.enrollment_control_transitions as transition
+         where transition.role_id=any($1::uuid[])`,
+        [fixtures.map((fixture) => fixture.roleId)],
+      )
+    ).rows.map(({ id }) => id);
+    const ownedOperatorTaskKeys = ownedTransitionIds.flatMap((id) => [
+      `enrollment_stop_unconfirmed:${id}`,
+      `enrollment_control_permanent:${id}`,
+    ]);
+    await owner.query(
+      "delete from app.operator_tasks where dedupe_key=any($1::text[])",
+      [ownedOperatorTaskKeys],
+    );
+    await owner.query(
+      `delete from app.outbox_events
+       where aggregate_type='enrollment_control_transition'
+         and aggregate_id=any($1::uuid[])`,
+      [ownedTransitionIds],
+    );
+    await owner.query(
+      `delete from app.provider_campaign_control_requests
+       where subject_kind='enrollment_control_transition'
+         and subject_id=any($1::uuid[])`,
+      [ownedTransitionIds],
+    );
+    await owner.query(
+      `delete from app.enrollment_holds
+       where source_transition_id=any($1::uuid[])
+         or campaign_membership_id=any($2::uuid[])`,
+      [ownedTransitionIds, fixtures.map((fixture) => fixture.membershipId)],
+    );
+    await owner.query(
+      "delete from app.enrollment_control_transitions where id=any($1::uuid[])",
+      [ownedTransitionIds],
+    );
     if (ownsGate)
       await owner.query("delete from app.enrichment_call_gate where singleton");
     for (const f of fixtures) {
@@ -307,6 +345,13 @@ async function clean(
       );
       await owner.query("delete from app.people where id=$1::uuid", [personId]);
     }
+    // Some scenarios share a Company while using different Members. Delete
+    // actor-scoped immutable evidence only after every shared graph is gone so
+    // a later fixture cannot leave an earlier loop iteration's audit behind.
+    await owner.query(
+      "delete from app.audit_events where member_id=any($1::uuid[])",
+      [fixtures.map((fixture) => fixture.memberId)],
+    );
     // M5 workflow verification appends safe discovery audits on this same owned
     // random connection. Remove them before the fixture connection itself.
     await owner.query(
@@ -329,6 +374,11 @@ async function clean(
         (select count(*) from app.candidate_state_events where role_id=any($1::uuid[])) +
         (select count(*) from app.campaigns where role_id=any($1::uuid[])) +
         (select count(*) from app.campaign_memberships where role_id=any($1::uuid[])) +
+        (select count(*) from app.enrollment_control_transitions where id=any($10::uuid[])) +
+        (select count(*) from app.enrollment_holds where campaign_membership_id=any($9::uuid[]) or source_transition_id=any($10::uuid[])) +
+        (select count(*) from app.provider_campaign_control_requests where subject_kind='enrollment_control_transition' and subject_id=any($10::uuid[])) +
+        (select count(*) from app.outbox_events where aggregate_type='enrollment_control_transition' and aggregate_id=any($10::uuid[])) +
+        (select count(*) from app.operator_tasks where dedupe_key=any($11::text[])) +
         (select count(*) from app.contact_safety_checks where role_id=any($1::uuid[])) +
         (select count(*) from app.companies where id=any($2::uuid[])) +
         (select count(*) from app.company_suppressions where company_id=any($2::uuid[])) +
@@ -358,6 +408,9 @@ async function clean(
         fixtures.map((f) => f.requestId),
         providerId,
         fixtures.map((f) => f.personId),
+        fixtures.map((f) => f.membershipId),
+        ownedTransitionIds,
+        ownedOperatorTaskKeys,
       ],
     );
     assert.equal(

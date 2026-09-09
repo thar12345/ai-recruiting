@@ -32,6 +32,8 @@ describe("outbox event registry", () => {
     expect(outboxEventNames).toEqual([
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
+      "provena/enrollment.resume.requested.v1",
+      "provena/enrollment.stop.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",
@@ -340,6 +342,8 @@ describe("outbox event registry", () => {
     ]);
     expect(genericOutboxEventNames).toEqual([
       "provena/campaign-copy.draft.requested.v1",
+      "provena/enrollment.resume.requested.v1",
+      "provena/enrollment.stop.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
       "provena/provider-command.execute.requested.v1",

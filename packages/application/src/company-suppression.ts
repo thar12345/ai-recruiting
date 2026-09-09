@@ -78,7 +78,7 @@ export type ApplyCompanySuppressionCommand = Readonly<{
 }>;
 
 export type CompanySuppressionSourceType =
-  "manual_add" | "provider_unsubscribe" | "triage_not_interested";
+  "manual_add" | "provider_event" | "triage_not_interested";
 
 /**
  * What the write actually did, including the cascade V1-OUT-24 promises. The
@@ -233,8 +233,15 @@ export type RevokeCompanySuppressionResult =
  * (V1-OUT-22). The actor is part of the discriminated shape because who
  * confirmed it is a correctness rule, not metadata: an AI "not interested"
  * label routes a reply but must never suppress on its own, so that trigger
- * only exists with the Member who pressed the button, and a provider-native
- * unsubscribe only exists with the connection that reported it.
+ * only exists with the Member who pressed the button, and a provider-reported
+ * complaint only exists with the connection that reported it.
+ *
+ * There are exactly two stop signals (V1-OUT-22), and a complaint is the only
+ * one of them a provider reports. There is no unsubscribe link, footer or
+ * header, so there is no unsubscribe event; a bounce says an address is dead
+ * rather than that a person objected, and belongs to contact invalidation. The
+ * suppression reason vocabulary was narrowed to match, so a trigger naming
+ * either is refused by a check constraint rather than stored.
  */
 export type CompanySuppressionTrigger =
   | Readonly<{
@@ -256,7 +263,7 @@ export type CompanySuppressionTrigger =
       deliveryEventId: string;
       displayName: unknown;
       email: unknown;
-      kind: "unsubscribe";
+      kind: "complaint";
       linkedInUrl: unknown;
       occurredAt: Date | null;
       personId: string | null;
@@ -452,7 +459,7 @@ export async function checkCompanySuppressionAtSurface(
 /**
  * The second, deliberately independent check (V1-SRC-20): run inside the
  * transaction that queues a send, against the list as it is at that moment.
- * The surface check may be days old and the person may have unsubscribed
+ * The surface check may be days old and the person may have been suppressed
  * since, so its result is never carried forward — this call re-reads the list.
  */
 export async function checkCompanySuppressionAtSend(
@@ -550,8 +557,8 @@ export async function addManualCompanySuppression(
 }
 
 /**
- * The automatic company-wide cascade (V1-OUT-22). One unsubscribe or one
- * CPL-confirmed Not Interested suppresses the person for every role at that
+ * The automatic company-wide cascade (V1-OUT-22). One provider-reported
+ * complaint or one CPL-confirmed Not Interested suppresses the person for every role at that
  * Company through the same command, transaction, and cascade as a manual add —
  * there is no second, weaker path.
  */
@@ -602,9 +609,9 @@ export async function applyTriggeredCompanySuppression(
       kind: "provider",
       providerConnectionId: trigger.providerConnectionId,
     },
-    reason: "unsubscribe",
+    reason: "complaint",
     sourceId: trigger.deliveryEventId,
-    sourceType: "provider_unsubscribe",
+    sourceType: "provider_event",
   });
 }
 

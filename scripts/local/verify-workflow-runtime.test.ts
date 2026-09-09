@@ -3,10 +3,29 @@ import { createServer } from "node:net";
 import test from "node:test";
 
 import {
+  formatEnrollmentControlIntegrationDiagnostic,
   parseEnrichmentIntegrationFailureStage,
   requireAvailableLocalPorts,
   waitForCompletedRun,
 } from "./verify-workflow-runtime.js";
+
+test("enrollment-control child failures retain their actionable stderr tail", () => {
+  assert.equal(
+    formatEnrollmentControlIntegrationDiagnostic("failed with exit 1", ""),
+    "Enrollment-control integration failed with exit 1.",
+  );
+  const oversized = `discarded-${"x".repeat(4_096)}owned fixture failed`;
+  const diagnostic = formatEnrollmentControlIntegrationDiagnostic(
+    "exceeded 60000ms",
+    oversized,
+  );
+  assert.match(
+    diagnostic,
+    /^Enrollment-control integration exceeded 60000ms\./u,
+  );
+  assert.doesNotMatch(diagnostic, /discarded/u);
+  assert.match(diagnostic, /owned fixture failed$/u);
+});
 
 test("enrichment diagnostics expose only exact fixed stage markers", () => {
   for (const stage of [

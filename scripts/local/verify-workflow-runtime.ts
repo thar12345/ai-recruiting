@@ -26,7 +26,9 @@ import { describeCaughtDiagnostic } from "./cleanup-diagnostics.ts";
  * `example.invalid`, and every row the lane writes is removed before it
  * exits. Provider-free A2 checks carry protected transcript/generation and
  * weekly-diff requests through the real dispatcher and workers, including
- * reload, approval and duplicate-delivery assertions.
+ * reload, approval and duplicate-delivery assertions. The M11 check persists
+ * one Stop, loses its first readback, and reconciles it without repeating the
+ * provider mutation.
  */
 
 const failureMessage = "The local workflow runtime smoke test failed.";
@@ -57,6 +59,8 @@ const roleBrainDiffIntegrationModule =
   "./apps/workflows/testkit/verify-role-brain-diff-integration.ts";
 const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
+const enrollmentControlIntegrationModule =
+  "./apps/workflows/testkit/verify-enrollment-control-integration.ts";
 const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
@@ -86,8 +90,10 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["launch-campaign-v1-failure", 1],
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
+    ["recover-enrollment-controls-v1", 1],
     ["respond-to-strategy-message-v1", 1],
     ["respond-to-strategy-message-v1-failure", 1],
+    ["stop-enrollment-v1", 2],
   ],
 );
 
@@ -303,7 +309,7 @@ async function verifyRegisteredFunctions(): Promise<void> {
   while (Date.now() < deadline) {
     const functions = registeredFunctions(
       await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=26`,
+        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=28`,
       ),
     );
     if (
@@ -1060,6 +1066,15 @@ export function parseEnrichmentIntegrationFailureStage(
   );
 }
 
+export function formatEnrollmentControlIntegrationDiagnostic(
+  reason: string,
+  stderr: string,
+): string {
+  const heading = `Enrollment-control integration ${reason}.`;
+  const tail = stderr.slice(-4_096);
+  return tail === "" ? heading : `${heading}\n${tail}`;
+}
+
 /** Real enrichment SQL and worker factories; only provider/transport I/O is fake. */
 async function verifyEnrichment(): Promise<void> {
   const child = spawn(
@@ -1111,6 +1126,48 @@ async function verifyEnrichment(): Promise<void> {
   }
 }
 
+/** Run one durable Stop and its readback recovery through real M11 SQL. */
+async function verifyEnrollmentControl(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${enrollmentControlIntegrationModule}"); await check.verifyEnrollmentControlIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: ["ignore", "ignore", "pipe"],
+    },
+  );
+  let diagnosticTail = "";
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    diagnosticTail = (diagnosticTail + chunk).slice(-4_096);
+  });
+  const report = (reason: string): void => {
+    console.error(
+      formatEnrollmentControlIntegrationDiagnostic(reason, diagnosticTail),
+    );
+  };
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child);
+    report(`exceeded ${dispatchTimeoutMilliseconds}ms`);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) {
+    report(`failed with exit ${String(exitCode)} and signal ${String(signal)}`);
+    throw new Error(failureMessage);
+  }
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   let providerFixture:
@@ -1124,6 +1181,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyRoleBrainDiff();
     await verifyStrategyGeneration();
     await verifyEnrichment();
+    await verifyEnrollmentControl();
     providerFixture = await openProviderReconcileFixture();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);
@@ -1146,7 +1204,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 26 &&
+        body.function_count === 28 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

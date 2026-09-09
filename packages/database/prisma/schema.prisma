@@ -132,32 +132,34 @@ model audit_events {
 }
 
 model campaign_memberships {
-  id                                                                                                                                String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  campaign_id                                                                                                                       String                        @db.Uuid
-  campaign_version_id                                                                                                               String                        @db.Uuid
-  publication_batch_id                                                                                                              String                        @db.Uuid
-  candidacy_id                                                                                                                      String                        @db.Uuid
-  role_id                                                                                                                           String                        @db.Uuid
-  person_id                                                                                                                         String                        @db.Uuid
-  status                                                                                                                            campaign_member_status        @default(pending_enrichment)
-  selected_contact_method_id                                                                                                        String?                       @db.Uuid
-  published_at                                                                                                                      DateTime                      @db.Timestamptz(6)
-  enrichment_completed_at                                                                                                           DateTime?                     @db.Timestamptz(6)
-  linkedin_only_at                                                                                                                  DateTime?                     @db.Timestamptz(6)
+  id                                                                                                                                String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_id                                                                                                                       String                           @db.Uuid
+  campaign_version_id                                                                                                               String                           @db.Uuid
+  publication_batch_id                                                                                                              String                           @db.Uuid
+  candidacy_id                                                                                                                      String                           @db.Uuid
+  role_id                                                                                                                           String                           @db.Uuid
+  person_id                                                                                                                         String                           @db.Uuid
+  status                                                                                                                            campaign_member_status           @default(pending_enrichment)
+  selected_contact_method_id                                                                                                        String?                          @db.Uuid
+  published_at                                                                                                                      DateTime                         @db.Timestamptz(6)
+  enrichment_completed_at                                                                                                           DateTime?                        @db.Timestamptz(6)
+  linkedin_only_at                                                                                                                  DateTime?                        @db.Timestamptz(6)
   blocked_reason                                                                                                                    String?
-  first_sent_at                                                                                                                     DateTime?                     @db.Timestamptz(6)
-  created_at                                                                                                                        DateTime                      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
-  campaigns                                                                                                                         campaigns                     @relation(fields: [campaign_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "campaign_memberships_campaign_id_fkey")
-  campaign_versions                                                                                                                 campaign_versions             @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_memberships_campaign_version_fkey")
-  candidacies                                                                                                                       candidacies                   @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "campaign_memberships_candidacy_id_fkey")
-  campaign_publication_batches                                                                                                      campaign_publication_batches  @relation(fields: [publication_batch_id, campaign_id, campaign_version_id], references: [id, campaign_id, campaign_version_id], onUpdate: NoAction, map: "campaign_memberships_publication_batch_fkey")
-  contact_methods                                                                                                                   contact_methods?              @relation(fields: [selected_contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "campaign_memberships_selected_contact_method_id_fkey")
+  first_sent_at                                                                                                                     DateTime?                        @db.Timestamptz(6)
+  created_at                                                                                                                        DateTime                         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  campaigns                                                                                                                         campaigns                        @relation(fields: [campaign_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "campaign_memberships_campaign_id_fkey")
+  campaign_versions                                                                                                                 campaign_versions                @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_memberships_campaign_version_fkey")
+  candidacies                                                                                                                       candidacies                      @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "campaign_memberships_candidacy_id_fkey")
+  campaign_publication_batches                                                                                                      campaign_publication_batches     @relation(fields: [publication_batch_id, campaign_id, campaign_version_id], references: [id, campaign_id, campaign_version_id], onUpdate: NoAction, map: "campaign_memberships_publication_batch_fkey")
+  contact_methods                                                                                                                   contact_methods?                 @relation(fields: [selected_contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "campaign_memberships_selected_contact_method_id_fkey")
   contact_bounce_applications                                                                                                       contact_bounce_applications[]
   enrichment_attempts                                                                                                               enrichment_attempts[]
   enrichment_work_items                                                                                                             enrichment_work_items[]
+  enrollment_control_transitions                                                                                                    enrollment_control_transitions[]
+  enrollment_holds                                                                                                                  enrollment_holds[]
   export_rows                                                                                                                       export_rows[]
   send_release_batch_members                                                                                                        send_release_batch_members[]
-  sequence_enrollments_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships sequence_enrollments[]        @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships")
+  sequence_enrollments_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships sequence_enrollments[]           @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships")
 
   @@unique([campaign_id, candidacy_id], map: "campaign_memberships_campaign_candidacy_key")
   @@unique([id, campaign_id, candidacy_id], map: "campaign_memberships_id_campaign_candidacy_key")
@@ -464,6 +466,7 @@ model companies {
   contact_safety_checks   contact_safety_checks[]
   contact_safety_subjects contact_safety_subjects[]
   conversations           conversations[]
+  enrollment_holds        enrollment_holds[]
   exports                 exports[]
   file_artifacts          file_artifacts[]
   imports                 imports[]
@@ -594,36 +597,38 @@ model company_suppression_identifiers {
 }
 
 model company_suppressions {
-  id                                                         String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id                                                 String                            @db.Uuid
-  person_id                                                  String?                           @db.Uuid
+  id                                                         String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                                                 String                               @db.Uuid
+  person_id                                                  String?                              @db.Uuid
   display_name                                               String?
   reason                                                     String
   source_type                                                String
-  source_id                                                  String?                           @db.Uuid
-  is_active                                                  Boolean                           @default(true)
+  source_id                                                  String?                              @db.Uuid
+  is_active                                                  Boolean                              @default(true)
   created_by_actor_kind                                      actor_kind
-  created_by_member_id                                       String?                           @db.Uuid
-  created_by_person_id                                       String?                           @db.Uuid
-  created_by_external_actor_id                               String?                           @db.Uuid
-  created_by_provider_connection_id                          String?                           @db.Uuid
-  created_at                                                 DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  revoked_at                                                 DateTime?                         @db.Timestamptz(6)
-  revoked_by_member_id                                       String?                           @db.Uuid
+  created_by_member_id                                       String?                              @db.Uuid
+  created_by_person_id                                       String?                              @db.Uuid
+  created_by_external_actor_id                               String?                              @db.Uuid
+  created_by_provider_connection_id                          String?                              @db.Uuid
+  created_at                                                 DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  revoked_at                                                 DateTime?                            @db.Timestamptz(6)
+  revoked_by_member_id                                       String?                              @db.Uuid
   company_suppression_identifiers                            company_suppression_identifiers[]
-  companies                                                  companies                         @relation(fields: [company_id], references: [id], onUpdate: NoAction)
-  external_actors                                            external_actors?                  @relation(fields: [created_by_external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members_company_suppressions_created_by_member_idTomembers members?                          @relation("company_suppressions_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  people_company_suppressions_created_by_person_idTopeople   people?                           @relation("company_suppressions_created_by_person_idTopeople", fields: [created_by_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_connections                                       provider_connections?             @relation(fields: [created_by_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  people_company_suppressions_person_idTopeople              people?                           @relation("company_suppressions_person_idTopeople", fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members_company_suppressions_revoked_by_member_idTomembers members?                          @relation("company_suppressions_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  companies                                                  companies                            @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  external_actors                                            external_actors?                     @relation(fields: [created_by_external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members_company_suppressions_created_by_member_idTomembers members?                             @relation("company_suppressions_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  people_company_suppressions_created_by_person_idTopeople   people?                              @relation("company_suppressions_created_by_person_idTopeople", fields: [created_by_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_connections                                       provider_connections?                @relation(fields: [created_by_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  people_company_suppressions_person_idTopeople              people?                              @relation("company_suppressions_person_idTopeople", fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members_company_suppressions_revoked_by_member_idTomembers members?                             @relation("company_suppressions_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   contact_safety_checks                                      contact_safety_checks[]
   import_rows                                                import_rows[]
   suppression_events                                         suppression_events[]
+  triggered_suppression_applications                         triggered_suppression_applications[]
 
   @@unique([company_id, person_id], map: "company_suppressions_company_person_key", where: raw("(person_id IS NOT NULL)"))
   @@unique([id, company_id], map: "company_suppressions_id_company_key")
+  @@unique([source_type, source_id], map: "company_suppressions_provider_source_key", where: raw("((source_type = 'provider_event'::text) AND (source_id IS NOT NULL))"))
   @@schema("app")
 }
 
@@ -654,32 +659,34 @@ model contact_bounce_applications {
 }
 
 model contact_methods {
-  id                                                                                             String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  person_id                                                                                      String                        @db.Uuid
-  kind                                                                                           String                        @default("email")
+  id                                                                                             String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  person_id                                                                                      String                               @db.Uuid
+  kind                                                                                           String                               @default("email")
   classification                                                                                 String
-  value                                                                                          String                        @db.Citext
-  normalized_value                                                                               String                        @db.Citext
-  verification_status                                                                            contact_verification          @default(unverified)
-  verified_at                                                                                    DateTime?                     @db.Timestamptz(6)
-  verification_provider_connection_id                                                            String?                       @db.Uuid
-  source_provider_connection_id                                                                  String?                       @db.Uuid
-  first_seen_at                                                                                  DateTime                      @db.Timestamptz(6)
-  last_seen_at                                                                                   DateTime                      @db.Timestamptz(6)
-  invalidated_at                                                                                 DateTime?                     @db.Timestamptz(6)
+  value                                                                                          String                               @db.Citext
+  normalized_value                                                                               String                               @db.Citext
+  verification_status                                                                            contact_verification                 @default(unverified)
+  verified_at                                                                                    DateTime?                            @db.Timestamptz(6)
+  verification_provider_connection_id                                                            String?                              @db.Uuid
+  source_provider_connection_id                                                                  String?                              @db.Uuid
+  first_seen_at                                                                                  DateTime                             @db.Timestamptz(6)
+  last_seen_at                                                                                   DateTime                             @db.Timestamptz(6)
+  invalidated_at                                                                                 DateTime?                            @db.Timestamptz(6)
   invalid_reason                                                                                 String?
-  created_at                                                                                     DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  created_at                                                                                     DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   campaign_memberships                                                                           campaign_memberships[]
   contact_bounce_applications                                                                    contact_bounce_applications[]
-  people                                                                                         people                        @relation(fields: [person_id], references: [id], onUpdate: NoAction)
-  provider_connections_contact_methods_source_provider_connection_idToprovider_connections       provider_connections?         @relation("contact_methods_source_provider_connection_idToprovider_connections", fields: [source_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_connections_contact_methods_verification_provider_connection_idToprovider_connections provider_connections?         @relation("contact_methods_verification_provider_connection_idToprovider_connections", fields: [verification_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  people                                                                                         people                               @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  provider_connections_contact_methods_source_provider_connection_idToprovider_connections       provider_connections?                @relation("contact_methods_source_provider_connection_idToprovider_connections", fields: [source_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_connections_contact_methods_verification_provider_connection_idToprovider_connections provider_connections?                @relation("contact_methods_verification_provider_connection_idToprovider_connections", fields: [verification_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   enrichment_attempts                                                                            enrichment_attempts[]
   enrichment_work_items                                                                          enrichment_work_items[]
+  enrollment_control_transitions                                                                 enrollment_control_transitions[]
   message_participants                                                                           message_participants[]
   messages                                                                                       messages[]
   send_release_batch_members                                                                     send_release_batch_members[]
   sequence_enrollments                                                                           sequence_enrollments[]
+  triggered_suppression_applications                                                             triggered_suppression_applications[]
 
   @@unique([id, person_id], map: "contact_methods_id_person_key")
   @@unique([person_id, normalized_value], map: "contact_methods_person_normalized_key")
@@ -825,6 +832,110 @@ model enrichment_attempts {
   @@index([person_id, call_admitted_at, id], map: "enrichment_attempt_person_admitted_idx")
   @@index([campaign_membership_id, call_admitted_at, id], map: "enrichment_attempt_member_budget_idx")
   @@index([provider, completed_at, id], map: "enrichment_attempt_success_cohort_idx")
+  @@schema("app")
+}
+
+model enrollment_control_transitions {
+  id                                 String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence_enrollment_id             String                              @db.Uuid
+  provider_campaign_id               String                              @db.Uuid
+  campaign_id                        String                              @db.Uuid
+  role_id                            String                              @db.Uuid
+  company_id                         String                              @db.Uuid
+  campaign_membership_id             String                              @db.Uuid
+  person_id                          String                              @db.Uuid
+  contact_method_id                  String?                             @db.Uuid
+  kind                               String
+  cause                              String
+  control_generation                 BigInt
+  desired_target                     String
+  request_hash                       String
+  state                              String                              @default("pending")
+  resolution                         String?
+  failure_code                       String?
+  claimed_by                         String?
+  claim_token                        String?                             @db.Uuid
+  lease_expires_at                   DateTime?                           @db.Timestamptz(6)
+  observed_interest_status           Int?
+  observed_lead_state                String?
+  observed_scope                     String?
+  readback_at                        DateTime?                           @db.Timestamptz(6)
+  unconfirmed_attempts               Int                                 @default(0)
+  outbox_event_id                    String?                             @db.Uuid
+  actor_kind                         actor_kind
+  actor_member_id                    String?                             @db.Uuid
+  actor_provider_connection_id       String?                             @db.Uuid
+  dispatched_at                      DateTime?                           @db.Timestamptz(6)
+  created_at                         DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                         DateTime?                           @db.Timestamptz(6)
+  control_request_id                 String?                             @unique(map: "enrollment_control_transitions_control_request_key") @db.Uuid
+  owner_claim_generation             BigInt?
+  effect_claim_token                 String?                             @db.Uuid
+  effect_claim_generation            BigInt?
+  claim_mode                         String?
+  recovery_attempts                  Int                                 @default(0)
+  recovery_reason                    String?
+  recovery_not_before                DateTime?                           @db.Timestamptz(6)
+  provider_connections               provider_connections?               @relation(fields: [actor_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "enrollment_control_transition_actor_provider_connection_id_fkey")
+  members                            members?                            @relation(fields: [actor_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  campaign_memberships               campaign_memberships                @relation(fields: [campaign_membership_id], references: [id], onUpdate: NoAction)
+  contact_methods                    contact_methods?                    @relation(fields: [contact_method_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_campaign_control_requests provider_campaign_control_requests? @relation(fields: [control_request_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  outbox_events                      outbox_events?                      @relation(fields: [outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  people                             people                              @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  provider_campaigns                 provider_campaigns                  @relation(fields: [provider_campaign_id, campaign_id, role_id, company_id], references: [id, campaign_id, role_id, company_id], onUpdate: NoAction, map: "enrollment_control_transitions_scope_fkey")
+  sequence_enrollments               sequence_enrollments                @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction)
+  enrollment_holds                   enrollment_holds[]
+
+  @@unique([sequence_enrollment_id, control_generation], map: "enrollment_control_transitions_generation_key")
+  @@unique([id, sequence_enrollment_id], map: "enrollment_control_transitions_id_enrollment_key")
+  @@index([provider_campaign_id, id], map: "enrollment_control_transitions_campaign_idx")
+  @@index([sequence_enrollment_id, created_at(sort: Desc), id], map: "enrollment_control_transitions_enrollment_idx")
+  @@index([state, created_at, id], map: "enrollment_control_transitions_recovery_idx", where: raw("(state <> ALL (ARRAY['done'::text, 'failed'::text, 'superseded'::text]))"))
+  @@schema("app")
+}
+
+model enrollment_holds {
+  id                                                     String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence_enrollment_id                                 String                          @db.Uuid
+  company_id                                             String                          @db.Uuid
+  campaign_membership_id                                 String                          @db.Uuid
+  cause                                                  String
+  source_transition_id                                   String?                         @db.Uuid
+  applied_at                                             DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  applied_by_actor_kind                                  actor_kind
+  applied_by_member_id                                   String?                         @db.Uuid
+  applied_by_provider_connection_id                      String?                         @db.Uuid
+  cleared_at                                             DateTime?                       @db.Timestamptz(6)
+  cleared_by_member_id                                   String?                         @db.Uuid
+  members_enrollment_holds_applied_by_member_idTomembers members?                        @relation("enrollment_holds_applied_by_member_idTomembers", fields: [applied_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_connections                                   provider_connections?           @relation(fields: [applied_by_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  campaign_memberships                                   campaign_memberships            @relation(fields: [campaign_membership_id], references: [id], onUpdate: NoAction)
+  members_enrollment_holds_cleared_by_member_idTomembers members?                        @relation("enrollment_holds_cleared_by_member_idTomembers", fields: [cleared_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  companies                                              companies                       @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  sequence_enrollments                                   sequence_enrollments            @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction)
+  enrollment_control_transitions                         enrollment_control_transitions? @relation(fields: [source_transition_id, sequence_enrollment_id], references: [id, sequence_enrollment_id], onUpdate: NoAction, map: "enrollment_holds_source_fkey")
+
+  @@unique([sequence_enrollment_id, cause], map: "enrollment_holds_active_cause_key", where: raw("(cleared_at IS NULL)"))
+  @@index([sequence_enrollment_id, applied_at(sort: Desc), id], map: "enrollment_holds_enrollment_idx")
+  @@schema("app")
+}
+
+model triggered_suppression_applications {
+  id                      String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  source_webhook_inbox_id String               @db.Uuid
+  provider_connection_id  String               @db.Uuid
+  company_id              String               @db.Uuid
+  person_id               String               @db.Uuid
+  contact_method_id       String               @db.Uuid
+  suppression_id          String               @db.Uuid
+  applied_at              DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  correlation_id          String               @db.Uuid
+  contact_methods         contact_methods      @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "triggered_suppression_applications_contact_fkey")
+  webhook_inbox           webhook_inbox        @relation(fields: [source_webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "triggered_suppression_applications_source_fkey")
+  company_suppressions    company_suppressions @relation(fields: [suppression_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "triggered_suppression_applications_suppression_fkey")
+
+  @@unique([source_webhook_inbox_id, provider_connection_id], map: "triggered_suppression_applications_source_key")
   @@schema("app")
 }
 
@@ -1220,6 +1331,9 @@ model members {
   company_suppressions_company_suppressions_revoked_by_member_idTomembers company_suppressions[]           @relation("company_suppressions_revoked_by_member_idTomembers")
   contact_safety_checks                                                   contact_safety_checks[]
   enrichment_policy                                                       enrichment_policy[]
+  enrollment_control_transitions                                          enrollment_control_transitions[]
+  enrollment_holds_enrollment_holds_applied_by_member_idTomembers         enrollment_holds[]               @relation("enrollment_holds_applied_by_member_idTomembers")
+  enrollment_holds_enrollment_holds_cleared_by_member_idTomembers         enrollment_holds[]               @relation("enrollment_holds_cleared_by_member_idTomembers")
   exports                                                                 exports[]
   feedback_events                                                         feedback_events[]
   file_artifacts                                                          file_artifacts[]
@@ -1498,32 +1612,33 @@ model operator_tasks {
 }
 
 model outbox_events {
-  id                            String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  aggregate_type                String
-  aggregate_id                  String                          @db.Uuid
-  event_type                    String
-  payload_json                  Json
-  payload_schema_version        Int
-  idempotency_key               String                          @unique(map: "outbox_events_idempotency_key")
-  correlation_id                String                          @db.Uuid
-  causation_id                  String?                         @db.Uuid
-  status                        work_status                     @default(pending)
-  first_eligible_at             DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  available_at                  DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  published_at                  DateTime?                       @db.Timestamptz(6)
-  attempt_count                 Int                             @default(0)
-  last_attempt_at               DateTime?                       @db.Timestamptz(6)
-  claimed_by                    String?
-  claim_token                   String?                         @db.Uuid
-  lease_expires_at              DateTime?                       @db.Timestamptz(6)
-  last_error_code               String?
-  created_at                    DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  enrichment_batches            campaign_publication_batches[]
-  enrichment_work_items         enrichment_work_items[]
-  job_runs                      job_runs[]
-  provider_campaign_transitions provider_campaign_transitions[]
-  strategy_agent_turns          strategy_agent_turns[]
-  strategy_generation_jobs      strategy_generation_jobs[]
+  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  aggregate_type                 String
+  aggregate_id                   String                           @db.Uuid
+  event_type                     String
+  payload_json                   Json
+  payload_schema_version         Int
+  idempotency_key                String                           @unique(map: "outbox_events_idempotency_key")
+  correlation_id                 String                           @db.Uuid
+  causation_id                   String?                          @db.Uuid
+  status                         work_status                      @default(pending)
+  first_eligible_at              DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  available_at                   DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  published_at                   DateTime?                        @db.Timestamptz(6)
+  attempt_count                  Int                              @default(0)
+  last_attempt_at                DateTime?                        @db.Timestamptz(6)
+  claimed_by                     String?
+  claim_token                    String?                          @db.Uuid
+  lease_expires_at               DateTime?                        @db.Timestamptz(6)
+  last_error_code                String?
+  created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  enrichment_batches             campaign_publication_batches[]
+  enrichment_work_items          enrichment_work_items[]
+  enrollment_control_transitions enrollment_control_transitions[]
+  job_runs                       job_runs[]
+  provider_campaign_transitions  provider_campaign_transitions[]
+  strategy_agent_turns           strategy_agent_turns[]
+  strategy_generation_jobs       strategy_generation_jobs[]
 
   @@index([status, available_at, created_at], map: "outbox_events_dispatch_idx")
   @@index([lease_expires_at], map: "outbox_events_lease_expires_idx")
@@ -1532,7 +1647,7 @@ model outbox_events {
 }
 
 model people {
-  id                                                                                       String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                                                                                       String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   first_name                                                                               String?
   last_name                                                                                String?
   full_name                                                                                String
@@ -1540,31 +1655,32 @@ model people {
   current_company_name                                                                     String?
   current_title                                                                            String?
   country_code                                                                             String?
-  current_profile_snapshot_id                                                              String?                       @db.Uuid
-  merged_into_person_id                                                                    String?                       @db.Uuid
-  created_at                                                                               DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                               DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  current_profile_snapshot_id                                                              String?                          @db.Uuid
+  merged_into_person_id                                                                    String?                          @db.Uuid
+  created_at                                                                               DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                               DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   photo_url                                                                                String?
   audit_events                                                                             audit_events[]
   candidacies                                                                              candidacies[]
   candidate_state_events                                                                   candidate_state_events[]
-  company_suppressions_company_suppressions_created_by_person_idTopeople                   company_suppressions[]        @relation("company_suppressions_created_by_person_idTopeople")
-  company_suppressions_company_suppressions_person_idTopeople                              company_suppressions[]        @relation("company_suppressions_person_idTopeople")
+  company_suppressions_company_suppressions_created_by_person_idTopeople                   company_suppressions[]           @relation("company_suppressions_created_by_person_idTopeople")
+  company_suppressions_company_suppressions_person_idTopeople                              company_suppressions[]           @relation("company_suppressions_person_idTopeople")
   contact_bounce_applications                                                              contact_bounce_applications[]
   contact_methods                                                                          contact_methods[]
   contact_safety_checks                                                                    contact_safety_checks[]
   enrichment_attempts                                                                      enrichment_attempts[]
   enrichment_work_items                                                                    enrichment_work_items[]
+  enrollment_control_transitions                                                           enrollment_control_transitions[]
   feedback_events                                                                          feedback_events[]
   import_rows                                                                              import_rows[]
   message_participants                                                                     message_participants[]
   messages                                                                                 messages[]
-  person_profile_snapshots_people_current_profile_snapshot_id_idToperson_profile_snapshots person_profile_snapshots?     @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots", fields: [current_profile_snapshot_id, id], references: [id, person_id], onUpdate: NoAction, map: "people_current_profile_snapshot_fkey")
-  people                                                                                   people?                       @relation("peopleTopeople", fields: [merged_into_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_people                                                                             people[]                      @relation("peopleTopeople")
+  person_profile_snapshots_people_current_profile_snapshot_id_idToperson_profile_snapshots person_profile_snapshots?        @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots", fields: [current_profile_snapshot_id, id], references: [id, person_id], onUpdate: NoAction, map: "people_current_profile_snapshot_fkey")
+  people                                                                                   people?                          @relation("peopleTopeople", fields: [merged_into_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_people                                                                             people[]                         @relation("peopleTopeople")
   person_highlights                                                                        person_highlights[]
   person_identifiers                                                                       person_identifiers[]
-  person_profile_snapshots_person_profile_snapshots_person_idTopeople                      person_profile_snapshots[]    @relation("person_profile_snapshots_person_idTopeople")
+  person_profile_snapshots_person_profile_snapshots_person_idTopeople                      person_profile_snapshots[]       @relation("person_profile_snapshots_person_idTopeople")
   send_release_batch_members                                                               send_release_batch_members[]
   sending_address_ownership                                                                sending_address_ownership[]
   sourcing_run_results                                                                     sourcing_run_results[]
@@ -1629,41 +1745,43 @@ model person_profile_snapshots {
 }
 
 model provider_connections {
-  id                                                                                        String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                                                                                        String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   provider                                                                                  String
   scope_type                                                                                String
   scope_key                                                                                 String
-  company_id                                                                                String?                    @db.Uuid
+  company_id                                                                                String?                          @db.Uuid
   display_name                                                                              String
-  status                                                                                    connection_status          @default(pending)
+  status                                                                                    connection_status                @default(pending)
   credential_secret_ref                                                                     String?
   config_json                                                                               Json
   capabilities_json                                                                         Json
-  connected_at                                                                              DateTime?                  @db.Timestamptz(6)
-  last_health_check_at                                                                      DateTime?                  @db.Timestamptz(6)
+  connected_at                                                                              DateTime?                        @db.Timestamptz(6)
+  last_health_check_at                                                                      DateTime?                        @db.Timestamptz(6)
   last_error_code                                                                           String?
-  created_by_member_id                                                                      String?                    @db.Uuid
-  created_at                                                                                DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  revoked_at                                                                                DateTime?                  @db.Timestamptz(6)
+  created_by_member_id                                                                      String?                          @db.Uuid
+  created_at                                                                                DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  revoked_at                                                                                DateTime?                        @db.Timestamptz(6)
   audit_events                                                                              audit_events[]
   candidate_state_events                                                                    candidate_state_events[]
   company_suppressions                                                                      company_suppressions[]
-  contact_methods_contact_methods_source_provider_connection_idToprovider_connections       contact_methods[]          @relation("contact_methods_source_provider_connection_idToprovider_connections")
-  contact_methods_contact_methods_verification_provider_connection_idToprovider_connections contact_methods[]          @relation("contact_methods_verification_provider_connection_idToprovider_connections")
+  contact_methods_contact_methods_source_provider_connection_idToprovider_connections       contact_methods[]                @relation("contact_methods_source_provider_connection_idToprovider_connections")
+  contact_methods_contact_methods_verification_provider_connection_idToprovider_connections contact_methods[]                @relation("contact_methods_verification_provider_connection_idToprovider_connections")
   conversations                                                                             conversations[]
   enrichment_attempts                                                                       enrichment_attempts[]
+  enrollment_control_transitions                                                            enrollment_control_transitions[]
+  enrollment_holds                                                                          enrollment_holds[]
   external_actors                                                                           external_actors[]
   feedback_events                                                                           feedback_events[]
   integration_sync_cursors                                                                  integration_sync_cursors[]
   message_delivery_events                                                                   message_delivery_events[]
-  messages_messages_provider_connection_idToprovider_connections                            messages[]                 @relation("messages_provider_connection_idToprovider_connections")
-  messages_messages_sender_provider_connection_idToprovider_connections                     messages[]                 @relation("messages_sender_provider_connection_idToprovider_connections")
+  messages_messages_provider_connection_idToprovider_connections                            messages[]                       @relation("messages_provider_connection_idToprovider_connections")
+  messages_messages_sender_provider_connection_idToprovider_connections                     messages[]                       @relation("messages_sender_provider_connection_idToprovider_connections")
   person_identifiers                                                                        person_identifiers[]
   person_profile_snapshots                                                                  person_profile_snapshots[]
   provider_campaigns                                                                        provider_campaigns[]
-  companies                                                                                 companies?                 @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                                                                                   members?                   @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  companies                                                                                 companies?                       @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                                                                                   members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   provider_object_mappings                                                                  provider_object_mappings[]
   sending_domains                                                                           sending_domains[]
   sending_inboxes                                                                           sending_inboxes[]
@@ -2148,43 +2266,45 @@ model sending_inboxes {
 }
 
 model sequence_enrollments {
-  id                                                                                                                                String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  campaign_membership_id                                                                                                            String                        @db.Uuid
-  campaign_version_id                                                                                                               String                        @db.Uuid
-  candidacy_id                                                                                                                      String                        @db.Uuid
-  person_id                                                                                                                         String                        @db.Uuid
+  id                                                                                                                                String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_membership_id                                                                                                            String                           @db.Uuid
+  campaign_version_id                                                                                                               String                           @db.Uuid
+  candidacy_id                                                                                                                      String                           @db.Uuid
+  person_id                                                                                                                         String                           @db.Uuid
   channel                                                                                                                           message_channel
-  contact_method_id                                                                                                                 String?                       @db.Uuid
-  status                                                                                                                            sequence_status               @default(pending)
-  provider_connection_id                                                                                                            String                        @db.Uuid
-  provider_mapping_id                                                                                                               String?                       @db.Uuid
-  enrolled_at                                                                                                                       DateTime?                     @db.Timestamptz(6)
-  paused_at                                                                                                                         DateTime?                     @db.Timestamptz(6)
-  resumed_at                                                                                                                        DateTime?                     @db.Timestamptz(6)
-  completed_at                                                                                                                      DateTime?                     @db.Timestamptz(6)
+  contact_method_id                                                                                                                 String?                          @db.Uuid
+  status                                                                                                                            sequence_status                  @default(pending)
+  provider_connection_id                                                                                                            String                           @db.Uuid
+  provider_mapping_id                                                                                                               String?                          @db.Uuid
+  enrolled_at                                                                                                                       DateTime?                        @db.Timestamptz(6)
+  paused_at                                                                                                                         DateTime?                        @db.Timestamptz(6)
+  resumed_at                                                                                                                        DateTime?                        @db.Timestamptz(6)
+  completed_at                                                                                                                      DateTime?                        @db.Timestamptz(6)
   stop_reason                                                                                                                       String?
   idempotency_key                                                                                                                   String
-  created_at                                                                                                                        DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                                                        DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  company_id                                                                                                                        String?                       @db.Uuid
-  sending_inbox_id                                                                                                                  String?                       @db.Uuid
-  release_batch_id                                                                                                                  String?                       @db.Uuid
-  released_at                                                                                                                       DateTime?                     @db.Timestamptz(6)
+  created_at                                                                                                                        DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                                        DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  company_id                                                                                                                        String?                          @db.Uuid
+  sending_inbox_id                                                                                                                  String?                          @db.Uuid
+  release_batch_id                                                                                                                  String?                          @db.Uuid
+  released_at                                                                                                                       DateTime?                        @db.Timestamptz(6)
   provider_lead_id                                                                                                                  String?
-  reassigned_from_enrollment_id                                                                                                     String?                       @db.Uuid
-  last_reconciled_at                                                                                                                DateTime?                     @db.Timestamptz(6)
+  reassigned_from_enrollment_id                                                                                                     String?                          @db.Uuid
+  last_reconciled_at                                                                                                                DateTime?                        @db.Timestamptz(6)
+  enrollment_control_transitions                                                                                                    enrollment_control_transitions[]
+  enrollment_holds                                                                                                                  enrollment_holds[]
   send_execution_reservations                                                                                                       send_execution_reservations[]
   send_release_batch_members                                                                                                        send_release_batch_members[]
   sending_address_ownership                                                                                                         sending_address_ownership?
-  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships          @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, campaign_version_id, candidacy_id, person_id], references: [id, campaign_version_id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
-  companies                                                                                                                         companies?                    @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  contact_methods                                                                                                                   contact_methods?              @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sequence_enrollments_contact_method_id_fkey")
-  sending_inboxes                                                                                                                   sending_inboxes?              @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_inbox_company_fkey")
-  provider_connections                                                                                                              provider_connections          @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
-  provider_object_mappings                                                                                                          provider_object_mappings?     @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_enrollments_provider_mapping_id_fkey")
-  sequence_enrollments                                                                                                              sequence_enrollments?         @relation("sequence_enrollmentsTosequence_enrollments", fields: [reassigned_from_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_sequence_enrollments                                                                                                        sequence_enrollments[]        @relation("sequence_enrollmentsTosequence_enrollments")
-  send_release_batches                                                                                                              send_release_batches?         @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_release_batch_fkey")
+  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships             @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, campaign_version_id, candidacy_id, person_id], references: [id, campaign_version_id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
+  companies                                                                                                                         companies?                       @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  contact_methods                                                                                                                   contact_methods?                 @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sequence_enrollments_contact_method_id_fkey")
+  sending_inboxes                                                                                                                   sending_inboxes?                 @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_inbox_company_fkey")
+  provider_connections                                                                                                              provider_connections             @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  provider_object_mappings                                                                                                          provider_object_mappings?        @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_enrollments_provider_mapping_id_fkey")
+  sequence_enrollments                                                                                                              sequence_enrollments?            @relation("sequence_enrollmentsTosequence_enrollments", fields: [reassigned_from_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_sequence_enrollments                                                                                                        sequence_enrollments[]           @relation("sequence_enrollmentsTosequence_enrollments")
+  send_release_batches                                                                                                              send_release_batches?            @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_release_batch_fkey")
   sequence_step_executions                                                                                                          sequence_step_executions[]
 
   @@unique([provider_connection_id, idempotency_key], map: "sequence_enrollments_connection_idempotency_key")
@@ -2692,32 +2812,33 @@ model webhook_dedupe_keys {
 }
 
 model webhook_inbox {
-  id                                                                                                    String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_connection_id                                                                                String                    @db.Uuid
+  id                                                                                                    String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id                                                                                String                              @db.Uuid
   provider                                                                                              String
   external_event_id                                                                                     String?
-  webhook_dedupe_key_id                                                                                 String?                   @db.Uuid
+  webhook_dedupe_key_id                                                                                 String?                             @db.Uuid
   event_type                                                                                            String
   payload_json                                                                                          Json
   payload_sha256                                                                                        String
-  signature_verified_at                                                                                 DateTime                  @db.Timestamptz(6)
-  received_at                                                                                           DateTime                  @db.Timestamptz(6)
-  status                                                                                                work_status               @default(pending)
-  attempt_count                                                                                         Int                       @default(0)
-  next_attempt_at                                                                                       DateTime                  @db.Timestamptz(6)
-  last_attempt_at                                                                                       DateTime?                 @db.Timestamptz(6)
+  signature_verified_at                                                                                 DateTime                            @db.Timestamptz(6)
+  received_at                                                                                           DateTime                            @db.Timestamptz(6)
+  status                                                                                                work_status                         @default(pending)
+  attempt_count                                                                                         Int                                 @default(0)
+  next_attempt_at                                                                                       DateTime                            @db.Timestamptz(6)
+  last_attempt_at                                                                                       DateTime?                           @db.Timestamptz(6)
   claimed_by                                                                                            String?
-  claim_token                                                                                           String?                   @db.Uuid
-  lease_expires_at                                                                                      DateTime?                 @db.Timestamptz(6)
-  processed_at                                                                                          DateTime?                 @db.Timestamptz(6)
+  claim_token                                                                                           String?                             @db.Uuid
+  lease_expires_at                                                                                      DateTime?                           @db.Timestamptz(6)
+  processed_at                                                                                          DateTime?                           @db.Timestamptz(6)
   last_error_code                                                                                       String?
-  retention_expires_at                                                                                  DateTime                  @db.Timestamptz(6)
-  correlation_id                                                                                        String                    @db.Uuid
+  retention_expires_at                                                                                  DateTime                            @db.Timestamptz(6)
+  correlation_id                                                                                        String                              @db.Uuid
   message_delivery_events                                                                               message_delivery_events[]
   messages                                                                                              messages[]
-  webhook_dedupe_keys_webhook_dedupe_keys_latest_webhook_inbox_id_provider_connection_idTowebhook_inbox webhook_dedupe_keys[]     @relation("webhook_dedupe_keys_latest_webhook_inbox_id_provider_connection_idTowebhook_inbox")
-  webhook_dedupe_keys_webhook_inbox_webhook_dedupe_key_id_provider_connection_idTowebhook_dedupe_keys   webhook_dedupe_keys?      @relation("webhook_inbox_webhook_dedupe_key_id_provider_connection_idTowebhook_dedupe_keys", fields: [webhook_dedupe_key_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "webhook_inbox_dedupe_key_id_fkey")
-  provider_connections                                                                                  provider_connections      @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "webhook_inbox_provider_connection_fkey")
+  triggered_suppression_applications                                                                    triggered_suppression_applications?
+  webhook_dedupe_keys_webhook_dedupe_keys_latest_webhook_inbox_id_provider_connection_idTowebhook_inbox webhook_dedupe_keys[]               @relation("webhook_dedupe_keys_latest_webhook_inbox_id_provider_connection_idTowebhook_inbox")
+  webhook_dedupe_keys_webhook_inbox_webhook_dedupe_key_id_provider_connection_idTowebhook_dedupe_keys   webhook_dedupe_keys?                @relation("webhook_inbox_webhook_dedupe_key_id_provider_connection_idTowebhook_dedupe_keys", fields: [webhook_dedupe_key_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "webhook_inbox_dedupe_key_id_fkey")
+  provider_connections                                                                                  provider_connections                @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "webhook_inbox_provider_connection_fkey")
 
   @@unique([provider_connection_id, external_event_id], map: "webhook_inbox_external_event_key", where: raw("(external_event_id IS NOT NULL)"))
   @@unique([id, provider_connection_id], map: "webhook_inbox_id_connection_key")
@@ -3240,6 +3361,7 @@ model provider_campaigns {
   lock_version                                                                                                                        BigInt                               @default(0)
   created_at                                                                                                                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                                                                                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  enrollment_control_transitions                                                                                                      enrollment_control_transitions[]
   provider_campaign_control_requests                                                                                                  provider_campaign_control_requests[]
   provider_campaign_serializations                                                                                                    provider_campaign_serializations[]
   provider_campaign_transitions_provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns provider_campaign_transitions[]      @relation("provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns")
@@ -3344,6 +3466,7 @@ model provider_campaign_control_requests {
   settled_effect_generation                     BigInt?
   settled_acquired_at                           DateTime?                                       @db.Timestamptz(6)
   settled_expires_at                            DateTime?                                       @db.Timestamptz(6)
+  enrollment_control_transitions                enrollment_control_transitions?
   provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
 
