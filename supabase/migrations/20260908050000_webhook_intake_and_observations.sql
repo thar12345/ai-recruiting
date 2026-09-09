@@ -139,6 +139,11 @@ create table app.sending_observations (
   -- Content identity. Two deliveries of the same fact collapse here, whatever
   -- path they arrived by, so a duplicate never counts twice.
   evidence_sha256 text not null,
+  -- A second digest binds the normalized reply projection consumed by SND-14.
+  -- The body itself remains only in the encrypted webhook inbox until reduction;
+  -- this proves the reducer received the same content without duplicating reply
+  -- text in the observation ledger.
+  reply_content_sha256 text,
   association_state text not null default 'unresolved',
   sequence_enrollment_id uuid,
   campaign_version_id uuid,
@@ -169,6 +174,11 @@ create table app.sending_observations (
     source in ('webhook', 'reconcile')) is true),
   constraint sending_observations_evidence_sha_check check (
     evidence_sha256 ~ '^[0-9a-f]{64}$'),
+  constraint sending_observations_reply_content_sha_check check (
+    ((kind in ('reply', 'unattributed_inbound')) =
+      (reply_content_sha256 is not null)
+    and (reply_content_sha256 is null
+      or reply_content_sha256 ~ '^[0-9a-f]{64}$')) is true),
   constraint sending_observations_step_ordinal_check check ((
     provider_step_ordinal is null
       or provider_step_ordinal between 0 and 10000) is true),
@@ -248,6 +258,8 @@ comment on table app.sending_observations is
   'One immutable provider fact. Facts are separated from the state transitions they justify: recording one never counts a delivery twice, and a terminal enrollment is not a reason to discard a send, reply or bounce that actually happened. Only the application and attribution markers move after insert.';
 comment on column app.sending_observations.evidence_sha256 is
   'Content identity of the fact. The provider signs nothing and retries carry their original timestamps, so the replay defence is content, not transport metadata.';
+comment on column app.sending_observations.reply_content_sha256 is
+  'SHA-256 of the canonical SND-14 reply projection. It binds reducer inputs without copying reply bodies into the observation ledger.';
 comment on column app.sending_observations.application_state is
   'Whether the consumer that owns this fact reduction has applied it. A known fact whose consumer has not landed stays pending; it is never finalized as applied to make an inbox row look complete.';
 comment on column app.sending_observations.occurred_at is
@@ -278,7 +290,7 @@ begin
       old.observed_mailbox_address, old.observed_lead_email,
       old.observed_provena_enrollment_id,
       old.occurred_at, old.resource_created_at, old.received_at,
-      old.evidence_sha256, old.correlation_id)
+      old.evidence_sha256, old.reply_content_sha256, old.correlation_id)
      is distinct from
      (new.id, new.provider_connection_id, new.provider, new.kind, new.source,
       new.webhook_inbox_id, new.provider_resource_type, new.provider_resource_id,
@@ -286,7 +298,7 @@ begin
       new.observed_mailbox_address, new.observed_lead_email,
       new.observed_provena_enrollment_id,
       new.occurred_at, new.resource_created_at, new.received_at,
-      new.evidence_sha256, new.correlation_id) then
+      new.evidence_sha256, new.reply_content_sha256, new.correlation_id) then
     raise exception using errcode = '55000',
       message = 'Sending observation facts are immutable; only attribution and application markers may change.';
   end if;
@@ -301,6 +313,37 @@ $function$;
 create trigger sending_observations_immutable
 before update or delete on app.sending_observations
 for each row execute function private.protect_sending_observation();
+
+-- Canonicalization stays inside PostgreSQL so timestamp rendering and null
+-- semantics cannot drift between the worker and reducers. The JSON text exists
+-- only as transient digest input; no reply content is retained here.
+create function private.reply_observation_content_sha256(
+  p_external_message_id text,
+  p_external_thread_id text,
+  p_body_text text,
+  p_content_unavailable boolean,
+  p_subject text,
+  p_reply_sender_address text,
+  p_mailbox_address text,
+  p_occurred_at timestamptz,
+  p_address_differs boolean)
+returns text language sql immutable set search_path = '' as $function$
+  select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
+    pg_catalog.jsonb_build_array(
+      'snd14-reply-content-v1',
+      nullif(pg_catalog.btrim(p_external_message_id), ''),
+      nullif(pg_catalog.btrim(p_external_thread_id), ''),
+      coalesce(p_body_text, ''),
+      coalesce(p_content_unavailable, true),
+      p_subject,
+      private.normalize_email(p_reply_sender_address),
+      private.normalize_email(p_mailbox_address),
+      p_occurred_at,
+      coalesce(p_address_differs, false))::text,
+    'UTF8'), 'sha256'), 'hex')
+$function$;
+revoke all on function private.reply_observation_content_sha256(
+  text,text,text,boolean,text,text,text,timestamptz,boolean) from public;
 
 -- ---------------------------------------------------------------------------
 -- Provisional conversations
@@ -974,7 +1017,14 @@ create function private.record_sending_observation(
   p_observed_provider_campaign_external_id text default null,
   p_observed_mailbox_address text default null,
   p_observed_lead_email text default null,
-  p_observed_provena_enrollment_id uuid default null)
+  p_observed_provena_enrollment_id uuid default null,
+  p_reply_external_message_id text default null,
+  p_reply_external_thread_id text default null,
+  p_reply_body_text text default null,
+  p_reply_content_unavailable boolean default null,
+  p_reply_subject text default null,
+  p_reply_sender_address text default null,
+  p_reply_address_differs boolean default null)
 returns table (outcome text, observation_id uuid, application_state text)
 language plpgsql security definer set search_path = '' as $function$
 declare
@@ -987,12 +1037,30 @@ declare
   normalized_observed_campaign_id text;
   normalized_observed_mailbox text;
   normalized_observed_lead text;
+  reply_content_sha text;
   new_id uuid := pg_catalog.gen_random_uuid();
 begin
   normalized_observed_campaign_id := nullif(
     pg_catalog.btrim(p_observed_provider_campaign_external_id), '');
   normalized_observed_mailbox := private.normalize_email(p_observed_mailbox_address);
   normalized_observed_lead := private.normalize_email(p_observed_lead_email);
+  if p_kind in ('reply', 'unattributed_inbound') then
+    reply_content_sha := private.reply_observation_content_sha256(
+      p_reply_external_message_id, p_reply_external_thread_id,
+      p_reply_body_text, p_reply_content_unavailable, p_reply_subject,
+      p_reply_sender_address, p_observed_mailbox_address, p_occurred_at,
+      p_reply_address_differs);
+  elsif p_kind not in ('reply', 'unattributed_inbound') and (
+    p_reply_external_message_id is not null
+    or p_reply_external_thread_id is not null
+    or p_reply_body_text is not null
+    or p_reply_content_unavailable is not null
+    or p_reply_subject is not null
+    or p_reply_sender_address is not null
+    or p_reply_address_differs is not null) then
+    raise exception using errcode = '22023',
+      message = 'Only reply observations may carry reply content evidence.';
+  end if;
   if (p_observed_provider_campaign_external_id is not null
       and (normalized_observed_campaign_id is null
         or pg_catalog.length(normalized_observed_campaign_id) > 200))
@@ -1097,7 +1165,7 @@ begin
     provider_resource_type, provider_resource_id, occurred_at, resource_created_at,
     provider_step_ordinal, observed_provider_campaign_external_id,
     observed_mailbox_address, observed_lead_email, observed_provena_enrollment_id,
-    evidence_sha256, association_state,
+    evidence_sha256, reply_content_sha256, association_state,
     sequence_enrollment_id, campaign_version_id, sequence_step_execution_id,
     conflict_reason, application_state, correlation_id)
   values (
@@ -1106,7 +1174,7 @@ begin
     p_occurred_at, p_resource_created_at, p_provider_step_ordinal,
     normalized_observed_campaign_id, normalized_observed_mailbox,
     normalized_observed_lead, p_observed_provena_enrollment_id,
-    p_evidence_sha256, resolved_association,
+    p_evidence_sha256, reply_content_sha, resolved_association,
     case when resolved_association = 'attributed' then p_sequence_enrollment_id end,
     resolved_campaign_version_id, resolved_execution_id,
     case when resolved_association = 'conflict' then p_conflict_reason end,
@@ -2641,7 +2709,8 @@ create function private.record_unattributed_inbound(
   p_sender_address text,
   p_mailbox_address text,
   p_occurred_at timestamptz,
-  p_correlation_id uuid)
+  p_correlation_id uuid,
+  p_address_differs boolean default false)
 returns table (outcome text, message_id uuid, handoff_state text,
   outbox_event_id uuid, operator_task_id uuid)
 language plpgsql security definer set search_path = '' as $function$
@@ -2679,7 +2748,12 @@ begin
       is distinct from private.normalize_email(p_mailbox_address)
     or p_external_message_id is distinct from (case
       when observation_row.provider_resource_type = 'email'
-      then observation_row.provider_resource_id else null end) then
+      then observation_row.provider_resource_id else null end)
+    or observation_row.reply_content_sha256 is distinct from
+      private.reply_observation_content_sha256(
+        p_external_message_id, p_external_thread_id, p_body_text,
+        p_content_unavailable, p_subject, p_sender_address,
+        p_mailbox_address, p_occurred_at, p_address_differs) then
     return query select 'observation_mismatch'::text, null::uuid, null::text,
       null::uuid, null::uuid;
     return;
@@ -2766,7 +2840,7 @@ begin
     last_activity_at, address_differs, sending_observation_id,
     external_thread_id_evidence)
   values (new_message_id, null, 'unmatched', 'unread', p_occurred_at,
-    p_occurred_at, false, p_observation_id,
+    p_occurred_at, coalesce(p_address_differs, false), p_observation_id,
     nullif(pg_catalog.btrim(p_external_thread_id), ''));
 
   insert into app.reply_classification_handoffs (
@@ -2912,7 +2986,8 @@ create function private.record_reply(
   p_occurred_at timestamptz,
   p_address_differs boolean,
   p_webhook_inbox_id uuid,
-  p_correlation_id uuid)
+  p_correlation_id uuid,
+  p_reply_sender_address text default null)
 returns table (
   outcome text,
   message_id uuid,
@@ -2994,7 +3069,12 @@ begin
       is distinct from p_provena_enrollment_id
     or (p_external_message_id is distinct from (case
       when observation_row.provider_resource_type = 'email'
-      then observation_row.provider_resource_id else null end)) then
+      then observation_row.provider_resource_id else null end))
+    or observation_row.reply_content_sha256 is distinct from
+      private.reply_observation_content_sha256(
+        p_external_message_id, p_external_thread_id, p_body_text,
+        p_content_unavailable, p_subject, p_reply_sender_address,
+        p_mailbox_address, p_occurred_at, p_address_differs) then
     return query select 'observation_mismatch'::text, null::uuid, null::text,
       null::uuid, null::integer, null::integer;
     return;
@@ -3127,6 +3207,11 @@ begin
     or (p_external_message_id is distinct from (case
       when observation_row.provider_resource_type = 'email'
       then observation_row.provider_resource_id else null end))
+    or observation_row.reply_content_sha256 is distinct from
+      private.reply_observation_content_sha256(
+        p_external_message_id, p_external_thread_id, p_body_text,
+        p_content_unavailable, p_subject, p_reply_sender_address,
+        p_mailbox_address, p_occurred_at, p_address_differs)
     or identity_row.outcome is distinct from 'matched'
     or identity_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
     or identity_row.campaign_membership_id is distinct from source_scope.campaign_membership_id
@@ -3804,12 +3889,12 @@ revoke all privileges on function
   private.finalize_webhook_delivery(uuid,uuid,text,timestamptz),
   private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz),
   private.find_enrollment_for_webhook(uuid,text,text,uuid),
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid),
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid,text,text,text,boolean,text,text,boolean),
   private.mark_sending_observation_applied(uuid,timestamptz),
   private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,text,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
-  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid),
+  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid,text),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
   private.lock_sequence_membership_channel(uuid,text),
@@ -3817,7 +3902,7 @@ revoke all privileges on function
   private.load_sequence_completion_snapshot(uuid),
   private.record_hard_bounce(uuid,uuid),
   private.record_spam_complaint(uuid,uuid),
-  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid),
+  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid,boolean),
   private.record_stop_echo(uuid,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
   private.recover_reply_classification_handoffs(integer,timestamptz),
@@ -3851,7 +3936,7 @@ grant execute on function
   private.find_enrollment_for_webhook(uuid,text,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid)
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid,text,text,text,boolean,text,text,boolean)
   to provena_worker;
 grant execute on function
   private.mark_sending_observation_applied(uuid,timestamptz)
@@ -3866,7 +3951,7 @@ grant execute on function
   private.bind_sending_conversation_thread(uuid,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid)
+  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid,text)
   to provena_worker;
 grant execute on function
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)
@@ -3887,7 +3972,7 @@ grant execute on function
   private.record_spam_complaint(uuid,uuid)
   to provena_worker;
 grant execute on function
-  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid)
+  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid,boolean)
   to provena_worker;
 grant execute on function
   private.record_stop_echo(uuid,uuid)

@@ -215,6 +215,7 @@ describe("sending webhook repository", () => {
         providerConnectionId: connectionId,
         providerResourceId: campaignExternalId,
         providerResourceType: "campaign",
+        replyContent: null,
         sequenceEnrollmentId: enrollmentId,
         stepOrdinal: 2,
         webhookInboxId: inboxId,

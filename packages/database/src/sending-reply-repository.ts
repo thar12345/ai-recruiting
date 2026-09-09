@@ -29,6 +29,7 @@ export interface SendingReplyStore
       occurredAt: Date;
       senderAddress: string | null;
       subject: string | null;
+      addressDiffers: boolean;
     }>,
   ) => Promise<UnattributedInboundOutcome>;
 }
@@ -220,7 +221,8 @@ export function createSendingReplyRepository(
           ${input.occurredAt}::pg_catalog.timestamptz,
           ${input.addressDiffers}::pg_catalog.bool,
           ${deliveryId}::pg_catalog.uuid,
-          ${correlationId}::pg_catalog.uuid
+          ${correlationId}::pg_catalog.uuid,
+          ${input.replySenderAddress}::pg_catalog.text
         ) as recorded
       `,
       );
@@ -284,7 +286,8 @@ export function createSendingReplyRepository(
           ${input.senderAddress}::pg_catalog.text,
           ${input.mailboxAddress}::pg_catalog.text,
           ${input.occurredAt}::pg_catalog.timestamptz,
-          ${correlationId}::pg_catalog.uuid
+          ${correlationId}::pg_catalog.uuid,
+          ${input.addressDiffers}::pg_catalog.bool
         ) as recorded
       `,
       );

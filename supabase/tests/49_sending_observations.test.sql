@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(271);
+select plan(279);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -356,7 +356,9 @@ from private.record_sending_observation(
   pg_temp.sha('reply-fact'), (select enrollment_id from ob_slot where slot = 11),
   null, '49000000-0000-4000-8000-000000000900', null,
   'provider-campaign-11', 'taylor@observation-11.example',
-  'lead.eleven@example.test', null) as recorded;
+  'lead.eleven@example.test', null,
+  'provider-email-1', 'thread-initial', 'Thanks, I am interested.', false,
+  'Re: Synthetic subject', null, false) as recorded;
 
 insert into ob_rec
 select 'replayed', recorded.outcome, recorded.observation_id, recorded.application_state
@@ -2676,7 +2678,9 @@ from private.record_sending_observation(
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'unmatched-message-1',
   now(), null, pg_temp.sha('stray-fact'), null, null,
   '49000000-0000-4000-8000-000000000900', null, null,
-  'sender@observation-1.example', null, null) as recorded;
+  'sender@observation-1.example', null, null,
+  'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
+  'Re: unknown', 'stranger@example.test', false) as recorded;
 
 insert into ob_three
 select 'stray', done.outcome, done.operator_task_id, null::uuid
@@ -2693,15 +2697,34 @@ from private.record_unattributed_inbound(
   'Re: unknown', 'stranger@example.test', 'sender@observation-1.example',
   now() - interval '1 second',
   '49000000-0000-4000-8000-000000000900') as done;
+insert into ob_three
+select 'stray-content-mismatch', done.outcome, done.operator_task_id, null::uuid
+from private.record_unattributed_inbound(
+  (select observation_id from ob_obs where label = 'stray'),
+  'unmatched-message-1', 'unmatched-thread-1', 'Changed body', false,
+  'Re: unknown', 'stranger@example.test', 'sender@observation-1.example', now(),
+  '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
 select is((select outcome from ob_three where label = 'stray'), 'recorded',
   'an inbound matching no enrollment is recorded as operator evidence');
 
 select is(
+  (select pg_catalog.length(observation.reply_content_sha256)
+   from app.sending_observations as observation
+   where observation.id = (select observation_id from ob_obs where label = 'stray')),
+  64,
+  'the observation retains only a fixed-size digest of the private reply projection');
+
+select is(
   (select outcome from ob_three where label = 'stray-evidence-mismatch'),
   'observation_mismatch',
   'an unmatched reducer cannot replace the immutable observation occurrence');
+
+select is(
+  (select outcome from ob_three where label = 'stray-content-mismatch'),
+  'observation_mismatch',
+  'an unmatched reducer cannot replace the immutable normalized reply body');
 
 select is(
   (select webhook_inbox_id from app.operator_tasks
@@ -3100,7 +3123,9 @@ from private.record_sending_observation(
   (select enrollment_id from ob_slot where slot = 7), null,
   '49000000-0000-4000-8000-000000000900', null,
   'provider-campaign-7', 'wren@observation-7.example',
-  'lead.seven@example.test', null) as recorded;
+  'lead.seven@example.test', null,
+  'provider-message-7a', null, 'No thanks.', false,
+  'Re: Synthetic subject', null, false) as recorded;
 
 insert into ob_reply2
 select 'wrong-mailbox', replied.outcome, replied.queued_control_count,
@@ -3164,6 +3189,33 @@ from private.record_reply(
   '49000000-0000-4000-8000-000000000900') as replied;
 
 insert into ob_reply2
+select changed.label, replied.outcome, replied.queued_control_count,
+  replied.held_without_control_count
+from (values
+  ('changed-thread', 'different-thread', 'No thanks.', false,
+    'Re: Synthetic subject', null::text, false),
+  ('changed-body', null, 'Changed body', false,
+    'Re: Synthetic subject', null::text, false),
+  ('changed-availability', null, 'No thanks.', true,
+    'Re: Synthetic subject', null::text, false),
+  ('changed-subject', null, 'No thanks.', false,
+    'Changed subject', null::text, false),
+  ('changed-sender', null, 'No thanks.', false,
+    'Re: Synthetic subject', 'different@example.test', false),
+  ('changed-address-differs', null, 'No thanks.', false,
+    'Re: Synthetic subject', null::text, true)
+) as changed(label, thread_id, body_text, unavailable, subject, sender, address_differs)
+cross join lateral private.record_reply(
+  (select enrollment_id from ob_slot where slot = 7),
+  (select observation_id from ob_obs where label = 'reply7a'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 7),
+  'lead.seven@example.test', 'wren@observation-7.example', null,
+  'provider-message-7a', changed.thread_id, changed.body_text,
+  changed.unavailable, changed.subject, now(), changed.address_differs,
+  (select inbox_row from ob_inbox where label = 'one'),
+  '49000000-0000-4000-8000-000000000900', changed.sender) as replied;
+
+insert into ob_reply2
 select 'cascade', replied.outcome, replied.queued_control_count,
   replied.held_without_control_count
 from private.record_reply(
@@ -3193,6 +3245,24 @@ select is((select outcome from ob_reply2 where label = 'wrong-connection'),
 select is((select outcome from ob_reply2 where label = 'wrong-address'),
   'observation_mismatch',
   'the mutation boundary independently refuses an address absent from historical ownership');
+select is((select outcome from ob_reply2 where label = 'changed-thread'),
+  'observation_mismatch',
+  'the mutation boundary refuses changed reply thread evidence');
+select is((select outcome from ob_reply2 where label = 'changed-body'),
+  'observation_mismatch',
+  'the mutation boundary refuses changed normalized reply body content');
+select is((select outcome from ob_reply2 where label = 'changed-availability'),
+  'observation_mismatch',
+  'the mutation boundary refuses changed reply content availability');
+select is((select outcome from ob_reply2 where label = 'changed-subject'),
+  'observation_mismatch',
+  'the mutation boundary refuses changed reply subject content');
+select is((select outcome from ob_reply2 where label = 'changed-sender'),
+  'observation_mismatch',
+  'the mutation boundary refuses changed normalized reply sender evidence');
+select is((select outcome from ob_reply2 where label = 'changed-address-differs'),
+  'observation_mismatch',
+  'the mutation boundary refuses changed reply address-difference evidence');
 
 select is((select outcome from ob_reply2 where label = 'cascade'), 'recorded',
   'a reply on one enrollment is recorded');
@@ -3299,7 +3369,9 @@ from private.record_sending_observation(
   (select enrollment_id from ob_slot where slot = 8), null,
   '49000000-0000-4000-8000-000000000900', null,
   'provider-campaign-8', 'ari@observation-8.example',
-  'lead.eight@example.test', null) as recorded;
+  'lead.eight@example.test', null,
+  'provider-message-8', null, 'No thanks.', false,
+  'Re: Synthetic subject', null, false) as recorded;
 
 insert into ob_reply2
 select 'linkedin', replied.outcome, replied.queued_control_count,

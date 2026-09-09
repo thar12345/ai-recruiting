@@ -425,7 +425,10 @@ describe("captureReply", () => {
 
     expect(
       calls.find(({ name }) => name === "recordReply")?.argument,
-    ).toMatchObject({ addressDiffers: true });
+    ).toMatchObject({
+      addressDiffers: true,
+      replySenderAddress: "personal@gmail.example",
+    });
   });
 
   it("reuses an existing conversation rather than creating a second", async () => {

@@ -20,6 +20,7 @@ import {
 } from "@provena/contracts";
 import {
   deriveInstantlyDeliveryKey,
+  evaluateReplyAttribution,
   planWebhookFailure,
 } from "@provena/domain";
 import { normalizeReplyContent } from "@provena/integrations/outreach/reply-content";
@@ -177,6 +178,33 @@ async function processOne(
       : parsed.value.providerCampaignId !== null
         ? { id: parsed.value.providerCampaignId, type: "campaign" as const }
         : { id: null, type: null };
+  const normalizedReply =
+    parsed.value.eventType === "reply_received"
+      ? normalizeReplyContent(parsed.value.replyText, parsed.value.replyHtml)
+      : null;
+  let replyAddressDiffers = false;
+  if (route.kind === "reply" && route.match !== null) {
+    const attribution = evaluateReplyAttribution(
+      {
+        fromAddress: parsed.value.replySenderEmail,
+        leadEmail: parsed.value.leadEmail,
+        mailboxAddress: parsed.value.mailboxAddress,
+        providerCampaignId: parsed.value.providerCampaignId,
+        providerLeadId: null,
+        provenaEnrollmentId: parsed.value.provenaEnrollmentId,
+      },
+      {
+        channel: route.match.channel === "email" ? "email" : "linkedin",
+        mailboxAddress: route.match.mailboxAddress,
+        providerCampaignInternalId: route.match.providerCampaignInternalId,
+        providerLeadId: route.match.providerLeadId,
+        sequenceEnrollmentId: route.match.sequenceEnrollmentId,
+      },
+    );
+    if (attribution.decision === "attribute") {
+      replyAddressDiffers = attribution.addressDiffers;
+    }
+  }
 
   const observation = await database.recordSendingObservation({
     conflictReason:
@@ -192,6 +220,18 @@ async function processOne(
     providerConnectionId: delivery.providerConnectionId,
     providerResourceId: providerResource.id,
     providerResourceType: providerResource.type,
+    replyContent:
+      normalizedReply === null
+        ? null
+        : {
+            addressDiffers: replyAddressDiffers,
+            bodyText: normalizedReply.bodyText,
+            contentUnavailable: normalizedReply.contentUnavailable,
+            externalMessageId: parsed.value.providerEmailId,
+            externalThreadId: parsed.value.providerThreadId,
+            replySenderAddress: parsed.value.replySenderEmail,
+            subject: parsed.value.replySubject,
+          },
     sequenceEnrollmentId: route.sequenceEnrollmentId,
     stepOrdinal: parsed.value.stepOrdinal,
     webhookInboxId: delivery.id,
@@ -201,12 +241,11 @@ async function processOne(
   let replyReasonCode: string | null = null;
   let pendingReason: string | null = null;
   if (parsed.value.eventType === "reply_received") {
-    const content = normalizeReplyContent(
-      parsed.value.replyText,
-      parsed.value.replyHtml,
-    );
+    if (normalizedReply === null) throw new Error("reply_content_invariant");
+    const content = normalizedReply;
     if (route.kind === "unattributed_inbound") {
       const reduced = await database.recordUnattributedInbound({
+        addressDiffers: replyAddressDiffers,
         bodyText: content.bodyText,
         correlationId: delivery.correlationId,
         contentUnavailable: content.contentUnavailable,

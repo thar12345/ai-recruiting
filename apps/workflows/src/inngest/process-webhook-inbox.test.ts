@@ -495,7 +495,18 @@ describe("process webhook inbox", () => {
     ];
     const result = await run();
     expect(result.result).toMatchObject({ applied: 1 });
-    expect(database.observations[0]).toMatchObject({ kind: "reply" });
+    expect(database.observations[0]).toMatchObject({
+      kind: "reply",
+      replyContent: {
+        addressDiffers: false,
+        bodyText: "Interested",
+        contentUnavailable: false,
+        externalMessageId: null,
+        externalThreadId: null,
+        replySenderAddress: "candidate@example.com",
+        subject: "Re: Senior engineer",
+      },
+    });
     expect(database.replies).toHaveLength(1);
     expect(database.replies[0]).toMatchObject({
       externalMessageId: null,
@@ -595,6 +606,13 @@ describe("process webhook inbox", () => {
     expect(result.result).toMatchObject({ unmatched: 1 });
     expect(database.observations[0]).toMatchObject({
       kind: "unattributed_inbound",
+      replyContent: {
+        addressDiffers: false,
+        bodyText: "Who is this?",
+        contentUnavailable: false,
+        externalThreadId: "provider-thread-unmatched",
+        replySenderAddress: "candidate@example.com",
+      },
       sequenceEnrollmentId: null,
     });
     expect(database.unattributed).toEqual([

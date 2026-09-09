@@ -207,6 +207,7 @@ export interface ReplyCaptureStorePort {
       providerCampaignInternalId: string;
       providerConnectionId: string;
       provenaEnrollmentId: string | null;
+      replySenderAddress: string | null;
       sequenceEnrollmentId: string;
       subject: string | null;
     }>,
@@ -319,6 +320,7 @@ export async function captureReply(
     providerCampaignInternalId: context.facts.providerCampaignInternalId,
     providerConnectionId: context.providerConnectionId,
     provenaEnrollmentId: context.evidence.provenaEnrollmentId,
+    replySenderAddress: context.evidence.fromAddress,
     sequenceEnrollmentId: context.facts.sequenceEnrollmentId,
     subject: context.reply.subject,
   });

@@ -102,6 +102,15 @@ export interface SendingWebhookStore
       sequenceEnrollmentId: string | null;
       stepOrdinal: number | null;
       webhookInboxId: string;
+      replyContent: Readonly<{
+        addressDiffers: boolean;
+        bodyText: string;
+        contentUnavailable: boolean;
+        externalMessageId: string | null;
+        externalThreadId: string | null;
+        replySenderAddress: string | null;
+        subject: string | null;
+      }> | null;
     }>,
   ) => Promise<
     Readonly<{
@@ -512,6 +521,8 @@ export function createSendingWebhookRepository(
         input.observedLeadEmail === null
           ? null
           : observedEmail(input.observedLeadEmail);
+      const carriesReplyContent =
+        input.kind === "reply" || input.kind === "unattributed_inbound";
       if (
         connectionId === null ||
         inboxId === null ||
@@ -524,6 +535,11 @@ export function createSendingWebhookRepository(
         (input.observedMailboxAddress !== null &&
           observedMailboxAddress === null) ||
         (input.observedLeadEmail !== null && observedLeadEmail === null) ||
+        carriesReplyContent !== (input.replyContent !== null) ||
+        (input.replyContent !== null &&
+          (typeof input.replyContent.addressDiffers !== "boolean" ||
+            typeof input.replyContent.bodyText !== "string" ||
+            typeof input.replyContent.contentUnavailable !== "boolean")) ||
         !shaPattern.test(input.evidenceSha256) ||
         !date(input.occurredAt) ||
         (input.conflictReason !== null &&
@@ -562,7 +578,14 @@ export function createSendingWebhookRepository(
           ${observedCampaignExternalId}::pg_catalog.text,
           ${observedMailboxAddress}::pg_catalog.text,
           ${observedLeadEmail}::pg_catalog.text,
-          ${observedEnrollmentId}::pg_catalog.uuid
+          ${observedEnrollmentId}::pg_catalog.uuid,
+          ${input.replyContent?.externalMessageId ?? null}::pg_catalog.text,
+          ${input.replyContent?.externalThreadId ?? null}::pg_catalog.text,
+          ${input.replyContent?.bodyText ?? null}::pg_catalog.text,
+          ${input.replyContent?.contentUnavailable ?? null}::pg_catalog.bool,
+          ${input.replyContent?.subject ?? null}::pg_catalog.text,
+          ${input.replyContent?.replySenderAddress ?? null}::pg_catalog.text,
+          ${input.replyContent?.addressDiffers ?? null}::pg_catalog.bool
         ) as recorded
       `,
       );

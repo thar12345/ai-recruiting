@@ -39,6 +39,7 @@ describe("sending reply repository", () => {
       providerCampaignInternalId: providerCampaignId,
       providerConnectionId,
       provenaEnrollmentId: null,
+      replySenderAddress: "candidate@example.test",
       sequenceEnrollmentId: enrollmentId,
       subject: null,
     });
@@ -65,6 +66,7 @@ describe("sending reply repository", () => {
         providerCampaignInternalId: providerCampaignId,
         providerConnectionId,
         provenaEnrollmentId: enrollmentId,
+        replySenderAddress: "candidate@example.test",
         sequenceEnrollmentId: enrollmentId,
         subject: null,
       }),
