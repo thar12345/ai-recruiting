@@ -40,6 +40,7 @@ export {
   compareStrategyContentV2,
   deriveStrategyDirectEditGroundingV1,
   deriveStrategyAgentConfirmedGroundingV1,
+  deriveStrategyExpansionConfirmedGroundingV2,
   deriveStrategyWeightLabel,
   deriveStrategyWorkspaceState,
   evaluateStrategyDirectEditV1,
@@ -70,6 +71,7 @@ export {
   strategyCriteriaSchemaVersion,
   strategyDirectEditKinds,
   strategyDirectEditReasonSourceKey,
+  strategyExpansionReasonSourceKey,
   strategyDirectEditSchemaVersion,
   strategyEmploymentFields,
   strategyEmploymentFieldsV2,
@@ -143,6 +145,21 @@ export {
   type StrategyWorkspaceInput,
   type StrategyWorkspaceState,
 } from "./strategy.ts";
+export {
+  evaluateStrategyExpansionTrigger,
+  strategyExpansionMaximumSourceReferences,
+  strategyExpansionMinimumEvidenceCoverage,
+  strategyExpansionQualifiedThreshold,
+  strategyExpansionSourceKinds,
+  strategyExpansionWarningCodes,
+  validateStrategyExpansionProposal,
+  type StrategyExpansionProposalValidation,
+  type StrategyExpansionProviderOutput,
+  type StrategyExpansionSourceKind,
+  type StrategyExpansionTrigger,
+  type StrategyExpansionTriggerInput,
+  type StrategyExpansionWarningCode,
+} from "./strategy-expansion.ts";
 export {
   canonicalStrategyAgentHistoryJson,
   canonicalStrategyChangeProposalJsonV1,

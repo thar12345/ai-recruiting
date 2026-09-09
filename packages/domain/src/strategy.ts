@@ -16,6 +16,8 @@ export const strategyDirectEditKinds = Object.freeze([
 
 export const strategyDirectEditReasonSourceKey =
   "strategy_direct_edit_reason" as const;
+export const strategyExpansionReasonSourceKey =
+  "strategy_expansion_confirmation_reason" as const;
 
 export const strategyAgentInputMaximumUtf8Bytes = 900_000 as const;
 export const strategyAgentInputMaximumCodePoints = 250_000 as const;
@@ -372,7 +374,8 @@ export type StrategyCreationChannel =
   | "agent_confirmed"
   | "brain_generation"
   | "compatibility_review"
-  | "direct_edit";
+  | "direct_edit"
+  | "expansion_confirmed";
 
 export type StrategyValidationErrorCode =
   | "strategy_agent_history_invalid"
@@ -2352,13 +2355,14 @@ export function evaluateStrategyDirectEditV1(
 }
 
 function strategyContentItems(
-  content: StrategyContentV1,
+  content: StrategyContentV1 | StrategyContentV2,
 ): ReadonlyMap<string, unknown> {
   const items = new Map<string, unknown>();
-  for (const leaf of collectLeavesFromDocument(content.filters.root)) {
+  const filters = content.filters as StrategyFiltersV1;
+  for (const leaf of collectLeavesFromDocument(filters.root)) {
     items.set(`filters\u0000${leaf.id}`, leaf);
   }
-  for (const constraint of content.filters.hardConstraints) {
+  for (const constraint of filters.hardConstraints) {
     if (constraint.kind === "same_employment_hard") {
       for (const leaf of collectLeavesFromPredicate(constraint.predicate)) {
         items.set(`filters\u0000${leaf.id}`, leaf);
@@ -2391,25 +2395,35 @@ export async function checksumStrategyAgentMemberMessage(
 
 async function deriveStrategyHumanGroundingV1(
   input: Readonly<{
-    baseContent: StrategyContentV1;
+    baseContent: StrategyContentV1 | StrategyContentV2;
     baseGrounding: StrategyGroundingManifestV1;
-    editedContent: StrategyContentV1;
+    editedContent: StrategyContentV1 | StrategyContentV2;
     reason: unknown;
   }>,
   source: Readonly<{
-    creationChannel: "agent_confirmed" | "direct_edit";
+    creationChannel: "agent_confirmed" | "direct_edit" | "expansion_confirmed";
     sourceKey: string;
     sourceKind: "human_reason" | "member_message";
   }>,
 ): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
-  const base = normalizeStrategyContentV1(input.baseContent);
+  const usesV2 = input.baseContent.filters.schemaVersion === 2;
+  const base = usesV2
+    ? normalizeStrategyContentV2(input.baseContent)
+    : normalizeStrategyContentV1(input.baseContent);
   if (!base.ok) return base;
-  const edited = normalizeStrategyContentV1(input.editedContent);
+  const edited = usesV2
+    ? normalizeStrategyContentV2(input.editedContent)
+    : normalizeStrategyContentV1(input.editedContent);
   if (!edited.ok) return edited;
-  const grounding = normalizeStrategyGroundingManifestV1(
-    input.baseGrounding,
-    base.value,
-  );
+  const grounding = usesV2
+    ? normalizeStrategyGroundingManifestV2(
+        input.baseGrounding,
+        base.value as StrategyContentV2,
+      )
+    : normalizeStrategyGroundingManifestV1(
+        input.baseGrounding,
+        base.value as StrategyContentV1,
+      );
   if (!grounding.ok) return grounding;
   const reason = normalizeStrategyReason(input.reason);
   if (reason === null) return invalid("strategy_reason_invalid", "reason");
@@ -2446,14 +2460,21 @@ async function deriveStrategyHumanGroundingV1(
         ]),
     });
   });
-  return normalizeStrategyGroundingManifestV1(
-    Object.freeze({
-      entries: Object.freeze(entries),
-      schemaVersion: strategyGroundingSchemaVersion,
-    }),
-    edited.value,
-    source.creationChannel,
-  );
+  const manifest = Object.freeze({
+    entries: Object.freeze(entries),
+    schemaVersion: strategyGroundingSchemaVersion,
+  });
+  return usesV2
+    ? normalizeStrategyGroundingManifestV2(
+        manifest,
+        edited.value as StrategyContentV2,
+        source.creationChannel,
+      )
+    : normalizeStrategyGroundingManifestV1(
+        manifest,
+        edited.value as StrategyContentV1,
+        source.creationChannel,
+      );
 }
 
 /** Copy byte-stable item lineage and attribute every changed/new item to reason. */
@@ -2494,6 +2515,22 @@ export async function deriveStrategyAgentConfirmedGroundingV1(
       sourceKind: "member_message",
     },
   );
+}
+
+/** Preserve unchanged lineage and attribute only accepted expansion changes. */
+export async function deriveStrategyExpansionConfirmedGroundingV2(
+  input: Readonly<{
+    baseContent: StrategyContentV2;
+    baseGrounding: StrategyGroundingManifestV1;
+    editedContent: StrategyContentV2;
+    reason: unknown;
+  }>,
+): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
+  return deriveStrategyHumanGroundingV1(input, {
+    creationChannel: "expansion_confirmed",
+    sourceKey: strategyExpansionReasonSourceKey,
+    sourceKind: "human_reason",
+  });
 }
 
 export type StrategyBlockProposalV1 = Readonly<{

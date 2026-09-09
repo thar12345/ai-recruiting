@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact twenty-function A2/A3/A4/generic/Instantly registry contract including sending provisioning, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
-**Last updated:** September 4, 2026
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact 32-function generic/A2/A3/A4/A5/Instantly registry contract, provider-safe A5 Search/scoring/import/Strategy-expansion recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Reviewed A4 and A5 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent. No hosted A5 provider was activated or called. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Last updated:** September 9, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -502,14 +502,15 @@ releases with compatible predecessors.
 
 ## Runbook: outbox/inbox backlog
 
-1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health. Four mutually exclusive one-minute dispatchers own generic, A2 Role Brain, A3 Company Brain, and A4 Strategy rows. Each uses `concurrency: 1`, batches of 50 under a 300-second lease, and a 200-second run budget; sanitized dispatch logs carry only the outbox ID, event name, outcome, and error code.
-2. Pause bulk functions first; preserve interactive and recovery capacity. To stop one lane, pause only its dispatcher in the Inngest dashboard (`dispatch-outbox-v1`, `dispatch-a2-outbox-v1`, `dispatch-a3-company-brain-outbox-v1`, or `dispatch-a4-strategy-outbox-v1`); rows stay pending and existing leases expire on their own. Resume from the same place.
+1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health. Five mutually exclusive one-minute dispatchers own generic, A2 Role Brain, A3 Company Brain, A4 Strategy, and A5 sourcing rows. Each uses `concurrency: 1`, batches of 50 under a 300-second lease, and a 200-second run budget; sanitized dispatch logs carry only the outbox ID, event name, outcome, and error code.
+2. Pause bulk functions first; preserve interactive and recovery capacity. To stop one lane, pause only its dispatcher in the Inngest dashboard (`dispatch-outbox-v1`, `dispatch-a2-outbox-v1`, `dispatch-a3-company-brain-outbox-v1`, `dispatch-a4-strategy-outbox-v1`, or `dispatch-a5-sourcing-outbox-v1`); rows stay pending and existing leases expire on their own. Resume from the same place.
 3. If wakes are failing, invoke the affected lane's dispatcher once against the
    environment's API: `dispatch-outbox-v1` for generic rows,
    `dispatch-a2-outbox-v1` for Role Brain rows,
-   `dispatch-a3-company-brain-outbox-v1` for Company Brain rows, or
-   `dispatch-a4-strategy-outbox-v1` for Strategy rows. For example, run
-   `inngest api invoke-function provena-workflows dispatch-a4-strategy-outbox-v1 --data '{}'`.
+   `dispatch-a3-company-brain-outbox-v1` for Company Brain rows,
+   `dispatch-a4-strategy-outbox-v1` for Strategy rows, or
+   `dispatch-a5-sourcing-outbox-v1` for sourcing rows. For example, run
+   `inngest api invoke-function provena-workflows dispatch-a5-sourcing-outbox-v1 --data '{}'`.
    Do not mark rows published. The run's output counts what it claimed,
    published, retried, and dead-lettered.
 4. Reclaim only expired leases through protected functions. Never clear another live claim token. Locally, `pnpm test:worker-foundation` proves the claim/publish/fail path against the real roles and `pnpm test:integration` proves a row goes `pending → succeeded` through the real function; run them before trusting a code fix.
@@ -529,17 +530,15 @@ releases with compatible predecessors.
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (twenty functions: the
-   mutually exclusive generic, A2, A3, and A4 dispatch lanes;
-   `provision-role-sending-v1`; `reconcile-provider-v1`;
-   `infrastructure-canary`; the two Role Brain generators, Company Brain
-   generator, Strategy generator, Strategy agent, and `draft-campaign-copy-v1`
-   with their six `-failure` handlers; and the Company Brain refresh scheduler), unpause and invoke the
-   affected dispatcher once, bound concurrency to prevent a provider burst, and
-   watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the
-   registry, generic dispatch, no-key provisioning and reconcile, and
-   real-database Role Brain generation/diff, Company Brain retry, and A4 paths
-   with test-only fakes locally.
+5. When service returns, sync the exact 32-function registry: five mutually
+   exclusive dispatchers; the canary; two Role Brain generators; Company Brain,
+   Strategy, Strategy-agent and campaign-copy workers; enrichment parent/child;
+   bounded Search, Candidate-import, Candidate-scoring, Strategy-expansion and
+   A5 recovery workers; ten derived failure handlers; the Company Brain refresh
+   scheduler; Instantly reconciler; and sending provisioner. Unpause and invoke
+   the affected dispatcher once, bound concurrency to prevent a provider burst,
+   and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces
+   the registry and provider-free workflow paths locally with injected fakes.
 
 ### A4 provider activation preflight
 
@@ -1037,9 +1036,46 @@ default, so registration alone cannot make an OpenAI call.
    `evaluate-sourcing-result-v1`, then pausing `recover-a5-sourcing-v1` if new
    delivery must stop. Preserve delivery attempts, completion revisions, cost
    policies, prompt versions, attempts, evaluations and criterion evidence so
-   the same durable work remains auditable and recoverable. The A5-12 follow-up
-   is deliberately unavailable; do not synthesize an expansion event during
-   recovery.
+   the same durable work remains auditable and recoverable. Do not synthesize a
+   Strategy-expansion event during recovery; only the exact protected A5-12
+   request may create one from an eligible immutable completion revision.
+
+### Strategy expansion safe-state triage
+
+A5-12 can propose a human-confirmed Strategy after a thin, fully scored Crust
+completion. The version-1 prompt is inactive and
+`A5_STRATEGY_EXPANSION_AI_ENABLED` is unset by default, so the registered worker
+cannot reach OpenAI in the checked configuration.
+
+1. Treat an inactive prompt or `configuration_unavailable` as the expected safe
+   state until an approved release explicitly activates the capability. A key
+   and gate do not bypass prompt admission, exact completion eligibility, or
+   Strategy/Brain freshness. Do not activate either as a diagnostic.
+2. The latest successful, fully scored Crust completion qualifies only below
+   twenty historically qualified Tier 1/2 results. No eligible rows or median
+   positive-criterion evidence coverage below fifty percent produces a durable
+   manual-review explanation and no AI run/outbox event. Imports never qualify.
+3. Inspect only protected status, immutable completion/count checksum, opaque
+   proposal/run identifiers, and safe failure codes. Strategy/Brain contents,
+   full after-state, prompts, claim tokens, provider output and raw errors must
+   not enter logs, alerts or tickets.
+4. The claim lease is two minutes. A live claim makes transport retry return to
+   admission without a second OpenAI call. If a processing claim expires, the
+   database fails the proposal closed as `provider_call_ambiguous`; never clear
+   or replace its claim to call again.
+5. `generate-strategy-expansion-v1-failure` accepts only the failed main run's
+   exact event and workflow run ID. It records `workflow_retries_exhausted` and
+   leaves manual Strategy editing available. Preserve the AI run, proposal,
+   outbox row and failure evidence; do not reopen or rewrite them.
+6. To stop new work, clear `A5_STRATEGY_EXPANSION_AI_ENABLED`, pause
+   `generate-strategy-expansion-v1`, and, if publication itself must stop, pause
+   only `dispatch-a5-sourcing-outbox-v1`. Committed intent remains authoritative.
+7. Confirmation or rejection must use the active-Member protected command with
+   the exact base, checksum, reason and any required firm-constraint warning
+   acknowledgement. A stale proposal must be reloaded. Confirmation creates an
+   unapproved Strategy version; it never starts a Run. Then require exact-current
+   Strategy approval, the future A5-13 feedback review, approval of any resulting
+   Strategy change, and a separate explicit Run request.
 
 ### Candidate Import safe-state triage
 
@@ -1080,8 +1116,9 @@ Campaign-copy drafting uses the workflows-only `OPENAI_API_KEY`; follow the
 Without that credential, `draft-campaign-copy-v1` fails closed as
 `configuration_unavailable`.
 
-The Role Brain, Company Brain, Strategy generation, and Strategy agent adapters
-share one sanitized status/code classifier. It follows the current
+The Role Brain, Company Brain, Strategy generation/agent, Candidate-scoring, and
+Strategy-expansion adapters share one sanitized status/code classifier. It
+follows the current
 [OpenAI API error guide](https://developers.openai.com/api/docs/guides/error-codes):
 
 | Safe code                        | Evidence used                                                                 | Retry and operator action                                                                                 |

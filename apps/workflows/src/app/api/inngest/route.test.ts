@@ -174,7 +174,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 41,
+      function_count: 43,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -210,7 +210,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the thirty-eight function ids the deploy workflows assert", async () => {
+  it("registers exactly the forty function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -263,6 +263,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
+        ["provena-workflows-generate-strategy-expansion-v1", 1],
+        ["provena-workflows-generate-strategy-expansion-v1-failure", 1],
         ["provena-workflows-generate-strategy-v1", 1],
         ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],

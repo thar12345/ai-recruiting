@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   agentSlot: vi.fn(),
+  expansionSlot: vi.fn(),
   historySlot: vi.fn(),
   importSlot: vi.fn(),
   requireMember: vi.fn(),
@@ -29,6 +30,15 @@ vi.mock("@/features/roles/candidate-import/candidate-import-slot", () => ({
   CandidateImportSlot: (props: Readonly<{ roleId: string }>) => {
     mocks.importSlot(props);
     return <div>persisted candidate imports</div>;
+  },
+}));
+vi.mock("@/features/roles/strategy-expansion/strategy-expansion-panel", () => ({
+  StrategyExpansionPanelSkeleton: () => <div>strategy expansion loading</div>,
+}));
+vi.mock("@/features/roles/strategy-expansion/strategy-expansion-slot", () => ({
+  StrategyExpansionSlot: (props: Readonly<{ roleId: string }>) => {
+    mocks.expansionSlot(props);
+    return <div>persisted strategy expansion</div>;
   },
 }));
 vi.mock("@/features/roles/sourcing-run/sourcing-run-slot", () => ({
@@ -80,6 +90,7 @@ vi.mock("@/features/roles/strategy/sourcing-boundaries", () => ({
     children: ReactNode;
     kind:
       | "agent"
+      | "expansion"
       | "history"
       | "import"
       | "preview"
@@ -95,6 +106,7 @@ describe("RoleSourcingPage", () => {
   beforeEach(() => {
     mocks.requireMember.mockReset().mockResolvedValue({});
     mocks.importSlot.mockReset();
+    mocks.expansionSlot.mockReset();
     mocks.runSlot.mockReset();
     mocks.historySlot.mockReset();
     mocks.resultsSlot.mockReset();
@@ -117,6 +129,7 @@ describe("RoleSourcingPage", () => {
     expect(mocks.agentSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.runSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.importSlot).toHaveBeenCalledWith({ roleId });
+    expect(mocks.expansionSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.historySlot).toHaveBeenCalledWith({
       roleId,
       selectedRunId: null,
@@ -140,6 +153,9 @@ describe("RoleSourcingPage", () => {
     const strategy = screen.getByRole("region", { name: "strategy boundary" });
     const agent = screen.getByRole("region", { name: "agent boundary" });
     const history = screen.getByRole("region", { name: "history boundary" });
+    const expansion = screen.getByRole("region", {
+      name: "expansion boundary",
+    });
     const imports = screen.getByRole("region", { name: "import boundary" });
     const run = screen.getByRole("region", { name: "run boundary" });
     const surface = screen.getByRole("region", { name: "surface boundary" });
@@ -161,6 +177,9 @@ describe("RoleSourcingPage", () => {
       within(history).getByText("persisted sourcing history"),
     ).toBeVisible();
     expect(
+      within(expansion).getByText("persisted strategy expansion"),
+    ).toBeVisible();
+    expect(
       within(surface).getByText("persisted sourcing results"),
     ).toBeVisible();
     const boundaries = screen.getAllByRole("region");
@@ -170,6 +189,9 @@ describe("RoleSourcingPage", () => {
       boundaries.indexOf(history),
     );
     expect(boundaries.indexOf(history)).toBeLessThan(
+      boundaries.indexOf(expansion),
+    );
+    expect(boundaries.indexOf(expansion)).toBeLessThan(
       boundaries.indexOf(surface),
     );
     expect(view.container.firstElementChild).toHaveClass(

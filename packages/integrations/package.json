@@ -22,6 +22,7 @@
     "./strategy": "./src/strategy/unavailable-strategy-generator.ts",
     "./strategy/openai": "./src/strategy/openai-strategy.ts",
     "./strategy/openai-agent": "./src/strategy/openai-strategy-agent.ts",
+    "./strategy/openai-expansion": "./src/strategy/openai-strategy-expansion.ts",
     "./sourcing/openai": "./src/sourcing/openai-candidate-scorer.ts",
     "./crust": {
       "types": "./src/crust/index.ts",

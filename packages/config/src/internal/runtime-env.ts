@@ -65,6 +65,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
   "SENDING_RELEASE_ENABLED",
   "A5_CANDIDATE_SCORING_AI_ENABLED",
+  "A5_STRATEGY_EXPANSION_AI_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -118,6 +119,7 @@ const workflowsSchema = z.object({
   SND06_INACTIVE_CAMPAIGN_ENABLED: optionalEnabledSchema,
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
   A5_CANDIDATE_SCORING_AI_ENABLED: optionalEnabledSchema,
+  A5_STRATEGY_EXPANSION_AI_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -174,6 +176,7 @@ export interface WorkflowsConfig {
   readonly snd06InactiveCampaignEnabled: boolean;
   readonly sendingReleaseEnabled: boolean;
   readonly a5CandidateScoringAiEnabled: boolean;
+  readonly a5StrategyExpansionAiEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -430,6 +433,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
     A5_CANDIDATE_SCORING_AI_ENABLED:
       environment.A5_CANDIDATE_SCORING_AI_ENABLED,
+    A5_STRATEGY_EXPANSION_AI_ENABLED:
+      environment.A5_STRATEGY_EXPANSION_AI_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -605,6 +610,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
     a5CandidateScoringAiEnabled: parsed.A5_CANDIDATE_SCORING_AI_ENABLED === "1",
+    a5StrategyExpansionAiEnabled:
+      parsed.A5_STRATEGY_EXPANSION_AI_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

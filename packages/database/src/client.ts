@@ -89,6 +89,9 @@ import type {
   StrategyAgentProposalCommandStore,
   StrategyAgentStore,
   StrategyConversationReadStore,
+  StrategyExpansionCommandStore,
+  StrategyExpansionReadStore,
+  StrategyExpansionWorkerStore,
   StrategyCompatibilityReviewStore,
   StrategyGenerationCommandStore,
   StrategyGenerationStore,
@@ -224,6 +227,7 @@ import {
 import { createStrategyReadinessRepository } from "./strategy-readiness-repository.ts";
 import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
+import { createStrategyExpansionRepository } from "./strategy-expansion-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
 import { createSourcingEvaluationRepository } from "./sourcing-evaluation-repository.ts";
 import { createSourcingBatchRepository } from "./sourcing-batch-repository.ts";
@@ -364,6 +368,9 @@ export interface Database
     StrategyAgentProposalCommandStore,
     StrategyAgentStore,
     StrategyConversationReadStore,
+    StrategyExpansionCommandStore,
+    StrategyExpansionReadStore,
+    StrategyExpansionWorkerStore,
     StrategyCompatibilityReviewStore,
     StrategyExecutionReadinessStore,
     StrategyGenerationCommandStore,
@@ -731,6 +738,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const strategyExpansion = createStrategyExpansionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const sourcingRuns = createSourcingRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -932,6 +943,24 @@ export function createDatabase(
       }
       return strategyAgent.completeStrategyAgentTurn(...arguments_);
     },
+    settleStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionWorkerStore["settleStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyExpansion.settleStrategyExpansion(...arguments_);
+    },
+    deadLetterStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionWorkerStore["deadLetterStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyExpansion.deadLetterStrategyExpansion(...arguments_);
+    },
     confirm: async (
       ...arguments_: Parameters<StrategyAgentProposalCommandStore["confirm"]>
     ) => {
@@ -939,6 +968,23 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyAgent.confirm(...arguments_);
+    },
+    confirmStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionCommandStore["confirmStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.confirmStrategyExpansion(...arguments_);
+    },
+    claimStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionWorkerStore["claimStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyExpansion.claimStrategyExpansion(...arguments_);
     },
     deadLetterStrategyGeneration: async (
       ...arguments_: Parameters<
@@ -2847,6 +2893,14 @@ export function createDatabase(
       }
       return strategyWorkspace.loadWorkspace(...arguments_);
     },
+    loadStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionReadStore["loadStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.loadStrategyExpansion(...arguments_);
+    },
     startCompanyBrainGeneration: async (
       ...arguments_: Parameters<
         CompanyBrainRecoveryPort["startCompanyBrainGeneration"]
@@ -2928,6 +2982,14 @@ export function createDatabase(
         ...arguments_,
       );
     },
+    requestStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionCommandStore["requestStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.requestStrategyExpansion(...arguments_);
+    },
     reject: async (
       ...arguments_: Parameters<StrategyAgentProposalCommandStore["reject"]>
     ) => {
@@ -2935,6 +2997,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyAgent.reject(...arguments_);
+    },
+    rejectStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionCommandStore["rejectStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.rejectStrategyExpansion(...arguments_);
     },
     retryTurn: async (
       ...arguments_: Parameters<StrategyAgentCommandStore["retryTurn"]>

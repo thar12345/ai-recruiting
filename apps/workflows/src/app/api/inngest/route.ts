@@ -41,6 +41,7 @@ import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
 import { createExecuteCandidateImport } from "../../../inngest/execute-candidate-import";
 import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
+import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createGenerateStrategy } from "../../../inngest/generate-strategy";
@@ -83,6 +84,7 @@ import {
 import { createSourcingProfessionalSearchProvider } from "../../../lib/sourcing-professional-search";
 import { createCandidateImportLookupProvider } from "../../../lib/candidate-import-lookup";
 import { createSourcingAiPorts } from "../../../lib/sourcing-ai";
+import { createStrategyExpansionAiPort } from "../../../lib/strategy-expansion-ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -169,6 +171,7 @@ function createHandlers(config: WorkflowsConfig) {
   const sourcingSearch = createSourcingProfessionalSearchProvider();
   const candidateImportLookup = createCandidateImportLookupProvider();
   const sourcingAi = createSourcingAiPorts(config);
+  const strategyExpansionAi = createStrategyExpansionAiPort(config);
   return {
     database,
     handlers: serve({
@@ -191,6 +194,7 @@ function createHandlers(config: WorkflowsConfig) {
         createExecuteSourcingRun(client, database, sourcingSearch),
         createExecuteCandidateImport(client, database, candidateImportLookup),
         createEvaluateSourcingResult(client, database, sourcingAi.scorer),
+        createGenerateStrategyExpansion(client, database, strategyExpansionAi),
         createRecoverA5Sourcing(client, database),
         createReconcileProvider(
           client,

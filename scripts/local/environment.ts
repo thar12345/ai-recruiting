@@ -62,6 +62,7 @@ export function createLocalEnvironmentBundle(
     A4_STRATEGY_AGENT_AI_ENABLED: "",
     SND06_INACTIVE_CAMPAIGN_ENABLED: "",
     A5_CANDIDATE_SCORING_AI_ENABLED: "",
+    A5_STRATEGY_EXPANSION_AI_ENABLED: "",
     INSTANTLY_API_KEY: "",
     INSTANTLY_WEBHOOK_SECRET: "",
   } as const;
@@ -80,6 +81,7 @@ export function createLocalEnvironmentBundle(
       A4_STRATEGY_AGENT_AI_ENABLED: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       A5_CANDIDATE_SCORING_AI_ENABLED: "",
+      A5_STRATEGY_EXPANSION_AI_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_WEBHOOK_SECRET: "",
     },

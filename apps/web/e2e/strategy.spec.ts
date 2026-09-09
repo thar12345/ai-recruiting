@@ -1122,6 +1122,9 @@ test.describe("persisted Strategy workspace", () => {
     const log = panel.getByRole("log", { name: agent.log.label });
     await composer.fill("Keep the current Criteria after normalization.");
     await composer.press("Control+Enter");
+    await expect(
+      panel.getByText(agent.turn.status.pending.title, { exact: true }),
+    ).toBeVisible();
     const noChange = await settleLatestStrategyAgentTurn(
       fixture.roleId,
       "normalized_no_change",
@@ -1158,6 +1161,9 @@ test.describe("persisted Strategy workspace", () => {
 
     await composer.fill("Raise early-stage experience for review.");
     await composer.press("Control+Enter");
+    await expect(
+      panel.getByText(agent.turn.status.pending.title, { exact: true }),
+    ).toBeVisible();
     const proposed = await settleLatestStrategyAgentTurn(
       fixture.roleId,
       "proposed_change",

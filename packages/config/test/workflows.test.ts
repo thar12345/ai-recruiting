@@ -11,6 +11,7 @@ const workflowsConfigKeys = [
   "a4StrategyAgentAiEnabled",
   "a4StrategyGenerationAiEnabled",
   "a5CandidateScoringAiEnabled",
+  "a5StrategyExpansionAiEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -46,6 +47,7 @@ describe("workflows environment", () => {
       a4StrategyAgentAiEnabled: false,
       a4StrategyGenerationAiEnabled: false,
       a5CandidateScoringAiEnabled: false,
+      a5StrategyExpansionAiEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
       appVersion: "0123456789abcdef0123456789abcdef01234567",
@@ -168,6 +170,34 @@ describe("workflows environment", () => {
           A4_STRATEGY_AGENT_AI_ENABLED: value,
         }),
       ).toThrow(/A4_STRATEGY_AGENT_AI_ENABLED/);
+    },
+  );
+
+  it("defaults the A5 expansion gate off and accepts only the exact enabled value", () => {
+    const absent = parseWorkflowsEnv(hostedWorkflowsEnv);
+    const empty = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_STRATEGY_EXPANSION_AI_ENABLED: "",
+    });
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_STRATEGY_EXPANSION_AI_ENABLED: "1",
+    });
+
+    expect(absent.a5StrategyExpansionAiEnabled).toBe(false);
+    expect(empty.a5StrategyExpansionAiEnabled).toBe(false);
+    expect(enabled.a5StrategyExpansionAiEnabled).toBe(true);
+  });
+
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects the non-literal A5 expansion gate value %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          A5_STRATEGY_EXPANSION_AI_ENABLED: value,
+        }),
+      ).toThrow(/A5_STRATEGY_EXPANSION_AI_ENABLED/);
     },
   );
 

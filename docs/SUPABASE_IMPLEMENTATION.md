@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy and A5's run request, bounded Search, safe surfacing and provider-neutral single-candidate scoring boundary are checked. A5 batch evaluation/recovery, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, and feature-owned protected slices through A5's Run request, bounded Search, safe surfacing, batch scoring/recovery, results, Candidate imports, and human-confirmed Strategy expansion are checked. Search, import lookup, scoring, and expansion provider execution remain unavailable by default; hosted Auth/provider activation, production/recovery projects, and the first hosted recovery drill are not available.<br>
 **Last updated:** September 9, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
@@ -31,6 +31,17 @@ hosted Google or OpenAI providers are not activated by these migrations. Other
 protected recruiting commands, providers, workflows, and mutations still ship
 with their owning full-stack feature.
 
+A5 now owns immutable Run requests and completion revisions, bounded
+Search/identity/safety/evaluation state, protected progress and result reads,
+Candidate imports, and Strategy expansion. Revision `20260909150000` derives
+expansion eligibility from one immutable completion revision, extends the
+precreated proposal table with exact completion/Strategy/Brain/prompt pins and
+claim/action fences, and grants only seven protected web/worker functions. A
+confirmed proposal appends an unapproved schema-v2 Strategy version and one
+Feedback Event; a sparse-evidence outcome, rejection, replay, stale result, or
+no-change path does not create a Strategy version. The prompt is seeded
+inactive, so applying the migration cannot invoke OpenAI.
+
 The P5 seed fixes immutable generation v1 ID
 `a4000000-0000-4000-8000-000000000003` and agent v1 ID
 `a4000000-0000-4000-8000-000000000004`. The refinement fixes reviewed
@@ -59,8 +70,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 86 uniquely versioned migrations through
-`20260909140000`; the interleaved September 4 sending, A4, campaign, Role Brain
+The current checked inventory contains 87 uniquely versioned migrations through
+`20260909150000`; the interleaved September 4 sending, A4, campaign, Role Brain
 recovery and September 8–9 A5 migrations retain their distinct revision rows.
 
 ```text
@@ -169,7 +180,8 @@ supabase/
 │   ├── 20260909010000_activate_candidate_scoring.sql
 │   ├── 20260909120000_finish_sourcing_batches.sql
 │   ├── 20260909130000_show_sourcing_run_results.sql
-│   └── 20260909140000_candidate_imports.sql
+│   ├── 20260909140000_candidate_imports.sql
+│   └── 20260909150000_strategy_expansion.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -208,7 +220,8 @@ supabase/
 │   ├── 57_candidate_scoring.test.sql
 │   ├── 58_sourcing_batch_recovery.test.sql
 │   ├── 59_sourcing_run_results.test.sql
-│   └── 60_candidate_imports.test.sql
+│   ├── 60_candidate_imports.test.sql
+│   └── 61_strategy_expansion.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -237,6 +250,7 @@ packages/database/
     ├── strategy-agent-repository.ts # fenced Strategy agent worker adapter
     ├── strategy-readiness-repository.ts # worker-only exact approved read
     ├── strategy-review-repository.ts # Member edit/approval adapter
+    ├── strategy-expansion-repository.ts # protected request/read/action and worker claim/settle/dead-letter adapter
     ├── strategy-workspace-repository.ts # protected Strategy workspace read
     ├── schema-compatibility.ts        # compiled inclusive revision range
     ├── sourcing-batch-repository.ts  # A5 delivery/recovery/progress/control adapter
@@ -509,31 +523,24 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and worker minimum are `20260908063000`, adding SND-15's
-fair history candidate read and fenced webhook state persistence after SND-07's
-durable sending-day authorization runner and M12's webhook intake, observations,
-provisional enrollment conversation, and reply handoff. A worker carrying these
-processors against an older database would fail on missing functions or relations
-rather than refuse to start. The database runtime floor
-stays at `20260908022000`, the campaign-sequence audit revision: that floor is the
-opposite direction — the oldest application this schema tolerates — and M12 is
-additive, so an older worker is not broken by it, it simply does not drain the
-inbox, which is what durable intake exists to survive. That revision adds the
-campaign-sequence audit, exact restoration read, and corrected copy-draft
-outcome contracts. The web minimum remains `20260908024000`, which adds the
-published HeyReach export count after immutable export
-commit/replay/download and same-snapshot Members history. The earlier
-`20260907085155` adds the protected Crust
-discovery lease, observation, billing stop and Settings summary, and
-`20260907053807` adds fenced Contact Enrichment work and atomic settlement. The web also retains the `20260907051537` Launch
-email-eligible operand and exact six-status count shape. Protected publication and scoped snapshot reads remain at
-`20260907023923`. The intervening `20260907045029` adds the inactive
-Strategy generation v6 Filter-coverage refinement without changing those read
-contracts. Role Brain diff claims,
-completion, and failure require a stored UUID fence and fixed 120-second lease.
-The web runtime also requires the exact-terminal retry command and recovery
-projection. The worker-fencing revision revokes prior unfenced
-signatures, so pause A2 diff work during a schema/runtime rollout or rollback.
+The checked maximum is `20260909150000`. Both the web and worker runtime minima
+advance to that revision because this application build calls the new protected
+Strategy-expansion functions and registers its worker. The database compatibility
+floor remains `20260908022000`, the campaign-sequence audit revision; the
+A5 migrations are additive and do not prohibit an older compatible runtime.
+Revision `20260909150000` adds the exact completion-pinned proposal contract,
+protected web request/read/confirm/reject functions, worker claim/settle/dead-letter
+functions, inactive prompt, and `expansion_confirmed` Strategy provenance. Role
+Brain diff claims, completion, and failure still require a stored UUID fence and
+fixed 120-second lease. During rollout, keep both new application candidates
+behind readiness until the database reaches the checked head.
+The worker-fencing revision still revokes prior unfenced Role Brain diff signatures,
+so pause A2 diff work during a schema/runtime rollout or rollback.
+
+The earlier SND-15 revision `20260908063000` retains its fair history candidate
+read and fenced webhook state persistence, following the SND-07 durable
+sending-day authorization runner and M12 webhook intake, observations,
+provisional enrollment conversation, and reply handoff.
 These are repository compatibility declarations, not evidence that a migration
 was applied to a hosted project.
 
@@ -897,7 +904,7 @@ High-risk operations use typed wrappers over schema-qualified protected function
   `private.approve_strategy(...)`
 - Worker-only `private.load_approved_strategy_for_sourcing(...)`; the companion
   `private.lock_current_approved_strategy_for_sourcing(...)` has no direct
-  runtime grant and is reserved for a future protected A5 transaction
+  runtime grant and is used only inside protected A5 transactions
 - Worker-only `private.register_strategy_workflow_run(...)`,
   `private.claim_strategy_generation(...)`,
   `private.load_strategy_generation_input(...)`,
@@ -906,6 +913,13 @@ High-risk operations use typed wrappers over schema-qualified protected function
   `private.fail_strategy_generation(...)`,
   `private.dead_letter_strategy_generation(...)`, and
   `private.recover_strategy_work(...)`
+- Web-only `private.request_strategy_expansion(...)`,
+  `private.confirm_strategy_expansion(...)`,
+  `private.reject_strategy_expansion(...)`, and
+  `private.load_strategy_expansion_workspace(...)`
+- Worker-only `private.claim_strategy_expansion(...)`,
+  `private.settle_strategy_expansion(...)`, and
+  `private.dead_letter_strategy_expansion(...)`
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -1425,6 +1439,18 @@ Create the reusable infrastructure foundation in this order:
     creates no provider effect, and performs no provider or hosted call. The
     preceding `20260908062000` remains owned by SND-07/PR #369 and must be
     integrated before this correction merges.
+45. the Strategy expansion revision `20260909150000`, activating one exact
+    completion/base proposal per successful thin Crust Run. It classifies
+    fewer-than-twenty qualified results only after scoring completes, records
+    sparse evidence without AI work, and adds fenced worker
+    claim/settle/dead-letter plus active-Member request/read/confirm/reject
+    functions. An expired processing claim fails closed as
+    `provider_call_ambiguous`, while exact workflow exhaustion records
+    `workflow_retries_exhausted`. Confirmation preserves
+    unchanged item lineage and appends one unapproved `expansion_confirmed`
+    Strategy version plus one Feedback Event. MAX, web minimum, and worker
+    minimum advance to this revision; the database runtime floor remains the campaign-sequence audit revision.
+    Its OpenAI prompt is inactive and no hosted/provider state changes.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

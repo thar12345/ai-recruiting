@@ -560,17 +560,39 @@ most one immutable Strategy version and one Feedback Event; reject, replay,
 stale, and no-op paths produce neither. Confirmation preserves every unchanged
 item's inherited provenance and attributes only new or changed items to the
 originating Member message. The page now keeps Strategy, persisted Sourcing Run
-summaries and safe result pages in independent loading boundaries. An active
-Member can explicitly activate a Draft Role and request one exact approved-
-Strategy Run; the request, bounded Search receipt, canonical professional
-snapshots, exclusions, contact-safety proofs and eligible evaluation intents
-are durable. Production Search remains unavailable until its acceptance gate,
-while tests inject a fake provider. The single-candidate scoring operation now
-validates a bounded professional-only snapshot against every non-hard Criterion
-and computes score, tier and evidence coverage in fixed-point code behind an
-inactive prompt and default-off runtime gate. A5-09 still owns evaluator event
-fanout, recovery and Run completion, so no production batch scoring starts from
-this page. Candidate imports and review mutations remain unmistakably disabled.
+summaries, safe result pages, Candidate imports and Strategy expansion in
+independent loading boundaries. An active Member can explicitly activate a
+Draft Role and request one exact approved-Strategy Run; the request, bounded
+Search receipt, canonical professional snapshots, exclusions, contact-safety
+proofs and eligible evaluation intents are durable. Production Search remains
+unavailable until its acceptance gate, while tests inject a fake provider. The
+batch evaluator and bounded recovery path deliver exact work identities, reuse
+the single-candidate paid-call fence, append immutable completion revisions,
+and expose exact-state Retry missing, Close with failures and Cancel controls.
+Scoring remains behind an inactive prompt and independent default-off gate.
+
+Candidate imports commit at most fifty explicitly selected private rows and one
+import-sourced Run before their IDs-only worker intent. Accepted evidence enters
+the same safety, evaluation and result pipeline; URL-only lookup remains a
+zero-dispatch A5-15 blocker. Imports neither trigger expansion nor satisfy the
+feedback prerequisite for a later Crust Run.
+
+For the latest successful, fully scored Crust completion, fewer than twenty
+qualified Tier 1/2 results can expose a bounded Strategy expansion request.
+Median positive-criterion evidence coverage below fifty percent, or no eligible
+evidence, yields manual review without an AI call. The request pins the exact
+completion/checksum, approved schema-v2 Strategy and Brain versions. A fenced
+worker validates one complete proposed after-state; the OpenAI adapter is
+selected only by its own exact-`1` workflows gate plus the shared key, and its
+prompt is seeded inactive. Nothing changes until an active Member reviews the
+exact before/after state, supplies a reason and acknowledges any firm-constraint
+warning. Confirming appends one unapproved `expansion_confirmed` Strategy and
+one Feedback Event; reject, replay, stale and no-change paths append no version.
+No action starts a search. The next sequence is optional expansion, approval of
+the current Strategy, A5-13 feedback review, approval of any resulting change,
+then an explicit Run request. Tests use fakes; no A5 provider call or hosted
+activation was made.
+
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
@@ -648,15 +670,17 @@ has no mutation controls. The protected campaign-wide HeyReach operand counts
 current LinkedIn-only Memberships with no export-row lineage independently of
 pagination; bounced manual exports and repeat exports do not alter that count.
 The protected public Publish action on the Members card writes this durable
-intent and contacts no provider in its transaction. There is still no production
-candidate creation command or enabled sending path. The registered enrichment parent and child
-are described below. The mutually exclusive generic, A2, A3,
-and A4 durable dispatchers are checked; `pnpm test:integration` proves a
+intent and contacts no provider in its transaction. The A5 import path creates candidates through the shared pipeline. The registered enrichment parent and child
+are described below. The mutually exclusive generic, A2, A3, A4,
+and A5 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
 server. It also exercises transcript storage, initial Role Brain generation and
 approval, weekly Role Brain diff, Company Brain retry, Strategy generation,
 direct edit, confirmation-only agent application, exact-current approval, and
 content-bearing readiness through the real local database with test-only fakes.
+Its exact registry assertion includes the A5 Search, import, scoring, expansion,
+and recovery functions; focused suites exercise those workers with injected
+providers.
 Duplicate deliveries add no Role Brain version, and the non-ready Strategy
 assertion is content-free. The
 web app adds Google OAuth initiation, a PKCE callback, SSR cookie refresh,
@@ -881,22 +905,22 @@ A prior-day active readback returns a named proof-required block and allocates
 no next-day provider effect. Release remains
 separately gated, and this does not send email.
 
-| Route                              | Current surface                                                                                       |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `/`                                | redirects to the Roles workspace                                                                      |
-| `/login`                           | sole public human product entry                                                                       |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                            |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                  |
-| `/roles/[roleId]/sourcing`         | live Strategy + persisted A5 Run/safe-result reads; batch scoring/import/review controls remain gated |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                              |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                     |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                   |
-| `/triage`                          | grouped reply list and thread workspace                                                               |
-| `/companies`                       | non-navigable deterministic Company preview                                                           |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                  |
-| `/settings`                        | live member allowlist + stored Instantly connection                                                   |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                           |
+| Route                              | Current surface                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `/`                                | redirects to the Roles workspace                                                                 |
+| `/login`                           | sole public human product entry                                                                  |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                       |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                           |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                             |
+| `/roles/[roleId]/sourcing`         | live Strategy, A5 Run/results/imports, lifecycle controls and human-confirmed thin-Run expansion |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                         |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                              |
+| `/triage`                          | grouped reply list and thread workspace                                                          |
+| `/companies`                       | non-navigable deterministic Company preview                                                      |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                             |
+| `/settings`                        | live member allowlist + stored Instantly connection                                              |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                      |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives

@@ -957,12 +957,13 @@ immutable aggregate in any safe internal order and lets the checked
 single-transaction, triggers-enabled data-only restore load related rows in dump
 order without disabling validation.
 
-`creation_channel` is `brain_generation | direct_edit | agent_confirmed` for
-schema-v2. The old `source` enum remains for mixed-version readers:
-`brain_generation` writes `brain_generated`; both human channels write
-`human_edit`. No A4 path writes `prompt_generated`, `feedback_adjusted`, or
-`expansion`; the latter two remain reserved for future A5 repeat-run review and
-human-confirmed expansion.
+Within A4, `creation_channel` is
+`brain_generation | direct_edit | agent_confirmed` for schema-v2. A5-12 later
+adds `expansion_confirmed`; `feedback_adjusted` remains reserved for A5-13. The
+old `source` enum remains for mixed-version readers: `brain_generation` writes
+`brain_generated`, both A4 human channels write `human_edit`, and A5-12 writes
+`expansion`. No A4 path writes `prompt_generated`, `feedback_adjusted`, or
+`expansion`.
 
 Channel provenance is enforced, not inferred:
 

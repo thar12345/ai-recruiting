@@ -153,6 +153,17 @@ export type CandidateImportExecuteRequestedEnvelope = z.infer<
 export const sourcingRunExecuteRequestedEventName =
   "provena/sourcing-run.execute.requested.v1" as const;
 
+export const strategyExpansionGenerateRequestedEventName =
+  "provena/strategy-expansion.generate.requested.v1" as const;
+
+/** Expansion events carry proposal identity only; private strategy input reloads under claim. */
+export const strategyExpansionGenerateRequestedEnvelopeSchema =
+  strategyGenerationRequestedEnvelopeSchema;
+
+export type StrategyExpansionGenerateRequestedEnvelope = z.infer<
+  typeof strategyExpansionGenerateRequestedEnvelopeSchema
+>;
+
 /**
  * Initial sourcing execution carries only its durable Run and owning aggregate
  * IDs. The worker reloads the immutable request, exclusions, policy and account
@@ -357,6 +368,7 @@ export type OutboxEventName =
   | "provena/role-sending.setup.requested.v1"
   | "provena/sending.reconcile.requested.v1"
   | typeof sourcingRunExecuteRequestedEventName
+  | typeof strategyExpansionGenerateRequestedEventName
   | "provena/strategy-agent.respond.requested.v1"
   | "provena/strategy.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
@@ -461,6 +473,11 @@ export const outboxEventRegistry: Readonly<
     schema: sourcingRunExecuteRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [strategyExpansionGenerateRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: strategyExpansionGenerateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/strategy-agent.respond.requested.v1": Object.freeze({
     lane: "interactive",
     schema: strategyAgentRequestedEnvelopeSchema,
@@ -500,6 +517,7 @@ export const a4StrategyOutboxEventNames = Object.freeze([
 export const a5SourcingOutboxEventNames = Object.freeze([
   candidateImportExecuteRequestedEventName,
   sourcingRunExecuteRequestedEventName,
+  strategyExpansionGenerateRequestedEventName,
 ] as const satisfies readonly OutboxEventName[]);
 
 const separatelyOwnedEventNames = new Set<OutboxEventName>([

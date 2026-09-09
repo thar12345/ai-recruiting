@@ -46,7 +46,7 @@ echo 29.7.2
   executable(
     "pnpm",
     `
-printf 'pnpm %s|%s|%s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$INSTANTLY_API_KEY" "$A4_STRATEGY_GENERATION_AI_ENABLED" "$A4_STRATEGY_AGENT_AI_ENABLED" "$A5_CANDIDATE_SCORING_AI_ENABLED" >> "$PROVENA_TEST_TRACE"
+printf 'pnpm %s|%s|%s|%s|%s|%s|%s\\n' "$*" "$OPENAI_API_KEY" "$INSTANTLY_API_KEY" "$A4_STRATEGY_GENERATION_AI_ENABLED" "$A4_STRATEGY_AGENT_AI_ENABLED" "$A5_CANDIDATE_SCORING_AI_ENABLED" "$A5_STRATEGY_EXPANSION_AI_ENABLED" >> "$PROVENA_TEST_TRACE"
 if [ "$*" = 'install --frozen-lockfile' ] && [ -f install-fails ]; then exit 9; fi
 if [ "$*" = 'local:setup' ]; then touch .env.local apps/web/.env.local apps/workflows/.env.local; fi
 if [ "$*" = 'local:health' ] && [ -f health-fails ]; then exit 8; fi
@@ -66,6 +66,7 @@ if [ "$*" = 'local:health' ] && [ -f health-fails ]; then exit 8; fi
         A4_STRATEGY_GENERATION_AI_ENABLED: "1",
         A4_STRATEGY_AGENT_AI_ENABLED: "1",
         A5_CANDIDATE_SCORING_AI_ENABLED: "1",
+        A5_STRATEGY_EXPANSION_AI_ENABLED: "1",
         DOCKER_HOST: "tcp://synthetic.invalid:2375",
         DOCKER_CONTEXT: "synthetic-remote",
         DOCKER_CONFIG: "/synthetic/untrusted",
@@ -90,11 +91,11 @@ test("cloud setup installs complete tools, provisions logins and disables provid
   assert.deepEqual(fixture.calls().trim().split("\n"), [
     "corepack enable pnpm",
     "corepack install",
-    "pnpm install --frozen-lockfile|||||",
-    "pnpm exec inngest version|||||",
-    "pnpm test:e2e:install|||||",
-    "pnpm local:setup|||||",
-    "pnpm local:health|||||",
+    "pnpm install --frozen-lockfile||||||",
+    "pnpm exec inngest version||||||",
+    "pnpm test:e2e:install||||||",
+    "pnpm local:setup||||||",
+    "pnpm local:health||||||",
   ]);
 });
 

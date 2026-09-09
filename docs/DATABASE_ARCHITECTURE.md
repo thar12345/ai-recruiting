@@ -1,6 +1,6 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, A4 Strategy generation/review/agent work, and A5 sourcing through provider-disabled bounded Search, canonical identity ingestion and safe Candidate surfacing. Five mutually exclusive dispatchers partition generic, A2, singleton A3, A4 Strategy and A5 sourcing events; production Crust provider activation and Candidate scoring remain inactive.<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, A4 Strategy generation/review/agent work, and A5 Run request/Search/surfacing, batch scoring/recovery, results, Candidate imports, and human-confirmed Strategy expansion. Five mutually exclusive dispatchers partition generic, A2, singleton A3, A4 Strategy, and A5 sourcing events; production Crust and A5 OpenAI capabilities remain inactive behind their release gates.<br>
 **Last updated:** September 9, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
@@ -22,14 +22,17 @@ provenance; durable generation and agent intent; replay-safe Member commands;
 stable workspace/conversation/readiness reads; and fenced worker registration,
 claim, completion, failure, dead-letter, and recovery. Private conversation,
 message, turn, source, and full-after-state proposal records are retained with
-the Role, including while archived. The internal readiness lock is present for
-a future A5 start transaction, but no Sourcing Run command uses it. A4 stores
-fixed reviewed production prompt provenance but activates no prompt or provider.
+the Role, including while archived. The internal readiness lock is consumed only
+inside protected A5 transactions and has no direct runtime grant. A4 stores fixed
+reviewed production prompt provenance but activates no prompt or provider.
 A5-02 owns a neutral, leased Crust account observation; independent Search,
 Profile and legacy Contact proof projections; A-only attempt/endpoint permit
 ledgers; and one aggregate token-rate row shared with B's existing Contact
-permit. These controls authorize no A call until a later business wrapper binds
-them to an exact Run/import owner, budget and generation.
+permit. Later A5 migrations bind those controls to exact Run/import owners,
+budgets, generations, receipts and durable completion state; production
+provider selection remains separately gated. A5-12 adds exact-completion
+Strategy expansion proposals and an independently gated OpenAI worker, while
+keeping the prompt inactive and all Strategy changes behind Member confirmation.
 These checked contracts do not prove hosted Auth or provider activation; other
 slices continue to make forward-only schema changes when implementation reveals
 a correction.
@@ -576,7 +579,7 @@ and has no runtime default: `private.approve_strategy` explicitly writes version
 same transaction advances the latest-approved pointer and root lock; an exact
 repeat replays the existing approval rather than appending another. Only an
 approved Strategy whose exact Brain inputs and supported schema/mapping remain
-current can become ready for a future Sourcing Run.
+current can become ready for the protected Sourcing Run command.
 
 `private.edit_strategy` requires the active Member/Auth pair and exact current
 version, checksum, and root lock. An ordinary command replaces either Filters or
@@ -677,7 +680,46 @@ uniqueness rule permits at most one active generation-or-agent job per Strategy.
 
 #### `strategy_expansion_proposals`
 
-The explicit “Expand?” workflow. Columns: `id`, `role_id`, `triggering_run_id`, `base_strategy_version_id`, `ai_run_id`, `proposed_diff_json`, `explanation`, `status` (`pending`, `approved`, `edited`, `rejected`), nullable `result_strategy_version_id`, nullable `acted_by_member_id`, `created_at`, `acted_at`. Index `(role_id, status, created_at DESC)`. Approval or edit creates a new Strategy version; this table never silently mutates a Strategy.
+The explicit A5-12 “Expand?” workflow. It retains the Role, triggering Crust Run,
+exact completion revision and count checksum, base Strategy version and root
+lock, Role/Company Brain versions, prompt/policy, aggregate qualified/evidence
+figures, AI run, claim fence, proposal/checksum/warnings, requester/action
+idempotency and Member decision. One partial UQ binds a Run/completion/base;
+separate requester and actor keys make request and decision replay exact. Index
+`(role_id, status, created_at DESC)` serves the bounded history read.
+
+Status distinguishes `generating`, actionable `pending`, `confirmed`, Member-
+`edited`, `rejected`, `stale`, `no_change`, `failed`, and evidence-limited
+history. Outcome independently records pending generation, sparse evidence,
+proposed change, no change, or generation failure. Completion-derived policy is
+closed: only a completed Crust Run with settled scoring and fewer than twenty
+historically qualified Tier 1/2 results can qualify. No eligible result, null
+coverage, or median positive-criterion coverage below `0.5` is evidence-limited
+and must not spend an AI call; imports and unsuccessful Runs are ineligible.
+
+The request locks and verifies the latest completion, exact current approved
+schema-v2 Strategy and Role Brain, and the Strategy's supported current Company
+Brain pin. An eligible request writes the AI run,
+ordered source manifest, proposal, and one IDs-only outbox row atomically; an
+evidence-limited request writes only its diagnostic proposal. Claim rechecks the
+complete basis before loading the private Strategy and Brain content. An active
+claim cannot be replaced, an expired processing claim fails closed as
+`provider_call_ambiguous`, and the exact run-fenced dead-letter command records
+`workflow_retries_exhausted`. Settlement
+accepts only a complete supported after-state whose named changed blocks match
+the actual Filters/Criteria diff, with 1–20 unique references to exact base
+Strategy items, pinned Brain stable keys, or supplied aggregate names and at most
+ten warnings. A firm hard-constraint change requires a visible
+acknowledgement warning.
+
+Confirmation rechecks the completion, proposal checksum, Strategy pointer/lock,
+Brain lineage and warning acknowledgement. A material confirmation appends one
+immutable, unapproved schema-v2 Strategy with source `expansion`, creation
+channel `expansion_confirmed`, exact proposal/AI provenance, preserved sources
+for byte-stable items, human-reason sources for changed items, and one
+`strategy_expansion_confirmation` Feedback Event. Member-edited after-state is
+distinguished from exact confirmation. Reject, replay, stale and no-change paths
+append no Strategy version or Feedback Event, and no action starts a Run.
 
 #### `strategy_feedback_reviews` and `strategy_feedback_review_inputs`
 
@@ -774,9 +816,10 @@ One aggregate Retry-missing command selects the exact failed work under locks
 and retains every prior attempt; Close-with-failures and Cancel append immutable
 idempotency evidence. Terminal Runs accept late attempt settlement as historical
 usage/evaluation evidence but a trigger prevents that result from reopening the
-current Candidacy projection. Expansion remains explicitly unavailable until
-its separately owned worker exists; A5-09 registers no expansion event and
-makes no provider call by applying the migration.
+current Candidacy projection. At this revision expansion was recorded as
+`unavailable/worker_not_implemented`; A5-09 registered no expansion event and
+made no provider call. A5-12 replaces that completion projection prospectively
+and backfills the immutable historical rows from their stored aggregates.
 
 Revision `20260909130000_show_sourcing_run_results` adds the A5-10 read boundary:
 active-Member-scoped, fifty-Run history and exact fifty-row result pages with
@@ -824,6 +867,30 @@ append a successor revision for an eligible failure without replacing a
 snapshot already surfaced or evaluated. Rolling application code back stops
 new commit/lookup admission but preserves successful Candidates and private
 recovery evidence.
+
+Revision `20260909150000_strategy_expansion` adds the A5-12 boundary. A before-
+insert trigger classifies each immutable completion revision without rereading
+People: `<20` historically qualified Tier 1/2 results is thin only for a
+successful, fully scored Crust Run, while no/low evidence records a manual-review
+reason and import Runs never qualify. `private.request_strategy_expansion`
+requires the latest exact completion and current approved schema-v2 Strategy;
+it creates at most one exact proposal and, only when evidence is sufficient and
+the seeded prompt is active, one AI run and IDs-only A5 event.
+
+Worker-only claim/settle/dead-letter functions enforce a 30–300-second database
+lease, recheck the exact basis, load private Strategy/Brain inputs inside the
+claim, and persist strict output or a controlled failure. A live claim is not
+re-entered; an expired processing claim fails closed as
+`provider_call_ambiguous`, and the exact run-fenced dead-letter command records
+`workflow_retries_exhausted`. The web-only workspace read returns the latest
+completion and at most twenty historical proposals.
+`private.confirm_strategy_expansion` and `private.reject_strategy_expansion`
+are active-Member-pair checked, exact-payload/idempotency fenced and preserve all
+history. A later completion, Strategy/Brain change, or root-lock movement makes
+the old proposal stale. The migration seeds prompt
+`a5120000-0000-4000-8000-000000000001` version 1 for capability
+`strategy_expansion`, provider `openai`, model `gpt-5-mini`, but leaves it
+inactive. Applying the migration makes no provider request.
 
 Revision `20260908020500_share_crust_capability_controls` materializes only the
 shared capability/control foundation. `sourcing_provider_attempts` is immutable,

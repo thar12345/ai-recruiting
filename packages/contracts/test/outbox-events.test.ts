@@ -49,6 +49,7 @@ describe("outbox event registry", () => {
       "provena/sending.reconcile.requested.v1",
       "provena/sourcing-run.execute.requested.v1",
       "provena/strategy-agent.respond.requested.v1",
+      "provena/strategy-expansion.generate.requested.v1",
       "provena/strategy.generate.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
@@ -288,6 +289,7 @@ describe("outbox event registry", () => {
     expect(a5SourcingOutboxEventNames).toEqual([
       "provena/candidate-import.execute.requested.v1",
       name,
+      "provena/strategy-expansion.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).not.toContain(name);
     for (const invalid of [
@@ -421,6 +423,7 @@ describe("outbox event registry", () => {
     expect(a5SourcingOutboxEventNames).toEqual([
       "provena/candidate-import.execute.requested.v1",
       "provena/sourcing-run.execute.requested.v1",
+      "provena/strategy-expansion.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).toEqual([
       "provena/campaign-copy.draft.requested.v1",

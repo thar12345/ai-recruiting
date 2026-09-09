@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, the checked V1 and feature-owned migrations through A4, guarded Auth/Member behavior, the eighteen-function workflow registry including Instantly sending provisioning, observability, backup/recovery automation, staging Vercel projects, prior foundation/dormant-baseline staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the A3/A4 stack, a live Brain or Strategy provider call, hosted telemetry verification, production/recovery resources, the live AWS backup stack, the first production dispatch/recovery drill, contract migrations, and complete Supabase disaster recovery remain pending.<br>
-**Last updated:** September 4, 2026<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations through A5 Strategy expansion, guarded Auth/Member behavior, the 32-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. A5 scoring and Strategy expansion have separate default-off workflows gates and inactive prompts. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, hosted telemetry verification, production/recovery resources, the live AWS backup stack, and the first production dispatch/recovery drill remain pending.<br>
+**Last updated:** September 9, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -115,6 +115,7 @@ exposing an error.
 | `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                               | workflows                |
 | `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                       | workflows                |
 | `A5_CANDIDATE_SCORING_AI_ENABLED`      | exact `1` selects the A5 scorer only when the shared key is also present; absent/blank defaults off      | workflows                |
+| `A5_STRATEGY_EXPANSION_AI_ENABLED`     | exact `1` selects the A5 expansion agent only with the shared key; absent/blank defaults off             | workflows                |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 
@@ -136,24 +137,24 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 
 ### `apps/workflows` secrets
 
-| Variable                             | Purpose                                                                           |
-| ------------------------------------ | --------------------------------------------------------------------------------- |
-| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL              |
-| `INNGEST_EVENT_KEY`                  | publish typed events                                                              |
-| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                         |
-| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                |
-| `OPENAI_API_KEY`                     | shared workflows-only Brain and independently gated Strategy credential           |
-| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential         |
-| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                 |
-| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list      |
-| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key |
-| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                  |
-| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                       |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                             |
-| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes          |
-| `SENTRY_DSN`                         | workflow error and structured-log destination                                     |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                           |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                            |
+| Variable                             | Purpose                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL                        |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                                        |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                                   |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                          |
+| `OPENAI_API_KEY`                     | shared workflows-only Brain, Strategy, campaign-copy, scoring, and expansion credential     |
+| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery, sourcing Search, and contact-enrichment credential |
+| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                           |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                |
+| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key           |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                            |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                                 |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                       |
+| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes                    |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                                               |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                     |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                                      |
 
 Sentry and OTLP export are optional in `local` and `test`; empty local values
 disable export while Pino continues to emit readable logs. In `staging` and
@@ -197,6 +198,21 @@ attempt. A configured key or gate does not bypass the inactive prompt, database
 claim, exact cost reservation, or suppression checks. This migration and its
 synthetic tests activate no hosted value and make no provider request; live
 quality remains the explicitly authorized A5-15 canary.
+
+A5 Strategy expansion has a separate independently default-off gate. Exact
+`A5_STRATEGY_EXPANSION_AI_ENABLED=1` and `OPENAI_API_KEY` select the OpenAI
+adapter; neither affects A4 generation/agent or A5 scoring selection. Database
+admission separately requires the active version-1 `strategy_expansion` prompt,
+which is seeded inactive with ID
+`a5120000-0000-4000-8000-000000000001`, provider `openai`, and model
+`gpt-5-mini`. The adapter sends the exact pinned Strategy, approved Role Brain
+and supported current Company Brain facts, and aggregate completion counts
+through one strict Responses request with no
+tools, `reasoning.effort: low`, `store: false`, zero SDK retries, a 30-second
+deadline, and a 4,000-token output ceiling. Prompt activation, provider account
+approval, rate/cost evidence, and a bounded synthetic quality run belong to the
+A5-15 release decision. This repository change sets no hosted variable,
+activates no prompt, and makes no provider request.
 
 `CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
 projection as `crustDataApiKey`; it is excluded from web and browser projections.
@@ -719,17 +735,11 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact 32-function registry and expected trigger counts before cutover. The
-registered `reconcile-sending-v1` entry is fail-closed: without SND-15's cursor
-candidate discovery, attribution processor, durable retry scheduling and
-subscription-state functions, it claims no work and calls no provider. A checked
-repository exercises the existing exact cursor and source-neutral observation
-functions, but is intentionally not wired around those missing all-or-nothing
-operands.
-That static release support does not mean A3 or A4 has
-been synced to a hosted Inngest environment: no checked A3/A4 branch in this
-stack was deployed, and no hosted Company Brain research, refresh, or Strategy
-AI path was invoked.
+exact 32-function generic/A2/A3/A4/A5/Instantly registry and expected trigger
+counts before cutover. That static release support does not mean the current
+A3/A4/A5 stack was synced to a hosted Inngest environment: no hosted Company
+Brain research, Strategy, scoring, Candidate-import lookup, or Strategy-
+expansion path was invoked.
 
 ## Rollback
 

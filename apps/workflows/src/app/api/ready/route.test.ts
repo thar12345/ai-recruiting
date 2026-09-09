@@ -560,6 +560,13 @@ function databaseHandle(
     loadCandidateImportWorkPage: vi.fn(),
     settleCandidateImportRow: vi.fn(),
     surfaceCandidateImportResults: vi.fn(),
+    claimStrategyExpansion: vi.fn(),
+    deadLetterStrategyExpansion: vi.fn(),
+    confirmStrategyExpansion: vi.fn(),
+    loadStrategyExpansion: vi.fn(),
+    rejectStrategyExpansion: vi.fn(),
+    requestStrategyExpansion: vi.fn(),
+    settleStrategyExpansion: vi.fn(),
   } satisfies Database;
 }
 

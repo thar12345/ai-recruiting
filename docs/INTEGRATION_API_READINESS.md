@@ -1,8 +1,8 @@
 # Integration API Readiness and F5 Spike Dossier
 
 - Status: mixed current-boundary and future-provider readiness dossier
-- Last verified: 2026-09-07 for the A5 sourcing request/profile/scoring contracts
-  and shared provider-free Crust capability/pacing controls; 2026-09-04 for the checked A4 Strategy generation,
+- Last verified: 2026-09-09 for the A5 Search/scoring/import/Strategy-expansion
+  contracts and shared provider-free Crust capability/pacing controls; 2026-09-04 for the checked A4 Strategy generation,
   review, confirmation-only agent, and default-off OpenAI adapter paths;
   2026-09-03 for A3 Company Brain; 2026-09-02 for the Instantly observation;
   2026-08-30 elsewhere
@@ -78,11 +78,10 @@ continuing active-Member authorization, Settings Member administration, Role
 intake/Role Brain work, Role sending setup, Company suppression, and the stored
 Company detail route use protected PostgreSQL functions. The Role Sourcing page
 now uses protected Strategy generation/retry, workspace, direct-edit,
-exact-current approval, private conversation, and proposal-resolution contracts;
-a separate worker-only read exposes exact
-approved content for future sourcing only when every readiness operand remains
-current. Hosted Auth and provider-account activation remain separate release
-decisions.
+exact-current approval, private conversation, Sourcing Run/results,
+Candidate-import, and Strategy-expansion contracts. Worker-only reads and claims
+expose exact approved content only while every readiness operand remains current.
+Hosted Auth and provider-account activation remain separate release decisions.
 
 For A3 specifically, inline Company creation persists one IDs-only Company
 Brain request. The singleton A3 dispatcher claims only that event; the fenced
@@ -96,12 +95,13 @@ CPL-owned sections through exact pointer/lock fencing. Local and CI coverage
 uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
-The generic, A2, A3, and A4 dispatchers are mutually exclusive. The complete
-checked Inngest route registers twenty functions, including the four
-dispatchers, the two Role Brain generators, Company Brain generator, Strategy
-generator and Strategy agent, the campaign copy drafter, their six SDK failure
-handlers, the Company refresh scheduler, Instantly reconciler and sending
-provisioner, and infrastructure canary. A4 owns
+The generic, A2, A3, A4, and A5 dispatchers are mutually exclusive. The complete
+checked Inngest route registers 32 functions: the five dispatchers; the two Role
+Brain generators; Company Brain, Strategy, Strategy-agent, campaign-copy,
+enrichment, bounded Search, Candidate-import, Candidate-scoring,
+Strategy-expansion and A5-recovery workers; ten derived failure handlers; the
+Company refresh scheduler; Instantly reconciler and sending provisioner; and the
+infrastructure canary. A4 owns
 exactly two IDs-only events: Strategy generation and agent response. Its workers
 reload pinned inputs inside sensitive steps and are exercised against the real
 local database only with injected test fakes. Production composition selects
@@ -115,12 +115,11 @@ stored global connection and mailbox warm-up summary; HeyReach and Slack remain
 placeholders. No Crustdata, Clay, Slack, HeyReach, or Crunchbase adapter is
 activated by these slices.
 
-A5-01 adds only server-safe version-1 request/profile/scoring schemas, synthetic
-conformance fixtures, a complete Strategy-leaf capability matrix and an inert
-manual probe. It does not add an executable compiler, database writer, workflow
-event, production client or feature gate. The rest of this dossier remains
-implementation input for future provider slices and must not be read as evidence
-that a target integration is wired.
+A5-01 froze the server-safe version-1 request/profile/scoring schemas, synthetic
+conformance fixtures, complete Strategy-leaf capability matrix and inert manual
+probe. Later A5 revisions add the compiler, durable Run/search/scoring/import and
+Strategy-expansion boundaries described here. Registration is still not evidence
+that a production provider adapter is selected or a hosted gate is active.
 
 A5-02 replaces Contact-only account discovery in the existing reconciler and
 publication preflight with one neutral, bounded Search/Profile/Contact inventory
@@ -546,6 +545,24 @@ availability state. Exact snapshot/rubric evidence is validated and arithmetic
 is recomputed in code. `A5_CANDIDATE_SCORING_AI_ENABLED` and a key merely select
 the adapter; inactive prompt admission still prevents a request. Synthetic
 tests make no provider call, and live account/quality proof remains A5-15.
+
+A5 Strategy expansion uses a distinct inactive prompt and exact-`1` runtime
+gate. Its adapter pins `gpt-5-mini` from prompt version 1, one foreground
+Responses request, strict Structured Outputs, no tools,
+`reasoning.effort: low`, `store: false`, zero SDK retries, a 30-second deadline,
+and 4,000 maximum output tokens. It receives the exact approved schema-v2
+Strategy, pinned Role and Company Brain items, and immutable aggregate completion
+counts; raw transcripts, Candidate rows, profile/contact data and provider
+Search output are not sent. It must return a complete after-state, actual changed
+Filters/Criteria, one to twenty references to supplied Strategy items, Brain
+stable keys or aggregate names, and at most ten visible warnings. Application
+and database validation precede settlement. A live two-minute claim prevents a
+second call; an expired processing claim fails closed as
+`provider_call_ambiguous`, and the exact run-fenced failure handler records
+retry exhaustion. `A5_STRATEGY_EXPANSION_AI_ENABLED=1`, `OPENAI_API_KEY`, and an
+active pinned prompt are all required before a request can reach the adapter.
+The checked prompt and gate remain inactive, tests inject fakes, and A5-12 made
+no provider request.
 
 The supported A4 subset is deliberately closed:
 

@@ -50,6 +50,17 @@ export {
   type StartSourcingRunRequest,
 } from "./sourcing-run.ts";
 export {
+  confirmStrategyExpansionSchema,
+  rejectStrategyExpansionSchema,
+  requestStrategyExpansionSchema,
+  strategyExpansionProposalViewSchema,
+  strategyExpansionWorkspaceSchema,
+  type ConfirmStrategyExpansion,
+  type RejectStrategyExpansion,
+  type RequestStrategyExpansion,
+  type StrategyExpansionWorkspace,
+} from "./strategy-expansion.ts";
+export {
   criterionKeySchema,
   filterKeySchema,
   proposedBlockChangeV1Schema,

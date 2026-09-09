@@ -29,6 +29,7 @@ const baseConfig = Object.freeze({
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
   a5CandidateScoringAiEnabled: false,
+  a5StrategyExpansionAiEnabled: false,
   appEnv: "local",
   appOrigin: "http://127.0.0.1:3000",
   appVersion: "local-development",
