@@ -76,12 +76,15 @@ test("completed status waits for the same run's final output without reinvoking"
     { data: { status: "RUNNING" } },
     completedRun(),
     completedRun(null),
+    completedRun({}),
+    completedRun({ probed: null, observed: null }),
+    completedRun({ probed: undefined, observed: undefined }),
     completedRun(finalOutput),
   ];
   const output = await waitForCompletedRun(
     "synthetic-run",
     "reconcile-provider-v1",
-    1_000,
+    1_750,
     {
       now: () => clock,
       read: (id) => {
@@ -92,13 +95,42 @@ test("completed status waits for the same run's final output without reinvoking"
         clock += milliseconds;
       },
     },
+    (candidate) =>
+      typeof candidate.probed === "number" &&
+      typeof candidate.observed === "number",
   );
   assert.deepEqual(output, finalOutput);
   assert.deepEqual(
     reads,
-    Array.from({ length: 4 }, () => "synthetic-run"),
+    Array.from({ length: 7 }, () => "synthetic-run"),
   );
-  assert.equal(clock, 750);
+  assert.equal(clock, 1_500);
+});
+
+test("a fully projected wrong result is returned without another poll", async () => {
+  let reads = 0;
+  let waits = 0;
+  const output = await waitForCompletedRun(
+    "synthetic-run",
+    "reconcile-provider-v1",
+    500,
+    {
+      now: () => 0,
+      read: () => {
+        reads++;
+        return completedRun({ probed: 1, observed: 0 });
+      },
+      wait: async () => {
+        waits++;
+      },
+    },
+    (candidate) =>
+      typeof candidate.probed === "number" &&
+      typeof candidate.observed === "number",
+  );
+  assert.deepEqual(output, { probed: 1, observed: 0 });
+  assert.equal(reads, 1);
+  assert.equal(waits, 0);
 });
 
 test("missing final output exhausts the original deadline", async () => {
