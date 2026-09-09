@@ -82,8 +82,8 @@ function databasePort(): number {
     value.startsWith(databasePortArgument),
   );
   const value = Number(raw?.slice(databasePortArgument.length));
-  if (!Number.isSafeInteger(value) || value !== 55_322) {
-    fail("Run only against the disposable isolated database on port 55322.");
+  if (!Number.isSafeInteger(value) || value !== 54_322) {
+    fail("Run only against the disposable local database on port 54322.");
   }
   return value;
 }
