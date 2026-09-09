@@ -214,6 +214,25 @@ do $approve$ declare fixture record; begin
     perform private.transition_candidate(fixture.candidacy_id,'cpl_approved','member',pg_temp.pub_id(38011),null,null,null,'review_action',null,null,null,now(),null,null,null);
   end loop;
 end $approve$;
+insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,
+    config_json,capabilities_json,connected_at,created_by_member_id)
+values(pg_temp.pub_id(38990),'instantly','global','global','Synthetic Instantly','connected',
+  '{}','{}',now(),pg_temp.pub_id(38011));
+insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
+    provisioning_started_at,created_by_member_id)
+values(pg_temp.pub_id(38991),pg_temp.pub_id(38021),pg_temp.pub_id(38109),
+  'publish-launched.example','warming',now()-interval '30 days',now()-interval '29 days',
+  pg_temp.pub_id(38011));
+insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,
+    last_name,title,warmup_status,warmup_enabled,warmup_started_at,warmup_health_score,
+    provider_connection_id)
+values(pg_temp.pub_id(38992),pg_temp.pub_id(38991),pg_temp.pub_id(38021),'sam',
+  'sam@publish-launched.example','Sam','Fixture','Head of Talent','ready',true,
+  now()-interval '500 hours',99,pg_temp.pub_id(38990));
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+    provider_connection_id)
+values(pg_temp.pub_id(38993),pg_temp.pub_id(38409),pg_temp.pub_id(38109),
+  pg_temp.pub_id(38021),pg_temp.pub_id(38992),pg_temp.pub_id(38990));
 update app.campaigns set status=case when id=pg_temp.pub_id(38409) then 'launched'::app.campaign_status else 'paused'::app.campaign_status end,
   launched_version_id=current_version_id,launched_at=now() where id in(pg_temp.pub_id(38409),pg_temp.pub_id(38410));
 set local role provena_migrator;

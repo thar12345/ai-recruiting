@@ -3,6 +3,7 @@ import { verifyEnrichmentConnectionDatabaseAccess } from "./verify-enrichment-co
 import { randomUUID } from "node:crypto";
 import { verifyEnrichmentDatabaseAccess } from "./verify-enrichment-database-access.ts";
 import { verifyPublicationDatabaseAccess } from "./verify-publication-database-access.ts";
+import { verifySequenceReleaseConcurrency } from "./verify-sequence-release-concurrency.ts";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -1846,6 +1847,11 @@ export async function verifyLocalWorkerDatabaseAccess(): Promise<void> {
     await verifyPublicationDatabaseAccess(
       resolveLocalDatabaseConnectionUrl(),
       localWebDatabaseUrl,
+    );
+    await verifySequenceReleaseConcurrency(
+      resolveLocalDatabaseConnectionUrl(),
+      localWebDatabaseUrl,
+      localWorkerDatabaseUrl,
     );
     await verifyHeyReachExportDatabaseAccess(
       resolveLocalDatabaseConnectionUrl(),

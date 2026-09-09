@@ -575,9 +575,11 @@ projection of §3.7's orthogonal holds, never the complete source of truth.
 `app.sending_address_ownership` uniquely owns normalized email per mailbox
 across terminal history, with Company/Person/provider-campaign/enrollment mapping.
 Preserve every historical provider lead association; a target that already owns
-an address requires identity resolution, never overwriting a custom ID or
-assuming a terminal local row deleted the provider lead. An identity conflict
-holds release visibly for an operator; it invents no membership blocked reason.
+an address requires identity resolution even when the Person is unchanged;
+exact release-request replay may return the original enrollment, but a different
+enrollment or provider campaign never adopts it. Never overwrite a custom ID or
+assume a terminal local row deleted the provider lead. An identity conflict holds
+release visibly for an operator; it invents no membership blocked reason.
 
 #### Commands, effects and settlement
 
@@ -606,8 +608,11 @@ refused add, settle cancellation without inventing a provider stop.
 request outcome and complete-pagination evidence. It returns accepted,
 definitely-refused, pending-evidence, already-settled or not-found. Missing from
 a bounded/eventually consistent listing is `not_observed`, never refusal.
+Terminal failed batches return already-settled and cannot accept or refuse an
+item, activate an enrollment, create reservations or transition a candidacy.
 Accepted identity must agree on connection/campaign/mailbox/normalized address
-and Provena enrollment ID. An existing different owner is an operator conflict.
+and Provena enrollment ID. Any existing owner outside exact request replay is an
+operator conflict.
 Aggregate bulk counts cannot identify a rejected member. Parse documented
 per-item response evidence if supplied, while retaining the listing fallback:
 the dated spike returned counts only. Definite refusal writes `failed` and

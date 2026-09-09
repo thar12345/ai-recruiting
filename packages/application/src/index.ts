@@ -892,6 +892,16 @@ export {
   type ProviderCampaignSerializationResult,
   type SerializedProviderEmailStep,
 } from "./sending/serialize-campaign.ts";
+export {
+  parseReleaseMembersCommand,
+  parseReleaseMembersResult,
+  releaseMemberOutcomes,
+  releaseSequenceMembers,
+  type ReleaseMemberOutcome,
+  type ReleaseMembersCommand,
+  type ReleaseMembersResult,
+  type SequenceReleaseStore,
+} from "./sending/release-members.ts";
 export type {
   SendingCampaignPort,
   SendingCampaignMethod,
