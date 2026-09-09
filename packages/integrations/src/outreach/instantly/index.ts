@@ -24,7 +24,10 @@ import { createLeadOperations } from "./leads.ts";
 import { createWebhookOperations } from "./webhooks.ts";
 import { createMailOperations } from "./emails.ts";
 
-export { createInstantlyReplySync } from "./emails.ts";
+export {
+  createInstantlyOutboundHistory,
+  createInstantlyReplySync,
+} from "./emails.ts";
 export type {
   InstantlyCampaignTelemetry,
   InstantlyCampaignTelemetryEvent,

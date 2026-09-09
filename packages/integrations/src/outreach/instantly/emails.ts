@@ -1,5 +1,7 @@
 import type { Instantly } from "@instantlyai/sdk";
 import type {
+  OutboundHistoryPort,
+  ProviderCallContext,
   ReplySyncPort,
   SendingCampaignPort,
   SendingMailObservation,
@@ -141,6 +143,66 @@ export function createMailOperations(
     fetchOutboundPage: (input, context) =>
       fetchPage("outbound", input, context),
   };
+}
+
+/**
+ * SND-12's exact-evidence projection over the reviewed mail-page adapter.
+ * Cursor ownership and exhaustive traversal belong to SND-15; this adapter is
+ * deliberately one scoped page and throws on any non-accepted provider result
+ * so an outage cannot masquerade as an empty history.
+ */
+export function createInstantlyOutboundHistory(
+  port: Pick<SendingCampaignPort, "fetchOutboundPage">,
+  scope: Readonly<{
+    campaignId: string;
+    context: ProviderCallContext;
+    mailboxEmail: string;
+  }>,
+): OutboundHistoryPort {
+  return Object.freeze({
+    async listOutbound(
+      request: Parameters<OutboundHistoryPort["listOutbound"]>[0],
+    ) {
+      if (request.providerConnectionId !== scope.context.providerConnectionId) {
+        throw new Error("instantly_outbound_history_scope_conflict");
+      }
+      const result = await port.fetchOutboundPage(
+        {
+          campaignId: scope.campaignId,
+          createdFrom: request.createdFrom.toISOString(),
+          createdThrough: request.createdThrough.toISOString(),
+          cursor: request.cursor,
+          limit: request.limit,
+          mailboxEmail: scope.mailboxEmail,
+          previousCursors: request.previousCursors,
+        },
+        scope.context,
+      );
+      if (result.outcome !== "accepted") {
+        throw new Error("instantly_outbound_history_unavailable");
+      }
+      return Object.freeze({
+        items: Object.freeze(
+          result.value.items.map((item) =>
+            Object.freeze({
+              bodyText: item.bodyText,
+              createdAt: new Date(item.createdAt),
+              externalMessageId: item.externalMessageId,
+              mailboxAddress: item.mailboxEmail,
+              occurredAt: new Date(item.occurredAt),
+              providerCampaignId: item.campaignId,
+              providerResourceId: item.id,
+              providerStep: item.providerStep,
+              recipientAddress: item.toEmails[0] ?? "",
+              subject: item.subject,
+            }),
+          ),
+        ),
+        nextCursor: result.value.nextCursor,
+        pagination: result.value.pagination,
+      });
+    },
+  });
 }
 
 /** Compatibility only: no production consumer. Rich capture retains nullable

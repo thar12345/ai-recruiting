@@ -415,6 +415,12 @@ function databaseHandle(
     recordSendingObservation: vi.fn(),
     recordSendingWebhookFailure: vi.fn(),
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue([]),
+    loadSendSnapshot: vi.fn().mockResolvedValue(null),
+    loadCompletionSnapshot: vi.fn().mockResolvedValue(null),
+    markObservationApplied: vi.fn(),
+    recordSendConfirmed: vi.fn(),
+    recordSequenceCompleted: vi.fn(),
+    settleAttribution: vi.fn(),
   } satisfies Database;
 }
 
@@ -426,6 +432,7 @@ async function expectJson(response: Response, expected: unknown) {
 
 describe("web readiness route", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     loadConfig.mockReturnValue(config);
     vi.setSystemTime(new Date("2026-08-28T12:00:00.000Z"));
   });

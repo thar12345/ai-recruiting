@@ -10,6 +10,10 @@ const correlationId = "55555555-5555-4555-8555-555555555555";
 const claimToken = "66666666-6666-4666-8666-666666666666";
 const enrollmentId = "77777777-7777-4777-8777-777777777777";
 const campaignId = "88888888-8888-4888-8888-888888888888";
+const observationId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const messageId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const executionId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const versionId = "12121212-1212-4212-8212-121212121212";
 const now = new Date("2026-09-09T08:00:00Z");
 
 function executor() {
@@ -61,10 +65,45 @@ function executor() {
       return [
         {
           applicationState: "pending",
-          observationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          observationId,
           outcome: "recorded",
         },
       ];
+    }
+    if (sql.includes("private.load_send_confirmation_snapshot")) {
+      return [
+        {
+          snapshot: {
+            firstSentAt: null,
+            mailboxAddress: "sender@example.com",
+            status: "active",
+            timeZone: "America/Toronto",
+          },
+        },
+      ];
+    }
+    if (sql.includes("private.load_sequence_completion_snapshot")) {
+      return [
+        {
+          snapshot: {
+            allStepsSent: true,
+            hasRecordedReply: false,
+            status: "active",
+          },
+        },
+      ];
+    }
+    if (sql.includes("private.mark_sending_observation_applied")) {
+      return [{ outcome: "applied" }];
+    }
+    if (sql.includes("private.record_send_confirmed")) {
+      return [{ outcome: "recorded", sendingDay: "2026-09-09" }];
+    }
+    if (sql.includes("private.record_sequence_completed")) {
+      return [{ outcome: "completed" }];
+    }
+    if (sql.includes("private.settle_sending_observation_attribution")) {
+      return [{ outcome: "settled" }];
     }
     if (sql.includes("private.finalize_webhook_delivery")) {
       return [{ outcome: "finalized" }];
@@ -159,6 +198,58 @@ describe("sending webhook repository", () => {
       outcome: "recorded",
     });
 
+    await expect(repository.loadSendSnapshot(enrollmentId)).resolves.toEqual({
+      candidates: [],
+      enrollment: {
+        firstSentAt: null,
+        mailboxAddress: "sender@example.com",
+        status: "active",
+        timeZone: "America/Toronto",
+      },
+    });
+    await expect(
+      repository.loadCompletionSnapshot(enrollmentId),
+    ).resolves.toEqual({
+      allStepsSent: true,
+      enrollmentStatus: "active",
+      hasRecordedReply: false,
+    });
+    await expect(
+      repository.markObservationApplied(observationId, now),
+    ).resolves.toBe("applied");
+    await expect(
+      repository.recordSendConfirmed({
+        correlationId,
+        externalMessageId: null,
+        freezeFirstSentAt: now,
+        observationId,
+        occurredAt: now,
+        sentBodyText: null,
+        sequenceEnrollmentId: enrollmentId,
+        subject: null,
+      }),
+    ).resolves.toEqual({ outcome: "recorded", sendingDay: "2026-09-09" });
+    await expect(
+      repository.recordSequenceCompleted({
+        correlationId,
+        observationId,
+        occurredAt: now,
+        sequenceEnrollmentId: enrollmentId,
+      }),
+    ).resolves.toEqual({ outcome: "completed" });
+    await expect(
+      repository.settleAttribution({
+        campaignVersionId: versionId,
+        externalMessageId: "provider-message-1",
+        messageId,
+        now,
+        observationId,
+        sentBodyText: "Hello Ada",
+        sequenceStepExecutionId: executionId,
+        subject: "A role",
+      }),
+    ).resolves.toEqual({ outcome: "settled" });
+
     await expect(
       repository.finalizeSendingWebhook({
         claimToken,
@@ -180,7 +271,7 @@ describe("sending webhook repository", () => {
     await expect(
       repository.redactExpiredSendingWebhookPayloads({ batchSize: 250, now }),
     ).resolves.toBe(2);
-    expect(execute).toHaveBeenCalledTimes(8);
+    expect(execute).toHaveBeenCalledTimes(14);
     const redactionSql = execute.mock.calls
       .map(([strings]) =>
         (strings as unknown as TemplateStringsArray).join("?"),
@@ -207,6 +298,18 @@ describe("sending webhook repository", () => {
         leaseSeconds: 60,
         now,
         workerId: "worker",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      repository.settleAttribution({
+        campaignVersionId: versionId,
+        externalMessageId: " provider-message-1 ",
+        messageId,
+        now,
+        observationId,
+        sentBodyText: "Hello Ada",
+        sequenceStepExecutionId: executionId,
+        subject: "A role",
       }),
     ).rejects.toMatchObject({ code: "invalid_input" });
     expect(execute).not.toHaveBeenCalled();

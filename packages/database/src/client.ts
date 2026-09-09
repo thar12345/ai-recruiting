@@ -43,6 +43,7 @@ import type {
   RoleBrainReviewPort,
   RoleDashboardPort,
   RoleIntakePort,
+  SendingFactStore,
   SendingConnectionPort,
   SendingSyncStore,
   StrategyAgentCommandStore,
@@ -222,6 +223,7 @@ export interface Database
     RoleIntakePort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SendingFactStore,
     SendingReleaseDatabaseStore,
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
@@ -1229,6 +1231,54 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.recordSendingWebhookFailure(...arguments_);
+    },
+    loadSendSnapshot: async (
+      ...arguments_: Parameters<SendingFactStore["loadSendSnapshot"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.loadSendSnapshot(...arguments_);
+    },
+    loadCompletionSnapshot: async (
+      ...arguments_: Parameters<SendingFactStore["loadCompletionSnapshot"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.loadCompletionSnapshot(...arguments_);
+    },
+    markObservationApplied: async (
+      ...arguments_: Parameters<SendingFactStore["markObservationApplied"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.markObservationApplied(...arguments_);
+    },
+    recordSendConfirmed: async (
+      ...arguments_: Parameters<SendingFactStore["recordSendConfirmed"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordSendConfirmed(...arguments_);
+    },
+    recordSequenceCompleted: async (
+      ...arguments_: Parameters<SendingFactStore["recordSequenceCompleted"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordSequenceCompleted(...arguments_);
+    },
+    settleAttribution: async (
+      ...arguments_: Parameters<SendingFactStore["settleAttribution"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.settleAttribution(...arguments_);
     },
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();

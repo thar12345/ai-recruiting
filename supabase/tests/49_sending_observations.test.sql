@@ -1,14 +1,12 @@
 -- SND-11/M12: observations, identity, provisional conversations, the reply and
 -- its Triage handoff, and resource cursors.
 --
--- Synthetic fixtures only. No provider is contacted and nothing sends. M12
--- reduces no fact into domain state, so most of this suite is about what does
--- NOT happen when a fact is recorded.
+-- Synthetic fixtures only. No provider is contacted and nothing sends.
 --
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(223);
+select plan(230);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1211,7 +1209,7 @@ select 'unattributed', done.outcome, done.message_id, done.sending_day,
 from private.record_send_confirmed(
   (select enrollment_id from ob_slot where slot = 3),
   (select observation_id from ob_obs where label = 'send3'),
-  null, null, 'Synthetic subject', now() - interval '20 minutes',
+  null, null, null, now() - interval '20 minutes',
   now() - interval '20 minutes', '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
@@ -1341,6 +1339,13 @@ select is(
 
 select is((select outcome from ob_send where label = 'mismatch'), 'observation_mismatch',
   'an observation naming a different enrollment is refused rather than trusted');
+
+set local role provena_worker;
+select ok(
+  private.load_send_confirmation_snapshot(
+    (select enrollment_id from ob_slot where slot = 1)) ->> 'firstSentAt' is not null,
+  'the worker snapshot exposes the frozen first send used by the application reducer');
+set local role provena_migrator;
 
 -- The seam with `record_hard_bounce`. The spike observed `email_bounced` six
 -- seconds after `email_sent` and the ordering is not guaranteed, so the bounce
@@ -1496,7 +1501,7 @@ from private.settle_sending_observation_attribution(
   (select observation_id from ob_obs where label = 'send3'),
   pg_temp.ob(771),
   (select version_id from ob_slot where slot = 3),
-  pg_temp.ob(780), 'provider-external-held', now()) as settled;
+  pg_temp.ob(780), 'provider-external-held', 'Held body', 'Held subject', now()) as settled;
 set local role provena_migrator;
 
 select is((select outcome from ob_settle where label = 'held'), 'conflict',
@@ -1520,7 +1525,7 @@ from private.settle_sending_observation_attribution(
   pg_temp.ob(771),
   (select version_id from ob_slot where slot = 3),
   (select message_id from ob_send where label = 'unattributed'),
-  'provider-external-3', now()) as settled;
+  'provider-external-3', 'Exact sent body', 'Exact sent subject', now()) as settled;
 set local role provena_migrator;
 
 select is((select outcome from ob_settle where label = 'settled'), 'settled',
@@ -1536,6 +1541,26 @@ select is(
    where id = (select observation_id from ob_obs where label = 'send3')),
   (select version_id from ob_slot where slot = 3),
   'with the copy version the reconcile read off that execution, never off the campaign pointer');
+
+select results_eq(
+  $$select subject, body_text from app.messages
+    where id = (select message_id from ob_send where label = 'unattributed')$$,
+  $$values ('Exact sent subject'::text, 'Exact sent body'::text)$$,
+  'and settlement replaces unavailable subject and body with exact outbound-history content atomically');
+
+set local role provena_worker;
+insert into ob_settle
+select 'conflicting-replay', settled.outcome
+from private.settle_sending_observation_attribution(
+  (select observation_id from ob_obs where label = 'send3'),
+  pg_temp.ob(771),
+  (select version_id from ob_slot where slot = 3),
+  (select message_id from ob_send where label = 'unattributed'),
+  'provider-external-3', 'Different body', 'Exact sent subject', now()) as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_settle where label = 'conflicting-replay'), 'conflict',
+  'a settled observation refuses a replay whose claimed outbound content disagrees');
 
 -- ---------------------------------------------------------------------------
 -- record_sequence_completed
@@ -1673,6 +1698,14 @@ select is((select outcome from ob_done where label = 'duplicate'),
   'refused_final_step_evidence_unsupported',
   'and neither can substitute for evidence that the final step sent');
 
+set local role provena_worker;
+select is(
+  private.load_sequence_completion_snapshot(
+    (select enrollment_id from ob_slot where slot = 4)) ->> 'allStepsSent',
+  'false',
+  'the completion snapshot does not infer the final step from two sends on one earlier step');
+set local role provena_migrator;
+
 -- A genuine second send, on its own execution.
 insert into app.sending_observations(
   provider_connection_id, provider, kind, source, webhook_inbox_id,
@@ -1684,6 +1717,14 @@ select pg_temp.ob(30), 'instantly', 'send', 'webhook',
   slot.enrollment_id, pg_temp.ob(792), 'applied', now() - interval '1 day',
   '49000000-0000-4000-8000-000000000900'
 from ob_slot as slot where slot.slot = 4;
+
+set local role provena_worker;
+select is(
+  private.load_sequence_completion_snapshot(
+    (select enrollment_id from ob_slot where slot = 4)) ->> 'allStepsSent',
+  'true',
+  'the completion snapshot opens only after every exact campaign step has attributed send evidence');
+set local role provena_migrator;
 
 set local role provena_worker;
 select pg_temp.completion_obs('done4d', 4, 'completed-fact-4d');
@@ -1773,6 +1814,12 @@ set local role provena_migrator;
 select is((select outcome from ob_done where label = 'replied'), 'refused_reply_recorded',
   'a replied enrollment reports the reply, not the generic refusal it would also satisfy');
 
+select is(
+  (select application_state from app.sending_observations
+   where id = (select observation_id from ob_obs where label = 'done2')),
+  'applied',
+  'and the irreversible replied no-op is applied rather than reclaimed forever');
+
 -- Slot 3 is not active for a reason that is not a reply: the bounce fixture
 -- above left it alone, so move it deliberately and read the other answer.
 update app.sequence_enrollments
@@ -1799,6 +1846,12 @@ set local role provena_migrator;
 select is((select outcome from ob_done where label = 'notactive'),
   'refused_enrollment_not_active',
   'an enrollment stopped for a reason that is not a reply gets the generic refusal, and the two stay distinguishable');
+
+select is(
+  (select application_state from app.sending_observations
+   where id = (select observation_id from ob_obs where label = 'done3')),
+  'applied',
+  'and the irreversible stopped no-op is applied rather than reclaimed forever');
 
 select is((select outcome from ob_done where label = 'mismatch'), 'observation_mismatch',
   'an observation naming a different enrollment is refused rather than trusted');
@@ -1838,7 +1891,7 @@ begin
     from private.settle_sending_observation_attribution(
       recorded_id, p_execution_id,
       (select version_id from ob_slot where slot = p_slot),
-      null, null, now());
+      null, null, null, null, now());
   end if;
 end
 $fn$;
