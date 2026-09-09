@@ -144,6 +144,7 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 | `OPENAI_API_KEY`                     | shared workflows-only Brain and independently gated Strategy credential           |
 | `CRUSTDATA_API_KEY`                  | optional workflows-only Crust account discovery credential; no runtime caller yet |
 | `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                 |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list      |
 | `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                  |
 | `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                       |
 | `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                             |
@@ -301,6 +302,7 @@ enter their output or artifacts.
 | `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                   |
 | `OPENAI_API_KEY`                           | optional workflows-only Role/Company Brain credential; absence fails safely       |
 | `INSTANTLY_API_KEY`                        | optional workflow runtime Instantly credential; absent until the key is issued    |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`          | environment variable; exact `1` enables SND-06 only when the Instantly key exists |
 | `INTERNAL_SERVICE_TOKEN`                   | shared web/workflow runtime token; generated, at least 32 characters              |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check      |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                      |

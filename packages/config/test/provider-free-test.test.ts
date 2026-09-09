@@ -32,6 +32,7 @@ describe("provider-free test environment", () => {
     expect(PROVIDER_FREE_TEST_OVERRIDES).toEqual({
       A4_STRATEGY_AGENT_AI_ENABLED: "",
       A4_STRATEGY_GENERATION_AI_ENABLED: "",
+      SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       INSTANTLY_API_KEY: "",
       CRUSTDATA_API_KEY: "",
       OPENAI_API_KEY: "",
@@ -39,6 +40,7 @@ describe("provider-free test environment", () => {
     const inherited = createWorkflowsTestEnv({
       A4_STRATEGY_AGENT_AI_ENABLED: "1",
       A4_STRATEGY_GENERATION_AI_ENABLED: "1",
+      SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       OPENAI_API_KEY: "synthetic-openai-key",
@@ -54,5 +56,6 @@ describe("provider-free test environment", () => {
     expect(inherited.CRUSTDATA_API_KEY).toBe("synthetic-crust-key");
     expect(parsed.a4StrategyAgentAiEnabled).toBe(false);
     expect(parsed.a4StrategyGenerationAiEnabled).toBe(false);
+    expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
   });
 });

@@ -27,6 +27,7 @@ vi.mock("@provena/config/workflows", () => ({
       appEnv: "local",
       a4StrategyAgentAiEnabled: false,
       a4StrategyGenerationAiEnabled: false,
+      snd06InactiveCampaignEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -155,7 +156,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 23,
+      function_count: 26,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -235,6 +236,9 @@ describe("Inngest serve route", () => {
         ["provena-workflows-generate-strategy-v1", 1],
         ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
+        ["provena-workflows-join-ready-sending-mailboxes-v1", 1],
+        ["provena-workflows-launch-campaign-v1", 1],
+        ["provena-workflows-launch-campaign-v1-failure", 1],
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-respond-to-strategy-message-v1", 1],

@@ -52,6 +52,17 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    bindsPreparedRequestHash: true,
+    loadSendingLaunchEvent: vi.fn(),
+    loadSendingLaunch: vi.fn(),
+    recordSendingLaunchSerialization: vi.fn(),
+    claimSendingLaunchControl: vi.fn(),
+    recheckSendingLaunchControl: vi.fn(),
+    settleSendingLaunchControl: vi.fn(),
+    readSendingLaunchSettlement: vi.fn(),
+    finalizeSendingLaunch: vi.fn(),
+    queueReadySendingMailboxJoins: vi.fn(),
+    failSendingLaunch: vi.fn(),
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

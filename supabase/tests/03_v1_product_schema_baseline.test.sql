@@ -68,6 +68,7 @@ values
   ('person_identifiers'),
   ('person_profile_snapshots'),
   ('provider_campaign_control_requests'),
+  ('provider_campaign_control_settlement_receipts'),
   ('provider_campaign_serializations'),
   ('provider_campaign_transitions'),
   ('provider_campaigns'),

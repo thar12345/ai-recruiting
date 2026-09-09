@@ -304,6 +304,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
           LOG_LEVEL: info
@@ -810,6 +811,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
           SENTRY_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
@@ -840,6 +842,7 @@ jobs:
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="A4_STRATEGY_GENERATION_AI_ENABLED=${A4_STRATEGY_GENERATION_AI_ENABLED}" \
             --env="A4_STRATEGY_AGENT_AI_ENABLED=${A4_STRATEGY_AGENT_AI_ENABLED}" \
+            --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
@@ -940,7 +943,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 23 and
+            .function_count == 26 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1096,7 +1099,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 23 and
+            .function_count == 26 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1150,7 +1153,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 23 and
+            .data.functionCount == 26 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1169,9 +1172,9 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=23"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=26"
           jq --exit-status '
-            (.data | length) == 23 and
+            (.data | length) == 26 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1196,6 +1199,9 @@ jobs:
               "generate-strategy-v1",
               "generate-strategy-v1-failure",
               "infrastructure-canary",
+              "join-ready-sending-mailboxes-v1",
+              "launch-campaign-v1",
+              "launch-campaign-v1-failure",
               "provision-role-sending-v1",
               "reconcile-provider-v1",
               "respond-to-strategy-message-v1",
@@ -1221,6 +1227,9 @@ jobs:
               ["generate-strategy-v1", 1],
               ["generate-strategy-v1-failure", 1],
               ["infrastructure-canary", 0],
+              ["join-ready-sending-mailboxes-v1", 1],
+              ["launch-campaign-v1", 1],
+              ["launch-campaign-v1-failure", 1],
               ["provision-role-sending-v1", 2],
               ["reconcile-provider-v1", 2],
               ["respond-to-strategy-message-v1", 1],
@@ -1974,7 +1983,7 @@ jobs:
             test "${registry_status}" = "200"
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 23 and
+              .function_count == 26 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -1994,9 +2003,9 @@ jobs:
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=23"
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=26"
             jq --exit-status '
-              (.data | length) == 23 and
+              (.data | length) == 26 and
               all(.data[]; .app.id == "provena-workflows") and
               all(.data[]; .slug == .id) and
               all(.data[]; (.isArchived // false) == false) and
@@ -2021,6 +2030,9 @@ jobs:
                 "generate-strategy-v1",
                 "generate-strategy-v1-failure",
                 "infrastructure-canary",
+                "join-ready-sending-mailboxes-v1",
+                "launch-campaign-v1",
+                "launch-campaign-v1-failure",
                 "provision-role-sending-v1",
                 "reconcile-provider-v1",
                 "respond-to-strategy-message-v1",
@@ -2046,6 +2058,9 @@ jobs:
                 ["generate-strategy-v1", 1],
                 ["generate-strategy-v1-failure", 1],
                 ["infrastructure-canary", 0],
+                ["join-ready-sending-mailboxes-v1", 1],
+                ["launch-campaign-v1", 1],
+                ["launch-campaign-v1-failure", 1],
                 ["provision-role-sending-v1", 2],
                 ["reconcile-provider-v1", 2],
                 ["respond-to-strategy-message-v1", 1],

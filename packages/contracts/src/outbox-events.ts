@@ -184,11 +184,28 @@ export type PublicationEnrichmentRequestedEnvelope = z.infer<
   typeof publicationEnrichmentRequestedEnvelopeSchema
 >;
 
+/** SND-06 carries only the immutable provider-campaign transition identity. */
+export const providerCampaignLaunchRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type ProviderCampaignLaunchRequestedEnvelope = z.infer<
+  typeof providerCampaignLaunchRequestedEnvelopeSchema
+>;
+
 export type OutboxEventName =
   | "provena/campaign-copy.draft.requested.v1"
   | "provena/company-brain.generate.requested.v1"
   | "provena/outbox.scan.requested.v1"
   | "provena/provider-command.execute.requested.v1"
+  | "provena/provider-campaign.launch.requested.v1"
   | "provena/provider.reconcile.requested.v1"
   | "provena/publication.enrich.requested.v1"
   | "provena/role-brain.diff.requested.v1"
@@ -232,6 +249,11 @@ export const outboxEventRegistry: Readonly<
   "provena/provider-command.execute.requested.v1": Object.freeze({
     lane: "interactive",
     schema: outboxEventEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/provider-campaign.launch.requested.v1": Object.freeze({
+    lane: "interactive",
+    schema: providerCampaignLaunchRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/provider.reconcile.requested.v1": Object.freeze({

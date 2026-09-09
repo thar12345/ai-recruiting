@@ -81,8 +81,9 @@ export type InstantlySendingCampaignOptions = Readonly<{
   telemetry: InstantlyCampaignTelemetry;
 }>;
 
-/** Explicit construction only. No worker/runtime composition selects this adapter;
- * future mutations require durable effect and claim ownership before entry. */
+/** Explicit construction only. Runtime composition must project this adapter to
+ * the capabilities owned by its worker; future mutations require durable effect
+ * and claim ownership before entry. */
 export function createInstantlySendingCampaign(
   options: InstantlySendingCampaignOptions,
 ): SendingCampaignPort {

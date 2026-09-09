@@ -94,6 +94,12 @@ export {
   type SendingSyncRepositoryErrorCode,
 } from "./sending-sync-repository.ts";
 export {
+  createSendingLaunchRepository,
+  sendingLaunchPortsFor,
+  type SendingLaunchDatabaseStore,
+  type SendingLaunchQueryExecutor,
+} from "./sending-launch-repository.ts";
+export {
   createDatabase,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,

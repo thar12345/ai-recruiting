@@ -343,6 +343,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
     "SENTRY_DSN",
+    "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "WORKER_DATABASE_URL",
   ]);
   assert.match(
@@ -373,6 +374,14 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.doesNotMatch(
     deployment,
     /A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED: \$\{\{ secrets[.]/u,
+  );
+  assert.match(
+    deployment,
+    /SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ vars[.]SND06_INACTIVE_CAMPAIGN_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    deployment,
+    /SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.doesNotMatch(
     deployment,
@@ -485,10 +494,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "production"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 23/u);
+  assert.match(sync, /\.data[.]functionCount == 26/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=23/u);
-  assert.match(sync, /\([.]data \| length\) == 23/u);
+  assert.match(sync, /functions\?limit=26/u);
+  assert.match(sync, /\([.]data \| length\) == 26/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
     sync,
@@ -500,7 +509,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);
@@ -514,6 +523,9 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["generate-strategy-v1", 1\]/u);
   assert.match(sync, /\["generate-strategy-v1-failure", 1\]/u);
   assert.match(sync, /\["infrastructure-canary", 0\]/u);
+  assert.match(sync, /\["join-ready-sending-mailboxes-v1", 1\]/u);
+  assert.match(sync, /\["launch-campaign-v1", 1\]/u);
+  assert.match(sync, /\["launch-campaign-v1-failure", 1\]/u);
   assert.match(sync, /\["provision-role-sending-v1", 2\]/u);
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1", 1\]/u);
@@ -560,6 +572,10 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.doesNotMatch(
     preflight,
     /test -n "\$\{A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED\}"/u,
+  );
+  assert.match(
+    preflight,
+    /SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ vars[.]SND06_INACTIVE_CAMPAIGN_ENABLED \}\}/u,
   );
   for (const requiredName of [
     "NEXT_PUBLIC_SENTRY_DSN",
@@ -650,7 +666,7 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   );
   assert.match(verification, /REGISTRY_RESYNCED/u);
   assert.match(verification, /200\|201\|202\|409/u);
-  assert.match(verification, /\([.]data \| length\) == 23/u);
+  assert.match(verification, /\([.]data \| length\) == 26/u);
   assert.match(
     verification,
     /all\([.]data\[\]; \([.]isArchived \/\/ false\) == false\)/u,
@@ -667,6 +683,9 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(verification, /\["generate-strategy-v1", 1\]/u);
   assert.match(verification, /\["generate-strategy-v1-failure", 1\]/u);
   assert.match(verification, /\["infrastructure-canary", 0\]/u);
+  assert.match(verification, /\["join-ready-sending-mailboxes-v1", 1\]/u);
+  assert.match(verification, /\["launch-campaign-v1", 1\]/u);
+  assert.match(verification, /\["launch-campaign-v1-failure", 1\]/u);
   assert.match(verification, /\["provision-role-sending-v1", 2\]/u);
   assert.match(verification, /\["reconcile-provider-v1", 2\]/u);
   assert.match(verification, /\["respond-to-strategy-message-v1", 1\]/u);

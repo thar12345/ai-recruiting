@@ -112,6 +112,27 @@ export function parseSendingDayPolicy(
   );
 }
 
+/** Maximum for a canonical ramp index; provider evidence can only reduce it. */
+export function deriveSendingRampCeiling(
+  input: Readonly<{
+    policy: SendingDayPolicy;
+    rampDay: number;
+  }>,
+): SendingModelResult<number> {
+  const parsed = parseSendingDayPolicy(input.policy);
+  if (parsed.status === "unavailable") return parsed;
+  if (!isSendingCount(input.rampDay) || input.rampDay < 1)
+    return sendingUnavailable("invalid_accounting");
+  const policy = parsed.value;
+  return sendingAvailable(
+    Math.min(
+      policy.dailyCap,
+      policy.rampStart +
+        Math.min(input.rampDay - 1, policy.dailyCap) * policy.rampIncrement,
+    ),
+  );
+}
+
 const dayMilliseconds = 86_400_000;
 
 /** Calendar arithmetic only; elapsed-time arithmetic cannot advance a zoned day. */
@@ -223,17 +244,17 @@ export function deriveSendingDayAllowance(
   }
   const restarted = started && zeroDays >= policy.rampRestartDays;
   const rampDay = !started || restarted ? 1 : sendingDays + 1;
-  const rampAllowance = Math.min(
-    policy.dailyCap,
-    policy.rampStart +
-      Math.min(rampDay - 1, policy.dailyCap) * policy.rampIncrement,
-  );
+  const rampAllowance = deriveSendingRampCeiling({ policy, rampDay });
+  if (rampAllowance.status === "unavailable") return rampAllowance;
   const weekday = new Date(day * dayMilliseconds).getUTCDay() || 7;
   return sendingAvailable(
     Object.freeze({
       policyDay: input.policyDay,
       totalAllowance: policy.weekdays.includes(weekday)
-        ? Math.min(rampAllowance, input.providerReportedCap ?? policy.dailyCap)
+        ? Math.min(
+            rampAllowance.value,
+            input.providerReportedCap ?? policy.dailyCap,
+          )
         : 0,
       rampDay,
       confirmedZeroDays: zeroDays,

@@ -61,6 +61,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "OPENAI_API_KEY",
   "A4_STRATEGY_GENERATION_AI_ENABLED",
   "A4_STRATEGY_AGENT_AI_ENABLED",
+  "SND06_INACTIVE_CAMPAIGN_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -109,6 +110,7 @@ const workflowsSchema = z.object({
   OPENAI_API_KEY: optionalStringSchema,
   A4_STRATEGY_GENERATION_AI_ENABLED: optionalEnabledSchema,
   A4_STRATEGY_AGENT_AI_ENABLED: optionalEnabledSchema,
+  SND06_INACTIVE_CAMPAIGN_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -160,6 +162,7 @@ export interface WorkflowsConfig {
   readonly openAiApiKey?: string;
   readonly a4StrategyGenerationAiEnabled: boolean;
   readonly a4StrategyAgentAiEnabled: boolean;
+  readonly snd06InactiveCampaignEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -409,6 +412,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     A4_STRATEGY_GENERATION_AI_ENABLED:
       environment.A4_STRATEGY_GENERATION_AI_ENABLED,
     A4_STRATEGY_AGENT_AI_ENABLED: environment.A4_STRATEGY_AGENT_AI_ENABLED,
+    SND06_INACTIVE_CAMPAIGN_ENABLED:
+      environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -523,6 +528,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     a4StrategyGenerationAiEnabled:
       parsed.A4_STRATEGY_GENERATION_AI_ENABLED === "1",
     a4StrategyAgentAiEnabled: parsed.A4_STRATEGY_AGENT_AI_ENABLED === "1",
+    snd06InactiveCampaignEnabled:
+      parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

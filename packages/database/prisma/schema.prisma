@@ -3474,28 +3474,28 @@ model provider_campaigns {
 }
 
 model provider_campaign_transitions {
-  id                                                                                                                       String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_campaign_id                                                                                                     String                             @db.Uuid
-  campaign_id                                                                                                              String                             @db.Uuid
-  role_id                                                                                                                  String                             @db.Uuid
-  company_id                                                                                                               String                             @db.Uuid
-  outbox_event_id                                                                                                          String?                            @db.Uuid
+  id                                                                                                                       String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_campaign_id                                                                                                     String                            @db.Uuid
+  campaign_id                                                                                                              String                            @db.Uuid
+  role_id                                                                                                                  String                            @db.Uuid
+  company_id                                                                                                               String                            @db.Uuid
+  outbox_event_id                                                                                                          String?                           @db.Uuid
   kind                                                                                                                     String
   step                                                                                                                     String
-  state                                                                                                                    String                             @default("pending")
+  state                                                                                                                    String                            @default("pending")
   failure_code                                                                                                             String?
   desired_generation                                                                                                       BigInt
   request_hash                                                                                                             String
   inputs_json                                                                                                              Json
-  created_by_member_id                                                                                                     String?                            @db.Uuid
-  created_at                                                                                                               DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at                                                                                                               DateTime?                          @db.Timestamptz(6)
-  ledger_day                                                                                                               DateTime?                          @db.Date
-  provider_campaign_serializations                                                                                         provider_campaign_serializations[]
-  members                                                                                                                  members?                           @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  outbox_events                                                                                                            outbox_events?                     @relation(fields: [outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_campaigns_provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns provider_campaigns                 @relation("provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns", fields: [provider_campaign_id, campaign_id, role_id, company_id], references: [id, campaign_id, role_id, company_id], onUpdate: NoAction, map: "provider_campaign_transitions_scope_fkey")
-  provider_campaigns_provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions                         provider_campaigns?                @relation("provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions")
+  created_by_member_id                                                                                                     String?                           @db.Uuid
+  created_at                                                                                                               DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                                                                                                               DateTime?                         @db.Timestamptz(6)
+  ledger_day                                                                                                               DateTime?                         @db.Date
+  provider_campaign_serializations                                                                                         provider_campaign_serializations?
+  members                                                                                                                  members?                          @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  outbox_events                                                                                                            outbox_events?                    @relation(fields: [outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_campaigns_provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns provider_campaigns                @relation("provider_campaign_transitions_provider_campaign_id_campaign_id_role_id_company_idToprovider_campaigns", fields: [provider_campaign_id, campaign_id, role_id, company_id], references: [id, campaign_id, role_id, company_id], onUpdate: NoAction, map: "provider_campaign_transitions_scope_fkey")
+  provider_campaigns_provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions                         provider_campaigns?               @relation("provider_campaigns_authorized_transition_id_idToprovider_campaign_transitions")
 
   @@unique([provider_campaign_id, ledger_day, desired_generation], map: "provider_campaign_transitions_authorize_day_key", where: raw("(kind = 'authorize_day'::text)"))
   @@unique([id, provider_campaign_id], map: "provider_campaign_transitions_id_campaign_key")
@@ -3508,46 +3508,76 @@ model provider_campaign_serializations {
   id                            String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   provider_campaign_id          String                        @db.Uuid
   campaign_id                   String                        @db.Uuid
-  transition_id                 String                        @db.Uuid
+  transition_id                 String                        @unique(map: "provider_campaign_serializations_transition_key") @db.Uuid
   source_version_id             String                        @db.Uuid
   payload_hash                  String
   step_mapping_json             Json
   desired_generation            BigInt
   requested_at                  DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   acknowledged_at               DateTime?                     @db.Timestamptz(6)
+  prepared_request_hash         String?
+  pinned_source_json            Json?
   provider_campaigns            provider_campaigns            @relation(fields: [provider_campaign_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "provider_campaign_serializations_scope_fkey")
   provider_campaign_transitions provider_campaign_transitions @relation(fields: [transition_id, provider_campaign_id], references: [id, provider_campaign_id], onUpdate: NoAction, map: "provider_campaign_serializations_transition_fkey")
   campaign_versions             campaign_versions             @relation(fields: [source_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "provider_campaign_serializations_version_fkey")
 
+  @@unique([transition_id, provider_campaign_id], map: "provider_campaign_serializations_transition_scope_key")
   @@index([provider_campaign_id, requested_at(sort: Desc), id], map: "provider_campaign_serializations_campaign_idx")
   @@schema("app")
 }
 
 model provider_campaign_control_requests {
-  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider_campaign_id String             @db.Uuid
-  control_ordinal      BigInt
-  subject_kind         String
-  subject_id           String             @db.Uuid
-  operation            String
-  request_hash         String
-  desired_generation   BigInt
-  claim_token          String?            @db.Uuid
-  claim_generation     BigInt?
-  lease_expires_at     DateTime?          @db.Timestamptz(6)
-  state                String             @default("queued")
-  resolution           String?
-  projection           String?
-  external_id          String?
-  reason               String?
-  created_at           DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at           DateTime           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at           DateTime?          @db.Timestamptz(6)
-  provider_campaigns   provider_campaigns @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
+  id                                            String                                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_campaign_id                          String                                          @db.Uuid
+  control_ordinal                               BigInt
+  subject_kind                                  String
+  subject_id                                    String                                          @db.Uuid
+  operation                                     String
+  request_hash                                  String
+  desired_generation                            BigInt
+  claim_token                                   String?                                         @db.Uuid
+  claim_generation                              BigInt?
+  lease_expires_at                              DateTime?                                       @db.Timestamptz(6)
+  state                                         String                                          @default("queued")
+  resolution                                    String?
+  projection                                    String?
+  external_id                                   String?
+  reason                                        String?
+  created_at                                    DateTime                                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                    DateTime                                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                                    DateTime?                                       @db.Timestamptz(6)
+  settled_owner_token                           String?                                         @db.Uuid
+  settled_owner_generation                      BigInt?
+  settled_effect_token                          String?                                         @db.Uuid
+  settled_effect_generation                     BigInt?
+  settled_acquired_at                           DateTime?                                       @db.Timestamptz(6)
+  settled_expires_at                            DateTime?                                       @db.Timestamptz(6)
+  provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
+  provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")
   @@index([state, provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_open_idx", where: raw("(state = ANY (ARRAY['queued'::text, 'claimed'::text]))"))
   @@index([subject_kind, subject_id], map: "provider_campaign_control_requests_subject_idx")
+  @@schema("app")
+}
+
+model provider_campaign_control_settlement_receipts {
+  id                                 String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  request_id                         String                             @db.Uuid
+  owner_token                        String                             @db.Uuid
+  owner_generation                   BigInt
+  effect_token                       String                             @db.Uuid
+  effect_generation                  BigInt
+  acquired_at                        DateTime                           @db.Timestamptz(6)
+  expires_at                         DateTime                           @db.Timestamptz(6)
+  resolution                         String
+  projection                         String
+  external_id                        String?
+  reason                             String
+  settled_at                         DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  provider_campaign_control_requests provider_campaign_control_requests @relation(fields: [request_id], references: [id], onUpdate: NoAction)
+
+  @@unique([request_id, owner_token, owner_generation, effect_token, effect_generation], map: "provider_campaign_control_settlement_receipts_fence_key")
   @@schema("app")
 }

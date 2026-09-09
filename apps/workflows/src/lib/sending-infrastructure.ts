@@ -1,7 +1,11 @@
-import type { SendingInfrastructurePort } from "@provena/application";
+import type {
+  SendingCampaignPort,
+  SendingInfrastructurePort,
+} from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import {
   createInstantlySendingInfrastructure,
+  createInstantlySendingCampaign,
   type InstantlyFetch,
   type InstantlyTelemetry,
   type InstantlyTelemetryEvent,
@@ -13,6 +17,11 @@ export type SendingInfrastructureOptions = Readonly<{
   fetchApi: InstantlyFetch;
   telemetry: InstantlyTelemetry;
 }>;
+
+type InactiveSendingCampaignPort = Pick<
+  SendingCampaignPort,
+  "createCampaign" | "readCampaign" | "listCampaigns"
+>;
 
 /**
  * The telemetry sink every adapter in this app shares. An event is control
@@ -42,5 +51,31 @@ export function createSendingInfrastructure(
     apiKey: config.instantlyApiKey,
     fetchApi: options.fetchApi,
     telemetry: options.telemetry,
+  });
+}
+
+export function createSendingCampaign(
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "snd06InactiveCampaignEnabled"
+  >,
+  options: Pick<SendingInfrastructureOptions, "fetchApi">,
+): InactiveSendingCampaignPort | null {
+  if (
+    !config.snd06InactiveCampaignEnabled ||
+    config.instantlyApiKey === undefined
+  )
+    return null;
+  const adapter = createInstantlySendingCampaign({
+    apiKey: config.instantlyApiKey,
+    fetchApi: options.fetchApi,
+    telemetry: {
+      record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
+    },
+  });
+  return Object.freeze({
+    createCampaign: adapter.createCampaign,
+    readCampaign: adapter.readCampaign,
+    listCampaigns: adapter.listCampaigns,
   });
 }

@@ -60,6 +60,7 @@ export function createLocalEnvironmentBundle(
     OPENAI_API_KEY: "",
     A4_STRATEGY_GENERATION_AI_ENABLED: "",
     A4_STRATEGY_AGENT_AI_ENABLED: "",
+    SND06_INACTIVE_CAMPAIGN_ENABLED: "",
     INSTANTLY_API_KEY: "",
   } as const;
 
@@ -75,6 +76,7 @@ export function createLocalEnvironmentBundle(
       OPENAI_API_KEY: "",
       A4_STRATEGY_GENERATION_AI_ENABLED: "",
       A4_STRATEGY_AGENT_AI_ENABLED: "",
+      SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       INSTANTLY_API_KEY: "",
     },
     web,

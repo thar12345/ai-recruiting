@@ -34,6 +34,7 @@ const config = Object.freeze({
   databaseUrl:
     "postgresql://provena_worker_login_blue.project:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
   healthcheckToken: "test-only-healthcheck-token",
+  snd06InactiveCampaignEnabled: false,
 } as const);
 
 const loadConfig = vi.mocked(loadWorkflowsReadinessConfig);
@@ -50,6 +51,7 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    bindsPreparedRequestHash: true,
     applyRoleBrainDiff: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -141,6 +143,16 @@ function databaseHandle(
     recordSendingInboxProvisioned: vi.fn().mockResolvedValue({
       providerMappingId: "00000000-0000-4000-8000-000000000001",
     }),
+    loadSendingLaunchEvent: vi.fn(),
+    loadSendingLaunch: vi.fn(),
+    recordSendingLaunchSerialization: vi.fn(),
+    claimSendingLaunchControl: vi.fn(),
+    recheckSendingLaunchControl: vi.fn(),
+    settleSendingLaunchControl: vi.fn(),
+    readSendingLaunchSettlement: vi.fn(),
+    finalizeSendingLaunch: vi.fn(),
+    queueReadySendingMailboxJoins: vi.fn(),
+    failSendingLaunch: vi.fn(),
     loadRoleSendingIntent: vi.fn().mockResolvedValue(null),
     loadRoleSendingMailboxIntent: vi.fn().mockResolvedValue(null),
     recordSendingDomainOrdered: vi.fn().mockResolvedValue({
@@ -432,6 +444,7 @@ describe("workflows readiness route", () => {
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
       runtimeMinimumSchemaRevision: WORKER_MIN_SCHEMA_REVISION,
       schemaRevision: MAX_SCHEMA_REVISION,
+      snd06InactiveCampaignEnabled: false,
       status: "ready",
     });
     expect(createRuntimeDatabase).toHaveBeenCalledWith(config.databaseUrl, {

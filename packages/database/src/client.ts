@@ -125,6 +125,10 @@ import {
   createSendingSyncRepository,
   type SendingSyncDatabaseStore,
 } from "./sending-sync-repository.ts";
+import {
+  createSendingLaunchRepository,
+  type SendingLaunchDatabaseStore,
+} from "./sending-launch-repository.ts";
 import { createStrategyGenerationCommandRepository } from "./strategy-generation-command-repository.ts";
 import { createStrategyGenerationRepository } from "./strategy-generation-repository.ts";
 import { createStrategyAgentRepository } from "./strategy-agent-repository.ts";
@@ -205,6 +209,7 @@ export interface Database
     RoleDashboardPort,
     RoleIntakePort,
     SendingSyncDatabaseStore,
+    SendingLaunchDatabaseStore,
     StrategyAgentCommandStore,
     StrategyAgentProposalCommandStore,
     StrategyAgentStore,
@@ -489,6 +494,7 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const sendingLaunch = createSendingLaunchRepository(executeMemberAccessQuery);
   const provisioning = createProvisioningRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -550,6 +556,7 @@ export function createDatabase(
     return companySuppression;
   }
   const database = Object.freeze({
+    bindsPreparedRequestHash: true as const,
     approve: async (
       ...arguments_: Parameters<StrategyReviewCommandStore["approve"]>
     ) => {
@@ -1145,6 +1152,56 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingSync.listMailboxesForSync(...arguments_);
+    },
+    loadSendingLaunchEvent: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.loadSendingLaunchEvent(...arguments_);
+    },
+    loadSendingLaunch: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.loadSendingLaunch(...arguments_);
+    },
+    recordSendingLaunchSerialization: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.recordSendingLaunchSerialization(...arguments_);
+    },
+    claimSendingLaunchControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.claimSendingLaunchControl(...arguments_);
+    },
+    recheckSendingLaunchControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.recheckSendingLaunchControl(...arguments_);
+    },
+    settleSendingLaunchControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.settleSendingLaunchControl(...arguments_);
+    },
+    readSendingLaunchSettlement: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.readSendingLaunchSettlement(...arguments_);
+    },
+    finalizeSendingLaunch: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.finalizeSendingLaunch(...arguments_);
+    },
+    queueReadySendingMailboxJoins: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.queueReadySendingMailboxJoins(...arguments_);
+    },
+    failSendingLaunch: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingLaunch.failSendingLaunch(...arguments_);
     },
     loadProviderConnectionStatus: async (
       ...arguments_: Parameters<SendingSyncStore["loadConnectionStatus"]>

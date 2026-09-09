@@ -63,8 +63,18 @@ function that produces it: the sender's name, then the title and the Company as
 pure `serializeProviderCampaign` application function consume that composer.
 Preview and serialization share the framework-free copy resolver, while the
 serializer validates canonical copy, leaves only the supported recipient-name
-merge field and enforces post-expansion bounds. It has conformance tests but no
-production send/control consumer; nothing sends.
+merge field and enforces post-expansion bounds. `launch-campaign-v1` consumes
+that serializer to prepare one inactive provider campaign per ready mailbox and
+reconcile uncertain creation only when `SND06_INACTIVE_CAMPAIGN_ENABLED=1` and
+`INSTANTLY_API_KEY` are both configured. The gate is independent, exact-`1` and
+default-off; missing configuration leaves launch intent pending for an explicit
+replay after enablement, and provisioning and warm-up do not use it. The consumer cannot add
+leads or activate a campaign, so nothing sends. Immediately before creation it
+locks and rechecks the active Role, current warming-or-ready owned domain,
+ready mailbox, campaign generation and the exact healthy global Instantly
+connection. An unknown create settlement is retained as a durable fence and is
+reconciled before a later retry can reject changed launch admission or mark the
+transition failed.
 
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
