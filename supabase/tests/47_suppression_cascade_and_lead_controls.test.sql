@@ -581,15 +581,12 @@ insert into app.sequence_enrollments(id, campaign_membership_id, campaign_versio
     candidacy_id, person_id, channel, contact_method_id, status, provider_connection_id,
     idempotency_key, company_id, sending_inbox_id) values
   (pg_temp.m11(166), pg_temp.m11(157), pg_temp.m11(81), pg_temp.m11(127), pg_temp.m11(106),
-    'email', pg_temp.m11(116), 'paused', pg_temp.m11(41), 'm11-enr-held',
+    'email', pg_temp.m11(116), 'stopping', pg_temp.m11(41), 'm11-enr-held',
     pg_temp.m11(21), pg_temp.m11(61));
 
--- A terminal suppression hold and an open manual stop, both applied before the
--- suppression arrives.
-insert into app.enrollment_holds(sequence_enrollment_id, company_id,
-    campaign_membership_id, cause, applied_by_actor_kind, applied_by_member_id)
-values (pg_temp.m11(166), pg_temp.m11(21), pg_temp.m11(157), 'suppression',
-  'member', pg_temp.m11(11));
+-- The enrollment is already stopping under an open manual Stop when the
+-- suppression arrives. The cascade must attach terminal suppression intent to
+-- that existing physical Stop rather than skipping the in-flight enrollment.
 insert into app.enrollment_control_transitions(id, sequence_enrollment_id,
     provider_campaign_id, campaign_id, role_id, company_id, campaign_membership_id,
     person_id, contact_method_id, kind, cause, control_generation, desired_target,
@@ -620,7 +617,7 @@ select is(
   (select pg_catalog.count(*)::integer from app.enrollment_holds
     where sequence_enrollment_id = pg_temp.m11(166) and cause = 'suppression'
       and cleared_at is null),
-  1, 'the existing suppression hold is kept rather than duplicated');
+  1, 'suppression attaches one terminal hold to an already-stopping enrollment');
 select is(
   (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
     where sequence_enrollment_id = pg_temp.m11(166)),

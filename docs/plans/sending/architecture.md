@@ -963,12 +963,14 @@ rather than retried, leaving the person live at the provider while Provena's row
 read suppressed. The transition therefore carries a per-enrollment
 `control_generation` only, stays unsettled when its request is abandoned, and is
 offered again by `private.list_enrollment_control_recovery` once no live request
-carries it. Recovery supersedes that row and appends a successor rather than
-queueing a second request over it: a provider effect key is derived from the
-subject and operation, never from the request, so a second request over one
-subject reaches the same effect and cannot settle once the first completed it.
-That the abandonment loses nothing is a property of holding the intent in this
-table; it is not a guarantee the control lane provides.
+carries it. Recovery retains that transition and replaces only its settled or
+abandoned control request. The provider effect key is derived from the
+transition subject and operation, never from the request, so the replacement
+reaches the same effect: an unperformed effect may be performed, while a
+completed effect is reclaimed in reconcile mode and only read back. That the
+abandonment loses nothing is a property of holding the intent in this table; it
+is not a guarantee the control lane provides. A genuinely new Stop or Resume
+intent still appends a new transition.
 
 `record_enrollment_stopped(transition, claim_token, generation, scoped_readback)`
 projects suppressed/stopped/paused only from the current transition and proven

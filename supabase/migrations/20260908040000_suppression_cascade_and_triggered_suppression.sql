@@ -33,13 +33,12 @@ set search_path = '';
 -- transition therefore stays unsettled until the provider is read back, and for
 -- the same reason it pins no provider-campaign generation of its own.
 --
--- Recovery must mint a NEW transition rather than queue a second control
--- request over this one. M9 derives a provider effect key from the subject and
--- operation, never from the request, so a second request over the same subject
--- lands on the same effect row -- and if the first already completed it, the
--- second can claim in reconcile mode but can never settle, because settlement
--- requires a `processing` effect. A second stop is a second row, which is the
--- rule that makes stop -> resume -> stop three subjects in the first place.
+-- Recovery retains this transition and replaces only its settled or abandoned
+-- M9 control request. M9 derives the provider effect key from this transition
+-- and operation, so the replacement request reaches the same effect: an
+-- unperformed effect may be performed, while a completed effect is claimed in
+-- reconcile mode and only read back. A new user intent still receives a new
+-- transition, which is what makes stop -> resume -> stop three subjects.
 create table app.enrollment_control_transitions (
   id uuid not null default pg_catalog.gen_random_uuid(),
   sequence_enrollment_id uuid not null references app.sequence_enrollments(id)
@@ -586,7 +585,7 @@ begin
     join app.roles as role on role.id = campaign.role_id
     where enrollment.person_id = any(p_person_ids)
       and role.company_id = p_company_id
-      and enrollment.status in ('pending', 'active', 'paused')
+      and enrollment.status in ('pending', 'active', 'stopping', 'paused')
     order by enrollment.id
   loop
     update app.sequence_enrollments as enrollment
@@ -1973,7 +1972,7 @@ as $function$
 $function$;
 
 comment on function private.list_enrollment_control_recovery(integer) is
-  'Durable control intent no live request is carrying, including intent whose control request was abandoned when a Pause superseded its campaign generation. The transition is the safety intent; the request is a derived attempt at it. A consumer supersedes the row it reads here and appends a successor, because a provider effect key is derived from the subject: a second request over the same subject cannot settle once the first completed its effect.';
+  'Durable control intent no live request is carrying, including intent whose control request was abandoned when a Pause superseded its campaign generation. The transition is retained as the safety intent while recovery replaces only the derived request. Because the provider effect key is derived from the transition subject, a completed effect is reclaimed in reconcile mode and is never performed twice.';
 
 -- ---------------------------------------------------------------------------
 -- Grants, RLS and backup classification
@@ -2037,9 +2036,6 @@ grant execute on function
   private.apply_enrollment_hold(uuid, text, uuid, app.actor_kind, uuid, uuid),
   private.clear_enrollment_hold(uuid, text, uuid),
   private.enrollment_paused_reason(uuid),
-  private.claim_enrollment_control_transition(uuid, text, uuid, integer),
-  private.mark_enrollment_control_dispatched(uuid, uuid),
-  private.release_enrollment_control_claim(uuid, uuid),
   private.record_enrollment_stopped(uuid, uuid, bigint, jsonb),
   private.record_enrollment_resumed(uuid, uuid, bigint, jsonb),
   private.list_enrollment_control_recovery(integer)
