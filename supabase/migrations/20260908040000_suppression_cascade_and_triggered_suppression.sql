@@ -211,7 +211,7 @@ create table app.triggered_suppression_applications (
   correlation_id uuid not null,
   constraint triggered_suppression_applications_pkey primary key (id),
   constraint triggered_suppression_applications_source_key
-    unique (source_webhook_inbox_id),
+    unique (source_webhook_inbox_id, provider_connection_id),
   constraint triggered_suppression_applications_source_fkey
     foreign key (source_webhook_inbox_id, provider_connection_id)
     references app.webhook_inbox (id, provider_connection_id) on delete restrict,
