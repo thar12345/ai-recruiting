@@ -260,9 +260,11 @@ async function main(): Promise<void> {
       `insert into app.sending_observations(id,provider_connection_id,provider,kind,
        source,occurred_at,evidence_sha256,association_state,sequence_enrollment_id,
        application_state,correlation_id,observed_provider_campaign_external_id,
-       observed_mailbox_address,observed_lead_email)
+       observed_mailbox_address,observed_lead_email,reply_content_sha256)
        values($1,$2,'instantly','reply','reconcile',$5,repeat('c',64),'attributed',
-       $3,'pending',$4,$6,$7,$8)`,
+       $3,'pending',$4,$6,$7,$8,
+       private.reply_observation_content_sha256(
+         null,null,'Synthetic reply',false,null,null,$7,$5,false))`,
       [
         reply.observation,
         connectionId,
@@ -467,17 +469,20 @@ async function main(): Promise<void> {
 
     const runExternalMessageWriterRace = async ({
       externalMessageId,
+      externalThreadId,
       firstLabel,
       firstQuery,
       secondObservationId,
       occurredAt,
     }: {
       externalMessageId: string;
+      externalThreadId: string;
       firstLabel: string;
       firstQuery: string;
-      secondObservationId: string;
+      secondObservationId: string | undefined;
       occurredAt: Date;
     }) => {
+      assert.ok(secondObservationId !== undefined);
       await owner.query("begin");
       await owner.query(
         `select pg_advisory_xact_lock(hashtextextended(
@@ -519,7 +524,7 @@ async function main(): Promise<void> {
           [
             secondObservationId,
             externalMessageId,
-            `snd14-cross-writer-thread-${randomUUID()}`,
+            externalThreadId,
             leadEmail,
             mailboxAddress,
             occurredAt,
@@ -593,6 +598,8 @@ async function main(): Promise<void> {
 
     const sendRaceExternalMessageId = `snd14-send-race-${randomUUID()}`;
     const bounceRaceExternalMessageId = `snd14-bounce-race-${randomUUID()}`;
+    const sendRaceExternalThreadId = `snd14-send-race-thread-${randomUUID()}`;
+    const bounceRaceExternalThreadId = `snd14-bounce-race-thread-${randomUUID()}`;
     const sendRaceOccurredAt = new Date();
     const bounceRaceOccurredAt = new Date(sendRaceOccurredAt.getTime() + 1);
     await owner.query("begin");
@@ -618,16 +625,20 @@ async function main(): Promise<void> {
        provider_resource_id,occurred_at,evidence_sha256,association_state,
        sequence_enrollment_id,application_state,correlation_id,
        observed_provider_campaign_external_id,observed_mailbox_address,
-       observed_lead_email,observed_provena_enrollment_id)
+       observed_lead_email,observed_provena_enrollment_id,reply_content_sha256)
        values
        ($1,$5,'instantly','send','reconcile','email',$6,$8,repeat('1',64),
-        'attributed',$10,'pending',$11,$12,$13,$14,$10),
+        'attributed',$10,'pending',$11,$12,$13,$14,$10,null),
        ($2,$5,'instantly','unattributed_inbound','reconcile','email',$6,$8,
-        repeat('2',64),'unresolved',null,'pending',$11,null,$13,null,null),
+        repeat('2',64),'unresolved',null,'pending',$11,null,$13,null,null,
+        private.reply_observation_content_sha256(
+          $6,$15,'Cross-writer reply',false,'Re: Cross-writer',$14,$13,$8,false)),
        ($3,$5,'instantly','hard_bounce','reconcile','email',$7,$9,repeat('3',64),
-        'attributed',$10,'pending',$11,$12,$13,$14,$10),
+        'attributed',$10,'pending',$11,$12,$13,$14,$10,null),
        ($4,$5,'instantly','unattributed_inbound','reconcile','email',$7,$9,
-        repeat('4',64),'unresolved',null,'pending',$11,null,$13,null,null)`,
+        repeat('4',64),'unresolved',null,'pending',$11,null,$13,null,null,
+        private.reply_observation_content_sha256(
+          $7,$16,'Cross-writer reply',false,'Re: Cross-writer',$14,$13,$9,false))`,
       [
         reply.sendRaceObservation,
         reply.sendRaceUnmatchedObservation,
@@ -643,12 +654,15 @@ async function main(): Promise<void> {
         providerCampaignExternalId,
         mailboxAddress,
         leadEmail,
+        sendRaceExternalThreadId,
+        bounceRaceExternalThreadId,
       ],
     );
     await owner.query("commit");
 
     await runExternalMessageWriterRace({
       externalMessageId: sendRaceExternalMessageId,
+      externalThreadId: sendRaceExternalThreadId,
       firstLabel: "send confirmation",
       firstQuery: `select outcome from private.record_send_confirmed(
         '${reply.enrollment}','${reply.sendRaceObservation}',
@@ -659,6 +673,7 @@ async function main(): Promise<void> {
     });
     await runExternalMessageWriterRace({
       externalMessageId: bounceRaceExternalMessageId,
+      externalThreadId: bounceRaceExternalThreadId,
       firstLabel: "hard bounce",
       firstQuery: `select outcome from private.record_hard_bounce(
         '${reply.bounceRaceObservation}','${correlationId}')`,
@@ -671,6 +686,8 @@ async function main(): Promise<void> {
     const raceUnmatchedOccurredAt = new Date(
       raceMatchedOccurredAt.getTime() + 1,
     );
+    const raceMatchedThreadId = `snd14-race-matched-thread-${randomUUID()}`;
+    const raceUnmatchedThreadId = `snd14-race-unmatched-thread-${randomUUID()}`;
     await owner.query("begin");
     await owner.query("set local role provena_migrator");
     await owner.query(
@@ -679,12 +696,16 @@ async function main(): Promise<void> {
        provider_resource_id,occurred_at,evidence_sha256,association_state,
        sequence_enrollment_id,application_state,correlation_id,
        observed_provider_campaign_external_id,observed_mailbox_address,
-       observed_lead_email)
+       observed_lead_email,reply_content_sha256)
        values
        ($1,$3,'instantly','reply','reconcile','email',$4,$5,repeat('d',64),
-       'attributed',$7,'pending',$8,$9,$10,$11),
+       'attributed',$7,'pending',$8,$9,$10,$11,
+       private.reply_observation_content_sha256(
+         $4,$12,'Race reply',false,'Re: Race',null,$10,$5,false)),
        ($2,$3,'instantly','unattributed_inbound','reconcile','email',$4,$6,
-        repeat('e',64),'unresolved',null,'pending',$8,null,$10,null)`,
+        repeat('e',64),'unresolved',null,'pending',$8,null,$10,null,
+        private.reply_observation_content_sha256(
+          $4,$13,'Race reply',false,'Re: Race',$11,$10,$6,false))`,
       [
         reply.raceMatchedObservation,
         reply.raceUnmatchedObservation,
@@ -697,6 +718,8 @@ async function main(): Promise<void> {
         providerCampaignExternalId,
         mailboxAddress,
         leadEmail,
+        raceMatchedThreadId,
+        raceUnmatchedThreadId,
       ],
     );
     await owner.query("commit");
@@ -723,7 +746,7 @@ async function main(): Promise<void> {
         leadEmail,
         mailboxAddress,
         raceExternalMessageId,
-        `snd14-race-thread-${randomUUID()}`,
+        raceMatchedThreadId,
         raceMatchedOccurredAt,
         correlationId,
       ],
@@ -734,7 +757,7 @@ async function main(): Promise<void> {
       [
         reply.raceUnmatchedObservation,
         raceExternalMessageId,
-        `snd14-race-thread-${randomUUID()}`,
+        raceUnmatchedThreadId,
         leadEmail,
         mailboxAddress,
         raceUnmatchedOccurredAt,
