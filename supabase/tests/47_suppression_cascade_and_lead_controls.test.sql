@@ -13,8 +13,25 @@
 -- a positive control that must pass for the same fixture -- otherwise the
 -- assertion proves only that the code path was never reached.
 begin;
-select plan(164);
+select plan(166);
 grant provena_web, provena_worker to postgres with inherit false, set true;
+
+select is(
+  (select constraint_row.condeferrable and constraint_row.condeferred
+   from pg_catalog.pg_constraint as constraint_row
+   where constraint_row.conname = 'campaigns_client_reviewed_version_fkey'
+     and constraint_row.connamespace = 'app'::pg_catalog.regnamespace),
+  true,
+  'the client-review version edge is deferred so campaign/version cycles restore transactionally');
+
+select is(
+  (select constraint_row.condeferrable and constraint_row.condeferred
+   from pg_catalog.pg_constraint as constraint_row
+   where constraint_row.conname =
+       'provider_campaign_control_requests_provider_campaign_id_fkey'
+     and constraint_row.connamespace = 'app'::pg_catalog.regnamespace),
+  true,
+  'provider campaign control intent restores before its parent in one deferred transaction');
 
 create function pg_temp.m11(n integer) returns uuid language sql immutable as $fn$
   select ('47000000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;

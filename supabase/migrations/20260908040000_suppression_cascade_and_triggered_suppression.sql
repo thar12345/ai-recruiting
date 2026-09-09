@@ -6,6 +6,19 @@ set local statement_timeout = '120s';
 set role provena_migrator;
 set search_path = '';
 
+-- Every campaign-version pointer must validate at transaction end. Campaign
+-- versions already point back to campaigns, so an immediate review pointer
+-- makes a data-only recovery impossible regardless of table restore order.
+alter table app.campaigns alter constraint campaigns_client_reviewed_version_fkey
+  deferrable initially deferred;
+
+-- Data-only recovery may copy durable campaign-control intent before its
+-- provider campaign. Keep the edge enforced at transaction commit, matching
+-- the other provider-campaign restore edges.
+alter table app.provider_campaign_control_requests alter constraint
+  provider_campaign_control_requests_provider_campaign_id_fkey
+  deferrable initially deferred;
+
 -- V1-OUT-22/24/82/92. Suppression converges here: the cascade that stops a
 -- person's sequences becomes Company-scoped and gains real provider-stop
 -- intent, and a worker-callable entry point joins the Member-actor one on the

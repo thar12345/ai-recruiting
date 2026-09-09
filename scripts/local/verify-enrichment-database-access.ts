@@ -241,6 +241,47 @@ async function clean(
         [f.roleId],
       );
       await owner.query(
+        `delete from app.operator_tasks
+         where dedupe_key in (
+           select 'enrollment_stop_unconfirmed:' || transition.id::text
+           from app.enrollment_control_transitions as transition
+           where transition.campaign_membership_id=$1::uuid
+           union all
+           select 'enrollment_control_permanent:' || transition.id::text
+           from app.enrollment_control_transitions as transition
+           where transition.campaign_membership_id=$1::uuid
+         )`,
+        [f.membershipId],
+      );
+      await owner.query(
+        `delete from app.outbox_events
+         where aggregate_type='enrollment_control_transition'
+           and aggregate_id in (
+             select transition.id
+             from app.enrollment_control_transitions as transition
+             where transition.campaign_membership_id=$1::uuid
+           )`,
+        [f.membershipId],
+      );
+      await owner.query(
+        `delete from app.provider_campaign_control_requests
+         where subject_kind='enrollment_control_transition'
+           and subject_id in (
+             select transition.id
+             from app.enrollment_control_transitions as transition
+             where transition.campaign_membership_id=$1::uuid
+           )`,
+        [f.membershipId],
+      );
+      await owner.query(
+        "delete from app.enrollment_holds where campaign_membership_id=$1::uuid",
+        [f.membershipId],
+      );
+      await owner.query(
+        "delete from app.enrollment_control_transitions where campaign_membership_id=$1::uuid",
+        [f.membershipId],
+      );
+      await owner.query(
         "delete from app.campaign_memberships where id=$1::uuid",
         [f.membershipId],
       );
@@ -307,6 +348,13 @@ async function clean(
       );
       await owner.query("delete from app.people where id=$1::uuid", [personId]);
     }
+    // Some scenarios share a Company while using different Members. Delete
+    // actor-scoped immutable evidence only after every shared graph is gone so
+    // a later fixture cannot leave an earlier loop iteration's audit behind.
+    await owner.query(
+      "delete from app.audit_events where member_id=any($1::uuid[])",
+      [fixtures.map((fixture) => fixture.memberId)],
+    );
     // M5 workflow verification appends safe discovery audits on this same owned
     // random connection. Remove them before the fixture connection itself.
     await owner.query(
@@ -329,6 +377,10 @@ async function clean(
         (select count(*) from app.candidate_state_events where role_id=any($1::uuid[])) +
         (select count(*) from app.campaigns where role_id=any($1::uuid[])) +
         (select count(*) from app.campaign_memberships where role_id=any($1::uuid[])) +
+        (select count(*) from app.enrollment_control_transitions where campaign_membership_id=any($9::uuid[])) +
+        (select count(*) from app.enrollment_holds where campaign_membership_id=any($9::uuid[])) +
+        (select count(*) from app.provider_campaign_control_requests where subject_kind='enrollment_control_transition' and subject_id in(select transition.id from app.enrollment_control_transitions as transition where transition.campaign_membership_id=any($9::uuid[]))) +
+        (select count(*) from app.outbox_events where aggregate_type='enrollment_control_transition' and aggregate_id in(select transition.id from app.enrollment_control_transitions as transition where transition.campaign_membership_id=any($9::uuid[]))) +
         (select count(*) from app.contact_safety_checks where role_id=any($1::uuid[])) +
         (select count(*) from app.companies where id=any($2::uuid[])) +
         (select count(*) from app.company_suppressions where company_id=any($2::uuid[])) +
@@ -358,6 +410,7 @@ async function clean(
         fixtures.map((f) => f.requestId),
         providerId,
         fixtures.map((f) => f.personId),
+        fixtures.map((f) => f.membershipId),
       ],
     );
     assert.equal(

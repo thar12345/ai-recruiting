@@ -373,6 +373,9 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
   try {
     await owner.query("set local session_replication_role='replica'");
     await owner.query("set local role provena_migrator");
+    await owner.query("delete from app.audit_events where member_id=$1::uuid", [
+      input.memberId,
+    ]);
     await owner.query(
       `delete from app.operator_tasks where dedupe_key in (
         $1::text,$2::text
