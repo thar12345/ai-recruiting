@@ -10,7 +10,7 @@
 -- producing results, and only a declared plan makes the missing ones visible:
 -- with no_plan() the count is emitted by finish(), which a raise never reaches.
 begin;
-select plan(100);
+select plan(102);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.wh(n integer) returns uuid language sql immutable as $fn$
@@ -153,7 +153,8 @@ insert into app.provider_connections(
   config_json, capabilities_json, created_by_member_id)
   values
   (pg_temp.wh(30), 'instantly', 'global', 'global', 'Synthetic sending', 'connected', now(), '{}', '{}', null),
-  (pg_temp.wh(31), 'instantly', 'workspace', 'revoked-workspace', 'Synthetic revoked', 'disconnected', now(), '{}', '{}', pg_temp.wh(11));
+  (pg_temp.wh(31), 'instantly', 'workspace', 'revoked-workspace', 'Synthetic revoked', 'disconnected', now(), '{}', '{}', pg_temp.wh(11)),
+  (pg_temp.wh(33), 'instantly', 'workspace', 'malformed-workspace', 'Malformed workspace proof', 'connected', now(), '{}', '{}', pg_temp.wh(11));
 update app.provider_connections
 set status = 'revoked', revoked_at = now() where id = pg_temp.wh(31);
 
@@ -165,6 +166,8 @@ insert into wh_conn
 select 'live', public_id from app.provider_connections where id = pg_temp.wh(30);
 insert into wh_conn
 select 'revoked', public_id from app.provider_connections where id = pg_temp.wh(31);
+insert into wh_conn
+select 'malformed', public_id from app.provider_connections where id = pg_temp.wh(33);
 grant select on wh_conn to provena_web, provena_worker;
 
 select ok(
@@ -218,6 +221,18 @@ from private.accept_webhook_event(
   now() - interval '10 minutes',
   now() - interval '10 minutes',
   '48000000-0000-4000-8000-000000000900') as accepted;
+insert into wh_result
+select 'malformed-workspace', accepted.outcome, accepted.webhook_inbox_id,
+  accepted.outbox_event_id
+from private.accept_webhook_event(
+  'instantly',
+  (select public_id from wh_conn where label = 'malformed'),
+  'future_provider_event',
+  '{"event_type":"future_provider_event","workspace":42}'::jsonb,
+  pg_temp.sha('malformed-workspace-payload'),
+  pg_temp.sha('malformed-workspace-delivery'),
+  now(), now(),
+  '48000000-0000-4000-8000-000000000902') as accepted;
 
 set local role provena_migrator;
 
@@ -228,6 +243,21 @@ select is(
   (select config_json ->> 'workspace_id' from app.provider_connections where id = pg_temp.wh(30)),
   'workspace-48',
   'the first authenticated callback persists its non-secret workspace identity on the existing connection');
+
+select is((select outcome from wh_result where label = 'malformed-workspace'), 'accepted',
+  'an authenticated unknown event remains durable even when inert fields have future shapes');
+select is(
+  (select config_json ->> 'workspace_id' from app.provider_connections where id = pg_temp.wh(33)),
+  null,
+  'a malformed non-string workspace can never poison the latched connection identity');
+
+delete from app.outbox_events
+where aggregate_id = (select inbox_id from wh_result where label = 'malformed-workspace');
+update app.webhook_dedupe_keys set latest_webhook_inbox_id = null
+where provider_connection_id = pg_temp.wh(33);
+delete from app.webhook_inbox where provider_connection_id = pg_temp.wh(33);
+delete from app.webhook_dedupe_keys where provider_connection_id = pg_temp.wh(33);
+delete from app.provider_connections where id = pg_temp.wh(33);
 
 select is(
   (select pg_catalog.count(*)::integer from app.webhook_inbox

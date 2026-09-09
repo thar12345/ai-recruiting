@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(214);
+select plan(222);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -674,6 +674,16 @@ select 'crossowner', bound.outcome
 from private.bind_sending_conversation_thread(
   (select conversation_id from ob_conv where label = 'othercompany'), 'thread-alpha',
   '49000000-0000-4000-8000-000000000030') as bound;
+insert into ob_bind
+select 'null-thread', bound.outcome
+from private.bind_sending_conversation_thread(
+  (select conversation_id from ob_conv where label = 'othercompany'), null,
+  '49000000-0000-4000-8000-000000000030') as bound;
+insert into ob_bind
+select 'blank-thread', bound.outcome
+from private.bind_sending_conversation_thread(
+  (select conversation_id from ob_conv where label = 'othercompany'), '   ',
+  '49000000-0000-4000-8000-000000000030') as bound;
 set local role provena_migrator;
 
 select is((select outcome from ob_bind where label = 'first'), 'bound',
@@ -693,6 +703,40 @@ select is(
 
 select is((select outcome from ob_bind where label = 'crossowner'), 'conflict',
   'one thread cannot be bound across two Companies, whatever the address evidence says');
+
+select is((select outcome from ob_bind where label = 'null-thread'), 'invalid_thread_id',
+  'a null provider thread cannot become conversation identity');
+select is((select outcome from ob_bind where label = 'blank-thread'), 'invalid_thread_id',
+  'a blank provider thread cannot become conversation identity');
+
+insert into app.conversations(
+  id, company_id, role_id, candidacy_id, campaign_id, channel,
+  provider_connection_id, status)
+select pg_temp.ob(696), company_id, role_id, candidacy_id, campaign_id, channel,
+  provider_connection_id, 'open'
+from app.conversations
+where id = (select conversation_id from ob_conv where label = 'created');
+update app.enrollment_conversations
+set conversation_id = pg_temp.ob(696)
+where conversation_id = (select conversation_id from ob_conv where label = 'created');
+
+set local role provena_worker;
+insert into ob_bind
+select 'same-owner-merge', bound.outcome
+from private.bind_sending_conversation_thread(
+  pg_temp.ob(696), 'thread-alpha',
+  '49000000-0000-4000-8000-000000000030') as bound;
+set local role provena_migrator;
+
+select is((select outcome from ob_bind where label = 'same-owner-merge'), 'merged',
+  'same-owner duplicate conversations converge on the already-bound thread');
+select is(
+  (select conversation_id from app.enrollment_conversations
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1)),
+  (select conversation_id from ob_conv where label = 'created'),
+  'the provisional enrollment mapping moves to the canonical conversation');
+select is((select pg_catalog.count(*)::integer from app.conversations where id = pg_temp.ob(696)), 0,
+  'the duplicate provisional conversation is removed after references converge');
 
 select is(
   (select external_thread_id from app.conversations
@@ -952,12 +996,31 @@ set local role provena_worker;
 insert into ob_dispatch
 select 'second', claimed.message_id, claimed.dispatch_generation, claimed.dispatch_attempt
 from private.claim_reply_classification_handoffs(10, now() + interval '1 minute') as claimed;
+insert into ob_ack
+select 'published', settled.outcome
+from private.settle_reply_classification_dispatch(
+  (select message_id from ob_dispatch where label = 'second'),
+  (select generation from ob_dispatch where label = 'second'),
+  null, null, now() + interval '1 minute') as settled;
+insert into ob_dispatch
+select 'after-published', claimed.message_id, claimed.dispatch_generation, claimed.dispatch_attempt
+from private.claim_reply_classification_handoffs(10, now() + interval '10 minutes') as claimed;
 set local role provena_migrator;
 
 select is(
   (select generation from ob_dispatch where label = 'second'),
   (select generation from ob_dispatch where label = 'first') + 1,
   'a redispatch supersedes the previous generation rather than reusing it');
+
+select is((select outcome from ob_ack where label = 'published'), 'published',
+  'a successful publication records that exact generation while awaiting Triage');
+select is((select pg_catalog.count(*)::integer from ob_dispatch where label = 'after-published'), 0,
+  'a published generation is not immediately claimable again before acknowledgement');
+select is(
+  (select published_generation from app.reply_classification_handoffs
+   where message_id = (select message_id from ob_reply where label = 'first')),
+  (select generation from ob_dispatch where label = 'second'),
+  'the durable handoff records which generation reached the downstream transport');
 
 set local role provena_worker;
 insert into ob_ack
@@ -1562,9 +1625,18 @@ select is((select outcome from ob_done where label = 'oneshort'),
   'one send short of the sequence is still short: the step count decides, not the fact that sending happened');
 
 -- The same physical send observed twice, once by webhook and once by the
--- reconcile's mail-page read: two payloads, two content hashes, two rows, one
--- settled execution. Counting rows would complete the member here on the
--- strength of a duplicate.
+-- reconcile's mail-page read. Give it a second attempt execution for the same
+-- first step: even two genuine sends cannot stand in for final-step evidence.
+insert into app.sequence_step_executions(
+  id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+  channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
+select pg_temp.ob(793), slot.enrollment_id, slot.version_id, pg_temp.ob(30),
+  'email', slot.candidacy_id, step_row.id, 'scheduled', now() - interval '1 day', 2
+from ob_slot as slot
+inner join app.campaign_steps as step_row
+  on step_row.campaign_version_id = slot.version_id and step_row.position = 1
+where slot.slot = 4;
+
 insert into app.sending_observations(
   provider_connection_id, provider, kind, source, provider_resource_type,
   provider_resource_id, occurred_at, evidence_sha256, association_state,
@@ -1572,7 +1644,7 @@ insert into app.sending_observations(
 select pg_temp.ob(30), 'instantly', 'send', 'reconcile', 'email',
   'provider-mail-page-1', now() - interval '2 days',
   pg_temp.sha('completion-send-1-reconciled'), 'attributed',
-  slot.enrollment_id, pg_temp.ob(791), 'applied', now() - interval '2 days',
+  slot.enrollment_id, pg_temp.ob(793), 'applied', now() - interval '2 days',
   '49000000-0000-4000-8000-000000000900'
 from ob_slot as slot where slot.slot = 4;
 
@@ -1591,11 +1663,11 @@ select is(
    where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 4)
      and kind = 'send'),
   2,
-  'two stored records of one physical send, which a row count would read as two sends');
+  'two stored sends exist on separate executions for the same first step');
 
 select is((select outcome from ob_done where label = 'duplicate'),
   'refused_final_step_evidence_unsupported',
-  'and they count once, so a redelivery cannot complete a member early');
+  'and neither can substitute for evidence that the final step sent');
 
 -- A genuine second send, on its own execution.
 insert into app.sending_observations(
@@ -1737,20 +1809,35 @@ create temporary table ob_bounce(
   observed_at timestamptz) on commit drop;
 grant select, insert on ob_bounce to provena_web, provena_worker;
 
-create function pg_temp.bounce_obs(p_label text, p_slot integer, p_seed text, p_kind text)
+create function pg_temp.bounce_obs(
+  p_label text,
+  p_slot integer,
+  p_seed text,
+  p_kind text,
+  p_execution_id uuid default null)
 returns void language plpgsql as $fn$
+declare
+  recorded_id uuid;
 begin
-  insert into ob_obs
-  select p_label, recorded.observation_id
+  select recorded.observation_id into recorded_id
   from private.record_sending_observation(
     '49000000-0000-4000-8000-000000000030', p_kind, 'webhook',
     (select inbox_row from ob_inbox where label = 'one'), 'email', null,
     now() - interval '5 minutes', null, pg_temp.sha(p_seed),
     (select enrollment_id from ob_slot where slot = p_slot), null,
     '49000000-0000-4000-8000-000000000900') as recorded;
+  insert into ob_obs values (p_label, recorded_id);
+  if p_execution_id is not null then
+    perform *
+    from private.settle_sending_observation_attribution(
+      recorded_id, p_execution_id,
+      (select version_id from ob_slot where slot = p_slot),
+      null, null, now());
+  end if;
 end
 $fn$;
-grant execute on function pg_temp.bounce_obs(text, integer, text, text) to provena_worker;
+grant execute on function pg_temp.bounce_obs(text, integer, text, text, uuid)
+  to provena_worker;
 
 -- Slot 5 is untouched by everything above, so it is where the bounce-first
 -- ordering is exercised: no message, no execution carrying one.
@@ -1790,7 +1877,8 @@ select is(
 
 -- The ordinary ordering: the bounce arrives before its own send.
 set local role provena_worker;
-select pg_temp.bounce_obs('first', 5, 'bounce-fact-5', 'hard_bounce');
+select pg_temp.bounce_obs(
+  'first', 5, 'bounce-fact-5', 'hard_bounce', pg_temp.ob(801));
 insert into ob_bounce
 select 'bouncefirst', done.outcome, done.delivery_event_id, done.contact_method_id,
   done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
@@ -1936,6 +2024,18 @@ from ob_slot as slot
 inner join app.sequence_enrollments as enrollment on enrollment.id = slot.enrollment_id
 where slot.slot = 3;
 
+insert into app.sequence_step_executions(
+  id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+  channel, candidacy_id, campaign_step_id, message_id, status, scheduled_for,
+  sent_at, attempt_number)
+select pg_temp.ob(773), slot.enrollment_id, slot.version_id, pg_temp.ob(30),
+  'email', slot.candidacy_id, step_row.id, pg_temp.ob(785), 'sent',
+  now() - interval '3 days', now() - interval '3 days', 2
+from ob_slot as slot
+inner join app.campaign_steps as step_row
+  on step_row.campaign_version_id = slot.version_id and step_row.position = 1
+where slot.slot = 3;
+
 insert into ob_before
 select 'slot3msgs', pg_catalog.count(*)::integer from app.messages
 where direction = 'outbound' and person_id = (select person_id from ob_slot where slot = 3);
@@ -1962,13 +2062,13 @@ select is(
 select is(
   (select delivery.message_id from app.message_delivery_events as delivery
    where delivery.id = (select delivery_event_id from ob_bounce where label = 'sendfirst')),
-  (select message_id from ob_send where label = 'unattributed'),
-  'and it is the latest cleanly sent message, not an older one wearing the same shape');
+  pg_temp.ob(785),
+  'and occurrence time keeps a delayed earlier bounce off the later send');
 
 select is(
   (select pg_catalog.count(*)::integer from app.sequence_step_executions
    where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 3)
-     and message_id = (select message_id from ob_send where label = 'unattributed')),
+     and message_id = pg_temp.ob(785)),
   1,
   'and exactly one execution holds that message, because a link another fact already established is never duplicated or moved');
 

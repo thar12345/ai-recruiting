@@ -1887,6 +1887,7 @@ model reply_classification_handoffs {
   last_error_code         String?
   acknowledged_at         DateTime? @db.Timestamptz(6)
   acknowledged_generation Int?
+  published_generation    Int?
   created_at              DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at              DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   correlation_id          String    @db.Uuid

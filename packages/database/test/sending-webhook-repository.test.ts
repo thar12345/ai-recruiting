@@ -181,6 +181,12 @@ describe("sending webhook repository", () => {
       repository.redactExpiredSendingWebhookPayloads({ batchSize: 250, now }),
     ).resolves.toBe(2);
     expect(execute).toHaveBeenCalledTimes(8);
+    const redactionSql = execute.mock.calls
+      .map(([strings]) =>
+        (strings as unknown as TemplateStringsArray).join("?"),
+      )
+      .find((sql) => sql.includes("private.redact_expired_webhook_payloads"));
+    expect(redactionSql).toMatch(/\)\s+as redacted/u);
     for (const [strings] of execute.mock.calls) {
       expect(
         (strings as unknown as TemplateStringsArray).join("?"),

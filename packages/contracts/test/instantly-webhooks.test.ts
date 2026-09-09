@@ -110,6 +110,29 @@ describe("Instantly webhook payloads", () => {
     });
   });
 
+  it("retains only a validated workspace string for inert events", () => {
+    expect(
+      parseInstantlyWebhookPayload({
+        event_type: "future_provider_event",
+        timestamp: "2026-09-08T16:30:00Z",
+        workspace: " workspace-1 ",
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: { workspaceId: "workspace-1" },
+    });
+    expect(
+      parseInstantlyWebhookPayload({
+        event_type: "future_provider_event",
+        timestamp: "2026-09-08T16:30:00Z",
+        workspace: 42,
+      }),
+    ).toEqual({
+      errorCode: "invalid_webhook_payload",
+      ok: false,
+    });
+  });
+
   it.each(["campaign_completed", "test_event"])(
     "does not interpret identity fields for inert %s",
     (eventType) => {
@@ -139,6 +162,7 @@ describe("Instantly webhook payloads", () => {
     { ...payload, lead_email: "not-an-email" },
     { ...payload, campaign_id: "not-a-uuid" },
     { ...payload, provena_enrollment_id: "not-a-uuid" },
+    { ...payload, workspace: "x".repeat(201) },
     {
       ...payload,
       event_type: "reply_received",

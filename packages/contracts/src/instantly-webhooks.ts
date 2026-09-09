@@ -3,7 +3,7 @@ import { z } from "zod";
 const maximumEventTypeLength = 120;
 const maximumIdentifierLength = 255;
 const maximumEmailLength = 320;
-const maximumWorkspaceLength = 255;
+const maximumWorkspaceLength = 200;
 const maximumStepOrdinal = 10_000;
 const maximumReplyBodyLength = 32_768;
 export const maximumInstantlyWebhookBodyBytes = 64 * 1_024;
@@ -71,6 +71,13 @@ const occurredAt = z.iso.datetime({ offset: true }).transform((value) => {
 const discriminatorSchema = z.object({
   event_type: eventType,
   timestamp: occurredAt,
+  workspace: z
+    .string()
+    .trim()
+    .min(1)
+    .max(maximumWorkspaceLength)
+    .nullish()
+    .transform((value) => value ?? null),
 });
 const knownEnvelopeSchema = discriminatorSchema.extend({
   campaign_id: nullableUuid,
@@ -79,13 +86,6 @@ const knownEnvelopeSchema = discriminatorSchema.extend({
   lead_email: nullableEmail,
   provena_enrollment_id: nullableUuid,
   step: nullableStep,
-  workspace: z
-    .string()
-    .trim()
-    .min(1)
-    .max(maximumWorkspaceLength)
-    .nullish()
-    .transform((value) => value ?? null),
 });
 const replyEnvelopeSchema = knownEnvelopeSchema.extend({
   email: nullableEmail,
@@ -153,6 +153,7 @@ export function parseInstantlyWebhookPayload(
         ...emptyEvidence,
         occurredAt: discriminator.data.timestamp.date,
         occurredAtIso: discriminator.data.timestamp.iso,
+        workspaceId: discriminator.data.workspace,
       }),
     });
   }

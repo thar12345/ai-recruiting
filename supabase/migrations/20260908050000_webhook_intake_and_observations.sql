@@ -344,6 +344,7 @@ create table app.reply_classification_handoffs (
   last_error_code text,
   acknowledged_at timestamptz,
   acknowledged_generation integer,
+  published_generation integer,
   created_at timestamptz not null default pg_catalog.transaction_timestamp(),
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   correlation_id uuid not null,
@@ -364,7 +365,10 @@ create table app.reply_classification_handoffs (
     end) is true),
   constraint reply_classification_handoffs_ack_generation_check check ((
     acknowledged_generation is null
-    or acknowledged_generation <= dispatch_generation) is true)
+    or acknowledged_generation <= dispatch_generation) is true),
+  constraint reply_classification_handoffs_publish_generation_check check ((
+    published_generation is null
+    or published_generation <= dispatch_generation) is true)
 );
 
 -- Named on the side the contract closes, not the side that is live. A partial
@@ -462,7 +466,13 @@ begin
     return;
   end if;
 
-  payload_workspace_id := nullif(pg_catalog.btrim(p_payload ->> 'workspace'), '');
+  -- Only a JSON string can latch connection identity. Malformed numbers or
+  -- objects must not be coerced into a permanent identity.
+  payload_workspace_id := case
+    when pg_catalog.jsonb_typeof(p_payload -> 'workspace') = 'string'
+      then nullif(pg_catalog.btrim(p_payload ->> 'workspace'), '')
+    else null
+  end;
   if payload_workspace_id is not null then
     if pg_catalog.length(payload_workspace_id) > 200 then
       raise exception using errcode = '22023',
@@ -1143,10 +1153,10 @@ begin
 end
 $function$;
 
--- Binding is identity-consistent or it does not happen. Ambiguous or
--- cross-owner thread evidence is retained as a refusal rather than merged:
--- an address match cannot prove a human's intended identity, and a wrong merge
--- would put one Company's reply in another Company's conversation.
+-- Binding is identity-consistent or it does not happen. A same-owner
+-- provisional duplicate converges on the already-bound canonical conversation;
+-- cross-owner evidence is retained as a refusal because a wrong merge would
+-- put one Company's reply in another Company's conversation.
 create function private.bind_sending_conversation_thread(
   p_conversation_id uuid,
   p_external_thread_id text,
@@ -1155,8 +1165,15 @@ returns table (outcome text)
 language plpgsql security definer set search_path = '' as $function$
 declare
   conversation_row app.conversations;
-  conflicting_count integer;
+  canonical_row app.conversations;
+  normalized_thread_id text;
 begin
+  normalized_thread_id := nullif(pg_catalog.btrim(p_external_thread_id), '');
+  if normalized_thread_id is null then
+    return query select 'invalid_thread_id'::text;
+    return;
+  end if;
+
   select * into conversation_row
   from app.conversations as conversation
   where conversation.id = p_conversation_id
@@ -1174,26 +1191,53 @@ begin
 
   if conversation_row.external_thread_id is not null then
     return query select case
-      when conversation_row.external_thread_id = p_external_thread_id
+      when conversation_row.external_thread_id = normalized_thread_id
         then 'already_bound' else 'conflict' end;
     return;
   end if;
 
-  select pg_catalog.count(*) into conflicting_count
+  select * into canonical_row
   from app.conversations as other
-  where other.external_thread_id = p_external_thread_id
+  where other.external_thread_id = normalized_thread_id
     and other.provider_connection_id = p_provider_connection_id
+    and other.channel = conversation_row.channel
     and other.id <> p_conversation_id
-    and (other.company_id is distinct from conversation_row.company_id
-      or other.candidacy_id is distinct from conversation_row.candidacy_id);
+  for update;
 
-  if conflicting_count > 0 then
-    return query select 'conflict'::text;
+  if found then
+    if canonical_row.company_id is distinct from conversation_row.company_id
+      or canonical_row.role_id is distinct from conversation_row.role_id
+      or canonical_row.candidacy_id is distinct from conversation_row.candidacy_id
+    then
+      return query select 'conflict'::text;
+      return;
+    end if;
+
+    update app.enrollment_conversations as mapping
+    set conversation_id = canonical_row.id
+    where mapping.conversation_id = conversation_row.id;
+
+    update app.messages as message
+    set conversation_id = canonical_row.id
+    where message.conversation_id = conversation_row.id;
+
+    update app.message_drafts as draft
+    set conversation_id = canonical_row.id
+    where draft.conversation_id = conversation_row.id;
+
+    update app.submissions as submission
+    set slack_conversation_id = canonical_row.id
+    where submission.slack_conversation_id = conversation_row.id;
+
+    delete from app.conversations as conversation
+    where conversation.id = conversation_row.id;
+
+    return query select 'merged'::text;
     return;
   end if;
 
   update app.conversations as conversation
-  set external_thread_id = p_external_thread_id,
+  set external_thread_id = normalized_thread_id,
       updated_at = pg_catalog.transaction_timestamp()
   where conversation.id = p_conversation_id;
 
@@ -1472,8 +1516,7 @@ language plpgsql security definer set search_path = '' as $function$
 declare
   enrollment_row app.sequence_enrollments;
   observation_row app.sending_observations;
-  distinct_sends integer;
-  step_count integer;
+  missing_step_count integer;
 begin
   select * into enrollment_row
   from app.sequence_enrollments as enrollment
@@ -1532,47 +1575,26 @@ begin
     return;
   end if;
 
-  -- FINAL-STEP EVIDENCE.
-  --
-  -- The obvious predicate is "a send attributed to the last step", and it is
-  -- unimplementable: the observed `email_sent` payload carries no message
-  -- identifier, so per-step attribution may never resolve and no member would
-  -- ever complete. A predicate that can never fire is not conservative.
-  --
-  -- So: distinct recorded `send` observations for this enrollment, at least the
-  -- step count of its campaign version.
-  --
-  -- Distinct, and by the strongest key available rather than by the row. A
-  -- webhook redelivery has already collapsed before it reaches here —
-  -- `sending_observations_evidence_key` is unique on content identity, and the
-  -- provider was observed retrying a failed delivery with the original
-  -- timestamps — so `count(*)` would handle that case and calling it distinct
-  -- would be decorative. What a row count does NOT collapse is one physical
-  -- send observed twice by two paths, once by webhook and once by the
-  -- reconcile's mail-page read: two payloads, two hashes, two rows. Those share
-  -- a settled execution link, so distinctness is taken over that link and falls
-  -- back to the row for an unsettled observation.
-  --
-  -- What would make it exact: a provider identifier on `email_sent`, which the
-  -- payload does not carry. Until the reconcile settles an observation there is
-  -- nothing else that ties two records of one physical send together, so an
-  -- unsettled cross-path duplicate can still over-count by one. It over-counts
-  -- toward completing a member whose last step did send, which is the direction
-  -- V1-OUT-83 already treats as recoverable — a later reply is still recorded
-  -- and still reaches Triage — rather than toward sending to someone who is
-  -- finished.
-  select pg_catalog.count(distinct coalesce(
-    observation.sequence_step_execution_id::text, observation.id::text))::integer
-  into distinct_sends
-  from app.sending_observations as observation
-  where observation.sequence_enrollment_id = p_sequence_enrollment_id
-    and observation.kind = 'send';
-
-  select pg_catalog.count(*)::integer into step_count
+  -- FINAL-STEP EVIDENCE. Every actual step, including the final step, must have
+  -- a send observation settled onto an execution for that exact step. Repeated
+  -- sends or attempts for one earlier step cannot satisfy a later step.
+  select pg_catalog.count(*)::integer into missing_step_count
   from app.campaign_steps as step
-  where step.campaign_version_id = enrollment_row.campaign_version_id;
+  where step.campaign_version_id = enrollment_row.campaign_version_id
+    and not exists (
+      select 1
+      from app.sequence_step_executions as execution
+      inner join app.sending_observations as observation
+        on observation.sequence_step_execution_id = execution.id
+       and observation.sequence_enrollment_id = p_sequence_enrollment_id
+       and observation.kind = 'send'
+      where execution.sequence_enrollment_id = p_sequence_enrollment_id
+        and execution.campaign_version_id = enrollment_row.campaign_version_id
+        and execution.campaign_step_id = step.id);
 
-  if step_count = 0 or distinct_sends < step_count then
+  if missing_step_count <> 0 or not exists (
+    select 1 from app.campaign_steps as step
+    where step.campaign_version_id = enrollment_row.campaign_version_id) then
     return query select 'refused_final_step_evidence_unsupported'::text;
     return;
   end if;
@@ -1631,6 +1653,7 @@ declare
   conversation_result record;
   existing_event app.message_delivery_events;
   adopted_message app.messages;
+  candidate_count integer;
   target_message_id uuid;
   target_execution_id uuid;
   new_event_id uuid := pg_catalog.gen_random_uuid();
@@ -1703,28 +1726,71 @@ begin
   -- the shape only that command produces — an outbound message carrying a `sent`
   -- delivery event and no `bounced` one.
   --
-  -- Latest by occurrence, and that is load-bearing rather than tidy. An
-  -- enrollment that sent step 1 cleanly leaves a message with exactly that
-  -- shape, so an unordered pick would attach a step-2 bounce to step 1's
-  -- message. The bounce belongs to the most recent send.
-  select message.* into adopted_message
+  -- Exact provider-message or settled-execution evidence wins. Without either,
+  -- occurrence time may exclude later sends, but it may never choose among two
+  -- remaining candidates; ambiguous evidence stays pending for reconciliation.
+  select pg_catalog.count(*)::integer into candidate_count
   from app.messages as message
   where message.person_id = enrollment_row.person_id
     and message.candidacy_id = enrollment_row.candidacy_id
     and message.direction = 'outbound'
     and message.channel = enrollment_row.channel
     and message.provider_connection_id = enrollment_row.provider_connection_id
+    and message.occurred_at <= observation_row.occurred_at
+    and (
+      (observation_row.provider_resource_type = 'email'
+        and observation_row.provider_resource_id is not null
+        and message.external_message_id = observation_row.provider_resource_id)
+      or (observation_row.sequence_step_execution_id is not null and exists (
+        select 1 from app.sequence_step_executions as linked
+        where linked.id = observation_row.sequence_step_execution_id
+          and linked.message_id = message.id
+          and linked.sequence_enrollment_id = enrollment_row.id))
+      or (observation_row.provider_resource_id is null
+        and observation_row.sequence_step_execution_id is null))
     and exists (
       select 1 from app.message_delivery_events as sent
       where sent.message_id = message.id and sent.status = 'sent')
     and not exists (
       select 1 from app.message_delivery_events as bounced
-      where bounced.message_id = message.id and bounced.status = 'bounced')
-  order by message.occurred_at desc, message.id desc
-  limit 1
-  for update;
+      where bounced.message_id = message.id and bounced.status = 'bounced');
 
-  if found then
+  if candidate_count = 1 then
+    select message.* into adopted_message
+    from app.messages as message
+    where message.person_id = enrollment_row.person_id
+      and message.candidacy_id = enrollment_row.candidacy_id
+      and message.direction = 'outbound'
+      and message.channel = enrollment_row.channel
+      and message.provider_connection_id = enrollment_row.provider_connection_id
+      and message.occurred_at <= observation_row.occurred_at
+      and (
+        (observation_row.provider_resource_type = 'email'
+          and observation_row.provider_resource_id is not null
+          and message.external_message_id = observation_row.provider_resource_id)
+        or (observation_row.sequence_step_execution_id is not null and exists (
+          select 1 from app.sequence_step_executions as linked
+          where linked.id = observation_row.sequence_step_execution_id
+            and linked.message_id = message.id
+            and linked.sequence_enrollment_id = enrollment_row.id))
+        or (observation_row.provider_resource_id is null
+          and observation_row.sequence_step_execution_id is null))
+      and exists (select 1 from app.message_delivery_events as sent
+        where sent.message_id = message.id and sent.status = 'sent')
+      and not exists (select 1 from app.message_delivery_events as bounced
+        where bounced.message_id = message.id and bounced.status = 'bounced')
+    for update;
+  elsif candidate_count > 1 then
+    return query select 'message_unresolved'::text, null::uuid, null::uuid,
+      null::uuid, enrollment_row.id, observation_row.occurred_at;
+    return;
+  elsif observation_row.provider_resource_id is not null then
+    return query select 'message_unresolved'::text, null::uuid, null::uuid,
+      null::uuid, enrollment_row.id, observation_row.occurred_at;
+    return;
+  end if;
+
+  if adopted_message.id is not null then
     target_message_id := adopted_message.id;
 
     select execution.id into target_execution_id
@@ -1753,15 +1819,28 @@ begin
     from app.sequence_step_executions as execution
     where execution.sequence_enrollment_id = enrollment_row.id
       and execution.message_id is null
+      and (observation_row.sequence_step_execution_id is null
+        or execution.id = observation_row.sequence_step_execution_id)
     order by execution.scheduled_for, execution.id
-    limit 1
-    for update;
+    limit 1;
+
+    if observation_row.sequence_step_execution_id is null then
+      select pg_catalog.count(*)::integer into candidate_count
+      from app.sequence_step_executions as execution
+      where execution.sequence_enrollment_id = enrollment_row.id
+        and execution.message_id is null;
+      if candidate_count > 1 then
+        return query select 'execution_unresolved'::text, null::uuid, null::uuid,
+          null::uuid, enrollment_row.id, observation_row.occurred_at;
+        return;
+      end if;
+    end if;
 
     -- Local release history can be behind the provider, so a bounce for an
     -- enrollment with no execution at all waits rather than refusing: the
     -- pending observation is the reconcile's recovery signal. This is a
     -- different situation from the ordering above and must not collapse into it.
-    if not found then
+    if target_execution_id is null then
       return query select 'execution_unresolved'::text, null::uuid, null::uuid,
         null::uuid, null::uuid, null::timestamptz;
       return;
@@ -2393,9 +2472,9 @@ $function$;
 -- default, so no acknowledgement could ever be stale and the branch that says
 -- so was unreachable outside a test that supplied the state itself.
 --
--- Claiming does not lease. A handoff is durable work rather than a running job,
--- so a crashed publisher leaves a row that is simply due again; the generation
--- is what tells a late acknowledgement it is answering a superseded dispatch.
+-- Claiming writes a short recovery deadline. Successful publication records the
+-- exact generation and removes it from the claim set until Triage acknowledges;
+-- a crashed publisher becomes due again after the deadline.
 create function private.claim_reply_classification_handoffs(
   p_batch_size integer,
   p_now timestamptz)
@@ -2410,7 +2489,8 @@ begin
     select handoff.message_id
     from app.reply_classification_handoffs as handoff
     where handoff.state <> 'accepted'
-      and (handoff.next_retry_at is null or handoff.next_retry_at <= p_now)
+      and handoff.published_generation is distinct from handoff.dispatch_generation
+      and (handoff.dispatch_attempt = 0 or handoff.next_retry_at <= p_now)
     order by
       handoff.next_retry_at asc nulls first,
       handoff.created_at,
@@ -2422,7 +2502,7 @@ begin
   set state = 'pending',
       dispatch_attempt = handoff.dispatch_attempt + 1,
       dispatch_generation = handoff.dispatch_generation + 1,
-      next_retry_at = null,
+      next_retry_at = p_now + interval '5 minutes',
       updated_at = p_now
   from due
   where handoff.message_id = due.message_id
@@ -2471,6 +2551,7 @@ begin
   if p_error_code is null then
     update app.reply_classification_handoffs as handoff
     set last_error_code = null,
+        published_generation = p_dispatch_generation,
         next_retry_at = null,
         updated_at = p_now
     where handoff.message_id = p_message_id;
@@ -2481,7 +2562,7 @@ begin
   update app.reply_classification_handoffs as handoff
   set state = 'failed',
       last_error_code = p_error_code,
-      next_retry_at = p_next_retry_at,
+      next_retry_at = coalesce(p_next_retry_at, p_now + interval '5 minutes'),
       updated_at = p_now
   where handoff.message_id = p_message_id;
   return query select 'deferred'::text;
