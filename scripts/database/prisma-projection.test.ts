@@ -94,6 +94,12 @@ const inferredManyRelationFixture = `model campaign_versions {
   @@schema("app")
 }
 
+model candidate_import_row_revisions {
+  candidate_import_profile_references candidate_import_profile_references?
+
+  @@schema("app")
+}
+
 model roles {
   campaigns     campaigns?
   sourcing_runs sourcing_runs?
@@ -279,7 +285,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    24,
+    25,
   );
 });
 

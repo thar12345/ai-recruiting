@@ -14,6 +14,11 @@ const prismaIdentifierContinuation = /^(?:\p{L}|[0-9_])$/u;
 const prismaSpaceSeparator = /^\p{Zs}$/u;
 const inferredManyRelationCorrections = Object.freeze([
   [
+    "candidate_import_row_revisions",
+    "candidate_import_profile_references",
+    "candidate_import_profile_references",
+  ],
+  [
     "campaign_versions",
     "campaigns_campaigns_current_version_id_id_company_idTocampaign_versions",
     "campaigns",

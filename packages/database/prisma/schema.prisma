@@ -477,9 +477,9 @@ model companies {
   created_at              DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at              DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   archived_at             DateTime?                 @db.Timestamptz(6)
+  candidate_import_jobs   candidate_import_jobs[]
   members                 members                   @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_brains          company_brains?
-  candidate_import_jobs   candidate_import_jobs[]
   company_profile_facts   company_profile_facts[]
   company_suppressions    company_suppressions[]
   contact_safety_checks   contact_safety_checks[]
@@ -1156,26 +1156,26 @@ model idempotency_records {
 }
 
 model import_rows {
-  id                                  String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  import_id                           String                                @db.Uuid
+  id                                  String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  import_id                           String                               @db.Uuid
   row_number                          Int
   raw_json                            Json?
   normalized_json                     Json?
-  status                              work_status                           @default(pending)
+  status                              work_status                          @default(pending)
   error_code                          String?
-  person_id                           String?                               @db.Uuid
-  candidacy_id                        String?                               @db.Uuid
-  suppression_id                      String?                               @db.Uuid
-  processed_at                        DateTime?                             @db.Timestamptz(6)
-  candidacies                         candidacies?                          @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  imports                             imports                               @relation(fields: [import_id], references: [id], onUpdate: NoAction)
-  people                              people?                               @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  company_suppressions                company_suppressions?                 @relation(fields: [suppression_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  person_id                           String?                              @db.Uuid
+  candidacy_id                        String?                              @db.Uuid
+  suppression_id                      String?                              @db.Uuid
+  processed_at                        DateTime?                            @db.Timestamptz(6)
+  candidate_import_lookup_receipts    candidate_import_lookup_receipts[]
+  candidate_import_profile_references candidate_import_profile_references?
+  candidate_import_row_revisions      candidate_import_row_revisions[]
+  candidacies                         candidacies?                         @relation(fields: [candidacy_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  imports                             imports                              @relation(fields: [import_id], references: [id], onUpdate: NoAction)
+  people                              people?                              @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  company_suppressions                company_suppressions?                @relation(fields: [suppression_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   person_profile_snapshots            person_profile_snapshots[]
   sourcing_provider_attempts          sourcing_provider_attempts[]
-  candidate_import_row_revisions      candidate_import_row_revisions[]
-  candidate_import_lookup_receipts    candidate_import_lookup_receipts[]
-  candidate_import_profile_references candidate_import_profile_references[]
 
   @@unique([import_id, row_number], map: "import_rows_import_row_key")
   @@index([import_id, status], map: "import_rows_import_status_idx")
@@ -1202,15 +1202,15 @@ model imports {
   idempotency_key                                                            String?                @db.Uuid
   correlation_id                                                             String?                @db.Uuid
   url_lookup_release_blocked                                                 Boolean                @default(true)
+  candidate_import_jobs                                                      candidate_import_jobs?
   import_rows                                                                import_rows[]
   companies                                                                  companies              @relation(fields: [company_id], references: [id], onUpdate: NoAction)
   members                                                                    members                @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   file_artifacts_imports_file_artifact_id_company_idTofile_artifacts         file_artifacts?        @relation("imports_file_artifact_id_company_idTofile_artifacts", fields: [file_artifact_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "imports_file_artifact_id_fkey")
   file_artifacts_imports_file_artifact_id_company_id_role_idTofile_artifacts file_artifacts?        @relation("imports_file_artifact_id_company_id_role_idTofile_artifacts", fields: [file_artifact_id, company_id, role_id], references: [id, company_id, role_id], onUpdate: NoAction, map: "imports_file_artifact_role_fkey")
   roles                                                                      roles?                 @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "imports_role_id_fkey")
-  sourcing_runs                                                              sourcing_runs[]        @relation("sourcing_runs_source_import_idToimports")
   sourcing_runs_imports_sourcing_run_idTosourcing_runs                       sourcing_runs?         @relation("imports_sourcing_run_idTosourcing_runs", fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "imports_sourcing_run_fkey")
-  candidate_import_jobs                                                      candidate_import_jobs?
+  sourcing_runs                                                              sourcing_runs[]        @relation("sourcing_runs_source_import_idToimports")
 
   @@unique([role_id, idempotency_key], map: "imports_role_idempotency_key", where: raw("(idempotency_key IS NOT NULL)"))
   @@index([company_id, created_at(sort: Desc)], map: "imports_company_created_idx")
@@ -1227,10 +1227,10 @@ model candidate_import_row_revisions {
   selected_provider_person_id         String?
   created_by_member_id                String?                               @db.Uuid
   created_at                          DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  import_rows                         import_rows                           @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                             members?                              @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   candidate_import_lookup_receipts    candidate_import_lookup_receipts[]
   candidate_import_profile_references candidate_import_profile_references[]
+  members                             members?                              @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  import_rows                         import_rows                           @relation(fields: [import_row_id], references: [id], onUpdate: NoAction)
 
   @@unique([import_row_id, revision], map: "candidate_import_row_revisions_row_revision_key")
   @@unique([id, import_row_id], map: "candidate_import_row_revisions_id_row_key")
@@ -1257,8 +1257,8 @@ model candidate_import_lookup_receipts {
   credits_used_milli             BigInt?
   usage_outcome                  String
   created_at                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  import_rows                    import_rows                    @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  candidate_import_row_revisions candidate_import_row_revisions @relation(fields: [row_revision_id, import_row_id], references: [id, import_row_id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_import_lookup_receipts_revision_fkey")
+  import_rows                    import_rows                    @relation(fields: [import_row_id], references: [id], onUpdate: NoAction)
+  candidate_import_row_revisions candidate_import_row_revisions @relation(fields: [row_revision_id, import_row_id], references: [id, import_row_id], onUpdate: NoAction, map: "candidate_import_lookup_receipts_revision_fkey")
 
   @@unique([import_row_id, attempt_number], map: "candidate_import_lookup_receipts_attempt_key")
   @@schema("app")
@@ -1273,11 +1273,11 @@ model candidate_import_profile_references {
   person_id                      String                         @db.Uuid
   profile_snapshot_id            String                         @db.Uuid
   created_at                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  sourcing_runs                  sourcing_runs                  @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  import_rows                    import_rows                    @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  candidate_import_row_revisions candidate_import_row_revisions @relation(fields: [row_revision_id, import_row_id], references: [id, import_row_id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_import_profile_references_revision_fkey")
-  people                         people                         @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  person_profile_snapshots       person_profile_snapshots       @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_import_profile_references_snapshot_fkey")
+  import_rows                    import_rows                    @relation(fields: [import_row_id], references: [id], onUpdate: NoAction)
+  people                         people                         @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  candidate_import_row_revisions candidate_import_row_revisions @relation(fields: [row_revision_id, import_row_id], references: [id, import_row_id], onUpdate: NoAction, map: "candidate_import_profile_references_revision_fkey")
+  person_profile_snapshots       person_profile_snapshots       @relation(fields: [profile_snapshot_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "candidate_import_profile_references_snapshot_fkey")
+  sourcing_runs                  sourcing_runs                  @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
 
   @@unique([sourcing_run_id, person_id], map: "candidate_import_profile_references_run_person_key")
   @@unique([sourcing_run_id, provider_rank], map: "candidate_import_profile_references_rank_key")
@@ -1294,12 +1294,12 @@ model candidate_import_jobs {
   work_generation         BigInt        @default(1)
   registered_at           DateTime?     @db.Timestamptz(6)
   created_at              DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  job_runs                job_runs      @relation(fields: [job_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  imports                 imports       @relation(fields: [import_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  sourcing_runs           sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  roles                   roles         @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  companies               companies     @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  outbox_events           outbox_events @relation(fields: [initial_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  companies               companies     @relation(fields: [company_id], references: [id], onUpdate: NoAction)
+  imports                 imports       @relation(fields: [import_id], references: [id], onUpdate: NoAction)
+  outbox_events           outbox_events @relation(fields: [initial_outbox_event_id], references: [id], onUpdate: NoAction)
+  job_runs                job_runs      @relation(fields: [job_run_id], references: [id], onUpdate: NoAction)
+  roles                   roles         @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  sourcing_runs           sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
 
   @@schema("app")
 }
@@ -1472,11 +1472,11 @@ model members {
   audit_events                                                            audit_events[]
   campaign_batch_dismissals                                               campaign_batch_dismissals[]
   campaign_copy_drafts                                                    campaign_copy_drafts[]
-  candidate_import_row_revisions                                          candidate_import_row_revisions[]
   campaign_publication_batches                                            campaign_publication_batches[]
   campaign_versions                                                       campaign_versions[]
   campaigns_campaigns_client_reviewed_by_member_idTomembers               campaigns[]                                      @relation("campaigns_client_reviewed_by_member_idTomembers")
   campaigns                                                               campaigns[]
+  candidate_import_row_revisions                                          candidate_import_row_revisions[]
   candidate_state_events                                                  candidate_state_events[]
   companies                                                               companies[]
   company_brain_items                                                     company_brain_items[]
@@ -1800,9 +1800,9 @@ model outbox_events {
   last_error_code                String?
   created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   enrichment_batches             campaign_publication_batches[]
+  candidate_import_jobs          candidate_import_jobs?
   enrichment_work_items          enrichment_work_items[]
   enrollment_control_transitions enrollment_control_transitions[]
-  candidate_import_jobs          candidate_import_jobs?
   job_runs                       job_runs[]
   provider_campaign_transitions  provider_campaign_transitions[]
   reply_classification_handoffs  reply_classification_handoffs[]  @relation("reply_handoff_current_outbox")
@@ -1833,8 +1833,8 @@ model people {
   photo_url                                                                                String?
   audit_events                                                                             audit_events[]
   candidacies                                                                              candidacies[]
-  candidate_state_events                                                                   candidate_state_events[]
   candidate_import_profile_references                                                      candidate_import_profile_references[]
+  candidate_state_events                                                                   candidate_state_events[]
   company_suppressions_company_suppressions_created_by_person_idTopeople                   company_suppressions[]                @relation("company_suppressions_created_by_person_idTopeople")
   company_suppressions_company_suppressions_person_idTopeople                              company_suppressions[]                @relation("company_suppressions_person_idTopeople")
   contact_bounce_applications                                                              contact_bounce_applications[]
@@ -2375,8 +2375,8 @@ model roles {
   archived_at                                                                            DateTime?                          @db.Timestamptz(6)
   campaigns                                                                              campaigns[]
   candidacies                                                                            candidacies[]
-  candidate_state_events                                                                 candidate_state_events[]
   candidate_import_jobs                                                                  candidate_import_jobs[]
+  candidate_state_events                                                                 candidate_state_events[]
   contact_safety_checks                                                                  contact_safety_checks[]
   conversations                                                                          conversations[]
   exports                                                                                exports[]
@@ -2764,13 +2764,14 @@ model sourcing_runs {
   failure_code                                                                                   String?
   failure_detail                                                                                 String?
   completion_revision                                                                            BigInt                                      @default(1)
+  candidate_import_jobs                                                                          candidate_import_jobs?
+  candidate_import_profile_references                                                            candidate_import_profile_references[]
+  imports_imports_sourcing_run_idTosourcing_runs                                                 imports[]                                   @relation("imports_sourcing_run_idTosourcing_runs")
   review_bulk_operations                                                                         review_bulk_operations[]
   sourcing_evaluation_work_items                                                                 sourcing_evaluation_work_items[]
   sourcing_provider_attempts                                                                     sourcing_provider_attempts[]
   sourcing_run_completion_revisions                                                              sourcing_run_completion_revisions[]
   sourcing_run_continuations                                                                     sourcing_run_continuations[]
-  candidate_import_jobs                                                                          candidate_import_jobs?
-  candidate_import_profile_references                                                            candidate_import_profile_references[]
   sourcing_run_jobs                                                                              sourcing_run_jobs?
   sourcing_run_results                                                                           sourcing_run_results[]
   sourcing_run_retry_authorizations                                                              sourcing_run_retry_authorizations?
@@ -2781,7 +2782,6 @@ model sourcing_runs {
   role_brain_versions                                                                            role_brain_versions                         @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
   roles                                                                                          roles                                       @relation(fields: [role_id], references: [id], onUpdate: NoAction)
   imports                                                                                        imports?                                    @relation("sourcing_runs_source_import_idToimports", fields: [source_import_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  imports_imports_sourcing_run_idTosourcing_runs                                                 imports[]                                   @relation("imports_sourcing_run_idTosourcing_runs")
   strategy_versions                                                                              strategy_versions                           @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
   sourcing_search_profile_references                                                             sourcing_search_profile_references[]
   sourcing_search_quarantines                                                                    sourcing_search_quarantines[]
