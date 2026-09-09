@@ -3,13 +3,16 @@ import { pathToFileURL } from "node:url";
 
 import {
   assessStrategyExecutionReadiness,
-  authorizeSourcingSearchReplacement,
   crustContactCapabilityFields,
   crustKnownResponseFields,
   crustSearchCapabilityFields,
+  loadSourcingRunProgress,
+  loadSourcingRunRetryQuote,
   normalizeProfessionalSearchReceiptRows,
   prepareSourcingRunRequest,
   projectCrustCapabilityDiscoveryObservation,
+  reconcileSourcingRun,
+  retrySourcingRunMissing,
   type PreparedSourcingRunIntent,
   type StrategyIndexedValueCheck,
 } from "@provena/application";
@@ -20,6 +23,7 @@ import {
   createSourcingRunRepository,
   type SourcingRunQueryExecutor,
 } from "../../packages/database/src/sourcing-run-repository.js";
+import { createSourcingBatchRepository } from "../../packages/database/src/sourcing-batch-repository.js";
 import { createSourcingSearchRepository } from "../../packages/database/src/sourcing-search-repository.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
@@ -1685,7 +1689,10 @@ async function verifyAmbiguousReplacementAndLateSettlement(
   const workerRepository = createSourcingSearchRepository(
     queryExecutor(workerRuntime),
   );
-  const webRepository = createSourcingSearchRepository(
+  const workerBatchRepository = createSourcingBatchRepository(
+    queryExecutor(workerRuntime),
+  );
+  const webBatchRepository = createSourcingBatchRepository(
     queryExecutor(webRuntime),
   );
   const workflowRunId = `sourcing-search-replacement:${run.jobRunId}`;
@@ -1833,22 +1840,89 @@ async function verifyAmbiguousReplacementAndLateSettlement(
     fail();
   }
 
-  const authorization = await webTransaction(
-    webRuntime,
+  const reconciled = await workerTransaction(
+    workerRuntime,
     () =>
-      authorizeSourcingSearchReplacement(webRepository, {
-        actorAuthUserId: fixtureIds.authUserId,
-        actorMemberId: fixtureIds.memberId,
-        correlationId: randomUUID(),
-        expectedGeneration: 1,
-        idempotencyKey: randomUUID(),
-        predecessorAttemptId: firstAttempt.fence.attemptId,
-        reason: "Approve one synthetic ambiguous Search replacement.",
+      reconcileSourcingRun(workerBatchRepository, {
+        correlationId: run.correlationId,
         sourcingRunId: run.sourcingRunId,
       }),
     switchRole,
   );
-  if (authorization.outcome !== "authorized") {
+  if (
+    reconciled.outcome !== "reconciled" ||
+    reconciled.status !== "partially_completed"
+  ) {
+    console.error(
+      `Replacement reconciliation returned ${JSON.stringify(reconciled)}.`,
+    );
+    fail();
+  }
+  const progress = await webTransaction(
+    webRuntime,
+    () =>
+      loadSourcingRunProgress(webBatchRepository, {
+        actorAuthUserId: fixtureIds.authUserId,
+        actorMemberId: fixtureIds.memberId,
+        roleId: fixtureIds.roleId,
+        sourcingRunId: run.sourcingRunId,
+      }),
+    switchRole,
+  );
+  if (
+    progress.outcome !== "available" ||
+    progress.progress.status !== "partially_completed"
+  ) {
+    console.error(`Replacement progress returned ${JSON.stringify(progress)}.`);
+    fail();
+  }
+  const retryQuote = await webTransaction(
+    webRuntime,
+    () =>
+      loadSourcingRunRetryQuote(webBatchRepository, {
+        actorAuthUserId: fixtureIds.authUserId,
+        actorMemberId: fixtureIds.memberId,
+        expectedCompletionRevision: progress.progress.completionRevision,
+        expectedGeneration: progress.progress.generation,
+        expectedProgressChecksum: progress.progress.progressChecksum,
+        roleId: fixtureIds.roleId,
+        sourcingRunId: run.sourcingRunId,
+      }),
+    switchRole,
+  );
+  if (
+    retryQuote.outcome !== "available" ||
+    !retryQuote.quote.searchReplacementRequired ||
+    retryQuote.quote.evaluationReplacementCount !== 0 ||
+    retryQuote.quote.additionalSearchMilliCredits <= 0
+  ) {
+    console.error(`Replacement quote returned ${JSON.stringify(retryQuote)}.`);
+    fail();
+  }
+  const authorization = await webTransaction(
+    webRuntime,
+    () =>
+      retrySourcingRunMissing(webBatchRepository, {
+        actorAuthUserId: fixtureIds.authUserId,
+        actorMemberId: fixtureIds.memberId,
+        correlationId: randomUUID(),
+        expectedCompletionRevision: progress.progress.completionRevision,
+        expectedGeneration: progress.progress.generation,
+        expectedProgressChecksum: progress.progress.progressChecksum,
+        expectedQuoteChecksum: retryQuote.quote.quoteChecksum,
+        idempotencyKey: randomUUID(),
+        reason: "Approve one synthetic ambiguous Search replacement.",
+        roleId: fixtureIds.roleId,
+        sourcingRunId: run.sourcingRunId,
+      }),
+    switchRole,
+  );
+  if (
+    authorization.outcome !== "authorized" ||
+    !authorization.searchReplacementAuthorized ||
+    authorization.evaluationReplacementCount !== 0 ||
+    authorization.additionalSearchMilliCredits <= 0
+  ) {
     console.error(
       `Replacement authorization returned ${JSON.stringify(authorization)}.`,
     );

@@ -430,6 +430,32 @@ export function createExecuteSourcingRun(
             runId: data.recordId,
           });
         if (
+          search.outcome === "refused" ||
+          search.outcome === "unknown" ||
+          search.outcome === "replacement_authorization_required"
+        ) {
+          const reconciled = await step.run(
+            `reconcile-sourcing-run-after-search-${admissionCycle}`,
+            async () => {
+              const state = await reconcileSourcingRun(store, {
+                correlationId: data.correlationId,
+                sourcingRunId: data.recordId,
+              });
+              if (state.outcome === "unavailable")
+                throw new Error("sourcing_run_reconciliation_unavailable");
+              return state;
+            },
+          );
+          return Object.freeze({
+            outcome: search.outcome,
+            runId: data.recordId,
+            runState:
+              reconciled.outcome === "reconciled"
+                ? reconciled.status
+                : reconciled.outcome,
+          });
+        }
+        if (
           search.outcome !== "already_reserved" &&
           search.outcome !== "reconciliation_required"
         )

@@ -135,6 +135,26 @@ select ok((select policy_row.evaluator_global_maximum=4
   'bounded concurrency, delivery and transport recovery are stored policy');
 
 select ok(
+  exists(
+    select 1
+    from pg_catalog.pg_trigger trigger_row
+    join pg_catalog.pg_class relation_row
+      on relation_row.oid=trigger_row.tgrelid
+    join pg_catalog.pg_namespace namespace_row
+      on namespace_row.oid=relation_row.relnamespace
+    where namespace_row.nspname='app'
+      and relation_row.relname='sourcing_run_jobs'
+      and trigger_row.tgname='sourcing_run_jobs_initialize_scoring_budget'
+      and not trigger_row.tgisinternal
+  ) and not pg_catalog.has_function_privilege(
+    'provena_web','private.initialize_sourcing_run_scoring_budget()','EXECUTE'
+  ) and not pg_catalog.has_function_privilege(
+    'provena_worker','private.initialize_sourcing_run_scoring_budget()','EXECUTE'
+  ),
+  'existing Run creation initializes the aggregate scoring budget behind an owner-only trigger'
+);
+
+select ok(
   pg_catalog.has_function_privilege(
     'provena_worker',
     'private.load_sourcing_evaluation_delivery_page(uuid,bigint,uuid,integer,uuid)',

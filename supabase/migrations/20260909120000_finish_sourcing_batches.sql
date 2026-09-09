@@ -62,6 +62,29 @@ alter table app.sourcing_run_jobs
         <=authorized_scoring_ceiling_milli_usd
   );
 
+-- A5-05's durable request command predates the aggregate scoring allowance and
+-- intentionally does not accept an operator-supplied value for it. Initialize
+-- the additive column from the already validated immutable scoring ceiling so
+-- old and new callers share the same safe first-generation budget.
+create function private.initialize_sourcing_run_scoring_budget()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if new.authorized_scoring_ceiling_milli_usd is null then
+    new.authorized_scoring_ceiling_milli_usd:=
+      new.scoring_maximum_milli_credits;
+  end if;
+  return new;
+end
+$function$;
+
+create trigger sourcing_run_jobs_initialize_scoring_budget
+before insert on app.sourcing_run_jobs
+for each row execute function private.initialize_sourcing_run_scoring_budget();
+
 comment on column app.sourcing_run_jobs.scoring_maximum_milli_credits is
   'Initial Candidate-scoring ceiling in integer milli-USD (not provider credits).';
 comment on column app.sourcing_run_jobs.authorized_scoring_ceiling_milli_usd is
@@ -1660,6 +1683,7 @@ declare
   counts jsonb;
   active_count integer;
   failure_count integer;
+  search_failure_count integer:=0;
   unsurfaced_count integer;
   receipt_incomplete boolean;
   checksum_value text;
@@ -1698,6 +1722,48 @@ begin
       and receipt_row.selected_for_ingestion
       and receipt_row.ingestion_state<>'completed'
   ) into receipt_incomplete;
+  select case when exists(
+    select 1
+    from app.sourcing_provider_attempts attempt_row
+    where attempt_row.sourcing_run_id=p_sourcing_run_id
+      and attempt_row.endpoint='search'
+      and attempt_row.generation=detail_record.work_generation
+      and attempt_row.state in ('refused','unknown')
+      and attempt_row.possible_dispatch_at is not null
+      and not exists(
+        select 1 from app.sourcing_search_receipts receipt_row
+        where receipt_row.sourcing_run_id=p_sourcing_run_id
+          and receipt_row.selected_for_ingestion
+      )
+      and not exists(
+        select 1 from app.sourcing_search_replacement_authorizations auth_row
+        where auth_row.sourcing_run_id=p_sourcing_run_id
+      )
+  ) then 1 else 0 end into search_failure_count;
+  receipt_incomplete:=receipt_incomplete or exists(
+    select 1
+    from app.sourcing_provider_attempts attempt_row
+    where attempt_row.sourcing_run_id=p_sourcing_run_id
+      and attempt_row.endpoint='search'
+      and attempt_row.generation=detail_record.work_generation
+      and (
+        attempt_row.state in ('reserved','calling')
+        or (
+          attempt_row.state in ('refused','unknown')
+          and exists(
+            select 1
+            from app.sourcing_search_replacement_authorizations auth_row
+            where auth_row.sourcing_run_id=p_sourcing_run_id
+          )
+        )
+      )
+      and not exists(
+        select 1 from app.sourcing_search_receipts receipt_row
+        where receipt_row.sourcing_run_id=p_sourcing_run_id
+          and receipt_row.selected_for_ingestion
+      )
+  );
+  failure_count:=failure_count+search_failure_count;
   select pg_catalog.count(*)::integer into unsurfaced_count
   from app.sourcing_search_profile_references reference_row
   where reference_row.sourcing_run_id=p_sourcing_run_id
@@ -1725,7 +1791,8 @@ begin
     elsif not receipt_incomplete and unsurfaced_count=0 and active_count=0
       and failure_count>0 then
       update app.sourcing_runs run_row set status='partially_completed',
-        completed_at=null,failure_code='scoring_incomplete',
+        completed_at=null,failure_code=case when search_failure_count>0
+          then 'provider_timeout' else 'scoring_incomplete' end,
         failure_detail='Accepted results retained; missing work may be retried or closed.'
       where run_row.id=p_sourcing_run_id returning * into run_record;
     end if;
@@ -2584,6 +2651,19 @@ begin
               where result_row.sourcing_run_id=run_row.id
                 and result_row.person_id=reference_row.person_id
             )
+        ) or exists(
+          select 1
+          from app.sourcing_provider_attempts attempt_row
+          where attempt_row.sourcing_run_id=run_row.id
+            and attempt_row.endpoint='search'
+            and attempt_row.generation=detail_row.work_generation
+            and attempt_row.state in ('refused','unknown')
+            and attempt_row.possible_dispatch_at is not null
+            and not exists(
+              select 1 from app.sourcing_search_receipts receipt_row
+              where receipt_row.sourcing_run_id=run_row.id
+                and receipt_row.selected_for_ingestion
+            )
         )
       )
     order by run_row.created_at,run_row.id limit p_run_limit
@@ -2854,6 +2934,7 @@ comment on table app.sourcing_run_terminal_actions is
 
 revoke all privileges on function
   private.release_sourcing_evaluation_permit(uuid,bigint,uuid),
+  private.initialize_sourcing_run_scoring_budget(),
   private.acquire_sourcing_evaluation_permit(uuid,bigint,bigint,uuid,integer),
   private.fence_terminal_sourcing_evaluation_projection(),
   private.prepare_sourcing_evaluation_delivery(),

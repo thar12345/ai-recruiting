@@ -495,6 +495,43 @@ describe("sourcing Run executor", () => {
     ).not.toHaveBeenCalled();
   });
 
+  it.each(["refused", "unknown"] as const)(
+    "reconciles a %s Search settlement into a retryable partial Run",
+    async (outcome) => {
+      const executionStore = store({
+        settleSourcingSearchAttempt: vi.fn(async () => ({ outcome })),
+        loadSourcingSearchReceipt: vi.fn(async () => ({
+          outcome: "pending" as const,
+        })),
+        reconcileSourcingRun: vi.fn(async () => ({
+          completionRevision: 1,
+          countsChecksum: null,
+          outcome: "reconciled" as const,
+          status: "partially_completed" as const,
+        })),
+      });
+      const result = await new InngestTestEngine({
+        function: workflow(executionStore, provider()),
+      }).execute({ events: [event] });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toEqual({
+        outcome,
+        runId: event.data.recordId,
+        runState: "partially_completed",
+      });
+      expect(
+        executionStore.reconcileSourcingRun,
+      ).toHaveBeenCalledExactlyOnceWith({
+        correlationId: event.data.correlationId,
+        sourcingRunId: event.data.recordId,
+      });
+      expect(
+        executionStore.ingestSourcingSearchReceiptChunk,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
   it("fans a 300-result batch out in six persisted pages of at most fifty", async () => {
     const targets = Array.from({ length: 300 }, (_, index) => ({
       correlationId: event.data.correlationId,
