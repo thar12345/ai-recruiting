@@ -10,18 +10,15 @@ set search_path = '';
 -- replay-safe application markers, the provisional enrollment-to-conversation
 -- mapping, and the reply plus its Triage handoff written together.
 --
--- What M12 deliberately does NOT do. It reduces no fact into domain state. A
--- known fact is recorded and left `pending` for the consumer that owns its
--- reduction, because SND-11 "cannot finalize a known fact merely because its
--- consumer has not landed". A bounce belongs to M7's contact invalidation and
--- writes no suppression; a complaint belongs to SND-13 and reaches suppression
--- only through M11's shared cascade body, never through a second writer here;
--- V1 has no unsubscribe, and M8 has retired that reason from the vocabulary, so
--- an unsubscribe-shaped delivery can only ever be an observation.
+-- M12 also owns replay-safe fact reducers so later consumers have one database
+-- write path. The SND-11 processor deliberately does not invoke those reducers:
+-- it records a known fact as `pending` until its SND-12/13/14 consumer owns the
+-- complete effect. A bounce writes no suppression; complaint suppression can
+-- occur only through M11's shared cascade body, and V1 has no unsubscribe.
 --
--- The route, the `process-webhook-inbox-v1` processor, the payload contracts and
--- the webhook configuration are a separate lease and are not in this migration.
--- Nothing here contacts a provider, sends mail, or creates a subscription.
+-- The route, `process-webhook-inbox-v1`, payload contracts and configuration
+-- live outside this migration. Nothing here contacts a provider, sends mail, or
+-- creates a subscription.
 --
 -- One decision that lease inherits, recorded here because it is not visible
 -- from either file involved. The Sending processor must NOT route through the

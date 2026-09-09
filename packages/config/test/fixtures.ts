@@ -45,6 +45,7 @@ export const hostedWorkflowsEnv = {
   INNGEST_SIGNING_KEY: "test-only-inngest-signing-key",
   INNGEST_SIGNING_KEY_FALLBACK: "test-only-inngest-fallback-key",
   INSTANTLY_API_KEY: "test-only-instantly-api-key",
+  INSTANTLY_WEBHOOK_SECRET: "test-only-instantly-webhook-secret",
   OTEL_SERVICE_NAME: "provena-workflows",
   OPENAI_API_KEY: "test-only-openai-key",
   WORKER_DATABASE_URL:

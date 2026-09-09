@@ -107,8 +107,9 @@ The GitHub `staging` environment contains these required secrets:
   `SENTRY_WEB_OTLP_HEADERS`, and `SENTRY_WORKFLOWS_OTLP_HEADERS`.
 
 `INNGEST_SIGNING_KEY_FALLBACK` is intentionally absent and is added only while
-rotating a signing key. `INSTANTLY_API_KEY` is optional and is added once the
-Instantly workspace issues it. The environment also contains these exact Sentry
+rotating a signing key. `INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` are
+an optional pair added once the Instantly workspace issues the key. The
+environment also contains these exact Sentry
 variables:
 
 - `SENTRY_ORG`;

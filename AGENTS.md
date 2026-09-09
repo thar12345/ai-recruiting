@@ -310,7 +310,7 @@ refuses pre-existing legacy exports rather than inventing their request identity
 see the operator preflight in the Operations runbook.
 
 The webhook intake and observation database contracts now exist in revision
-`20260908050000`, and nothing consumes them. A provider connection has a
+`20260908050000`. A provider connection has a
 non-secret `public_id` routing segment that authenticates nothing. Worker-only
 commands accept a delivery into the baseline inbox, claim it under a lease,
 finalize it against the exact claim token and record its failure; content
@@ -328,18 +328,20 @@ maps an enrollment to a provisional conversation before any provider thread
 exists, and `app.reply_classification_handoffs` holds one durable reply identity
 whose acknowledgement is scoped to the exact dispatch generation.
 `private.record_reply` writes the inbound message, the reply and its pending
-handoff with one identifiers-only event, atomically.
+handoff with one identifiers-only event, atomically. The fact reducers are
+stored contracts, but the SND-11 processor does not call them yet.
 
-M12 reduces no fact into domain state. A known fact stays `pending` for the
-consumer that owns its reduction, and informational and unknown facts finalize
-inert without raising the generic unknown-type task. A bounce writes no
-suppression and belongs to M7's contact invalidation; a complaint reaches
-suppression only through the shared Company cascade in a later slice; V1 has no
-unsubscribe, and M8 retired that reason from the vocabulary. The route, the
-`process-webhook-inbox-v1` processor, the Instantly payload contracts and the
-webhook configuration are a separate lease and are not checked in: no delivery
-can currently reach these commands. Nothing calls a provider, nothing sends and
-no webhook subscription is created.
+`POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
+It requires the configured static Instantly bearer, reads at most 64 KiB once,
+strictly validates the observed payload shape and persists accepted or duplicate
+content without calling Instantly. `process-webhook-inbox-v1` consumes the
+IDs-only wake and runs a one-minute recovery scan with global concurrency four,
+eight retries and a five-minute database claim. A known fact is recorded as a
+pending immutable observation for the consumer that owns its reduction;
+informational and unknown facts finalize inert without the generic unknown-type
+task, while unmatched identity creates content-free operator evidence. A bounce
+writes no suppression through this path, V1 has no unsubscribe signal, and no
+webhook subscription is created. Nothing here sends email or calls a provider.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
@@ -641,8 +643,9 @@ cannot starve controls that can progress. Repairable ineligibility and unavailab
 provider scope remain audit-visible under bounded durable backoff, while direct
 event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
-sends email, and no Slack, HeyReach or webhook
-integration is wired. Contact Enrichment also uses the separate account-discovery
+sends email, and no Slack or HeyReach integration is wired. The authenticated
+Instantly webhook intake is the exception described above; its checked runtime
+makes no provider call. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing
 reconciler share a persisted thirty-second lease, fifteen-minute minimum cadence
 and stable request identity before calling its bounded permissions/credits port.

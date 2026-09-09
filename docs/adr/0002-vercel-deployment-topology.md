@@ -12,8 +12,13 @@ The operator application needs browser-facing Auth configuration and inbound ver
 
 Use two Next.js deployables from the monorepo:
 
-- `apps/web` -> the `provena-web` Vercel project: operator UI, `/auth/callback`, `/api/slack/events`, `/api/webhooks/instantly/[connectionPublicId]`, health, readiness, and best-effort outbox wake.
-- `apps/workflows` -> the `provena-workflows` Vercel project: `/api/inngest`, Inngest functions, provider adapters, polling, reconciliation, and outbox dispatch.
+- `apps/web` -> the `provena-web` Vercel project: operator UI, `/auth/callback`, `/api/slack/events`, health, readiness, and best-effort outbox wake.
+- `apps/workflows` -> the `provena-workflows` Vercel project: `/api/inngest`, `/api/webhooks/instantly/[connectionPublicId]`, Inngest functions, provider adapters, polling, reconciliation, and outbox dispatch.
+
+The owner-approved Sending revision 4.1 places the Instantly webhook route in
+`apps/workflows`, where the narrowly granted accept command and worker database
+role already live. The static webhook bearer remains isolated from the operator
+web deployment, and the route exposes no provider execution capability.
 
 Both use the Node.js runtime in `iad1`. They may import source-export shared packages compiled through Next.js `transpilePackages`, but have separate environment-variable sets and database logins. The web exception is narrowly bounded: it receives `INNGEST_EVENT_KEY` for `after()` wake events and may import only `@provena/integrations/<provider>/ingress` subpaths plus the protected Slack-modal credential accessor; it cannot import execution adapters. Create separate staging and production Vercel projects for each deployable. Vercel Git production deployment is disabled; GitHub Actions owns staging and production migration/deployment order. V1 pull requests run CI without live provider side effects and have no hosted preview.
 

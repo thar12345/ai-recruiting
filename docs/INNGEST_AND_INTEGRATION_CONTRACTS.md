@@ -326,15 +326,15 @@ Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligi
 
 Inbound HTTP routes do only verification and durable acceptance:
 
-1. read exact raw bytes once and reject oversized bodies before JSON/form parsing;
-2. verify provider signature and timestamp with constant-time comparison;
-3. derive a stable provider delivery/event ID; if absent, derive an HMAC digest from immutable envelope fields plus raw-body checksum;
-4. call `private.accept_webhook_event(...)` using the web database role;
+1. read exact raw bytes once and reject oversized bodies before JSON parsing;
+2. compare the configured static bearer in constant time; Instantly supplies no HMAC or usable replay timestamp;
+3. derive the stable content ID from the observed immutable envelope fields and retain a separate raw-body checksum;
+4. call `private.accept_webhook_event(...)` using the workflows worker database role;
 5. commit the raw artifact reference/minimal envelope and enqueue an Outbox event in one database command;
 6. acknowledge with the provider-required response;
 7. schedule a best-effort outbox wake with Next.js `after()` after acknowledgment/commit.
 
-The inbox processor uses a five-minute claim lease and parses the stored provider payload with a versioned adapter schema. It updates normalized messages/provider mappings/state through application commands, then marks the inbox row succeeded. Duplicate delivery returns the original acceptance outcome without repeating business effects.
+The inbox processor uses a five-minute claim lease and parses the stored provider payload with a versioned adapter schema. SND-11 records known facts as pending observations for the later feature-owned consumers; informational and unknown events are inert, and unmatched identity is retained with content-free operator evidence. Duplicate delivery returns the original acceptance outcome without repeating business effects.
 
 Raw successful payloads are encrypted/restricted and expire after 30 days; unresolved failures may remain 90 days. Logs retain only delivery IDs, sizes, timestamps, checksums, and safe error classes.
 

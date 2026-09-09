@@ -39,6 +39,7 @@ test("hostile provider values are blank through child and grandchild processes",
     A4_STRATEGY_GENERATION_AI_ENABLED: "1",
     SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
     INSTANTLY_API_KEY: "synthetic-instantly-secret",
+    INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
     CRUSTDATA_API_KEY: "synthetic-crust-secret",
     OPENAI_API_KEY: "synthetic-openai-secret",
     REQUIRED_LOCAL_VALUE: "preserved",
@@ -61,6 +62,10 @@ test("hostile provider values are blank through child and grandchild processes",
     JSON.stringify(isolated).includes("synthetic-instantly-secret"),
     false,
   );
+  assert.equal(
+    JSON.stringify(isolated).includes("synthetic-instantly-webhook-secret"),
+    false,
+  );
 });
 
 test("blank child overrides take precedence over Next local environment files", async () => {
@@ -70,7 +75,7 @@ test("blank child overrides take precedence over Next local environment files", 
   try {
     await writeFile(
       path.join(directory, ".env.local"),
-      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nCRUSTDATA_API_KEY=synthetic-file-crust\nA4_STRATEGY_GENERATION_AI_ENABLED=1\nA4_STRATEGY_AGENT_AI_ENABLED=1\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\n",
+      "OPENAI_API_KEY=synthetic-file-openai\nINSTANTLY_API_KEY=synthetic-file-instantly\nINSTANTLY_WEBHOOK_SECRET=synthetic-file-instantly-webhook\nCRUSTDATA_API_KEY=synthetic-file-crust\nA4_STRATEGY_GENERATION_AI_ENABLED=1\nA4_STRATEGY_AGENT_AI_ENABLED=1\nSND06_INACTIVE_CAMPAIGN_ENABLED=1\n",
     );
     const source = `
       const { loadEnvConfig } = require("@next/env");
@@ -94,6 +99,7 @@ test("blank child overrides take precedence over Next local environment files", 
       "1",
       "1",
       "synthetic-file-instantly",
+      "synthetic-file-instantly-webhook",
       "synthetic-file-crust",
     ]);
 

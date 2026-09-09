@@ -46,6 +46,7 @@ const operatorAlertSubjectTypes = new Set([
   "provider_effect",
   "sending_domain",
   "sending_inbox",
+  "webhook_inbox",
 ]);
 const operatorAlertTypes = new Set([
   "manual_triage",

@@ -124,6 +124,10 @@ import {
 } from "./provisioning-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
 import {
+  createSendingWebhookRepository,
+  type SendingWebhookStore,
+} from "./sending-webhook-repository.ts";
+import {
   createSendingSyncRepository,
   type SendingSyncDatabaseStore,
 } from "./sending-sync-repository.ts";
@@ -211,6 +215,7 @@ export interface Database
     RoleBrainReviewPort,
     RoleDashboardPort,
     RoleIntakePort,
+    SendingWebhookStore,
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     StrategyAgentCommandStore,
@@ -498,6 +503,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingLaunch = createSendingLaunchRepository(executeMemberAccessQuery);
+  const sendingWebhooks = createSendingWebhookRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const provisioning = createProvisioningRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -1139,6 +1148,66 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return outreachSending.checkSendingDomainAvailability(...arguments_);
+    },
+    hasInstantlyWebhookConnection: async (
+      ...arguments_: Parameters<
+        SendingWebhookStore["hasInstantlyWebhookConnection"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.hasInstantlyWebhookConnection(...arguments_);
+    },
+    acceptInstantlyWebhook: async (
+      ...arguments_: Parameters<SendingWebhookStore["acceptInstantlyWebhook"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.acceptInstantlyWebhook(...arguments_);
+    },
+    claimSendingWebhooks: async (
+      ...arguments_: Parameters<SendingWebhookStore["claimSendingWebhooks"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.claimSendingWebhooks(...arguments_);
+    },
+    findSendingEnrollment: async (
+      ...arguments_: Parameters<SendingWebhookStore["findSendingEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.findSendingEnrollment(...arguments_);
+    },
+    recordSendingObservation: async (
+      ...arguments_: Parameters<SendingWebhookStore["recordSendingObservation"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordSendingObservation(...arguments_);
+    },
+    finalizeSendingWebhook: async (
+      ...arguments_: Parameters<SendingWebhookStore["finalizeSendingWebhook"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.finalizeSendingWebhook(...arguments_);
+    },
+    recordSendingWebhookFailure: async (
+      ...arguments_: Parameters<
+        SendingWebhookStore["recordSendingWebhookFailure"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordSendingWebhookFailure(...arguments_);
     },
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();

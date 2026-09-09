@@ -410,6 +410,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
     "INSTANTLY_API_KEY",
+    "INSTANTLY_WEBHOOK_SECRET",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
     "OPENAI_API_KEY",

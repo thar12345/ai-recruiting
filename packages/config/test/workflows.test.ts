@@ -19,6 +19,7 @@ const workflowsConfigKeys = [
   "inngestSigningKey",
   "inngestSigningKeyFallback",
   "instantlyApiKey",
+  "instantlyWebhookSecret",
   "internalServiceToken",
   "logLevel",
   "otelExporterOtlpTracesEndpoint",
@@ -47,6 +48,7 @@ describe("workflows environment", () => {
       inngestDev: false,
       inngestSigningKeyFallback: "test-only-inngest-fallback-key",
       instantlyApiKey: "test-only-instantly-api-key",
+      instantlyWebhookSecret: "test-only-instantly-webhook-secret",
       internalServiceToken: "test-only-internal-service-token-long-enough",
       logLevel: "info",
       otelServiceName: "provena-workflows",
@@ -153,7 +155,10 @@ describe("workflows environment", () => {
 
   it("allows the optional Instantly API key to be absent", () => {
     const config = parseWorkflowsEnv(
-      omitEnvironmentKey(hostedWorkflowsEnv, "INSTANTLY_API_KEY"),
+      omitEnvironmentKey(
+        omitEnvironmentKey(hostedWorkflowsEnv, "INSTANTLY_API_KEY"),
+        "INSTANTLY_WEBHOOK_SECRET",
+      ),
     );
 
     expect(config.instantlyApiKey).toBeUndefined();
@@ -191,6 +196,31 @@ describe("workflows environment", () => {
     });
 
     expect(config.instantlyApiKey).toBeUndefined();
+  });
+
+  it("requires the Instantly webhook bearer exactly with the API key", () => {
+    expect(() =>
+      parseWorkflowsEnv(
+        omitEnvironmentKey(hostedWorkflowsEnv, "INSTANTLY_WEBHOOK_SECRET"),
+      ),
+    ).toThrow(/INSTANTLY_WEBHOOK_SECRET/);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...omitEnvironmentKey(hostedWorkflowsEnv, "INSTANTLY_API_KEY"),
+        INSTANTLY_WEBHOOK_SECRET: "test-only-instantly-webhook-secret",
+      }),
+    ).toThrow(/INSTANTLY_WEBHOOK_SECRET/);
+  });
+
+  it("rejects malformed or hosted-placeholder webhook bearers", () => {
+    for (const secret of ["short", "contains a space", "fake-local-only"]) {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          INSTANTLY_WEBHOOK_SECRET: secret,
+        }),
+      ).toThrow(/INSTANTLY_WEBHOOK_SECRET/);
+    }
   });
 
   it("rejects a placeholder Instantly API key when hosted", () => {

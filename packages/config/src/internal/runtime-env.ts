@@ -65,6 +65,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
+  "INSTANTLY_WEBHOOK_SECRET",
   "CRUSTDATA_API_KEY",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -114,6 +115,7 @@ const workflowsSchema = z.object({
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
+  INSTANTLY_WEBHOOK_SECRET: optionalStringSchema,
   CRUSTDATA_API_KEY: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
@@ -166,6 +168,7 @@ export interface WorkflowsConfig {
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
+  readonly instantlyWebhookSecret?: string;
   readonly crustDataApiKey?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
@@ -417,6 +420,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
+    INSTANTLY_WEBHOOK_SECRET: environment.INSTANTLY_WEBHOOK_SECRET,
     CRUSTDATA_API_KEY: environment.CRUSTDATA_API_KEY,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
@@ -491,6 +495,39 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (parsed.INSTANTLY_WEBHOOK_SECRET !== undefined) {
+    if (
+      parsed.INSTANTLY_WEBHOOK_SECRET.length < 16 ||
+      parsed.INSTANTLY_WEBHOOK_SECRET.length > 512 ||
+      !/^[A-Za-z0-9_.~-]+$/u.test(parsed.INSTANTLY_WEBHOOK_SECRET)
+    ) {
+      issues.push(
+        configIssue(
+          "INSTANTLY_WEBHOOK_SECRET",
+          "must be a 16-512 character bearer-safe token",
+        ),
+      );
+    }
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "INSTANTLY_WEBHOOK_SECRET",
+        parsed.INSTANTLY_WEBHOOK_SECRET,
+      ),
+    );
+  }
+  if (
+    (parsed.INSTANTLY_API_KEY === undefined) !==
+    (parsed.INSTANTLY_WEBHOOK_SECRET === undefined)
+  ) {
+    issues.push(
+      configIssue(
+        "INSTANTLY_WEBHOOK_SECRET",
+        "must be configured exactly when INSTANTLY_API_KEY is configured",
+      ),
+    );
+  }
   if (parsed.CRUSTDATA_API_KEY !== undefined) {
     pushIssue(
       issues,
@@ -535,6 +572,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     ...(parsed.INSTANTLY_API_KEY === undefined
       ? {}
       : { instantlyApiKey: parsed.INSTANTLY_API_KEY }),
+    ...(parsed.INSTANTLY_WEBHOOK_SECRET === undefined
+      ? {}
+      : { instantlyWebhookSecret: parsed.INSTANTLY_WEBHOOK_SECRET }),
     ...(parsed.CRUSTDATA_API_KEY === undefined
       ? {}
       : { crustDataApiKey: parsed.CRUSTDATA_API_KEY }),

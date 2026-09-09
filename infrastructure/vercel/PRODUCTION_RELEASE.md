@@ -481,8 +481,8 @@ Set these encrypted `production` environment secrets through protected prompts:
 - `HEALTHCHECK_TOKEN`, `INTERNAL_SERVICE_TOKEN`, `INNGEST_EVENT_KEY`,
   `INNGEST_SIGNING_KEY`, and `INNGEST_API_KEY`;
 - optional `INNGEST_SIGNING_KEY_FALLBACK` only during rotation;
-- optional `INSTANTLY_API_KEY` once the production Instantly workspace issues
-  it;
+- optional paired `INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` once the
+  production Instantly workspace issues the key;
 - `SENTRY_AUTH_TOKEN`, both `SENTRY_*_DSN` values, and both
   `SENTRY_*_OTLP_HEADERS` values.
 

@@ -410,6 +410,13 @@ function databaseHandle(
     settleEnrollmentControl: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found", unconfirmedAttempts: 0 }),
+    acceptInstantlyWebhook: vi.fn(),
+    claimSendingWebhooks: vi.fn().mockResolvedValue([]),
+    finalizeSendingWebhook: vi.fn(),
+    findSendingEnrollment: vi.fn(),
+    hasInstantlyWebhookConnection: vi.fn().mockResolvedValue(false),
+    recordSendingObservation: vi.fn(),
+    recordSendingWebhookFailure: vi.fn(),
   } satisfies Database;
 }
 

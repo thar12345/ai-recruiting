@@ -1,0 +1,253 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  createSendingObservationRouter,
+  type OperatorAlertPort,
+} from "@provena/application";
+import {
+  parseInstantlyWebhookPayload,
+  webhookProcessRequestedEnvelopeSchema,
+} from "@provena/contracts";
+import {
+  deriveInstantlyDeliveryKey,
+  planWebhookFailure,
+} from "@provena/domain";
+import type {
+  ClaimedSendingWebhook,
+  SendingWebhookStore,
+} from "@provena/database";
+import { cron, NonRetriableError, type Inngest } from "inngest";
+
+const processRequestedEventName = "provena/webhook.process.requested.v1";
+const processRequestedTrigger = Object.freeze({
+  event: processRequestedEventName,
+});
+const claimBatchSize = 10;
+const claimLeaseSeconds = 300;
+const workerId = "process-webhook-inbox-v1";
+
+export const processWebhookInboxRetries = 8;
+export const processWebhookInboxConcurrency = 4;
+
+export type ProcessWebhookInboxSummary = Readonly<{
+  applied: number;
+  claimLost: number;
+  deadLettered: number;
+  informational: number;
+  retried: number;
+  unknown: number;
+  unmatched: number;
+}>;
+
+export interface ProcessWebhookInboxDependencies {
+  readonly claimToken: () => string;
+  readonly now: () => Date;
+}
+
+export type ProcessWebhookInboxDatabase = SendingWebhookStore &
+  OperatorAlertPort;
+
+const productionDependencies: ProcessWebhookInboxDependencies = Object.freeze({
+  claimToken: randomUUID,
+  now: () => new Date(),
+});
+
+function emptySummary(): ProcessWebhookInboxSummary {
+  return {
+    applied: 0,
+    claimLost: 0,
+    deadLettered: 0,
+    informational: 0,
+    retried: 0,
+    unknown: 0,
+    unmatched: 0,
+  };
+}
+
+type MutableSummary = {
+  -readonly [
+    Key in keyof ProcessWebhookInboxSummary
+  ]: ProcessWebhookInboxSummary[Key];
+};
+
+async function failDelivery(
+  database: ProcessWebhookInboxDatabase,
+  delivery: ClaimedSendingWebhook,
+  now: Date,
+  errorCode: string,
+  permanent: boolean,
+): Promise<"claim_lost" | "dead_lettered" | "retried"> {
+  // The SQL claim increments before returning. The domain planner accepts the
+  // number of already-failed attempts, so subtract the in-flight one.
+  const plan = planWebhookFailure(
+    Math.max(0, delivery.attemptCount - 1),
+    { errorCode, permanent },
+    now,
+  );
+  if (plan.decision === "dead_letter") {
+    // Open the idempotent task before clearing the claim. If task persistence
+    // fails, recovery can reclaim the delivery; the inverse ordering could
+    // leave a dead-lettered row with no remaining path to alert an operator.
+    await database.raise({
+      dedupeKey: `webhook_inbox:${delivery.id}`,
+      reasonCode: plan.reason,
+      subjectId: delivery.id,
+      subjectType: "webhook_inbox",
+      type: "provider_failure",
+    });
+  }
+  const recorded = await database.recordSendingWebhookFailure({
+    claimToken: delivery.claimToken,
+    deadLetter: plan.decision === "dead_letter",
+    errorCode,
+    id: delivery.id,
+    nextAttemptAt: plan.decision === "retry" ? plan.nextAttemptAt : null,
+    now,
+  });
+  if (recorded === "claim_lost") return "claim_lost";
+  if (plan.decision === "retry") return "retried";
+  return "dead_lettered";
+}
+
+async function processOne(
+  database: ProcessWebhookInboxDatabase,
+  delivery: ClaimedSendingWebhook,
+  now: Date,
+): Promise<keyof ProcessWebhookInboxSummary> {
+  const parsed = parseInstantlyWebhookPayload(delivery.payload);
+  if (!parsed.ok || parsed.value.eventType !== delivery.eventType) {
+    const outcome = await failDelivery(
+      database,
+      delivery,
+      now,
+      "invalid_webhook_payload",
+      true,
+    );
+    return outcome === "claim_lost" ? "claimLost" : "deadLettered";
+  }
+
+  const router = createSendingObservationRouter({
+    findEnrollment: database.findSendingEnrollment,
+  });
+  const route = await router.route(parsed.value, {
+    providerConnectionId: delivery.providerConnectionId,
+    providerWorkspaceId: delivery.providerWorkspaceId,
+  });
+  const evidenceSha256 = await deriveInstantlyDeliveryKey(parsed.value);
+  const providerResource =
+    parsed.value.providerEmailId !== null
+      ? { id: parsed.value.providerEmailId, type: "email" as const }
+      : parsed.value.providerCampaignId !== null
+        ? { id: parsed.value.providerCampaignId, type: "campaign" as const }
+        : { id: null, type: null };
+
+  await database.recordSendingObservation({
+    conflictReason:
+      route.associationState === "conflict" ? route.reasonCode : null,
+    correlationId: delivery.correlationId,
+    evidenceSha256,
+    kind: route.kind,
+    occurredAt: parsed.value.occurredAt,
+    providerConnectionId: delivery.providerConnectionId,
+    providerResourceId: providerResource.id,
+    providerResourceType: providerResource.type,
+    sequenceEnrollmentId: route.sequenceEnrollmentId,
+    webhookInboxId: delivery.id,
+  });
+
+  if (route.operatorReasonCode !== null) {
+    await database.raise({
+      dedupeKey: `${route.operatorReasonCode}:${delivery.id}`,
+      reasonCode: route.operatorReasonCode,
+      subjectId: delivery.id,
+      subjectType: "webhook_inbox",
+      type: "provider_failure",
+    });
+  }
+
+  const inboxOutcome =
+    route.inboxOutcome === "informational"
+      ? "informational"
+      : route.inboxOutcome === "unknown_event"
+        ? "unknown_event"
+        : route.inboxOutcome === "unmatched"
+          ? "unmatched"
+          : "applied";
+  const finalized = await database.finalizeSendingWebhook({
+    claimToken: delivery.claimToken,
+    id: delivery.id,
+    now,
+    outcome: inboxOutcome,
+  });
+  if (finalized === "claim_lost") return "claimLost";
+  if (inboxOutcome === "informational") return "informational";
+  if (inboxOutcome === "unknown_event") return "unknown";
+  if (inboxOutcome === "unmatched") return "unmatched";
+  return "applied";
+}
+
+async function processBatch(
+  database: ProcessWebhookInboxDatabase,
+  dependencies: ProcessWebhookInboxDependencies,
+): Promise<ProcessWebhookInboxSummary> {
+  const now = dependencies.now();
+  const deliveries = await database.claimSendingWebhooks({
+    batchSize: claimBatchSize,
+    claimToken: dependencies.claimToken(),
+    leaseSeconds: claimLeaseSeconds,
+    now,
+    workerId,
+  });
+  const summary: MutableSummary = emptySummary();
+  for (const delivery of deliveries) {
+    let outcome: keyof ProcessWebhookInboxSummary;
+    try {
+      outcome = await processOne(database, delivery, now);
+    } catch {
+      const failed = await failDelivery(
+        database,
+        delivery,
+        now,
+        "webhook_processor_failed",
+        false,
+      );
+      outcome =
+        failed === "claim_lost"
+          ? "claimLost"
+          : failed === "dead_lettered"
+            ? "deadLettered"
+            : "retried";
+    }
+    summary[outcome] += 1;
+  }
+  return Object.freeze(summary);
+}
+
+export function createProcessWebhookInbox(
+  inngest: Inngest,
+  database: ProcessWebhookInboxDatabase,
+  dependencies: ProcessWebhookInboxDependencies = productionDependencies,
+) {
+  return inngest.createFunction(
+    {
+      concurrency: processWebhookInboxConcurrency,
+      id: workerId,
+      name: "Process webhook inbox",
+      retries: processWebhookInboxRetries,
+      triggers: [processRequestedTrigger, cron("*/1 * * * *")],
+    },
+    async ({ event, step }) => {
+      if (event.name === processRequestedEventName) {
+        const parsed = webhookProcessRequestedEnvelopeSchema.safeParse(
+          event.data,
+        );
+        if (!parsed.success) {
+          throw new NonRetriableError("webhook_process_event_invalid");
+        }
+      }
+      return step.run("process-webhook-inbox-batch", () =>
+        processBatch(database, dependencies),
+      );
+    },
+  );
+}
