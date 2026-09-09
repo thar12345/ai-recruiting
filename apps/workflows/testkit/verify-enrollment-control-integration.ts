@@ -37,6 +37,7 @@ type Fixture = {
   outboxEventId: string;
   personId: string;
   providerCampaignId: string;
+  providerConnectionCreated: boolean;
   providerConnectionId: string;
   providerMappingId: string;
   publicationId: string;
@@ -74,7 +75,7 @@ function fixture(): Fixture {
       "transitionId",
     ].map((name) => [name, randomUUID()]),
   );
-  return values as Fixture;
+  return { ...values, providerConnectionCreated: false } as Fixture;
 }
 
 function inngest(): Inngest {
@@ -182,6 +183,7 @@ async function insertFixture(owner: Client, input: Fixture): Promise<void> {
           'connected','{}','{}',now(),$2)`,
         [connectionId, input.memberId],
       );
+      input.providerConnectionCreated = true;
     }
     Object.assign(input, { providerConnectionId: connectionId });
     await owner.query(
@@ -392,6 +394,11 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
       "delete from app.provider_campaign_control_requests where subject_id=$1::uuid",
       [input.transitionId],
     );
+    await owner.query(
+      `delete from app.idempotency_records
+       where scope='provider_effect:instantly' and idempotency_key=$1`,
+      [`v1|instantly_lead_stop|${input.transitionId}`],
+    );
     await owner.query("delete from app.outbox_events where id=$1::uuid", [
       input.outboxEventId,
     ]);
@@ -439,6 +446,12 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
     await owner.query("delete from app.sending_domains where id=$1::uuid", [
       input.sendingDomainId,
     ]);
+    if (input.providerConnectionCreated) {
+      await owner.query(
+        "delete from app.provider_connections where id=$1::uuid",
+        [input.providerConnectionId],
+      );
+    }
     await owner.query("delete from app.strategies where role_id=$1::uuid", [
       input.roleId,
     ]);
