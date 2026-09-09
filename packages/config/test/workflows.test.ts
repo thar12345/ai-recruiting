@@ -28,6 +28,7 @@ const workflowsConfigKeys = [
   "openAiApiKey",
   "sentryDsn",
   "snd06InactiveCampaignEnabled",
+  "sendingReleaseEnabled",
   "workerDatabaseUrl",
 ].sort();
 
@@ -54,10 +55,35 @@ describe("workflows environment", () => {
       otelServiceName: "provena-workflows",
       openAiApiKey: "test-only-openai-key",
       snd06InactiveCampaignEnabled: false,
+      sendingReleaseEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
+
+  it("defaults release off and enables only the exact literal", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).sendingReleaseEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SENDING_RELEASE_ENABLED: "1",
+      }).sendingReleaseEnabled,
+    ).toBe(true);
+  });
+
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects non-literal release gate %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          SENDING_RELEASE_ENABLED: value,
+        }),
+      ).toThrow(/SENDING_RELEASE_ENABLED/);
+    },
+  );
 
   it("allows the optional signing-key fallback to be absent", () => {
     const config = parseWorkflowsEnv(

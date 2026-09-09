@@ -1012,6 +1012,48 @@ export {
 } from "./enrichment-discovery-probe.ts";
 
 export {
+  runOrderedLeadsAdd,
+  type OrderedLeadsAddCommand,
+  type OrderedLeadsAddResult,
+} from "./sending/ordered-leads-add.ts";
+export {
+  runSendingReleaseSweep,
+  type SendingReleaseOptions,
+  type SendingReleaseSummary,
+  type SendingReleaseTokens,
+} from "./sending/release-sweep.ts";
+export type {
+  EnqueueLeadsAddResult,
+  FrozenReleaseBatch,
+  FrozenReleaseMember,
+  LeadsAddClaim,
+  LeadsAddReason,
+  LeadsAddResolution,
+  OpenReleaseBatch,
+  PendingEnrollmentItem,
+  RecoverPreDispatchResult,
+  ReleaseCampaign,
+  ReleaseMembersOutcome,
+  SendingReleaseMembersCommand,
+  SendingReleaseMembersResult,
+  ReleaseOpening,
+  ReleaseSafetyCheck,
+  ReleaseSafetyReason,
+  ReleaseScanCursor,
+  RequestDayAuthorizationResult,
+  RetryLeadsAddResult,
+  MarkLeadsAddDispatchedResult,
+  SendingReleaseStore,
+  SettleLeadsAddBatchCommand,
+  SettleLeadsAddBatchResult,
+  SettleLeadsAddCommand,
+  SettleLeadsAddResult,
+  SettlePendingEnrollmentsCommand,
+  SettlePendingEnrollmentsResult,
+  SettleTerminalLeadsAddResult,
+} from "./sending/release-port.ts";
+
+export {
   createSendingObservationRouter,
   sendingObservationKindForEventType,
   type SendingEnrollmentMatch,

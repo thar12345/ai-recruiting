@@ -6,6 +6,7 @@ import { Client, type QueryResultRow } from "pg";
 const failureMessage =
   "M11 enrollment-control concurrency verification failed.";
 const databasePortArgument = "--database-port=";
+const alternatePortAcknowledgement = "--allow-alternate-local-port";
 
 const idNames = [
   "auth",
@@ -82,8 +83,18 @@ function databasePort(): number {
     value.startsWith(databasePortArgument),
   );
   const value = Number(raw?.slice(databasePortArgument.length));
-  if (!Number.isSafeInteger(value) || value !== 54_322) {
-    fail("Run only against the disposable local database on port 54322.");
+  const explicitlyAcknowledged = process.argv.includes(
+    alternatePortAcknowledgement,
+  );
+  if (
+    !Number.isSafeInteger(value) ||
+    value < 1_024 ||
+    value > 65_535 ||
+    (value !== 54_322 && !explicitlyAcknowledged)
+  ) {
+    fail(
+      "Run against port 54322, or explicitly acknowledge an alternate disposable local port.",
+    );
   }
   return value;
 }
@@ -835,9 +846,126 @@ async function main(): Promise<void> {
     assert.equal(addState?.status, "stopping");
     assert.equal(addState?.transitions, "1");
 
+    // The overlap assertion deliberately leaves its synthetic stop queued. It
+    // has proved the M11 ordering already; retire that fixture-only predecessor
+    // before exercising SND-09's independent leads_add claim race.
+    await owner.query(
+      "update app.provider_campaign_control_requests set state='abandoned' where provider_campaign_id=$1 and state='queued'",
+      [ids.providerA],
+    );
+
+    const releaseIdentity = await one<{
+      request_hash: string;
+      desired_generation: string;
+    }>(
+      owner,
+      `select batch.request_hash, batch.desired_generation::text
+       from app.send_release_batches as batch where batch.id=$1`,
+      [ids.releaseBatch],
+    );
+    assert.ok(releaseIdentity);
+    const enqueued = await workerA.query<{
+      outcome: string;
+      control_ordinal: string;
+    }>(
+      `select outcome,control_ordinal::text
+       from private.enqueue_provider_campaign_control(
+         $1,$2,'send_release_batch',$1,'leads_add',$3,$4::bigint
+       )`,
+      [
+        ids.releaseBatch,
+        ids.providerA,
+        releaseIdentity.request_hash,
+        releaseIdentity.desired_generation,
+      ],
+    );
+    assert.equal(enqueued.rows[0]?.outcome, "enqueued");
+
+    const firstOwner = randomUUID();
+    const secondOwner = randomUUID();
+    const firstEffect = randomUUID();
+    const secondEffect = randomUUID();
+    const firstClaims = await Promise.all([
+      workerA.query<{
+        outcome: string;
+        owner_token: string | null;
+        owner_generation: string | null;
+      }>(
+        "select outcome,owner_token,owner_generation::text from private.claim_provider_campaign_control($1,$2,$3,30)",
+        [ids.releaseBatch, firstOwner, firstEffect],
+      ),
+      workerB.query<{
+        outcome: string;
+        owner_token: string | null;
+        owner_generation: string | null;
+      }>(
+        "select outcome,owner_token,owner_generation::text from private.claim_provider_campaign_control($1,$2,$3,30)",
+        [ids.releaseBatch, secondOwner, secondEffect],
+      ),
+    ]);
+    assert.deepEqual(
+      firstClaims.map((result) => result.rows[0]?.outcome).sort(),
+      ["claimed", "in_flight"],
+    );
+
+    await owner.query(
+      `update app.provider_campaign_control_requests
+       set lease_expires_at=clock_timestamp()-interval '1 second'
+       where id=$1`,
+      [ids.releaseBatch],
+    );
+    const recoveries = await Promise.all([
+      workerA.query<{ result: string }>(
+        "select private.recover_pre_dispatch_release_control($1) as result",
+        [ids.releaseBatch],
+      ),
+      workerB.query<{ result: string }>(
+        "select private.recover_pre_dispatch_release_control($1) as result",
+        [ids.releaseBatch],
+      ),
+    ]);
+    assert.deepEqual(
+      recoveries.map((result) => result.rows[0]?.result).sort(),
+      ["not_recoverable", "recovered"],
+    );
+
+    const reclaimedOwner = randomUUID();
+    const reclaimedEffect = randomUUID();
+    const reclaimed = await workerA.query<{
+      outcome: string;
+      owner_generation: string;
+    }>(
+      "select outcome,owner_generation::text from private.claim_provider_campaign_control($1,$2,$3,30)",
+      [ids.releaseBatch, reclaimedOwner, reclaimedEffect],
+    );
+    assert.equal(reclaimed.rows[0]?.outcome, "claimed");
+    const reclaimedGeneration = reclaimed.rows[0]?.owner_generation;
+    assert.ok(reclaimedGeneration);
+    const markers = await Promise.all([
+      workerA.query<{ result: string }>(
+        "select private.mark_release_control_dispatched($1,$2,$3::bigint) as result",
+        [ids.releaseBatch, reclaimedOwner, reclaimedGeneration],
+      ),
+      workerB.query<{ result: string }>(
+        "select private.mark_release_control_dispatched($1,$2,$3::bigint) as result",
+        [ids.releaseBatch, reclaimedOwner, reclaimedGeneration],
+      ),
+    ]);
+    assert.deepEqual(markers.map((result) => result.rows[0]?.result).sort(), [
+      "already_marked",
+      "marked",
+    ]);
+    const storedHash = await one<{ request_hash: string }>(
+      owner,
+      "select request_hash from app.provider_campaign_control_requests where id=$1",
+      [ids.releaseBatch],
+    );
+    assert.equal(storedHash?.request_hash, releaseIdentity.request_hash);
+
     console.log(
       "M11 concurrency verification passed: two-Company race, Stop/add overlap, " +
-        "both suppression/settlement interleavings, and delayed stale Resume.",
+        "both suppression/settlement interleavings, delayed stale Resume, and " +
+        "SND-09 release claim/recovery/dispatch fencing.",
     );
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : "unknown failure";

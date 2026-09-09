@@ -1323,6 +1323,21 @@ Create the reusable infrastructure foundation in this order:
     webhook configuration lands here; they are a separate lease. No provider is
     called, nothing sends and no webhook subscription is created.
 
+41. the release-worker recovery revision `20260908060000`, adding bounded
+    keyset discovery, the exact database-authored release request hash, a
+    fenced provider-dispatch marker, safe recovery of expired claims proven not
+    to have crossed that marker, a connection-aware final recheck, and a
+    connection-readiness admission trigger. All callable doors are worker-only;
+    the trigger helper has no runtime execute grant.
+
+42. the release-worker settlement revision `20260908061000`, adding atomic
+    control/member settlement and terminal provider-failure admission. A
+    permanent refusal fails the batch and halts its mailbox; an unauthorized
+    refusal fails the batch and disconnects its actual provider connection.
+    Both retain the conservative debit and create one deduplicated operator
+    task in the same transaction. These migrations do not activate the
+    default-off runtime gate, call a provider, or send email.
+
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that

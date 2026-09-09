@@ -3538,6 +3538,7 @@ model provider_campaign_control_requests {
   claim_token                                   String?                                         @db.Uuid
   claim_generation                              BigInt?
   lease_expires_at                              DateTime?                                       @db.Timestamptz(6)
+  dispatch_started_at                           DateTime?                                       @db.Timestamptz(6)
   state                                         String                                          @default("queued")
   resolution                                    String?
   projection                                    String?
