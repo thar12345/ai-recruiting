@@ -827,8 +827,11 @@ exact-version recovery remain required capability gates (§9), not a reduced
 product promise. [List email](https://developer.instantly.ai/api-reference/email/list-email)
 uses resource creation-time bounds; the [Email schema](https://developer.instantly.ai/api-reference/schemas/email)
 permits null lead/campaign/step/thread links. Preserve creation, occurrence and
-processing times separately; count actual-day delivery by occurrence, page by
-creation chronology.
+processing times separately and preserve the provider email resource ID apart
+from its message ID. Count actual-day delivery by occurrence and page by creation
+chronology. Cursor advancement is per provider resource: a settled or unresolved
+row needs an exact durable resource acknowledgement, and bounded candidate
+overflow or ambiguity is retained for later repair rather than stranding the page.
 
 **Conversation identity.** Migration 12 owns `app.enrollment_conversations`, an enrollment→provisional conversation
 mapping with a unique enrollment key. `ensure_enrollment_conversation` creates

@@ -161,6 +161,29 @@ export {
   type LoadApprovedStrategyForSourcingResult,
 } from "./strategy-readiness.ts";
 export {
+  maxAttributionCandidatesPerObservation,
+  outboundOccurrenceToleranceMs,
+  settleOutboundAttribution,
+  maxProvisionalCandidatesPerEvidence,
+  type OutboundEvidenceAcknowledgementPort,
+  type OutboundAttributionRunResult,
+  type OutboundAttributionSettlement,
+  type OutboundEvidenceIdentity,
+  type OutboundHistoryPort,
+  type ProvisionalSendObservation,
+  type ProvisionalEvidenceLookup,
+  type ProvisionalSendPort,
+} from "./sending/outbound-attribution.ts";
+export {
+  createSendConfirmationHandler,
+  createSequenceCompletionHandler,
+  type SendConfirmationOutcome,
+  type SendingFactStore,
+  type SendingSnapshot,
+  type SequenceCompletionOutcome,
+  type SequenceCompletionSnapshot,
+} from "./sending/send-observation.ts";
+export {
   enqueueDueCompanyBrainRefreshes,
   requestCompanyBrainRefresh,
   type CompanyBrainRefreshCommandResult,
@@ -916,6 +939,7 @@ export type {
   SendingCampaignPort,
   SendingCampaignMethod,
   SendingCampaignResult,
+  SendingDispatchBoundary,
   SendingCampaignDay,
   SendingCampaignSnapshot,
   SendingPage,
@@ -1012,7 +1036,52 @@ export {
 } from "./enrichment-discovery-probe.ts";
 
 export {
+  runOrderedLeadsAdd,
+  type OrderedLeadsAddCommand,
+  type OrderedLeadsAddResult,
+} from "./sending/ordered-leads-add.ts";
+export {
+  runSendingReleaseSweep,
+  type SendingReleaseOptions,
+  type SendingReleaseSummary,
+  type SendingReleaseTokens,
+} from "./sending/release-sweep.ts";
+export type {
+  EnqueueLeadsAddResult,
+  FrozenReleaseBatch,
+  FrozenReleaseMember,
+  LeadsAddClaim,
+  LeadsAddReason,
+  LeadsAddResolution,
+  OpenReleaseBatch,
+  PendingEnrollmentItem,
+  RecoverPreDispatchResult,
+  ReleaseCampaign,
+  ReleaseMembersOutcome,
+  SendingReleaseMembersCommand,
+  SendingReleaseMembersResult,
+  ReleaseOpening,
+  ReleaseSafetyCheck,
+  ReleaseSafetyReason,
+  ReleaseScanCursor,
+  RequestDayAuthorizationResult,
+  RetryLeadsAddResult,
+  MarkLeadsAddDispatchedResult,
+  SendingReleaseStore,
+  SettleLeadsAddBatchCommand,
+  SettleLeadsAddBatchResult,
+  SettleLeadsAddCommand,
+  SettleLeadsAddResult,
+  SettlePendingEnrollmentsCommand,
+  SettlePendingEnrollmentsResult,
+  SettleTerminalLeadsAddResult,
+} from "./sending/release-port.ts";
+
+export {
   createSendingObservationRouter,
+  type MatchedSendingFactContext,
+  type SendingFactHandler,
+  type SendingFactHandlerResult,
   sendingObservationKindForEventType,
   type SendingEnrollmentMatch,
   type SendingIdentityResolution,
@@ -1040,10 +1109,6 @@ export {
   createSpamComplaintFactHandler,
   sendingComplaintCapability,
 } from "./sending/complaint-application.ts";
-export {
-  type MatchedSendingFactContext,
-  type SendingFactHandlerResult,
-} from "./sending/observation-fact-handler.ts";
 export {
   invalidateContactMethodForBounce,
   parseContactInvalidationResult,

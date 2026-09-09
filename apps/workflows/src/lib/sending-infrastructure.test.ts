@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { createSendingCampaign } from "./sending-infrastructure";
+import {
+  createSendingCampaign,
+  createSendingReleaseCampaign,
+} from "./sending-infrastructure";
 
 describe("SND-06 provider composition", () => {
   it.each([
@@ -49,6 +52,39 @@ describe("SND-06 provider composition", () => {
     expect(adapter).not.toHaveProperty("listWebhooks");
     expect(adapter).not.toHaveProperty("fetchInboundPage");
     expect(adapter).not.toHaveProperty("fetchOutboundPage");
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+});
+
+describe("SND-09 provider composition", () => {
+  it.each([
+    [false, undefined],
+    [false, "synthetic-key"],
+    [true, undefined],
+  ] as const)(
+    "requires its own exact gate and key",
+    (sendingReleaseEnabled, instantlyApiKey) => {
+      expect(
+        createSendingReleaseCampaign(
+          {
+            sendingReleaseEnabled,
+            ...(instantlyApiKey === undefined ? {} : { instantlyApiKey }),
+          },
+          { fetchApi: vi.fn() },
+        ),
+      ).toBeNull();
+    },
+  );
+
+  it("constructs the complete lead adapter without making a call", () => {
+    const fetchApi = vi.fn();
+    const port = createSendingReleaseCampaign(
+      { sendingReleaseEnabled: true, instantlyApiKey: "synthetic-key" },
+      { fetchApi },
+    );
+    expect(port?.provider).toBe("instantly");
+    expect(typeof port?.addLeads).toBe("function");
+    expect(typeof port?.listLeads).toBe("function");
     expect(fetchApi).not.toHaveBeenCalled();
   });
 });

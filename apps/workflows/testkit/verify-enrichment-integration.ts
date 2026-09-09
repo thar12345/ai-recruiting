@@ -570,6 +570,7 @@ async function exercise(
   if (sdkPage.outcome !== "available" || !sdkPage.items[0])
     throw new Error(failureMessage);
   const sendId = `enrichment:child:${sdkPage.items[0].workItemId}:0:${sdkFixture.requestId}:0`;
+  const sdkEnvelope = await envelope(database, sdkFixture);
   const parent = await new InngestTestEngine({
     function: createEnrichPublication(client(), database, discovery()),
     steps: [{ id: `send-${sendId}`, handler: () => ({ ids: [sendId] }) }],
@@ -577,13 +578,26 @@ async function exercise(
     events: [
       {
         name: "provena/publication.enrich.requested.v1",
-        data: await envelope(database, sdkFixture),
+        data: sdkEnvelope,
       },
     ],
   });
   assert.equal(parent.error, undefined);
   assert.equal(resultField(parent.result, "acknowledged"), 1);
   safeHistory(parent.result);
+  const sdkEvent = campaignMemberEnrichmentRequestedSchema.parse({
+    schemaVersion: 1,
+    workItemId: sdkPage.items[0].workItemId,
+    membershipId: sdkPage.items[0].membershipId,
+    generation: 0,
+    requestOutboxId: sdkFixture.requestId,
+    deliveryOrdinal: 0,
+    correlationId: sdkEnvelope.correlationId,
+  });
+  assert.equal(
+    (await deadLetterEnrichmentMember(database, sdkEvent)).outcome,
+    "failed",
+  );
 
   // A lost business-commit acknowledgement cannot turn replay into another call.
   const committed = await fresh();

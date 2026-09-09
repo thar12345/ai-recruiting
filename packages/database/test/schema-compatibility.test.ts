@@ -13,14 +13,12 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("M12 raises MAX and the worker minimum and moves no floor", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908050000");
+  it("SND-09 raises MAX and the worker minimum and moves no floor", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260908061000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908024000");
-    // The worker refuses a database without M12's inbox and observation
-    // tables. The database's own floor is the opposite direction — the oldest
-    // application this schema tolerates — and does not move, because M12 is
-    // additive and breaks no older build.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908050000");
+    // The release worker requires its post-M12 recovery and settlement doors.
+    // The database's own floor is the opposite direction and does not move.
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908061000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

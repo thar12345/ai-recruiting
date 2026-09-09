@@ -9,6 +9,7 @@ vi.mock("server-only", () => ({}));
 import type {
   ContactInvalidationResult,
   OperatorAlert,
+  SendingFactStore,
   TelemetryRecord,
 } from "@provena/application";
 import type {
@@ -91,7 +92,17 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   readonly markers: Parameters<
     SendingWebhookStore["markSendingObservationApplied"]
   >[0][] = [];
+  readonly markedObservationIds: string[] = [];
+  readonly sends: Parameters<SendingFactStore["recordSendConfirmed"]>[0][] = [];
+  readonly completions: Parameters<
+    SendingFactStore["recordSequenceCompleted"]
+  >[0][] = [];
   deliveries: readonly ClaimedSendingWebhook[] = [claimed()];
+  allStepsSent = true;
+  completionHasReply = false;
+  completionStatus: NonNullable<
+    Awaited<ReturnType<SendingFactStore["loadCompletionSnapshot"]>>
+  >["enrollmentStatus"] = "active";
   throwOnObservation = false;
   hardBounceAnswer: unknown = {
     campaignMembershipId: membershipId,
@@ -191,6 +202,37 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     this.failures.push(request);
     return "recorded" as const;
   };
+  loadSendSnapshot = async () => ({
+    candidates: [],
+    enrollment: {
+      firstSentAt: null,
+      mailboxAddress: "sender@example.com",
+      status: "active" as const,
+      timeZone: "UTC",
+    },
+  });
+  loadCompletionSnapshot = async () => ({
+    allStepsSent: this.allStepsSent,
+    enrollmentStatus: this.completionStatus,
+    hasRecordedReply: this.completionHasReply,
+  });
+  markObservationApplied = async (observationId: string) => {
+    this.markedObservationIds.push(observationId);
+    return "applied" as const;
+  };
+  recordSendConfirmed = async (
+    request: Parameters<SendingFactStore["recordSendConfirmed"]>[0],
+  ) => {
+    this.sends.push(request);
+    return { outcome: "recorded" as const, sendingDay: "2026-09-09" };
+  };
+  recordSequenceCompleted = async (
+    request: Parameters<SendingFactStore["recordSequenceCompleted"]>[0],
+  ) => {
+    this.completions.push(request);
+    return { outcome: "completed" as const };
+  };
+  settleAttribution = async () => ({ outcome: "settled" as const });
   raise = async (alert: OperatorAlert) => {
     this.alerts.push(alert);
   };
@@ -261,11 +303,13 @@ describe("process webhook inbox", () => {
       claimLost: 0,
       deadLettered: 0,
       informational: 0,
+      pendingConsumer: 0,
       retried: 0,
       unknown: 0,
       unmatched: 0,
     });
     expect(database.observations).toHaveLength(1);
+    expect(database.sends).toHaveLength(1);
     expect(database.observations[0]).toMatchObject({
       kind: "send",
       observedLeadEmail: "candidate@example.com",
@@ -290,6 +334,74 @@ describe("process webhook inbox", () => {
         reason_code: null,
         webhook_inbox_id: inboxId,
       },
+    ]);
+  });
+
+  it("applies an exact per-lead completion through the production reducer seam", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "campaign_completed_for_lead_without_reply",
+        payload: payload("campaign_completed_for_lead_without_reply"),
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
+    expect(database.completions).toEqual([
+      {
+        correlationId,
+        observationId: testUuid(0x5114),
+        occurredAt: new Date(occurredAt),
+        sequenceEnrollmentId: enrollmentId,
+      },
+    ]);
+    expect(database.finalized).toEqual([
+      { claimToken, id: inboxId, now, outcome: "applied" },
+    ]);
+  });
+
+  it("keeps an early completion claimable until exact send evidence arrives", async () => {
+    database.allStepsSent = false;
+    database.deliveries = [
+      claimed({
+        eventType: "campaign_completed_for_lead_without_reply",
+        payload: payload("campaign_completed_for_lead_without_reply"),
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ applied: 0, pendingConsumer: 1 });
+    expect(database.completions).toEqual([]);
+    expect(database.finalized).toEqual([]);
+    expect(database.failures).toEqual([]);
+    expect(telemetry[0]).toMatchObject({
+      outcome: "accepted_without_state_change",
+      reason_code: "sending_completion_final_step_evidence_unsupported",
+    });
+  });
+
+  it("finalizes a replied completion no-op instead of reclaiming it forever", async () => {
+    database.completionStatus = "replied";
+    database.completionHasReply = true;
+    database.deliveries = [
+      claimed({
+        eventType: "campaign_completed_for_lead_without_reply",
+        payload: payload("campaign_completed_for_lead_without_reply"),
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ applied: 1, pendingConsumer: 0 });
+    expect(database.completions).toEqual([]);
+    expect(database.markedObservationIds).toEqual([testUuid(0x5114)]);
+    expect(database.finalized).toEqual([
+      { claimToken, id: inboxId, now, outcome: "applied" },
     ]);
   });
 
@@ -410,7 +522,6 @@ describe("process webhook inbox", () => {
       type: "provider_failure",
     });
   });
-
   it.each([
     ["campaign_completed", "informational", "informational"],
     ["provider_added_this_later", "unknown_event", "unknown"],
@@ -546,6 +657,7 @@ describe("process webhook inbox", () => {
       claimLost: 0,
       deadLettered: 0,
       informational: 0,
+      pendingConsumer: 0,
       retried: 0,
       unknown: 0,
       unmatched: 0,

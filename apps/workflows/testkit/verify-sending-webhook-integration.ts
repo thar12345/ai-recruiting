@@ -278,6 +278,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       claimLost: 0,
       deadLettered: 0,
       informational: 0,
+      pendingConsumer: 0,
       retried: 0,
       unknown: 1,
       unmatched: 0,

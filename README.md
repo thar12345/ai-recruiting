@@ -183,8 +183,13 @@ locks and rechecks the active Role, current warming-or-ready owned domain,
 ready mailbox, exact campaign generation and a healthy global Instantly
 connection. If creation may have committed, its exact settlement fence crosses
 durable workflow retries and is reconciled before changed admission can fail
-the transition or permit another create. Activation and
-lead release remain unavailable, so nothing sends. The readiness thresholds and Provena's
+the transition or permit another create. `release-sends-v1` is the sole checked
+lead-push worker: it recovers unfinished batches before fresh demand, uses the
+database-authored request hash and a durable dispatch fence, and admits
+permanent or unauthorized provider failure atomically. It composes the provider
+adapter only when both `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are
+present; the independent exact-`1` gate defaults off and is not activated by the
+checked implementation. No Provena worker directly sends email. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
@@ -450,7 +455,15 @@ is routing only; one configured bearer is the authority. The route reads at most
 content identity and IDs-only process intent atomically. The global
 `process-webhook-inbox-v1` worker has concurrency four, eight retries, a
 five-minute fenced claim and a one-minute recovery trigger. It records known
-facts as pending observations for their feature-owned consumers, finalizes
+facts as pending observations before invoking registered reducers. Send facts
+record actual outbound history, the first-send marker and the authorized-day ledger
+without reopening lifecycle. Per-lead completion requires attributed evidence
+for every sequence step plus an active, reply-free enrollment; repeated sends
+for one step cannot stand in for another. Unsupported facts remain pending for
+their feature-owned consumers. The exact outbound-history page adapter preserves
+provider-opaque cursors and surfaces fully lost callbacks as unobserved evidence,
+but does not record them or run on a schedule until the SND-15 durable-recovery
+owner lands. The worker finalizes
 informational and unknown events without mutation, and preserves unmatched
 identity as content-free operator evidence. Its hard-bounce consumer preserves
 exact provider/frozen-step attribution, retries ambiguity before finalization,

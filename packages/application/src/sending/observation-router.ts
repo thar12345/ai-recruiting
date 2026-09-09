@@ -78,6 +78,7 @@ export type SendingObservationRoute = Readonly<{
   inboxOutcome:
     "informational" | "pending_consumer" | "unknown_event" | "unmatched";
   kind: SendingObservationKind;
+  match: SendingEnrollmentMatch | null;
   operatorReasonCode:
     "sending_identity_conflict" | "sending_identity_unmatched" | null;
   reasonCode:
@@ -99,6 +100,7 @@ function unresolved(
     associationState: conflict ? "conflict" : "unresolved",
     inboxOutcome: "unmatched",
     kind,
+    match: null,
     operatorReasonCode: reasonCode,
     reasonCode,
     sequenceEnrollmentId: null,
@@ -152,6 +154,7 @@ export function createSendingObservationRouter(
           associationState: "unresolved",
           inboxOutcome: "informational",
           kind,
+          match: null,
           operatorReasonCode: null,
           reasonCode: null,
           sequenceEnrollmentId: null,
@@ -162,6 +165,7 @@ export function createSendingObservationRouter(
           associationState: "unresolved",
           inboxOutcome: "unknown_event",
           kind,
+          match: null,
           operatorReasonCode: null,
           reasonCode: null,
           sequenceEnrollmentId: null,
@@ -203,10 +207,40 @@ export function createSendingObservationRouter(
         associationState: "attributed",
         inboxOutcome: "pending_consumer",
         kind,
+        match: resolution.match,
         operatorReasonCode: null,
         reasonCode: "sending_fact_consumer_unavailable",
         sequenceEnrollmentId: resolution.match.sequenceEnrollmentId,
       });
     },
   });
+}
+
+export type SendingFactHandlerResult =
+  | Readonly<{ outcome: "applied" }>
+  | Readonly<{
+      outcome: "pending_consumer";
+      reasonCode: string;
+    }>
+  | Readonly<{
+      errorCode: string;
+      outcome: "rejected";
+      permanent: boolean;
+    }>;
+
+export type MatchedSendingFactContext = Readonly<{
+  correlationId: string;
+  envelope: SendingObservationEnvelope;
+  match: SendingEnrollmentMatch;
+  observationId: string;
+  observationState: "applied" | "not_applicable" | "pending";
+  processedAt: Date;
+}>;
+
+export interface SendingFactHandler {
+  readonly factKind: SendingObservationKind;
+  readonly unresolvedFactKind: SendingObservationKind | null;
+  readonly applyMatched: (
+    context: MatchedSendingFactContext,
+  ) => Promise<SendingFactHandlerResult>;
 }

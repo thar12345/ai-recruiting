@@ -76,6 +76,19 @@ connection. An unknown create settlement is retained as a durable fence and is
 reconciled before a later retry can reject changed launch admission or mark the
 transition failed.
 
+`release-sends-v1` is now the sole checked lead-push worker. Every thirty
+minutes in the stored weekday window it recovers all unfinished batches before
+fresh demand, uses the release transaction's exact request hash for the ordered
+control, rechecks connection/day/generation/suppression immediately before
+dispatch, and marks the dispatch boundary under the current fence. An expired
+pre-dispatch claim can be safely requeued; a marked or ambiguous claim remains
+reconcile-only. Definite permanent failure halts the mailbox and unauthorized
+failure disconnects the provider connection; both settle batch/control evidence
+and raise one deduplicated operator task atomically. The production adapter is
+selected only when `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are both
+present. The gate is independent, exact-`1`, default-off and not activated by
+this checked implementation.
+
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
 rank by day offset, and a subject on the first step alone; those set-wide rules
@@ -328,13 +341,22 @@ maps an enrollment to a provisional conversation before any provider thread
 exists, and `app.reply_classification_handoffs` holds one durable reply identity
 whose acknowledgement is scoped to the exact dispatch generation.
 `private.record_reply` writes the inbound message, the reply and its pending
-handoff with one identifiers-only event, atomically. The fact reducers are
-stored contracts. The SND-11 processor invokes only the hard-bounce reducer:
+handoff with one identifiers-only event, atomically. The processor composes the
+SND-12 send and per-lead-completion reducers and the hard-bounce reducer over
+worker-only database adapters. For a hard bounce,
 exact provider or frozen-step evidence attributes the message and execution,
 while ambiguous attribution remains pending for bounded transport retry. An
 attributable hard bounce globally invalidates that contact method through the
 Contact Enrichment command; selection/status mismatch preserves that safety
 change and adds deduplicated operator evidence. It creates no suppression.
+A send records its outbound message, first-send fact and authorized-day ledger
+count without reopening lifecycle. Completion requires attributed send evidence
+for every actual step in the enrollment's immutable version and an active,
+reply-free enrollment; raw send count and campaign-level completion prove
+nothing. Exact outbound-history attribution has a scoped, opaque-cursor Instantly
+page adapter. It settles known provisional sends and surfaces rows with no durable
+observation without advancing them, but does not record fully lost callbacks; no
+polling worker is scheduled until SND-15 owns durable pagination and recovery.
 
 `POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
 It requires the configured static Instantly bearer, reads at most 64 KiB once,
@@ -342,7 +364,8 @@ strictly validates the observed payload shape and persists accepted or duplicate
 content without calling Instantly. `process-webhook-inbox-v1` consumes the
 IDs-only wake and runs a one-minute recovery scan with global concurrency four,
 eight retries and a five-minute database claim. A known fact is recorded as a
-pending immutable observation for the consumer that owns its reduction;
+pending immutable observation before its registered reducer runs; unsupported
+fact kinds remain pending for their owning slices;
 informational and unknown facts finalize inert without the generic unknown-type
 task, while unmatched identity creates content-free operator evidence. The
 hard-bounce consumer retries unresolved attribution before transport
@@ -385,7 +408,8 @@ scheduled probe. Safe discovery settlement can retry without another HTTP call,
 and Instantly synchronization is independently checkpointed. These workers never
 clear a batch hold. Registration
 is source behavior, not hosted activation or proof of an end-to-end publication;
-no provider was called for this change and nothing sends email. The detailed
+no provider was called for this change. SND-09 can add leads only under its
+separate default-off gate; no worker in this boundary directly sends email. The detailed
 worker/recovery boundary is in
 [the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
 

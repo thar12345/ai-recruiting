@@ -511,7 +511,7 @@ async function prepareBounceObservation(
   );
   const observationId = observation.rows[0]!.observation_id;
   const settled = await worker.query<{ outcome: string }>(
-    "select outcome from private.settle_sending_observation_attribution($1,$2,$3,null,null,now())",
+    "select outcome from private.settle_sending_observation_attribution($1,$2,$3,null,null,null,null,now())",
     [observationId, execution.rows[0]!.id, fixture.versionId],
   );
   assert.equal(settled.rows[0]?.outcome, "settled");

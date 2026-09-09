@@ -97,22 +97,23 @@ exposing an error.
 
 ### Shared non-secret variables
 
-| Variable                               | Values/purpose                                                                                         | Consumers                         |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------- |
-| `APP_ENV`                              | `local`, `test`, `staging`, or `production`                                                            | both apps                         |
-| `APP_VERSION`                          | immutable Git SHA injected by release                                                                  | both apps                         |
-| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash                                                       | web; workflows for links          |
-| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin                                                                     | release/smoke and web diagnostics |
-| `WORKFLOWS_INTERNAL_BASE_URL`          | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally   | web                               |
-| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only                                                    | both apps                         |
-| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                                                                   | matching app                      |
-| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                         | web                               |
-| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                       | web browser/server                |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                           | web browser/server                |
-| `A4_STRATEGY_GENERATION_AI_ENABLED`    | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off | workflows                         |
-| `A4_STRATEGY_AGENT_AI_ENABLED`         | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off     | workflows                         |
-| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                             | workflows                         |
-| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                     | workflows                         |
+| Variable                               | Values/purpose                                                                                           | Consumers                         |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `APP_ENV`                              | `local`, `test`, `staging`, or `production`                                                              | both apps                         |
+| `APP_VERSION`                          | immutable Git SHA injected by release                                                                    | both apps                         |
+| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash                                                         | web; workflows for links          |
+| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin                                                                       | release/smoke and web diagnostics |
+| `WORKFLOWS_INTERNAL_BASE_URL`          | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally     | web                               |
+| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only                                                      | both apps                         |
+| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                                                                     | matching app                      |
+| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                           | web                               |
+| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                         | web browser/server                |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                             | web browser/server                |
+| `A4_STRATEGY_GENERATION_AI_ENABLED`    | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off   | workflows                         |
+| `A4_STRATEGY_AGENT_AI_ENABLED`         | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off       | workflows                         |
+| `SENDING_RELEASE_ENABLED`              | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off | workflows                         |
+| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                               | workflows                         |
+| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                       | workflows                         |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 
@@ -212,7 +213,7 @@ to the Sentry Next.js plugin. They upload release source maps for the exact
 `APP_VERSION`, and the uploaded maps are deleted from the build artifact. These
 three names are forbidden from runtime projections and Vercel `--env` input.
 
-`INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` are static, workspace-wide workflows secrets held in Vercel under [ADR 0003](./adr/0003-provider-credential-storage.md), not Vault credentials. They are optional as a pair, and hosted configuration rejects placeholder values. `INTERNAL_SERVICE_TOKEN` is one shared value forwarded to both deployables; rotate it in both in the same release. If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
+`INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` are static, workspace-wide workflows secrets held in Vercel under [ADR 0003](./adr/0003-provider-credential-storage.md), not Vault credentials. They are optional as a pair, and hosted configuration rejects placeholder values. The key alone does not enable lead release: `SENDING_RELEASE_ENABLED=1` is a separate release decision, is forwarded by the checked deploy workflows, and defaults off. `INTERNAL_SERVICE_TOKEN` is one shared value forwarded to both deployables; rotate it in both in the same release. If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
 
 ### Local-only variables
 
