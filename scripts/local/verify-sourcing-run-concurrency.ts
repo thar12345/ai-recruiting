@@ -2294,12 +2294,14 @@ async function verify(target: VerificationTarget): Promise<void> {
     );
     if (stale.outcome !== "stale") fail();
     stage = "search workflow and receipt ingestion";
+    // This owner-only harness connection changes to the exact worker/web roles
+    // inside each transaction so both runtime grant boundaries are exercised.
     await verifySearchWorkflow(
       owner,
-      first,
+      owner,
       fixtureIds,
       created,
-      target.switchRuntimeRole,
+      true,
     );
     stage = "complete first synthetic run";
     await migratorTransaction(owner, async () => {
@@ -2360,10 +2362,10 @@ async function verify(target: VerificationTarget): Promise<void> {
     stage = "ambiguous replacement and late settlement";
     await verifyAmbiguousReplacementAndLateSettlement(
       owner,
-      first,
+      owner,
       fixtureIds,
       replacementRun,
-      target.switchRuntimeRole,
+      true,
     );
     stage = "final evidence";
     exactEvidence(await evidence(owner, fixtureIds), {
