@@ -620,6 +620,8 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["enrich-campaign-member-v1", 1\]/u);
   assert.match(sync, /\["enrich-campaign-member-v1-failure", 1\]/u);
   assert.match(sync, /\["enrich-publication-v1", 1\]/u);
+  assert.match(sync, /\["evaluate-sourcing-result-v1", 1\]/u);
+  assert.match(sync, /\["evaluate-sourcing-result-v1-failure", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
   assert.match(sync, /\["execute-provider-command-v1-failure", 1\]/u);
   assert.match(sync, /\["execute-sourcing-run-v1", 1\]/u);
@@ -636,6 +638,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["reconcile-provider-v1", 2\]/u);
   assert.match(sync, /\["reconcile-sending-v1", 2\]/u);
   assert.doesNotMatch(sync, /recover-enrollment-controls-v1/u);
+  assert.match(sync, /\["recover-a5-sourcing-v1", 2\]/u);
   assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
   assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.doesNotMatch(sync, /dispatch-reply-handoffs-v1/u);
@@ -829,6 +832,9 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(verification, /\["redact-webhook-payloads-v1",\s*1\]/u);
   assert.match(verification, /\["release-sends-v1",\s*1\]/u);
   assert.match(verification, /\["respond-to-strategy-message-v1",\s*1\]/u);
+  assert.match(verification, /\["evaluate-sourcing-result-v1",\s*1\]/u);
+  assert.match(verification, /\["evaluate-sourcing-result-v1-failure",\s*1\]/u);
+  assert.match(verification, /\["recover-a5-sourcing-v1",\s*2\]/u);
   assert.match(
     verification,
     /\["respond-to-strategy-message-v1-failure",\s*1\]/u,
