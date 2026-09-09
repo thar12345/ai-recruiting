@@ -89,6 +89,10 @@ export interface SendingWebhookStore
       correlationId: string;
       evidenceSha256: string;
       kind: SendingObservationKind;
+      observedLeadEmail: string | null;
+      observedMailboxAddress: string | null;
+      observedProviderCampaignId: string | null;
+      observedProvenaEnrollmentId: string | null;
       occurredAt: Date;
       providerConnectionId: string;
       providerResourceId: string | null;
@@ -152,6 +156,18 @@ function uuid(value: unknown): string | null {
   return typeof value === "string" && uuidPattern.test(value)
     ? value.toLowerCase()
     : null;
+}
+
+function externalId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim();
+  return normalized.length >= 1 && normalized.length <= 200 ? normalized : null;
+}
+
+function observedEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  return normalized.length >= 3 && normalized.length <= 320 ? normalized : null;
 }
 
 function date(value: unknown): value is Date {
@@ -379,17 +395,17 @@ export function createSendingWebhookRepository(
       input: Parameters<SendingWebhookStore["findSendingEnrollment"]>[0],
     ) {
       const connectionId = uuid(input.providerConnectionId);
-      const campaignId =
+      const campaignExternalId =
         input.providerCampaignId === null
           ? null
-          : uuid(input.providerCampaignId);
+          : externalId(input.providerCampaignId);
       const enrollmentId =
         input.provenaEnrollmentId === null
           ? null
           : uuid(input.provenaEnrollmentId);
       if (
         connectionId === null ||
-        (input.providerCampaignId !== null && campaignId === null) ||
+        (input.providerCampaignId !== null && campaignExternalId === null) ||
         (input.provenaEnrollmentId !== null && enrollmentId === null)
       ) {
         return Object.freeze({
@@ -413,7 +429,7 @@ export function createSendingWebhookRepository(
           matched.provider_lead_id as "providerLeadId"
         from private.find_enrollment_for_webhook(
           ${connectionId}::pg_catalog.uuid,
-          ${campaignId}::pg_catalog.uuid,
+          ${campaignExternalId}::pg_catalog.text,
           ${input.leadEmail}::pg_catalog.text,
           ${enrollmentId}::pg_catalog.uuid
         ) as matched
@@ -443,7 +459,7 @@ export function createSendingWebhookRepository(
         (row.providerLeadId !== null &&
           typeof row.providerLeadId !== "string") ||
         input.leadEmail === null ||
-        campaignId === null
+        campaignExternalId === null
       ) {
         throw createError("invalid_result");
       }
@@ -456,7 +472,7 @@ export function createSendingWebhookRepository(
           leadEmail: input.leadEmail,
           mailboxAddress: row.mailboxAddress,
           personId: ids.personId!,
-          providerCampaignId: campaignId,
+          providerCampaignId: campaignExternalId,
           providerConnectionId: connectionId,
           providerLeadId: row.providerLeadId as string | null,
           sendingInboxId: ids.sendingInboxId!,
@@ -475,11 +491,34 @@ export function createSendingWebhookRepository(
         input.sequenceEnrollmentId === null
           ? null
           : uuid(input.sequenceEnrollmentId);
+      const observedEnrollmentId =
+        input.observedProvenaEnrollmentId === null
+          ? null
+          : uuid(input.observedProvenaEnrollmentId);
+      const observedCampaignExternalId =
+        input.observedProviderCampaignId === null
+          ? null
+          : externalId(input.observedProviderCampaignId);
+      const observedMailboxAddress =
+        input.observedMailboxAddress === null
+          ? null
+          : observedEmail(input.observedMailboxAddress);
+      const observedLeadEmail =
+        input.observedLeadEmail === null
+          ? null
+          : observedEmail(input.observedLeadEmail);
       if (
         connectionId === null ||
         inboxId === null ||
         correlationId === null ||
         (input.sequenceEnrollmentId !== null && enrollmentId === null) ||
+        (input.observedProvenaEnrollmentId !== null &&
+          observedEnrollmentId === null) ||
+        (input.observedProviderCampaignId !== null &&
+          observedCampaignExternalId === null) ||
+        (input.observedMailboxAddress !== null &&
+          observedMailboxAddress === null) ||
+        (input.observedLeadEmail !== null && observedLeadEmail === null) ||
         !shaPattern.test(input.evidenceSha256) ||
         !date(input.occurredAt) ||
         (input.conflictReason !== null &&
@@ -514,7 +553,11 @@ export function createSendingWebhookRepository(
           ${enrollmentId}::pg_catalog.uuid,
           ${input.conflictReason}::pg_catalog.text,
           ${correlationId}::pg_catalog.uuid,
-          ${input.stepOrdinal}::pg_catalog.int4
+          ${input.stepOrdinal}::pg_catalog.int4,
+          ${observedCampaignExternalId}::pg_catalog.text,
+          ${observedMailboxAddress}::pg_catalog.text,
+          ${observedLeadEmail}::pg_catalog.text,
+          ${observedEnrollmentId}::pg_catalog.uuid
         ) as recorded
       `,
       );

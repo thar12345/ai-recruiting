@@ -268,6 +268,10 @@ describe("process webhook inbox", () => {
     expect(database.observations).toHaveLength(1);
     expect(database.observations[0]).toMatchObject({
       kind: "send",
+      observedLeadEmail: "candidate@example.com",
+      observedMailboxAddress: "sender@example.com",
+      observedProviderCampaignId: campaignId,
+      observedProvenaEnrollmentId: enrollmentId,
       sequenceEnrollmentId: enrollmentId,
       stepOrdinal: 1,
       webhookInboxId: inboxId,
@@ -300,6 +304,10 @@ describe("process webhook inbox", () => {
     expect(result.error).toBeUndefined();
     expect(database.observations[0]).toMatchObject({
       kind: "hard_bounce",
+      observedLeadEmail: "candidate@example.com",
+      observedMailboxAddress: "sender@example.com",
+      observedProviderCampaignId: campaignId,
+      observedProvenaEnrollmentId: enrollmentId,
       providerResourceId: campaignId,
       providerResourceType: "campaign",
       sequenceEnrollmentId: enrollmentId,

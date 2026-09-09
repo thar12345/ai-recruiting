@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(229);
+select plan(238);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -39,7 +39,8 @@ insert into app.provider_connections(
 create temporary table ob_slot(
   slot integer primary key, role_id uuid, campaign_id uuid, version_id uuid,
   batch_id uuid, membership_id uuid, candidacy_id uuid, person_id uuid,
-  enrollment_id uuid, inbox_id uuid, provider_campaign_id uuid) on commit drop;
+  enrollment_id uuid, inbox_id uuid, provider_campaign_id uuid,
+  lead_email text, mailbox_address text) on commit drop;
 grant select on ob_slot to provena_web, provena_worker;
 
 -- One published candidate per slot, carried through the checked candidacy doors
@@ -60,6 +61,7 @@ declare
   pcid uuid := pg_temp.ob(p_slot * 1000 + 8);
   eid uuid := pg_temp.ob(p_slot * 1000 + 9);
   ctid uuid := pg_temp.ob(p_slot * 1000 + 10);
+  pmid uuid := pg_temp.ob(p_slot * 1000 + 11);
   candidacy uuid;
 begin
   insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id)
@@ -114,9 +116,15 @@ begin
     title, provider_connection_id)
     values (iid, did, p_company, p_local, p_local || '@observation-' || p_slot || '.example',
       'Sender', 'Synthetic', 'Head of Talent', pg_temp.ob(30));
+  insert into app.provider_object_mappings(
+    id, provider_connection_id, object_type, internal_type, internal_id,
+    external_id, metadata_json, first_seen_at)
+    values (pmid, pg_temp.ob(30), 'campaign', 'provider_campaign', pcid,
+      'provider-campaign-' || p_slot, '{}', now());
   insert into app.provider_campaigns(
-    id, campaign_id, role_id, company_id, sending_inbox_id, provider_connection_id)
-    values (pcid, cid, rid, p_company, iid, pg_temp.ob(30));
+    id, campaign_id, role_id, company_id, sending_inbox_id,
+    provider_connection_id, provider_mapping_id)
+    values (pcid, cid, rid, p_company, iid, pg_temp.ob(30), pmid);
 
   insert into app.sequence_enrollments(
     id, campaign_membership_id, campaign_version_id, candidacy_id, person_id,
@@ -133,7 +141,9 @@ begin
         now() - interval '90 minutes');
   end if;
 
-  insert into ob_slot values (p_slot, rid, cid, vid, bid, mid, candidacy, p_person, eid, iid, pcid);
+  insert into ob_slot values (
+    p_slot, rid, cid, vid, bid, mid, candidacy, p_person, eid, iid, pcid,
+    private.normalize_email(p_email), p_local || '@observation-' || p_slot || '.example');
 end
 $fn$;
 
@@ -211,6 +221,14 @@ select throws_ok(
   '55000',
   null,
   'a fact cannot be cut loose from the delivery that evidenced it');
+
+select throws_ok(
+  pg_catalog.format(
+    'update app.sending_observations set observed_lead_email = %L where id = %L',
+    'rewritten@example.test', pg_temp.ob(800)),
+  '55000',
+  null,
+  'observed identity provenance is immutable with the rest of the provider fact');
 
 select lives_ok(
   pg_catalog.format(
@@ -305,6 +323,18 @@ select throws_ok($$
     'unresolved', 'not_applicable', '49000000-0000-4000-8000-000000000900')$$,
   '23514', null,
   'a known fact cannot be marked as needing no consumer, which is how one would go missing');
+
+select throws_ok($$
+  insert into app.sending_observations(provider_connection_id, provider, kind, source,
+    webhook_inbox_id, occurred_at, evidence_sha256, association_state,
+    sequence_enrollment_id, application_state, correlation_id)
+  values ('49000000-0000-4000-8000-000000000030', 'instantly', 'hard_bounce', 'webhook',
+    '49000000-0000-4000-8000-000000000700', now(),
+    '8888888888888888888888888888888888888888888888888888888888888888',
+    'attributed', '49000000-0000-4000-8000-000000001009', 'pending',
+    '49000000-0000-4000-8000-000000000900')$$,
+  '23514', null,
+  'an attributed webhook bounce cannot discard its independently observed campaign and lead identity');
 
 -- ---------------------------------------------------------------------------
 -- Recording a fact
@@ -481,49 +511,49 @@ insert into ob_match
 select 'exact', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 1),
+  'provider-campaign-1',
   'lead.one@example.test', null) as found;
 
 insert into ob_match
 select 'casing', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 1),
+  'provider-campaign-1',
   '  Lead.One@Example.Test  ', null) as found;
 
 insert into ob_match
 select 'agreeingid', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 1),
+  'provider-campaign-1',
   'lead.one@example.test', (select enrollment_id from ob_slot where slot = 1)) as found;
 
 insert into ob_match
 select 'disagreeingid', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 1),
+  'provider-campaign-1',
   'lead.one@example.test', (select enrollment_id from ob_slot where slot = 2)) as found;
 
 insert into ob_match
 select 'wrongcampaign', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 2),
+  'provider-campaign-2',
   'lead.one@example.test', null) as found;
 
 insert into ob_match
 select 'unknownaddress', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 1),
+  'provider-campaign-1',
   'nobody@example.test', null) as found;
 
 insert into ob_match
 select 'noaddress', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 1),
+  'provider-campaign-1',
   null, null) as found;
 set local role provena_migrator;
 
@@ -579,7 +609,7 @@ insert into ob_match
 select 'twoowners', found.outcome, found.sequence_enrollment_id, found.company_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 1),
+  'provider-campaign-1',
   'lead.one@example.test', null) as found;
 set local role provena_migrator;
 
@@ -786,7 +816,7 @@ select 'exact', found.outcome, found.channel, found.mailbox_address,
   found.provider_lead_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
-  (select provider_campaign_id from ob_slot where slot = 3),
+  'provider-campaign-3',
   'lead.three@example.test', null) as found;
 set local role provena_migrator;
 
@@ -1836,7 +1866,13 @@ begin
     'provider-campaign-' || p_slot::text,
     p_occurred_at, null, pg_temp.sha(p_seed),
     (select enrollment_id from ob_slot where slot = p_slot), null,
-    '49000000-0000-4000-8000-000000000900', p_step_ordinal) as recorded;
+    '49000000-0000-4000-8000-000000000900', p_step_ordinal,
+    '  provider-campaign-' || p_slot::text || '  ',
+    (select pg_catalog.upper(slot.mailbox_address)
+     from ob_slot as slot where slot.slot = p_slot),
+    (select pg_catalog.upper(slot.lead_email)
+     from ob_slot as slot where slot.slot = p_slot),
+    (select enrollment_id from ob_slot where slot = p_slot)) as recorded;
   insert into ob_obs values (p_label, recorded_id);
   if p_execution_id is not null then
     perform *
@@ -1942,6 +1978,63 @@ select is(
   'active',
   'and stops nothing, so a soft bounce cannot end a sequence through this door');
 
+create temporary table ob_identity_mismatch(
+  label text primary key, outcome text, delivery_event_id uuid) on commit drop;
+grant select, insert on ob_identity_mismatch to provena_worker;
+
+-- Each row keeps a valid internal ownership chain and changes one independently
+-- observed operand. A nullable reconcile source is allowed, but a supplied
+-- value is never treated as advisory.
+set local role provena_worker;
+with fixture as (
+  select slot.*
+  from ob_slot as slot
+  where slot.slot = 5), cases(label, campaign_external_id, mailbox_address,
+    lead_email, custom_enrollment_id) as (
+  select 'campaign', 'provider-campaign-wrong', fixture.mailbox_address,
+    fixture.lead_email, fixture.enrollment_id from fixture
+  union all
+  select 'mailbox', 'provider-campaign-5', 'wrong-mailbox@example.test',
+    fixture.lead_email, fixture.enrollment_id from fixture
+  union all
+  select 'lead', 'provider-campaign-5', fixture.mailbox_address,
+    'wrong-lead@example.test', fixture.enrollment_id from fixture
+  union all
+  select 'custom', 'provider-campaign-5', fixture.mailbox_address,
+    fixture.lead_email, (select enrollment_id from ob_slot where slot = 3)
+  from fixture), recorded as (
+  select cases.label, observation.observation_id
+  from cases
+  cross join lateral private.record_sending_observation(
+    pg_temp.ob(30), 'hard_bounce', 'reconcile', null, 'campaign',
+    'provider-campaign-5', now(), null, pg_temp.sha('identity-' || cases.label),
+    (select enrollment_id from ob_slot where slot = 5), null, pg_temp.ob(900), null,
+    cases.campaign_external_id, cases.mailbox_address, cases.lead_email,
+    cases.custom_enrollment_id) as observation)
+insert into ob_identity_mismatch
+select recorded.label, bounced.outcome, bounced.delivery_event_id
+from recorded
+cross join lateral private.record_hard_bounce(
+  recorded.observation_id, pg_temp.ob(900)) as bounced;
+set local role provena_migrator;
+
+select is((select outcome from ob_identity_mismatch where label = 'campaign'),
+  'observation_mismatch',
+  'a wrong observed provider campaign is refused against an otherwise valid chain');
+select is((select outcome from ob_identity_mismatch where label = 'mailbox'),
+  'observation_mismatch',
+  'a wrong observed mailbox is refused against an otherwise valid chain');
+select is((select outcome from ob_identity_mismatch where label = 'lead'),
+  'observation_mismatch',
+  'a wrong observed lead address is refused against an otherwise valid chain');
+select is((select outcome from ob_identity_mismatch where label = 'custom'),
+  'observation_mismatch',
+  'a wrong observed custom enrollment id is refused against an otherwise valid chain');
+select is(
+  (select pg_catalog.count(*)::integer from ob_identity_mismatch
+   where delivery_event_id is not null), 0,
+  'no mismatched observed identity creates delivery evidence');
+
 -- An attributed pointer is not sufficient authority. The reducer independently
 -- proves provider connection and the campaign/mailbox/address ownership chain.
 set local role provena_worker;
@@ -1950,7 +2043,11 @@ with recorded as (
   from private.record_sending_observation(
     pg_temp.ob(31), 'hard_bounce', 'reconcile', null, 'campaign',
     'foreign-provider-campaign', now(), null, pg_temp.sha('cross-connection-bounce'),
-    (select enrollment_id from ob_slot where slot = 5), null, pg_temp.ob(900), null))
+    (select enrollment_id from ob_slot where slot = 5), null, pg_temp.ob(900), null,
+    'provider-campaign-5',
+    (select mailbox_address from ob_slot where slot = 5),
+    (select lead_email from ob_slot where slot = 5),
+    (select enrollment_id from ob_slot where slot = 5)))
 insert into ob_bounce
 select 'crossconnection', bounced.outcome, bounced.delivery_event_id,
   bounced.contact_method_id, bounced.campaign_membership_id,
@@ -1964,7 +2061,11 @@ with recorded as (
   from private.record_sending_observation(
     pg_temp.ob(30), 'hard_bounce', 'reconcile', null, 'campaign',
     'cross-scope-provider-campaign', now(), null, pg_temp.sha('cross-scope-bounce'),
-    (select enrollment_id from ob_slot where slot = 10), null, pg_temp.ob(900), null))
+    (select enrollment_id from ob_slot where slot = 10), null, pg_temp.ob(900), null,
+    'provider-campaign-10',
+    (select mailbox_address from ob_slot where slot = 10),
+    (select lead_email from ob_slot where slot = 10),
+    (select enrollment_id from ob_slot where slot = 10)))
 insert into ob_bounce
 select 'crossscope', bounced.outcome, bounced.delivery_event_id,
   bounced.contact_method_id, bounced.campaign_membership_id,
@@ -2002,6 +2103,20 @@ set local role provena_migrator;
 
 select is((select outcome from ob_bounce where label = 'bouncefirst'), 'recorded',
   'a bounce that beats its own send is recorded rather than left waiting');
+
+select results_eq(
+  $$select observed_provider_campaign_external_id, observed_mailbox_address,
+      observed_lead_email, observed_provena_enrollment_id
+    from app.sending_observations
+    where id = (select observation_id from ob_obs where label = 'first')$$,
+  $$select 'provider-campaign-5'::text,
+      private.normalize_email(inbox.email::text), contact.normalized_value::text,
+      slot.enrollment_id
+    from ob_slot as slot
+    join app.sending_inboxes as inbox on inbox.id = slot.inbox_id
+    join app.contact_methods as contact on contact.person_id = slot.person_id
+    where slot.slot = 5$$,
+  'a webhook bounce durably stores normalized campaign, mailbox, lead and custom identity provenance');
 
 select is(
   (select enrollment_id from ob_bounce where label = 'bouncefirst'),
@@ -2215,7 +2330,15 @@ set constraints all immediate;
 set constraints all deferred;
 
 set local role provena_worker;
-select pg_temp.bounce_obs('noexec', 9, 'bounce-fact-9', 'hard_bounce');
+insert into ob_obs
+select 'noexec', recorded.observation_id
+from private.record_sending_observation(
+  pg_temp.ob(30), 'hard_bounce', 'reconcile', null, 'campaign',
+  'provider-campaign-9', now(), null, pg_temp.sha('bounce-fact-9'),
+  (select enrollment_id from ob_slot where slot = 9), null, pg_temp.ob(900), null,
+  'provider-campaign-9', null,
+  (select lead_email from ob_slot where slot = 9), null)
+  as recorded;
 insert into ob_bounce
 select 'noexec', done.outcome, done.delivery_event_id, done.contact_method_id,
   done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
@@ -2233,6 +2356,17 @@ select is(
   'active',
   'stopping nothing, because a fact this reducer cannot place must not end a live sequence');
 
+select results_eq(
+  $$select webhook_inbox_id, observed_provider_campaign_external_id,
+      observed_mailbox_address, observed_lead_email,
+      observed_provena_enrollment_id
+    from app.sending_observations
+    where id = (select observation_id from ob_obs where label = 'noexec')$$,
+  $$select null::uuid, 'provider-campaign-9'::text, null::text,
+      slot.lead_email, null::uuid
+    from ob_slot as slot where slot.slot = 9$$,
+  'a source-neutral reconcile bounce retains observed identity without fabricating webhook, mailbox or custom-id provenance');
+
 -- ---------------------------------------------------------------------------
 -- record_spam_complaint, record_unattributed_inbound, record_stop_echo
 -- ---------------------------------------------------------------------------
@@ -2249,15 +2383,6 @@ select pg_temp.ob_slot(6, pg_temp.ob(22), pg_temp.ob(9006), 'lead.six@example.te
 set constraints all immediate;
 set constraints all deferred;
 
-insert into app.provider_object_mappings(
-  id, provider_connection_id, object_type, internal_type, internal_id,
-  external_id, metadata_json, first_seen_at)
-select pg_temp.ob(690), pg_temp.ob(30), 'campaign', 'provider_campaign',
-  slot.provider_campaign_id, 'provider-campaign-6', '{}', now()
-from ob_slot as slot where slot.slot = 6;
-update app.provider_campaigns
-set provider_mapping_id = pg_temp.ob(690)
-where id = (select provider_campaign_id from ob_slot where slot = 6);
 with key_row as (
   insert into app.webhook_dedupe_keys(
     provider_connection_id, event_type, payload_sha256, dedupe_key, expires_at)

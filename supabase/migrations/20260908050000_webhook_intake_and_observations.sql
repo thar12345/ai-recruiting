@@ -123,6 +123,13 @@ create table app.sending_observations (
   provider_resource_type text,
   provider_resource_id text,
   provider_step_ordinal integer,
+  -- Source-neutral identity evidence. Webhooks fill these from the immutable
+  -- parsed payload; reconcile fills only the operands the provider observation
+  -- actually carried. Null therefore means "not observed", never "matched".
+  observed_provider_campaign_external_id text,
+  observed_mailbox_address text,
+  observed_lead_email text,
+  observed_provena_enrollment_id uuid,
   -- Occurrence, resource creation and receipt are three different times and are
   -- kept apart on purpose: actual-day counting reads occurrence, and paging
   -- through provider history reads creation chronology.
@@ -165,10 +172,28 @@ create table app.sending_observations (
   constraint sending_observations_step_ordinal_check check ((
     provider_step_ordinal is null
       or provider_step_ordinal between 0 and 10000) is true),
+  constraint sending_observations_observed_identity_check check ((
+    (observed_provider_campaign_external_id is null
+      or (observed_provider_campaign_external_id = pg_catalog.btrim(
+            observed_provider_campaign_external_id)
+        and pg_catalog.length(observed_provider_campaign_external_id) between 1 and 200))
+    and (observed_mailbox_address is null
+      or (observed_mailbox_address = private.normalize_email(observed_mailbox_address)
+        and pg_catalog.length(observed_mailbox_address) between 3 and 320))
+    and (observed_lead_email is null
+      or (observed_lead_email = private.normalize_email(observed_lead_email)
+        and pg_catalog.length(observed_lead_email) between 3 and 320))) is true),
   -- A webhook-sourced fact must name the delivery it came from. Without this a
   -- fact could claim webhook provenance with no protected evidence behind it.
   constraint sending_observations_webhook_evidence_check check ((
     (source = 'webhook') = (webhook_inbox_id is not null)) is true),
+  -- Neither webhook routing nor provider reconciliation may attribute a bounce
+  -- without these two source-neutral operands. Reconcile needs no webhook row,
+  -- but it must retain the identity the provider observation actually carried.
+  constraint sending_observations_bounce_identity_check check ((
+    kind <> 'hard_bounce' or association_state <> 'attributed'
+      or (observed_provider_campaign_external_id is not null
+        and observed_lead_email is not null)) is true),
   constraint sending_observations_association_check check ((
     case association_state
       when 'attributed' then sequence_enrollment_id is not null
@@ -227,6 +252,14 @@ comment on column app.sending_observations.application_state is
   'Whether the consumer that owns this fact reduction has applied it. A known fact whose consumer has not landed stays pending; it is never finalized as applied to make an inbox row look complete.';
 comment on column app.sending_observations.occurred_at is
   'The provider''s own time for the fact. Kept apart from resource_created_at and received_at because actual-day counting reads occurrence while provider paging reads creation.';
+comment on column app.sending_observations.observed_provider_campaign_external_id is
+  'Immutable source-neutral identity evidence. When present, reduction requires the exact external campaign mapping on the observation''s provider connection; null means the source did not carry this operand.';
+comment on column app.sending_observations.observed_mailbox_address is
+  'Immutable normalized mailbox identity observed by the source. Private PII: no runtime table reader is granted.';
+comment on column app.sending_observations.observed_lead_email is
+  'Immutable normalized recipient identity observed by the source. Private PII: no runtime table reader is granted.';
+comment on column app.sending_observations.observed_provena_enrollment_id is
+  'Immutable custom enrollment identifier observed by the source. It is attribution evidence, never authority.';
 
 -- Fact columns are immutable; the two markers are not. Splitting them here
 -- rather than freezing the whole row is what lets a later consumer settle an
@@ -241,13 +274,17 @@ begin
   end if;
   if (old.id, old.provider_connection_id, old.provider, old.kind, old.source,
       old.webhook_inbox_id, old.provider_resource_type, old.provider_resource_id,
-      old.provider_step_ordinal,
+      old.provider_step_ordinal, old.observed_provider_campaign_external_id,
+      old.observed_mailbox_address, old.observed_lead_email,
+      old.observed_provena_enrollment_id,
       old.occurred_at, old.resource_created_at, old.received_at,
       old.evidence_sha256, old.correlation_id)
      is distinct from
      (new.id, new.provider_connection_id, new.provider, new.kind, new.source,
       new.webhook_inbox_id, new.provider_resource_type, new.provider_resource_id,
-      new.provider_step_ordinal,
+      new.provider_step_ordinal, new.observed_provider_campaign_external_id,
+      new.observed_mailbox_address, new.observed_lead_email,
+      new.observed_provena_enrollment_id,
       new.occurred_at, new.resource_created_at, new.received_at,
       new.evidence_sha256, new.correlation_id) then
     raise exception using errcode = '55000',
@@ -765,7 +802,7 @@ $function$;
 -- guessed match.
 create function private.find_enrollment_for_webhook(
   p_provider_connection_id uuid,
-  p_provider_campaign_id uuid,
+  p_provider_campaign_external_id text,
   p_lead_email text,
   p_provena_enrollment_id uuid)
 returns table (
@@ -786,11 +823,15 @@ returns table (
 language plpgsql security definer set search_path = '' as $function$
 declare
   lead_address text;
+  campaign_external_id text;
   match_count integer;
   matched app.sending_address_ownership;
 begin
   lead_address := private.normalize_email(p_lead_email);
-  if lead_address is null or lead_address = '' then
+  campaign_external_id := nullif(pg_catalog.btrim(p_provider_campaign_external_id), '');
+  if lead_address is null or lead_address = ''
+    or campaign_external_id is null
+    or pg_catalog.length(campaign_external_id) > 200 then
     return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid,
       null::uuid, null::uuid, null::text, null::text, null::text;
     return;
@@ -800,8 +841,17 @@ begin
   from app.sending_address_ownership as ownership
   inner join app.sequence_enrollments as enrollment
     on enrollment.id = ownership.sequence_enrollment_id
+  inner join app.provider_campaigns as provider_campaign
+    on provider_campaign.id = ownership.provider_campaign_id
+   and provider_campaign.provider_connection_id = p_provider_connection_id
+  inner join app.provider_object_mappings as campaign_mapping
+    on campaign_mapping.id = provider_campaign.provider_mapping_id
+   and campaign_mapping.provider_connection_id = p_provider_connection_id
+   and campaign_mapping.object_type = 'campaign'
+   and campaign_mapping.internal_type = 'provider_campaign'
+   and campaign_mapping.internal_id = provider_campaign.id
+   and campaign_mapping.external_id = campaign_external_id
   where ownership.normalized_email = lead_address
-    and ownership.provider_campaign_id = p_provider_campaign_id
     and enrollment.provider_connection_id = p_provider_connection_id;
 
   if match_count = 0 then
@@ -823,8 +873,17 @@ begin
   from app.sending_address_ownership as ownership
   inner join app.sequence_enrollments as enrollment
     on enrollment.id = ownership.sequence_enrollment_id
+  inner join app.provider_campaigns as provider_campaign
+    on provider_campaign.id = ownership.provider_campaign_id
+   and provider_campaign.provider_connection_id = p_provider_connection_id
+  inner join app.provider_object_mappings as campaign_mapping
+    on campaign_mapping.id = provider_campaign.provider_mapping_id
+   and campaign_mapping.provider_connection_id = p_provider_connection_id
+   and campaign_mapping.object_type = 'campaign'
+   and campaign_mapping.internal_type = 'provider_campaign'
+   and campaign_mapping.internal_id = provider_campaign.id
+   and campaign_mapping.external_id = campaign_external_id
   where ownership.normalized_email = lead_address
-    and ownership.provider_campaign_id = p_provider_campaign_id
     and enrollment.provider_connection_id = p_provider_connection_id;
 
   -- A supplied enrollment id that disagrees with the address mapping is
@@ -870,7 +929,11 @@ create function private.record_sending_observation(
   p_sequence_enrollment_id uuid,
   p_conflict_reason text,
   p_correlation_id uuid,
-  p_provider_step_ordinal integer default null)
+  p_provider_step_ordinal integer default null,
+  p_observed_provider_campaign_external_id text default null,
+  p_observed_mailbox_address text default null,
+  p_observed_lead_email text default null,
+  p_observed_provena_enrollment_id uuid default null)
 returns table (outcome text, observation_id uuid, application_state text)
 language plpgsql security definer set search_path = '' as $function$
 declare
@@ -880,8 +943,28 @@ declare
   resolved_application text;
   resolved_campaign_version_id uuid;
   resolved_execution_id uuid;
+  normalized_observed_campaign_id text;
+  normalized_observed_mailbox text;
+  normalized_observed_lead text;
   new_id uuid := pg_catalog.gen_random_uuid();
 begin
+  normalized_observed_campaign_id := nullif(
+    pg_catalog.btrim(p_observed_provider_campaign_external_id), '');
+  normalized_observed_mailbox := private.normalize_email(p_observed_mailbox_address);
+  normalized_observed_lead := private.normalize_email(p_observed_lead_email);
+  if (p_observed_provider_campaign_external_id is not null
+      and (normalized_observed_campaign_id is null
+        or pg_catalog.length(normalized_observed_campaign_id) > 200))
+    or (p_observed_mailbox_address is not null
+      and (normalized_observed_mailbox is null
+        or pg_catalog.length(normalized_observed_mailbox) not between 3 and 320))
+    or (p_observed_lead_email is not null
+      and (normalized_observed_lead is null
+        or pg_catalog.length(normalized_observed_lead) not between 3 and 320)) then
+    raise exception using errcode = '22023',
+      message = 'Sending observation identity evidence is invalid.';
+  end if;
+
   select connection.provider into connection_provider
   from app.provider_connections as connection
   where connection.id = p_provider_connection_id;
@@ -962,13 +1045,17 @@ begin
   insert into app.sending_observations (
     id, provider_connection_id, provider, kind, source, webhook_inbox_id,
     provider_resource_type, provider_resource_id, occurred_at, resource_created_at,
-    provider_step_ordinal, evidence_sha256, association_state,
+    provider_step_ordinal, observed_provider_campaign_external_id,
+    observed_mailbox_address, observed_lead_email, observed_provena_enrollment_id,
+    evidence_sha256, association_state,
     sequence_enrollment_id, campaign_version_id, sequence_step_execution_id,
     conflict_reason, application_state, correlation_id)
   values (
     new_id, p_provider_connection_id, connection_provider, p_kind, p_source,
     p_webhook_inbox_id, p_provider_resource_type, p_provider_resource_id,
     p_occurred_at, p_resource_created_at, p_provider_step_ordinal,
+    normalized_observed_campaign_id, normalized_observed_mailbox,
+    normalized_observed_lead, p_observed_provena_enrollment_id,
     p_evidence_sha256, resolved_association,
     case when resolved_association = 'attributed' then p_sequence_enrollment_id end,
     resolved_campaign_version_id, resolved_execution_id,
@@ -1741,6 +1828,9 @@ begin
 end
 $function$;
 
+comment on function private.lock_sequence_membership_channel(uuid,text) is
+  'Mandatory serialization protocol for bounce reduction and the future SND-16 reassignment writer: after locking the membership and before any enrollment row, take this transaction advisory lock. This function does not implement reassignment and is not granted to a runtime role.';
+
 create function private.record_hard_bounce(
   p_observation_id uuid,
   p_correlation_id uuid)
@@ -1914,11 +2004,28 @@ begin
      and scoped_provider_campaign.company_id = scoped_enrollment.company_id
      and scoped_provider_campaign.sending_inbox_id = scoped_enrollment.sending_inbox_id
      and scoped_provider_campaign.provider_connection_id = observation_row.provider_connection_id
+    left join app.provider_object_mappings as scoped_campaign_mapping
+      on scoped_campaign_mapping.id = scoped_provider_campaign.provider_mapping_id
+     and scoped_campaign_mapping.provider_connection_id = observation_row.provider_connection_id
+     and scoped_campaign_mapping.object_type = 'campaign'
+     and scoped_campaign_mapping.internal_type = 'provider_campaign'
+     and scoped_campaign_mapping.internal_id = scoped_provider_campaign.id
     where scoped_enrollment.id = observation_row.sequence_enrollment_id
       and scoped_enrollment.channel = 'email'
       and scoped_enrollment.provider_connection_id = observation_row.provider_connection_id
       and observation_row.association_state = 'attributed'
       and resolved_provider_campaign_id = scoped_provider_campaign.id
+      and (observation_row.observed_provider_campaign_external_id is null
+        or scoped_campaign_mapping.external_id
+          = observation_row.observed_provider_campaign_external_id)
+      and (observation_row.observed_mailbox_address is null
+        or private.normalize_email(scoped_inbox.email::text)
+          = observation_row.observed_mailbox_address)
+      and (observation_row.observed_lead_email is null
+        or (scoped_ownership.normalized_email = observation_row.observed_lead_email
+          and scoped_contact.normalized_value = observation_row.observed_lead_email))
+      and (observation_row.observed_provena_enrollment_id is null
+        or scoped_enrollment.id = observation_row.observed_provena_enrollment_id)
   ) then
     return query select 'observation_mismatch'::text, null::uuid, null::uuid,
       null::uuid, enrollment_row.id, observation_row.occurred_at;
@@ -3043,8 +3150,8 @@ revoke all privileges on function
   private.redact_expired_webhook_payloads(integer,timestamptz),
   private.finalize_webhook_delivery(uuid,uuid,text,timestamptz),
   private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz),
-  private.find_enrollment_for_webhook(uuid,uuid,text,uuid),
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer),
+  private.find_enrollment_for_webhook(uuid,text,text,uuid),
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid),
   private.mark_sending_observation_applied(uuid,timestamptz),
   private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
@@ -3086,10 +3193,10 @@ grant execute on function
   private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz)
   to provena_worker;
 grant execute on function
-  private.find_enrollment_for_webhook(uuid,uuid,text,uuid)
+  private.find_enrollment_for_webhook(uuid,text,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer)
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid)
   to provena_worker;
 grant execute on function
   private.mark_sending_observation_applied(uuid,timestamptz)

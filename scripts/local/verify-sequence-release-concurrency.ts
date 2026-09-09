@@ -498,13 +498,15 @@ async function prepareBounceObservation(
   const observation = await worker.query<{ observation_id: string }>(
     `select observation_id from private.record_sending_observation(
        $1::uuid,'hard_bounce','reconcile',null,'campaign',$2,now(),null,$3,
-       $4::uuid,null,$5::uuid,null)`,
+       $4::uuid,null,$5::uuid,null,$2,$6,$7,$4::uuid)`,
     [
       fixture.connectionId,
       `external-${fixture.providerCampaignId}`,
       evidenceHash,
       enrollmentId,
       randomUUID(),
+      `sam@${fixture.domainId}.example`,
+      candidate.email,
     ],
   );
   const observationId = observation.rows[0]!.observation_id;
@@ -805,9 +807,10 @@ export async function verifySequenceReleaseConcurrency(
       "invalidated",
     );
 
-    // Reassignment and bounce share a membership/channel advisory lock. Commit a
-    // same-address successor while bounce is waiting, then prove the bounce
-    // re-discovers and halts it instead of relying on its pre-lock snapshot.
+    // This fixture simulates the mandatory SND-16 reassignment protocol; no
+    // production reassignment command exists here. Commit a same-address
+    // successor while bounce waits on the shared membership/channel lock, then
+    // prove bounce re-discovers and halts it instead of using a pre-lock snapshot.
     const reassignment = await seed(owner, 1);
     fixtures.push(reassignment);
     const reassignmentObservation = await prepareBounceObservation(
