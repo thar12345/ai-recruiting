@@ -32,12 +32,14 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
 import { createA5SourcingOutboxDispatcher } from "../../../inngest/a5-sourcing-outbox-dispatcher";
+import { createRecoverA5Sourcing } from "../../../inngest/a5-sourcing-recovery";
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
+import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createGenerateStrategy } from "../../../inngest/generate-strategy";
@@ -78,6 +80,7 @@ import {
   createSendingWebhookRecoveryRuntime,
 } from "../../../lib/sending-history";
 import { createSourcingProfessionalSearchProvider } from "../../../lib/sourcing-professional-search";
+import { createSourcingAiPorts } from "../../../lib/sourcing-ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -162,6 +165,7 @@ function createHandlers(config: WorkflowsConfig) {
     fetch,
   );
   const sourcingSearch = createSourcingProfessionalSearchProvider();
+  const sourcingAi = createSourcingAiPorts(config);
   return {
     database,
     handlers: serve({
@@ -182,6 +186,8 @@ function createHandlers(config: WorkflowsConfig) {
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
         createExecuteSourcingRun(client, database, sourcingSearch),
+        createEvaluateSourcingResult(client, database, sourcingAi.scorer),
+        createRecoverA5Sourcing(client, database),
         createReconcileProvider(
           client,
           database,

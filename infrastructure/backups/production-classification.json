@@ -410,11 +410,19 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_batch_runtime_policy",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.sourcing_endpoint_call_gates",
       "disposition": "exported"
     },
     {
       "name": "app.sourcing_evaluation_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_evaluation_call_permits",
       "disposition": "exported"
     },
     {
@@ -430,6 +438,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_run_completion_revisions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_continuations",
       "disposition": "exported"
     },
@@ -439,6 +451,18 @@
     },
     {
       "name": "app.sourcing_run_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_retry_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_retry_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_terminal_actions",
       "disposition": "exported"
     },
     {

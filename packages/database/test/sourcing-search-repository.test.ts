@@ -28,6 +28,31 @@ function executor(value: Record<string, unknown>) {
 }
 
 describe("Sourcing Search repository", () => {
+  it("registers the workflow against the completion-aware contract", async () => {
+    const execute = executor({
+      completionRevision: 1,
+      generation: 1,
+      outcome: "registered",
+    });
+    await expect(
+      createSourcingSearchRepository(execute).registerSourcingRunWorkflow({
+        correlationId: ids.correlation,
+        expectedCompanyId: ids.company,
+        expectedRoleId: ids.role,
+        outboxEventId: ids.outbox,
+        sourcingRunId: ids.run,
+        workflowRunId: "synthetic-workflow-run",
+      }),
+    ).resolves.toEqual({
+      completionRevision: 1,
+      generation: 1,
+      outcome: "registered",
+    });
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.register_sourcing_run_workflow_v2",
+    );
+  });
+
   it("maps a fenced reservation without weakening its exact identity", async () => {
     const execute = executor({
       attemptNumber: 1,

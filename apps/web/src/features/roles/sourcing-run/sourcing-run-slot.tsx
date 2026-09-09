@@ -19,7 +19,10 @@ export async function SourcingRunSlot({
   return (
     <SourcingRunPanel
       activationIdempotencyKey={randomUUID()}
+      cancelIdempotencyKey={randomUUID()}
+      closeIdempotencyKey={randomUUID()}
       initialState={state.panel}
+      retryIdempotencyKey={randomUUID()}
       roleId={roleId}
       runIdempotencyKey={randomUUID()}
     />

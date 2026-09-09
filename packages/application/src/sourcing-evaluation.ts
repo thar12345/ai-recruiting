@@ -216,6 +216,7 @@ export interface SourcingEvaluationStore {
       claimToken: string;
       correlationId: string;
       estimatedInputTokens: number;
+      expectedDeliveryOrdinal: number;
       expectedGeneration: number;
       inputManifest: SourcingEvaluationManifest;
       inputManifestChecksum: string;
@@ -232,6 +233,7 @@ export interface SourcingEvaluationStore {
   readonly loadSourcingEvaluationInput: (
     input: Readonly<{
       correlationId: string;
+      expectedDeliveryOrdinal: number;
       expectedGeneration: number;
       workItemId: string;
     }>,
@@ -346,6 +348,7 @@ export async function loadSourcingCandidateEvaluation(
 
 export type ExecuteSourcingEvaluationCommand = Readonly<{
   correlationId: string;
+  expectedDeliveryOrdinal: number;
   expectedGeneration: number;
   workItemId: string;
 }>;
@@ -377,8 +380,12 @@ const checksumPattern = /^[0-9a-f]{64}$/u;
 
 function validCommand(command: ExecuteSourcingEvaluationCommand): boolean {
   return (
+    Object.keys(command).sort().join(",") ===
+      "correlationId,expectedDeliveryOrdinal,expectedGeneration,workItemId" &&
     uuidPattern.test(command.workItemId) &&
     uuidPattern.test(command.correlationId) &&
+    Number.isSafeInteger(command.expectedDeliveryOrdinal) &&
+    command.expectedDeliveryOrdinal >= 0 &&
     Number.isSafeInteger(command.expectedGeneration) &&
     command.expectedGeneration > 0
   );
@@ -588,6 +595,7 @@ export async function executeSourcingEvaluation(
       claimToken,
       correlationId: command.correlationId,
       estimatedInputTokens: completeInputBytes,
+      expectedDeliveryOrdinal: command.expectedDeliveryOrdinal,
       expectedGeneration: command.expectedGeneration,
       inputManifest: manifest,
       inputManifestChecksum: await sha256(canonicalStrategyJson(manifest)),

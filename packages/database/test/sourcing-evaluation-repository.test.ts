@@ -113,6 +113,7 @@ describe("Sourcing evaluation repository", () => {
     await expect(
       createSourcingEvaluationRepository(execute).loadSourcingEvaluationInput({
         correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
         expectedGeneration: 1,
         workItemId: ids.work,
       }),
@@ -129,6 +130,12 @@ describe("Sourcing evaluation repository", () => {
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
       "private.load_sourcing_candidate_evaluation_input",
     );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.work,
+      1,
+      0,
+      ids.correlation,
+    ]);
   });
 
   it("passes the exact manifest into a fenced claim and preserves the effect key", async () => {
@@ -153,6 +160,7 @@ describe("Sourcing evaluation repository", () => {
         claimToken: ids.claim,
         correlationId: ids.correlation,
         estimatedInputTokens: 2_000,
+        expectedDeliveryOrdinal: 0,
         expectedGeneration: 1,
         inputManifest: manifest,
         inputManifestChecksum: "c".repeat(64),
@@ -166,7 +174,7 @@ describe("Sourcing evaluation repository", () => {
       },
       outcome: "claimed",
     });
-    expect(execute.mock.calls[0]?.[6]).toBe(JSON.stringify(manifest));
+    expect(execute.mock.calls[0]?.[7]).toBe(JSON.stringify(manifest));
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
       "private.claim_sourcing_candidate_evaluation",
     );

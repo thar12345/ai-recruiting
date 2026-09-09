@@ -6,7 +6,10 @@ import { randomUUID } from "node:crypto";
 
 import {
   activateRoleForSourcing,
+  cancelSourcingRun,
+  closeSourcingRunWithFailures,
   requestSourcingRun,
+  retrySourcingRunMissing,
   type ActivateRoleForSourcingResult,
   type RequestSourcingRunResult,
 } from "@provena/application";
@@ -55,6 +58,20 @@ const startFieldNames = new Set([
   "roleId",
   "strategyFeedbackReviewId",
 ]);
+const lifecycleFieldNames = new Set([
+  "confirmed",
+  "expectedCompletionRevision",
+  "expectedGeneration",
+  "expectedProgressChecksum",
+  "idempotencyKey",
+  "reason",
+  "roleId",
+  "sourcingRunId",
+]);
+const retryFieldNames = new Set([
+  ...lifecycleFieldNames,
+  "expectedQuoteChecksum",
+]);
 
 function exactInput(formData: FormData, keys: ReadonlySet<string>) {
   const names = Array.from(formData.keys()).filter(
@@ -89,11 +106,62 @@ function strategyFrom(input: Record<string, FormDataEntryValue>) {
 }
 
 function failed(
-  kind: "activation" | "run",
+  kind:
+    "activation" | "cancel" | "close_with_failures" | "retry_missing" | "run",
   code: SourcingRunActionErrorCode,
   correlationId: string,
 ): SourcingRunActionState {
   return Object.freeze({ code, correlationId, kind, status: "error" });
+}
+
+function lifecycleCommand(
+  raw: Record<string, FormDataEntryValue>,
+  actor: Readonly<{ authUserId: string; id: string }>,
+  correlationId: string,
+) {
+  return Object.freeze({
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+    correlationId,
+    expectedCompletionRevision: Number(raw.expectedCompletionRevision),
+    expectedGeneration: Number(raw.expectedGeneration),
+    expectedProgressChecksum: String(raw.expectedProgressChecksum),
+    idempotencyKey: String(raw.idempotencyKey),
+    reason: String(raw.reason),
+    roleId: String(raw.roleId),
+    sourcingRunId: String(raw.sourcingRunId),
+  });
+}
+
+function lifecycleError(
+  kind: "cancel" | "close_with_failures" | "retry_missing",
+  outcome: string,
+  correlationId: string,
+): SourcingRunActionState {
+  if (outcome === "forbidden") redirect("/not-authorized");
+  const code = (() => {
+    switch (outcome) {
+      case "already_terminal":
+        return "terminal";
+      case "billing_stopped":
+      case "insufficient_credit":
+      case "replacement_limit":
+        return "budget_exhausted";
+      case "idempotency_conflict":
+      case "stale":
+        return "conflict";
+      case "invalid_request":
+        return "invalid";
+      case "not_found":
+        return "not_found";
+      case "not_partial":
+      case "not_retryable":
+        return "retry_unavailable";
+      default:
+        return "unavailable";
+    }
+  })();
+  return failed(kind, code, correlationId);
 }
 
 async function withDatabase<T>(
@@ -244,6 +312,107 @@ export async function requestSourcingRunAction(
     outcome: result.outcome,
     runId: result.run.sourcingRunId,
     runNumber: result.run.runNumber,
+    status: "success",
+  });
+}
+
+/** Authorize only the server-quoted missing work for the exact latest generation. */
+export async function retrySourcingRunMissingAction(
+  _previous: SourcingRunActionState,
+  formData: FormData,
+): Promise<SourcingRunActionState> {
+  const actor = await requireActiveMember();
+  const correlationId = randomUUID();
+  const raw = exactInput(formData, retryFieldNames);
+  if (raw === null || raw.confirmed !== "true") {
+    return failed("retry_missing", "invalid", correlationId);
+  }
+  const command = Object.freeze({
+    ...lifecycleCommand(raw, actor, correlationId),
+    expectedQuoteChecksum: String(raw.expectedQuoteChecksum),
+  });
+  const result = await withDatabase(correlationId, (database) =>
+    retrySourcingRunMissing(database, command),
+  );
+  if (result === null) {
+    return Object.freeze({
+      correlationId,
+      kind: "retry_missing" as const,
+      status: "unconfirmed" as const,
+    });
+  }
+  if (result.outcome === "unavailable") {
+    return Object.freeze({
+      correlationId,
+      kind: "retry_missing" as const,
+      status: "unconfirmed" as const,
+    });
+  }
+  if (result.outcome !== "authorized" && result.outcome !== "replayed") {
+    return lifecycleError("retry_missing", result.outcome, correlationId);
+  }
+  revalidatePath(`/roles/${command.roleId}/sourcing`);
+  return Object.freeze({
+    kind: "retry_missing",
+    outcome: result.outcome === "authorized" ? "retried" : "replayed",
+    runId: result.sourcingRunId,
+    status: "success",
+  });
+}
+
+/** Close one partial Run without deleting accepted results or cost evidence. */
+export async function closeSourcingRunWithFailuresAction(
+  _previous: SourcingRunActionState,
+  formData: FormData,
+): Promise<SourcingRunActionState> {
+  const actor = await requireActiveMember();
+  const correlationId = randomUUID();
+  const raw = exactInput(formData, lifecycleFieldNames);
+  if (raw === null || raw.confirmed !== "true") {
+    return failed("close_with_failures", "invalid", correlationId);
+  }
+  const command = lifecycleCommand(raw, actor, correlationId);
+  const result = await withDatabase(correlationId, (database) =>
+    closeSourcingRunWithFailures(database, command),
+  );
+  if (result === null)
+    return failed("close_with_failures", "unavailable", correlationId);
+  if (result.outcome !== "closed" && result.outcome !== "replayed") {
+    return lifecycleError("close_with_failures", result.outcome, correlationId);
+  }
+  revalidatePath(`/roles/${command.roleId}/sourcing`);
+  return Object.freeze({
+    kind: "close_with_failures",
+    outcome: result.outcome,
+    runId: result.sourcingRunId,
+    status: "success",
+  });
+}
+
+/** Cancel future claims for one exact active Run while retaining settled evidence. */
+export async function cancelSourcingRunAction(
+  _previous: SourcingRunActionState,
+  formData: FormData,
+): Promise<SourcingRunActionState> {
+  const actor = await requireActiveMember();
+  const correlationId = randomUUID();
+  const raw = exactInput(formData, lifecycleFieldNames);
+  if (raw === null || raw.confirmed !== "true") {
+    return failed("cancel", "invalid", correlationId);
+  }
+  const command = lifecycleCommand(raw, actor, correlationId);
+  const result = await withDatabase(correlationId, (database) =>
+    cancelSourcingRun(database, command),
+  );
+  if (result === null) return failed("cancel", "unavailable", correlationId);
+  if (result.outcome !== "cancelled" && result.outcome !== "replayed") {
+    return lifecycleError("cancel", result.outcome, correlationId);
+  }
+  revalidatePath(`/roles/${command.roleId}/sourcing`);
+  return Object.freeze({
+    kind: "cancel",
+    outcome: result.outcome,
+    runId: result.sourcingRunId,
     status: "success",
   });
 }

@@ -2,9 +2,13 @@ import { eventType, NonRetriableError, type Inngest } from "inngest";
 
 import {
   executeSourcingSearch,
+  parseLoadSourcingEvaluationDeliveryPageResult,
+  reconcileSourcingRun,
   surfaceSourcingRunResults,
   type ProfessionalSearchPort,
   type SourcingSearchStore,
+  type SourcingEvaluationDeliveryStore,
+  type SourcingRunReconciliationStore,
   type SourcingSurfaceProgress,
   type SourcingSurfaceWorkerStore,
 } from "@provena/application";
@@ -13,6 +17,10 @@ import {
   sourcingRunExecuteRequestedEventName,
   type SourcingRunExecuteRequestedEnvelope,
 } from "@provena/contracts";
+import {
+  deliverInitialSourcingEvaluationPage,
+  type SourcingEvaluationDeliveryOutcome,
+} from "./sourcing-evaluation-delivery";
 
 export const sourcingRunExecuteRequestedEvent = eventType(
   sourcingRunExecuteRequestedEventName,
@@ -27,6 +35,7 @@ export type UnavailableSourcingExecutionResult = Readonly<{
 type RegisterSourcingRunWorkflowResult =
   | Readonly<{
       outcome: "registered" | "replayed";
+      completionRevision: number;
       generation: number;
     }>
   | Readonly<{
@@ -58,7 +67,11 @@ type IngestSourcingSearchReceiptChunkResult =
     }>;
 
 export interface SourcingRunExecutionStore
-  extends SourcingSearchStore, SourcingSurfaceWorkerStore {
+  extends
+    SourcingSearchStore,
+    SourcingSurfaceWorkerStore,
+    SourcingEvaluationDeliveryStore,
+    SourcingRunReconciliationStore {
   readonly registerSourcingRunWorkflow: (
     input: Readonly<{
       sourcingRunId: string;
@@ -139,6 +152,73 @@ function publicSurfaceProgress(
     returnedCount: search.returnedCount,
     runId,
   });
+}
+
+export async function fanOutPersistedSourcingEvaluations(
+  store: SourcingRunExecutionStore,
+  step: Parameters<typeof deliverInitialSourcingEvaluationPage>[1],
+  input: Readonly<{
+    completionRevision: number;
+    correlationId: string;
+    roleId: string;
+    sourcingRunId: string;
+  }>,
+) {
+  const counts: Record<SourcingEvaluationDeliveryOutcome, number> = {
+    accepted: 0,
+    accepted_ack_unknown: 0,
+    acknowledged: 0,
+    stale: 0,
+    terminal: 0,
+    unavailable: 0,
+  };
+  let afterWorkItemId: string | null = null;
+  const cursors = new Set<string>();
+  let deliveredCount = 0;
+  for (let page = 0; page < 10; page += 1) {
+    const loaded = parseLoadSourcingEvaluationDeliveryPageResult(
+      await step.run(`load-sourcing-evaluation-page-${page}`, async () => {
+        try {
+          return await store.loadSourcingEvaluationDeliveryPage({
+            afterWorkItemId,
+            correlationId: input.correlationId,
+            expectedCompletionRevision: input.completionRevision,
+            maximumRows: 50,
+            sourcingRunId: input.sourcingRunId,
+          });
+        } catch {
+          return { outcome: "unavailable" };
+        }
+      }),
+    );
+    if (loaded === null || loaded.outcome === "unavailable")
+      throw new Error("sourcing_evaluation_page_unavailable");
+    if (loaded.outcome !== "ready") return { counts, outcome: loaded.outcome };
+    if (
+      loaded.completionRevision !== input.completionRevision ||
+      loaded.deliveries.some(
+        (target) =>
+          target.sourcingRunId !== input.sourcingRunId ||
+          target.roleId !== input.roleId,
+      )
+    )
+      throw new Error("sourcing_evaluation_page_invalid");
+    const outcomes = await deliverInitialSourcingEvaluationPage(
+      store,
+      step,
+      loaded.deliveries,
+      page,
+    );
+    deliveredCount += loaded.deliveries.length;
+    for (const outcome of outcomes) counts[outcome] += 1;
+    if (loaded.nextWorkItemId === null)
+      return { counts, deliveredCount, outcome: "completed" as const };
+    if (loaded.deliveries.length === 0 || cursors.has(loaded.nextWorkItemId))
+      throw new Error("sourcing_evaluation_page_cursor_invalid");
+    cursors.add(loaded.nextWorkItemId);
+    afterWorkItemId = loaded.nextWorkItemId;
+  }
+  throw new Error("sourcing_evaluation_page_bound_exceeded");
 }
 
 /**
@@ -225,8 +305,51 @@ export function createExecuteSourcingRun(
               return result;
             },
           );
-          if (surfaced.outcome === "completed")
-            return publicSurfaceProgress(data.recordId, search, surfaced);
+          if (surfaced.outcome === "completed") {
+            const delivery = await fanOutPersistedSourcingEvaluations(
+              store,
+              step,
+              {
+                completionRevision: registered.completionRevision,
+                correlationId: data.correlationId,
+                roleId: data.roleId,
+                sourcingRunId: data.recordId,
+              },
+            );
+            if (delivery.outcome !== "completed")
+              return Object.freeze({
+                outcome: delivery.outcome,
+                runId: data.recordId,
+              });
+            const reconciled = await step.run(
+              "reconcile-sourcing-run-after-fanout",
+              async () => {
+                const state = await reconcileSourcingRun(store, {
+                  correlationId: data.correlationId,
+                  sourcingRunId: data.recordId,
+                });
+                if (state.outcome === "unavailable")
+                  throw new Error("sourcing_run_reconciliation_unavailable");
+                return state;
+              },
+            );
+            return Object.freeze({
+              ...publicSurfaceProgress(data.recordId, search, surfaced),
+              evaluationDeliveryCount: delivery.deliveredCount,
+              evaluationDeliveries: Object.freeze({
+                accepted: delivery.counts.accepted,
+                acceptedAckUnknown: delivery.counts.accepted_ack_unknown,
+                acknowledged: delivery.counts.acknowledged,
+                stale: delivery.counts.stale,
+                terminal: delivery.counts.terminal,
+                unavailable: delivery.counts.unavailable,
+              }),
+              runState:
+                reconciled.outcome === "reconciled"
+                  ? reconciled.status
+                  : reconciled.outcome,
+            });
+          }
           if (surfaced.outcome !== "advanced")
             return Object.freeze({
               outcome: surfaced.outcome,

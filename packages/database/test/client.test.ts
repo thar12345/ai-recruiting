@@ -350,6 +350,49 @@ describe("runtime database client", () => {
     await web.close();
   });
 
+  it("keeps Sourcing batch controls web-only and delivery and recovery worker-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.loadSourcingRunProgress({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunRetryQuote({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.retrySourcingRunMissing({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.closeSourcingRunWithFailures({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(worker.cancelSourcingRun({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await worker.close();
+
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      web.loadSourcingEvaluationDeliveryPage({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.reserveSourcingEvaluationDelivery({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.acknowledgeSourcingEvaluationDelivery({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.markSourcingEvaluationDeliveryFailed({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(web.recoverSourcingWork({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(web.reconcileSourcingRun({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
   it("keeps Strategy agent member commands web-only and worker commands worker-only", async () => {
     const worker = createDatabase(connectionString, { runtime: "worker" });
     await expect(
@@ -1054,7 +1097,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260909010000",
+        currentRevision: "20260909120000",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);
@@ -1063,7 +1106,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260909010000",
+      currentRevision: "20260909120000",
       minimumRuntimeRevision: "20260908022000",
       status: "compatible",
     });

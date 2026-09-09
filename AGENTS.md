@@ -659,9 +659,10 @@ confirms its exact current base and acknowledges any contradiction warning;
 confirmation appends one immutable version and one Feedback Event, while reject,
 replay, stale, and no-op paths append neither. Confirmation preserves unchanged
 item provenance, including prior direct-edit reasons, and attributes only new or
-changed items to the originating Member message. Candidate scoring, expansion,
-review, and imports remain absent or an unmistakably labelled, disabled sample
-until their own slices; no sample control mutates or navigates.
+changed items to the originating Member message. Candidate scoring and its Run
+progress/lifecycle controls are the live A5 exception below. Expansion, review,
+and imports remain absent or an unmistakably labelled, disabled sample until
+their own slices; no sample control mutates or navigates.
 
 ### Sourcing Run request, bounded Search and safe surfacing (A5)
 
@@ -712,10 +713,12 @@ that new evaluation when no newer/active Run exists and pinned scoring
 allowance remains; prior completion counts are retained and pending
 completion-dependent proposals are invalidated. Suppression cannot be
 overridden and is rechecked again by the worker-only evaluation admission
-read. No scoring worker or review action is live yet.
+read. No A6 candidate-review mutation is live yet.
 
-The A5 single-candidate scoring boundary now exists without a registered batch
-worker. It loads one exact evaluation work item, builds a bounded
+The A5 scoring boundary now has a registered, durable batch worker. The parent
+reads persisted work in chunks of at most fifty, reserves an ordinal before
+each IDs-only child handoff and acknowledges only after Inngest accepts it. The
+child loads one exact evaluation work item, builds a bounded
 professional-only input that omits names, contact details and photos, calls an
 injected scorer at most once behind a durable paid-call fence, validates every
 criterion and snapshot field reference, and computes the four-decimal score,
@@ -727,9 +730,24 @@ cannot make the result reviewable. The inactive prompt and immutable cost policy
 July 30, 2026 $2/$12 per-million-token rate card, which is a 176-milli-USD
 maximum per attempt. `A5_CANDIDATE_SCORING_AI_ENABLED` is independently
 default-off, and a key or gate cannot bypass prompt activation or database
-admission. Tests inject fake model responses; no model or Crust request was
-made. A5-09 still owns evaluator event registration, fanout, recovery, Run
-reconciliation and lifecycle controls, so production batch scoring is not live.
+admission. Transport retries reuse the delivery and paid-attempt fences. A
+separate bounded recovery function resumes unacknowledged handoffs, expired
+claims, persisted receipt work and reconciliation from existing intent only; it
+cannot grant another Search or model call.
+
+Run reconciliation derives complete counts from durable rows and appends an
+immutable completion revision with its checksum and coverage. Historical
+completion remains distinct from the current suppression-filtered reviewable
+projection. The Sourcing page polls the protected progress read every five
+seconds while visible and unobstructed. An active Member can explicitly confirm
+the server-priced, one-lifetime-replacement Retry missing command, Close with
+failures as `failed`/`partial_results_retained`, or Cancel; every command is
+exact-state fenced, preserves accepted results and cannot reopen a terminal Run.
+The A5-12 follow-up remains unavailable and no unowned expansion event is
+emitted. Tests inject fake model responses; no model or Crust request was made.
+Because the reviewed prompt remains inactive and the production scoring gate is
+default-off, registering batch delivery and recovery does not activate paid
+production scoring.
 
 The Professional Search adapter itself is fixed to Crustdata API `2025-11-01`,
 one `POST /person/search`, a 30-second deadline, 20 MiB and 500-row bounds, and

@@ -4,10 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   activate: vi.fn(),
+  cancelRun: vi.fn(),
   close: vi.fn(),
+  closeRun: vi.fn(),
   createDatabase: vi.fn(),
   revalidatePath: vi.fn(),
   request: vi.fn(),
+  retryMissing: vi.fn(),
   requireActiveMember: vi.fn(),
   scheduleWake: vi.fn(),
 }));
@@ -15,7 +18,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/application", () => ({
   activateRoleForSourcing: mocks.activate,
+  cancelSourcingRun: mocks.cancelRun,
+  closeSourcingRunWithFailures: mocks.closeRun,
   requestSourcingRun: mocks.request,
+  retrySourcingRunMissing: mocks.retryMissing,
 }));
 vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: () => ({ databaseUrl: "postgresql://test" }),
@@ -37,7 +43,10 @@ vi.mock("@/server/a2-outbox-wake", () => ({
 
 import {
   activateRoleForSourcingAction,
+  cancelSourcingRunAction,
+  closeSourcingRunWithFailuresAction,
   requestSourcingRunAction,
+  retrySourcingRunMissingAction,
 } from "./sourcing-run-actions";
 import { idleSourcingRunActionState } from "./sourcing-run-action-state";
 
@@ -87,6 +96,25 @@ function runForm() {
   form.set("requestedBatchSize", "300");
   form.set("roleId", ids.role);
   form.set("strategyFeedbackReviewId", "");
+  return form;
+}
+
+function lifecycleForm() {
+  const form = new FormData();
+  form.set("confirmed", "true");
+  form.set("expectedCompletionRevision", "2");
+  form.set("expectedGeneration", "3");
+  form.set("expectedProgressChecksum", "c".repeat(64));
+  form.set("idempotencyKey", ids.idempotency);
+  form.set("reason", "Recover the interrupted synthetic batch");
+  form.set("roleId", ids.role);
+  form.set("sourcingRunId", ids.run);
+  return form;
+}
+
+function retryForm() {
+  const form = lifecycleForm();
+  form.set("expectedQuoteChecksum", "d".repeat(64));
   return form;
 }
 
@@ -217,5 +245,117 @@ describe("sourcing Run actions", () => {
     expect(mocks.createDatabase).not.toHaveBeenCalled();
     expect(mocks.request).not.toHaveBeenCalled();
     expect(mocks.scheduleWake).not.toHaveBeenCalled();
+  });
+
+  it("authorizes only the exact server-quoted missing generation", async () => {
+    mocks.retryMissing.mockResolvedValue({
+      additionalScoringMilliUsd: 352,
+      additionalSearchMilliCredits: 0,
+      evaluationReplacementCount: 2,
+      generation: 4,
+      outcome: "authorized",
+      searchReplacementAuthorized: false,
+      sourcingRunId: ids.run,
+    });
+
+    const result = await retrySourcingRunMissingAction(
+      idleSourcingRunActionState,
+      retryForm(),
+    );
+
+    expect(result).toEqual({
+      kind: "retry_missing",
+      outcome: "retried",
+      runId: ids.run,
+      status: "success",
+    });
+    expect(mocks.retryMissing).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        actorAuthUserId: ids.auth,
+        actorMemberId: ids.member,
+        expectedCompletionRevision: 2,
+        expectedGeneration: 3,
+        expectedProgressChecksum: "c".repeat(64),
+        expectedQuoteChecksum: "d".repeat(64),
+        idempotencyKey: ids.idempotency,
+        reason: "Recover the interrupted synthetic batch",
+        roleId: ids.role,
+        sourcingRunId: ids.run,
+      }),
+    );
+  });
+
+  it.each([
+    [
+      closeSourcingRunWithFailuresAction,
+      mocks.closeRun,
+      { completionRevision: 3, outcome: "closed", status: "failed" },
+      { kind: "close_with_failures", outcome: "closed" },
+    ],
+    [
+      cancelSourcingRunAction,
+      mocks.cancelRun,
+      { completionRevision: 3, outcome: "cancelled", status: "cancelled" },
+      { kind: "cancel", outcome: "cancelled" },
+    ],
+  ] as const)(
+    "persists a bounded terminal lifecycle action",
+    async (action, applicationAction, applicationResult, expected) => {
+      applicationAction.mockResolvedValue({
+        ...applicationResult,
+        sourcingRunId: ids.run,
+      });
+
+      await expect(
+        action(idleSourcingRunActionState, lifecycleForm()),
+      ).resolves.toMatchObject({
+        ...expected,
+        runId: ids.run,
+        status: "success",
+      });
+      expect(applicationAction).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          expectedGeneration: 3,
+          reason: "Recover the interrupted synthetic batch",
+          sourcingRunId: ids.run,
+        }),
+      );
+    },
+  );
+
+  it("rejects browser-supplied prices and work identities", async () => {
+    const form = retryForm();
+    form.set("additionalScoringMilliUsd", "1");
+    form.set("workItemId", ids.job);
+
+    await expect(
+      retrySourcingRunMissingAction(idleSourcingRunActionState, form),
+    ).resolves.toMatchObject({
+      code: "invalid",
+      kind: "retry_missing",
+      status: "error",
+    });
+    expect(mocks.retryMissing).not.toHaveBeenCalled();
+  });
+
+  it("requires the exact explicit confirmation before authorizing a retry", async () => {
+    const form = retryForm();
+    form.set("confirmed", "yes");
+
+    await expect(
+      retrySourcingRunMissingAction(idleSourcingRunActionState, form),
+    ).resolves.toMatchObject({ code: "invalid", kind: "retry_missing" });
+    expect(mocks.retryMissing).not.toHaveBeenCalled();
+  });
+
+  it("keeps an ambiguous retry unconfirmed so the same key can be replayed", async () => {
+    mocks.retryMissing.mockResolvedValue({ outcome: "unavailable" });
+
+    await expect(
+      retrySourcingRunMissingAction(idleSourcingRunActionState, retryForm()),
+    ).resolves.toMatchObject({ kind: "retry_missing", status: "unconfirmed" });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });

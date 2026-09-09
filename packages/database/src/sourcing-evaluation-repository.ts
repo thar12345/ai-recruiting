@@ -593,6 +593,7 @@ export function createSourcingEvaluationRepository(
       const value = databaseResult(
         await execute`select private.load_sourcing_candidate_evaluation_input(
           ${input.workItemId}::uuid, ${input.expectedGeneration}::bigint,
+          ${input.expectedDeliveryOrdinal}::bigint,
           ${input.correlationId}::uuid
         ) as result`,
       );
@@ -603,6 +604,7 @@ export function createSourcingEvaluationRepository(
       const value = databaseResult(
         await execute`select private.claim_sourcing_candidate_evaluation(
           ${input.workItemId}::uuid, ${input.expectedGeneration}::bigint,
+          ${input.expectedDeliveryOrdinal}::bigint,
           ${input.correlationId}::uuid, ${input.claimToken}::uuid,
           ${input.leaseSeconds}::integer,
           ${JSON.stringify(input.inputManifest)}::jsonb,

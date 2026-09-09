@@ -97,7 +97,7 @@ select is(
   (
     select pg_catalog.count(*)::integer
     from pg_catalog.unnest(array[
-      'private.register_sourcing_run_workflow(uuid,uuid,uuid,uuid,text,uuid)',
+      'private.register_sourcing_run_workflow_v2(uuid,uuid,uuid,uuid,text,uuid)',
       'private.reserve_sourcing_search_attempt(uuid,bigint,uuid)',
       'private.mark_sourcing_search_attempt_calling(uuid,uuid,uuid,bigint,uuid,uuid,uuid)',
       'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb)',
@@ -127,17 +127,17 @@ select ok(
       )
     from pg_catalog.pg_proc function_row
     where function_row.oid=
-      'private.authorize_sourcing_search_replacement(uuid,uuid,uuid,bigint,uuid,text,uuid,uuid)'
+      'private.retry_sourcing_run_missing(uuid,uuid,uuid,uuid,bigint,bigint,text,text,text,uuid,uuid)'
         ::pg_catalog.regprocedure
   ),
-  'the Member replacement door alone is hardened and web-executable'
+  'the aggregate Member Retry-missing door is hardened and web-executable'
 );
 
 select ok(
   not exists (
     select 1
     from pg_catalog.unnest(array[
-      'private.register_sourcing_run_workflow(uuid,uuid,uuid,uuid,text,uuid)',
+      'private.register_sourcing_run_workflow_v2(uuid,uuid,uuid,uuid,text,uuid)',
       'private.reserve_sourcing_search_attempt(uuid,bigint,uuid)',
       'private.mark_sourcing_search_attempt_calling(uuid,uuid,uuid,bigint,uuid,uuid,uuid)',
       'private.settle_sourcing_search_attempt(uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb)',

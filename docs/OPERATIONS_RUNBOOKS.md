@@ -986,12 +986,12 @@ outbox event, invoke no workflow or provider, and start no Sourcing Run.
    readiness results manually. The internal lock helper is composed only by the
    protected A5 start transaction and is not an operator override.
 
-### Candidate scoring safe-state triage
+### Candidate scoring and batch-recovery safe-state triage
 
-A5-08 supplies one provider-neutral Candidate-scoring operation, but A5-09 still
-owns event registration, batch fanout and recovery. The prompt is inactive and
-`A5_CANDIDATE_SCORING_AI_ENABLED` is unset by default, so this revision alone
-cannot make an OpenAI call.
+A5-09 registers the IDs-only Candidate-evaluation delivery, evaluator and
+bounded recovery functions around A5-08's provider-neutral scoring operation.
+The prompt is inactive and `A5_CANDIDATE_SCORING_AI_ENABLED` is unset by
+default, so registration alone cannot make an OpenAI call.
 
 1. Treat `awaiting_prompt` or `configuration_unavailable` as the expected safe
    state until the A5-15 release packet explicitly authorizes activation. A key
@@ -1014,10 +1014,32 @@ cannot make an OpenAI call.
    arriving after dispatch may retain immutable usage/evaluation evidence, but
    the protected read remains suppressed and the result cannot become
    reviewable. Do not encode suppression by editing or deleting an evaluation.
-6. Roll back by clearing the runtime gate and pausing the future evaluator
-   consumer before it is registered. Preserve cost policies, prompt versions,
-   attempts, evaluations and criterion evidence so historical scores remain
-   readable under their original versions.
+6. For a stuck batch, inspect only the protected progress result and opaque Run,
+   work, generation, delivery ordinal and correlation identifiers. The
+   `recover-a5-sourcing-v1` scan is bounded to 100 Run/work rows and resumes
+   unacknowledged handoffs, expired claims, retained receipt work and
+   reconciliation from persisted intent. It must never create a replacement
+   Search/model authorization or receive a profile, rubric, prompt, claim token
+   or provider receipt in an event or step result.
+7. A `partially_completed` Run remains the active search for its Role. Use the
+   protected Retry missing command only after its server-priced dialog displays
+   the separate additional Search milli-credit and scoring milli-USD ceilings,
+   retained unknown spend, and the Member explicitly confirms. The exact
+   generation/revision/checksum/quote fence makes stale or duplicate confirmation
+   a no-write result; never edit allowance rows directly.
+8. Close with failures records terminal `failed` plus
+   `partial_results_retained`; Cancel records terminal `cancelled`. Both stop new
+   claims, release the one-active-Run exclusion and retain accepted results and
+   usage evidence. Late settlement may update evidence but cannot reopen either
+   terminal state. Historical completion revisions are immutable; current
+   suppression can change the separate reviewable counts only.
+9. Roll back by clearing the runtime gate, pausing
+   `evaluate-sourcing-result-v1`, then pausing `recover-a5-sourcing-v1` if new
+   delivery must stop. Preserve delivery attempts, completion revisions, cost
+   policies, prompt versions, attempts, evaluations and criterion evidence so
+   the same durable work remains auditable and recoverable. The A5-12 follow-up
+   is deliberately unavailable; do not synthesize an expansion event during
+   recovery.
 
 ## Runbook: provider outage or revoked credential
 

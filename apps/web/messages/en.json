@@ -711,8 +711,92 @@
             "status": "Status",
             "batch": "Requested profiles",
             "requested": "Requested",
-            "completed": "{returned, number} returned · {netNew, number} net new · {qualified, number} qualified",
-            "failed": "This run ended without result details. The exact failure remains in protected operational evidence."
+            "generation": "Work generation",
+            "generationValue": "Generation {number, number}",
+            "completionRevision": "Completion revision",
+            "completionRevisionValue": "Revision {number, number}",
+            "notCompleted": "Not completed",
+            "progressTitle": "Persisted progress",
+            "progressProvisional": "Counts are provisional while persisted work remains unsettled.",
+            "progressSettled": "Counts are settled for the latest persisted state.",
+            "resultProgress": "{returned, number} returned · {distinct, number} distinct · {eligible, number} eligible · {surfaced, number} surfaced · {quarantined, number} quarantined · {excluded, number} excluded",
+            "evaluationProgress": "{succeeded, number} scored · {processing, number} processing · {pending, number} pending · {failed, number} failed · {deadLettered, number} retries exhausted · {cancelled, number} cancelled",
+            "tierProgress": "Tier 1 {tier1, number} · Tier 2 {tier2, number} · Tier 3 {tier3, number} · {qualified, number} qualified · {limitedEvidence, number} limited evidence · {manualReview, number} manual review",
+            "reviewabilityTitle": "Current reviewability",
+            "reviewability": "{reviewable, number} reviewable now · {qualified, number} currently qualified · {suppressedSinceCompletion, number} suppressed since completion",
+            "reviewabilityNote": "Current safety checks can change these counts without rewriting the completion record.",
+            "costTitle": "Recorded cost",
+            "searchCost": "Search: {actual, number} measured · {authorized, number} authorized milli-credits",
+            "scoringCost": "Scoring: {actual, number} actual · {reserved, number} reserved · {authorized, number} authorized milli-USD",
+            "unknownCost": "Possible unknown spend: {search, number} search milli-credits · {scoring, number} scoring milli-USD",
+            "knownCost": "No unknown spend is recorded.",
+            "completed": "{returned, number} returned · {netNew, number} net new · {qualified, number} qualified"
+          },
+          "failure": {
+            "title": "This run needs attention",
+            "codes": {
+              "budgetExhausted": "The authorized run budget is exhausted. Review the Retry missing quote or close the run with its accepted results.",
+              "configurationUnavailable": "The scoring worker is not configured. Fix the workflows configuration before retrying missing work.",
+              "dispatchFailed": "Evaluation delivery could not be dispatched. Accepted results were retained; retry missing or close the run after reviewing its exact state.",
+              "invalidEvidence": "A scoring response cited evidence this snapshot does not contain. Accepted results were retained.",
+              "invalidOutput": "A scoring response did not match the reviewed schema. Accepted results were retained.",
+              "lifecycleStopped": "Role or Company lifecycle changes stopped new claims. Resolve that state before retrying.",
+              "partialResultsRetained": "This run was closed with unresolved failures. Its accepted results and cost evidence were retained.",
+              "providerRefused": "The scoring provider refused one or more evaluations. Accepted results were retained.",
+              "providerTimeout": "One or more scoring calls have an unknown or timed-out outcome. Review possible spend before retrying.",
+              "scoringIncomplete": "Some persisted evaluation work remains unsettled. Retry only the server-quoted missing work, or close the run with accepted results retained.",
+              "cancelled": "This run was cancelled. Accepted results and any late usage evidence remain preserved.",
+              "retriesExhausted": "Automatic delivery retries are exhausted. Retry missing explicitly or close the run.",
+              "unknown": "The run stopped in a controlled failure state. Accepted results and cost evidence were retained."
+            }
+          },
+          "lifecycle": {
+            "title": "Run controls",
+            "description": "These controls act only on the latest persisted generation. Accepted results are never redone or deleted.",
+            "reasonLabel": "Reason",
+            "reasonDescription": "Record why this exact lifecycle action is needed, using 500 characters or fewer.",
+            "reasonError": "Enter a reason before confirming.",
+            "retry": {
+              "open": "Retry missing",
+              "title": "Retry missing work?",
+              "description": "Authorize only the server-identified missing work in this exact generation. Accepted evaluations are retained.",
+              "eligibleWork": "{count, number} missing evaluations are eligible for one bounded replacement.",
+              "searchCeiling": "Additional Search ceiling: {amount, number} milli-credits across {count, number} replacement calls.",
+              "scoringCeiling": "Additional scoring ceiling: {amount, number} milli-USD across {count, number} replacement calls.",
+              "unknownSpend": "Possible existing unknown spend: {search, number} Search milli-credits and {scoring, number} scoring milli-USD. The new authorization does not treat it as free.",
+              "confirm": "Authorize retry",
+              "pending": "Authorizing…",
+              "unconfirmed": {
+                "title": "Retry authorization is unconfirmed",
+                "description": "The server response was unavailable, so Provena cannot confirm whether this retry was authorized. Keep this dialog open and retry with the same confirmation; the original idempotency key will safely replay any committed authorization."
+              },
+              "ineligible": {
+                "budget_exhausted": "The one bounded replacement allowance is already exhausted.",
+                "no_missing_work": "There is no missing work to retry.",
+                "not_latest": "Only the latest run can be recovered.",
+                "run_terminal": "This terminal run cannot be retried.",
+                "unavailable": "Retry eligibility is temporarily unavailable."
+              }
+            },
+            "close": {
+              "open": "Close with failures",
+              "title": "Close this run with failures?",
+              "description": "Stop unresolved work, retain every accepted result and cost record, and release this Role for a later reviewed run.",
+              "confirm": "Close with failures",
+              "pending": "Closing…"
+            },
+            "cancelRun": {
+              "open": "Cancel run",
+              "title": "Cancel this run?",
+              "description": "Stop new claims and release the active-run slot. Settled results and late usage evidence remain recorded and cannot reopen the run.",
+              "confirm": "Cancel run",
+              "pending": "Cancelling…"
+            },
+            "success": {
+              "retry_missing": "Missing work was authorized for the next generation.",
+              "close_with_failures": "The run was closed with accepted results retained.",
+              "cancel": "The run was cancelled. No new work can be claimed."
+            }
           },
           "statuses": {
             "queued": "Queued",
@@ -729,11 +813,14 @@
             "errors": {
               "accountNotReady": "Current Crust capability or exact Strategy evidence is not ready.",
               "activeExists": "A sourcing run is already active for this Role. Reload to see it.",
+              "budgetExhausted": "The bounded replacement allowance is exhausted. Close or cancel the run instead.",
               "conflict": "The Role, Strategy, or feedback basis changed. Reload before trying again.",
               "feedbackRequired": "An accepted review of the preceding Crust run is required first.",
               "inactive": "This Role cannot be activated or searched in its current lifecycle state.",
               "invalid": "The submitted request is invalid. Reload and try again.",
               "notFound": "This Role is no longer available.",
+              "retryUnavailable": "This exact run generation is not eligible for Retry missing.",
+              "terminal": "This run is already terminal. Reload to see its final state.",
               "unavailable": "Sourcing is temporarily unavailable. No provider call was made."
             }
           }

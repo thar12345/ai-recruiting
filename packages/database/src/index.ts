@@ -56,6 +56,11 @@ export {
   type SourcingEvaluationRepository,
 } from "./sourcing-evaluation-repository.ts";
 export {
+  createSourcingBatchRepository,
+  type SourcingBatchQueryExecutor,
+  type SourcingBatchRepository,
+} from "./sourcing-batch-repository.ts";
+export {
   createSourcingSearchRepository,
   type IngestSourcingSearchReceiptChunkInput,
   type IngestSourcingSearchReceiptChunkResult,

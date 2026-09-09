@@ -23,6 +23,7 @@ export type RegisterSourcingRunWorkflowInput = Readonly<{
 export type RegisterSourcingRunWorkflowResult =
   | Readonly<{
       outcome: "registered" | "replayed";
+      completionRevision: number;
       generation: number;
     }>
   | Readonly<{
@@ -170,7 +171,7 @@ export function createSourcingSearchRepository(
   return Object.freeze({
     async registerSourcingRunWorkflow(input) {
       const value = result(
-        await execute`select private.register_sourcing_run_workflow(
+        await execute`select private.register_sourcing_run_workflow_v2(
         ${input.sourcingRunId}::uuid, ${input.expectedCompanyId}::uuid,
         ${input.expectedRoleId}::uuid, ${input.outboxEventId}::uuid,
         ${input.workflowRunId}::text, ${input.correlationId}::uuid
@@ -186,9 +187,15 @@ export function createSourcingSearchRepository(
       if (outcome !== "registered" && outcome !== "replayed")
         return { outcome };
       const generation = integer(value.generation);
-      if (generation === null || generation < 1)
+      const completionRevision = integer(value.completionRevision);
+      if (
+        generation === null ||
+        generation < 1 ||
+        completionRevision === null ||
+        completionRevision < 1
+      )
         throw new Error("Invalid Sourcing Search workflow generation.");
-      return Object.freeze({ generation, outcome });
+      return Object.freeze({ completionRevision, generation, outcome });
     },
 
     async reserveSourcingSearchAttempt(input) {

@@ -84,7 +84,7 @@ select ok(not pg_catalog.has_table_privilege(
 select ok(
   pg_catalog.has_function_privilege(
     'provena_worker',
-    'private.claim_sourcing_candidate_evaluation(uuid,bigint,uuid,uuid,integer,jsonb,text,integer)',
+    'private.claim_sourcing_candidate_evaluation(uuid,bigint,bigint,uuid,uuid,integer,jsonb,text,integer)',
     'EXECUTE'
   ) and pg_catalog.has_function_privilege(
     'provena_worker',
@@ -96,14 +96,14 @@ select ok(
     'EXECUTE'
   ) and not pg_catalog.has_function_privilege(
     'provena_web',
-    'private.claim_sourcing_candidate_evaluation(uuid,bigint,uuid,uuid,integer,jsonb,text,integer)',
+    'private.claim_sourcing_candidate_evaluation(uuid,bigint,bigint,uuid,uuid,integer,jsonb,text,integer)',
     'EXECUTE'
   ),
   'claim, settle and exact acknowledgement are worker-only'
 );
 
 select ok(
-  pg_catalog.has_function_privilege(
+  not pg_catalog.has_function_privilege(
     'provena_web',
     'private.authorize_sourcing_evaluation_replacement(uuid,uuid,uuid,bigint,text,uuid,uuid)',
     'EXECUTE'
@@ -116,7 +116,7 @@ select ok(
     'private.load_sourcing_candidate_evaluation(uuid,uuid,uuid,uuid)',
     'EXECUTE'
   ),
-  'only the web application role receives replacement and protected read doors'
+  'the web role reads protected scoring while per-work replacement is internal'
 );
 
 select ok(not exists(
@@ -194,9 +194,9 @@ select is((
   'attempt ownership survives an explicitly authorized work generation advance');
 
 select ok(pg_catalog.pg_get_functiondef(
-  'private.settle_sourcing_candidate_evaluation(uuid,uuid,text,jsonb,text,jsonb,text,text)'::regprocedure
+  'private.settle_sourcing_candidate_evaluation_a508(uuid,uuid,text,jsonb,text,jsonb,text,text)'::regprocedure
   ) like '%actual_currency_minor:=(actual_micro+9999)/10000%',
-  'generic ai_runs cost is rounded to USD cents, not confused with milli-USD');
+  'the retained settlement body rounds generic ai_runs cost to USD cents');
 
 reset role;
 set local session_replication_role=replica;
@@ -280,14 +280,15 @@ insert into app.sourcing_evaluation_work_items(
   contact_safety_check_id,work_generation,status,scoring_policy_version,
   thresholds_version,scoring_cost_policy_id,reserved_scoring_milli_credits,
   correlation_id,scoring_prompt_version_id,scoring_prompt_schema_hash,
-  scoring_prompt_template_checksum,authorized_scoring_milli_usd
+  scoring_prompt_template_checksum,authorized_scoring_milli_usd,
+  registered_completion_revision
 ) select
   pg_temp.a508_id(110),pg_temp.a508_id(100),pg_temp.a508_id(60),
   pg_temp.a508_id(30),pg_temp.a508_id(20),pg_temp.a508_id(40),
   pg_temp.a508_id(70),pg_temp.a508_id(80),pg_temp.a508_id(50),
   pg_temp.a508_id(90),1,'processing',1,1,policy_row.id,176,
   pg_temp.a508_id(99),policy_row.prompt_version_id,
-  policy_row.prompt_schema_hash,policy_row.prompt_template_checksum,176
+  policy_row.prompt_schema_hash,policy_row.prompt_template_checksum,176,1
 from app.sourcing_scoring_cost_policies policy_row
 where policy_row.id='openai-gpt-5.6-terra-2026-09-09-v1';
 
@@ -499,6 +500,8 @@ select is((
 )->>'outcome','failed',
   'the protected read exposes closed failed work state');
 
+reset role;
+set local role provena_migrator;
 create temporary table a508_authorization on commit drop as
 select private.authorize_sourcing_evaluation_replacement(
   pg_temp.a508_id(10),pg_temp.a508_id(1),pg_temp.a508_id(110),1,
@@ -573,14 +576,15 @@ insert into app.sourcing_evaluation_work_items(
   contact_safety_check_id,work_generation,status,scoring_policy_version,
   thresholds_version,scoring_cost_policy_id,reserved_scoring_milli_credits,
   correlation_id,scoring_prompt_version_id,scoring_prompt_schema_hash,
-  scoring_prompt_template_checksum,authorized_scoring_milli_usd
+  scoring_prompt_template_checksum,authorized_scoring_milli_usd,
+  registered_completion_revision
 ) select
   pg_temp.a508_id(162),pg_temp.a508_id(161),pg_temp.a508_id(160),
   pg_temp.a508_id(30),pg_temp.a508_id(20),pg_temp.a508_id(40),
   pg_temp.a508_id(70),pg_temp.a508_id(80),pg_temp.a508_id(50),
   pg_temp.a508_id(90),1,'processing',1,1,policy_row.id,176,
   pg_temp.a508_id(163),policy_row.prompt_version_id,
-  policy_row.prompt_schema_hash,policy_row.prompt_template_checksum,176
+  policy_row.prompt_schema_hash,policy_row.prompt_template_checksum,176,1
 from app.sourcing_scoring_cost_policies policy_row
 where policy_row.id='openai-gpt-5.6-terra-2026-09-09-v1';
 insert into app.ai_runs(

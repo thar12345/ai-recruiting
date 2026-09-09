@@ -4,6 +4,7 @@ import type {
   CandidateScorer,
   CandidateScoringOutcome,
   ExactSourcingEvaluationWorkInput,
+  ExecuteSourcingEvaluationCommand,
   SourcingEvaluationStore,
 } from "../src/sourcing-evaluation.ts";
 import { executeSourcingEvaluation } from "../src/sourcing-evaluation.ts";
@@ -178,6 +179,7 @@ function fixture() {
       { scorer, store },
       {
         correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
         expectedGeneration: 1,
         workItemId: ids.work,
       },
@@ -199,6 +201,7 @@ describe("executeSourcingEvaluation", () => {
     expect(f.claim).toHaveBeenCalledTimes(1);
     expect(f.claim.mock.calls[0]![0]).toMatchObject({
       estimatedInputTokens: expect.any(Number),
+      expectedDeliveryOrdinal: 0,
       inputManifest: {
         evaluationInput: {
           criteria: [{ id: "outbound_sales" }],
@@ -248,6 +251,7 @@ describe("executeSourcingEvaluation", () => {
       },
       {
         correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
         expectedGeneration: 1,
         workItemId: ids.work,
       },
@@ -342,5 +346,35 @@ describe("executeSourcingEvaluation", () => {
     expect(f.claim).not.toHaveBeenCalled();
     expect(f.mark).not.toHaveBeenCalled();
     expect(f.score).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed delivery ordinals and extra private command data", async () => {
+    const f = fixture();
+    await expect(
+      executeSourcingEvaluation(
+        {
+          scorer: { configured: true, provider: "openai", score: f.score },
+          store: {
+            claimSourcingEvaluation: f.claim,
+            loadSourcingEvaluationAttemptState: f.state,
+            loadSourcingEvaluationInput: f.load,
+            markSourcingEvaluationCalling: f.mark,
+            settleSourcingEvaluation: f.settle,
+          },
+        },
+        {
+          correlationId: ids.correlation,
+          expectedDeliveryOrdinal: -1,
+          expectedGeneration: 1,
+          workItemId: ids.work,
+          profile: "private sentinel",
+        } as ExecuteSourcingEvaluationCommand,
+        {
+          claimToken: () => ids.claim,
+          now: () => new Date("2026-09-09T14:00:00Z"),
+        },
+      ),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    expect(f.load).not.toHaveBeenCalled();
   });
 });

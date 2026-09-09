@@ -14,6 +14,7 @@ import { testUuid } from "@provena/testkit";
 
 import {
   createExecuteSourcingRun,
+  fanOutPersistedSourcingEvaluations,
   type SourcingRunExecutionStore,
   unavailableSourcingExecutionFailure,
 } from "./execute-sourcing-run";
@@ -63,6 +64,7 @@ function store(
 ): SourcingRunExecutionStore {
   return {
     registerSourcingRunWorkflow: vi.fn(async () => ({
+      completionRevision: 1,
       generation: 1,
       outcome: "registered" as const,
     })),
@@ -130,6 +132,28 @@ function store(
       schemaVersion: 1 as const,
       sourcingRunId: event.data.recordId,
     })),
+    loadSourcingEvaluationDeliveryPage: vi.fn(async () => ({
+      completionRevision: 1,
+      deliveries: [],
+      nextWorkItemId: null,
+      outcome: "ready" as const,
+    })),
+    reserveSourcingEvaluationDelivery: vi.fn(async (target) => ({
+      outcome: "reserved" as const,
+      reservation: target,
+    })),
+    acknowledgeSourcingEvaluationDelivery: vi.fn(async () => ({
+      outcome: "acknowledged" as const,
+    })),
+    markSourcingEvaluationDeliveryFailed: vi.fn(async () => ({
+      outcome: "dead_lettered" as const,
+    })),
+    reconcileSourcingRun: vi.fn(async () => ({
+      completionRevision: 1,
+      countsChecksum: null,
+      outcome: "reconciled" as const,
+      status: "evaluating" as const,
+    })),
     ...overrides,
   };
 }
@@ -186,6 +210,15 @@ describe("sourcing Run executor", () => {
       advancedCount: 20,
       eligibleCount: 80,
       evaluationWorkCount: 80,
+      evaluationDeliveryCount: 0,
+      evaluationDeliveries: {
+        accepted: 0,
+        acceptedAckUnknown: 0,
+        acknowledged: 0,
+        stale: 0,
+        terminal: 0,
+        unavailable: 0,
+      },
       excludedCount: 40,
       ingestedCount: 119,
       outcome: "completed",
@@ -193,6 +226,7 @@ describe("sourcing Run executor", () => {
       remainingCount: 0,
       returnedCount: 120,
       runId: event.data.recordId,
+      runState: "evaluating",
     });
     expect(professionalSearch.search).toHaveBeenCalledTimes(1);
     expect(
@@ -274,6 +308,15 @@ describe("sourcing Run executor", () => {
       advancedCount: 20,
       eligibleCount: 80,
       evaluationWorkCount: 80,
+      evaluationDeliveryCount: 0,
+      evaluationDeliveries: {
+        accepted: 0,
+        acceptedAckUnknown: 0,
+        acknowledged: 0,
+        stale: 0,
+        terminal: 0,
+        unavailable: 0,
+      },
       excludedCount: 40,
       ingestedCount: 118,
       outcome: "completed",
@@ -281,6 +324,7 @@ describe("sourcing Run executor", () => {
       remainingCount: 0,
       returnedCount: 120,
       runId: event.data.recordId,
+      runState: "evaluating",
     });
     expect(professionalSearch.search).not.toHaveBeenCalled();
     expect(
@@ -449,6 +493,60 @@ describe("sourcing Run executor", () => {
     expect(
       executionStore.ingestSourcingSearchReceiptChunk,
     ).not.toHaveBeenCalled();
+  });
+
+  it("fans a 300-result batch out in six persisted pages of at most fifty", async () => {
+    const targets = Array.from({ length: 300 }, (_, index) => ({
+      correlationId: event.data.correlationId,
+      deliveryOrdinal: 0,
+      generation: 1,
+      roleId: event.data.roleId,
+      sourcingRunId: event.data.recordId,
+      workItemId: testUuid(100 + index),
+    }));
+    let page = 0;
+    const executionStore = store({
+      loadSourcingEvaluationDeliveryPage: vi.fn(async () => {
+        const deliveries = targets.slice(page * 50, page * 50 + 50);
+        page += 1;
+        return {
+          completionRevision: 1,
+          deliveries,
+          nextWorkItemId:
+            page < 6 ? (deliveries.at(-1)?.workItemId ?? null) : null,
+          outcome: "ready" as const,
+        };
+      }),
+    });
+    const sendEvent = vi.fn(async () => undefined);
+    const steps = {
+      run: vi.fn(async (_id: string, operation: () => Promise<unknown>) =>
+        operation(),
+      ),
+      sendEvent,
+    };
+
+    await expect(
+      fanOutPersistedSourcingEvaluations(executionStore, steps, {
+        completionRevision: 1,
+        correlationId: event.data.correlationId,
+        roleId: event.data.roleId,
+        sourcingRunId: event.data.recordId,
+      }),
+    ).resolves.toMatchObject({
+      counts: { acknowledged: 300, unavailable: 0 },
+      deliveredCount: 300,
+      outcome: "completed",
+    });
+    expect(
+      executionStore.loadSourcingEvaluationDeliveryPage,
+    ).toHaveBeenCalledTimes(6);
+    expect(sendEvent).toHaveBeenCalledTimes(300);
+    expect(
+      vi
+        .mocked(executionStore.loadSourcingEvaluationDeliveryPage)
+        .mock.calls.every(([command]) => command.maximumRows === 50),
+    ).toBe(true);
   });
 
   it("keeps malformed failure payloads content-free", () => {

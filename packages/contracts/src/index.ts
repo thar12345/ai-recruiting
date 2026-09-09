@@ -6,6 +6,11 @@ export {
   type CampaignMemberEnrichmentRequested,
 } from "./enrichment-events.ts";
 export {
+  sourcingResultEvaluateRequestedEventName,
+  sourcingResultEvaluateRequestedSchema,
+  type SourcingResultEvaluateRequested,
+} from "./sourcing-evaluation-events.ts";
+export {
   campaignCopyDraftJsonSchema,
   campaignCopyDraftOutputSchema,
   campaignCopyDraftStepSchema,

@@ -504,6 +504,19 @@ function databaseHandle(
     loadSourcingCandidateEvaluation: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingRunProgress: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingRunRetryQuote: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    retrySourcingRunMissing: vi
+      .fn()
+      .mockResolvedValue({ outcome: "forbidden" }),
+    closeSourcingRunWithFailures: vi
+      .fn()
+      .mockResolvedValue({ outcome: "forbidden" }),
+    cancelSourcingRun: vi.fn().mockResolvedValue({ outcome: "forbidden" }),
     loadSourcingEvaluationInput: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
@@ -519,6 +532,25 @@ function databaseHandle(
     loadSourcingEvaluationAttemptState: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    loadSourcingEvaluationDeliveryPage: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    reserveSourcingEvaluationDelivery: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    acknowledgeSourcingEvaluationDelivery: vi
+      .fn()
+      .mockResolvedValue({ outcome: "stale" }),
+    markSourcingEvaluationDeliveryFailed: vi
+      .fn()
+      .mockResolvedValue({ outcome: "stale" }),
+    recoverSourcingWork: vi.fn().mockResolvedValue({
+      deliveryReservations: [],
+      receiptRuns: [],
+      runsExamined: 0,
+      workItemsExamined: 0,
+    }),
+    reconcileSourcingRun: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
   } satisfies Database;
 }
 

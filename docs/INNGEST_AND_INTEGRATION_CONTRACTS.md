@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, the exact A5 sourcing dispatcher, Role Brain, Company Brain, Strategy, campaign-copy, Contact-enrichment, Role-sending, bounded Sourcing Search/safe-surfacing, and the provider-neutral single-candidate scoring operation are implemented or registered at their documented boundary. `dispatch-a5-sourcing-outbox-v1` alone claims A5 sourcing events, and `execute-sourcing-run-v1` consumes the persisted Run request through a two-phase paid-call fence, durable normalized receipt, deterministic ingestion and safety-surfacing chunks of at most 50 rows. Professional Search remains unavailable in production before A5-14/A5-15, and the A5 scorer remains behind an inactive prompt plus an independent default-off gate. The A5-09 evaluation event, batch fanout and recovery are not registered yet. These changes made no provider call. The remaining provider activation, batch recovery, expansion, import, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, the exact A5 sourcing dispatcher, Role Brain, Company Brain, Strategy, campaign-copy, Contact-enrichment, Role-sending, bounded Sourcing Search/safe-surfacing, and durable Candidate-scoring batch delivery/recovery are implemented or registered at their documented boundary. `dispatch-a5-sourcing-outbox-v1` alone claims A5 business intent, `execute-sourcing-run-v1` consumes the persisted Run request through a two-phase paid-call fence and durable receipt, `evaluate-sourcing-result-v1` consumes strict persisted delivery identities, and `recover-a5-sourcing-v1` resumes bounded existing work without granting paid permission. Professional Search remains unavailable in production before A5-14/A5-15, and the A5 scorer remains behind an inactive prompt plus an independent default-off gate. These changes made no provider call. The remaining provider activation, expansion, import, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
 **Last updated:** September 10, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -55,8 +55,7 @@ atomically opens a net-new Candidacy, its first state event and one pinned
 evaluation work intent. Identity conflicts that cannot select one Person stay
 as immutable receipt/quarantine evidence and appear only through the protected
 non-reviewable projection. No profile, message or suppression payload crosses
-an Inngest step. The evaluation event and batch-scoring worker remain owned by
-A5-09.
+an Inngest step.
 The worker-only admission read rechecks current suppression before future paid
 scoring. A proof-bound Member override can continue only the latest completed
 Run under its remaining server-priced scoring allowance; it cannot grant a
@@ -76,8 +75,30 @@ Candidate projection together. Unknown usage/cost remains unknown rather than
 zero. Suppression arriving during the call may retain usage/evaluation evidence
 but cannot create a reviewable projection. The reviewed prompt is inactive and
 `A5_CANDIDATE_SCORING_AI_ENABLED` defaults off; tests inject responses, and no
-provider or Crust endpoint is called by this slice. A5-09 owns delivery
-ordinals, parent fanout, transport recovery and Run reconciliation.
+provider or Crust endpoint is called by this slice.
+
+A5-09 registers the strict `provena/sourcing-result.evaluate.requested.v1`
+child event and the evaluator at four total/two per Role with five transport
+retries. The parent reads durable work in pages of at most fifty, reserves a
+database delivery ordinal before using it in the SDK event/step identity, and
+acknowledges only after handoff. The child returns identifiers and closed state
+only; its sensitive step re-enters the A5-08 admission fence, so a duplicate,
+retry or lost acknowledgement cannot buy another model call. Each child path
+reconciles its Run after a controlled settlement or failure.
+
+`recover-a5-sourcing-v1` runs every two minutes with concurrency one. Each pass
+examines at most one hundred Run/work rows and resumes only persisted receipt,
+surface, unacknowledged-delivery, expired-claim and reconciliation evidence.
+It cannot create business intent or authorize Search/model replacement. Run
+reconciliation derives complete counters from durable rows and appends an
+immutable completion revision with its checksum and coverage. Protected reads
+keep that historical completion separate from current suppression-filtered
+reviewability. Exact-state, explicitly confirmed Retry missing, Close with
+failures and Cancel commands preserve accepted work; Retry adds the immutable
+server-priced ceiling at most once per Run/result lifetime, Close records
+`partial_results_retained`, and terminal Runs cannot be reopened by late work.
+The A5-12 handoff is recorded unavailable rather than emitting an unowned
+expansion event.
 
 `provena/role-sending.setup.requested.v1` and
 `provena/role-sending.mailbox.requested.v1` are consumed with eight retries and
@@ -125,6 +146,8 @@ apps/workflows/src/
     ├── enrichment-delivery.ts
     ├── enrichment-recovery.ts
     ├── enrichment-connection-probe.ts
+    ├── a5-sourcing-recovery.ts
+    ├── evaluate-sourcing-result.ts
     ├── execute-sourcing-run.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
@@ -144,12 +167,13 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 37 registered functions contain the triggerless PII-free canary, the
+The 40 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, A4, and A5 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
 `enrich-campaign-member-v1`, their SDK-registered failure handlers,
 `enrich-publication-v1` without a failure handler, the bounded sourcing executor,
+the sourcing-result evaluator and bounded sourcing recovery,
 the Company Brain refresh scheduler,
 the merged inactive-campaign launch and ready-mailbox join workers, the release,
 enrollment-control, webhook-processing and redaction workers,
@@ -222,6 +246,8 @@ The exact registered function IDs are:
 - `execute-provider-command-v1` and `execute-provider-command-v1-failure`
 - `renew-sending-days-v1`
 - `execute-sourcing-run-v1` and `execute-sourcing-run-v1-failure`
+- `evaluate-sourcing-result-v1` and its SDK-registered failure handler
+- `recover-a5-sourcing-v1`
 
 This is a checked local/release contract, not evidence that these functions
 were synced to a hosted environment, that an A4 gate or enrichment capability
@@ -278,7 +304,7 @@ Initial registry:
 | `provena/strategy.generate.requested.v1`                          | Strategy generation request               | strategy generator          |
 | `provena/strategy-agent.respond.requested.v1`                     | Strategy agent turn `app.job_runs.id`     | strategy agent              |
 | `provena/sourcing-run.execute.requested.v1`                       | Sourcing Run                              | `execute-sourcing-run-v1`   |
-| `provena/sourcing-result.evaluate.requested.v1` (target)          | exact Run result work                     | sourcing evaluator          |
+| `provena/sourcing-result.evaluate.requested.v1`                   | exact Run result work                     | sourcing evaluator          |
 | `provena/candidate-import.execute.requested.v1` (target)          | exact candidate-import job                | import executor             |
 | `provena/strategy-expansion.generate.requested.v1` (target)       | exact thin-Run proposal job               | expansion generator         |
 | `provena/strategy-feedback-review.generate.requested.v1` (target) | exact pre-run feedback-review job         | feedback-review generator   |
@@ -299,8 +325,9 @@ operator task; they are never guessed or silently discarded.
 The five A5 event names above are the version-1 contract locked by A5-01. The
 Run-execute event is now produced by the protected A5-05 command, claimed only
 by the dedicated A5 dispatcher, and consumed by the registered A5-06 worker.
-The other four names remain targets with no producer or consumer until their
-owning tickets land. The registered executor is still provider-disabled in
+The result-evaluation event now has a database-reserved internal producer and
+registered consumer; the other three names remain targets with no producer or
+consumer until their owning tickets land. The registered executor is still provider-disabled in
 production composition, so no paid Crustdata Search request is reachable from
 product runtime before A5-14/A5-15.
 
@@ -324,7 +351,8 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                  |
 | `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                  |
 | `execute-sourcing-run-v1` (registered)          | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                  |
-| `evaluate-sourcing-result-v1` (target)          | exact Run-result event                              | bulk        | 5       | 4 total; 2 per Role                  |
+| `evaluate-sourcing-result-v1` (registered)      | exact Run-result event                              | bulk        | 5       | 4 total; 2 per Role                  |
+| `recover-a5-sourcing-v1` (registered)           | reconciliation wake plus `*/2 * * * *` cron         | recovery    | 8       | 1 per environment                    |
 | `execute-candidate-import-v1` (target)          | exact candidate-import event                        | bulk        | 5       | 4 total; 1 per Role                  |
 | `generate-strategy-expansion-v1` (target)       | exact thin-Run proposal event                       | bulk        | 5       | 2 total; 1 per Role                  |
 | `generate-strategy-feedback-review-v1` (target) | exact feedback-review event                         | bulk        | 5       | 2 total; 1 per Role                  |

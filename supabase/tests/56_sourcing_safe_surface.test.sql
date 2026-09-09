@@ -457,7 +457,8 @@ insert into app.sourcing_run_jobs(
   indexed_value_checks_checksum,scoring_cost_policy_id,
   scoring_maximum_milli_credits,initial_search_credit_ceiling_milli,
   authorized_search_credit_ceiling_milli,automatic_replacement_requests,
-  member_replacement_requests_maximum,work_generation
+  member_replacement_requests_maximum,work_generation,
+  authorized_scoring_ceiling_milli_usd,reserved_scoring_ceiling_milli_usd
 ) values (
   pg_temp.a507_id(501),pg_temp.a507_id(500),pg_temp.a507_id(30),
   pg_temp.a507_id(20),pg_temp.a507_id(510),pg_temp.a507_id(511),
@@ -469,7 +470,7 @@ insert into app.sourcing_run_jobs(
   'crust-person-search-2025-11-01.strategy-filters-v2',
   repeat('e',64),repeat('f',64),repeat('1',64),repeat('2',64),0,5000,
   100,1,'{}',repeat('3',64),'{}',repeat('4',64),'[]',repeat('5',64),
-  'openai-gpt-5.6-terra-2026-09-09-v1',17600,1000,1000,0,1,1
+  'openai-gpt-5.6-terra-2026-09-09-v1',17600,1000,1000,0,1,1,17600,0
 );
 insert into app.sourcing_search_receipts(
   id,sourcing_run_id,job_run_id,provider_attempt_id,

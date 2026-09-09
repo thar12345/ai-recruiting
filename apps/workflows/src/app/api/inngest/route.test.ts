@@ -174,7 +174,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 37,
+      function_count: 40,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -210,7 +210,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the thirty-four function ids the deploy workflows assert", async () => {
+  it("registers exactly the thirty-seven function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -250,6 +250,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
+        ["provena-workflows-evaluate-sourcing-result-v1", 1],
+        ["provena-workflows-evaluate-sourcing-result-v1-failure", 1],
         ["provena-workflows-execute-provider-command-v1", 1],
         ["provena-workflows-execute-provider-command-v1-failure", 1],
         ["provena-workflows-execute-sourcing-run-v1", 1],
@@ -270,6 +272,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
+        ["provena-workflows-recover-a5-sourcing-v1", 2],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],

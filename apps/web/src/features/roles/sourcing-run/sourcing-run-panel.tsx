@@ -1,16 +1,27 @@
 "use client";
 
-import { useActionState, useEffect, useId, useState } from "react";
+import {
+  useActionState,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 
 import type { ExactSourcingStrategyIdentity } from "@provena/contracts/browser";
 import {
   AlertCircleIcon,
+  BanIcon,
   CheckCircle2Icon,
   Clock3Icon,
   LoaderCircleIcon,
   PlayIcon,
   PowerIcon,
   RefreshCwIcon,
+  RotateCcwIcon,
+  TriangleAlertIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -38,6 +49,8 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -48,11 +61,18 @@ import {
 } from "@/components/ui/select";
 import {
   activateRoleForSourcingAction,
+  cancelSourcingRunAction,
+  closeSourcingRunWithFailuresAction,
   requestSourcingRunAction,
+  retrySourcingRunMissingAction,
 } from "@/features/roles/sourcing-run/sourcing-run-actions";
-import { idleSourcingRunActionState } from "@/features/roles/sourcing-run/sourcing-run-action-state";
+import {
+  idleSourcingRunActionState,
+  type SourcingRunActionState,
+} from "@/features/roles/sourcing-run/sourcing-run-action-state";
 import type {
   SourcingRunPanelState,
+  SourcingRunLifecycleControlView,
   SourcingRunSummaryView,
 } from "@/features/roles/sourcing-run/sourcing-run-state";
 
@@ -62,6 +82,135 @@ const activeStatuses = new Set([
   "evaluating",
   "partially_completed",
 ]);
+
+function normalizedLifecycleReason(value: string) {
+  const normalized = value.normalize("NFC").trim();
+  return normalized.length >= 1 && normalized.length <= 500 ? normalized : null;
+}
+
+function ExactRunControlInputs({
+  idempotencyKey,
+  lifecycle,
+  quoteChecksum,
+  reason,
+  roleId,
+  runId,
+}: Readonly<{
+  idempotencyKey: string;
+  lifecycle: SourcingRunLifecycleControlView;
+  quoteChecksum?: string;
+  reason: string;
+  roleId: string;
+  runId: string;
+}>) {
+  return (
+    <>
+      <input
+        name="expectedCompletionRevision"
+        type="hidden"
+        value={lifecycle.expectedCompletionRevision}
+      />
+      <input
+        name="expectedGeneration"
+        type="hidden"
+        value={lifecycle.expectedGeneration}
+      />
+      <input
+        name="expectedProgressChecksum"
+        type="hidden"
+        value={lifecycle.expectedProgressChecksum}
+      />
+      {quoteChecksum === undefined ? null : (
+        <input
+          name="expectedQuoteChecksum"
+          type="hidden"
+          value={quoteChecksum}
+        />
+      )}
+      <input name="confirmed" type="hidden" value="true" />
+      <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
+      <input name="reason" type="hidden" value={reason} />
+      <input name="roleId" type="hidden" value={roleId} />
+      <input name="sourcingRunId" type="hidden" value={runId} />
+    </>
+  );
+}
+
+function LifecycleReasonField({
+  id,
+  onChange,
+  value,
+}: Readonly<{
+  id: string;
+  onChange: (value: string) => void;
+  value: string;
+}>) {
+  const t = useTranslations("Product.Role.sourcing.live");
+  const normalized = normalizedLifecycleReason(value);
+  const helpId = `${id}-help`;
+  const errorId = `${id}-error`;
+  return (
+    <Field data-invalid={normalized === null}>
+      <FieldLabel htmlFor={id}>{t("lifecycle.reasonLabel")}</FieldLabel>
+      <Textarea
+        aria-describedby={`${helpId}${normalized === null ? ` ${errorId}` : ""}`}
+        aria-invalid={normalized === null}
+        autoComplete="off"
+        id={id}
+        maxLength={500}
+        onChange={(event) => onChange(event.target.value)}
+        required
+        value={value}
+      />
+      <FieldDescription id={helpId}>
+        {t("lifecycle.reasonDescription")}
+      </FieldDescription>
+      {normalized === null ? (
+        <p className="type-caption text-destructive" id={errorId}>
+          {t("lifecycle.reasonError")}
+        </p>
+      ) : null}
+    </Field>
+  );
+}
+
+function DialogActionError({
+  state,
+}: Readonly<{ state: SourcingRunActionState }>) {
+  const t = useTranslations("Product.Role.sourcing.live");
+  if (state.status !== "error") return null;
+  return (
+    <Alert variant="destructive">
+      <AlertCircleIcon aria-hidden="true" />
+      <AlertTitle>{t("actionError.title")}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-1">
+        <span>{t(`actionError.errors.${actionErrorKey(state.code)}`)}</span>
+        <span className="font-mono type-caption break-all">
+          {t("actionError.correlation", { id: state.correlationId })}
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function RetryUnconfirmed({
+  state,
+}: Readonly<{ state: SourcingRunActionState }>) {
+  const t = useTranslations("Product.Role.sourcing.live");
+  if (state.status !== "unconfirmed") return null;
+  return (
+    <Alert variant="warning">
+      <TriangleAlertIcon aria-hidden="true" />
+      <AlertTitle>{t("lifecycle.retry.unconfirmed.title")}</AlertTitle>
+      <AlertDescription className="flex flex-col gap-1">
+        <span>{t("lifecycle.retry.unconfirmed.description")}</span>
+        <span className="font-mono type-caption break-all">
+          {t("actionError.correlation", { id: state.correlationId })}
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
 
 function ExactStrategyInputs({
   strategy,
@@ -117,14 +266,39 @@ function actionErrorKey(code: string) {
   const keys = {
     account_not_ready: "accountNotReady",
     active_exists: "activeExists",
+    budget_exhausted: "budgetExhausted",
     conflict: "conflict",
     feedback_required: "feedbackRequired",
     inactive: "inactive",
     invalid: "invalid",
     not_found: "notFound",
+    retry_unavailable: "retryUnavailable",
+    terminal: "terminal",
     unavailable: "unavailable",
   } as const;
   return keys[code as keyof typeof keys] ?? "unavailable";
+}
+
+function failureMessageKey(code: string | null) {
+  const keys = {
+    budget_exhausted: "budgetExhausted",
+    cancelled: "cancelled",
+    cancelled_by_member: "cancelled",
+    closed_with_failures: "partialResultsRetained",
+    configuration_unavailable: "configurationUnavailable",
+    dispatch_failed: "dispatchFailed",
+    invalid_evidence: "invalidEvidence",
+    invalid_output: "invalidOutput",
+    lifecycle_stopped: "lifecycleStopped",
+    partial_results_retained: "partialResultsRetained",
+    provider_refused: "providerRefused",
+    provider_timeout: "providerTimeout",
+    retries_exhausted: "retriesExhausted",
+    scoring_incomplete: "scoringIncomplete",
+  } as const;
+  return code === null
+    ? "unknown"
+    : (keys[code as keyof typeof keys] ?? "unknown");
 }
 
 function statusVariant(status: SourcingRunSummaryView["status"]) {
@@ -136,49 +310,170 @@ function statusVariant(status: SourcingRunSummaryView["status"]) {
 function RunSummary({ run }: Readonly<{ run: SourcingRunSummaryView }>) {
   const t = useTranslations("Product.Role.sourcing.live");
   const format = useFormatter();
+  const unknownCost =
+    run.cost.search.unknownMaximumMilliCredits > 0 ||
+    run.cost.scoring.unknownMaximumMilliUsd > 0;
   return (
-    <div className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-4">
-      <div className="flex flex-col gap-1">
-        <span className="type-label text-muted-foreground">
-          {t("summary.run")}
-        </span>
-        <span>{t("summary.runNumber", { number: run.runNumber })}</span>
+    <div className="flex flex-col gap-4 rounded-lg border p-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="flex flex-col gap-1">
+          <span className="type-label text-muted-foreground">
+            {t("summary.run")}
+          </span>
+          <span>{t("summary.runNumber", { number: run.runNumber })}</span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="type-label text-muted-foreground">
+            {t("summary.status")}
+          </span>
+          <span>
+            <Badge variant={statusVariant(run.status)}>
+              {t(`statuses.${run.status}`)}
+            </Badge>
+          </span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="type-label text-muted-foreground">
+            {t("summary.generation")}
+          </span>
+          <span>
+            {t("summary.generationValue", { number: run.workGeneration })}
+          </span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="type-label text-muted-foreground">
+            {t("summary.completionRevision")}
+          </span>
+          <span>
+            {run.completion === null
+              ? t("summary.notCompleted")
+              : t("summary.completionRevisionValue", {
+                  number: run.completion.revision,
+                })}
+          </span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="type-label text-muted-foreground">
+            {t("summary.batch")}
+          </span>
+          <span>{format.number(run.requestedBatchSize)}</span>
+        </div>
+        <div className="flex flex-col gap-1">
+          <span className="type-label text-muted-foreground">
+            {t("summary.requested")}
+          </span>
+          <span>
+            {format.dateTime(new Date(run.createdAt), "shortDateTime")}
+          </span>
+        </div>
       </div>
-      <div className="flex flex-col gap-1">
-        <span className="type-label text-muted-foreground">
-          {t("summary.status")}
-        </span>
-        <span>
-          <Badge variant={statusVariant(run.status)}>
-            {t(`statuses.${run.status}`)}
-          </Badge>
-        </span>
+
+      <Separator />
+      <section aria-labelledby={`sourcing-run-${run.runId}-progress`}>
+        <h3 className="font-medium" id={`sourcing-run-${run.runId}-progress`}>
+          {t("summary.progressTitle")}
+        </h3>
+        <div className="mt-1 grid gap-1 text-sm text-muted-foreground">
+          <p>
+            {t("summary.resultProgress", {
+              distinct: run.progress.distinctResults,
+              eligible: run.progress.eligible,
+              excluded: run.progress.exclusions.total,
+              quarantined: run.progress.quarantined,
+              returned: run.progress.returned,
+              surfaced: run.progress.newlySurfaced,
+            })}
+          </p>
+          <p>
+            {t("summary.evaluationProgress", {
+              cancelled: run.progress.scoring.cancelled,
+              deadLettered: run.progress.scoring.deadLettered,
+              failed: run.progress.scoring.failed,
+              pending: run.progress.scoring.pending,
+              processing: run.progress.scoring.processing,
+              succeeded: run.progress.scoring.succeeded,
+            })}
+          </p>
+          <p className="type-caption">
+            {run.countsProvisional
+              ? t("summary.progressProvisional")
+              : t("summary.progressSettled")}
+          </p>
+          <p>
+            {t("summary.tierProgress", {
+              tier1: run.progress.tier1,
+              tier2: run.progress.tier2,
+              tier3: run.progress.tier3,
+              qualified: run.progress.qualified,
+              limitedEvidence: run.progress.limitedEvidence,
+              manualReview: run.progress.manualReview,
+            })}
+          </p>
+        </div>
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <section aria-labelledby={`sourcing-run-${run.runId}-reviewability`}>
+          <h3
+            className="font-medium"
+            id={`sourcing-run-${run.runId}-reviewability`}
+          >
+            {t("summary.reviewabilityTitle")}
+          </h3>
+          <p className="mt-1 text-sm">
+            {t("summary.reviewability", run.currentReviewability)}
+          </p>
+          <p className="mt-1 type-caption text-muted-foreground">
+            {t("summary.reviewabilityNote")}
+          </p>
+        </section>
+        <section aria-labelledby={`sourcing-run-${run.runId}-cost`}>
+          <h3 className="font-medium" id={`sourcing-run-${run.runId}-cost`}>
+            {t("summary.costTitle")}
+          </h3>
+          <div className="mt-1 grid gap-1 text-sm text-muted-foreground">
+            <p>
+              {t("summary.searchCost", {
+                actual: run.cost.search.measuredMilliCredits,
+                authorized: run.cost.search.authorizedMilliCredits,
+              })}
+            </p>
+            <p>
+              {t("summary.scoringCost", {
+                actual: run.cost.scoring.measuredMilliUsd,
+                authorized: run.cost.scoring.authorizedMilliUsd,
+                reserved: run.cost.scoring.reservedMilliUsd,
+              })}
+            </p>
+            <p>
+              {unknownCost
+                ? t("summary.unknownCost", {
+                    scoring: run.cost.scoring.unknownMaximumMilliUsd,
+                    search: run.cost.search.unknownMaximumMilliCredits,
+                  })
+                : t("summary.knownCost")}
+            </p>
+          </div>
+        </section>
       </div>
-      <div className="flex flex-col gap-1">
-        <span className="type-label text-muted-foreground">
-          {t("summary.batch")}
-        </span>
-        <span>{format.number(run.requestedBatchSize)}</span>
-      </div>
-      <div className="flex flex-col gap-1">
-        <span className="type-label text-muted-foreground">
-          {t("summary.requested")}
-        </span>
-        <span>{format.dateTime(new Date(run.createdAt), "shortDateTime")}</span>
-      </div>
+
       {run.status === "completed" ? (
-        <div className="col-span-full text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {t("summary.completed", {
             netNew: run.netNewCount,
             qualified: run.qualifiedCount,
             returned: run.returnedCount,
           })}
-        </div>
-      ) : null}
-      {run.failed ? (
-        <p className="col-span-full text-sm text-muted-foreground">
-          {t("summary.failed")}
         </p>
+      ) : null}
+      {run.failed || run.status === "failed" || run.status === "cancelled" ? (
+        <Alert variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("failure.title")}</AlertTitle>
+          <AlertDescription>
+            {t(`failure.codes.${failureMessageKey(run.failureCode)}`)}
+          </AlertDescription>
+        </Alert>
       ) : null}
     </div>
   );
@@ -203,20 +498,35 @@ export function SourcingRunPanelSkeleton() {
 
 export function SourcingRunPanel({
   activationIdempotencyKey,
+  cancelIdempotencyKey,
+  closeIdempotencyKey,
   initialState,
+  retryIdempotencyKey,
   roleId,
   runIdempotencyKey,
 }: Readonly<{
   activationIdempotencyKey: string;
+  cancelIdempotencyKey: string;
+  closeIdempotencyKey: string;
   initialState: SourcingRunPanelState;
+  retryIdempotencyKey: string;
   roleId: string;
   runIdempotencyKey: string;
 }>) {
   const t = useTranslations("Product.Role.sourcing.live");
   const router = useRouter();
+  const cancelReasonId = useId();
+  const closeReasonId = useId();
+  const retryReasonId = useId();
   const timezoneId = useId();
   const [activationOpen, setActivationOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [closeOpen, setCloseOpen] = useState(false);
   const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const [retryOpen, setRetryOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [closeReason, setCloseReason] = useState("");
+  const [retryReason, setRetryReason] = useState("");
   const [batchSize, setBatchSize] = useState(
     String(initialState.policy.defaultBatchSize),
   );
@@ -229,28 +539,87 @@ export function SourcingRunPanel({
     requestSourcingRunAction,
     idleSourcingRunActionState,
   );
+  const [retryState, retryAction, retryPending] = useActionState(
+    retrySourcingRunMissingAction,
+    idleSourcingRunActionState,
+  );
+  const [closeState, closeAction, closePending] = useActionState(
+    closeSourcingRunWithFailuresAction,
+    idleSourcingRunActionState,
+  );
+  const [cancelState, cancelAction, cancelPending] = useActionState(
+    cancelSourcingRunAction,
+    idleSourcingRunActionState,
+  );
+  const [refreshPending, startRefresh] = useTransition();
+  const refreshInFlight = useRef(false);
   const run =
     initialState.summary.status === "loaded" ? initialState.summary.run : null;
+  const lifecycle =
+    initialState.summary.status === "loaded"
+      ? initialState.summary.controls
+      : null;
   const activeRun = run !== null && activeStatuses.has(run.status);
+  const normalizedCancelReason = normalizedLifecycleReason(cancelReason);
+  const normalizedCloseReason = normalizedLifecycleReason(closeReason);
+  const normalizedRetryReason = normalizedLifecycleReason(retryReason);
+  const mutationPending =
+    activationPending ||
+    runPending ||
+    retryPending ||
+    closePending ||
+    cancelPending;
+  const a5DialogOpen =
+    (activationOpen && activationState.status !== "success") ||
+    (confirmationOpen && runState.status !== "success") ||
+    (retryOpen && retryState.status !== "success") ||
+    (closeOpen && closeState.status !== "success") ||
+    (cancelOpen && cancelState.status !== "success");
+
+  const refreshPanel = useCallback(() => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    startRefresh(() => router.refresh());
+  }, [router]);
 
   useEffect(() => {
-    if (activationState.status === "success" || runState.status === "success") {
-      router.refresh();
+    if (!refreshPending) refreshInFlight.current = false;
+  }, [refreshPending]);
+
+  useEffect(() => {
+    if (
+      activationState.status === "success" ||
+      runState.status === "success" ||
+      retryState.status === "success" ||
+      closeState.status === "success" ||
+      cancelState.status === "success"
+    ) {
+      refreshPanel();
     }
-  }, [activationState.status, router, runState.status]);
+  }, [
+    activationState.status,
+    cancelState.status,
+    closeState.status,
+    refreshPanel,
+    retryState.status,
+    runState.status,
+  ]);
 
   useEffect(() => {
     if (!activeRun) return;
     const interval = window.setInterval(() => {
       if (
         document.visibilityState === "visible" &&
-        document.querySelector('[role="dialog"]') === null
+        !mutationPending &&
+        !a5DialogOpen &&
+        !refreshInFlight.current &&
+        document.querySelector('[role="dialog"],[role="alertdialog"]') === null
       ) {
-        router.refresh();
+        refreshPanel();
       }
     }, 5_000);
     return () => window.clearInterval(interval);
-  }, [activeRun, router]);
+  }, [activeRun, a5DialogOpen, mutationPending, refreshPanel]);
 
   const batch = Number(batchSize);
   const milliCredits = initialState.policy.searchMilliCreditsPerProfile * batch;
@@ -266,7 +635,7 @@ export function SourcingRunPanel({
     !controls.executionAvailable ||
     feedbackBlocked ||
     activeRun ||
-    runPending ||
+    mutationPending ||
     runState.status === "success";
 
   return (
@@ -385,6 +754,63 @@ export function SourcingRunPanel({
           </div>
         )}
 
+        {run !== null && lifecycle !== null && activeRun ? (
+          <section
+            aria-labelledby="sourcing-run-lifecycle-title"
+            className="flex flex-col gap-3 rounded-lg border p-4"
+          >
+            <div>
+              <h3 className="font-medium" id="sourcing-run-lifecycle-title">
+                {t("lifecycle.title")}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {t("lifecycle.description")}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={
+                  lifecycle.retryMissing.status !== "eligible" ||
+                  mutationPending
+                }
+                onClick={() => setRetryOpen(true)}
+                type="button"
+              >
+                <RotateCcwIcon aria-hidden="true" data-icon="inline-start" />
+                {t("lifecycle.retry.open")}
+              </Button>
+              <Button
+                disabled={!lifecycle.canCloseWithFailures || mutationPending}
+                onClick={() => setCloseOpen(true)}
+                type="button"
+                variant="outline"
+              >
+                <TriangleAlertIcon
+                  aria-hidden="true"
+                  data-icon="inline-start"
+                />
+                {t("lifecycle.close.open")}
+              </Button>
+              <Button
+                disabled={!lifecycle.canCancel || mutationPending}
+                onClick={() => setCancelOpen(true)}
+                type="button"
+                variant="outline"
+              >
+                <BanIcon aria-hidden="true" data-icon="inline-start" />
+                {t("lifecycle.cancelRun.open")}
+              </Button>
+            </div>
+            {lifecycle.retryMissing.status === "ineligible" ? (
+              <p className="type-caption text-muted-foreground">
+                {t(
+                  `lifecycle.retry.ineligible.${lifecycle.retryMissing.eligibility}`,
+                )}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+
         {controls.status === "loaded" && !controls.executionAvailable ? (
           <Alert variant="warning">
             <AlertCircleIcon aria-hidden="true" />
@@ -403,22 +829,24 @@ export function SourcingRunPanel({
             </AlertDescription>
           </Alert>
         ) : null}
-        {[activationState, runState].map((state, index) =>
-          state.status === "error" ? (
-            <Alert key={index} variant="destructive">
-              <AlertCircleIcon aria-hidden="true" />
-              <AlertTitle>{t("actionError.title")}</AlertTitle>
-              <AlertDescription className="flex flex-col gap-1">
-                <span>
-                  {t(`actionError.errors.${actionErrorKey(state.code)}`)}
-                </span>
-                <span className="font-mono type-caption break-all">
-                  {t("actionError.correlation", { id: state.correlationId })}
-                </span>
-              </AlertDescription>
-            </Alert>
-          ) : null,
+        {[activationState, runState, retryState, closeState, cancelState].map(
+          (state, index) =>
+            state.status === "error" ? (
+              <Alert key={index} variant="destructive">
+                <AlertCircleIcon aria-hidden="true" />
+                <AlertTitle>{t("actionError.title")}</AlertTitle>
+                <AlertDescription className="flex flex-col gap-1">
+                  <span>
+                    {t(`actionError.errors.${actionErrorKey(state.code)}`)}
+                  </span>
+                  <span className="font-mono type-caption break-all">
+                    {t("actionError.correlation", { id: state.correlationId })}
+                  </span>
+                </AlertDescription>
+              </Alert>
+            ) : null,
         )}
+        <RetryUnconfirmed state={retryState} />
         {runState.status === "success" && runState.kind === "run" ? (
           <Alert variant="success">
             <CheckCircle2Icon aria-hidden="true" />
@@ -428,6 +856,19 @@ export function SourcingRunPanel({
             </AlertDescription>
           </Alert>
         ) : null}
+        {[retryState, closeState, cancelState].map((state) =>
+          state.status === "success" &&
+          state.kind !== "activation" &&
+          state.kind !== "run" ? (
+            <Alert key={state.kind} variant="success">
+              <CheckCircle2Icon aria-hidden="true" />
+              <AlertTitle>{t("lifecycle.title")}</AlertTitle>
+              <AlertDescription>
+                {t(`lifecycle.success.${state.kind}`)}
+              </AlertDescription>
+            </Alert>
+          ) : null,
+        )}
       </CardContent>
 
       {controls.status === "loaded" ? (
@@ -575,6 +1016,241 @@ export function SourcingRunPanel({
                     <PlayIcon aria-hidden="true" data-icon="inline-start" />
                   )}
                   {runPending ? t("request.requesting") : t("request.confirm")}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {run !== null &&
+      lifecycle !== null &&
+      lifecycle.retryMissing.status === "eligible" ? (
+        <Dialog
+          onOpenChange={(open) => {
+            if (!retryPending) setRetryOpen(open);
+          }}
+          open={retryOpen && retryState.status !== "success"}
+        >
+          <DialogContent closeDisabled={retryPending} className="sm:max-w-xl">
+            <DialogHeader>
+              <DialogTitle>{t("lifecycle.retry.title")}</DialogTitle>
+              <DialogDescription>
+                {t("lifecycle.retry.description")}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-1 rounded-lg border p-3 text-sm">
+              <p>
+                {t("lifecycle.retry.eligibleWork", {
+                  count:
+                    lifecycle.retryMissing.quote.evaluationReplacementCount,
+                })}
+              </p>
+              <p>
+                {t("lifecycle.retry.searchCeiling", {
+                  amount:
+                    lifecycle.retryMissing.quote.additionalSearchMilliCredits,
+                  count: lifecycle.retryMissing.quote.searchReplacementRequired
+                    ? 1
+                    : 0,
+                })}
+              </p>
+              <p>
+                {t("lifecycle.retry.scoringCeiling", {
+                  amount:
+                    lifecycle.retryMissing.quote.additionalScoringMilliUsd,
+                  count:
+                    lifecycle.retryMissing.quote.evaluationReplacementCount,
+                })}
+              </p>
+              <p className="text-muted-foreground">
+                {t("lifecycle.retry.unknownSpend", {
+                  scoring:
+                    lifecycle.retryMissing.quote.retainedUnknownScoringMilliUsd,
+                  search:
+                    lifecycle.retryMissing.quote
+                      .retainedUnknownSearchMilliCredits,
+                })}
+              </p>
+            </div>
+            <form action={retryAction} className="flex flex-col gap-4">
+              <ExactRunControlInputs
+                idempotencyKey={retryIdempotencyKey}
+                lifecycle={lifecycle}
+                quoteChecksum={lifecycle.retryMissing.quote.quoteChecksum}
+                reason={normalizedRetryReason ?? ""}
+                roleId={roleId}
+                runId={run.runId}
+              />
+              <DialogActionError state={retryState} />
+              <RetryUnconfirmed state={retryState} />
+              <LifecycleReasonField
+                id={retryReasonId}
+                onChange={setRetryReason}
+                value={retryReason}
+              />
+              <DialogFooter>
+                <DialogClose
+                  render={
+                    <Button
+                      disabled={retryPending}
+                      type="button"
+                      variant="outline"
+                    />
+                  }
+                >
+                  {t("cancel")}
+                </DialogClose>
+                <Button
+                  disabled={retryPending || normalizedRetryReason === null}
+                  type="submit"
+                >
+                  {retryPending ? (
+                    <LoaderCircleIcon
+                      aria-hidden="true"
+                      className="animate-spin"
+                      data-icon="inline-start"
+                    />
+                  ) : (
+                    <RotateCcwIcon
+                      aria-hidden="true"
+                      data-icon="inline-start"
+                    />
+                  )}
+                  {retryPending
+                    ? t("lifecycle.retry.pending")
+                    : t("lifecycle.retry.confirm")}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {run !== null && lifecycle !== null ? (
+        <Dialog
+          onOpenChange={(open) => {
+            if (!closePending) setCloseOpen(open);
+          }}
+          open={closeOpen && closeState.status !== "success"}
+        >
+          <DialogContent closeDisabled={closePending}>
+            <DialogHeader>
+              <DialogTitle>{t("lifecycle.close.title")}</DialogTitle>
+              <DialogDescription>
+                {t("lifecycle.close.description")}
+              </DialogDescription>
+            </DialogHeader>
+            <form action={closeAction} className="flex flex-col gap-4">
+              <ExactRunControlInputs
+                idempotencyKey={closeIdempotencyKey}
+                lifecycle={lifecycle}
+                reason={normalizedCloseReason ?? ""}
+                roleId={roleId}
+                runId={run.runId}
+              />
+              <DialogActionError state={closeState} />
+              <LifecycleReasonField
+                id={closeReasonId}
+                onChange={setCloseReason}
+                value={closeReason}
+              />
+              <DialogFooter>
+                <DialogClose
+                  render={
+                    <Button
+                      disabled={closePending}
+                      type="button"
+                      variant="outline"
+                    />
+                  }
+                >
+                  {t("cancel")}
+                </DialogClose>
+                <Button
+                  disabled={closePending || normalizedCloseReason === null}
+                  type="submit"
+                  variant="destructive"
+                >
+                  {closePending ? (
+                    <LoaderCircleIcon
+                      aria-hidden="true"
+                      className="animate-spin"
+                      data-icon="inline-start"
+                    />
+                  ) : (
+                    <TriangleAlertIcon
+                      aria-hidden="true"
+                      data-icon="inline-start"
+                    />
+                  )}
+                  {closePending
+                    ? t("lifecycle.close.pending")
+                    : t("lifecycle.close.confirm")}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {run !== null && lifecycle !== null ? (
+        <Dialog
+          onOpenChange={(open) => {
+            if (!cancelPending) setCancelOpen(open);
+          }}
+          open={cancelOpen && cancelState.status !== "success"}
+        >
+          <DialogContent closeDisabled={cancelPending}>
+            <DialogHeader>
+              <DialogTitle>{t("lifecycle.cancelRun.title")}</DialogTitle>
+              <DialogDescription>
+                {t("lifecycle.cancelRun.description")}
+              </DialogDescription>
+            </DialogHeader>
+            <form action={cancelAction} className="flex flex-col gap-4">
+              <ExactRunControlInputs
+                idempotencyKey={cancelIdempotencyKey}
+                lifecycle={lifecycle}
+                reason={normalizedCancelReason ?? ""}
+                roleId={roleId}
+                runId={run.runId}
+              />
+              <DialogActionError state={cancelState} />
+              <LifecycleReasonField
+                id={cancelReasonId}
+                onChange={setCancelReason}
+                value={cancelReason}
+              />
+              <DialogFooter>
+                <DialogClose
+                  render={
+                    <Button
+                      disabled={cancelPending}
+                      type="button"
+                      variant="outline"
+                    />
+                  }
+                >
+                  {t("cancel")}
+                </DialogClose>
+                <Button
+                  disabled={cancelPending || normalizedCancelReason === null}
+                  type="submit"
+                  variant="destructive"
+                >
+                  {cancelPending ? (
+                    <LoaderCircleIcon
+                      aria-hidden="true"
+                      className="animate-spin"
+                      data-icon="inline-start"
+                    />
+                  ) : (
+                    <BanIcon aria-hidden="true" data-icon="inline-start" />
+                  )}
+                  {cancelPending
+                    ? t("lifecycle.cancelRun.pending")
+                    : t("lifecycle.cancelRun.confirm")}
                 </Button>
               </DialogFooter>
             </form>

@@ -137,8 +137,47 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     ).toBeVisible();
     await expect(runPanel.getByText("300", { exact: true })).toBeVisible();
     await expect(
+      runPanel.getByText(sourcing.summary.progressTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      runPanel.getByText(
+        sourcing.summary.generationValue.replace("{number, number}", "1"),
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      runPanel.getByText(sourcing.summary.costTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
       runPanel.getByRole("button", { name: sourcing.request.active }),
     ).toBeDisabled();
+    await expect(
+      runPanel.getByRole("button", { name: sourcing.lifecycle.retry.open }),
+    ).toBeDisabled();
+    await expect(
+      runPanel.getByRole("button", { name: sourcing.lifecycle.close.open }),
+    ).toBeDisabled();
+    await runPanel
+      .getByRole("button", { name: sourcing.lifecycle.cancelRun.open })
+      .click();
+    const cancelRunDialog = page.getByRole("dialog", {
+      name: sourcing.lifecycle.cancelRun.title,
+    });
+    await cancelRunDialog
+      .getByLabel(sourcing.lifecycle.reasonLabel)
+      .fill("Check the reviewed cancellation boundary without submitting");
+    await expect(
+      cancelRunDialog.getByRole("button", {
+        name: sourcing.lifecycle.cancelRun.confirm,
+      }),
+    ).toBeEnabled();
+    await cancelRunDialog
+      .getByRole("button", { name: sourcing.cancel, exact: true })
+      .click();
+    await expect(cancelRunDialog).not.toBeVisible();
+    await expect(
+      readSourcingRunFixtureEvidence(fixture.roleId),
+    ).resolves.toMatchObject({ runCount: 1 });
     await expect(
       runPanel.getByText(sourcing.polling, { exact: true }),
     ).toBeVisible();
