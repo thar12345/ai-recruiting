@@ -75,24 +75,82 @@ export type OutboundEvidenceIdentity = Readonly<
     | "mailboxAddress"
     | "occurredAt"
     | "providerCampaignId"
+    | "providerResourceId"
     | "recipientAddress"
   >
 >;
 
+export const maxProvisionalCandidatesPerEvidence = 8;
+export const maxAttributionCandidatesPerObservation = 50;
+
+export type ProvisionalEvidenceLookup =
+  | Readonly<{
+      /** Exact durable provider-resource acknowledgement, not an ID inference. */
+      externalMessageId: string;
+      observationId: string;
+      providerResourceId: string;
+      state: "already_consumed";
+    }>
+  | Readonly<{
+      observation: ProvisionalSendObservation;
+      providerResourceId: string;
+      state: "candidate";
+    }>
+  | Readonly<{
+      observationIds: readonly string[];
+      providerResourceId: string;
+      state: "ambiguous";
+    }>
+  | Readonly<{
+      matchedCountAtLeast: number;
+      providerResourceId: string;
+      state: "overflow";
+    }>
+  | Readonly<{
+      providerResourceId: string;
+      state: "unobserved";
+    }>;
+
 export interface ProvisionalSendPort {
   /**
-   * Return every durable send observation that could match this bounded provider
-   * page. The evidence page, not an unrelated connection-wide limit, bounds the
-   * query. Implementations must use its campaign/mailbox/recipient/occurrence
-   * identities and must not truncate matching observations.
+   * Return exactly one bounded state for every provider resource in this page.
+   * Implementations must classify more than `maxCandidatesPerEvidence` matches,
+   * or more than `maxAttributionCandidatesPerObservation` execution candidates,
+   * as overflow rather than truncating them. Exact durable consumption is
+   * reported separately from a candidate that still needs settlement.
    */
   readonly listRelevant: (
     request: Readonly<{
       evidence: readonly OutboundEvidenceIdentity[];
+      maxAttributionCandidatesPerObservation: number;
+      maxCandidatesPerEvidence: number;
       occurrenceToleranceMs: number;
       providerConnectionId: string;
     }>,
-  ) => Promise<readonly ProvisionalSendObservation[]>;
+  ) => Promise<readonly ProvisionalEvidenceLookup[]>;
+}
+
+export interface OutboundEvidenceAcknowledgementPort {
+  /**
+   * Persist the exact provider row and its disposition before its resource can
+   * leave the current cursor page. This records the provider resource id even
+   * after successful attribution. SND-15 owns the implementation and later
+   * unresolved repair; SND-12 owns this fail-closed acknowledgement boundary.
+   */
+  readonly acknowledgeEvidence: (
+    request: Readonly<{
+      acknowledgedAt: Date;
+      disposition: "attributed" | "unresolved";
+      evidence: OutboundEvidenceRecord;
+      observationIds: readonly string[];
+      providerConnectionId: string;
+      reasonCode: string | null;
+    }>,
+  ) => Promise<
+    Readonly<{
+      outcome: "acknowledged" | "already_acknowledged" | "conflict" | "failed";
+    }>
+  >;
 }
 
 export type OutboundAttributionSettlement = Readonly<{
@@ -109,6 +167,12 @@ export type OutboundAttributionSettlement = Readonly<{
 }>;
 
 export type OutboundAttributionRunResult = Readonly<{
+  acknowledgements: readonly Readonly<{
+    disposition: "attributed" | "unresolved";
+    outcome: "acknowledged" | "already_acknowledged" | "conflict" | "failed";
+    providerResourceId: string;
+    reasonCode: string | null;
+  }>[];
   nextCursor: string | null;
   observationsExamined: number;
   /** False means the durable cursor owner must replay this exact page. */
@@ -146,6 +210,7 @@ export const outboundOccurrenceToleranceMs = 60_000;
  */
 export async function settleOutboundAttribution(
   ports: Readonly<{
+    evidence: OutboundEvidenceAcknowledgementPort;
     history: OutboundHistoryPort;
     provisional: ProvisionalSendPort;
     store: SendingFactStore;
@@ -169,29 +234,166 @@ export async function settleOutboundAttribution(
     providerConnectionId: request.providerConnectionId,
   });
 
+  const resourceIds = new Set(
+    page.items.map((item) => item.providerResourceId),
+  );
+  if (resourceIds.size !== page.items.length) {
+    throw new Error("outbound_history_duplicate_resource_id");
+  }
+
   const evidenceIdentities = page.items.map((evidence) =>
     Object.freeze({
       externalMessageId: evidence.externalMessageId,
       mailboxAddress: evidence.mailboxAddress,
       occurredAt: evidence.occurredAt,
       providerCampaignId: evidence.providerCampaignId,
+      providerResourceId: evidence.providerResourceId,
       recipientAddress: evidence.recipientAddress,
     }),
   );
-  const provisional = await ports.provisional.listRelevant({
+  const lookups = await ports.provisional.listRelevant({
     evidence: evidenceIdentities,
+    maxAttributionCandidatesPerObservation,
+    maxCandidatesPerEvidence: maxProvisionalCandidatesPerEvidence,
     occurrenceToleranceMs: outboundOccurrenceToleranceMs,
     providerConnectionId: request.providerConnectionId,
   });
 
+  const lookupByResourceId = new Map<string, ProvisionalEvidenceLookup>();
+  for (const lookup of lookups) {
+    if (
+      !resourceIds.has(lookup.providerResourceId) ||
+      lookupByResourceId.has(lookup.providerResourceId) ||
+      (lookup.state === "candidate" &&
+        lookup.observation.attributionCandidates.length >
+          maxAttributionCandidatesPerObservation) ||
+      (lookup.state === "ambiguous" &&
+        (lookup.observationIds.length < 2 ||
+          lookup.observationIds.length > maxProvisionalCandidatesPerEvidence ||
+          new Set(lookup.observationIds).size !==
+            lookup.observationIds.length)) ||
+      (lookup.state === "overflow" &&
+        (!Number.isSafeInteger(lookup.matchedCountAtLeast) ||
+          lookup.matchedCountAtLeast <= maxProvisionalCandidatesPerEvidence))
+    ) {
+      throw new Error("outbound_provisional_lookup_invalid");
+    }
+    lookupByResourceId.set(lookup.providerResourceId, lookup);
+  }
+  if (lookupByResourceId.size !== page.items.length) {
+    throw new Error("outbound_provisional_lookup_incomplete");
+  }
+
   const settlements: OutboundAttributionSettlement[] = [];
-  const durablyConsumedExternalMessageIds = new Set<string>();
-  const blockedExternalMessageIds = new Set<string>();
-  let unresolvedSettlement = false;
-  for (const observation of provisional) {
+  const acknowledgements: Array<
+    OutboundAttributionRunResult["acknowledgements"][number]
+  > = [];
+  const durablyConsumedResourceIds = new Set<string>();
+  const unresolvedByResourceId = new Map<
+    string,
+    Readonly<{ observationIds: readonly string[]; reasonCode: string }>
+  >();
+  const attributedByResourceId = new Map<string, readonly string[]>();
+
+  const duplicateMessageGroups = new Map<string, OutboundEvidenceRecord[]>();
+  for (const evidence of page.items) {
+    const group = duplicateMessageGroups.get(evidence.externalMessageId) ?? [];
+    group.push(evidence);
+    duplicateMessageGroups.set(evidence.externalMessageId, group);
+  }
+  const contradictoryResourceIds = new Set<string>();
+  for (const group of duplicateMessageGroups.values()) {
+    const first = group[0];
+    if (
+      first !== undefined &&
+      group.some(
+        (item) =>
+          item.bodyText !== first.bodyText ||
+          item.createdAt.getTime() !== first.createdAt.getTime() ||
+          item.mailboxAddress !== first.mailboxAddress ||
+          item.occurredAt.getTime() !== first.occurredAt.getTime() ||
+          item.providerCampaignId !== first.providerCampaignId ||
+          item.providerStep !== first.providerStep ||
+          item.recipientAddress !== first.recipientAddress ||
+          item.subject !== first.subject,
+      )
+    ) {
+      for (const item of group)
+        contradictoryResourceIds.add(item.providerResourceId);
+    }
+  }
+
+  const candidateResourcesByObservationId = new Map<string, string[]>();
+  for (const lookup of lookups) {
+    if (lookup.state !== "candidate") continue;
+    const resources =
+      candidateResourcesByObservationId.get(lookup.observation.observationId) ??
+      [];
+    resources.push(lookup.providerResourceId);
+    candidateResourcesByObservationId.set(
+      lookup.observation.observationId,
+      resources,
+    );
+  }
+  const multiplyMatchedResourceIds = new Set(
+    [...candidateResourcesByObservationId.values()]
+      .filter((resources) => resources.length > 1)
+      .flat(),
+  );
+
+  for (const evidence of page.items) {
+    const lookup = lookupByResourceId.get(evidence.providerResourceId)!;
+    if (contradictoryResourceIds.has(evidence.providerResourceId)) {
+      unresolvedByResourceId.set(evidence.providerResourceId, {
+        observationIds:
+          lookup.state === "candidate"
+            ? [lookup.observation.observationId]
+            : lookup.state === "ambiguous"
+              ? lookup.observationIds
+              : [],
+        reasonCode: "contradictory_external_message_id",
+      });
+      continue;
+    }
+    if (multiplyMatchedResourceIds.has(evidence.providerResourceId)) {
+      unresolvedByResourceId.set(evidence.providerResourceId, {
+        observationIds:
+          lookup.state === "candidate"
+            ? [lookup.observation.observationId]
+            : [],
+        reasonCode: "provisional_lookup_ambiguous",
+      });
+      continue;
+    }
+    if (lookup.state === "already_consumed") {
+      if (lookup.externalMessageId !== evidence.externalMessageId) {
+        unresolvedByResourceId.set(evidence.providerResourceId, {
+          observationIds: [lookup.observationId],
+          reasonCode: "consumed_evidence_conflict",
+        });
+      } else {
+        durablyConsumedResourceIds.add(evidence.providerResourceId);
+      }
+      continue;
+    }
+    if (lookup.state !== "candidate") {
+      unresolvedByResourceId.set(evidence.providerResourceId, {
+        observationIds:
+          lookup.state === "ambiguous" ? lookup.observationIds : [],
+        reasonCode:
+          lookup.state === "ambiguous"
+            ? "provisional_lookup_ambiguous"
+            : lookup.state === "overflow"
+              ? "provisional_lookup_overflow"
+              : "send_callback_unobserved",
+      });
+      continue;
+    }
+
+    const observation = lookup.observation;
     const plan = planOutboundAttribution({
       boundExternalMessageId: observation.boundExternalMessageId,
-      candidates: page.items,
+      candidates: [evidence],
       occurrenceToleranceMs: outboundOccurrenceToleranceMs,
       provisional: {
         mailboxAddress: observation.mailboxAddress,
@@ -202,7 +404,6 @@ export async function settleOutboundAttribution(
     });
 
     if (plan.decision === "refuse") {
-      unresolvedSettlement = true;
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -210,6 +411,10 @@ export async function settleOutboundAttribution(
           reasonCode: plan.reasonCode,
         }),
       );
+      unresolvedByResourceId.set(evidence.providerResourceId, {
+        observationIds: [observation.observationId],
+        reasonCode: plan.reasonCode,
+      });
       continue;
     }
 
@@ -217,10 +422,11 @@ export async function settleOutboundAttribution(
     // the provisional observation. Requiring the provider step, subject and
     // body to agree with one immutable serialization candidate breaks the old
     // circular contract without guessing across an in-flight copy update.
-    const evidence = plan.evidence;
-    if (evidence.providerStep === null || evidence.bodyText === null) {
-      unresolvedSettlement = true;
-      blockedExternalMessageIds.add(evidence.externalMessageId);
+    const matchedEvidence = plan.evidence;
+    if (
+      matchedEvidence.providerStep === null ||
+      matchedEvidence.bodyText === null
+    ) {
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -228,17 +434,19 @@ export async function settleOutboundAttribution(
           reasonCode: "execution_evidence_not_found",
         }),
       );
+      unresolvedByResourceId.set(evidence.providerResourceId, {
+        observationIds: [observation.observationId],
+        reasonCode: "execution_evidence_not_found",
+      });
       continue;
     }
     const attributionCandidates = observation.attributionCandidates.filter(
       (candidate) =>
-        candidate.providerStep === evidence.providerStep &&
-        candidate.subject === evidence.subject &&
-        candidate.bodyText === evidence.bodyText,
+        candidate.providerStep === matchedEvidence.providerStep &&
+        candidate.subject === matchedEvidence.subject &&
+        candidate.bodyText === matchedEvidence.bodyText,
     );
     if (attributionCandidates.length !== 1) {
-      unresolvedSettlement = true;
-      blockedExternalMessageIds.add(evidence.externalMessageId);
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -249,6 +457,13 @@ export async function settleOutboundAttribution(
               : "execution_evidence_ambiguous",
         }),
       );
+      unresolvedByResourceId.set(evidence.providerResourceId, {
+        observationIds: [observation.observationId],
+        reasonCode:
+          attributionCandidates.length === 0
+            ? "execution_evidence_not_found"
+            : "execution_evidence_ambiguous",
+      });
       continue;
     }
     const attribution = attributionCandidates[0]!;
@@ -256,22 +471,26 @@ export async function settleOutboundAttribution(
     try {
       const result = await ports.store.settleAttribution({
         campaignVersionId: attribution.campaignVersionId,
-        externalMessageId: evidence.externalMessageId,
+        externalMessageId: matchedEvidence.externalMessageId,
         messageId: attribution.messageId,
         now: request.settledAt,
         observationId: observation.observationId,
-        sentBodyText: evidence.bodyText,
+        sentBodyText: matchedEvidence.bodyText,
         sequenceStepExecutionId: attribution.sequenceStepExecutionId,
-        subject: evidence.subject,
+        subject: matchedEvidence.subject,
       });
       if (
         result.outcome === "settled" ||
         result.outcome === "already_settled"
       ) {
-        durablyConsumedExternalMessageIds.add(evidence.externalMessageId);
+        attributedByResourceId.set(evidence.providerResourceId, [
+          observation.observationId,
+        ]);
       } else {
-        unresolvedSettlement = true;
-        blockedExternalMessageIds.add(evidence.externalMessageId);
+        unresolvedByResourceId.set(evidence.providerResourceId, {
+          observationIds: [observation.observationId],
+          reasonCode: result.outcome,
+        });
       }
       settlements.push(
         Object.freeze({
@@ -281,8 +500,6 @@ export async function settleOutboundAttribution(
         }),
       );
     } catch {
-      unresolvedSettlement = true;
-      blockedExternalMessageIds.add(evidence.externalMessageId);
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -290,19 +507,67 @@ export async function settleOutboundAttribution(
           reasonCode: "settlement_store_unavailable",
         }),
       );
+      unresolvedByResourceId.set(evidence.providerResourceId, {
+        observationIds: [observation.observationId],
+        reasonCode: "settlement_store_unavailable",
+      });
     }
   }
 
-  const unobservedEvidence = page.items.filter(
-    (evidence) =>
-      blockedExternalMessageIds.has(evidence.externalMessageId) ||
-      !durablyConsumedExternalMessageIds.has(evidence.externalMessageId),
+  for (const evidence of page.items) {
+    const unresolved = unresolvedByResourceId.get(evidence.providerResourceId);
+    const attributed = attributedByResourceId.get(evidence.providerResourceId);
+    if (unresolved === undefined && attributed === undefined) continue;
+    const disposition = unresolved === undefined ? "attributed" : "unresolved";
+    const observationIds = unresolved?.observationIds ?? attributed ?? [];
+    const reasonCode = unresolved?.reasonCode ?? null;
+    let outcome:
+      "acknowledged" | "already_acknowledged" | "conflict" | "failed";
+    try {
+      outcome = (
+        await ports.evidence.acknowledgeEvidence({
+          acknowledgedAt: request.settledAt,
+          disposition,
+          evidence,
+          observationIds,
+          providerConnectionId: request.providerConnectionId,
+          reasonCode,
+        })
+      ).outcome;
+    } catch {
+      outcome = "failed";
+    }
+    acknowledgements.push(
+      Object.freeze({
+        outcome,
+        disposition,
+        providerResourceId: evidence.providerResourceId,
+        reasonCode,
+      }),
+    );
+    if (outcome === "acknowledged" || outcome === "already_acknowledged") {
+      durablyConsumedResourceIds.add(evidence.providerResourceId);
+    }
+  }
+
+  const unobservedEvidence = page.items.filter((evidence) =>
+    unresolvedByResourceId.has(evidence.providerResourceId),
   );
 
   return Object.freeze({
+    acknowledgements: Object.freeze(acknowledgements),
     nextCursor: page.nextCursor,
-    observationsExamined: provisional.length,
-    pageReadyToCommit: !unresolvedSettlement && unobservedEvidence.length === 0,
+    observationsExamined: lookups.reduce(
+      (count, lookup) =>
+        count +
+        (lookup.state === "candidate"
+          ? 1
+          : lookup.state === "ambiguous"
+            ? lookup.observationIds.length
+            : 0),
+      0,
+    ),
+    pageReadyToCommit: durablyConsumedResourceIds.size === page.items.length,
     pagination: page.pagination,
     settlements: Object.freeze(settlements),
     unobservedEvidence: Object.freeze(unobservedEvidence),

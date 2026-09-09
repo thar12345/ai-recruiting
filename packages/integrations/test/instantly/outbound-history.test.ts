@@ -74,6 +74,7 @@ describe("Instantly outbound attribution history", () => {
           mailboxAddress: "sender@example.com",
           occurredAt: new Date("2026-09-10T10:59:58Z"),
           providerCampaignId: null,
+          providerResourceId: "email-1",
           providerStep: "0_0_0",
           recipientAddress: "candidate@example.com",
           subject: "A role",
@@ -93,6 +94,63 @@ describe("Instantly outbound attribution history", () => {
       }),
       context,
     );
+  });
+
+  it("preserves distinct provider resources that share one message id", async () => {
+    const item = {
+      bodyHtml: null,
+      bodyText: "Hello Ada",
+      campaignId: "campaign-1",
+      createdAt: "2026-09-10T11:00:00Z",
+      direction: "outbound" as const,
+      externalConversationId: "thread-1",
+      externalMessageId: "message-1",
+      fromEmail: "sender@example.com",
+      id: "email-1",
+      leadEmail: "candidate@example.com",
+      leadId: "lead-1",
+      mailboxEmail: "sender@example.com",
+      occurredAt: "2026-09-10T10:59:58Z",
+      providerStep: "0_0_0",
+      rawType: 1,
+      subject: "A role",
+      toEmails: ["candidate@example.com"],
+    };
+    const history = createInstantlyOutboundHistory(
+      {
+        fetchOutboundPage: async () => ({
+          outcome: "accepted",
+          value: {
+            items: [item, { ...item, id: "email-2" }],
+            nextCursor: null,
+            pagination: "exhausted",
+          },
+        }),
+      },
+      {
+        campaignId: "campaign-1",
+        context,
+        mailboxEmail: "sender@example.com",
+      },
+    );
+
+    const page = await history.listOutbound({
+      createdFrom: new Date("2026-09-09T00:00:00Z"),
+      createdThrough: new Date("2026-09-10T12:00:00Z"),
+      cursor: null,
+      limit: 25,
+      previousCursors: [],
+      providerConnectionId: "connection-1",
+    });
+
+    expect(page.items.map((row) => row.externalMessageId)).toEqual([
+      "message-1",
+      "message-1",
+    ]);
+    expect(page.items.map((row) => row.providerResourceId)).toEqual([
+      "email-1",
+      "email-2",
+    ]);
   });
 
   it("does not turn provider failure into an empty history page", async () => {

@@ -412,6 +412,8 @@ export type OutboundEvidenceRecord = Readonly<{
   mailboxAddress: string;
   occurredAt: Date;
   providerCampaignId: string | null;
+  /** The provider email resource id, distinct from its message id. */
+  providerResourceId: string;
   providerStep: string | null;
   recipientAddress: string;
   subject: string;

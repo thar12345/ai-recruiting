@@ -8,9 +8,13 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createSendConfirmationHandler,
   createSequenceCompletionHandler,
+  maxAttributionCandidatesPerObservation,
+  maxProvisionalCandidatesPerEvidence,
   outboundOccurrenceToleranceMs,
   settleOutboundAttribution,
   type MatchedSendingFactContext,
+  type OutboundEvidenceAcknowledgementPort,
+  type ProvisionalEvidenceLookup,
   type ProvisionalSendObservation,
   type ProvisionalSendPort,
   type SendConfirmationOutcome,
@@ -503,6 +507,7 @@ describe("settling a provisional send from outbound history", () => {
     mailboxAddress: "ada@warp-talent.com",
     occurredAt,
     providerCampaignId: "campaign-1",
+    providerResourceId: "provider-resource-1",
     providerStep: "0_0_0",
     recipientAddress: "lead@example.com",
     subject: "A role",
@@ -529,18 +534,35 @@ describe("settling a provisional send from outbound history", () => {
 
   const settle = (
     options: Readonly<{
+      acknowledge?: OutboundEvidenceAcknowledgementPort["acknowledgeEvidence"];
       history?: readonly (typeof historyRecord)[];
       provisional?: readonly (typeof provisionalSend)[];
+      lookups?: readonly ProvisionalEvidenceLookup[];
       relevant?: ProvisionalSendPort["listRelevant"];
       store?: ReturnType<typeof store>;
     }> = {},
   ) => {
     const fake = options.store ?? store();
+    const acknowledgementCalls: Parameters<
+      OutboundEvidenceAcknowledgementPort["acknowledgeEvidence"]
+    >[0][] = [];
     return {
+      acknowledgementCalls,
       fake,
       run: () =>
         settleOutboundAttribution(
           {
+            evidence: {
+              acknowledgeEvidence: async (request) => {
+                acknowledgementCalls.push(request);
+                return (
+                  (await options.acknowledge?.(request)) ??
+                  (request.disposition === "attributed"
+                    ? { outcome: "acknowledged" as const }
+                    : { outcome: "failed" as const })
+                );
+              },
+            },
             history: {
               listOutbound: async () => ({
                 items: options.history ?? [historyRecord],
@@ -551,7 +573,33 @@ describe("settling a provisional send from outbound history", () => {
             provisional: {
               listRelevant: async (request) =>
                 (await options.relevant?.(request)) ??
-                options.provisional ?? [provisionalSend],
+                options.lookups ??
+                request.evidence.map((evidence) => {
+                  const observation = (
+                    options.provisional ?? [provisionalSend]
+                  ).find(
+                    (candidate) =>
+                      candidate.providerCampaignId ===
+                        evidence.providerCampaignId &&
+                      candidate.mailboxAddress === evidence.mailboxAddress &&
+                      candidate.recipientAddress ===
+                        evidence.recipientAddress &&
+                      Math.abs(
+                        candidate.occurredAt.getTime() -
+                          evidence.occurredAt.getTime(),
+                      ) <= request.occurrenceToleranceMs,
+                  );
+                  return observation === undefined
+                    ? {
+                        providerResourceId: evidence.providerResourceId,
+                        state: "unobserved" as const,
+                      }
+                    : {
+                        observation,
+                        providerResourceId: evidence.providerResourceId,
+                        state: "candidate" as const,
+                      };
+                }),
             },
             store: fake.port,
           },
@@ -596,14 +644,18 @@ describe("settling a provisional send from outbound history", () => {
           ...historyRecord,
           externalMessageId: "provider-message-2",
           occurredAt: new Date(occurredAt.getTime() + 30_000),
+          providerResourceId: "provider-resource-2",
         },
       ],
     });
     const result = await run();
-    expect(result.settlements[0]).toMatchObject({
-      outcome: "refused",
-      reasonCode: "evidence_ambiguous",
-    });
+    expect(result.settlements).toEqual([]);
+    expect(result.acknowledgements).toHaveLength(2);
+    expect(
+      result.acknowledgements.every(
+        (entry) => entry.reasonCode === "provisional_lookup_ambiguous",
+      ),
+    ).toBe(true);
     expect(result.pageReadyToCommit).toBe(false);
     expect(result.unobservedEvidence).toHaveLength(2);
     expect(fake.calls.settlements).toEqual([]);
@@ -614,10 +666,10 @@ describe("settling a provisional send from outbound history", () => {
       history: [{ ...historyRecord, recipientAddress: "other@example.com" }],
     });
     const result = await run();
-    expect(result.settlements[0]).toMatchObject({
-      outcome: "refused",
-      reasonCode: "evidence_not_found",
-    });
+    expect(result.settlements).toEqual([]);
+    expect(result.acknowledgements[0]?.reasonCode).toBe(
+      "send_callback_unobserved",
+    );
     expect(result.pageReadyToCommit).toBe(false);
     expect(result.unobservedEvidence).toEqual([
       { ...historyRecord, recipientAddress: "other@example.com" },
@@ -629,10 +681,10 @@ describe("settling a provisional send from outbound history", () => {
       history: [{ ...historyRecord, providerCampaignId: null }],
     });
     const result = await run();
-    expect(result.settlements[0]).toMatchObject({
-      outcome: "refused",
-      reasonCode: "evidence_not_found",
-    });
+    expect(result.settlements).toEqual([]);
+    expect(result.acknowledgements[0]?.reasonCode).toBe(
+      "send_callback_unobserved",
+    );
     expect(result.unobservedEvidence).toHaveLength(1);
     expect(result.pageReadyToCommit).toBe(false);
     expect(fake.calls.settlements).toEqual([]);
@@ -721,14 +773,33 @@ describe("settling a provisional send from outbound history", () => {
   });
 
   it("keeps one refusal from stopping the rest of the page", async () => {
+    const secondEvidence = {
+      ...historyRecord,
+      externalMessageId: "provider-message-2",
+      providerResourceId: "provider-resource-2",
+      recipientAddress: "second@example.com",
+    };
     const { fake, run } = settle({
-      provisional: [
+      history: [historyRecord, secondEvidence],
+      lookups: [
         {
-          ...provisionalSend,
-          observationId: "observation-refused",
-          recipientAddress: "nobody@example.com",
+          observation: {
+            ...provisionalSend,
+            attributionCandidates: [],
+            observationId: "observation-refused",
+          },
+          providerResourceId: historyRecord.providerResourceId,
+          state: "candidate",
         },
-        provisionalSend,
+        {
+          observation: {
+            ...provisionalSend,
+            observationId: "observation-2",
+            recipientAddress: "second@example.com",
+          },
+          providerResourceId: secondEvidence.providerResourceId,
+          state: "candidate",
+        },
       ],
     });
     const result = await run();
@@ -746,6 +817,7 @@ describe("settling a provisional send from outbound history", () => {
       ...historyRecord,
       externalMessageId: "provider-message-2",
       occurredAt: secondOccurredAt,
+      providerResourceId: "provider-resource-2",
       recipientAddress: "second@example.com",
     };
     const secondObservation = {
@@ -783,6 +855,7 @@ describe("settling a provisional send from outbound history", () => {
       ...historyRecord,
       externalMessageId: "provider-message-lost-2",
       occurredAt: new Date(occurredAt.getTime() + 120_000),
+      providerResourceId: "provider-resource-lost-2",
     };
     const result = await settle({
       history: [historyRecord, lost],
@@ -807,6 +880,7 @@ describe("settling a provisional send from outbound history", () => {
           createdAt: new Date("2026-09-16T09:00:00Z"),
           externalMessageId: "provider-message-2",
           occurredAt: new Date("2026-09-01T09:00:00Z"),
+          providerResourceId: "provider-resource-2",
         },
       ],
     }).run();
@@ -824,8 +898,19 @@ describe("settling a provisional send from outbound history", () => {
     }));
     await settleOutboundAttribution(
       {
+        evidence: {
+          acknowledgeEvidence: async () => ({ outcome: "acknowledged" }),
+        },
         history: { listOutbound },
-        provisional: { listRelevant: async () => [provisionalSend] },
+        provisional: {
+          listRelevant: async () => [
+            {
+              observation: provisionalSend,
+              providerResourceId: historyRecord.providerResourceId,
+              state: "candidate",
+            },
+          ],
+        },
         store: store().port,
       },
       {
@@ -887,26 +972,13 @@ describe("settling a provisional send from outbound history", () => {
   });
 
   it("queries exact page identities without truncating behind pageSize", async () => {
-    const unrelated = Array.from({ length: 51 }, (_, index) => ({
-      ...provisionalSend,
-      observationId: `unrelated-${index}`,
-      recipientAddress: `unrelated-${index}@example.com`,
-    }));
-    const listRelevant = vi.fn(
-      async (request: Parameters<ProvisionalSendPort["listRelevant"]>[0]) =>
-        [...unrelated, provisionalSend].filter((observation) =>
-          request.evidence.some(
-            (candidate) =>
-              candidate.providerCampaignId === observation.providerCampaignId &&
-              candidate.mailboxAddress === observation.mailboxAddress &&
-              candidate.recipientAddress === observation.recipientAddress &&
-              Math.abs(
-                candidate.occurredAt.getTime() -
-                  observation.occurredAt.getTime(),
-              ) <= outboundOccurrenceToleranceMs,
-          ),
-        ),
-    );
+    const listRelevant = vi.fn(async () => [
+      {
+        observation: provisionalSend,
+        providerResourceId: historyRecord.providerResourceId,
+        state: "candidate" as const,
+      },
+    ]);
     const result = await settle({ relevant: listRelevant }).run();
     expect(listRelevant).toHaveBeenCalledWith({
       evidence: [
@@ -915,13 +987,15 @@ describe("settling a provisional send from outbound history", () => {
           mailboxAddress: historyRecord.mailboxAddress,
           occurredAt: historyRecord.occurredAt,
           providerCampaignId: historyRecord.providerCampaignId,
+          providerResourceId: historyRecord.providerResourceId,
           recipientAddress: historyRecord.recipientAddress,
         },
       ],
+      maxAttributionCandidatesPerObservation,
+      maxCandidatesPerEvidence: maxProvisionalCandidatesPerEvidence,
       occurrenceToleranceMs: outboundOccurrenceToleranceMs,
       providerConnectionId: "connection-1",
     });
-    expect(Object.keys(listRelevant.mock.calls[0]![0])).not.toContain("limit");
     expect(result.observationsExamined).toBe(1);
     expect(result.pageReadyToCommit).toBe(true);
   });

@@ -471,6 +471,7 @@ describe("binding a provisional send to the provider's own outbound history", ()
     mailboxAddress: "ada@warp-talent.com",
     occurredAt,
     providerCampaignId: "campaign-1",
+    providerResourceId: "provider-resource-1",
     providerStep: "0_0_0",
     recipientAddress: "lead@example.com",
     subject: "A role",

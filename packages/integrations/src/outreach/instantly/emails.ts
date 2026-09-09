@@ -191,6 +191,7 @@ export function createInstantlyOutboundHistory(
               mailboxAddress: item.mailboxEmail,
               occurredAt: new Date(item.occurredAt),
               providerCampaignId: item.campaignId,
+              providerResourceId: item.id,
               providerStep: item.providerStep,
               recipientAddress: item.toEmails[0] ?? "",
               subject: item.subject,

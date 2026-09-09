@@ -161,13 +161,17 @@ export {
   type LoadApprovedStrategyForSourcingResult,
 } from "./strategy-readiness.ts";
 export {
+  maxAttributionCandidatesPerObservation,
   outboundOccurrenceToleranceMs,
   settleOutboundAttribution,
+  maxProvisionalCandidatesPerEvidence,
+  type OutboundEvidenceAcknowledgementPort,
   type OutboundAttributionRunResult,
   type OutboundAttributionSettlement,
   type OutboundEvidenceIdentity,
   type OutboundHistoryPort,
   type ProvisionalSendObservation,
+  type ProvisionalEvidenceLookup,
   type ProvisionalSendPort,
 } from "./sending/outbound-attribution.ts";
 export {
