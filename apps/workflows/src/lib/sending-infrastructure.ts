@@ -18,6 +18,11 @@ export type SendingInfrastructureOptions = Readonly<{
   telemetry: InstantlyTelemetry;
 }>;
 
+type InactiveSendingCampaignPort = Pick<
+  SendingCampaignPort,
+  "createCampaign" | "readCampaign" | "listCampaigns"
+>;
+
 /**
  * The telemetry sink every adapter in this app shares. An event is control
  * tokens, a correlation ID, and buckets by construction, so it is logged as
@@ -55,17 +60,22 @@ export function createSendingCampaign(
     "instantlyApiKey" | "snd06InactiveCampaignEnabled"
   >,
   options: Pick<SendingInfrastructureOptions, "fetchApi">,
-): SendingCampaignPort | null {
+): InactiveSendingCampaignPort | null {
   if (
     !config.snd06InactiveCampaignEnabled ||
     config.instantlyApiKey === undefined
   )
     return null;
-  return createInstantlySendingCampaign({
+  const adapter = createInstantlySendingCampaign({
     apiKey: config.instantlyApiKey,
     fetchApi: options.fetchApi,
     telemetry: {
       record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
     },
+  });
+  return Object.freeze({
+    createCampaign: adapter.createCampaign,
+    readCampaign: adapter.readCampaign,
+    listCampaigns: adapter.listCampaigns,
   });
 }

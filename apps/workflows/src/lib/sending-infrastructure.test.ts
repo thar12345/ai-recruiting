@@ -24,17 +24,31 @@ describe("SND-06 provider composition", () => {
     },
   );
 
-  it("constructs the narrow adapter when gate and key are both present", () => {
+  it("projects the real adapter to the exact inactive-campaign capability set", () => {
     const fetchApi = vi.fn();
-    expect(
-      createSendingCampaign(
-        {
-          instantlyApiKey: "synthetic-key",
-          snd06InactiveCampaignEnabled: true,
-        },
-        { fetchApi },
-      ),
-    ).not.toBeNull();
+    const adapter = createSendingCampaign(
+      {
+        instantlyApiKey: "synthetic-key",
+        snd06InactiveCampaignEnabled: true,
+      },
+      { fetchApi },
+    );
+
+    expect(adapter).not.toBeNull();
+    expect(Object.keys(adapter ?? {}).sort()).toEqual([
+      "createCampaign",
+      "listCampaigns",
+      "readCampaign",
+    ]);
+    expect(Object.isFrozen(adapter)).toBe(true);
+    expect(adapter).not.toHaveProperty("provider");
+    expect(adapter).not.toHaveProperty("activateCampaign");
+    expect(adapter).not.toHaveProperty("addLeads");
+    expect(adapter).not.toHaveProperty("listLeads");
+    expect(adapter).not.toHaveProperty("createWebhook");
+    expect(adapter).not.toHaveProperty("listWebhooks");
+    expect(adapter).not.toHaveProperty("fetchInboundPage");
+    expect(adapter).not.toHaveProperty("fetchOutboundPage");
     expect(fetchApi).not.toHaveBeenCalled();
   });
 });
