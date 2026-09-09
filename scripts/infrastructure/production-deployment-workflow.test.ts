@@ -343,6 +343,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_RELEASE_ENABLED",
     "SENTRY_DSN",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "WORKER_DATABASE_URL",
