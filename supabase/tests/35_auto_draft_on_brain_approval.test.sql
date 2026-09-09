@@ -4,7 +4,7 @@
 -- outcome `private.approve_role_brain` had before it still holds.
 begin;
 
-select plan(34);
+select plan(35);
 
 select ok(
   exists (
@@ -65,6 +65,24 @@ select ok(
     'EXECUTE'
   ),
   'replacing the approval and the card read left the web grants standing'
+);
+
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.unnest(
+      array[
+        'public', 'anon', 'authenticated', 'service_role', 'authenticator',
+        'supabase_auth_admin', 'provena_web', 'provena_worker', 'provena_backup'
+      ]
+    ) as role_names(role_name)
+    where pg_catalog.has_function_privilege(
+      role_names.role_name,
+      'private.approve_role_brain_unserialized(uuid,uuid,uuid,bigint,uuid,uuid)',
+      'EXECUTE'
+    )
+  ),
+  'no runtime identity can bypass the Role-serialized approval wrapper'
 );
 
 -- The request is reachable only from inside the approval, which runs as its

@@ -44,6 +44,13 @@ interface DraftRow {
   readonly was_replayed: boolean;
 }
 
+interface ApprovalRow {
+  readonly approved_version_id: string | null;
+  readonly outcome: string;
+  readonly version_number: number | null;
+  readonly was_replayed: boolean;
+}
+
 function fail(): never {
   throw new Error(failureMessage);
 }
@@ -182,7 +189,19 @@ async function createFixture(owner: Client, ids: FixtureIds): Promise<void> {
          content_checksum, section_coverage_json, created_by_member_id
        ) values (
          $1::uuid, $2::uuid, 1, 'human_edit', 1,
-         pg_catalog.repeat('a', 64), '{}'::jsonb, $3::uuid
+         pg_catalog.repeat('a', 64),
+         '{
+           "must_have":"not_covered",
+           "nice_to_have":"not_covered",
+           "anti_pattern":"not_covered",
+           "target_company":"not_covered",
+           "target_background":"not_covered",
+           "salary_band":"not_covered",
+           "location_rule":"not_covered",
+           "seniority":"not_covered",
+           "selling_point":"not_covered"
+         }'::jsonb,
+         $3::uuid
        )`,
       [ids.roleBrainVersionId, ids.roleBrainId, ids.memberId],
     );
@@ -203,6 +222,50 @@ async function createFixture(owner: Client, ids: FixtureIds): Promise<void> {
        where id = $1::uuid`,
       [ids.roleBrainId, ids.roleBrainVersionId],
     );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function setFixtureBrainApproval(
+  owner: Client,
+  ids: FixtureIds,
+  approved: boolean,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role = replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "delete from app.role_brain_approvals where id = $1::uuid",
+      [ids.roleBrainApprovalId],
+    );
+    if (approved) {
+      await owner.query(
+        `insert into app.role_brain_approvals (
+           id, role_brain_version_id, approved_by_member_id, approved_at
+         ) values (
+           $1::uuid, $2::uuid, $3::uuid, pg_catalog.transaction_timestamp()
+         )`,
+        [ids.roleBrainApprovalId, ids.roleBrainVersionId, ids.memberId],
+      );
+    }
+    await owner.query(
+      `update app.role_brains
+       set latest_approved_version_id = $2::uuid,
+         lock_version = $3::bigint,
+         updated_at = pg_catalog.transaction_timestamp()
+       where id = $1::uuid`,
+      [
+        ids.roleBrainId,
+        approved ? ids.roleBrainVersionId : null,
+        approved ? 1 : 0,
+      ],
+    );
+    await owner.query("reset role");
+    await owner.query("set local session_replication_role = origin");
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -271,6 +334,30 @@ async function requestFirstDraft(
   return result.rows[0];
 }
 
+async function approveRoleBrain(
+  client: Client,
+  ids: FixtureIds,
+): Promise<ApprovalRow> {
+  const result = await client.query<ApprovalRow>(
+    `select command_result.outcome,
+       command_result.approved_version_id::text,
+       command_result.version_number,
+       command_result.was_replayed
+     from private.approve_role_brain(
+       $1::uuid, $2::uuid, $3::uuid, 0::bigint, $4::uuid, $5::uuid
+     ) command_result`,
+    [
+      ids.memberId,
+      ids.authUserId,
+      ids.roleId,
+      ids.roleBrainVersionId,
+      ids.correlationId,
+    ],
+  );
+  if (result.rows.length !== 1 || result.rows[0] === undefined) fail();
+  return result.rows[0];
+}
+
 function requireSaveWinner(row: SaveRow): void {
   if (
     row.outcome !== "saved" ||
@@ -292,6 +379,32 @@ function requireDraftLoser(row: DraftRow, ids: FixtureIds): void {
     row.outbox_event_id !== null ||
     row.campaign_id !== null ||
     row.role_id !== ids.roleId ||
+    row.was_replayed
+  ) {
+    fail();
+  }
+}
+
+function requireUnapprovedDraft(row: DraftRow): void {
+  if (
+    row.outcome !== "role_brain_not_approved" ||
+    row.draft_id !== null ||
+    row.job_id !== null ||
+    row.ai_run_id !== null ||
+    row.outbox_event_id !== null ||
+    row.campaign_id !== null ||
+    row.role_id !== null ||
+    row.was_replayed
+  ) {
+    fail();
+  }
+}
+
+function requireApprovalWinner(row: ApprovalRow, ids: FixtureIds): void {
+  if (
+    row.outcome !== "approved" ||
+    row.approved_version_id !== ids.roleBrainVersionId ||
+    row.version_number !== 1 ||
     row.was_replayed
   ) {
     fail();
@@ -456,6 +569,12 @@ async function verifyCampaignSequenceConcurrencyAgainstDatabase(
     connectionTimeoutMillis: 10_000,
     query_timeout: 30_000,
   });
+  const blocker = new Client({
+    application_name: "provena_campaign_sequence_concurrency_blocker",
+    connectionString: ownerConnectionString,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
   const saveRuntime = runtimeClient(
     "provena_campaign_sequence_concurrency_save",
     webConnectionString,
@@ -464,22 +583,35 @@ async function verifyCampaignSequenceConcurrencyAgainstDatabase(
     "provena_campaign_sequence_concurrency_draft",
     webConnectionString,
   );
+  const approvalRuntime = runtimeClient(
+    "provena_campaign_sequence_concurrency_approval",
+    webConnectionString,
+  );
   const ids = fixtureIds();
   let ownerConnected = false;
+  let blockerConnected = false;
   let saveConnected = false;
   let draftConnected = false;
+  let approvalConnected = false;
+  let blockerTransactionOpen = false;
   let saveTransactionOpen = false;
+  let approvalTransactionOpen = false;
   let pendingDraft: Promise<DraftRow> | undefined;
+  let pendingApproval: Promise<ApprovalRow> | undefined;
   let fixtureOwned = false;
   let failed = false;
 
   try {
     await owner.connect();
     ownerConnected = true;
+    await blocker.connect();
+    blockerConnected = true;
     await saveRuntime.connect();
     saveConnected = true;
     await draftRuntime.connect();
     draftConnected = true;
+    await approvalRuntime.connect();
+    approvalConnected = true;
     await requireFixtureAbsent(owner, ids);
     fixtureOwned = true;
     await createFixture(owner, ids);
@@ -487,12 +619,54 @@ async function verifyCampaignSequenceConcurrencyAgainstDatabase(
     const saveProcess = await saveRuntime.query<{
       readonly process_id: number;
     }>("select pg_catalog.pg_backend_pid() as process_id");
+    const blockerProcess = await blocker.query<{
+      readonly process_id: number;
+    }>("select pg_catalog.pg_backend_pid() as process_id");
     const draftProcess = await draftRuntime.query<{
       readonly process_id: number;
     }>("select pg_catalog.pg_backend_pid() as process_id");
+    const approvalProcess = await approvalRuntime.query<{
+      readonly process_id: number;
+    }>("select pg_catalog.pg_backend_pid() as process_id");
     const saveProcessId = saveProcess.rows[0]?.process_id;
+    const blockerProcessId = blockerProcess.rows[0]?.process_id;
     const draftProcessId = draftProcess.rows[0]?.process_id;
-    if (saveProcessId === undefined || draftProcessId === undefined) fail();
+    const approvalProcessId = approvalProcess.rows[0]?.process_id;
+    if (
+      saveProcessId === undefined ||
+      blockerProcessId === undefined ||
+      draftProcessId === undefined ||
+      approvalProcessId === undefined
+    ) {
+      fail();
+    }
+
+    await setFixtureBrainApproval(owner, ids, false);
+    await blocker.query("begin");
+    blockerTransactionOpen = true;
+    await blocker.query("set local role provena_migrator");
+    await blocker.query(
+      "select 1 from app.roles where id = $1::uuid for update",
+      [ids.roleId],
+    );
+
+    pendingDraft = requestFirstDraft(draftRuntime, ids);
+    await requireBlockedBy(owner, draftProcessId, blockerProcessId);
+
+    await approvalRuntime.query("begin");
+    approvalTransactionOpen = true;
+    pendingApproval = approveRoleBrain(approvalRuntime, ids);
+    await requireBlockedBy(owner, approvalProcessId, draftProcessId);
+
+    await blocker.query("commit");
+    blockerTransactionOpen = false;
+    requireUnapprovedDraft(await pendingDraft);
+    pendingDraft = undefined;
+    requireApprovalWinner(await pendingApproval, ids);
+    pendingApproval = undefined;
+    await approvalRuntime.query("rollback");
+    approvalTransactionOpen = false;
+    await setFixtureBrainApproval(owner, ids, true);
 
     await saveRuntime.query("begin");
     saveTransactionOpen = true;
@@ -509,6 +683,10 @@ async function verifyCampaignSequenceConcurrencyAgainstDatabase(
   } catch {
     failed = true;
   } finally {
+    if (blockerConnected && blockerTransactionOpen) {
+      await blocker.query("rollback").catch(() => (failed = true));
+      blockerTransactionOpen = false;
+    }
     if (saveConnected && saveTransactionOpen) {
       await saveRuntime.query("rollback").catch(() => (failed = true));
       saveTransactionOpen = false;
@@ -516,6 +694,14 @@ async function verifyCampaignSequenceConcurrencyAgainstDatabase(
     if (pendingDraft !== undefined) {
       await pendingDraft.catch(() => undefined);
       pendingDraft = undefined;
+    }
+    if (pendingApproval !== undefined) {
+      await pendingApproval.catch(() => undefined);
+      pendingApproval = undefined;
+    }
+    if (approvalConnected && approvalTransactionOpen) {
+      await approvalRuntime.query("rollback").catch(() => (failed = true));
+      approvalTransactionOpen = false;
     }
     if (ownerConnected && fixtureOwned) {
       try {
@@ -527,11 +713,15 @@ async function verifyCampaignSequenceConcurrencyAgainstDatabase(
     }
     await Promise.all([
       ownerConnected ? owner.end().catch(() => (failed = true)) : undefined,
+      blockerConnected ? blocker.end().catch(() => (failed = true)) : undefined,
       saveConnected
         ? saveRuntime.end().catch(() => (failed = true))
         : undefined,
       draftConnected
         ? draftRuntime.end().catch(() => (failed = true))
+        : undefined,
+      approvalConnected
+        ? approvalRuntime.end().catch(() => (failed = true))
         : undefined,
     ]);
   }

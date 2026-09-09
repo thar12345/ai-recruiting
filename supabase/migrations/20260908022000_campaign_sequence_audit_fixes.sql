@@ -127,8 +127,46 @@ begin
 end
 $function$;
 
--- Serialize the two commands that can create a Role's first campaign. The
--- original guarded commands remain the authority after this transaction lock.
+-- Approval can ask for a Role's first draft, so it must acquire the same Role
+-- lock before it takes the Role Brain row lock. Otherwise a manual draft can
+-- hold this advisory lock while waiting for the Brain row that approval holds,
+-- and approval can wait back on the advisory lock.
+alter function private.approve_role_brain(
+  uuid, uuid, uuid, bigint, uuid, uuid
+) rename to approve_role_brain_unserialized;
+
+create function private.approve_role_brain(
+  p_actor_member_id uuid,
+  p_actor_auth_user_id uuid,
+  p_role_id uuid,
+  p_expected_lock_version bigint,
+  p_expected_current_version_id uuid,
+  p_correlation_id uuid
+)
+returns table (
+  outcome text, approved_version_id uuid, version_number integer,
+  was_replayed boolean
+)
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('campaign-role:' || coalesce(p_role_id::text, ''), 0)
+  );
+  return query select *
+  from private.approve_role_brain_unserialized(
+    p_actor_member_id, p_actor_auth_user_id, p_role_id,
+    p_expected_lock_version, p_expected_current_version_id, p_correlation_id
+  );
+end
+$function$;
+
+-- Serialize the other two commands that can create a Role's first campaign.
+-- The original guarded commands remain the authority after this transaction
+-- lock.
 alter function private.save_campaign_sequence(
   uuid, uuid, uuid, bigint, uuid, jsonb, text, uuid, jsonb, text, uuid
 ) rename to save_campaign_sequence_unserialized;
@@ -603,6 +641,8 @@ $function$;
 
 revoke all privileges on function
   private.load_campaign_sequence_version(uuid, uuid, uuid, uuid),
+  private.approve_role_brain_unserialized(uuid, uuid, uuid, bigint, uuid, uuid),
+  private.approve_role_brain(uuid, uuid, uuid, bigint, uuid, uuid),
   private.save_campaign_sequence_unserialized(
     uuid, uuid, uuid, bigint, uuid, jsonb, text, uuid, jsonb, text, uuid
   ),
@@ -634,6 +674,7 @@ from public, anon, authenticated, service_role, authenticator,
 
 grant execute on function
   private.load_campaign_sequence_version(uuid, uuid, uuid, uuid),
+  private.approve_role_brain(uuid, uuid, uuid, bigint, uuid, uuid),
   private.save_campaign_sequence(
     uuid, uuid, uuid, bigint, uuid, jsonb, text, uuid, jsonb, text, uuid
   ),

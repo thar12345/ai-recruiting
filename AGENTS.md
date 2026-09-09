@@ -180,7 +180,8 @@ save uses. Output the schema rejects, and copy the grounding validator refuses â
 an invented link, a compensation figure, an anti-pattern, a claim to know the
 recipient â€” persist no version; proper nouns the sources lack are recorded on
 the draft row rather than refused. Draft request identity includes offsets and
-feedback/instructions, and requests serialize with first human saves per Role.
+feedback/instructions, and Role Brain approval, requests and first human saves
+serialize per Role.
 Claims carry a two-minute lease and exact token; expired work is reclaimable,
 only the current token may complete or fail, and completion rechecks the exact
 base version. A late result becomes `campaign_copy_base_stale` and cannot

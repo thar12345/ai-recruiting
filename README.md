@@ -259,11 +259,11 @@ goes through the same sanitiser and policy a manual save uses, and output the
 schema rejects or grounding refuses persists no version. The worker holds an
 exact two-minute claim lease;
 completion and failure require that claim token, and an expired attempt can be
-recovered without letting the older token settle it. Draft requests and first
-human saves serialize per Role. The request idempotency identity includes the
-base, scope, offsets, complaint and requested direction, and completion
-rechecks the base version so a late draft becomes `campaign_copy_base_stale`
-instead of overwriting newer human copy. The card names six
+recovered without letting the older token settle it. Role Brain approval, draft
+requests and first human saves serialize per Role. The request idempotency
+identity includes the base, scope, offsets, complaint and requested direction,
+and completion rechecks the base version so a late draft becomes
+`campaign_copy_base_stale` instead of overwriting newer human copy. The card names six
 failure states — configuration missing, out of credit, refusal, timeout, invalid
 output and retries exhausted — with everything else reading as one "could not
 finish", and each keeps writing the sequence by hand open. Without

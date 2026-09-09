@@ -33,13 +33,16 @@ select is(
       pg_catalog.to_regprocedure(
         'private.save_campaign_sequence(uuid,uuid,uuid,bigint,uuid,jsonb,text,'
         || 'uuid,jsonb,text,uuid)'
+      ),
+      pg_catalog.to_regprocedure(
+        'private.approve_role_brain(uuid,uuid,uuid,bigint,uuid,uuid)'
       )
     )
       and function_row.prosrc like '%pg_advisory_xact_lock%'
       and function_row.prosrc like '%campaign-role:%'
   ),
-  2,
-  'first save and first draft creation serialize on the same Role lock'
+  3,
+  'approval, first save and first draft creation serialize on the same Role lock'
 );
 
 select is(
