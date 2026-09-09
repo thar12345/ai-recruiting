@@ -399,6 +399,14 @@ function databaseHandle(
     recordSendingObservation: vi.fn(),
     recordSendingWebhookFailure: vi.fn(),
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue([]),
+    acknowledge: vi.fn(),
+    bindConversationThread: vi.fn(),
+    ensureConversation: vi.fn(),
+    markObservationApplied: vi.fn(),
+    recordReply: vi.fn(),
+    recordUnattributedInbound: vi.fn(),
+    recoverDue: vi.fn().mockResolvedValue([]),
+    backfill: vi.fn(),
   } satisfies Database;
 }
 
