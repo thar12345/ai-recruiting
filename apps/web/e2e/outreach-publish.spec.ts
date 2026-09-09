@@ -68,6 +68,10 @@ const emptySendingFootprint = Object.freeze({
   sendingOutboxEvents: 0,
   sequenceEnrollments: 0,
 });
+const providerOnlySendingFootprint = Object.freeze({
+  ...emptySendingFootprint,
+  providerCampaigns: 1,
+});
 
 /**
  * The card's own polite region. It is not the batch summary: it says only that
@@ -514,7 +518,7 @@ test.describe("public Publish on the Outreach route", () => {
       status: "launched",
     });
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      emptySendingFootprint,
+      providerOnlySendingFootprint,
     );
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
@@ -536,7 +540,7 @@ test.describe("public Publish on the Outreach route", () => {
     // "launched".
     expect(await readCampaignLaunchState(fixture.roleId)).toEqual(launch);
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      emptySendingFootprint,
+      providerOnlySendingFootprint,
     );
     expect(await readPublishedMembershipStatuses(fixture.roleId)).toEqual([
       { fullName: "Synthetic launched member", status: "email_eligible" },
@@ -563,7 +567,7 @@ test.describe("public Publish on the Outreach route", () => {
       status: "paused",
     });
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      emptySendingFootprint,
+      providerOnlySendingFootprint,
     );
 
     await page.goto(`/roles/${fixture.roleId}/outreach`);
@@ -580,7 +584,7 @@ test.describe("public Publish on the Outreach route", () => {
 
     expect(await readCampaignLaunchState(fixture.roleId)).toEqual(paused);
     expect(await readSendingIntentFootprint(fixture.roleId)).toEqual(
-      emptySendingFootprint,
+      providerOnlySendingFootprint,
     );
     expect(await readPublishedMembershipStatuses(fixture.roleId)).toEqual([
       { fullName: "Synthetic paused member", status: "email_eligible" },

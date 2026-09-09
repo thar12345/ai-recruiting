@@ -10,6 +10,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import {
   appendConcurrentSequenceVersion,
   createOutreachFixture,
+  createSyntheticProviderCampaign,
   markSequenceClientReviewed,
   type OutreachFixtureState,
 } from "./outreach-fixture";
@@ -214,11 +215,18 @@ export async function createMembersFixture(
         );
       }
     }
-    if (options.launched || options.paused)
+    if (options.launched || options.paused) {
+      await createSyntheticProviderCampaign(
+        owner,
+        fixture.roleId,
+        memberId,
+        options.paused ? "paused" : "launched",
+      );
       await owner.query(
         "update app.campaigns set status=$2::app.campaign_status,launched_version_id=current_version_id,launched_at=now() where id=$1::uuid",
         [current.id, options.paused ? "paused" : "launched"],
       );
+    }
     if (options.archived)
       await owner.query(
         "update app.roles set status='archived',archived_at=now() where id=$1::uuid",
