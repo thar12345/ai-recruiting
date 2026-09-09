@@ -181,9 +181,19 @@ create table app.enrollment_control_transitions (
 -- to enumerate only on the side that is closed by contract -- and settlement is,
 -- because `enrollment_control_transitions_settled_check` ties exactly these
 -- three to settled_at.
+--
+-- The second key is NULL for settled history, so PostgreSQL permits every
+-- terminal row while allowing only one `(enrollment, true)` open row. Keeping
+-- the open marker as an expression also prevents schema clients from
+-- misreading the enrollment foreign key itself as one-to-one.
 create unique index enrollment_control_transitions_open_key
-  on app.enrollment_control_transitions (sequence_enrollment_id)
-  where state not in ('done', 'failed', 'superseded');
+  on app.enrollment_control_transitions (
+    sequence_enrollment_id,
+    (case
+      when state not in ('done', 'failed', 'superseded') then true
+      else null
+    end)
+  );
 create index enrollment_control_transitions_enrollment_idx
   on app.enrollment_control_transitions (sequence_enrollment_id, created_at desc, id);
 create index enrollment_control_transitions_recovery_idx

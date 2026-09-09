@@ -838,7 +838,7 @@ model enrichment_attempts {
 
 model enrollment_control_transitions {
   id                                 String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sequence_enrollment_id             String                              @unique(map: "enrollment_control_transitions_open_key", where: raw("(state <> ALL (ARRAY['done'::text, 'failed'::text, 'superseded'::text]))")) @db.Uuid
+  sequence_enrollment_id             String                              @db.Uuid
   provider_campaign_id               String                              @db.Uuid
   campaign_id                        String                              @db.Uuid
   role_id                            String                              @db.Uuid
@@ -2310,47 +2310,47 @@ model sending_inboxes {
 }
 
 model sequence_enrollments {
-  id                                                                                                                                String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  campaign_membership_id                                                                                                            String                          @db.Uuid
-  campaign_version_id                                                                                                               String                          @db.Uuid
-  candidacy_id                                                                                                                      String                          @db.Uuid
-  person_id                                                                                                                         String                          @db.Uuid
+  id                                                                                                                                String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campaign_membership_id                                                                                                            String                           @db.Uuid
+  campaign_version_id                                                                                                               String                           @db.Uuid
+  candidacy_id                                                                                                                      String                           @db.Uuid
+  person_id                                                                                                                         String                           @db.Uuid
   channel                                                                                                                           message_channel
-  contact_method_id                                                                                                                 String?                         @db.Uuid
-  status                                                                                                                            sequence_status                 @default(pending)
-  provider_connection_id                                                                                                            String                          @db.Uuid
-  provider_mapping_id                                                                                                               String?                         @db.Uuid
-  enrolled_at                                                                                                                       DateTime?                       @db.Timestamptz(6)
-  paused_at                                                                                                                         DateTime?                       @db.Timestamptz(6)
-  resumed_at                                                                                                                        DateTime?                       @db.Timestamptz(6)
-  completed_at                                                                                                                      DateTime?                       @db.Timestamptz(6)
+  contact_method_id                                                                                                                 String?                          @db.Uuid
+  status                                                                                                                            sequence_status                  @default(pending)
+  provider_connection_id                                                                                                            String                           @db.Uuid
+  provider_mapping_id                                                                                                               String?                          @db.Uuid
+  enrolled_at                                                                                                                       DateTime?                        @db.Timestamptz(6)
+  paused_at                                                                                                                         DateTime?                        @db.Timestamptz(6)
+  resumed_at                                                                                                                        DateTime?                        @db.Timestamptz(6)
+  completed_at                                                                                                                      DateTime?                        @db.Timestamptz(6)
   stop_reason                                                                                                                       String?
   idempotency_key                                                                                                                   String
-  created_at                                                                                                                        DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                                                        DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  company_id                                                                                                                        String?                         @db.Uuid
-  sending_inbox_id                                                                                                                  String?                         @db.Uuid
-  release_batch_id                                                                                                                  String?                         @db.Uuid
-  released_at                                                                                                                       DateTime?                       @db.Timestamptz(6)
+  created_at                                                                                                                        DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                                        DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  company_id                                                                                                                        String?                          @db.Uuid
+  sending_inbox_id                                                                                                                  String?                          @db.Uuid
+  release_batch_id                                                                                                                  String?                          @db.Uuid
+  released_at                                                                                                                       DateTime?                        @db.Timestamptz(6)
   provider_lead_id                                                                                                                  String?
-  reassigned_from_enrollment_id                                                                                                     String?                         @db.Uuid
-  last_reconciled_at                                                                                                                DateTime?                       @db.Timestamptz(6)
-  enrollment_control_transitions                                                                                                    enrollment_control_transitions?
+  reassigned_from_enrollment_id                                                                                                     String?                          @db.Uuid
+  last_reconciled_at                                                                                                                DateTime?                        @db.Timestamptz(6)
+  enrollment_control_transitions                                                                                                    enrollment_control_transitions[]
   enrollment_conversations                                                                                                          enrollment_conversations?
   enrollment_holds                                                                                                                  enrollment_holds[]
   send_execution_reservations                                                                                                       send_execution_reservations[]
   send_release_batch_members                                                                                                        send_release_batch_members[]
   sending_address_ownership                                                                                                         sending_address_ownership?
   sending_observations                                                                                                              sending_observations[]
-  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships            @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, campaign_version_id, candidacy_id, person_id], references: [id, campaign_version_id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
-  companies                                                                                                                         companies?                      @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  contact_methods                                                                                                                   contact_methods?                @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sequence_enrollments_contact_method_id_fkey")
-  sending_inboxes                                                                                                                   sending_inboxes?                @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_inbox_company_fkey")
-  provider_connections                                                                                                              provider_connections            @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
-  provider_object_mappings                                                                                                          provider_object_mappings?       @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_enrollments_provider_mapping_id_fkey")
-  sequence_enrollments                                                                                                              sequence_enrollments?           @relation("sequence_enrollmentsTosequence_enrollments", fields: [reassigned_from_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_sequence_enrollments                                                                                                        sequence_enrollments[]          @relation("sequence_enrollmentsTosequence_enrollments")
-  send_release_batches                                                                                                              send_release_batches?           @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_release_batch_fkey")
+  campaign_memberships_sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships campaign_memberships             @relation("sequence_enrollments_campaign_membership_id_campaign_version_id_candidacy_id_person_idTocampaign_memberships", fields: [campaign_membership_id, campaign_version_id, candidacy_id, person_id], references: [id, campaign_version_id, candidacy_id, person_id], onUpdate: NoAction, map: "sequence_enrollments_campaign_membership_id_fkey")
+  companies                                                                                                                         companies?                       @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  contact_methods                                                                                                                   contact_methods?                 @relation(fields: [contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "sequence_enrollments_contact_method_id_fkey")
+  sending_inboxes                                                                                                                   sending_inboxes?                 @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_inbox_company_fkey")
+  provider_connections                                                                                                              provider_connections             @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  provider_object_mappings                                                                                                          provider_object_mappings?        @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_enrollments_provider_mapping_id_fkey")
+  sequence_enrollments                                                                                                              sequence_enrollments?            @relation("sequence_enrollmentsTosequence_enrollments", fields: [reassigned_from_enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_sequence_enrollments                                                                                                        sequence_enrollments[]           @relation("sequence_enrollmentsTosequence_enrollments")
+  send_release_batches                                                                                                              send_release_batches?            @relation(fields: [release_batch_id, sending_inbox_id], references: [id, sending_inbox_id], onDelete: Restrict, onUpdate: NoAction, map: "sequence_enrollments_release_batch_fkey")
   sequence_step_executions                                                                                                          sequence_step_executions[]
 
   @@unique([provider_connection_id, idempotency_key], map: "sequence_enrollments_connection_idempotency_key")

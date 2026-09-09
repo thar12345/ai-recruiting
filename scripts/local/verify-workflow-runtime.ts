@@ -1068,6 +1068,15 @@ export function parseEnrichmentIntegrationFailureStage(
   );
 }
 
+export function formatEnrollmentControlIntegrationDiagnostic(
+  reason: string,
+  stderr: string,
+): string {
+  const heading = `Enrollment-control integration ${reason}.`;
+  const tail = stderr.slice(-4_096);
+  return tail === "" ? heading : `${heading}\n${tail}`;
+}
+
 /** Real enrichment SQL and worker factories; only provider/transport I/O is fake. */
 async function verifyEnrichment(): Promise<void> {
   const child = spawn(
@@ -1135,16 +1144,30 @@ async function verifyEnrollmentControl(): Promise<void> {
       cwd: repositoryRoot,
       detached: process.platform !== "win32",
       env: providerFreeTestEnvironment(),
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     },
   );
+  let diagnosticTail = "";
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    diagnosticTail = (diagnosticTail + chunk).slice(-4_096);
+  });
+  const report = (reason: string): void => {
+    console.error(
+      formatEnrollmentControlIntegrationDiagnostic(reason, diagnosticTail),
+    );
+  };
   const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
   if (result === null) {
     await stopChild(child);
+    report(`exceeded ${dispatchTimeoutMilliseconds}ms`);
     throw new Error(failureMessage);
   }
   const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+  if (exitCode !== 0 || signal !== null) {
+    report(`failed with exit ${String(exitCode)} and signal ${String(signal)}`);
+    throw new Error(failureMessage);
+  }
 }
 
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
