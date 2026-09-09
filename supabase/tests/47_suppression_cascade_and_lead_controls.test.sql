@@ -224,7 +224,7 @@ select ok(
   'product callers receive no direct access to either new store');
 select ok(
   exists(select 1 from app.schema_revisions
-    where revision = '20260908040000' and minimum_runtime_revision = '20260907221500'),
+    where revision = '20260908040000' and minimum_runtime_revision = '20260908022000'),
   'M11 records its revision at the standing floor rather than below it');
 
 -- ---------------------------------------------------------------------------

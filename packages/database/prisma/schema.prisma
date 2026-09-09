@@ -145,13 +145,13 @@ model campaign_memberships {
   enrichment_completed_at                                                                                                           DateTime?                        @db.Timestamptz(6)
   linkedin_only_at                                                                                                                  DateTime?                        @db.Timestamptz(6)
   blocked_reason                                                                                                                    String?
-  first_sent_at                                                                                                                     DateTime?                     @db.Timestamptz(6)
-  created_at                                                                                                                        DateTime                      @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
-  campaigns                                                                                                                         campaigns                     @relation(fields: [campaign_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "campaign_memberships_campaign_id_fkey")
-  campaign_versions                                                                                                                 campaign_versions             @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_memberships_campaign_version_fkey")
-  candidacies                                                                                                                       candidacies                   @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "campaign_memberships_candidacy_id_fkey")
-  campaign_publication_batches                                                                                                      campaign_publication_batches  @relation(fields: [publication_batch_id, campaign_id, campaign_version_id], references: [id, campaign_id, campaign_version_id], onUpdate: NoAction, map: "campaign_memberships_publication_batch_fkey")
-  contact_methods                                                                                                                   contact_methods?              @relation(fields: [selected_contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "campaign_memberships_selected_contact_method_id_fkey")
+  first_sent_at                                                                                                                     DateTime?                        @db.Timestamptz(6)
+  created_at                                                                                                                        DateTime                         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  campaigns                                                                                                                         campaigns                        @relation(fields: [campaign_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "campaign_memberships_campaign_id_fkey")
+  campaign_versions                                                                                                                 campaign_versions                @relation(fields: [campaign_version_id, campaign_id], references: [id, campaign_id], onUpdate: NoAction, map: "campaign_memberships_campaign_version_fkey")
+  candidacies                                                                                                                       candidacies                      @relation(fields: [candidacy_id, role_id, person_id], references: [id, role_id, person_id], onUpdate: NoAction, map: "campaign_memberships_candidacy_id_fkey")
+  campaign_publication_batches                                                                                                      campaign_publication_batches     @relation(fields: [publication_batch_id, campaign_id, campaign_version_id], references: [id, campaign_id, campaign_version_id], onUpdate: NoAction, map: "campaign_memberships_publication_batch_fkey")
+  contact_methods                                                                                                                   contact_methods?                 @relation(fields: [selected_contact_method_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "campaign_memberships_selected_contact_method_id_fkey")
   contact_bounce_applications                                                                                                       contact_bounce_applications[]
   enrichment_attempts                                                                                                               enrichment_attempts[]
   enrichment_work_items                                                                                                             enrichment_work_items[]
@@ -3472,7 +3472,7 @@ model provider_campaign_control_requests {
   settled_expires_at                            DateTime?                                       @db.Timestamptz(6)
   provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
-  enrollment_control_transitions                 enrollment_control_transitions?
+  enrollment_control_transitions                enrollment_control_transitions?
 
   @@unique([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_ordinal_key")
   @@index([provider_campaign_id, control_ordinal], map: "provider_campaign_control_requests_lane_idx")
