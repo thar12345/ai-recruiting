@@ -187,13 +187,48 @@ function fail(): never {
   throw new Error(failureMessage);
 }
 
+function safePostgresRestoreFailure(stderr: string | undefined): string {
+  if (stderr === undefined) return "unclassified";
+  const patterns: readonly [RegExp, string][] = [
+    [
+      /duplicate key value violates unique constraint "([a-z][a-z0-9_]{0,62})"/u,
+      "duplicate-key",
+    ],
+    [
+      /violates foreign key constraint "([a-z][a-z0-9_]{0,62})"/u,
+      "foreign-key",
+    ],
+    [/violates check constraint "([a-z][a-z0-9_]{0,62})"/u, "check-constraint"],
+    [/null value in column "([a-z][a-z0-9_]{0,62})"/u, "not-null"],
+    [
+      /permission denied for (?:table|schema) ([a-z][a-z0-9_]{0,62})/u,
+      "permission-denied",
+    ],
+  ];
+  for (const [pattern, category] of patterns) {
+    const identifier = pattern.exec(stderr)?.[1];
+    if (identifier !== undefined) return `${category}:${identifier}`;
+  }
+  if (stderr.includes("Evaluation delivery provenance is unavailable.")) {
+    return "delivery-provenance-trigger";
+  }
+  return "unclassified";
+}
+
 function checked(
   runner: CommandRunner,
   command: string,
   arguments_: readonly string[],
 ): string {
   const result = runner.run(command, arguments_);
-  if (result.status !== 0) fail();
+  if (result.status !== 0) {
+    if (command === "docker" && arguments_.includes("pg_restore")) {
+      console.error(
+        `Production backup restore command failed: ${safePostgresRestoreFailure(result.stderr)}.`,
+      );
+    }
+    fail();
+  }
   return result.stdout;
 }
 

@@ -92,9 +92,8 @@ select ok(not exists(
 
 select ok(not exists(
   select 1 from pg_catalog.unnest(array[
-    'sourcing_evaluation_call_permits','sourcing_run_retry_authorizations',
-    'sourcing_run_retry_items','sourcing_run_completion_revisions',
-    'sourcing_run_terminal_actions'
+    'sourcing_run_retry_authorizations','sourcing_run_retry_items',
+    'sourcing_run_completion_revisions','sourcing_run_terminal_actions'
   ]) table_name
   where not pg_catalog.has_table_privilege(
       'provena_backup','app.'||table_name,'SELECT'
@@ -119,8 +118,10 @@ select ok(not exists(
 ),'backup reads exported A5-09 evidence through permissive RLS policies');
 
 select ok(not pg_catalog.has_table_privilege(
-  'provena_backup','app.sourcing_batch_runtime_policy','SELECT'
-),'migration-recreated A5-09 runtime policy is excluded from backup data');
+    'provena_backup','app.sourcing_batch_runtime_policy','SELECT'
+  ) and not pg_catalog.has_table_privilege(
+    'provena_backup','app.sourcing_evaluation_call_permits','SELECT'
+  ),'migration-recreated A5-09 policy and permit slots are excluded from backup data');
 
 select is((select pg_catalog.count(*)::integer
   from app.sourcing_evaluation_call_permits),4,

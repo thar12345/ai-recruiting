@@ -45,6 +45,7 @@ export const postgresDumpImage =
 
 export interface CommandResult {
   readonly status: number | null;
+  readonly stderr?: string;
   readonly stdout: string;
 }
 
@@ -97,6 +98,7 @@ export function systemCommandRunner(): CommandRunner {
           result.error === undefined && result.signal === null
             ? result.status
             : null,
+        stderr: typeof result.stderr === "string" ? result.stderr : "",
         stdout: typeof result.stdout === "string" ? result.stdout : "",
       };
     },

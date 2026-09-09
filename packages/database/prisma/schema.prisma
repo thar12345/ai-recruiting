@@ -4445,7 +4445,7 @@ model sourcing_evaluation_work_items {
   completed_at                                   DateTime?                                       @db.Timestamptz(6)
   updated_at                                     DateTime                                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                                   BigInt                                          @default(0)
-  registered_completion_revision                 BigInt                                          @default(1)
+  registered_completion_revision                 BigInt                                          @default(0)
   delivery_ordinal                               BigInt                                          @default(0)
   delivery_correlation_id                        String?                                         @db.Uuid
   dispatch_acknowledged_at                       DateTime?                                       @db.Timestamptz(6)

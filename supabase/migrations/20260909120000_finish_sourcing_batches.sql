@@ -105,7 +105,7 @@ set reserved_scoring_ceiling_milli_usd=coalesce((
 ),0);
 
 alter table app.sourcing_evaluation_work_items
-  add column registered_completion_revision bigint not null default 1,
+  add column registered_completion_revision bigint not null default 0,
   add column delivery_ordinal bigint not null default 0,
   add column delivery_correlation_id uuid,
   add column dispatch_acknowledged_at timestamptz,
@@ -2853,6 +2853,12 @@ set search_path = ''
 as $function$
 declare policy_record app.sourcing_batch_runtime_policy%rowtype;
 begin
+  -- Data-only recovery supplies the immutable registration revision and every
+  -- delivery field explicitly. Preserve that evidence while still preparing
+  -- ordinary application inserts, which receive the impossible sentinel 0.
+  if new.registered_completion_revision<>0 then
+    return new;
+  end if;
   select run_row.completion_revision into new.registered_completion_revision
   from app.sourcing_runs run_row where run_row.id=new.sourcing_run_id;
   select * into policy_record from app.sourcing_batch_runtime_policy
@@ -2896,16 +2902,11 @@ from public,anon,authenticated,service_role,authenticator,
   supabase_auth_admin,provena_web,provena_worker,provena_backup;
 
 grant select on table
-  app.sourcing_evaluation_call_permits,
   app.sourcing_run_retry_authorizations,
   app.sourcing_run_retry_items,
   app.sourcing_run_completion_revisions,
   app.sourcing_run_terminal_actions
 to provena_backup;
-
-create policy sourcing_evaluation_call_permits_backup_select
-on app.sourcing_evaluation_call_permits as permissive for select
-to provena_backup using(true);
 create policy sourcing_run_retry_authorizations_backup_select
 on app.sourcing_run_retry_authorizations as permissive for select
 to provena_backup using(true);
@@ -2922,7 +2923,7 @@ to provena_backup using(true);
 comment on table app.sourcing_batch_runtime_policy is
   'Migration-recreated A5 executor/evaluator concurrency, fan-out, transport retry and bounded recovery settings; excluded from backup.';
 comment on table app.sourcing_evaluation_call_permits is
-  'Four durable Candidate-scoring call slots; admission permits at most two active slots for one Role.';
+  'Four migration-recreated durable Candidate-scoring call slots; admission permits at most two active slots for one Role.';
 comment on table app.sourcing_run_retry_authorizations is
   'One immutable server-priced Retry-missing authorization per Run with Search milli-credit and scoring milli-USD units kept separate.';
 comment on table app.sourcing_run_retry_items is
