@@ -771,8 +771,8 @@ export async function verifySequenceReleaseConcurrency(
           fixture.providerCampaignId,
         ]);
         await owner.query(
-          "delete from app.provider_object_mappings where id=$1 or internal_id=$1",
-          [fixture.providerCampaignId],
+          "delete from app.provider_object_mappings where provider_connection_id=$1",
+          [fixture.connectionId],
         );
         await owner.query(
           "delete from app.mailbox_send_ledger where sending_inbox_id=$1",
@@ -804,6 +804,9 @@ export async function verifySequenceReleaseConcurrency(
         );
         await owner.query("delete from app.role_brains where id=$1", [
           fixture.brainId,
+        ]);
+        await owner.query("delete from app.strategies where role_id=$1", [
+          fixture.roleId,
         ]);
         await owner.query("delete from app.roles where id=$1", [
           fixture.roleId,
