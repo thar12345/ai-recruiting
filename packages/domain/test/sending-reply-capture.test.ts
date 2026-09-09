@@ -30,6 +30,7 @@ function facts(
   return Object.freeze({
     channel: "email",
     mailboxAddress: "sender@sending.example",
+    providerCampaignInternalId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
     providerLeadId: "lead-9",
     sequenceEnrollmentId: enrollmentId,
     ...overrides,
