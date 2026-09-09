@@ -476,13 +476,9 @@ end
 $function$;
 
 alter table app.candidate_import_row_revisions enable row level security;
-alter table app.candidate_import_row_revisions force row level security;
 alter table app.candidate_import_lookup_receipts enable row level security;
-alter table app.candidate_import_lookup_receipts force row level security;
 alter table app.candidate_import_profile_references enable row level security;
-alter table app.candidate_import_profile_references force row level security;
 alter table app.candidate_import_jobs enable row level security;
-alter table app.candidate_import_jobs force row level security;
 
 revoke all privileges on table app.candidate_import_row_revisions,
   app.candidate_import_lookup_receipts,app.candidate_import_profile_references,

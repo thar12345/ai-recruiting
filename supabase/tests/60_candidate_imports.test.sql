@@ -29,8 +29,8 @@ select is((select pg_catalog.count(*)::integer
       'candidate_import_row_revisions','candidate_import_lookup_receipts',
       'candidate_import_profile_references','candidate_import_jobs'
     ) and relation_row.relkind='r' and relation_row.relrowsecurity
-    and relation_row.relforcerowsecurity),4,
-  'all four Candidate Import evidence tables force RLS');
+    and not relation_row.relforcerowsecurity),4,
+  'all four Candidate Import evidence tables use owner-bypass RLS for protected commands and restore');
 
 select ok(not exists(
   select 1 from pg_catalog.unnest(array[
