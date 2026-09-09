@@ -9,6 +9,7 @@ vi.mock("server-only", () => ({}));
 import type {
   ContactInvalidationResult,
   OperatorAlert,
+  SendingFactHandler,
   SendingFactStore,
   TelemetryRecord,
 } from "@provena/application";
@@ -434,6 +435,36 @@ describe("process webhook inbox", () => {
         observedAt: "2026-09-09T08:00:00.000Z",
       },
     ]);
+    expect(database.markers).toEqual([
+      { now: "2026-09-09T08:00:01.000Z", observationId },
+    ]);
+  });
+
+  it("never dispatches hard bounce through the generic fact handler", async () => {
+    const genericBounce = {
+      applyMatched: vi.fn(async () => ({ outcome: "applied" as const })),
+      factKind: "hard_bounce",
+      unresolvedFactKind: null,
+    } satisfies SendingFactHandler;
+    fn = createProcessWebhookInbox(
+      new Inngest({ id: "process-webhook-test", isDev: true }),
+      database,
+      { claimToken: () => claimToken, now: () => now },
+      { record: (fields) => telemetry.push(fields) },
+      [genericBounce],
+    );
+    database.deliveries = [
+      claimed({
+        eventType: "email_bounced",
+        payload: payload("email_bounced"),
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.error).toBeUndefined();
+    expect(genericBounce.applyMatched).not.toHaveBeenCalled();
+    expect(database.bounceEvidence).toEqual([{ correlationId, observationId }]);
     expect(database.markers).toEqual([
       { now: "2026-09-09T08:00:01.000Z", observationId },
     ]);
