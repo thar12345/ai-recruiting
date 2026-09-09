@@ -1,7 +1,7 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, A4 Strategy generation/review/agent work, and A5-02's shared Crust account-capability evidence plus durable Search/Profile pacing foundations. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and production A4/Crust provider activation remain inactive.<br>
-**Last updated:** September 7, 2026<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, A4 Strategy generation/review/agent work, and A5 sourcing through provider-disabled bounded Search, canonical identity ingestion and safe Candidate surfacing. Five mutually exclusive dispatchers partition generic, A2, singleton A3, A4 Strategy and A5 sourcing events; production Crust provider activation and Candidate scoring remain inactive.<br>
+**Last updated:** September 9, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
@@ -713,6 +713,27 @@ One immutable-input batch, including manual imports.
 Indexes: `(role_id, run_number DESC)`, `(status, created_at)`. A partial UQ on `role_id WHERE source = 'crust_search' AND status IN ('queued', 'running', 'evaluating', 'partially_completed')` prevents more than one active Crust run per Role. A protected start command requires an accepted feedback review after the preceding Crust run, including an explicit no-op; verifies no newer eligible Feedback Event exists beyond its cutoff; and verifies that the Run uses its approved result/base Strategy. Counts are reconciliation aids, not analytics sources. A `partially_completed` run preserves every successful result/evaluation, records failed work, and retries only missing items; a retry never deletes or silently rescales completed results.
 
 A5 contract version 1 freezes one indexed Crust Search response per ordinary Run, with `limit = requested_batch_size`, no automatic cursor request and no refill after local exclusions. The Run stores separate canonical Filter and complete request hashes, one UTC as-of date, the exact projection/sort/exclusion snapshot, API/mapping/compiler/capability versions and scoring/cost-policy pins. Historical identity exclusions are bounded by the lower of fresh provider evidence and 5,000 entries, with a 256 KiB serialized-request ceiling; overflow refuses as `exclusion_capacity_reached` rather than truncating. Search is priced in integer milli-credits: 30 per requested result reserved before the call and actual/unknown usage retained afterward. An ordinary Run has no automatic replacement; a Member may authorize at most one separately priced replacement without releasing an earlier unknown reservation. `qualified_count` always means distinct eligible net-new Tier 1/2 evaluations; only a fully successful Crust completion may use `<20` to trigger expansion.
+
+Revision `20260908235500_activate_sourcing_safe_surface` adds durable absent-
+identity lock subjects, exact surface proofs, one evaluation work intent per
+eligible result, and immutable completed-Run continuation evidence. Search and
+future import writers lock canonical LinkedIn and connection-scoped provider
+subjects in sorted order before lookup, so names never become merge keys.
+Surface composition locks Company, Role, Run, sorted People and their
+Company-scoped contact-safety subjects; same-Role Candidacies remain duplicate
+history, and otherwise suppression and successful other-Role outbound
+email/LinkedIn contact in `(checked_at - 90 days, checked_at]` decide whether
+`private.open_candidacy` may run. Candidacy, initial state event, result, proof
+and evaluation intent commit together. Exclusions keep exact provenance but no
+Candidacy and are not reviewable. Identity conflicts that cannot safely select
+a Person remain immutable receipt/quarantine evidence and are projected by the
+protected snapshot as non-reviewable exclusions instead of fabricating an
+identity. A recent-contact override is bound to the
+exact result/proof/message/state token, rechecks current safety, and can reopen
+only the latest completed Run under its unspent pinned scoring allowance while
+retaining the prior completion counters and invalidating pending expansion or
+feedback decisions. The worker admission read rechecks suppression; it cannot
+admit or call a scoring provider until A5-08/09 implement those fences.
 
 Revision `20260908020500_share_crust_capability_controls` materializes only the
 shared capability/control foundation. `sourcing_provider_attempts` is immutable,

@@ -738,6 +738,91 @@
             }
           }
         },
+        "surface": {
+          "title": "Live sourcing results",
+          "description": "Persisted profiles and exclusions from the latest sourcing run, after identity and contact-safety checks.",
+          "loading": "Loading live sourcing results",
+          "run": "Run {number, number}",
+          "summary": "{total, number} returned · {reviewable, number} currently reviewable · {excluded, number} excluded",
+          "boundary": {
+            "title": "Live results couldn't be loaded",
+            "description": "The persisted run request and sample preview are unaffected.",
+            "retry": "Try again"
+          },
+          "empty": {
+            "title": "No live results yet",
+            "description": "Persisted results and their safety evidence will appear here after a run returns profiles."
+          },
+          "pending": {
+            "title": "No result rows have settled yet",
+            "description": "The run is stored, but its independently persisted result rows are not available yet."
+          },
+          "status": {
+            "reviewable": "Reviewable",
+            "notReviewable": "Not reviewable",
+            "suppressedNow": "Suppressed now"
+          },
+          "profile": {
+            "currentRole": "{title} · {company}",
+            "titleUnavailable": "Current title not recorded"
+          },
+          "identityConflict": {
+            "unnamed": "Unnamed returned profile",
+            "providerPosition": "Provider result position {position, number}"
+          },
+          "exclusions": {
+            "company_suppressed": "Excluded because this Person matched the Company's active suppression list. Suppression cannot be overridden here.",
+            "recent_contact_other_role": "Excluded because Provena records a successful outbound email or LinkedIn message for another Role at this Company inside the open 90-day window.",
+            "existing_candidacy": "Excluded as a duplicate because this Person already has a Candidacy for this Role. Existing review and pipeline state were not reset.",
+            "identity_conflict": "Excluded because the canonical LinkedIn and provider identities conflict. The Person was not merged by name or Company."
+          },
+          "evidence": {
+            "eligible": "This result passed the immutable surface checks. Current reviewability is checked separately.",
+            "contactKind": "Successful outbound",
+            "sentAt": "Provider-confirmed sent at",
+            "otherRole": "Role scope",
+            "otherRoleRecorded": "Another Role at this Company",
+            "checkedAt": "Surface safety checked {date}"
+          },
+          "channels": {
+            "email": "Email",
+            "linkedin": "LinkedIn"
+          },
+          "laterSuppression": {
+            "title": "This Person is now suppressed",
+            "description": "The original surface evidence remains readable, but current suppression makes this result not reviewable. No override can bypass it."
+          },
+          "override": {
+            "open": "Review recent-contact override",
+            "title": "Override recent contact for {name}?",
+            "description": "This confirmation is bound to this result and the exact successful message above. Provena rechecks suppression and newer contact before writing anything.",
+            "evidenceTitle": "The 90-day rule still applies",
+            "evidenceDescription": "This can override only the recorded recent-contact exclusion. It cannot override Company suppression, another result, or newer contact evidence.",
+            "reasonLabel": "Reason for overriding",
+            "reasonHelp": "Explain why this Person should be reviewed despite the exact recent contact. This reason is stored in the audit trail.",
+            "reasonError": "Enter a nonempty reason of at most 2,000 characters.",
+            "blockedBySuppression": "An override is unavailable because current Company suppression wins.",
+            "readOnly": "This recent-contact evidence is read-only because this is not the latest eligible Run state.",
+            "cancel": "Cancel",
+            "confirm": "Override and surface",
+            "confirming": "Checking and surfacing…",
+            "close": "Close recent-contact override",
+            "failureTitle": "The recent-contact override was not recorded",
+            "correlation": "Correlation ID: {id}",
+            "errors": {
+              "activeRun": "Another sourcing run is active, so this completed Run cannot be continued.",
+              "budgetUnavailable": "The Run has no bounded scoring allowance for this continuation. Nothing was changed.",
+              "conflict": "The result or its expected evidence changed. Reload before deciding again.",
+              "forbidden": "Your active Member access could not be confirmed. Nothing was changed.",
+              "inactive": "This Role or Run can no longer accept an override in its current state.",
+              "invalid": "The confirmation was invalid. Reload and try again.",
+              "notLatest": "A newer sourcing Run exists. Historical Run evidence is read-only.",
+              "notFound": "This Role, Run, result, or evidence is no longer available.",
+              "suppressed": "This Person is now suppressed for the Company. Suppression cannot be overridden.",
+              "unavailable": "Contact safety could not be rechecked. Nothing was changed."
+            }
+          }
+        },
         "strategy": {
           "title": "Strategy",
           "versionTitle": "Strategy v{version, number}",

@@ -1,0 +1,360 @@
+import {
+  confirmRecentContactOverrideRequestSchema,
+  loadSourcingSurfaceSnapshotRequestSchema,
+  sourcingSurfaceSnapshotSchema,
+  type ConfirmRecentContactOverrideRequest,
+  type LoadSourcingSurfaceSnapshotRequest,
+  type SourcingSurfaceSnapshot,
+} from "@provena/contracts";
+
+export type {
+  SourcingSurfaceIdentityConflict,
+  SourcingSurfaceResult,
+  SourcingSurfaceSnapshot,
+} from "@provena/contracts";
+
+export type SourcingSurfaceActor = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+}>;
+
+export type LoadSourcingSurfaceSnapshotCommand = SourcingSurfaceActor &
+  LoadSourcingSurfaceSnapshotRequest;
+
+export type LoadSourcingSurfaceSnapshotPortResult =
+  | Readonly<{
+      outcome: "ready";
+      schemaVersion: 1;
+      snapshot: SourcingSurfaceSnapshot;
+    }>
+  | Readonly<{
+      outcome: "forbidden" | "not_found";
+      schemaVersion: 1;
+    }>;
+
+export interface SourcingSurfaceReadStore {
+  readonly loadSourcingSurfaceSnapshot: (
+    command: LoadSourcingSurfaceSnapshotCommand,
+  ) => Promise<LoadSourcingSurfaceSnapshotPortResult>;
+}
+
+export type LoadSourcingSurfaceSnapshotResult =
+  | LoadSourcingSurfaceSnapshotPortResult
+  | Readonly<{ outcome: "invalid_request" | "unavailable" }>;
+
+export type SurfaceSourcingRunResultsCommand = Readonly<{
+  correlationId: string;
+  expectedGeneration: number;
+  maximumRows: number;
+  sourcingRunId: string;
+}>;
+
+export type SourcingSurfaceProgress = Readonly<{
+  advancedCount: number;
+  eligibleCount: number;
+  evaluationWorkCount: number;
+  excludedCount: number;
+  remainingCount: number;
+  sourcingRunId: string;
+}>;
+
+export type SurfaceSourcingRunResultsPortResult =
+  | (SourcingSurfaceProgress &
+      Readonly<{
+        outcome: "advanced" | "completed";
+        schemaVersion: 1;
+      }>)
+  | Readonly<{
+      outcome: "inactive" | "not_found" | "stale" | "unavailable";
+      schemaVersion: 1;
+    }>;
+
+export interface SourcingSurfaceWorkerStore {
+  readonly surfaceSourcingRunResults: (
+    command: SurfaceSourcingRunResultsCommand,
+  ) => Promise<SurfaceSourcingRunResultsPortResult>;
+}
+
+export type SurfaceSourcingRunResultsResult =
+  | SurfaceSourcingRunResultsPortResult
+  | Readonly<{ outcome: "invalid_request" | "unavailable" }>;
+
+export type ConfirmRecentContactOverrideCommand = SourcingSurfaceActor &
+  ConfirmRecentContactOverrideRequest &
+  Readonly<{ correlationId: string }>;
+
+export type ConfirmedRecentContactOverride = Readonly<{
+  candidacyId: string;
+  companyId: string;
+  contactSafetyCheckId: string;
+  continued: boolean;
+  evaluationWorkItemId: string;
+  personId: string;
+  resultId: string;
+  roleId: string;
+  sourcingRunId: string;
+  stateEventId: string;
+}>;
+
+export type ConfirmRecentContactOverridePortResult =
+  | Readonly<{
+      outcome: "confirmed" | "replayed";
+      override: ConfirmedRecentContactOverride;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      outcome:
+        | "active_run_exists"
+        | "actor_forbidden"
+        | "budget_unavailable"
+        | "check_unavailable"
+        | "idempotency_conflict"
+        | "inactive"
+        | "invalid_request"
+        | "not_latest"
+        | "not_found"
+        | "stale"
+        | "suppressed";
+      schemaVersion: 1;
+    }>;
+
+export interface SourcingSurfaceCommandStore {
+  readonly confirmRecentContactOverride: (
+    command: ConfirmRecentContactOverrideCommand,
+  ) => Promise<ConfirmRecentContactOverridePortResult>;
+}
+
+export type ConfirmRecentContactOverrideErrorCode =
+  | "sourcing_surface_override_active_run_exists"
+  | "sourcing_surface_override_budget_unavailable"
+  | "sourcing_surface_override_check_unavailable"
+  | "sourcing_surface_override_conflict"
+  | "sourcing_surface_override_forbidden"
+  | "sourcing_surface_override_inactive"
+  | "sourcing_surface_override_invalid_request"
+  | "sourcing_surface_override_not_latest"
+  | "sourcing_surface_override_not_found"
+  | "sourcing_surface_override_suppressed"
+  | "sourcing_surface_override_unavailable";
+
+export type ConfirmRecentContactOverrideResult =
+  | Readonly<{
+      ok: true;
+      outcome: "confirmed" | "replayed";
+      override: ConfirmedRecentContactOverride;
+    }>
+  | Readonly<{
+      error: Readonly<{
+        code: ConfirmRecentContactOverrideErrorCode;
+        kind:
+          "conflict" | "forbidden" | "not_found" | "unavailable" | "validation";
+      }>;
+      ok: false;
+    }>;
+
+export type SourcingSurfaceStore = SourcingSurfaceCommandStore &
+  SourcingSurfaceReadStore &
+  SourcingSurfaceWorkerStore;
+
+const canonicalUuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+function hasExactKeys(input: object, expected: readonly string[]): boolean {
+  const actual = Object.keys(input).sort();
+  return (
+    actual.length === expected.length &&
+    [...expected]
+      .sort()
+      .every((expectedKey, index) => expectedKey === actual[index])
+  );
+}
+
+function validActor(actor: SourcingSurfaceActor): boolean {
+  return (
+    canonicalUuidPattern.test(actor.actorAuthUserId) &&
+    canonicalUuidPattern.test(actor.actorMemberId)
+  );
+}
+
+/** Load one exact Run; malformed or unreadable safety state is never empty data. */
+export async function loadSourcingSurfaceSnapshot(
+  store: SourcingSurfaceReadStore,
+  command: LoadSourcingSurfaceSnapshotCommand,
+): Promise<LoadSourcingSurfaceSnapshotResult> {
+  if (
+    !hasExactKeys(command, [
+      "actorAuthUserId",
+      "actorMemberId",
+      "roleId",
+      "runId",
+    ]) ||
+    !validActor(command)
+  ) {
+    return Object.freeze({ outcome: "invalid_request" as const });
+  }
+  const request = loadSourcingSurfaceSnapshotRequestSchema.safeParse({
+    roleId: command.roleId,
+    runId: command.runId,
+  });
+  if (!request.success)
+    return Object.freeze({ outcome: "invalid_request" as const });
+  try {
+    const loaded = await store.loadSourcingSurfaceSnapshot(command);
+    if (loaded.outcome !== "ready") return loaded;
+    const snapshot = sourcingSurfaceSnapshotSchema.safeParse(loaded.snapshot);
+    return snapshot.success
+      ? Object.freeze({ ...loaded, snapshot: snapshot.data })
+      : Object.freeze({ outcome: "unavailable" as const });
+  } catch {
+    return Object.freeze({ outcome: "unavailable" as const });
+  }
+}
+
+/** Advance only durable A5-06 profile references; the database owns safety writes. */
+export async function surfaceSourcingRunResults(
+  store: SourcingSurfaceWorkerStore,
+  command: SurfaceSourcingRunResultsCommand,
+): Promise<SurfaceSourcingRunResultsResult> {
+  if (
+    !hasExactKeys(command, [
+      "correlationId",
+      "expectedGeneration",
+      "maximumRows",
+      "sourcingRunId",
+    ]) ||
+    !canonicalUuidPattern.test(command.correlationId) ||
+    !canonicalUuidPattern.test(command.sourcingRunId) ||
+    !Number.isSafeInteger(command.expectedGeneration) ||
+    command.expectedGeneration < 1 ||
+    !Number.isSafeInteger(command.maximumRows) ||
+    command.maximumRows < 1 ||
+    command.maximumRows > 50
+  ) {
+    return Object.freeze({ outcome: "invalid_request" as const });
+  }
+  try {
+    return await store.surfaceSourcingRunResults(command);
+  } catch {
+    return Object.freeze({ outcome: "unavailable" as const });
+  }
+}
+
+const overrideErrors = Object.freeze({
+  active_run_exists: Object.freeze({
+    code: "sourcing_surface_override_active_run_exists" as const,
+    kind: "conflict" as const,
+  }),
+  actor_forbidden: Object.freeze({
+    code: "sourcing_surface_override_forbidden" as const,
+    kind: "forbidden" as const,
+  }),
+  budget_unavailable: Object.freeze({
+    code: "sourcing_surface_override_budget_unavailable" as const,
+    kind: "unavailable" as const,
+  }),
+  check_unavailable: Object.freeze({
+    code: "sourcing_surface_override_check_unavailable" as const,
+    kind: "unavailable" as const,
+  }),
+  idempotency_conflict: Object.freeze({
+    code: "sourcing_surface_override_conflict" as const,
+    kind: "conflict" as const,
+  }),
+  inactive: Object.freeze({
+    code: "sourcing_surface_override_inactive" as const,
+    kind: "conflict" as const,
+  }),
+  invalid_request: Object.freeze({
+    code: "sourcing_surface_override_invalid_request" as const,
+    kind: "validation" as const,
+  }),
+  not_latest: Object.freeze({
+    code: "sourcing_surface_override_not_latest" as const,
+    kind: "conflict" as const,
+  }),
+  not_found: Object.freeze({
+    code: "sourcing_surface_override_not_found" as const,
+    kind: "not_found" as const,
+  }),
+  stale: Object.freeze({
+    code: "sourcing_surface_override_conflict" as const,
+    kind: "conflict" as const,
+  }),
+  suppressed: Object.freeze({
+    code: "sourcing_surface_override_suppressed" as const,
+    kind: "conflict" as const,
+  }),
+});
+
+function invalidOverride(): ConfirmRecentContactOverrideResult {
+  return Object.freeze({
+    error: Object.freeze({
+      code: "sourcing_surface_override_invalid_request" as const,
+      kind: "validation" as const,
+    }),
+    ok: false as const,
+  });
+}
+
+/** Confirm only the exact recent-contact proof; no suppression or scoring bypass exists. */
+export async function confirmRecentContactOverride(
+  store: SourcingSurfaceCommandStore,
+  command: ConfirmRecentContactOverrideCommand,
+): Promise<ConfirmRecentContactOverrideResult> {
+  if (
+    !hasExactKeys(command, [
+      "actorAuthUserId",
+      "actorMemberId",
+      "companyId",
+      "correlationId",
+      "contactSafetyCheckId",
+      "idempotencyKey",
+      "expectedStateToken",
+      "personId",
+      "reason",
+      "recentMessageId",
+      "resultId",
+      "roleId",
+      "runId",
+    ]) ||
+    !validActor(command) ||
+    !canonicalUuidPattern.test(command.correlationId)
+  ) {
+    return invalidOverride();
+  }
+  const request = confirmRecentContactOverrideRequestSchema.safeParse({
+    companyId: command.companyId,
+    contactSafetyCheckId: command.contactSafetyCheckId,
+    expectedStateToken: command.expectedStateToken,
+    idempotencyKey: command.idempotencyKey,
+    personId: command.personId,
+    reason: command.reason,
+    recentMessageId: command.recentMessageId,
+    resultId: command.resultId,
+    roleId: command.roleId,
+    runId: command.runId,
+  });
+  if (!request.success) return invalidOverride();
+  try {
+    const result = await store.confirmRecentContactOverride(command);
+    if (result.outcome === "confirmed" || result.outcome === "replayed") {
+      return Object.freeze({
+        ok: true as const,
+        outcome: result.outcome,
+        override: result.override,
+      });
+    }
+    return Object.freeze({
+      error: overrideErrors[result.outcome],
+      ok: false as const,
+    });
+  } catch {
+    return Object.freeze({
+      error: Object.freeze({
+        code: "sourcing_surface_override_unavailable" as const,
+        kind: "unavailable" as const,
+      }),
+      ok: false as const,
+    });
+  }
+}

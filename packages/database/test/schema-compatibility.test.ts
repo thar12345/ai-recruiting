@@ -13,10 +13,10 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("A5-06 requires the protected Search fence while preserving the current database floor", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908230655");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908180000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908230655");
+  it("A5-07 requires the protected result surface while preserving the current database floor", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260908235500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908235500");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908235500");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

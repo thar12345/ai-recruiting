@@ -300,6 +300,9 @@ function databaseHandle(
     settleSourcingSearchAttempt: vi.fn(),
     loadSourcingSearchReceipt: vi.fn(),
     ingestSourcingSearchReceiptChunk: vi.fn(),
+    confirmRecentContactOverride: vi.fn(),
+    loadSourcingSurfaceSnapshot: vi.fn(),
+    surfaceSourcingRunResults: vi.fn(),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     retireRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",

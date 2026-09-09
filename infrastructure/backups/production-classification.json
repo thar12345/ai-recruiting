@@ -250,6 +250,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.person_identity_subjects",
+      "disposition": "exported"
+    },
+    {
       "name": "app.person_profile_snapshots",
       "disposition": "exported"
     },
@@ -410,7 +414,15 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_evaluation_work_items",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_provider_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_continuations",
       "disposition": "exported"
     },
     {

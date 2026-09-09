@@ -2,8 +2,11 @@ import { eventType, NonRetriableError, type Inngest } from "inngest";
 
 import {
   executeSourcingSearch,
+  surfaceSourcingRunResults,
   type ProfessionalSearchPort,
   type SourcingSearchStore,
+  type SourcingSurfaceProgress,
+  type SourcingSurfaceWorkerStore,
 } from "@provena/application";
 import {
   sourcingRunExecuteRequestedEnvelopeSchema,
@@ -54,7 +57,8 @@ type IngestSourcingSearchReceiptChunkResult =
       outcome: "not_found" | "stale" | "unavailable";
     }>;
 
-export interface SourcingRunExecutionStore extends SourcingSearchStore {
+export interface SourcingRunExecutionStore
+  extends SourcingSearchStore, SourcingSurfaceWorkerStore {
   readonly registerSourcingRunWorkflow: (
     input: Readonly<{
       sourcingRunId: string;
@@ -115,18 +119,24 @@ function registerCommand(
   });
 }
 
-function publicProgress(
+function publicSurfaceProgress(
   runId: string,
-  value: Extract<
+  search: Extract<
     LoadSourcingSearchReceiptResult | IngestSourcingSearchReceiptChunkResult,
     { outcome: "ready" | "advanced" | "completed" }
   >,
+  surface: SourcingSurfaceProgress,
 ) {
   return Object.freeze({
-    ingestedCount: value.ingestedCount,
-    outcome: value.outcome,
-    quarantinedCount: value.quarantinedCount,
-    returnedCount: value.returnedCount,
+    advancedCount: surface.advancedCount,
+    eligibleCount: surface.eligibleCount,
+    evaluationWorkCount: surface.evaluationWorkCount,
+    excludedCount: surface.excludedCount,
+    ingestedCount: search.ingestedCount,
+    outcome: "completed" as const,
+    quarantinedCount: search.quarantinedCount,
+    remainingCount: surface.remainingCount,
+    returnedCount: search.returnedCount,
     runId,
   });
 }
@@ -190,6 +200,41 @@ export function createExecuteSourcingRun(
         expectedGeneration: registered.generation,
         sourcingRunId: data.recordId,
       });
+      const surfaceCompletedSearch = async (
+        search: Extract<
+          | LoadSourcingSearchReceiptResult
+          | IngestSourcingSearchReceiptChunkResult,
+          { outcome: "ready" | "advanced" | "completed" }
+        >,
+      ) => {
+        // The receipt and its references are bounded at 500, so ten 50-row
+        // chunks suffice. The extra pass accepts an idempotent completion
+        // replay after a lost step acknowledgement.
+        for (let chunk = 0; chunk < 11; chunk += 1) {
+          const surfaced = await step.run(
+            `surface-sourcing-run-results-${chunk}`,
+            async () => {
+              const result = await surfaceSourcingRunResults(store, {
+                ...command,
+                maximumRows: 50,
+              });
+              if (result.outcome === "unavailable")
+                throw new Error("sourcing_surface_unavailable");
+              if (result.outcome === "invalid_request")
+                throw new NonRetriableError("sourcing_surface_invalid_request");
+              return result;
+            },
+          );
+          if (surfaced.outcome === "completed")
+            return publicSurfaceProgress(data.recordId, search, surfaced);
+          if (surfaced.outcome !== "advanced")
+            return Object.freeze({
+              outcome: surfaced.outcome,
+              runId: data.recordId,
+            });
+        }
+        throw new Error("sourcing_surface_chunk_bound_exceeded");
+      };
       for (let admissionCycle = 0; admissionCycle < 3; admissionCycle += 1) {
         const search = await step.run(
           `execute-fenced-sourcing-search-${admissionCycle}`,
@@ -225,7 +270,7 @@ export function createExecuteSourcingRun(
           },
         );
         if (receipt.outcome === "completed")
-          return publicProgress(data.recordId, receipt);
+          return surfaceCompletedSearch(receipt);
         if (receipt.outcome === "ready") {
           // A 500-row receipt needs at most ten iterations. The extra iteration
           // accepts an idempotent completion replay after a lost acknowledgement.
@@ -247,7 +292,7 @@ export function createExecuteSourcingRun(
               },
             );
             if (progress.outcome === "completed")
-              return publicProgress(data.recordId, progress);
+              return surfaceCompletedSearch(progress);
             if (progress.outcome !== "advanced")
               return Object.freeze({
                 outcome: progress.outcome,

@@ -663,7 +663,7 @@ changed items to the originating Member message. Candidate scoring, expansion,
 review, and imports remain absent or an unmistakably labelled, disabled sample
 until their own slices; no sample control mutates or navigates.
 
-### Sourcing Run request and bounded Search (A5)
+### Sourcing Run request, bounded Search and safe surfacing (A5)
 
 The Role Sourcing page now has a live A5 request slice. An active Member can
 explicitly activate a prepared Draft Role, select a batch size from 100 through
@@ -688,13 +688,39 @@ possibly dispatched or consumed attempt requires the one server-priced,
 active-Member-authorized replacement; transport retries never grant paid-call
 permission.
 
+Once receipt ingestion completes, that same worker advances only the durable
+profile references through safety surfacing in chunks of at most fifty. Global
+canonical LinkedIn identities and connection-scoped provider identities
+converge under durable sorted locks; names are never identity keys and a
+conflict fails closed. Each result records an exact surface proof. Existing
+same-Role Candidacies remain unchanged duplicate exclusions. Otherwise the
+transaction rechecks Company suppression and successful outbound email or
+LinkedIn contact for the same Company and another Role in the interval
+`(checked_at - 90 days, checked_at]`. An eligible result alone goes through
+`private.open_candidacy`, receives its first surfaced event and registers one
+exact evaluation intent atomically. Exclusions have no Candidacy and remain
+not reviewable. An identity conflict that cannot select one trustworthy Person
+stays in immutable receipt/quarantine evidence and the protected read projects
+it as a non-reviewable exclusion; it never fabricates or chooses a Person.
+
+The Sourcing page reads those persisted results in an independent boundary and
+shows exclusion/contact evidence. An active Member may override only one exact
+recent-contact result through a proof-bound confirmation with a nonempty
+reason and idempotency key. Confirmation rechecks suppression and the newest
+contact under the same locks. A completed latest Run can continue only for
+that new evaluation when no newer/active Run exists and pinned scoring
+allowance remains; prior completion counts are retained and pending
+completion-dependent proposals are invalidated. Suppression cannot be
+overridden and is rechecked again by the worker-only evaluation admission
+read. No scoring worker or review action is live yet.
+
 The Professional Search adapter itself is fixed to Crustdata API `2025-11-01`,
 one `POST /person/search`, a 30-second deadline, 20 MiB and 500-row bounds, and
 an explicit professional-only projection. It has no retry, pagination, arbitrary
 override, Contact lookup or Profile-enrichment path. Production selection is
 deliberately unavailable regardless of credentials until A5-14/A5-15; injected
 fakes exercise the complete local boundary, no provider was called for A5-06,
-and no scoring or candidate review is live yet.
+and no provider was called for A5-07.
 
 ### Create Role and Company Brain (A3)
 

@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { SourcingScreen } from "@/features/roles/components/sourcing-screen";
 import { SourcingRunPanelSkeleton } from "@/features/roles/sourcing-run/sourcing-run-panel";
 import { SourcingRunSlot } from "@/features/roles/sourcing-run/sourcing-run-slot";
+import { SourcingResultsPanelSkeleton } from "@/features/roles/sourcing-results/sourcing-results-panel";
+import { SourcingResultsSlot } from "@/features/roles/sourcing-results/sourcing-results-slot";
 import { SourcingBoundary } from "@/features/roles/strategy/sourcing-boundaries";
 import { StrategyAgentPanelSkeleton } from "@/features/roles/strategy/strategy-agent-panel";
 import { StrategyAgentSlot } from "@/features/roles/strategy/strategy-agent-slot";
@@ -31,6 +33,11 @@ export default async function RoleSourcingPage(
       <SourcingBoundary kind="run">
         <Suspense fallback={<SourcingRunPanelSkeleton />}>
           <SourcingRunSlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="surface">
+        <Suspense fallback={<SourcingResultsPanelSkeleton />}>
+          <SourcingResultsSlot roleId={roleId} />
         </Suspense>
       </SourcingBoundary>
       <SourcingBoundary kind="preview">

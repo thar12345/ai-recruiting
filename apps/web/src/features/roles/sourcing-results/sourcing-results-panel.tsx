@@ -1,0 +1,483 @@
+"use client";
+
+import { useActionState, useEffect, useId, useRef, useState } from "react";
+
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  Clock3Icon,
+  ShieldAlertIcon,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useFormatter, useTranslations } from "next-intl";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { confirmRecentContactOverrideAction } from "@/features/roles/sourcing-results/sourcing-results-actions";
+import {
+  idleSourcingOverrideActionState,
+  type SourcingOverrideActionErrorCode,
+  type SourcingIdentityConflictView,
+  type SourcingSurfaceResultView,
+  type SourcingResultsPanelState,
+} from "@/features/roles/sourcing-results/sourcing-results-state";
+
+export function normalizedOverrideReason(value: string): string | null {
+  const normalized = value.normalize("NFC").trim();
+  return normalized.length >= 1 && normalized.length <= 2_000
+    ? normalized
+    : null;
+}
+
+function actionErrorKey(code: SourcingOverrideActionErrorCode) {
+  const keys = {
+    active_run: "activeRun",
+    budget_unavailable: "budgetUnavailable",
+    conflict: "conflict",
+    forbidden: "forbidden",
+    inactive: "inactive",
+    invalid: "invalid",
+    not_latest: "notLatest",
+    not_found: "notFound",
+    suppressed: "suppressed",
+    unavailable: "unavailable",
+  } as const;
+  return keys[code];
+}
+
+function exclusionKey(result: SourcingSurfaceResultView) {
+  return result.exclusionReason === null
+    ? "identity_conflict"
+    : result.exclusionReason;
+}
+
+function ResultStatus({
+  result,
+}: Readonly<{ result: SourcingSurfaceResultView }>) {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  if (result.currentSuppressed) {
+    return <Badge variant="destructive">{t("status.suppressedNow")}</Badge>;
+  }
+  if (result.currentReviewability === "reviewable") {
+    return <Badge variant="success">{t("status.reviewable")}</Badge>;
+  }
+  return <Badge variant="warning">{t("status.notReviewable")}</Badge>;
+}
+
+function ResultEvidence({
+  result,
+}: Readonly<{ result: SourcingSurfaceResultView }>) {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  const format = useFormatter();
+  const contact = result.recentContact;
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <p className="text-muted-foreground">
+        {result.exclusionReason === null
+          ? t("evidence.eligible")
+          : t(`exclusions.${exclusionKey(result)}`)}
+      </p>
+      {contact === null ? null : (
+        <dl className="grid gap-1 rounded-md border bg-muted/30 p-3 sm:grid-cols-[max-content_1fr]">
+          <dt className="font-medium">{t("evidence.contactKind")}</dt>
+          <dd>{t(`channels.${contact.channel}`)}</dd>
+          <dt className="font-medium">{t("evidence.sentAt")}</dt>
+          <dd>{format.dateTime(new Date(contact.sentAt), "shortDateTime")}</dd>
+          <dt className="font-medium">{t("evidence.otherRole")}</dt>
+          <dd>{t("evidence.otherRoleRecorded")}</dd>
+        </dl>
+      )}
+      {contact === null ? null : (
+        <p className="type-caption text-muted-foreground">
+          {t("evidence.checkedAt", {
+            date: format.dateTime(new Date(contact.checkedAt), "shortDateTime"),
+          })}
+        </p>
+      )}
+      {result.currentSuppressed &&
+      result.exclusionReason !== "company_suppressed" ? (
+        <Alert role="status" variant="warning">
+          <ShieldAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("laterSuppression.title")}</AlertTitle>
+          <AlertDescription>
+            {t("laterSuppression.description")}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+    </div>
+  );
+}
+
+function IdentityConflictCard({
+  conflict,
+}: Readonly<{ conflict: SourcingIdentityConflictView }>) {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  const position = conflict.providerOrdinal + 1;
+  return (
+    <li>
+      <article className="flex flex-col gap-3 rounded-lg border p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="font-semibold">
+              {conflict.displayName ?? t("identityConflict.unnamed")}
+            </h3>
+            <p className="type-caption text-muted-foreground">
+              {t("identityConflict.providerPosition", { position })}
+            </p>
+          </div>
+          <Badge variant="warning">{t("status.notReviewable")}</Badge>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {t("exclusions.identity_conflict")}
+        </p>
+      </article>
+    </li>
+  );
+}
+
+function RecentContactOverrideDialog({
+  idempotencyKey,
+  onCancel,
+  onSuccess,
+  result,
+}: Readonly<{
+  idempotencyKey: string;
+  onCancel: () => void;
+  onSuccess: () => void;
+  result: SourcingSurfaceResultView;
+}>) {
+  const t = useTranslations("Product.Role.sourcing.surface.override");
+  const router = useRouter();
+  const feedbackRef = useRef<HTMLDivElement>(null);
+  const successHandledRef = useRef(false);
+  const reasonId = useId();
+  const reasonHelpId = `${reasonId}-help`;
+  const reasonErrorId = `${reasonId}-error`;
+  const [reason, setReason] = useState("");
+  const [state, action, pending] = useActionState(
+    confirmRecentContactOverrideAction,
+    idleSourcingOverrideActionState,
+  );
+  const binding = result.override;
+  const normalizedReason = normalizedOverrideReason(reason);
+
+  useEffect(() => {
+    if (state.status === "error") feedbackRef.current?.focus();
+    if (state.status === "success" && !successHandledRef.current) {
+      successHandledRef.current = true;
+      onSuccess();
+      router.refresh();
+    }
+  }, [onSuccess, router, state]);
+
+  if (binding === null || result.recentContact === null) return null;
+
+  return (
+    <Dialog
+      onOpenChange={(open) => {
+        if (!open && !pending) onCancel();
+      }}
+      open
+    >
+      <DialogContent
+        closeDisabled={pending}
+        closeLabel={t("close")}
+        className="sm:max-w-xl"
+      >
+        <DialogHeader>
+          <DialogTitle>{t("title", { name: result.displayName })}</DialogTitle>
+          <DialogDescription>{t("description")}</DialogDescription>
+        </DialogHeader>
+        <form action={action} className="flex flex-col gap-4">
+          <input name="roleId" type="hidden" value={result.roleId} />
+          <input name="companyId" type="hidden" value={result.companyId} />
+          <input name="runId" type="hidden" value={result.runId} />
+          <input name="resultId" type="hidden" value={result.resultId} />
+          <input name="personId" type="hidden" value={result.personId} />
+          <input
+            name="contactSafetyCheckId"
+            type="hidden"
+            value={binding.contactSafetyCheckId}
+          />
+          <input
+            name="recentMessageId"
+            type="hidden"
+            value={binding.recentMessageId}
+          />
+          <input
+            name="expectedStateToken"
+            type="hidden"
+            value={binding.expectedStateToken}
+          />
+          <input name="idempotencyKey" type="hidden" value={idempotencyKey} />
+
+          <Alert role="note" variant="warning">
+            <Clock3Icon aria-hidden="true" />
+            <AlertTitle>{t("evidenceTitle")}</AlertTitle>
+            <AlertDescription>{t("evidenceDescription")}</AlertDescription>
+          </Alert>
+
+          <Field data-invalid={normalizedReason === null}>
+            <FieldLabel htmlFor={reasonId}>{t("reasonLabel")}</FieldLabel>
+            <Textarea
+              aria-describedby={`${reasonHelpId}${
+                normalizedReason === null ? ` ${reasonErrorId}` : ""
+              }`}
+              aria-invalid={normalizedReason === null}
+              autoComplete="off"
+              id={reasonId}
+              maxLength={2_000}
+              name="reason"
+              onChange={(event) => setReason(event.target.value)}
+              required
+              value={reason}
+            />
+            <FieldDescription id={reasonHelpId}>
+              {t("reasonHelp")}
+            </FieldDescription>
+            {normalizedReason === null ? (
+              <p className="type-caption text-destructive" id={reasonErrorId}>
+                {t("reasonError")}
+              </p>
+            ) : null}
+          </Field>
+
+          {state.status === "error" ? (
+            <Alert
+              aria-live="assertive"
+              ref={feedbackRef}
+              tabIndex={-1}
+              variant="destructive"
+            >
+              <AlertCircleIcon aria-hidden="true" />
+              <AlertTitle>{t("failureTitle")}</AlertTitle>
+              <AlertDescription className="flex flex-col gap-1">
+                <span>{t(`errors.${actionErrorKey(state.code)}`)}</span>
+                <span className="font-mono type-caption break-all">
+                  {t("correlation", { id: state.correlationId })}
+                </span>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button disabled={pending} type="button" variant="outline" />
+              }
+            >
+              {t("cancel")}
+            </DialogClose>
+            <Button
+              disabled={normalizedReason === null || pending}
+              type="submit"
+            >
+              <CheckCircle2Icon aria-hidden="true" />
+              {pending ? t("confirming") : t("confirm")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ResultCard({
+  idempotencyKey,
+  result,
+}: Readonly<{
+  idempotencyKey: string | undefined;
+  result: SourcingSurfaceResultView;
+}>) {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const [overrideOpen, setOverrideOpen] = useState(false);
+  const closeOverride = () => {
+    setOverrideOpen(false);
+    requestAnimationFrame(() => launcherRef.current?.focus());
+  };
+  const completeOverride = () => {
+    setOverrideOpen(false);
+    requestAnimationFrame(() =>
+      document.getElementById("sourcing-live-results-title")?.focus(),
+    );
+  };
+  const canOverride =
+    !result.currentSuppressed &&
+    result.exclusionReason === "recent_contact_other_role" &&
+    result.override !== null &&
+    idempotencyKey !== undefined;
+
+  return (
+    <li>
+      <article className="flex flex-col gap-3 rounded-lg border p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="font-semibold">{result.displayName}</h3>
+            {result.currentTitle === null &&
+            result.currentCompany === null ? null : (
+              <p className="text-sm text-muted-foreground">
+                {result.currentCompany === null
+                  ? result.currentTitle
+                  : t("profile.currentRole", {
+                      company: result.currentCompany,
+                      title:
+                        result.currentTitle ?? t("profile.titleUnavailable"),
+                    })}
+              </p>
+            )}
+            {result.headline === null ? null : (
+              <p className="mt-1 text-sm">{result.headline}</p>
+            )}
+            {result.location === null ? null : (
+              <p className="type-caption text-muted-foreground">
+                {result.location}
+              </p>
+            )}
+          </div>
+          <ResultStatus result={result} />
+        </div>
+
+        <ResultEvidence result={result} />
+
+        {canOverride ? (
+          <div className="flex justify-end">
+            <Button
+              onClick={() => setOverrideOpen(true)}
+              ref={launcherRef}
+              type="button"
+              variant="outline"
+            >
+              {t("override.open")}
+            </Button>
+          </div>
+        ) : result.exclusionReason === "recent_contact_other_role" ? (
+          <p className="type-caption text-muted-foreground">
+            {result.currentSuppressed
+              ? t("override.blockedBySuppression")
+              : t("override.readOnly")}
+          </p>
+        ) : null}
+      </article>
+      {overrideOpen && canOverride ? (
+        <RecentContactOverrideDialog
+          idempotencyKey={idempotencyKey}
+          onCancel={closeOverride}
+          onSuccess={completeOverride}
+          result={result}
+        />
+      ) : null}
+    </li>
+  );
+}
+
+export function SourcingResultsPanelSkeleton() {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  return (
+    <Card aria-busy="true" aria-label={t("loading")}>
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2">
+        <Skeleton className="h-36" />
+        <Skeleton className="h-36" />
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SourcingResultsPanel({
+  idempotencyKeys,
+  state,
+}: Readonly<{
+  idempotencyKeys: Readonly<Record<string, string>>;
+  state: SourcingResultsPanelState;
+}>) {
+  const t = useTranslations("Product.Role.sourcing.surface");
+  return (
+    <Card
+      aria-labelledby="sourcing-live-results-title"
+      data-slot="sourcing-results-panel"
+    >
+      <CardHeader>
+        <CardTitle>
+          <h2 id="sourcing-live-results-title" tabIndex={-1}>
+            {t("title")}
+          </h2>
+        </CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+        <CardAction>
+          {state.run === null ? null : (
+            <Badge variant="secondary">
+              {t("run", { number: state.run.number })}
+            </Badge>
+          )}
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {state.run === null ? (
+          <div className="rounded-lg border border-dashed p-4">
+            <p className="font-medium">{t("empty.title")}</p>
+            <p className="text-sm text-muted-foreground">
+              {t("empty.description")}
+            </p>
+          </div>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {t("summary", {
+                excluded: state.counts.excluded,
+                reviewable: state.counts.reviewable,
+                total: state.counts.total,
+              })}
+            </p>
+            {state.results.length === 0 &&
+            state.identityConflicts.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-4">
+                <p className="font-medium">{t("pending.title")}</p>
+                <p className="text-sm text-muted-foreground">
+                  {t("pending.description")}
+                </p>
+              </div>
+            ) : (
+              <ul className="grid gap-3 lg:grid-cols-2">
+                {state.identityConflicts.map((conflict) => (
+                  <IdentityConflictCard conflict={conflict} key={conflict.id} />
+                ))}
+                {state.results.map((result) => (
+                  <ResultCard
+                    idempotencyKey={idempotencyKeys[result.resultId]}
+                    key={result.resultId}
+                    result={result}
+                  />
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

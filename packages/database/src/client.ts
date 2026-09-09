@@ -69,6 +69,9 @@ import type {
   SendingWebhookSubscriptionStore,
   SourcingSearchReplacementStore,
   SourcingSearchStore,
+  SourcingSurfaceCommandStore,
+  SourcingSurfaceReadStore,
+  SourcingSurfaceWorkerStore,
   SourcingRunCommandStore,
   SourcingRunReadStore,
   StrategyAgentCommandStore,
@@ -215,6 +218,7 @@ import {
   createSourcingSearchRepository,
   type SourcingSearchWorkflowStore,
 } from "./sourcing-search-repository.ts";
+import { createSourcingSurfaceRepository } from "./sourcing-surface-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
@@ -322,6 +326,9 @@ export interface Database
     SourcingSearchReplacementStore,
     SourcingSearchStore,
     SourcingSearchWorkflowStore,
+    SourcingSurfaceCommandStore,
+    SourcingSurfaceReadStore,
+    SourcingSurfaceWorkerStore,
     SourcingRunCommandStore,
     SourcingRunReadStore,
     StrategyAgentCommandStore,
@@ -701,6 +708,10 @@ export function createDatabase(
   );
   const sourcingSearch = createSourcingSearchRepository(
     executeMemberAccessQuery,
+  );
+  const sourcingSurface = createSourcingSurfaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
   );
   const suppressionActor = options.suppressionActor;
   const companySuppression =
@@ -2476,6 +2487,36 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingSearch.ingestSourcingSearchReceiptChunk(...arguments_);
+    },
+    surfaceSourcingRunResults: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceWorkerStore["surfaceSourcingRunResults"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.surfaceSourcingRunResults(...arguments_);
+    },
+    loadSourcingSurfaceSnapshot: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceReadStore["loadSourcingSurfaceSnapshot"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.loadSourcingSurfaceSnapshot(...arguments_);
+    },
+    confirmRecentContactOverride: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceCommandStore["confirmRecentContactOverride"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.confirmRecentContactOverride(...arguments_);
     },
     activateRoleForSourcing: async (
       ...arguments_: Parameters<

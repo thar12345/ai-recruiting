@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, the exact A5 sourcing dispatcher, Role Brain, Company Brain, Strategy, campaign-copy, Contact-enrichment, Role-sending, and bounded Sourcing Search workers are implemented or registered at their documented boundary. `dispatch-a5-sourcing-outbox-v1` alone claims A5 sourcing events, and `execute-sourcing-run-v1` consumes the persisted Run request through a two-phase paid-call fence, durable normalized receipt, and deterministic chunks of at most 50 rows. Its production Professional Search factory intentionally returns the unavailable port even when a key exists; only injected fakes exercise execution before A5-14/A5-15, and this change made no provider call. The remaining provider activation, scoring, expansion, import, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, the exact A5 sourcing dispatcher, Role Brain, Company Brain, Strategy, campaign-copy, Contact-enrichment, Role-sending, and bounded Sourcing Search/safe-surfacing workers are implemented or registered at their documented boundary. `dispatch-a5-sourcing-outbox-v1` alone claims A5 sourcing events, and `execute-sourcing-run-v1` consumes the persisted Run request through a two-phase paid-call fence, durable normalized receipt, deterministic ingestion and safety-surfacing chunks of at most 50 rows. Its production Professional Search factory intentionally returns the unavailable port even when a key exists; only injected fakes exercise execution before A5-14/A5-15, and these changes made no provider call. The remaining provider activation, scoring, expansion, import, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
 **Last updated:** September 10, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -47,6 +47,20 @@ then ingests the durable receipt in chunks of at most 50. Crash recovery re-ente
 database admission and never treats transport retry as permission to buy again.
 Production Professional Search selection remains explicitly unavailable until
 A5-14/A5-15; tests inject fakes and no provider was called by A5-06.
+
+A5-07 extends the executor only after the durable receipt is complete. It
+advances persisted profile references through bounded safety transactions,
+records immutable eligible/excluded results and exact contact proofs, and
+atomically opens a net-new Candidacy, its first state event and one pinned
+evaluation work intent. Identity conflicts that cannot select one Person stay
+as immutable receipt/quarantine evidence and appear only through the protected
+non-reviewable projection. No profile, message or suppression payload crosses
+an Inngest step. The evaluation event and scoring worker remain owned by A5-08/09.
+The worker-only admission read rechecks current suppression before future paid
+scoring. A proof-bound Member override can continue only the latest completed
+Run under its remaining server-priced scoring allowance; it cannot grant a
+Search retry, bypass suppression or emit evaluation work outside the database
+transaction.
 
 `provena/role-sending.setup.requested.v1` and
 `provena/role-sending.mailbox.requested.v1` are consumed with eight retries and

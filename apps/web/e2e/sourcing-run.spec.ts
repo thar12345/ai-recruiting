@@ -14,6 +14,7 @@ import { createSyntheticPendingSourcingRun } from "./sourcing-run-harness-client
 
 const strategy = englishMessages.Product.Role.sourcing.strategy;
 const sourcing = englishMessages.Product.Role.sourcing.live;
+const surface = englishMessages.Product.Role.sourcing.surface;
 
 test("activates a prepared Draft, refuses unavailable execution, and reloads a persisted pending Run", async ({
   page,
@@ -26,6 +27,13 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       roleStatus: "draft",
     });
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    const resultsPanel = page.locator('[data-slot="sourcing-results-panel"]');
+    await expect(
+      resultsPanel.getByRole("heading", { level: 2, name: surface.title }),
+    ).toBeVisible();
+    await expect(
+      resultsPanel.getByText(surface.empty.title, { exact: true }),
+    ).toBeVisible();
     await page
       .getByRole("button", { name: strategy.actions.generate, exact: true })
       .click();
@@ -133,6 +141,14 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     ).toBeDisabled();
     await expect(
       runPanel.getByText(sourcing.polling, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      resultsPanel.getByText(surface.run.replace("{number, number}", "1"), {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      resultsPanel.getByText(surface.pending.title, { exact: true }),
     ).toBeVisible();
   });
 });

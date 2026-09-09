@@ -120,6 +120,16 @@ function store(
         quarantinedCount: 1,
         returnedCount: 120,
       }),
+    surfaceSourcingRunResults: vi.fn(async () => ({
+      advancedCount: 20,
+      eligibleCount: 80,
+      evaluationWorkCount: 80,
+      excludedCount: 40,
+      outcome: "completed" as const,
+      remainingCount: 0,
+      schemaVersion: 1 as const,
+      sourcingRunId: event.data.recordId,
+    })),
     ...overrides,
   };
 }
@@ -173,9 +183,14 @@ describe("sourcing Run executor", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
+      advancedCount: 20,
+      eligibleCount: 80,
+      evaluationWorkCount: 80,
+      excludedCount: 40,
       ingestedCount: 119,
       outcome: "completed",
       quarantinedCount: 1,
+      remainingCount: 0,
       returnedCount: 120,
       runId: event.data.recordId,
     });
@@ -256,9 +271,14 @@ describe("sourcing Run executor", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
+      advancedCount: 20,
+      eligibleCount: 80,
+      evaluationWorkCount: 80,
+      excludedCount: 40,
       ingestedCount: 118,
       outcome: "completed",
       quarantinedCount: 2,
+      remainingCount: 0,
       returnedCount: 120,
       runId: event.data.recordId,
     });
@@ -266,6 +286,79 @@ describe("sourcing Run executor", () => {
     expect(
       executionStore.ingestSourcingSearchReceiptChunk,
     ).not.toHaveBeenCalled();
+  });
+
+  it("surfaces only durable references in bounded idempotent chunks", async () => {
+    const executionStore = store({
+      reserveSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "already_reserved" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        ingestedCount: 120,
+        nextOrdinal: 120,
+        outcome: "completed" as const,
+        quarantinedCount: 0,
+        returnedCount: 120,
+      })),
+      surfaceSourcingRunResults: vi
+        .fn()
+        .mockResolvedValueOnce({
+          advancedCount: 50,
+          eligibleCount: 25,
+          evaluationWorkCount: 25,
+          excludedCount: 25,
+          outcome: "advanced" as const,
+          remainingCount: 70,
+          schemaVersion: 1 as const,
+          sourcingRunId: event.data.recordId,
+        })
+        .mockResolvedValueOnce({
+          advancedCount: 50,
+          eligibleCount: 45,
+          evaluationWorkCount: 45,
+          excludedCount: 75,
+          outcome: "completed" as const,
+          remainingCount: 0,
+          schemaVersion: 1 as const,
+          sourcingRunId: event.data.recordId,
+        }),
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      advancedCount: 50,
+      eligibleCount: 45,
+      evaluationWorkCount: 45,
+      excludedCount: 75,
+      outcome: "completed",
+      remainingCount: 0,
+    });
+    expect(professionalSearch.search).not.toHaveBeenCalled();
+    expect(executionStore.surfaceSourcingRunResults).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(executionStore.surfaceSourcingRunResults).mock.calls,
+    ).toEqual([
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+    ]);
   });
 
   it("waits out a pre-dispatch crash and admits only one safe successor call", async () => {

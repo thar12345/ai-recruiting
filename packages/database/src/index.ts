@@ -64,6 +64,11 @@ export {
   type SourcingSearchWorkflowStore,
 } from "./sourcing-search-repository.ts";
 export {
+  createSourcingSurfaceRepository,
+  type SourcingSurfaceQueryExecutor,
+  type SourcingSurfaceRepository,
+} from "./sourcing-surface-repository.ts";
+export {
   createCompanyBrainRefreshRepository,
   type CompanyBrainRefreshQueryExecutor,
 } from "./company-brain-refresh-repository.ts";

@@ -62,7 +62,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 131);
+  assert.equal(exported.length, 134);
   for (const name of [
     "app.contact_bounce_applications",
     "app.crust_token_rate_gate",
@@ -79,8 +79,11 @@ test("loads the checked production classification", () => {
     "app.enrollment_holds",
     "app.triggered_suppression_applications",
     "app.mailbox_send_ledger",
+    "app.person_identity_subjects",
     "app.sourcing_endpoint_call_gates",
+    "app.sourcing_evaluation_work_items",
     "app.sourcing_provider_attempts",
+    "app.sourcing_run_continuations",
     "app.sourcing_run_jobs",
     "app.sourcing_search_profile_references",
     "app.sourcing_search_quarantines",

@@ -125,8 +125,15 @@ model person_profile_snapshots {
   @@schema("app")
 }
 
+model contact_safety_checks {
+  other_contact_safety_checks contact_safety_checks?
+
+  @@schema("app")
+}
+
 model sourcing_run_results {
-  review_actions review_actions?
+  sourcing_evaluation_work_items sourcing_evaluation_work_items?
+  review_actions                 review_actions?
 
   @@schema("app")
 }
@@ -264,7 +271,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    19,
+    21,
   );
 });
 

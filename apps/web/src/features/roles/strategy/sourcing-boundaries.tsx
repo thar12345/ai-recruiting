@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/card";
 
 type SourcingBoundaryFallbackProps = Readonly<{
-  kind: "agent" | "preview" | "run" | "strategy";
+  kind: "agent" | "preview" | "run" | "strategy" | "surface";
 }>;
 
 type FailureReference = Readonly<{
@@ -52,75 +52,91 @@ function SourcingFailureCard({
   const agent = useTranslations("Product.Role.sourcing.strategy.agent");
   const preview = useTranslations("Product.Role.sourcing.preview");
   const run = useTranslations("Product.Role.sourcing.live");
+  const surface = useTranslations("Product.Role.sourcing.surface");
   const headingId = useId();
   const isStrategy = kind === "strategy";
   const isAgent = kind === "agent";
   const isRun = kind === "run";
+  const isSurface = kind === "surface";
 
   return (
     <Card aria-labelledby={headingId}>
       <CardHeader>
         <CardTitle>
           <h2 id={headingId}>
-            {isRun
-              ? run("title")
-              : isAgent
-                ? agent("title")
-                : isStrategy
-                  ? strategy("title")
-                  : preview("title")}
+            {isSurface
+              ? surface("title")
+              : isRun
+                ? run("title")
+                : isAgent
+                  ? agent("title")
+                  : isStrategy
+                    ? strategy("title")
+                    : preview("title")}
           </h2>
         </CardTitle>
         <CardDescription>
-          {isRun
-            ? run("description")
-            : isAgent
-              ? agent("description")
-              : isStrategy
-                ? strategy("summary")
-                : preview("description")}
+          {isSurface
+            ? surface("description")
+            : isRun
+              ? run("description")
+              : isAgent
+                ? agent("description")
+                : isStrategy
+                  ? strategy("summary")
+                  : preview("description")}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <Alert variant="destructive">
           <AlertCircleIcon aria-hidden="true" />
           <AlertTitle>
-            {isRun
-              ? run("boundary.title")
-              : isAgent
-                ? agent("boundary.title")
-                : isStrategy
-                  ? strategy("boundary.title")
-                  : preview("boundaryTitle")}
+            {isSurface
+              ? surface("boundary.title")
+              : isRun
+                ? run("boundary.title")
+                : isAgent
+                  ? agent("boundary.title")
+                  : isStrategy
+                    ? strategy("boundary.title")
+                    : preview("boundaryTitle")}
           </AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3">
             <span>
-              {isRun
-                ? run("boundary.description")
-                : isAgent
-                  ? agent("boundary.description")
-                  : isStrategy
-                    ? strategy("boundary.description")
-                    : preview("boundaryDescription")}
+              {isSurface
+                ? surface("boundary.description")
+                : isRun
+                  ? run("boundary.description")
+                  : isAgent
+                    ? agent("boundary.description")
+                    : isStrategy
+                      ? strategy("boundary.description")
+                      : preview("boundaryDescription")}
             </span>
             {reference === null ? null : (
               <span className="font-mono type-caption break-all">
                 {reference.kind === "correlation"
-                  ? isRun
-                    ? run("actionError.correlation", { id: reference.value })
-                    : strategy("failureCorrelation", { id: reference.value })
+                  ? isSurface
+                    ? surface("override.correlation", {
+                        id: reference.value,
+                      })
+                    : isRun
+                      ? run("actionError.correlation", { id: reference.value })
+                      : strategy("failureCorrelation", { id: reference.value })
                   : strategy("failureReference", { id: reference.value })}
               </span>
             )}
             <Button onClick={retry} type="button" variant="outline">
               <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
-              {isRun
-                ? run("boundary.retry")
-                : isAgent
-                  ? agent("boundary.retry")
-                  : isStrategy
-                    ? strategy("boundary.retry")
-                    : preview("boundaryRetry")}
+              {isSurface
+                ? surface("boundary.retry")
+                : isRun
+                  ? run("boundary.retry")
+                  : isAgent
+                    ? agent("boundary.retry")
+                    : isStrategy
+                      ? strategy("boundary.retry")
+                      : preview("boundaryRetry")}
             </Button>
           </AlertDescription>
         </Alert>
@@ -150,7 +166,7 @@ export function SourcingBoundary({
   kind,
 }: Readonly<{
   children: ReactNode;
-  kind: "agent" | "preview" | "run" | "strategy";
+  kind: "agent" | "preview" | "run" | "strategy" | "surface";
 }>) {
   return (
     <CaughtSourcingBoundary kind={kind}>{children}</CaughtSourcingBoundary>
