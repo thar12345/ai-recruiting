@@ -3538,7 +3538,6 @@ model provider_campaign_control_requests {
   claim_token                                   String?                                         @db.Uuid
   claim_generation                              BigInt?
   lease_expires_at                              DateTime?                                       @db.Timestamptz(6)
-  dispatch_started_at                           DateTime?                                       @db.Timestamptz(6)
   state                                         String                                          @default("queued")
   resolution                                    String?
   projection                                    String?
@@ -3553,6 +3552,7 @@ model provider_campaign_control_requests {
   settled_effect_generation                     BigInt?
   settled_acquired_at                           DateTime?                                       @db.Timestamptz(6)
   settled_expires_at                            DateTime?                                       @db.Timestamptz(6)
+  dispatch_started_at                           DateTime?                                       @db.Timestamptz(6)
   enrollment_control_transitions                enrollment_control_transitions?
   provider_campaigns                            provider_campaigns                              @relation(fields: [provider_campaign_id], references: [id], onUpdate: NoAction)
   provider_campaign_control_settlement_receipts provider_campaign_control_settlement_receipts[]
