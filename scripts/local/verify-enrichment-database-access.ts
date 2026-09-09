@@ -209,6 +209,44 @@ async function clean(
     // removed by either runtime login, so only this owner cleanup disables FKs.
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
+    const ownedTransitionIds = (
+      await owner.query<{ id: string }>(
+        `select transition.id::text as id
+         from app.enrollment_control_transitions as transition
+         where transition.role_id=any($1::uuid[])`,
+        [fixtures.map((fixture) => fixture.roleId)],
+      )
+    ).rows.map(({ id }) => id);
+    const ownedOperatorTaskKeys = ownedTransitionIds.flatMap((id) => [
+      `enrollment_stop_unconfirmed:${id}`,
+      `enrollment_control_permanent:${id}`,
+    ]);
+    await owner.query(
+      "delete from app.operator_tasks where dedupe_key=any($1::text[])",
+      [ownedOperatorTaskKeys],
+    );
+    await owner.query(
+      `delete from app.outbox_events
+       where aggregate_type='enrollment_control_transition'
+         and aggregate_id=any($1::uuid[])`,
+      [ownedTransitionIds],
+    );
+    await owner.query(
+      `delete from app.provider_campaign_control_requests
+       where subject_kind='enrollment_control_transition'
+         and subject_id=any($1::uuid[])`,
+      [ownedTransitionIds],
+    );
+    await owner.query(
+      `delete from app.enrollment_holds
+       where source_transition_id=any($1::uuid[])
+         or campaign_membership_id=any($2::uuid[])`,
+      [ownedTransitionIds, fixtures.map((fixture) => fixture.membershipId)],
+    );
+    await owner.query(
+      "delete from app.enrollment_control_transitions where id=any($1::uuid[])",
+      [ownedTransitionIds],
+    );
     if (ownsGate)
       await owner.query("delete from app.enrichment_call_gate where singleton");
     for (const f of fixtures) {
@@ -239,47 +277,6 @@ async function clean(
       await owner.query(
         "delete from app.contact_safety_checks where role_id=$1::uuid",
         [f.roleId],
-      );
-      await owner.query(
-        `delete from app.operator_tasks
-         where dedupe_key in (
-           select 'enrollment_stop_unconfirmed:' || transition.id::text
-           from app.enrollment_control_transitions as transition
-           where transition.campaign_membership_id=$1::uuid
-           union all
-           select 'enrollment_control_permanent:' || transition.id::text
-           from app.enrollment_control_transitions as transition
-           where transition.campaign_membership_id=$1::uuid
-         )`,
-        [f.membershipId],
-      );
-      await owner.query(
-        `delete from app.outbox_events
-         where aggregate_type='enrollment_control_transition'
-           and aggregate_id in (
-             select transition.id
-             from app.enrollment_control_transitions as transition
-             where transition.campaign_membership_id=$1::uuid
-           )`,
-        [f.membershipId],
-      );
-      await owner.query(
-        `delete from app.provider_campaign_control_requests
-         where subject_kind='enrollment_control_transition'
-           and subject_id in (
-             select transition.id
-             from app.enrollment_control_transitions as transition
-             where transition.campaign_membership_id=$1::uuid
-           )`,
-        [f.membershipId],
-      );
-      await owner.query(
-        "delete from app.enrollment_holds where campaign_membership_id=$1::uuid",
-        [f.membershipId],
-      );
-      await owner.query(
-        "delete from app.enrollment_control_transitions where campaign_membership_id=$1::uuid",
-        [f.membershipId],
       );
       await owner.query(
         "delete from app.campaign_memberships where id=$1::uuid",
@@ -377,10 +374,11 @@ async function clean(
         (select count(*) from app.candidate_state_events where role_id=any($1::uuid[])) +
         (select count(*) from app.campaigns where role_id=any($1::uuid[])) +
         (select count(*) from app.campaign_memberships where role_id=any($1::uuid[])) +
-        (select count(*) from app.enrollment_control_transitions where campaign_membership_id=any($9::uuid[])) +
-        (select count(*) from app.enrollment_holds where campaign_membership_id=any($9::uuid[])) +
-        (select count(*) from app.provider_campaign_control_requests where subject_kind='enrollment_control_transition' and subject_id in(select transition.id from app.enrollment_control_transitions as transition where transition.campaign_membership_id=any($9::uuid[]))) +
-        (select count(*) from app.outbox_events where aggregate_type='enrollment_control_transition' and aggregate_id in(select transition.id from app.enrollment_control_transitions as transition where transition.campaign_membership_id=any($9::uuid[]))) +
+        (select count(*) from app.enrollment_control_transitions where id=any($10::uuid[])) +
+        (select count(*) from app.enrollment_holds where campaign_membership_id=any($9::uuid[]) or source_transition_id=any($10::uuid[])) +
+        (select count(*) from app.provider_campaign_control_requests where subject_kind='enrollment_control_transition' and subject_id=any($10::uuid[])) +
+        (select count(*) from app.outbox_events where aggregate_type='enrollment_control_transition' and aggregate_id=any($10::uuid[])) +
+        (select count(*) from app.operator_tasks where dedupe_key=any($11::text[])) +
         (select count(*) from app.contact_safety_checks where role_id=any($1::uuid[])) +
         (select count(*) from app.companies where id=any($2::uuid[])) +
         (select count(*) from app.company_suppressions where company_id=any($2::uuid[])) +
@@ -411,6 +409,8 @@ async function clean(
         providerId,
         fixtures.map((f) => f.personId),
         fixtures.map((f) => f.membershipId),
+        ownedTransitionIds,
+        ownedOperatorTaskKeys,
       ],
     );
     assert.equal(
