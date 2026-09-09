@@ -55,11 +55,15 @@ async function main(): Promise<void> {
       "providerCampaign",
       "enrollment",
       "observation",
+      "canonicalConversation",
+      "raceMatchedObservation",
+      "raceUnmatchedObservation",
     ].map((key) => [key, randomUUID()]),
   ) as Readonly<Record<string, string>>;
   const leadEmail = `reply-${reply.person}@example.test`;
   const mailboxAddress = `sender@reply-${reply.domain}.example.test`;
   const providerCampaignExternalId = `snd14-campaign-${reply.providerCampaign}`;
+  const canonicalThreadId = `snd14-thread-${reply.canonicalConversation}`;
   const replyOccurredAt = new Date();
 
   await Promise.all([owner.connect(), workerA.connect(), workerB.connect()]);
@@ -265,6 +269,12 @@ async function main(): Promise<void> {
         leadEmail,
       ],
     );
+    await owner.query(
+      `insert into app.conversations(id,channel,provider_connection_id,
+       external_thread_id,status)
+       values($1,'email',$2,$3,'unmatched')`,
+      [reply.canonicalConversation, connectionId, canonicalThreadId],
+    );
     for (const messageId of messageIds) {
       const conversationId = randomUUID();
       const outboxId = randomUUID();
@@ -336,6 +346,53 @@ async function main(): Promise<void> {
       "each handoff gets exactly one successor",
     );
 
+    const ownerPid = (
+      await owner.query<{ pid: number }>("select pg_backend_pid() as pid")
+    ).rows[0]?.pid;
+    assert.ok(ownerPid !== undefined);
+    await owner.query("begin");
+    await owner.query(
+      `select pg_advisory_xact_lock(hashtextextended(
+       $1::text || ':email:' || $2::text, 0))`,
+      [connectionId, canonicalThreadId],
+    );
+    await workerA.query("set role provena_worker");
+    const bindPromise = workerA.query<{ outcome: string }>(
+      `select outcome from private.bind_sending_conversation_thread($1,$2,$3)`,
+      [reply.canonicalConversation, canonicalThreadId, connectionId],
+    );
+    let waitsForThreadIdentity = false;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const waiting = await owner.query<{ blocked: boolean }>(
+        `select coalesce($1::integer = any(pg_blocking_pids($2::integer)), false) as blocked`,
+        [ownerPid, workerAPid],
+      );
+      if (waiting.rows[0]?.blocked) {
+        waitsForThreadIdentity = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.equal(
+      waitsForThreadIdentity,
+      true,
+      "thread binding must wait on the shared identity lock",
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_migrator");
+    await workerB.query(
+      `select 1 from app.conversations where id=$1 for update nowait`,
+      [reply.canonicalConversation],
+    );
+    await workerB.query("rollback");
+    await owner.query("commit");
+    const bound = await bindPromise;
+    assert.equal(
+      bound.rows[0]?.outcome,
+      "already_bound",
+      "thread binding completes after acquiring identity before row lock",
+    );
+
     await workerB.query("begin");
     await workerB.query("set local role provena_migrator");
     await workerB.query(
@@ -402,8 +459,130 @@ async function main(): Promise<void> {
       "recorded",
       "the serialized reply must complete",
     );
+
+    const raceExternalMessageId = `snd14-race-${randomUUID()}`;
+    const raceMatchedOccurredAt = new Date();
+    const raceUnmatchedOccurredAt = new Date(
+      raceMatchedOccurredAt.getTime() + 1,
+    );
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.sending_observations(
+       id,provider_connection_id,provider,kind,source,provider_resource_type,
+       provider_resource_id,occurred_at,evidence_sha256,association_state,
+       sequence_enrollment_id,application_state,correlation_id,
+       observed_provider_campaign_external_id,observed_mailbox_address,
+       observed_lead_email)
+       values
+       ($1,$3,'instantly','reply','reconcile','email',$4,$5,repeat('d',64),
+       'attributed',$7,'pending',$8,$9,$10,$11),
+       ($2,$3,'instantly','unattributed_inbound','reconcile','email',$4,$6,
+        repeat('e',64),'unresolved',null,'pending',$8,null,$10,null)`,
+      [
+        reply.raceMatchedObservation,
+        reply.raceUnmatchedObservation,
+        connectionId,
+        raceExternalMessageId,
+        raceMatchedOccurredAt,
+        raceUnmatchedOccurredAt,
+        reply.enrollment,
+        correlationId,
+        providerCampaignExternalId,
+        mailboxAddress,
+        leadEmail,
+      ],
+    );
+    await owner.query("commit");
+    await owner.query("begin");
+    await owner.query(
+      `select pg_advisory_xact_lock(hashtextextended(
+       'sending-external-message:' || $1::text || ':email:' || $2::text, 0))`,
+      [connectionId, raceExternalMessageId],
+    );
+    await Promise.all([workerA.query("begin"), workerB.query("begin")]);
+    await Promise.all([
+      workerA.query("set local role provena_worker"),
+      workerB.query("set local role provena_worker"),
+    ]);
+    const matchedRace = workerA.query<{ outcome: string }>(
+      `select outcome from private.record_reply(
+       $1,$2,$3,$4,$5,$6,null,$7,$8,'Race reply',false,'Re: Race',$9,
+       false,null,$10)`,
+      [
+        reply.enrollment,
+        reply.raceMatchedObservation,
+        connectionId,
+        reply.providerCampaign,
+        leadEmail,
+        mailboxAddress,
+        raceExternalMessageId,
+        `snd14-race-thread-${randomUUID()}`,
+        raceMatchedOccurredAt,
+        correlationId,
+      ],
+    );
+    const unmatchedRace = workerB.query<{ outcome: string }>(
+      `select outcome from private.record_unattributed_inbound(
+       $1,$2,$3,'Race reply',false,'Re: Race',$4,$5,$6,$7)`,
+      [
+        reply.raceUnmatchedObservation,
+        raceExternalMessageId,
+        `snd14-race-thread-${randomUUID()}`,
+        leadEmail,
+        mailboxAddress,
+        raceUnmatchedOccurredAt,
+        correlationId,
+      ],
+    );
+    let bothWaitForExternalIdentity = false;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const waiting = await owner.query<{
+        matched_blocked: boolean;
+        unmatched_blocked: boolean;
+      }>(
+        `select
+         coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)
+           as matched_blocked,
+         coalesce($1::integer = any(pg_blocking_pids($3::integer)), false)
+           as unmatched_blocked`,
+        [ownerPid, workerAPid, workerBPid],
+      );
+      if (
+        waiting.rows[0]?.matched_blocked &&
+        waiting.rows[0]?.unmatched_blocked
+      ) {
+        bothWaitForExternalIdentity = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (!bothWaitForExternalIdentity) {
+      await owner.query("rollback");
+      await Promise.allSettled([matchedRace, unmatchedRace]);
+      await Promise.allSettled([
+        workerA.query("rollback"),
+        workerB.query("rollback"),
+      ]);
+      assert.fail(
+        "both reply reducers must wait on the same external-message identity",
+      );
+    }
+    await owner.query("commit");
+
+    const firstRace = await Promise.race([
+      matchedRace.then((result) => ({ client: workerA, result })),
+      unmatchedRace.then((result) => ({ client: workerB, result })),
+    ]);
+    assert.equal(firstRace.result.rows[0]?.outcome, "recorded");
+    await firstRace.client.query("commit");
+    const secondRace =
+      firstRace.client === workerA ? await unmatchedRace : await matchedRace;
+    assert.equal(secondRace.rows[0]?.outcome, "observation_mismatch");
+    await (firstRace.client === workerA ? workerB : workerA).query("commit");
+
     process.stdout.write(
-      "SND-14 reply handoff and Person-first lock concurrency verification passed.\n",
+      "SND-14 reply handoff, thread-identity lock order, Person-first ordering, and matched/unmatched identity race verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

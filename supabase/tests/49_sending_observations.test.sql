@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(268);
+select plan(271);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -2673,9 +2673,10 @@ insert into ob_obs
 select 'stray', recorded.observation_id
 from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'unattributed_inbound', 'webhook',
-  (select inbox_row from ob_inbox where label = 'one'), 'email', null,
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'unmatched-message-1',
   now(), null, pg_temp.sha('stray-fact'), null, null,
-  '49000000-0000-4000-8000-000000000900') as recorded;
+  '49000000-0000-4000-8000-000000000900', null, null,
+  'sender@observation-1.example', null, null) as recorded;
 
 insert into ob_three
 select 'stray', done.outcome, done.operator_task_id, null::uuid
@@ -2684,10 +2685,23 @@ from private.record_unattributed_inbound(
   'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
   'Re: unknown', 'stranger@example.test', 'sender@observation-1.example', now(),
   '49000000-0000-4000-8000-000000000900') as done;
+insert into ob_three
+select 'stray-evidence-mismatch', done.outcome, done.operator_task_id, null::uuid
+from private.record_unattributed_inbound(
+  (select observation_id from ob_obs where label = 'stray'),
+  'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
+  'Re: unknown', 'stranger@example.test', 'sender@observation-1.example',
+  now() - interval '1 second',
+  '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
 select is((select outcome from ob_three where label = 'stray'), 'recorded',
   'an inbound matching no enrollment is recorded as operator evidence');
+
+select is(
+  (select outcome from ob_three where label = 'stray-evidence-mismatch'),
+  'observation_mismatch',
+  'an unmatched reducer cannot replace the immutable observation occurrence');
 
 select is(
   (select webhook_inbox_id from app.operator_tasks
@@ -3024,8 +3038,8 @@ select is(
      and aggregate_id = (
        select id from app.enrollment_control_transitions
        where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 11))),
-  0,
-  'and enqueued nowhere: no dispatcher claims an enrollment control event, so one appended now would never be dead-lettered either');
+  1,
+  'and carries one registered IDs-only event for dispatch or recovery');
 
 select is((select queued from ob_reply where label = 'first'), 1,
   'one control was queued');
@@ -3185,6 +3199,25 @@ select is((select outcome from ob_reply2 where label = 'cascade'), 'recorded',
 
 select is((select queued from ob_reply2 where label = 'cascade'), 2,
   'and queues a control for the Person''s other live work at this Company as well as its own');
+
+select is(
+  (select pg_catalog.count(*)::integer
+   from app.enrollment_control_transitions as transition
+   where transition.person_id = (select person_id from ob_slot where slot = 8)
+     and transition.outbox_event_id is not null),
+  2,
+  'every reply-driven provider stop has durable dispatch identity');
+
+select is(
+  (select pg_catalog.count(*)::integer
+   from app.enrollment_control_transitions as transition
+   inner join app.outbox_events as event_row
+     on event_row.id = transition.outbox_event_id
+   where transition.person_id = (select person_id from ob_slot where slot = 8)
+     and event_row.correlation_id =
+       '49000000-0000-4000-8000-000000000900'::uuid),
+  2,
+  'reply-driven stop recovery retains the reply correlation identifier');
 
 select is(
   (select cause from app.enrollment_control_transitions

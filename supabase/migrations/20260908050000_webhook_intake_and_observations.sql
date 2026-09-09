@@ -1015,6 +1015,15 @@ begin
     return;
   end if;
 
+  -- Concurrent deliveries of one physical fact must converge on the existing
+  -- observation instead of racing into the unique evidence index. The exact
+  -- connection and digest are still compared below; a hash collision only
+  -- adds harmless serialization.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'sending-observation:' || p_provider_connection_id::text || ':' ||
+      p_evidence_sha256,
+    0));
+
   -- Content identity settles duplicates before anything is written, so a
   -- redelivery of the same fact never increments a count a second time.
   select * into existing
@@ -1451,8 +1460,7 @@ begin
 
   select * into conversation_row
   from app.conversations as conversation
-  where conversation.id = p_conversation_id
-  for update;
+  where conversation.id = p_conversation_id;
 
   if not found then
     return query select 'not_found'::text;
@@ -1473,6 +1481,25 @@ begin
     p_provider_connection_id::text || ':' || conversation_row.channel::text ||
       ':' || normalized_thread_id,
     0));
+
+  -- Do not retain the target row while waiting for the thread identity. A
+  -- competing provisional conversation may become canonical and then need to
+  -- lock this row to merge it. Re-read and lock only after winning the shared
+  -- identity lock so both paths use one global order.
+  select * into conversation_row
+  from app.conversations as conversation
+  where conversation.id = p_conversation_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  if conversation_row.provider_connection_id <> p_provider_connection_id then
+    return query select 'conflict'::text;
+    return;
+  end if;
 
   if conversation_row.external_thread_id is not null then
     return query select case
@@ -2631,6 +2658,17 @@ begin
     return;
   end if;
 
+  if observation_row.occurred_at is distinct from p_occurred_at
+    or observation_row.observed_mailbox_address
+      is distinct from private.normalize_email(p_mailbox_address)
+    or p_external_message_id is distinct from (case
+      when observation_row.provider_resource_type = 'email'
+      then observation_row.provider_resource_id else null end) then
+    return query select 'observation_mismatch'::text, null::uuid, null::text,
+      null::uuid, null::uuid;
+    return;
+  end if;
+
   select reply.message_id into existing_message_id
   from app.replies as reply
   where reply.sending_observation_id = p_observation_id;
@@ -2643,6 +2681,10 @@ begin
   end if;
 
   if p_external_message_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || observation_row.provider_connection_id::text ||
+        ':email:' || p_external_message_id,
+      0));
     select message.id into existing_message_id
     from app.messages as message
     where message.provider_connection_id = observation_row.provider_connection_id
@@ -3107,11 +3149,17 @@ begin
   -- A provider message identifier may corroborate identity, but may not cause
   -- a different observation to adopt an unrelated reply.
   if p_external_message_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || enrollment_row.provider_connection_id::text ||
+        ':email:' || p_external_message_id,
+      0));
     select message.id into existing_message_id
     from app.messages as message
     where message.provider_connection_id = enrollment_row.provider_connection_id
+      and message.channel = 'email'
       and message.external_message_id = p_external_message_id
-      and message.direction = 'inbound';
+    order by message.id
+    limit 1;
     if existing_message_id is not null then
       return query select 'observation_mismatch'::text, null::uuid, null::text,
         null::uuid, null::integer, null::integer;
@@ -3200,10 +3248,10 @@ begin
   -- `app.enrollment_control_transitions`, appended and never dispatched here.
   -- M11's §1.5 ordering is why — a cascade must never acquire another
   -- campaign's lock while holding Person, so the descendant work is appended
-  -- for the control worker to pick up rather than performed inline. Nothing is
-  -- enqueued either: no dispatcher claims the enrollment control events yet, and
-  -- an event no dispatcher claims is never dead-lettered, so it would become
-  -- permanently pending work raising no operator task.
+  -- for the control worker to pick up rather than performed inline. Each
+  -- transition receives its registered IDs-only event in this transaction;
+  -- recovery also needs that row's correlation identity when it reconstructs
+  -- work before the generic dispatcher reaches the event.
   -- ---------------------------------------------------------------------
 
   update app.sequence_step_executions as execution
@@ -3293,6 +3341,8 @@ begin
         returning app.enrollment_control_transitions.id into new_transition_id;
 
         if new_transition_id is not null then
+          perform private.append_enrollment_control_event(
+            new_transition_id, p_correlation_id);
           queued_count := queued_count + 1;
         else
           select transition.id into new_transition_id
@@ -3302,6 +3352,11 @@ begin
               'pending', 'dispatching', 'awaiting_confirmation', 'ambiguous')
           order by transition.control_generation desc
           limit 1;
+
+          if new_transition_id is not null then
+            perform private.append_enrollment_control_event(
+              new_transition_id, p_correlation_id);
+          end if;
         end if;
       end if;
     elsif descendant_row.id <> p_sequence_enrollment_id then
