@@ -51,6 +51,7 @@ export type SendingEnrollmentMatch = Readonly<{
   mailboxAddress: string;
   personId: string;
   providerCampaignId: string;
+  providerCampaignInternalId: string;
   providerConnectionId: string;
   providerLeadId: string | null;
   sendingInboxId: string;

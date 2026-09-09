@@ -397,17 +397,17 @@ export function createSendingWebhookRepository(
       input: Parameters<SendingWebhookStore["findSendingEnrollment"]>[0],
     ) {
       const connectionId = uuid(input.providerConnectionId);
-      const campaignId =
+      const campaignExternalId =
         input.providerCampaignId === null
           ? null
-          : uuid(input.providerCampaignId);
+          : externalId(input.providerCampaignId);
       const enrollmentId =
         input.provenaEnrollmentId === null
           ? null
           : uuid(input.provenaEnrollmentId);
       if (
         connectionId === null ||
-        (input.providerCampaignId !== null && campaignId === null) ||
+        (input.providerCampaignId !== null && campaignExternalId === null) ||
         (input.provenaEnrollmentId !== null && enrollmentId === null)
       ) {
         return Object.freeze({
@@ -426,12 +426,13 @@ export function createSendingWebhookRepository(
           matched.company_id::text as "companyId",
           matched.person_id::text as "personId",
           matched.sending_inbox_id::text as "sendingInboxId",
+          matched.provider_campaign_id::text as "providerCampaignInternalId",
           matched.channel,
           matched.mailbox_address as "mailboxAddress",
           matched.provider_lead_id as "providerLeadId"
         from private.find_enrollment_for_webhook(
           ${connectionId}::pg_catalog.uuid,
-          ${campaignId}::pg_catalog.uuid,
+          ${campaignExternalId}::pg_catalog.text,
           ${input.leadEmail}::pg_catalog.text,
           ${enrollmentId}::pg_catalog.uuid
         ) as matched
@@ -450,6 +451,7 @@ export function createSendingWebhookRepository(
         campaignMembershipId: uuid(row.campaignMembershipId),
         companyId: uuid(row.companyId),
         personId: uuid(row.personId),
+        providerCampaignInternalId: uuid(row.providerCampaignInternalId),
         sendingInboxId: uuid(row.sendingInboxId),
         sequenceEnrollmentId: uuid(row.sequenceEnrollmentId),
       };
@@ -461,7 +463,7 @@ export function createSendingWebhookRepository(
         (row.providerLeadId !== null &&
           typeof row.providerLeadId !== "string") ||
         input.leadEmail === null ||
-        campaignId === null
+        campaignExternalId === null
       ) {
         throw createError("invalid_result");
       }
@@ -474,7 +476,8 @@ export function createSendingWebhookRepository(
           leadEmail: input.leadEmail,
           mailboxAddress: row.mailboxAddress,
           personId: ids.personId!,
-          providerCampaignId: campaignId,
+          providerCampaignId: campaignExternalId,
+          providerCampaignInternalId: ids.providerCampaignInternalId!,
           providerConnectionId: connectionId,
           providerLeadId: row.providerLeadId as string | null,
           sendingInboxId: ids.sendingInboxId!,

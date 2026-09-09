@@ -851,7 +851,8 @@ returns table (
   company_id uuid,
   person_id uuid,
   sending_inbox_id uuid,
-  -- Three values the reducers would otherwise each re-read. `channel` decides
+  provider_campaign_id uuid,
+  -- Four values the reducers would otherwise each re-read. `channel` decides
   -- whether a fact has a provider campaign to act in at all; `mailbox_address`
   -- is the mailbox the send left from, which the day accounting is kept per;
   -- and `provider_lead_id` is the provider's own handle for this lead, which
@@ -872,7 +873,7 @@ begin
     or campaign_external_id is null
     or pg_catalog.length(campaign_external_id) > 200 then
     return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -895,7 +896,7 @@ begin
 
   if match_count = 0 then
     return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -904,7 +905,7 @@ begin
   -- cross-Company merge on an address match would be worse than no match.
   if match_count > 1 then
     return query select 'conflict'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -930,7 +931,7 @@ begin
   if p_provena_enrollment_id is not null
      and p_provena_enrollment_id <> matched.sequence_enrollment_id then
     return query select 'conflict'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -942,6 +943,7 @@ begin
     matched.company_id,
     matched.person_id,
     matched.sending_inbox_id,
+    matched.provider_campaign_id,
     enrollment.channel::text,
     inbox.email::text,
     matched.provider_lead_id
@@ -1606,7 +1608,17 @@ begin
   -- names a different enrollment, or is not a send, cannot reduce here.
   if not found
     or observation_row.kind <> 'send'
-    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id then
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or observation_row.provider_connection_id is distinct from enrollment_row.provider_connection_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or (observation_row.observed_provena_enrollment_id is not null
+      and observation_row.observed_provena_enrollment_id is distinct from p_sequence_enrollment_id)
+    or (p_external_message_id is not null
+      and p_external_message_id is distinct from (case
+        when observation_row.provider_resource_type = 'email'
+        then observation_row.provider_resource_id else null end))
+    or (p_freeze_first_sent_at is not null
+      and p_freeze_first_sent_at is distinct from observation_row.occurred_at) then
     return query select 'observation_mismatch'::text, null::uuid, null::date, false, null::uuid;
     return;
   end if;
@@ -1818,7 +1830,11 @@ begin
 
   if not found
     or observation_row.kind <> 'sequence_completed'
-    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id then
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or observation_row.provider_connection_id is distinct from enrollment_row.provider_connection_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or (observation_row.observed_provena_enrollment_id is not null
+      and observation_row.observed_provena_enrollment_id is distinct from p_sequence_enrollment_id) then
     return query select 'observation_mismatch'::text;
     return;
   end if;
@@ -2894,18 +2910,33 @@ begin
 
   select provider_campaign.company_id, provider_campaign.role_id,
     provider_campaign.campaign_id, provider_campaign.sending_inbox_id,
-    provider_campaign.provider_connection_id, inbox.sending_domain_id
+    provider_campaign.provider_connection_id, inbox.sending_domain_id,
+    campaign_mapping.external_id as provider_campaign_external_id
   into supplied_campaign_scope
   from app.provider_campaigns as provider_campaign
   join app.sending_inboxes as inbox
     on inbox.id = provider_campaign.sending_inbox_id
+  join app.provider_object_mappings as campaign_mapping
+    on campaign_mapping.id = provider_campaign.provider_mapping_id
   where provider_campaign.id = p_provider_campaign_id;
 
   if observation_row.id is null
     or observation_row.kind <> 'reply'
     or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
     or observation_row.provider_connection_id <> p_provider_connection_id
-    or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id then
+    or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or observation_row.observed_provider_campaign_external_id
+      is distinct from supplied_campaign_scope.provider_campaign_external_id
+    or observation_row.observed_lead_email
+      is distinct from private.normalize_email(p_lead_email)
+    or observation_row.observed_mailbox_address
+      is distinct from private.normalize_email(p_mailbox_address)
+    or observation_row.observed_provena_enrollment_id
+      is distinct from p_provena_enrollment_id
+    or (p_external_message_id is distinct from (case
+      when observation_row.provider_resource_type = 'email'
+      then observation_row.provider_resource_id else null end)) then
     return query select 'observation_mismatch'::text, null::uuid, null::text,
       null::uuid, null::integer, null::integer;
     return;
@@ -2992,11 +3023,14 @@ begin
   for update;
   select provider_campaign.company_id, provider_campaign.role_id,
     provider_campaign.campaign_id, provider_campaign.sending_inbox_id,
-    provider_campaign.provider_connection_id, inbox.sending_domain_id
+    provider_campaign.provider_connection_id, inbox.sending_domain_id,
+    campaign_mapping.external_id as provider_campaign_external_id
   into supplied_campaign_scope
   from app.provider_campaigns as provider_campaign
   join app.sending_inboxes as inbox
     on inbox.id = provider_campaign.sending_inbox_id
+  join app.provider_object_mappings as campaign_mapping
+    on campaign_mapping.id = provider_campaign.provider_mapping_id
   where provider_campaign.id = p_provider_campaign_id;
   select enrollment.person_id, enrollment.sending_inbox_id,
     enrollment.provider_connection_id, enrollment.candidacy_id,
@@ -3013,7 +3047,8 @@ begin
 
   select * into identity_row
   from private.find_enrollment_for_webhook(
-    p_provider_connection_id, p_provider_campaign_id, p_lead_email,
+    p_provider_connection_id, supplied_campaign_scope.provider_campaign_external_id,
+    p_lead_email,
     p_provena_enrollment_id);
 
   if enrollment_row.id is null
@@ -3022,12 +3057,25 @@ begin
     or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
     or observation_row.provider_connection_id <> p_provider_connection_id
     or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or observation_row.observed_provider_campaign_external_id
+      is distinct from supplied_campaign_scope.provider_campaign_external_id
+    or observation_row.observed_lead_email
+      is distinct from private.normalize_email(p_lead_email)
+    or observation_row.observed_mailbox_address
+      is distinct from private.normalize_email(p_mailbox_address)
+    or observation_row.observed_provena_enrollment_id
+      is distinct from p_provena_enrollment_id
+    or (p_external_message_id is distinct from (case
+      when observation_row.provider_resource_type = 'email'
+      then observation_row.provider_resource_id else null end))
     or identity_row.outcome is distinct from 'matched'
     or identity_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
     or identity_row.campaign_membership_id is distinct from source_scope.campaign_membership_id
     or identity_row.company_id is distinct from source_scope.company_id
     or identity_row.person_id is distinct from source_scope.person_id
     or identity_row.sending_inbox_id is distinct from source_scope.sending_inbox_id
+    or identity_row.provider_campaign_id is distinct from p_provider_campaign_id
     or private.normalize_email(identity_row.mailbox_address)
       is distinct from private.normalize_email(p_mailbox_address)
     or supplied_campaign_scope.campaign_id is distinct from source_scope.campaign_id

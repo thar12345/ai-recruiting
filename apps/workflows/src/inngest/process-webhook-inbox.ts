@@ -199,6 +199,7 @@ async function processOne(
 
   let replyOutcome: "applied" | "unmatched" | null = null;
   let replyReasonCode: string | null = null;
+  let pendingReason: string | null = null;
   if (parsed.value.eventType === "reply_received") {
     const content = normalizeReplyContent(
       parsed.value.replyText,
@@ -219,6 +220,7 @@ async function processOne(
       });
       if (reduced !== "recorded" && reduced !== "duplicate") {
         replyReasonCode = "reply_observation_mismatch";
+        pendingReason = "reply_observation_mismatch";
         await database.raise({
           dedupeKey: `reply_observation_mismatch:${observation.observationId}`,
           reasonCode: "reply_observation_mismatch",
@@ -254,6 +256,7 @@ async function processOne(
           facts: {
             channel: route.match.channel === "email" ? "email" : "linkedin",
             mailboxAddress: route.match.mailboxAddress,
+            providerCampaignInternalId: route.match.providerCampaignInternalId,
             providerLeadId: route.match.providerLeadId,
             sequenceEnrollmentId: route.match.sequenceEnrollmentId,
           },
@@ -290,10 +293,12 @@ async function processOne(
                 : "retried",
         };
       }
-      replyOutcome =
-        reduced.outcome === "pending_consumer" ? "unmatched" : "applied";
-      replyReasonCode =
-        reduced.outcome === "pending_consumer" ? reduced.reasonCode : null;
+      if (reduced.outcome === "pending_consumer") {
+        pendingReason = reduced.reasonCode;
+        replyReasonCode = reduced.reasonCode;
+      } else {
+        replyOutcome = "applied";
+      }
     }
   }
 
@@ -302,7 +307,6 @@ async function processOne(
     route.kind === "unattributed_inbound" ||
     route.kind === "hard_bounce";
   const handler = usesDedicatedReducer ? undefined : handlers.get(route.kind);
-  let pendingReason: string | null = null;
   if (
     route.kind !== "hard_bounce" &&
     handler !== undefined &&

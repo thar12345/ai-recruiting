@@ -52,6 +52,7 @@ const context: MatchedSendingFactContext = {
     mailboxAddress: "sender@example.test",
     personId: "person-1",
     providerCampaignId: "provider-campaign",
+    providerCampaignInternalId: "provider-campaign-internal",
     providerConnectionId: "connection-1",
     providerLeadId: null,
     sendingInboxId: "inbox-1",

@@ -34,6 +34,7 @@ const match: SendingEnrollmentMatch = {
   mailboxAddress: "sender@example.com",
   personId: "person-1",
   providerCampaignId: "campaign-1",
+  providerCampaignInternalId: "provider-campaign-1",
   providerConnectionId: "connection-1",
   providerLeadId: "lead-1",
   sendingInboxId: "sending-inbox-1",

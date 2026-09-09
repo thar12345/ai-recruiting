@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(264);
+select plan(268);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -354,7 +354,9 @@ from private.record_sending_observation(
   null, 'email', 'provider-email-1',
   now() - interval '30 minutes', now() - interval '31 minutes',
   pg_temp.sha('reply-fact'), (select enrollment_id from ob_slot where slot = 11),
-  null, '49000000-0000-4000-8000-000000000900') as recorded;
+  null, '49000000-0000-4000-8000-000000000900', null,
+  'provider-campaign-11', 'taylor@observation-11.example',
+  'lead.eleven@example.test', null) as recorded;
 
 insert into ob_rec
 select 'replayed', recorded.outcome, recorded.observation_id, recorded.application_state
@@ -799,7 +801,7 @@ select throws_ok(
 -- the one assertion a literal never makes.
 create temporary table ob_match_detail(
   label text primary key, outcome text, channel text, mailbox_address text,
-  provider_lead_id text) on commit drop;
+  provider_lead_id text, provider_campaign_id uuid) on commit drop;
 grant select, insert on ob_match_detail to provena_web, provena_worker;
 
 -- Slot 3, not slot 1: the conflict fixture above left slot 1's address with two
@@ -812,7 +814,7 @@ where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 3
 set local role provena_worker;
 insert into ob_match_detail
 select 'exact', found.outcome, found.channel, found.mailbox_address,
-  found.provider_lead_id
+  found.provider_lead_id, found.provider_campaign_id
 from private.find_enrollment_for_webhook(
   '49000000-0000-4000-8000-000000000030',
   'provider-campaign-3',
@@ -838,6 +840,11 @@ select is(
   (select provider_lead_id from ob_match_detail where label = 'exact'),
   'provider-lead-3',
   'and the provider''s own handle for the lead, which no webhook payload carries and the reconcile needs');
+
+select is(
+  (select provider_campaign_id from ob_match_detail where label = 'exact'),
+  (select provider_campaign_id from ob_slot where slot = 3),
+  'and Provena''s internal provider campaign stays distinct from the external lookup key');
 
 -- ---------------------------------------------------------------------------
 -- The reply and its handoff commit together
@@ -871,8 +878,8 @@ from private.record_reply(
   'lead.eleven@example.test',
   'taylor@observation-11.example',
   null,
-  null, 'thread-initial', 'Thanks, I am interested.', false, 'Re: Synthetic subject',
-  now() - interval '10 minutes', false,
+  'provider-email-1', 'thread-initial', 'Thanks, I am interested.', false,
+  'Re: Synthetic subject', now() - interval '30 minutes', false,
   null,
   '49000000-0000-4000-8000-000000000900') as replied;
 insert into ob_reply
@@ -885,9 +892,21 @@ from private.record_reply(
   'lead.eleven@example.test',
   'taylor@observation-11.example',
   null,
-  null, 'thread-initial', 'Thanks, I am interested.', false, 'Re: Synthetic subject',
-  now(), false, null,
+  'provider-email-1', 'thread-initial', 'Thanks, I am interested.', false,
+  'Re: Synthetic subject', now() - interval '30 minutes', false, null,
   '49000000-0000-4000-8000-000000000901') as replied;
+insert into ob_reply
+select 'evidence-mismatch', replied.outcome, replied.message_id,
+  replied.handoff_state, replied.outbox_event_id,
+  replied.queued_control_count, replied.held_without_control_count
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 11),
+  (select observation_id from ob_rec where label = 'attributed'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 11),
+  'lead.eleven@example.test', 'taylor@observation-11.example', null,
+  'provider-email-1', 'thread-initial', 'Thanks, I am interested.', false,
+  'Re: Synthetic subject', now() - interval '29 minutes', false, null,
+  '49000000-0000-4000-8000-000000000902') as replied;
 set local role provena_migrator;
 
 select is((select outcome from ob_reply where label = 'first'), 'recorded',
@@ -895,6 +914,10 @@ select is((select outcome from ob_reply where label = 'first'), 'recorded',
 
 select is((select outcome from ob_reply where label = 'mismatch'), 'observation_mismatch',
   'a non-reply or unrelated observation is refused before any reply state is written');
+
+select is((select outcome from ob_reply where label = 'evidence-mismatch'),
+  'observation_mismatch',
+  'a reply reducer cannot replace the immutable observation occurrence');
 
 select is(
   (select pg_catalog.count(*)::integer from app.messages
@@ -1439,6 +1462,14 @@ from private.record_send_confirmed(
   (select observation_id from ob_obs where label = 'send1'),
   null, null, null, now(), now(),
   '49000000-0000-4000-8000-000000000900') as done;
+insert into ob_send
+select 'evidence-mismatch', done.outcome, done.message_id, done.sending_day,
+  done.ledger_counted, done.sequence_step_execution_id
+from private.record_send_confirmed(
+  (select enrollment_id from ob_slot where slot = 1),
+  (select observation_id from ob_obs where label = 'send1'),
+  null, null, null, now() - interval '1 second', now() - interval '1 second',
+  '49000000-0000-4000-8000-000000000901') as done;
 set local role provena_migrator;
 
 select is((select counted from ob_send where label = 'counted'), true,
@@ -1475,6 +1506,10 @@ select is(
 
 select is((select outcome from ob_send where label = 'mismatch'), 'observation_mismatch',
   'an observation naming a different enrollment is refused rather than trusted');
+
+select is((select outcome from ob_send where label = 'evidence-mismatch'),
+  'observation_mismatch',
+  'a send reducer cannot replace the immutable observation occurrence');
 
 set local role provena_worker;
 select ok(
@@ -1526,7 +1561,7 @@ insert into ob_obs
 select 'send3b', recorded.observation_id
 from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'send', 'webhook',
-  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-send-3b',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-external-3b',
   now(), null, pg_temp.sha('send-fact-3b'),
   (select enrollment_id from ob_slot where slot = 3), null,
   '49000000-0000-4000-8000-000000000900') as recorded;
@@ -1727,7 +1762,11 @@ select 4, candidacy.current_pipeline_state::text
 from app.candidacies as candidacy
 where candidacy.id = (select candidacy_id from ob_slot where slot = 4);
 
-create function pg_temp.completion_obs(p_label text, p_slot integer, p_seed text)
+create function pg_temp.completion_obs(
+  p_label text,
+  p_slot integer,
+  p_seed text,
+  p_occurred_at timestamptz default now())
 returns void language plpgsql as $fn$
 begin
   insert into ob_obs
@@ -1735,12 +1774,13 @@ begin
   from private.record_sending_observation(
     '49000000-0000-4000-8000-000000000030', 'sequence_completed', 'webhook',
     (select inbox_row from ob_inbox where label = 'one'), 'email', null,
-    now(), null, pg_temp.sha(p_seed),
+    p_occurred_at, null, pg_temp.sha(p_seed),
     (select enrollment_id from ob_slot where slot = p_slot), null,
     '49000000-0000-4000-8000-000000000900') as recorded;
 end
 $fn$;
-grant execute on function pg_temp.completion_obs(text, integer, text) to provena_worker;
+grant execute on function pg_temp.completion_obs(text, integer, text, timestamptz)
+  to provena_worker;
 
 set local role provena_worker;
 select pg_temp.completion_obs('done4a', 4, 'completed-fact-4a');
@@ -1750,11 +1790,22 @@ from private.record_sequence_completed(
   (select enrollment_id from ob_slot where slot = 4),
   (select observation_id from ob_obs where label = 'done4a'),
   now(), '49000000-0000-4000-8000-000000000900') as settled;
+insert into ob_done
+select 'evidence-mismatch', settled.outcome
+from private.record_sequence_completed(
+  (select enrollment_id from ob_slot where slot = 4),
+  (select observation_id from ob_obs where label = 'done4a'),
+  now() - interval '1 second',
+  '49000000-0000-4000-8000-000000000901') as settled;
 set local role provena_migrator;
 
 select is((select outcome from ob_done where label = 'nosends'),
   'refused_final_step_evidence_unsupported',
   'an enrollment with no recorded send completes nobody, so campaign expiry alone cannot finish a member');
+
+select is((select outcome from ob_done where label = 'evidence-mismatch'),
+  'observation_mismatch',
+  'a completion reducer cannot replace the immutable observation occurrence');
 
 select is(
   (select status::text from app.sequence_enrollments
@@ -1863,13 +1914,15 @@ select is(
 set local role provena_migrator;
 
 set local role provena_worker;
-select pg_temp.completion_obs('done4d', 4, 'completed-fact-4d');
+select pg_temp.completion_obs(
+  'done4d', 4, 'completed-fact-4d', now() - interval '30 minutes');
 insert into ob_done
 select 'completed', settled.outcome
 from private.record_sequence_completed(
   (select enrollment_id from ob_slot where slot = 4),
   (select observation_id from ob_obs where label = 'done4d'),
-  now() - interval '30 minutes', '49000000-0000-4000-8000-000000000900') as settled;
+  now() - interval '30 minutes',
+  '49000000-0000-4000-8000-000000000900') as settled;
 set local role provena_migrator;
 
 select is((select outcome from ob_done where label = 'completed'), 'completed',
@@ -3003,7 +3056,7 @@ grant select, insert on ob_reply2 to provena_web, provena_worker;
 -- suppression's work as the reply's.
 select pg_temp.ob_slot(7, pg_temp.ob(22), pg_temp.ob(9007), 'lead.seven@example.test', 'wren');
 select pg_temp.ob_slot(8, pg_temp.ob(22), pg_temp.ob(9007), 'lead.eight@example.test', 'ari');
-select pg_temp.ob_slot(10, pg_temp.ob(21), pg_temp.ob(9007), 'lead.ten@example.test', 'morgan');
+select pg_temp.ob_slot(12, pg_temp.ob(21), pg_temp.ob(9007), 'lead.twelve@example.test', 'morgan');
 set constraints all immediate;
 set constraints all deferred;
 
@@ -3028,10 +3081,12 @@ insert into ob_obs
 select 'reply7a', recorded.observation_id
 from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
-  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-reply-7a',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-message-7a',
   now(), null, pg_temp.sha('reply-fact-7a'),
   (select enrollment_id from ob_slot where slot = 7), null,
-  '49000000-0000-4000-8000-000000000900') as recorded;
+  '49000000-0000-4000-8000-000000000900', null,
+  'provider-campaign-7', 'wren@observation-7.example',
+  'lead.seven@example.test', null) as recorded;
 
 insert into ob_reply2
 select 'wrong-mailbox', replied.outcome, replied.queued_control_count,
@@ -3169,12 +3224,12 @@ select is(
   'the email hold is linked to the exact stop transition when one exists');
 select is(
   (select status::text from app.sequence_enrollments
-   where id = (select enrollment_id from ob_slot where slot = 10)),
+   where id = (select enrollment_id from ob_slot where slot = 12)),
   'active',
   'same-Person work at another Company is preserved');
 select is(
   (select pg_catalog.count(*)::integer from app.enrollment_holds
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 10)),
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 12)),
   0,
   'and no cross-Company hold is invented');
 
@@ -3206,10 +3261,12 @@ insert into ob_obs
 select 'reply8', recorded.observation_id
 from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
-  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-reply-8',
+  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-message-8',
   now(), null, pg_temp.sha('reply-fact-8'),
   (select enrollment_id from ob_slot where slot = 8), null,
-  '49000000-0000-4000-8000-000000000900') as recorded;
+  '49000000-0000-4000-8000-000000000900', null,
+  'provider-campaign-8', 'ari@observation-8.example',
+  'lead.eight@example.test', null) as recorded;
 
 insert into ob_reply2
 select 'linkedin', replied.outcome, replied.queued_control_count,

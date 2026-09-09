@@ -61,6 +61,8 @@ export type ReplyEnrollmentFacts = Readonly<{
    * none, so null here is silence rather than disagreement.
    */
   providerLeadId: string | null;
+  /** Provena's internal `app.provider_campaigns.id`, never the provider's opaque ID. */
+  providerCampaignInternalId: string;
   sequenceEnrollmentId: string;
 }>;
 

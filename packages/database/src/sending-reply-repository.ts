@@ -171,7 +171,7 @@ export function createSendingReplyRepository(
     async recordReply(input) {
       const enrollmentId = uuid(input.sequenceEnrollmentId);
       const observationId = uuid(input.observationId);
-      const providerCampaignId = uuid(input.providerCampaignId);
+      const providerCampaignInternalId = uuid(input.providerCampaignInternalId);
       const providerConnectionId = uuid(input.providerConnectionId);
       const provenaEnrollmentId =
         input.provenaEnrollmentId === null
@@ -183,7 +183,7 @@ export function createSendingReplyRepository(
       if (
         enrollmentId === null ||
         observationId === null ||
-        providerCampaignId === null ||
+        providerCampaignInternalId === null ||
         providerConnectionId === null ||
         (input.provenaEnrollmentId !== null && provenaEnrollmentId === null) ||
         typeof input.leadEmail !== "string" ||
@@ -208,7 +208,7 @@ export function createSendingReplyRepository(
           ${enrollmentId}::pg_catalog.uuid,
           ${observationId}::pg_catalog.uuid,
           ${providerConnectionId}::pg_catalog.uuid,
-          ${providerCampaignId}::pg_catalog.uuid,
+          ${providerCampaignInternalId}::pg_catalog.uuid,
           ${input.leadEmail}::pg_catalog.text,
           ${input.mailboxAddress}::pg_catalog.text,
           ${provenaEnrollmentId}::pg_catalog.uuid,

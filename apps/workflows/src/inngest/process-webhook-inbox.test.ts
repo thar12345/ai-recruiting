@@ -133,6 +133,17 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     replayed: false,
     untouchedEnrolledCount: 0,
   };
+  replyAnswer: Awaited<ReturnType<ProcessWebhookInboxDatabase["recordReply"]>> =
+    {
+      handoffState: "pending",
+      messageId: testUuid(0x5116),
+      outboxEventId: testUuid(0x5117),
+      outcome: "recorded",
+      stop: { heldWithoutControlCount: 0, queuedControlCount: 1 },
+    };
+  unattributedAnswer: Awaited<
+    ReturnType<ProcessWebhookInboxDatabase["recordUnattributedInbound"]>
+  > = "recorded";
   resolution: Awaited<
     ReturnType<SendingWebhookStore["findSendingEnrollment"]>
   > = {
@@ -144,6 +155,7 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
       mailboxAddress: "sender@example.com",
       personId: testUuid(0x5112),
       providerCampaignId: campaignId,
+      providerCampaignInternalId: testUuid(0x5118),
       providerConnectionId: connectionId,
       providerLeadId: "lead-1",
       sendingInboxId: testUuid(0x5113),
@@ -256,20 +268,14 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     request: Parameters<ProcessWebhookInboxDatabase["recordReply"]>[0],
   ) => {
     this.replies.push(request);
-    return {
-      handoffState: "pending",
-      messageId: testUuid(0x5116),
-      outboxEventId: testUuid(0x5117),
-      outcome: "recorded" as const,
-      stop: { heldWithoutControlCount: 0, queuedControlCount: 1 },
-    };
+    return this.replyAnswer;
   };
   recordUnattributedInbound = async (request: {
     correlationId: string;
     observationId: string;
   }) => {
     this.unattributed.push(request);
-    return "recorded" as const;
+    return this.unattributedAnswer;
   };
   settle = async () => undefined;
 }
@@ -529,6 +535,29 @@ describe("process webhook inbox", () => {
     expect(database.replies).toHaveLength(1);
   });
 
+  it("keeps a matched reply claim recoverable after an observation mismatch", async () => {
+    database.replyAnswer = { outcome: "observation_mismatch" };
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_text: "Interested",
+        },
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.result).toMatchObject({ pendingConsumer: 1 });
+    expect(database.finalized).toEqual([]);
+    expect(database.failures).toEqual([]);
+    expect(database.alerts).toEqual([
+      expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
+    ]);
+  });
+
   it("sanitizes HTML-only reply content and preserves thread evidence", async () => {
     database.deliveries = [
       claimed({
@@ -580,6 +609,30 @@ describe("process webhook inbox", () => {
       }),
     ]);
     expect(database.alerts).toEqual([]);
+  });
+
+  it("keeps an unattributed reply claim recoverable after an observation mismatch", async () => {
+    database.resolution = { state: "unmatched" };
+    database.unattributedAnswer = "observation_mismatch";
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_text: "Who is this?",
+        },
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.result).toMatchObject({ pendingConsumer: 1 });
+    expect(database.finalized).toEqual([]);
+    expect(database.failures).toEqual([]);
+    expect(database.alerts).toEqual([
+      expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
+    ]);
   });
 
   it("retries an unresolved nullable-identity bounce without invalidating", async () => {

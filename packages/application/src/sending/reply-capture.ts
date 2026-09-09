@@ -204,7 +204,7 @@ export interface ReplyCaptureStorePort {
       mailboxAddress: string;
       observationId: string;
       occurredAt: Date;
-      providerCampaignId: string;
+      providerCampaignInternalId: string;
       providerConnectionId: string;
       provenaEnrollmentId: string | null;
       sequenceEnrollmentId: string;
@@ -316,7 +316,7 @@ export async function captureReply(
     mailboxAddress: context.evidence.mailboxAddress,
     observationId: context.observationId,
     occurredAt: context.occurredAt,
-    providerCampaignId: context.evidence.providerCampaignId,
+    providerCampaignInternalId: context.facts.providerCampaignInternalId,
     providerConnectionId: context.providerConnectionId,
     provenaEnrollmentId: context.evidence.provenaEnrollmentId,
     sequenceEnrollmentId: context.facts.sequenceEnrollmentId,

@@ -86,6 +86,7 @@ function context(overrides: Partial<ReplyFactContext> = {}): ReplyFactContext {
     facts: {
       channel: "email",
       mailboxAddress: "sender@sending.example",
+      providerCampaignInternalId: "7a8192a3-b4c5-46d7-88f9-a0b1c2d3e4f5",
       providerLeadId: "lead-9",
       sequenceEnrollmentId: enrollmentId,
     },
@@ -160,7 +161,7 @@ describe("captureReply", () => {
       deliveryId,
       leadEmail: "candidate@example.com",
       mailboxAddress: "sender@sending.example",
-      providerCampaignId: "6f708192-a3b4-45c6-97e8-f9a0b1c2d3e4",
+      providerCampaignInternalId: "7a8192a3-b4c5-46d7-88f9-a0b1c2d3e4f5",
       providerConnectionId: connectionId,
       provenaEnrollmentId: null,
       subject: null,
