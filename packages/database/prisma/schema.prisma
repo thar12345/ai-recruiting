@@ -1521,7 +1521,6 @@ model messages {
   subject                                                                               String?
   body_text                                                                             String
   body_html                                                                             String?
-  content_availability                                                                  String                     @default("available")
   external_message_id                                                                   String?
   external_parent_message_id                                                            String?
   provider_connection_id                                                                String                    @db.Uuid
@@ -1535,6 +1534,7 @@ model messages {
   occurred_at                                                                           DateTime                  @db.Timestamptz(6)
   recorded_at                                                                           DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   raw_payload_retention_expires_at                                                      DateTime?                 @db.Timestamptz(6)
+  content_availability                                                                  String                    @default("available")
   contact_safety_checks                                                                 contact_safety_checks[]
   message_delivery_events                                                               message_delivery_events[]
   message_drafts                                                                        message_drafts[]
@@ -1659,10 +1659,10 @@ model outbox_events {
   enrollment_control_transitions enrollment_control_transitions[]
   job_runs                       job_runs[]
   provider_campaign_transitions  provider_campaign_transitions[]
+  reply_classification_handoffs  reply_classification_handoffs[]  @relation("reply_handoff_current_outbox")
+  reply_handoff_dispatches       reply_handoff_dispatches?        @relation("reply_handoff_dispatch_outbox")
   strategy_agent_turns           strategy_agent_turns[]
   strategy_generation_jobs       strategy_generation_jobs[]
-  reply_classification_handoffs  reply_classification_handoffs[] @relation("reply_handoff_current_outbox")
-  reply_handoff_dispatches       reply_handoff_dispatches[]      @relation("reply_handoff_dispatch_outbox")
 
   @@index([status, available_at, created_at], map: "outbox_events_dispatch_idx")
   @@index([lease_expires_at], map: "outbox_events_lease_expires_idx")
@@ -1895,8 +1895,8 @@ model reply_classification_handoffs {
   created_at               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   correlation_id           String                     @db.Uuid
+  current_outbox_event     outbox_events              @relation("reply_handoff_current_outbox", fields: [current_outbox_event_id], references: [id], onUpdate: NoAction, map: "reply_classification_handoffs_current_outbox_fkey")
   replies                  replies                    @relation(fields: [message_id], references: [message_id], onUpdate: NoAction, map: "reply_classification_handoffs_reply_fkey")
-  current_outbox_event     outbox_events              @relation("reply_handoff_current_outbox", fields: [current_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reply_classification_handoffs_current_outbox_fkey")
   reply_handoff_dispatches reply_handoff_dispatches[]
 
   @@index([state, updated_at, message_id], map: "reply_classification_handoffs_due_idx", where: raw("(state <> 'accepted'::text)"))
@@ -1908,10 +1908,10 @@ model reply_handoff_dispatches {
   dispatch_generation           Int
   outbox_event_id               String                        @unique(map: "reply_handoff_dispatches_outbox_key") @db.Uuid
   created_at                    DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  reply_classification_handoffs reply_classification_handoffs @relation(fields: [message_id], references: [message_id], onDelete: Restrict, onUpdate: NoAction, map: "reply_handoff_dispatches_handoff_fkey")
-  outbox_events                 outbox_events                 @relation("reply_handoff_dispatch_outbox", fields: [outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reply_handoff_dispatches_outbox_fkey")
+  reply_classification_handoffs reply_classification_handoffs @relation(fields: [message_id], references: [message_id], onUpdate: NoAction, map: "reply_handoff_dispatches_handoff_fkey")
+  outbox_events                 outbox_events                 @relation("reply_handoff_dispatch_outbox", fields: [outbox_event_id], references: [id], onUpdate: NoAction, map: "reply_handoff_dispatches_outbox_fkey")
 
-  @@id([message_id, dispatch_generation], map: "reply_handoff_dispatches_pkey")
+  @@id([message_id, dispatch_generation])
   @@index([created_at, message_id, dispatch_generation], map: "reply_handoff_dispatches_created_idx")
   @@schema("app")
 }
