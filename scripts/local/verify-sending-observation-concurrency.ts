@@ -139,7 +139,7 @@ async function seed(
     `insert into app.contact_methods(
        id,person_id,classification,value,normalized_value,verification_status,
        verified_at,first_seen_at,last_seen_at)
-     values($1,$2,'personal',$3,private.normalize_email($3),'verified',now(),now(),now())`,
+     values($1,$2,'personal',$3::text,private.normalize_email($3::text),'verified',now(),now(),now())`,
     [id.contact, id.person, address],
   );
   const candidacy = await owner.query<{ candidacy_id: string }>(

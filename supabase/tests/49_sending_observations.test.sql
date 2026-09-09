@@ -1209,7 +1209,7 @@ select 'unattributed', done.outcome, done.message_id, done.sending_day,
 from private.record_send_confirmed(
   (select enrollment_id from ob_slot where slot = 3),
   (select observation_id from ob_obs where label = 'send3'),
-  null, null, 'Synthetic subject', now() - interval '20 minutes',
+  null, null, null, now() - interval '20 minutes',
   now() - interval '20 minutes', '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
@@ -1542,11 +1542,11 @@ select is(
   (select version_id from ob_slot where slot = 3),
   'with the copy version the reconcile read off that execution, never off the campaign pointer');
 
-select is(
-  (select body_text from app.messages
-   where id = (select message_id from ob_send where label = 'unattributed')),
-  'Exact sent body',
-  'and settlement replaces unavailable content with the exact outbound-history body atomically');
+select results_eq(
+  $$select subject, body_text from app.messages
+    where id = (select message_id from ob_send where label = 'unattributed')$$,
+  $$values ('Exact sent subject'::text, 'Exact sent body'::text)$$,
+  'and settlement replaces unavailable subject and body with exact outbound-history content atomically');
 
 set local role provena_worker;
 insert into ob_settle
