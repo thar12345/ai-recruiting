@@ -374,7 +374,7 @@ select is((select count(*)::integer from app.sourcing_endpoint_call_gates),0,'A5
 insert into app.companies(id,name,slug,created_by_member_id)
 values(pg_temp.a5_id(40),'Synthetic Fence Company','synthetic-fence-company',pg_temp.a5_id(11));
 insert into app.imports(id,type,company_id,status,row_count,created_by_member_id)
-values(pg_temp.a5_id(41),'linkedin_urls',pg_temp.a5_id(40),'pending',1,pg_temp.a5_id(11));
+values(pg_temp.a5_id(41),'do_not_contact_csv',pg_temp.a5_id(40),'pending',1,pg_temp.a5_id(11));
 insert into app.import_rows(id,import_id,row_number,status)
 values(pg_temp.a5_id(42),pg_temp.a5_id(41),1,'pending');
 insert into app.sourcing_provider_attempts(id,provider_connection_id,endpoint,work_kind,work_id,import_row_id,
