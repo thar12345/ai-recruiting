@@ -75,11 +75,10 @@ export function createCampaignRunner(
     const started = now();
     const trace = createCallTrace();
     if (dispatchBoundary !== undefined) {
-      const boundary = await dispatchBoundary();
-      if (boundary.outcome === "not_started") {
+      if (context.deadline.getTime() <= now()) {
         options.telemetry.record(
           Object.freeze({
-            code: boundary.reasonCode,
+            code: "provider_deadline_expired_before_call",
             correlationId: context.correlationId,
             durationBucket: bucketDuration(now() - started),
             method,
@@ -91,7 +90,38 @@ export function createCampaignRunner(
         );
         return Object.freeze({
           outcome: "not_dispatched",
-          reasonCode: boundary.reasonCode,
+          reasonCode: "provider_deadline_expired_before_call",
+        });
+      }
+      const boundary = await dispatchBoundary();
+      if (
+        typeof boundary !== "object" ||
+        boundary === null ||
+        boundary.outcome !== "marked"
+      ) {
+        const reasonCode =
+          typeof boundary === "object" &&
+          boundary !== null &&
+          boundary.outcome === "not_started" &&
+          typeof boundary.reasonCode === "string" &&
+          boundary.reasonCode.length > 0
+            ? boundary.reasonCode
+            : "dispatch_boundary_invalid";
+        options.telemetry.record(
+          Object.freeze({
+            code: reasonCode,
+            correlationId: context.correlationId,
+            durationBucket: bucketDuration(now() - started),
+            method,
+            outcome: "not_dispatched",
+            provider: "instantly",
+            statusBucket: trace.statusBucket,
+            unknownEnumCount: trace.unknownEnumCount(),
+          }),
+        );
+        return Object.freeze({
+          outcome: "not_dispatched",
+          reasonCode,
         });
       }
     }

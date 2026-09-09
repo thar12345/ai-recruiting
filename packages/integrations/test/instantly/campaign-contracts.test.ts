@@ -151,7 +151,7 @@ function webhook(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-function harness(route: FakeRoute) {
+function harness(route: FakeRoute, now?: () => number) {
   const transport = createFakeFetch(route);
   const events: InstantlyCampaignTelemetryEvent[] = [];
   return {
@@ -160,6 +160,7 @@ function harness(route: FakeRoute) {
     adapter: createInstantlySendingCampaign({
       apiKey: API_KEY,
       fetchApi: transport.fetchApi,
+      ...(now === undefined ? {} : { now }),
       telemetry: { record: (event) => events.push(event) },
     }),
   };
@@ -378,6 +379,92 @@ describe("campaign-scoped lead contracts", () => {
       outcome: "not_dispatched",
       reasonCode: "dispatch_boundary_required",
     });
+    expect(h.requests).toHaveLength(0);
+  });
+  it.each([
+    ["undefined", async () => undefined],
+    ["empty", async () => ({})],
+    ["unknown", async () => ({ outcome: "unknown" })],
+  ])(
+    "refuses a malformed %s dispatch-boundary result",
+    async (_name, boundary) => {
+      const h = harness(() =>
+        jsonResponse({
+          status: "success",
+          total_sent: 1,
+          leads_uploaded: 1,
+          skipped_count: 0,
+        }),
+      );
+
+      expect(
+        await h.adapter.addLeads(INPUT, context(), boundary as never),
+      ).toEqual({
+        outcome: "not_dispatched",
+        reasonCode: "dispatch_boundary_invalid",
+      });
+      expect(h.requests).toHaveLength(0);
+      expect(h.events[0]).toMatchObject({
+        code: "dispatch_boundary_invalid",
+        outcome: "not_dispatched",
+        statusBucket: "no_response",
+      });
+    },
+  );
+  it("checks deadline viability before persisting the dispatch marker", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        status: "success",
+        total_sent: 1,
+        leads_uploaded: 1,
+        skipped_count: 0,
+      }),
+    );
+    const boundary = vi.fn(async () => ({ outcome: "marked" as const }));
+
+    expect(
+      await h.adapter.addLeads(
+        INPUT,
+        context({ deadline: new Date(0) }),
+        boundary,
+      ),
+    ).toEqual({
+      outcome: "not_dispatched",
+      reasonCode: "provider_deadline_expired_before_call",
+    });
+    expect(boundary).not.toHaveBeenCalled();
+    expect(h.requests).toHaveLength(0);
+    expect(h.events[0]).toMatchObject({
+      code: "provider_deadline_expired_before_call",
+      outcome: "not_dispatched",
+      statusBucket: "no_response",
+    });
+  });
+  it("keeps expiration after the marker in the reconcile-only ambiguity window", async () => {
+    const times = [0, 0, 200];
+    const h = harness(
+      () =>
+        jsonResponse({
+          status: "success",
+          total_sent: 1,
+          leads_uploaded: 1,
+          skipped_count: 0,
+        }),
+      () => times.shift() ?? 200,
+    );
+    const boundary = vi.fn(async () => ({ outcome: "marked" as const }));
+
+    expect(
+      await h.adapter.addLeads(
+        INPUT,
+        context({ deadline: new Date(100) }),
+        boundary,
+      ),
+    ).toEqual({
+      outcome: "ambiguous",
+      reasonCode: "provider_deadline_expired_before_call",
+    });
+    expect(boundary).toHaveBeenCalledTimes(1);
     expect(h.requests).toHaveLength(0);
   });
   it("validates locally before crossing the durable dispatch boundary", async () => {

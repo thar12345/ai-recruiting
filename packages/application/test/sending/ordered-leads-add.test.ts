@@ -174,6 +174,36 @@ describe("runOrderedLeadsAdd", () => {
       expect(store.settlements).toHaveLength(0);
     });
 
+    it.each([
+      "dispatch_boundary_invalid",
+      "provider_deadline_expired_before_call",
+    ])(
+      "releases both fences for typed pre-dispatch reason %s",
+      async (reasonCode) => {
+        const store = createFakeReleaseStore({
+          batches: [batch({ batchId: "batch-one" })],
+        });
+        const provider = createFakeSendingCampaign({
+          addLeads: [{ interrupt: "before_request", errorCode: reasonCode }],
+        });
+
+        expect(
+          await runOrderedLeadsAdd(
+            { store: store.store, provider: provider.port },
+            command,
+            clock,
+          ),
+        ).toMatchObject({
+          outcome: "refused_before_dispatch",
+          reason: reasonCode,
+        });
+        expect(provider.dispatchesTo("addLeads")).toHaveLength(0);
+        expect(store.callsTo("markLeadsAddDispatched")).toHaveLength(0);
+        expect(store.callsTo("retryLeadsAddControl")).toHaveLength(1);
+        expect(store.settlements).toHaveLength(0);
+      },
+    );
+
     it("replays the immutable batch after a provable pre-dispatch failure", async () => {
       const store = createFakeReleaseStore({
         batches: [batch({ batchId: "batch-one" })],

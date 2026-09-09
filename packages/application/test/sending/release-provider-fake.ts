@@ -169,10 +169,13 @@ export function createFakeSendingCampaign(
       };
     if (dispatchBoundary !== undefined) {
       const boundary = await dispatchBoundary();
-      if (boundary.outcome === "not_started")
+      if (boundary.outcome !== "marked")
         return {
           outcome: "not_dispatched",
-          reasonCode: boundary.reasonCode,
+          reasonCode:
+            boundary.outcome === "not_started"
+              ? boundary.reasonCode
+              : "dispatch_boundary_invalid",
         };
     }
     // Past this line the request has left. Everything after it — the hook, the
