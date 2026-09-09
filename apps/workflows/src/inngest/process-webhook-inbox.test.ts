@@ -225,6 +225,7 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     hasRecordedReply: this.completionHasReply,
   });
   markObservationApplied = async (observationId: string, _appliedAt: Date) => {
+    void _appliedAt;
     this.markedObservationIds.push(observationId);
     return "applied" as const;
   };

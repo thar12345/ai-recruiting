@@ -351,7 +351,10 @@ export async function captureReply(
     // identifier we have already stored. `record_reply` returns before its own
     // application marker in that case, so this observation would otherwise sit
     // pending for a consumer that has nothing left to do.
-    await ports.store.markObservationApplied(context.observationId, context.now);
+    await ports.store.markObservationApplied(
+      context.observationId,
+      context.now,
+    );
   }
 
   // `recorded.stop` is deliberately not propagated. Nothing reads it yet, and

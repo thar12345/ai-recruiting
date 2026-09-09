@@ -304,6 +304,7 @@ async function processOne(
   const handler = usesDedicatedReducer ? undefined : handlers.get(route.kind);
   let pendingReason: string | null = null;
   if (
+    route.kind !== "hard_bounce" &&
     handler !== undefined &&
     route.match !== null &&
     observation.applicationState !== "not_applicable"
