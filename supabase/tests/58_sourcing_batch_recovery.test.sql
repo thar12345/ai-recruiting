@@ -57,7 +57,7 @@ set local role provena_migrator;
 select ok(exists(
   select 1 from app.schema_revisions
   where revision='20260909120000'
-    and minimum_runtime_revision='20260907221500'
+    and minimum_runtime_revision='20260908022000'
 ),'A5-09 preserves the supported additive runtime floor');
 
 select is((
