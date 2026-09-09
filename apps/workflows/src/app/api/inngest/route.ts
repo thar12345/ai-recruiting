@@ -39,6 +39,7 @@ import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-mem
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
+import { createExecuteCandidateImport } from "../../../inngest/execute-candidate-import";
 import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
@@ -80,6 +81,7 @@ import {
   createSendingWebhookRecoveryRuntime,
 } from "../../../lib/sending-history";
 import { createSourcingProfessionalSearchProvider } from "../../../lib/sourcing-professional-search";
+import { createCandidateImportLookupProvider } from "../../../lib/candidate-import-lookup";
 import { createSourcingAiPorts } from "../../../lib/sourcing-ai";
 
 export const runtime = "nodejs";
@@ -165,6 +167,7 @@ function createHandlers(config: WorkflowsConfig) {
     fetch,
   );
   const sourcingSearch = createSourcingProfessionalSearchProvider();
+  const candidateImportLookup = createCandidateImportLookupProvider();
   const sourcingAi = createSourcingAiPorts(config);
   return {
     database,
@@ -186,6 +189,7 @@ function createHandlers(config: WorkflowsConfig) {
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
         createExecuteSourcingRun(client, database, sourcingSearch),
+        createExecuteCandidateImport(client, database, candidateImportLookup),
         createEvaluateSourcingResult(client, database, sourcingAi.scorer),
         createRecoverA5Sourcing(client, database),
         createReconcileProvider(

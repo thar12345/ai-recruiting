@@ -79,6 +79,17 @@ export {
   type SourcingSurfaceRepository,
 } from "./sourcing-surface-repository.ts";
 export {
+  createCandidateImportRepository,
+  type CandidateImportQueryExecutor,
+  type CandidateImportRepository,
+  type CandidateImportWorkerRepository,
+  type CandidateImportWorkRow,
+  type LoadCandidateImportWorkPageResult,
+  type RegisterCandidateImportWorkflowResult,
+  type SettleCandidateImportRowResult,
+  type SurfaceCandidateImportResultsResult,
+} from "./candidate-import-repository.ts";
+export {
   createCompanyBrainRefreshRepository,
   type CompanyBrainRefreshQueryExecutor,
 } from "./company-brain-refresh-repository.ts";

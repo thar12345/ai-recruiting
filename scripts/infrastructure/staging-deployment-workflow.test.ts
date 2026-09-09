@@ -190,8 +190,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 40/u);
-  assert.match(canonical, /[.]function_count == 40/u);
+  assert.match(candidate, /[.]function_count == 41/u);
+  assert.match(canonical, /[.]function_count == 41/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",
@@ -661,10 +661,10 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
   assert.match(sync, /X-Inngest-Env: \$\{INNGEST_ENVIRONMENT\}/u);
   assert.match(sync, /v2\/apps\/provena-workflows\/syncs/u);
-  assert.match(sync, /\.data[.]functionCount == 40/u);
+  assert.match(sync, /\.data[.]functionCount == 41/u);
   assert.match(sync, /\([.]data[.]isArchived \/\/ false\) == false/u);
-  assert.match(sync, /functions\?limit=40/u);
-  assert.match(sync, /\([.]data \| length\) == 40/u);
+  assert.match(sync, /functions\?limit=41/u);
+  assert.match(sync, /\([.]data \| length\) == 41/u);
   assert.match(sync, /"execute-provider-command-v1-failure"/u);
   assert.match(sync, /all\([.]data\[\]; [.]slug == [.]id\)/u);
   assert.match(
@@ -677,7 +677,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   );
   assert.match(
     sync,
-    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-a5-sourcing-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-result-v1",\s*"evaluate-sourcing-result-v1-failure",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-a5-sourcing-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
+    /\(\[[.]data\[\][.]id\] \| sort\) == \[\s*"dispatch-a2-outbox-v1",\s*"dispatch-a3-company-brain-outbox-v1",\s*"dispatch-a4-strategy-outbox-v1",\s*"dispatch-a5-sourcing-outbox-v1",\s*"dispatch-outbox-v1",\s*"draft-campaign-copy-v1",\s*"draft-campaign-copy-v1-failure",\s*"enqueue-due-company-brain-refreshes-v1",\s*"enrich-campaign-member-v1",\s*"enrich-campaign-member-v1-failure",\s*"enrich-publication-v1",\s*"evaluate-sourcing-result-v1",\s*"evaluate-sourcing-result-v1-failure",\s*"execute-candidate-import-v1",\s*"execute-provider-command-v1",\s*"execute-provider-command-v1-failure",\s*"execute-sourcing-run-v1",\s*"execute-sourcing-run-v1-failure",\s*"generate-company-brain-v1",\s*"generate-company-brain-v1-failure",\s*"generate-role-brain-diff-v1",\s*"generate-role-brain-diff-v1-failure",\s*"generate-role-brain-v1",\s*"generate-role-brain-v1-failure",\s*"generate-strategy-v1",\s*"generate-strategy-v1-failure",\s*"infrastructure-canary",\s*"join-ready-sending-mailboxes-v1",\s*"launch-campaign-v1",\s*"launch-campaign-v1-failure",\s*"process-webhook-inbox-v1",\s*"provision-role-sending-v1",\s*"reconcile-provider-v1",\s*"reconcile-sending-v1",\s*"recover-a5-sourcing-v1",\s*"redact-webhook-payloads-v1",\s*"release-sends-v1",\s*"renew-sending-days-v1",\s*"respond-to-strategy-message-v1",\s*"respond-to-strategy-message-v1-failure",\s*"stop-enrollment-v1"\s*\]/u,
   );
   assert.match(sync, /\["dispatch-a2-outbox-v1", 2\]/u);
   assert.match(sync, /\["dispatch-a3-company-brain-outbox-v1", 2\]/u);

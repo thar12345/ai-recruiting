@@ -59,8 +59,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 85 uniquely versioned migrations through
-`20260909130000`; the interleaved September 4 sending, A4, campaign, Role Brain
+The current checked inventory contains 86 uniquely versioned migrations through
+`20260909140000`; the interleaved September 4 sending, A4, campaign, Role Brain
 recovery and September 8–9 A5 migrations retain their distinct revision rows.
 
 ```text
@@ -168,7 +168,8 @@ supabase/
 │   ├── 20260908235500_activate_sourcing_safe_surface.sql
 │   ├── 20260909010000_activate_candidate_scoring.sql
 │   ├── 20260909120000_finish_sourcing_batches.sql
-│   └── 20260909130000_show_sourcing_run_results.sql
+│   ├── 20260909130000_show_sourcing_run_results.sql
+│   └── 20260909140000_candidate_imports.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -205,7 +206,9 @@ supabase/
 │   ├── 51_strategy_generation_prompt_v6.test.sql
 │   ├── ...                           # A5 request/Search/surfacing suites
 │   ├── 57_candidate_scoring.test.sql
-│   └── 58_sourcing_batch_recovery.test.sql
+│   ├── 58_sourcing_batch_recovery.test.sql
+│   ├── 59_sourcing_run_results.test.sql
+│   └── 60_candidate_imports.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 

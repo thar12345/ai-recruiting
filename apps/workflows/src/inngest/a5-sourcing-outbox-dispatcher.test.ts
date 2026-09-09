@@ -46,7 +46,7 @@ class FakeSourcingOutboxDatabase extends InMemoryOutbox {
 
 beforeEach(() => vi.restoreAllMocks());
 
-it("claims only the A5 sourcing event and leaves every earlier lane pending", async () => {
+it("claims only A5 sourcing events and leaves every earlier lane pending", async () => {
   const clock = new TestClock(startedAt);
   const database = new FakeSourcingOutboxDatabase();
   const publisher = new RecordingEventPublisher();
@@ -102,7 +102,10 @@ it("claims only the A5 sourcing event and leaves every earlier lane pending", as
   expect(claim).toHaveBeenCalledWith(
     expect.objectContaining({
       batchSize: 50,
-      eventTypes: ["provena/sourcing-run.execute.requested.v1"],
+      eventTypes: [
+        "provena/candidate-import.execute.requested.v1",
+        "provena/sourcing-run.execute.requested.v1",
+      ],
       leaseSeconds: 300,
     }),
   );

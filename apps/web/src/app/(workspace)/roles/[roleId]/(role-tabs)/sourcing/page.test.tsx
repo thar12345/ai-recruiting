@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   agentSlot: vi.fn(),
   historySlot: vi.fn(),
+  importSlot: vi.fn(),
   requireMember: vi.fn(),
   resultsSlot: vi.fn(),
   runSlot: vi.fn(),
@@ -20,6 +21,15 @@ vi.mock("@/features/roles/strategy/strategy-panel", () => ({
 }));
 vi.mock("@/features/roles/sourcing-run/sourcing-run-panel", () => ({
   SourcingRunPanelSkeleton: () => <div>sourcing run loading</div>,
+}));
+vi.mock("@/features/roles/candidate-import/candidate-import-panel", () => ({
+  CandidateImportPanelSkeleton: () => <div>candidate import loading</div>,
+}));
+vi.mock("@/features/roles/candidate-import/candidate-import-slot", () => ({
+  CandidateImportSlot: (props: Readonly<{ roleId: string }>) => {
+    mocks.importSlot(props);
+    return <div>persisted candidate imports</div>;
+  },
 }));
 vi.mock("@/features/roles/sourcing-run/sourcing-run-slot", () => ({
   SourcingRunSlot: (props: Readonly<{ roleId: string }>) => {
@@ -68,7 +78,14 @@ vi.mock("@/features/roles/strategy/sourcing-boundaries", () => ({
     kind,
   }: Readonly<{
     children: ReactNode;
-    kind: "agent" | "history" | "preview" | "run" | "strategy" | "surface";
+    kind:
+      | "agent"
+      | "history"
+      | "import"
+      | "preview"
+      | "run"
+      | "strategy"
+      | "surface";
   }>) => <section aria-label={`${kind} boundary`}>{children}</section>,
 }));
 
@@ -77,6 +94,7 @@ import RoleSourcingPage from "./page";
 describe("RoleSourcingPage", () => {
   beforeEach(() => {
     mocks.requireMember.mockReset().mockResolvedValue({});
+    mocks.importSlot.mockReset();
     mocks.runSlot.mockReset();
     mocks.historySlot.mockReset();
     mocks.resultsSlot.mockReset();
@@ -98,6 +116,7 @@ describe("RoleSourcingPage", () => {
     expect(mocks.strategySlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.agentSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.runSlot).toHaveBeenCalledWith({ roleId });
+    expect(mocks.importSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.historySlot).toHaveBeenCalledWith({
       roleId,
       selectedRunId: null,
@@ -121,6 +140,7 @@ describe("RoleSourcingPage", () => {
     const strategy = screen.getByRole("region", { name: "strategy boundary" });
     const agent = screen.getByRole("region", { name: "agent boundary" });
     const history = screen.getByRole("region", { name: "history boundary" });
+    const imports = screen.getByRole("region", { name: "import boundary" });
     const run = screen.getByRole("region", { name: "run boundary" });
     const surface = screen.getByRole("region", { name: "surface boundary" });
     expect(within(strategy).getByText("persisted strategy")).toBeVisible();
@@ -135,6 +155,9 @@ describe("RoleSourcingPage", () => {
     ).not.toBeInTheDocument();
     expect(within(run).getByText("persisted sourcing run")).toBeVisible();
     expect(
+      within(imports).getByText("persisted candidate imports"),
+    ).toBeVisible();
+    expect(
       within(history).getByText("persisted sourcing history"),
     ).toBeVisible();
     expect(
@@ -142,6 +165,10 @@ describe("RoleSourcingPage", () => {
     ).toBeVisible();
     const boundaries = screen.getAllByRole("region");
     expect(boundaries.indexOf(run)).toBeLessThan(boundaries.indexOf(history));
+    expect(boundaries.indexOf(run)).toBeLessThan(boundaries.indexOf(imports));
+    expect(boundaries.indexOf(imports)).toBeLessThan(
+      boundaries.indexOf(history),
+    );
     expect(boundaries.indexOf(history)).toBeLessThan(
       boundaries.indexOf(surface),
     );

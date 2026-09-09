@@ -553,6 +553,13 @@ function databaseHandle(
       workItemsExamined: 0,
     }),
     reconcileSourcingRun: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
+    commitCandidateImport: vi.fn(),
+    repairCandidateImportRow: vi.fn(),
+    loadCandidateImports: vi.fn(),
+    registerCandidateImportWorkflow: vi.fn(),
+    loadCandidateImportWorkPage: vi.fn(),
+    settleCandidateImportRow: vi.fn(),
+    surfaceCandidateImportResults: vi.fn(),
   } satisfies Database;
 }
 

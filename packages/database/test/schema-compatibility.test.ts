@@ -13,10 +13,10 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("A5-09 requires batch recovery and control contracts while preserving the current database floor", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260909130000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260909130000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260909120000");
+  it("A5-11 requires candidate-import contracts while preserving the current database floor", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260909140000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260909140000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260909140000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

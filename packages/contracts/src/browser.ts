@@ -1,6 +1,23 @@
 // Browser-safe schemas and data contracts are exported from this boundary.
 export {};
 export {
+  candidateImportArtifactSchema,
+  candidateImportNormalizedRowSchema,
+  candidateImportRepairableRowResolutions,
+  candidateImportRowResolutionSchema,
+  candidateImportSourceSchema,
+  candidateImportWorkspaceSchema,
+  repairCandidateImportRowRequestSchema,
+  type CandidateImportArtifact,
+  type CandidateImportNormalizedRow,
+  type CandidateImportRowResolution,
+  type CandidateImportSource,
+  type CandidateImportWorkspace,
+  type CandidateImportWorkspaceItem,
+  type CandidateImportWorkspaceRow,
+  type RepairCandidateImportRowRequest,
+} from "./candidate-import.ts";
+export {
   sourcingRunHistorySchema,
   sourcingRunResultCriterionEvaluationSchema,
   sourcingRunResultEvaluationSchema,

@@ -613,6 +613,23 @@ export {
   type CampaignPublicationRequest,
 } from "./campaign-membership.ts";
 export {
+  candidateImportColumns,
+  candidateImportMaximumBytes,
+  candidateImportMaximumRows,
+  candidateImportPreviewIsWithinBounds,
+  canonicalCandidateImportSelection,
+  checksumCandidateImportSelection,
+  emptyCandidateImportNormalizedRow,
+  parseCandidateCsv,
+  parseCandidateLinkedInUrls,
+  type CandidateImportColumn,
+  type CandidateImportIssueCode,
+  type CandidateImportKind,
+  type CandidateImportNormalizedRow,
+  type CandidateImportPreview,
+  type CandidateImportPreviewRow,
+} from "./candidate-import.ts";
+export {
   canonicalHeyReachExportRequestV1,
   checksumHeyReachExportRequestV1,
   heyReachCsvV1Columns,

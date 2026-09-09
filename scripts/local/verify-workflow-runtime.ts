@@ -47,7 +47,7 @@ const strategyCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 40;
+export const workflowRuntimeFunctionCount = 41;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -84,6 +84,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-publication-v1", 1],
     ["evaluate-sourcing-result-v1", 1],
     ["evaluate-sourcing-result-v1-failure", 1],
+    ["execute-candidate-import-v1", 1],
     ["execute-provider-command-v1", 1],
     ["execute-provider-command-v1-failure", 1],
     ["execute-sourcing-run-v1", 1],

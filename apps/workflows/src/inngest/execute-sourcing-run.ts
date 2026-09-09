@@ -155,7 +155,7 @@ function publicSurfaceProgress(
 }
 
 export async function fanOutPersistedSourcingEvaluations(
-  store: SourcingRunExecutionStore,
+  store: SourcingEvaluationDeliveryStore,
   step: Parameters<typeof deliverInitialSourcingEvaluationPage>[1],
   input: Readonly<{
     completionRevision: number;

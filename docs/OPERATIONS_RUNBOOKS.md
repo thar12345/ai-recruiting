@@ -1041,6 +1041,29 @@ default, so registration alone cannot make an OpenAI call.
    is deliberately unavailable; do not synthesize an expansion event during
    recovery.
 
+### Candidate Import safe-state triage
+
+- Stop new import admission by rolling back the web/workflow build or disabling
+  the A5 dispatcher. Do not delete `imports`, row revisions, lookup receipts,
+  accepted profile references, Candidates, or evaluation work.
+- `provider_unavailable` is not `not_found`; repair/retry only the exact failed
+  row and only from its current revision. `ambiguous`, `identity_conflict`,
+  `redacted`, and `needs_information` require a Member decision or corrected
+  evidence, not an automatic retry loop.
+- URL-only rows must show `url_lookup_release_blocked`, a profile endpoint
+  receipt with zero maximum credits, `provider_dispatched = false`, and
+  `usage_outcome = not_dispatched`. Any URL-provider dispatch is a release
+  incident until the A5-15 cardinality/cost gate is explicitly approved.
+- Search lookup is limited to two candidates and 60 milli-credits per row.
+  Before enabling its real adapter, confirm account grants, a durable global
+  allowance, exact response cardinality, and one complete synthetic match.
+- Orphan CSV objects are private and opaque. Delete only objects absent from
+  `file_artifacts` after the retention window; never delete the artifact ID
+  returned by a successful or replayed commit.
+- Reconciliation may resume unsettled rows and evaluation delivery. It may not
+  create a new import, synthesize a profile for a URL alone, clear a hold, or
+  authorize a third lookup attempt.
+
 ## Runbook: provider outage or revoked credential
 
 1. Mark only the affected Provider Connection degraded and stop its new commands/poll cursor. For Instantly the row is the global `app.provider_connections` row (`provider 'instantly'`, `scope_key 'global'`) that `reconcile-provider-v1` writes every fifteen minutes: its probe records `connected` on success, `degraded` with the error code on a rate limit or transient failure, and `disconnected` with the error code on a refused key or an undecidable answer, and a `disconnected` probe ends the run before any mailbox is read. Without `INSTANTLY_API_KEY` the row reads `disconnected`/`provider_not_configured` and no mailbox is touched.

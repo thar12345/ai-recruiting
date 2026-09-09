@@ -25,6 +25,9 @@ import type {
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
   CandidatePipelinePort,
+  CandidateImportCommandStore,
+  CandidateImportReadStore,
+  CandidateImportRepairStore,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
   CompanyBrainRefreshPort,
@@ -229,6 +232,10 @@ import {
   type SourcingSearchWorkflowStore,
 } from "./sourcing-search-repository.ts";
 import { createSourcingSurfaceRepository } from "./sourcing-surface-repository.ts";
+import {
+  createCandidateImportRepository,
+  type CandidateImportWorkerRepository,
+} from "./candidate-import-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
@@ -283,6 +290,10 @@ export interface Database
     PublicationBatchDismissalPort,
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
+    CandidateImportCommandStore,
+    CandidateImportRepairStore,
+    CandidateImportReadStore,
+    CandidateImportWorkerRepository,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -732,6 +743,10 @@ export function createDatabase(
     executeMemberAccessQuery,
   );
   const sourcingSurface = createSourcingSurfaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const candidateImports = createCandidateImportRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2677,6 +2692,66 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingSearch.ingestSourcingSearchReceiptChunk(...arguments_);
+    },
+    commitCandidateImport: async (
+      ...arguments_: Parameters<
+        CandidateImportCommandStore["commitCandidateImport"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateImports.commitCandidateImport(...arguments_);
+    },
+    repairCandidateImportRow: async (
+      ...arguments_: Parameters<
+        CandidateImportRepairStore["repairCandidateImportRow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateImports.repairCandidateImportRow(...arguments_);
+    },
+    loadCandidateImports: async (
+      ...arguments_: Parameters<
+        CandidateImportReadStore["loadCandidateImports"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateImports.loadCandidateImports(...arguments_);
+    },
+    registerCandidateImportWorkflow: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["registerCandidateImportWorkflow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.registerCandidateImportWorkflow(...arguments_);
+    },
+    loadCandidateImportWorkPage: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["loadCandidateImportWorkPage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.loadCandidateImportWorkPage(...arguments_);
+    },
+    settleCandidateImportRow: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["settleCandidateImportRow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.settleCandidateImportRow(...arguments_);
+    },
+    surfaceCandidateImportResults: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["surfaceCandidateImportResults"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.surfaceCandidateImportResults(...arguments_);
     },
     surfaceSourcingRunResults: async (
       ...arguments_: Parameters<

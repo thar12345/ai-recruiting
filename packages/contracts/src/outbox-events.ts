@@ -128,6 +128,28 @@ export type StrategyAgentRequestedEnvelope = z.infer<
   typeof strategyAgentRequestedEnvelopeSchema
 >;
 
+export const candidateImportExecuteRequestedEventName =
+  "provena/candidate-import.execute.requested.v1" as const;
+
+/**
+ * Candidate-import execution carries only the durable Import and aggregate IDs.
+ * Raw rows, professional evidence and provider receipts stay in PostgreSQL.
+ */
+export const candidateImportExecuteRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.uuid().nullable(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type CandidateImportExecuteRequestedEnvelope = z.infer<
+  typeof candidateImportExecuteRequestedEnvelopeSchema
+>;
+
 export const sourcingRunExecuteRequestedEventName =
   "provena/sourcing-run.execute.requested.v1" as const;
 
@@ -319,6 +341,7 @@ export type ReplyClassificationRequestedEnvelope = z.infer<
 
 export type OutboxEventName =
   | "provena/campaign-copy.draft.requested.v1"
+  | typeof candidateImportExecuteRequestedEventName
   | "provena/company-brain.generate.requested.v1"
   | "provena/enrollment.resume.requested.v1"
   | "provena/enrollment.stop.requested.v1"
@@ -356,6 +379,11 @@ export const outboxEventRegistry: Readonly<
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
     lane: "bulk",
     schema: campaignCopyDraftRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [candidateImportExecuteRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: candidateImportExecuteRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/company-brain.generate.requested.v1": Object.freeze({
@@ -470,6 +498,7 @@ export const a4StrategyOutboxEventNames = Object.freeze([
 ] as const satisfies readonly OutboxEventName[]);
 
 export const a5SourcingOutboxEventNames = Object.freeze([
+  candidateImportExecuteRequestedEventName,
   sourcingRunExecuteRequestedEventName,
 ] as const satisfies readonly OutboxEventName[]);
 

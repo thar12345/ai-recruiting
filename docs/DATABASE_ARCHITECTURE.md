@@ -788,6 +788,43 @@ current-reviewability and cost totals remain supplied by the exact protected
 Run-progress read, so unavailable aggregates are never presented as zero. These
 reads are provider-free and grant no worker or external effect capability.
 
+Revision `20260909140000_candidate_imports` adds the A5-11 import boundary.
+`candidate_import_row_revisions`, `candidate_import_lookup_receipts`,
+`candidate_import_profile_references`, and `candidate_import_jobs` retain the
+selected normalized rows, every resolution attempt, the exact accepted
+snapshot, and Run/job/outbox lineage. These tables force RLS, expose no direct
+runtime access, and are backup-readable through explicit read-only policies.
+The existing `imports`, `import_rows`, `file_artifacts`, `sourcing_runs`,
+`people`, and `person_profile_snapshots` remain the canonical roots.
+
+`private.commit_candidate_import` authorizes the active Member and Role,
+rechecks exact approved Strategy/Brain pins, and atomically writes immutable
+rows, one import-sourced Run, the worker job, and an identifiers-only A5 outbox
+event. CSV objects live in the private `candidate-imports` bucket at an exact
+Company/Role/artifact path; both product validation and bucket metadata cap
+them at 1 MiB, while an import is capped at fifty explicitly selected rows.
+Uncommitted objects are not made public and remain eligible for the reviewed
+orphan cleanup policy.
+
+Name-and-Company resolution is shaped as exact Search with `limit: 2` and a
+60-milli-credit ceiling. Only `total_count = 1`, provider exhaustion, and exact
+identity agreement can auto-select. Its snapshot stays `evidence_scope =
+'search'`. A substantive not-found fallback stays visibly sparse with
+`evidence_scope = 'import'`; a URL alone becomes `needs_information`.
+`/person/enrich` has no proven total-cardinality/cost ceiling, so URL lookup is
+an explicit zero-dispatch receipt with `maximum_credits_milli = 0` until A5-15
+can produce reviewed evidence. Provider failure, ambiguity, redaction, identity
+conflict, and not-found remain distinct durable outcomes.
+
+Accepted references enter `private.surface_candidate_import_results`, which
+uses the same ordered Person/suppression/recent-contact locks, Candidacy command,
+contact-safety proof, result table, scoring allowance, and evaluation work as a
+Search Run. A successful row is immutable; one Member-authorized repair can
+append a successor revision for an eligible failure without replacing a
+snapshot already surfaced or evaluated. Rolling application code back stops
+new commit/lookup admission but preserves successful Candidates and private
+recovery evidence.
+
 Revision `20260908020500_share_crust_capability_controls` materializes only the
 shared capability/control foundation. `sourcing_provider_attempts` is immutable,
 owner- and generation-fenced evidence for future Search/Profile calls;

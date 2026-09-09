@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/card";
 
 type SourcingBoundaryFallbackProps = Readonly<{
-  kind: "agent" | "history" | "preview" | "run" | "strategy" | "surface";
+  kind:
+    "agent" | "history" | "import" | "preview" | "run" | "strategy" | "surface";
 }>;
 
 type FailureReference = Readonly<{
@@ -51,6 +52,7 @@ function SourcingFailureCard({
   const strategy = useTranslations("Product.Role.sourcing.strategy");
   const agent = useTranslations("Product.Role.sourcing.strategy.agent");
   const preview = useTranslations("Product.Role.sourcing.preview");
+  const candidateImport = useTranslations("Product.Role.sourcing.importsLive");
   const run = useTranslations("Product.Role.sourcing.live");
   const surface = useTranslations("Product.Role.sourcing.surface");
   const history = useTranslations("Product.Role.sourcing.history");
@@ -60,6 +62,7 @@ function SourcingFailureCard({
   const isRun = kind === "run";
   const isSurface = kind === "surface";
   const isHistory = kind === "history";
+  const isImport = kind === "import";
 
   return (
     <Card aria-labelledby={headingId}>
@@ -70,13 +73,15 @@ function SourcingFailureCard({
               ? history("title")
               : isSurface
                 ? surface("title")
-                : isRun
-                  ? run("title")
-                  : isAgent
-                    ? agent("title")
-                    : isStrategy
-                      ? strategy("title")
-                      : preview("title")}
+                : isImport
+                  ? candidateImport("title")
+                  : isRun
+                    ? run("title")
+                    : isAgent
+                      ? agent("title")
+                      : isStrategy
+                        ? strategy("title")
+                        : preview("title")}
           </h2>
         </CardTitle>
         <CardDescription>
@@ -84,13 +89,15 @@ function SourcingFailureCard({
             ? history("description")
             : isSurface
               ? surface("description")
-              : isRun
-                ? run("description")
-                : isAgent
-                  ? agent("description")
-                  : isStrategy
-                    ? strategy("summary")
-                    : preview("description")}
+              : isImport
+                ? candidateImport("description")
+                : isRun
+                  ? run("description")
+                  : isAgent
+                    ? agent("description")
+                    : isStrategy
+                      ? strategy("summary")
+                      : preview("description")}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -101,13 +108,15 @@ function SourcingFailureCard({
               ? history("boundary.title")
               : isSurface
                 ? surface("boundary.title")
-                : isRun
-                  ? run("boundary.title")
-                  : isAgent
-                    ? agent("boundary.title")
-                    : isStrategy
-                      ? strategy("boundary.title")
-                      : preview("boundaryTitle")}
+                : isImport
+                  ? candidateImport("boundaryTitle")
+                  : isRun
+                    ? run("boundary.title")
+                    : isAgent
+                      ? agent("boundary.title")
+                      : isStrategy
+                        ? strategy("boundary.title")
+                        : preview("boundaryTitle")}
           </AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3">
             <span>
@@ -115,13 +124,15 @@ function SourcingFailureCard({
                 ? history("boundary.description")
                 : isSurface
                   ? surface("boundary.description")
-                  : isRun
-                    ? run("boundary.description")
-                    : isAgent
-                      ? agent("boundary.description")
-                      : isStrategy
-                        ? strategy("boundary.description")
-                        : preview("boundaryDescription")}
+                  : isImport
+                    ? candidateImport("boundaryDescription")
+                    : isRun
+                      ? run("boundary.description")
+                      : isAgent
+                        ? agent("boundary.description")
+                        : isStrategy
+                          ? strategy("boundary.description")
+                          : preview("boundaryDescription")}
             </span>
             {reference === null ? null : (
               <span className="font-mono type-caption break-all">
@@ -148,13 +159,15 @@ function SourcingFailureCard({
                 ? history("boundary.retry")
                 : isSurface
                   ? surface("boundary.retry")
-                  : isRun
-                    ? run("boundary.retry")
-                    : isAgent
-                      ? agent("boundary.retry")
-                      : isStrategy
-                        ? strategy("boundary.retry")
-                        : preview("boundaryRetry")}
+                  : isImport
+                    ? candidateImport("boundaryRetry")
+                    : isRun
+                      ? run("boundary.retry")
+                      : isAgent
+                        ? agent("boundary.retry")
+                        : isStrategy
+                          ? strategy("boundary.retry")
+                          : preview("boundaryRetry")}
             </Button>
           </AlertDescription>
         </Alert>
@@ -184,7 +197,8 @@ export function SourcingBoundary({
   kind,
 }: Readonly<{
   children: ReactNode;
-  kind: "agent" | "history" | "preview" | "run" | "strategy" | "surface";
+  kind:
+    "agent" | "history" | "import" | "preview" | "run" | "strategy" | "surface";
 }>) {
   return (
     <CaughtSourcingBoundary kind={kind}>{children}</CaughtSourcingBoundary>

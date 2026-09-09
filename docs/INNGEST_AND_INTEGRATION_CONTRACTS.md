@@ -167,7 +167,7 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 40 registered functions contain the triggerless PII-free canary, the
+The 41 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, A4, and A5 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
@@ -852,6 +852,31 @@ Every outbound provider command performs a fresh database `check_contact_safety`
 - A provider stop/remove command is enqueued immediately after suppression. Internal blocking does not wait for provider success.
 - If HeyReach cannot stop remotely, create a high-priority operator task with the documented manual stop procedure.
 - No retry may reuse an old safety approval across a newer suppression event.
+
+### Candidate Import execution
+
+`provena/candidate-import.execute.requested.v1` belongs exclusively to the A5
+outbox lane. Its envelope contains import, Company, Role, outbox, correlation,
+and causation identifiers only. `execute-candidate-import-v1` registers the
+exact committed generation, reloads at most fifty private row revisions, and
+resolves and settles those rows inside one sensitive step. Only aggregate
+counts cross the step result; names, LinkedIn URLs, profile evidence, provider
+request IDs, cursors, and lookup receipts do not enter Inngest history or logs.
+
+Name-and-Company lookup is the only shaped provider operation in A5-11:
+structured Search, `limit: 2`, professional fields only, and at most 60
+milli-credits. Production composition deliberately injects the unavailable
+port until the A5-15 account gate is authorized and passes. URL-only work emits
+a durable zero-dispatch `/person/enrich` blocker because that endpoint's total
+cardinality/cost contract is not proven. A retry re-enters only an unsettled
+successor row revision; it cannot overwrite a successful profile reference or
+grant more than the one server-priced replacement generation.
+
+Once at least one row settles with accepted evidence, the worker calls the same
+safe-surface command and persisted evaluation-delivery fanout used by Search.
+The evaluator and Run reconciliation remain separate fenced functions. A
+partially failed import therefore preserves and scores successful rows while
+leaving exact failed rows repairable through reload.
 
 ## Reconciliation
 

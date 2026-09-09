@@ -1053,7 +1053,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 40 and
+            .function_count == 41 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1219,7 +1219,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 40 and
+            .function_count == 41 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1273,7 +1273,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 40 and
+            .data.functionCount == 41 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1292,9 +1292,9 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=40"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=41"
           jq --exit-status '
-            (.data | length) == 40 and
+            (.data | length) == 41 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1313,6 +1313,7 @@ jobs:
               "enrich-publication-v1",
               "evaluate-sourcing-result-v1",
               "evaluate-sourcing-result-v1-failure",
+              "execute-candidate-import-v1",
               "execute-provider-command-v1",
               "execute-provider-command-v1-failure",
               "execute-sourcing-run-v1",
@@ -1355,6 +1356,7 @@ jobs:
               ["enrich-publication-v1", 1],
               ["evaluate-sourcing-result-v1", 1],
               ["evaluate-sourcing-result-v1-failure", 1],
+              ["execute-candidate-import-v1", 1],
               ["execute-provider-command-v1", 1],
               ["execute-provider-command-v1-failure", 1],
               ["execute-sourcing-run-v1", 1],
@@ -2064,8 +2066,8 @@ jobs:
           recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
-            recovered_workflow_function_count=40
-            recovered_workflow_registry_manifest='[["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-a4-strategy-outbox-v1",2],["dispatch-a5-sourcing-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-result-v1",1],["evaluate-sourcing-result-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["generate-strategy-v1",1],["generate-strategy-v1-failure",1],["infrastructure-canary",0],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-a5-sourcing-v1",2],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["respond-to-strategy-message-v1",1],["respond-to-strategy-message-v1-failure",1],["stop-enrollment-v1",2]]'
+            recovered_workflow_function_count=41
+            recovered_workflow_registry_manifest='[["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-a4-strategy-outbox-v1",2],["dispatch-a5-sourcing-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-result-v1",1],["evaluate-sourcing-result-v1-failure",1],["execute-candidate-import-v1",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["generate-strategy-v1",1],["generate-strategy-v1-failure",1],["infrastructure-canary",0],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-a5-sourcing-v1",2],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["respond-to-strategy-message-v1",1],["respond-to-strategy-message-v1-failure",1],["stop-enrollment-v1",2]]'
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
             recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi
