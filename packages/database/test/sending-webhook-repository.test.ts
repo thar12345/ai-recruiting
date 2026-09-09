@@ -21,6 +21,7 @@ const now = new Date("2026-09-09T08:00:00Z");
 
 function executor() {
   return vi.fn(async (strings: TemplateStringsArray, ..._values: unknown[]) => {
+    void _values;
     const sql = strings.join("?");
     if (sql.includes("private.has_instantly_webhook_connection")) {
       return [{ exists: true }];
