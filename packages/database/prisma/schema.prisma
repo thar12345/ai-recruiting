@@ -575,8 +575,8 @@ model company_brain_versions {
   sourcing_run_jobs                                                                                     sourcing_run_jobs[]
   sourcing_runs                                                                                         sourcing_runs[]
   strategy_agent_turns                                                                                  strategy_agent_turns[]
-  strategy_generation_jobs                                                                              strategy_generation_jobs[]
   strategy_expansion_proposals                                                                          strategy_expansion_proposals[]
+  strategy_generation_jobs                                                                              strategy_generation_jobs[]
   strategy_versions                                                                                     strategy_versions[]
   strategy_versions_strategy_versions_company_brain_version_id_company_brain_idTocompany_brain_versions strategy_versions[]            @relation("strategy_versions_company_brain_version_id_company_brain_idTocompany_brain_versions")
 
@@ -2278,8 +2278,8 @@ model role_brain_versions {
   sourcing_run_jobs                                                                            sourcing_run_jobs[]
   sourcing_runs                                                                                sourcing_runs[]
   strategy_agent_turns                                                                         strategy_agent_turns[]
-  strategy_generation_jobs                                                                     strategy_generation_jobs[]
   strategy_expansion_proposals                                                                 strategy_expansion_proposals[]
+  strategy_generation_jobs                                                                     strategy_generation_jobs[]
   strategy_versions                                                                            strategy_versions[]
   strategy_versions_strategy_versions_role_brain_version_id_role_brain_idTorole_brain_versions strategy_versions[]            @relation("strategy_versions_role_brain_version_id_role_brain_idTorole_brain_versions")
   submissions                                                                                  submissions[]
