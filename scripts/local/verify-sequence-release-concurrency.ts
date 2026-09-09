@@ -537,16 +537,19 @@ export async function verifySequenceReleaseConcurrency(
   const first = client(workerUrl, "m10_release_first");
   const second = client(workerUrl, "m10_release_second");
   const web = client(webUrl, "m10_release_suppression");
+  const reassign = client(ownerUrl, "m10_bounce_reassign");
   await Promise.all([
     owner.connect(),
     first.connect(),
     second.connect(),
     web.connect(),
+    reassign.connect(),
   ]);
-  const [firstPid, secondPid, webPid] = await Promise.all([
+  const [firstPid, secondPid, webPid, reassignPid] = await Promise.all([
     pid(first),
     pid(second),
     pid(web),
+    pid(reassign),
   ]);
   const fixtures: Fixture[] = [];
   try {
@@ -801,11 +804,151 @@ export async function verifySequenceReleaseConcurrency(
       (await blockedInvalidation).rows[0]?.result.outcome,
       "invalidated",
     );
+
+    // Reassignment and bounce share a membership/channel advisory lock. Commit a
+    // same-address successor while bounce is waiting, then prove the bounce
+    // re-discovers and halts it instead of relying on its pre-lock snapshot.
+    const reassignment = await seed(owner, 1);
+    fixtures.push(reassignment);
+    const reassignmentObservation = await prepareBounceObservation(
+      owner,
+      first,
+      reassignment,
+    );
+    const predecessor = await owner.query<{
+      campaign_membership_id: string;
+      id: string;
+    }>(
+      "select id,campaign_membership_id from app.sequence_enrollments where company_id=$1 order by created_at desc,id desc limit 1",
+      [reassignment.companyId],
+    );
+    const predecessorId = predecessor.rows[0]!.id;
+    const membershipId = predecessor.rows[0]!.campaign_membership_id;
+    const successorId = randomUUID();
+    await reassign.query("begin");
+    await reassign.query("set local role provena_migrator");
+    await reassign.query(
+      "select 1 from app.campaign_memberships where id=$1 for share",
+      [membershipId],
+    );
+    await reassign.query(
+      "select private.lock_sequence_membership_channel($1::uuid,'email')",
+      [membershipId],
+    );
+    await reassign.query(
+      "update app.sequence_enrollments set status='stopped',stop_reason='reassigned',completed_at=now(),updated_at=now() where id=$1",
+      [predecessorId],
+    );
+    await reassign.query(
+      `insert into app.sequence_enrollments(
+         id,campaign_membership_id,campaign_version_id,candidacy_id,person_id,
+         channel,contact_method_id,status,provider_connection_id,company_id,
+         sending_inbox_id,enrolled_at,idempotency_key,reassigned_from_enrollment_id)
+       select $1,id_campaign.campaign_membership_id,id_campaign.campaign_version_id,
+         id_campaign.candidacy_id,id_campaign.person_id,id_campaign.channel,
+         id_campaign.contact_method_id,'active',id_campaign.provider_connection_id,
+         id_campaign.company_id,id_campaign.sending_inbox_id,now(),$2,id_campaign.id
+       from app.sequence_enrollments as id_campaign where id_campaign.id=$3`,
+      [successorId, `reassign-race:${successorId}`, predecessorId],
+    );
+    await reassign.query(
+      `insert into app.sequence_step_executions(
+         sequence_enrollment_id,campaign_version_id,provider_connection_id,
+         channel,candidacy_id,campaign_step_id,status,scheduled_for,attempt_number)
+       select $1,predecessor.campaign_version_id,predecessor.provider_connection_id,
+         predecessor.channel,predecessor.candidacy_id,step_row.id,'scheduled',
+         now()+step_row.day_offset*interval '1 day',1
+       from app.sequence_enrollments as predecessor
+       inner join app.campaign_steps as step_row
+         on step_row.campaign_version_id=predecessor.campaign_version_id
+       where predecessor.id=$2`,
+      [successorId, predecessorId],
+    );
+    const bounceBehindReassign = recordBounce(second, reassignmentObservation);
+    await requireBlockedBy(owner, secondPid, reassignPid);
+    await reassign.query("commit");
+    assert.equal(await bounceBehindReassign, "recorded");
+    const successor = await owner.query<{
+      cancelled: number;
+      status: string;
+    }>(
+      `select enrollment.status::text as status,
+         count(*) filter(where execution.status='cancelled')::integer as cancelled
+       from app.sequence_enrollments as enrollment
+       inner join app.sequence_step_executions as execution
+         on execution.sequence_enrollment_id=enrollment.id
+       where enrollment.id=$1 group by enrollment.status`,
+      [successorId],
+    );
+    assert.equal(successor.rows[0]?.status, "bounced");
+    assert.equal(successor.rows[0]?.cancelled, 2);
+
+    // A later replay must perform the safety projection again. This covers a
+    // successor committed after the first delivery receipt already existed.
+    const replaySuccessorId = randomUUID();
+    await reassign.query("begin");
+    await reassign.query("set local role provena_migrator");
+    await reassign.query(
+      "select 1 from app.campaign_memberships where id=$1 for share",
+      [membershipId],
+    );
+    await reassign.query(
+      "select private.lock_sequence_membership_channel($1::uuid,'email')",
+      [membershipId],
+    );
+    await reassign.query(
+      `insert into app.sequence_enrollments(
+         id,campaign_membership_id,campaign_version_id,candidacy_id,person_id,
+         channel,contact_method_id,status,provider_connection_id,company_id,
+         sending_inbox_id,enrolled_at,idempotency_key,reassigned_from_enrollment_id)
+       select $1,campaign_membership_id,campaign_version_id,candidacy_id,person_id,
+         channel,contact_method_id,'active',provider_connection_id,company_id,
+         sending_inbox_id,now(),$2,id
+       from app.sequence_enrollments where id=$3`,
+      [
+        replaySuccessorId,
+        `reassign-replay-race:${replaySuccessorId}`,
+        successorId,
+      ],
+    );
+    await reassign.query(
+      `insert into app.sequence_step_executions(
+         sequence_enrollment_id,campaign_version_id,provider_connection_id,
+         channel,candidacy_id,campaign_step_id,status,scheduled_for,attempt_number)
+       select $1,predecessor.campaign_version_id,predecessor.provider_connection_id,
+         predecessor.channel,predecessor.candidacy_id,step_row.id,'scheduled',
+         now()+step_row.day_offset*interval '1 day',1
+       from app.sequence_enrollments as predecessor
+       inner join app.campaign_steps as step_row
+         on step_row.campaign_version_id=predecessor.campaign_version_id
+       where predecessor.id=$2`,
+      [replaySuccessorId, successorId],
+    );
+    await reassign.query("commit");
+    assert.equal(
+      await recordBounce(second, reassignmentObservation),
+      "duplicate",
+    );
+    const replaySuccessor = await owner.query<{
+      cancelled: number;
+      status: string;
+    }>(
+      `select enrollment.status::text as status,
+         count(*) filter(where execution.status='cancelled')::integer as cancelled
+       from app.sequence_enrollments as enrollment
+       inner join app.sequence_step_executions as execution
+         on execution.sequence_enrollment_id=enrollment.id
+       where enrollment.id=$1 group by enrollment.status`,
+      [replaySuccessorId],
+    );
+    assert.equal(replaySuccessor.rows[0]?.status, "bounced");
+    assert.equal(replaySuccessor.rows[0]?.cancelled, 2);
   } finally {
     await Promise.allSettled([
       first.query("rollback"),
       second.query("rollback"),
       web.query("rollback"),
+      reassign.query("rollback"),
     ]);
     if (cleanup && fixtures.length > 0) {
       const cleanedTransitionIds: string[] = [];
@@ -1054,6 +1197,12 @@ export async function verifySequenceReleaseConcurrency(
       );
       assert.equal(fixtureResidue.rows[0]?.count, "0");
     }
-    await Promise.all([owner.end(), first.end(), second.end(), web.end()]);
+    await Promise.all([
+      owner.end(),
+      first.end(),
+      second.end(),
+      web.end(),
+      reassign.end(),
+    ]);
   }
 }

@@ -1718,6 +1718,29 @@ $function$;
 -- inside, leaving the reducer's own guard unable to fire — fencing that pretends
 -- to a guarantee it no longer provides. A parameter that is accepted and ignored
 -- is worse than one that is absent, because it reads as though it were honoured.
+--
+-- Reassignment must take this lock before changing the predecessor or inserting
+-- its successor. It sits at the membership rank, after the membership row and
+-- before any enrollment row, so bounce replay and reassignment cannot pass one
+-- another between the two independently replayable receipts.
+create function private.lock_sequence_membership_channel(
+  p_campaign_membership_id uuid,
+  p_channel text)
+returns void
+language plpgsql security definer set search_path = '' as $function$
+begin
+  if p_campaign_membership_id is null
+    or p_channel is null
+    or p_channel not in ('email', 'linkedin') then
+    raise exception using errcode = '22023',
+      message = 'Sequence membership lock input is invalid.';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'sequence-membership-channel:' || p_campaign_membership_id::text || ':' || p_channel,
+    0));
+end
+$function$;
+
 create function private.record_hard_bounce(
   p_observation_id uuid,
   p_correlation_id uuid)
@@ -1735,6 +1758,7 @@ declare
   successor_row app.sequence_enrollments;
   candidacy_role_id uuid;
   campaign_id uuid;
+  resolved_provider_campaign_id uuid;
   sending_domain_id uuid;
   successor_id uuid;
   conversation_result record;
@@ -1794,6 +1818,28 @@ begin
   select inbox.sending_domain_id into sending_domain_id
   from app.sending_inboxes as inbox where inbox.id = enrollment_row.sending_inbox_id;
 
+  select ownership.provider_campaign_id into resolved_provider_campaign_id
+  from app.sending_address_ownership as ownership
+  where ownership.sequence_enrollment_id = enrollment_row.id;
+
+  perform 1 from app.companies where id = enrollment_row.company_id for share;
+  perform 1 from app.roles where id = candidacy_role_id for key share;
+  perform 1 from app.campaigns where id = campaign_id for key share;
+  perform 1 from app.provider_campaigns
+    where id = resolved_provider_campaign_id for key share;
+  perform 1 from app.people where id = enrollment_row.person_id for no key update;
+  perform 1 from app.sending_domains where id = sending_domain_id for key share;
+  perform 1 from app.sending_inboxes where id = enrollment_row.sending_inbox_id for key share;
+  perform 1 from app.candidacies where id = enrollment_row.candidacy_id for key share;
+  perform 1 from app.contact_methods where id = enrollment_row.contact_method_id for key share;
+  perform 1 from app.campaign_memberships
+    where id = enrollment_row.campaign_membership_id for key share;
+
+  -- Shared reassign/bounce serialization point. Discover the live successor only
+  -- after it is held, otherwise a successor committed while the predecessor lock
+  -- is awaited would be acquired later than messages and delivery rows.
+  perform private.lock_sequence_membership_channel(
+    enrollment_row.campaign_membership_id, enrollment_row.channel::text);
   select successor.id into successor_id
   from app.sequence_enrollments as successor
   where successor.campaign_membership_id = enrollment_row.campaign_membership_id
@@ -1802,16 +1848,6 @@ begin
     and successor.status in ('pending', 'active', 'stopping', 'paused')
     and successor.contact_method_id = enrollment_row.contact_method_id;
 
-  perform 1 from app.companies where id = enrollment_row.company_id for share;
-  perform 1 from app.roles where id = candidacy_role_id for key share;
-  perform 1 from app.campaigns where id = campaign_id for key share;
-  perform 1 from app.people where id = enrollment_row.person_id for no key update;
-  perform 1 from app.sending_domains where id = sending_domain_id for key share;
-  perform 1 from app.sending_inboxes where id = enrollment_row.sending_inbox_id for key share;
-  perform 1 from app.candidacies where id = enrollment_row.candidacy_id for key share;
-  perform 1 from app.contact_methods where id = enrollment_row.contact_method_id for key share;
-  perform 1 from app.campaign_memberships
-    where id = enrollment_row.campaign_membership_id for key share;
   perform 1 from app.sequence_enrollments as locked_enrollment
     where locked_enrollment.id = enrollment_row.id
        or locked_enrollment.id = successor_id
@@ -1835,6 +1871,60 @@ begin
     return;
   end if;
 
+  -- Re-prove the complete persisted scope after all earlier-ranked locks. The
+  -- observation's enrollment pointer is attribution, not authority: a worker or
+  -- reconcile defect must not turn a fact from one connection/campaign/mailbox
+  -- into delivery evidence for another address.
+  if not exists (
+    select 1
+    from app.sequence_enrollments as scoped_enrollment
+    inner join app.campaign_memberships as scoped_member
+      on scoped_member.id = scoped_enrollment.campaign_membership_id
+     and scoped_member.candidacy_id = scoped_enrollment.candidacy_id
+     and scoped_member.person_id = scoped_enrollment.person_id
+    inner join app.candidacies as scoped_candidacy
+      on scoped_candidacy.id = scoped_enrollment.candidacy_id
+     and scoped_candidacy.person_id = scoped_enrollment.person_id
+     and scoped_candidacy.role_id = scoped_member.role_id
+    inner join app.campaigns as scoped_campaign
+      on scoped_campaign.id = scoped_member.campaign_id
+     and scoped_campaign.role_id = scoped_member.role_id
+     and scoped_campaign.company_id = scoped_enrollment.company_id
+    inner join app.sending_inboxes as scoped_inbox
+      on scoped_inbox.id = scoped_enrollment.sending_inbox_id
+     and scoped_inbox.company_id = scoped_enrollment.company_id
+     and scoped_inbox.provider_connection_id = observation_row.provider_connection_id
+    inner join app.sending_domains as scoped_domain
+      on scoped_domain.id = scoped_inbox.sending_domain_id
+     and scoped_domain.role_id = scoped_member.role_id
+     and scoped_domain.company_id = scoped_enrollment.company_id
+    inner join app.contact_methods as scoped_contact
+      on scoped_contact.id = scoped_enrollment.contact_method_id
+     and scoped_contact.person_id = scoped_enrollment.person_id
+    inner join app.sending_address_ownership as scoped_ownership
+      on scoped_ownership.sequence_enrollment_id = scoped_enrollment.id
+     and scoped_ownership.sending_inbox_id = scoped_enrollment.sending_inbox_id
+     and scoped_ownership.company_id = scoped_enrollment.company_id
+     and scoped_ownership.person_id = scoped_enrollment.person_id
+     and scoped_ownership.normalized_email = scoped_contact.normalized_value
+    inner join app.provider_campaigns as scoped_provider_campaign
+      on scoped_provider_campaign.id = scoped_ownership.provider_campaign_id
+     and scoped_provider_campaign.campaign_id = scoped_member.campaign_id
+     and scoped_provider_campaign.role_id = scoped_member.role_id
+     and scoped_provider_campaign.company_id = scoped_enrollment.company_id
+     and scoped_provider_campaign.sending_inbox_id = scoped_enrollment.sending_inbox_id
+     and scoped_provider_campaign.provider_connection_id = observation_row.provider_connection_id
+    where scoped_enrollment.id = observation_row.sequence_enrollment_id
+      and scoped_enrollment.channel = 'email'
+      and scoped_enrollment.provider_connection_id = observation_row.provider_connection_id
+      and observation_row.association_state = 'attributed'
+      and resolved_provider_campaign_id = scoped_provider_campaign.id
+  ) then
+    return query select 'observation_mismatch'::text, null::uuid, null::uuid,
+      null::uuid, enrollment_row.id, observation_row.occurred_at;
+    return;
+  end if;
+
   -- Replay is the observation, and it is answered from the stored row rather
   -- than re-derived, so a redelivery cannot answer with a different address than
   -- the invalidation it already caused was made against.
@@ -1843,10 +1933,17 @@ begin
   where delivery.sending_observation_id = p_observation_id;
 
   if found then
-    return query select 'duplicate'::text, existing_event.id,
-      enrollment_row.contact_method_id, enrollment_row.campaign_membership_id,
-      enrollment_row.id, existing_event.occurred_at;
-    return;
+    new_event_id := existing_event.id;
+    target_message_id := existing_event.message_id;
+    select execution.id into target_execution_id
+    from app.sequence_step_executions as execution
+    where execution.sequence_enrollment_id = enrollment_row.id
+      and execution.message_id = target_message_id;
+    if target_execution_id is null then
+      return query select 'observation_mismatch'::text, null::uuid, null::uuid,
+        null::uuid, enrollment_row.id, observation_row.occurred_at;
+      return;
+    end if;
   end if;
 
   -- Exact settled execution evidence wins and is never replaced by a temporal
@@ -2052,13 +2149,15 @@ begin
     end if;
   end if;
 
-  insert into app.message_delivery_events (
-    id, message_id, status, provider_connection_id, webhook_inbox_id,
-    sending_observation_id, failure_code, occurred_at)
-  values (
-    new_event_id, target_message_id, 'bounced',
-    enrollment_row.provider_connection_id, observation_row.webhook_inbox_id,
-    p_observation_id, 'hard_bounce', observation_row.occurred_at);
+  if existing_event.id is null then
+    insert into app.message_delivery_events (
+      id, message_id, status, provider_connection_id, webhook_inbox_id,
+      sending_observation_id, failure_code, occurred_at)
+    values (
+      new_event_id, target_message_id, 'bounced',
+      enrollment_row.provider_connection_id, observation_row.webhook_inbox_id,
+      p_observation_id, 'hard_bounce', observation_row.occurred_at);
+  end if;
 
   -- Stopped by naming the terminal side. An execution state this reducer has
   -- never heard of is stopped rather than silently left to send to a dead
@@ -2086,12 +2185,9 @@ begin
   -- working address on the strength of a bounce from a dead one.
   select * into successor_row
   from app.sequence_enrollments as enrollment
-  where enrollment.campaign_membership_id = enrollment_row.campaign_membership_id
-    and enrollment.channel = enrollment_row.channel
-    and enrollment.id <> enrollment_row.id
+  where enrollment.id = successor_id
     and enrollment.status in ('pending', 'active', 'stopping', 'paused')
-    and enrollment.contact_method_id = enrollment_row.contact_method_id
-  for update;
+    and enrollment.contact_method_id = enrollment_row.contact_method_id;
 
   if found then
     update app.sequence_step_executions as execution
@@ -2106,7 +2202,8 @@ begin
     where enrollment.id = successor_row.id;
   end if;
 
-  return query select 'recorded'::text, new_event_id,
+  return query select case when existing_event.id is null then 'recorded' else 'duplicate' end,
+    new_event_id,
     enrollment_row.contact_method_id, enrollment_row.campaign_membership_id,
     enrollment_row.id, observation_row.occurred_at;
 end
@@ -2955,6 +3052,7 @@ revoke all privileges on function
   private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
+  private.lock_sequence_membership_channel(uuid,text),
   private.record_hard_bounce(uuid,uuid),
   private.record_spam_complaint(uuid,uuid),
   private.record_unattributed_inbound(uuid,uuid),

@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(225);
+select plan(229);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -28,9 +28,13 @@ insert into app.companies(id, name, slug, time_zone, created_by_member_id) value
   (pg_temp.ob(21), 'Observation Company B', 'observation-company-b', 'UTC', pg_temp.ob(11));
 insert into app.provider_connections(
   id, provider, scope_type, scope_key, display_name, status, connected_at,
-  config_json, capabilities_json)
-  values (pg_temp.ob(30), 'instantly', 'global', 'global', 'Synthetic sending',
-    'connected', now(), '{}', '{}');
+  config_json, capabilities_json, company_id, created_by_member_id)
+  values
+    (pg_temp.ob(30), 'instantly', 'global', 'global', 'Synthetic sending',
+      'connected', now(), '{}', '{}', null, pg_temp.ob(11)),
+    (pg_temp.ob(31), 'instantly', 'company', pg_temp.ob(21)::text,
+      'Synthetic foreign sending', 'connected', now(), '{}', '{}',
+      pg_temp.ob(21), pg_temp.ob(11));
 
 create temporary table ob_slot(
   slot integer primary key, role_id uuid, campaign_id uuid, version_id uuid,
@@ -1849,6 +1853,17 @@ grant execute on function pg_temp.bounce_obs(text, integer, text, text, uuid, ti
 -- Slot 5 is untouched by everything above, so it is where the bounce-first
 -- ordering is exercised: no message, no execution carrying one.
 select pg_temp.ob_slot(5, pg_temp.ob(20), pg_temp.ob(9005), 'lead.five@example.test', 'kit');
+-- Slot 10 has a deliberately cross-campaign ownership row. The independent FKs
+-- permit this malformed historical shape, so the reducer must re-prove the
+-- joined scope rather than trusting any one stored pointer.
+select pg_temp.ob_slot(
+  10, pg_temp.ob(20), pg_temp.ob(9010), 'lead.ten@example.test', 'casey', false);
+insert into app.sending_address_ownership(
+  sending_inbox_id, company_id, normalized_email, person_id,
+  provider_campaign_id, sequence_enrollment_id)
+select slot.inbox_id, pg_temp.ob(20), 'lead.ten@example.test', slot.person_id,
+  (select provider_campaign_id from ob_slot where slot = 5), slot.enrollment_id
+from ob_slot as slot where slot.slot = 10;
 -- The sequence-shape trigger is deferrable and the suite runs deferred, so a
 -- fixture built after the opening block would otherwise never be checked at all.
 set constraints all immediate;
@@ -1926,6 +1941,51 @@ select is(
    where id = (select enrollment_id from ob_slot where slot = 5)),
   'active',
   'and stops nothing, so a soft bounce cannot end a sequence through this door');
+
+-- An attributed pointer is not sufficient authority. The reducer independently
+-- proves provider connection and the campaign/mailbox/address ownership chain.
+set local role provena_worker;
+with recorded as (
+  select observation_id
+  from private.record_sending_observation(
+    pg_temp.ob(31), 'hard_bounce', 'reconcile', null, 'campaign',
+    'foreign-provider-campaign', now(), null, pg_temp.sha('cross-connection-bounce'),
+    (select enrollment_id from ob_slot where slot = 5), null, pg_temp.ob(900), null))
+insert into ob_bounce
+select 'crossconnection', bounced.outcome, bounced.delivery_event_id,
+  bounced.contact_method_id, bounced.campaign_membership_id,
+  bounced.sequence_enrollment_id, bounced.observed_at
+from recorded
+cross join lateral private.record_hard_bounce(
+  recorded.observation_id, pg_temp.ob(900)) as bounced;
+
+with recorded as (
+  select observation_id
+  from private.record_sending_observation(
+    pg_temp.ob(30), 'hard_bounce', 'reconcile', null, 'campaign',
+    'cross-scope-provider-campaign', now(), null, pg_temp.sha('cross-scope-bounce'),
+    (select enrollment_id from ob_slot where slot = 10), null, pg_temp.ob(900), null))
+insert into ob_bounce
+select 'crossscope', bounced.outcome, bounced.delivery_event_id,
+  bounced.contact_method_id, bounced.campaign_membership_id,
+  bounced.sequence_enrollment_id, bounced.observed_at
+from recorded
+cross join lateral private.record_hard_bounce(
+  recorded.observation_id, pg_temp.ob(900)) as bounced;
+set local role provena_migrator;
+
+select is((select outcome from ob_bounce where label = 'crossconnection'),
+  'observation_mismatch',
+  'a cross-connection attributed pointer fails closed before bounce evidence exists');
+select is((select delivery_event_id from ob_bounce where label = 'crossconnection'),
+  null,
+  'a cross-connection mismatch writes no delivery evidence');
+select is((select outcome from ob_bounce where label = 'crossscope'),
+  'observation_mismatch',
+  'a cross-campaign mailbox ownership chain fails closed');
+select is((select delivery_event_id from ob_bounce where label = 'crossscope'),
+  null,
+  'a cross-scope mismatch writes no delivery evidence');
 
 -- The ordinary ordering: the bounce arrives before its own send.
 set local role provena_worker;
