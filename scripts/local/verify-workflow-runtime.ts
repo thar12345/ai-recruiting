@@ -351,6 +351,8 @@ export async function waitForCompletedRun(
   functionId: string,
   timeoutMilliseconds: number,
   dependencies: CompletedRunDependencies = completedRunDependencies,
+  outputReady: (output: Readonly<Record<string, unknown>>) => boolean = () =>
+    true,
 ): Promise<Record<string, unknown> | undefined> {
   const deadline = dependencies.now() + timeoutMilliseconds;
   while (dependencies.now() < deadline) {
@@ -363,13 +365,14 @@ export async function waitForCompletedRun(
         throw new Error(failureMessage);
       }
       // The local API can expose COMPLETED before its final-output projection.
-      // Poll this same run within the original deadline; callers still validate
-      // the exact final output, and a missing output can never satisfy them.
-      if (!Object.hasOwn(data, "output") || data.output === null) {
+      // Poll this same run until the caller's required shape is present; callers
+      // still validate the values, and an incomplete projection cannot pass.
+      const output = asRecord(data.output);
+      if (output === undefined || !outputReady(output)) {
         await dependencies.wait(pollIntervalMilliseconds);
         continue;
       }
-      return asRecord(data.output);
+      return output;
     }
     if (data?.status === "FAILED" || data?.status === "CANCELLED") {
       throw new Error(failureMessage);
@@ -384,6 +387,8 @@ async function verifyCanaryRun(runId: string): Promise<void> {
     runId,
     "infrastructure-canary",
     startupTimeoutMilliseconds,
+    completedRunDependencies,
+    (output) => typeof output.status === "string",
   );
   if (output?.status !== "ok") throw new Error(failureMessage);
 }
@@ -393,6 +398,8 @@ async function verifyDispatchRun(runId: string): Promise<void> {
     runId,
     dispatcherFunctionId,
     dispatchTimeoutMilliseconds,
+    completedRunDependencies,
+    (output) => typeof output.publishedCount === "number",
   );
   const publishedCount = output?.publishedCount;
   if (typeof publishedCount !== "number" || publishedCount < 1) {
@@ -730,6 +737,9 @@ async function verifyReconcileRun(runId: string): Promise<void> {
     runId,
     reconcilerFunctionId,
     dispatchTimeoutMilliseconds,
+    completedRunDependencies,
+    (output) =>
+      typeof output.probed === "number" && typeof output.observed === "number",
   );
   if (output?.probed !== 0 || output.observed !== 0)
     throw new Error(failureMessage);
