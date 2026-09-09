@@ -480,6 +480,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.deepEqual(runtimeNames.sort(), [
     "A4_STRATEGY_AGENT_AI_ENABLED",
     "A4_STRATEGY_GENERATION_AI_ENABLED",
+    "A5_CANDIDATE_SCORING_AI_ENABLED",
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
@@ -539,9 +540,13 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     deployment,
     /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
   );
+  assert.match(
+    deployment,
+    /A5_CANDIDATE_SCORING_AI_ENABLED: \$\{\{ vars[.]A5_CANDIDATE_SCORING_AI_ENABLED \}\}/u,
+  );
   assert.doesNotMatch(
     deployment,
-    /A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED: \$\{\{ secrets[.]/u,
+    /(?:A4_STRATEGY_(?:GENERATION|AGENT)|A5_CANDIDATE_SCORING)_AI_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.match(
     deployment,
@@ -747,9 +752,13 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     preflight,
     /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
   );
+  assert.match(
+    preflight,
+    /A5_CANDIDATE_SCORING_AI_ENABLED: \$\{\{ vars[.]A5_CANDIDATE_SCORING_AI_ENABLED \}\}/u,
+  );
   assert.doesNotMatch(
     preflight,
-    /test -n "\$\{A4_STRATEGY_(?:GENERATION|AGENT)_AI_ENABLED\}"/u,
+    /test -n "\$\{(?:A4_STRATEGY_(?:GENERATION|AGENT)|A5_CANDIDATE_SCORING)_AI_ENABLED\}"/u,
   );
   assert.match(
     preflight,

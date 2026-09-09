@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive Strategy prompt catalog, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. A5 sourcing execution, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
-**Last updated:** September 7, 2026<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy and A5's run request, bounded Search, safe surfacing and provider-neutral single-candidate scoring boundary are checked. A5 batch evaluation/recovery, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Last updated:** September 9, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -59,17 +59,44 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 66 uniquely versioned migrations through
-`20260907020840`; the interleaved September 4 sending, A4, campaign, and Role
-Brain recovery migrations retain
-their distinct revision rows.
+The current checked inventory contains 83 uniquely versioned migrations through
+`20260909010000`; the interleaved September 4 sending, A4, campaign, Role Brain
+recovery and September 8–9 A5 migrations retain their distinct revision rows.
 
 ```text
 supabase/
 ├── config.toml                       # local Auth, Storage, API, mail, and database configuration
 ├── migrations/
 │   ├── 20260827114317_create_database_foundations.sql
-│   ├── ...                           # ordered platform, Auth, A/B feature slices
+│   ├── 20260828111059_add_staged_schema_compatibility.sql
+│   ├── 20260828115502_enable_production_backups.sql
+│   ├── 20260830020852_create_v1_product_schema_baseline.sql
+│   ├── 20260830094041_activate_auth_member_admission.sql
+│   ├── 20260830115000_manage_member_allowlist.sql
+│   ├── 20260830215826_activate_candidate_pipeline_transitions.sql
+│   ├── 20260830224500_add_review_evidence_and_company_facts.sql
+│   ├── 20260831071531_activate_sending_infrastructure_readiness.sql
+│   ├── 20260831213321_activate_company_suppression.sql
+│   ├── 20260831235929_activate_company_page_reads.sql
+│   ├── 20260901010242_assign_sending_inboxes_to_roles.sql
+│   ├── 20260901011636_expose_inbox_assignment_to_the_loader.sql
+│   ├── 20260901090000_activate_role_dashboard_reads.sql
+│   ├── 20260901120000_create_role_draft.sql
+│   ├── 20260901150000_add_role_jd_url_intake.sql
+│   ├── 20260901180000_create_roles_with_inline_companies.sql
+│   ├── 20260901205459_provider_reported_daily_cap.sql
+│   ├── 20260901213257_free_inbox_local_parts.sql
+│   ├── 20260902004107_role_owned_sending.sql
+│   ├── 20260902043251_freeze_sent_sender_identity.sql
+│   ├── 20260902120000_activate_role_brain_transcript_intake.sql
+│   ├── 20260902150000_activate_role_brain_generation.sql
+│   ├── 20260902170007_activate_role_brain_review.sql
+│   ├── 20260902200000_activate_role_brain_weekly_diffs.sql
+│   ├── 20260903000639_generalize_outbox_dispatch.sql
+│   ├── 20260903022653_provider_effect_store.sql
+│   ├── 20260903031043_mailbox_person_name.sql
+│   ├── 20260903045345_instantly_warmup_sync.sql
+│   ├── 20260903064156_instantly_provisioning.sql
 │   ├── 20260903230000_activate_company_brain_generation.sql
 │   ├── 20260904000000_activate_company_brain_reads.sql
 │   ├── 20260904010000_activate_company_brain_recovery.sql
@@ -87,9 +114,17 @@ supabase/
 │   ├── 20260904080001_seed_strategy_openai_prompts.sql
 │   ├── 20260904090000_fix_strategy_agent_grounding.sql
 │   ├── 20260904100000_campaign_sequence_persistence.sql
-│   ├── ...                           # campaign sequence migrations through 20260904150000
+│   ├── 20260904110000_campaign_sequence_history.sql
+│   ├── 20260904120000_campaign_client_review.sql
+│   ├── 20260904130000_activate_campaign_copy_drafting.sql
+│   ├── 20260904140000_campaign_redraft_feedback.sql
+│   ├── 20260904150000_auto_draft_on_brain_approval.sql
+│   ├── 20260904160000_sequence_link_inserts.sql
 │   ├── 20260904170000_expand_role_brain_provider_failures.sql
-│   ├── ...                           # Role Brain recovery migrations through 20260904210000
+│   ├── 20260904180000_recover_role_brain_generation.sql
+│   ├── 20260904190000_add_role_brain_diff_attempt_lineage.sql
+│   ├── 20260904200000_fence_role_brain_diff_workers.sql
+│   ├── 20260904210000_recover_role_brain_diff_attempts.sql
 │   ├── 20260904220000_enforce_company_brain_outbox_causation.sql
 │   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
 │   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
@@ -107,13 +142,31 @@ supabase/
 │   ├── 20260907221500_contact_invalidation.sql
 │   ├── 20260908010000_sending_policy_and_ledger.sql
 │   ├── 20260908020000_provider_campaigns_and_launch_intents.sql
+│   ├── 20260908020500_share_crust_capability_controls.sql
+│   ├── 20260908021000_contact_enrichment_correctness.sql
+│   ├── 20260908022000_campaign_sequence_audit_fixes.sql
+│   ├── 20260908023000_recover_inactive_campaign_launch.sql
+│   ├── 20260908024000_publish_heyreach_export_count.sql
 │   ├── 20260908030000_sequence_release.sql
 │   ├── 20260908040000_suppression_cascade_and_triggered_suppression.sql
 │   ├── 20260908050000_webhook_intake_and_observations.sql
 │   ├── 20260908060000_release_worker_recovery.sql
 │   ├── 20260908061000_release_worker_settlement.sql
 │   ├── 20260908062000_sending_day_authorization_runtime.sql
-│   └── 20260908063000_sending_history_runtime_ports.sql
+│   ├── 20260908063000_sending_history_runtime_ports.sql
+│   ├── 20260908064000_inbound_observation_route.sql
+│   ├── 20260908065000_member_sending_facets.sql
+│   ├── 20260908070000_publish_member_export_lineage.sql
+│   ├── 20260908071000_sending_webhook_recovery.sql
+│   ├── 20260908072000_sending_provider_state_recovery.sql
+│   ├── 20260908094100_make_strategy_executable_on_crust.sql
+│   ├── 20260908094853_seed_strategy_filters_v2_prompts.sql
+│   ├── 20260908111224_settle_claimed_strategy_after_prompt_retirement.sql
+│   ├── 20260908170000_fix_strategy_workspace_filters_v2_state.sql
+│   ├── 20260908180000_activate_sourcing_run_requests.sql
+│   ├── 20260908230655_activate_sourcing_search_retrieval.sql
+│   ├── 20260908235500_activate_sourcing_safe_surface.sql
+│   └── 20260909010000_activate_candidate_scoring.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -147,7 +200,9 @@ supabase/
 │   ├── 39_launch_requires_verified_email.test.sql
 │   ├── 40_contact_enrichment_ledger.test.sql
 │   ├── 41_provider_connection_probe_crust.test.sql
-│   └── 51_strategy_generation_prompt_v6.test.sql
+│   ├── 51_strategy_generation_prompt_v6.test.sql
+│   ├── ...                           # A5 request/Search/surfacing suites
+│   └── 57_candidate_scoring.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 

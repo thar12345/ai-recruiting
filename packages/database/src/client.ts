@@ -67,6 +67,8 @@ import type {
   SendingWebhookDeliveryHealthStore,
   SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionStore,
+  SourcingEvaluationReadStore,
+  SourcingEvaluationStore,
   SourcingSearchReplacementStore,
   SourcingSearchStore,
   SourcingSurfaceCommandStore,
@@ -214,6 +216,7 @@ import { createStrategyReadinessRepository } from "./strategy-readiness-reposito
 import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import { createSourcingEvaluationRepository } from "./sourcing-evaluation-repository.ts";
 import {
   createSourcingSearchRepository,
   type SourcingSearchWorkflowStore,
@@ -323,6 +326,8 @@ export interface Database
     SendingLaunchDatabaseStore,
     Partial<SendingDayAuthorizationDatabaseStore>,
     RoleSourcingActivationStore,
+    SourcingEvaluationReadStore,
+    SourcingEvaluationStore,
     SourcingSearchReplacementStore,
     SourcingSearchStore,
     SourcingSearchWorkflowStore,
@@ -705,6 +710,9 @@ export function createDatabase(
   const sourcingRuns = createSourcingRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+  );
+  const sourcingEvaluation = createSourcingEvaluationRepository(
+    executeMemberAccessQuery,
   );
   const sourcingSearch = createSourcingSearchRepository(
     executeMemberAccessQuery,
@@ -2407,6 +2415,68 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyCompatibility.confirmCompatibilityReview(...arguments_);
+    },
+    loadSourcingCandidateEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationReadStore["loadSourcingCandidateEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.loadSourcingCandidateEvaluation(...arguments_);
+    },
+    loadSourcingEvaluationInput: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["loadSourcingEvaluationInput"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.loadSourcingEvaluationInput(...arguments_);
+    },
+    claimSourcingEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["claimSourcingEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.claimSourcingEvaluation(...arguments_);
+    },
+    markSourcingEvaluationCalling: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["markSourcingEvaluationCalling"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.markSourcingEvaluationCalling(...arguments_);
+    },
+    settleSourcingEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["settleSourcingEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.settleSourcingEvaluation(...arguments_);
+    },
+    loadSourcingEvaluationAttemptState: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["loadSourcingEvaluationAttemptState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.loadSourcingEvaluationAttemptState(
+        ...arguments_,
+      );
     },
     loadStrategyExecutionReadiness: async (
       ...arguments_: Parameters<

@@ -983,8 +983,41 @@ outbox event, invoke no workflow or provider, and start no Sourcing Run.
    code and normal product remediation; do not select raw Strategy or Brain JSON
    into logs or tickets.
 4. Never update Strategy pointers, approvals, Feedback Events, checksums, or
-   readiness results manually. The ungranted lock helper exists for the future
+   readiness results manually. The internal lock helper is composed only by the
    protected A5 start transaction and is not an operator override.
+
+### Candidate scoring safe-state triage
+
+A5-08 supplies one provider-neutral Candidate-scoring operation, but A5-09 still
+owns event registration, batch fanout and recovery. The prompt is inactive and
+`A5_CANDIDATE_SCORING_AI_ENABLED` is unset by default, so this revision alone
+cannot make an OpenAI call.
+
+1. Treat `awaiting_prompt` or `configuration_unavailable` as the expected safe
+   state until the A5-15 release packet explicitly authorizes activation. A key
+   and gate do not bypass the prompt row, the database claim, suppression, or
+   cost admission. Do not activate a prompt or set the gate as a diagnostic.
+2. One admitted attempt reserves at most 64,000 input tokens plus 4,000 output
+   tokens at the pinned $2/$12 per-million-token rate, or 176 milli-USD. Unknown
+   usage is stored as null and retains its reservation. Never reinterpret it as
+   zero or clear an ambiguous provider effect to recover budget.
+3. A durable `calling` transition precedes the only provider request. After a
+   timeout, worker crash, or uncertain settlement acknowledgment, read the exact
+   attempt and settle/reconcile that same fence; do not call the model again.
+   Only the protected, server-priced replacement command can authorize attempt
+   two, and only once for that result's lifetime.
+4. Invalid schema or evidence keeps the bounded parsed output and measured
+   usage as failure evidence but creates no Candidate score. Refusal text, raw
+   provider errors, profile payloads, prompts and claim tokens must not enter
+   logs, events, alerts or tickets.
+5. Suppression or an inactive Role/Company prevents a new claim. Suppression
+   arriving after dispatch may retain immutable usage/evaluation evidence, but
+   the protected read remains suppressed and the result cannot become
+   reviewable. Do not encode suppression by editing or deleting an evaluation.
+6. Roll back by clearing the runtime gate and pausing the future evaluator
+   consumer before it is registered. Preserve cost policies, prompt versions,
+   attempts, evaluations and criterion evidence so historical scores remain
+   readable under their original versions.
 
 ## Runbook: provider outage or revoked credential
 

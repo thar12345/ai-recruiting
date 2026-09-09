@@ -13,10 +13,10 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("A5-07 requires the protected result surface while preserving the current database floor", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908235500");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908235500");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908235500");
+  it("A5-08 requires the Candidate-scoring contracts while preserving the current database floor", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260909010000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260909010000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260909010000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([
@@ -35,7 +35,7 @@ describe("schema compatibility", () => {
     expect(Object.isFrozen(result)).toBe(true);
   });
 
-  it("requires the protected immutable export slice for the web runtime", () => {
+  it("requires the protected Candidate-evaluation read for the web runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {
@@ -60,7 +60,7 @@ describe("schema compatibility", () => {
     });
   });
 
-  it("requires the enrichment ledger and ownership seam for the worker runtime", () => {
+  it("requires the fenced Candidate-scoring store for the worker runtime", () => {
     expect(
       evaluateSchemaCompatibility(
         {

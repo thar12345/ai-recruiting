@@ -34,6 +34,7 @@ describe("provider-free test environment", () => {
       A4_STRATEGY_GENERATION_AI_ENABLED: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       SENDING_RELEASE_ENABLED: "",
+      A5_CANDIDATE_SCORING_AI_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_WEBHOOK_SECRET: "",
       CRUSTDATA_API_KEY: "",
@@ -44,6 +45,7 @@ describe("provider-free test environment", () => {
       A4_STRATEGY_GENERATION_AI_ENABLED: "1",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
       SENDING_RELEASE_ENABLED: "1",
+      A5_CANDIDATE_SCORING_AI_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
       CRUSTDATA_API_KEY: "synthetic-crust-key",
@@ -62,5 +64,6 @@ describe("provider-free test environment", () => {
     expect(parsed.a4StrategyGenerationAiEnabled).toBe(false);
     expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
     expect(parsed.sendingReleaseEnabled).toBe(false);
+    expect(parsed.a5CandidateScoringAiEnabled).toBe(false);
   });
 });

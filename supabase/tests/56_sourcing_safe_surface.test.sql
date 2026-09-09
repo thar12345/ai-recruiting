@@ -469,7 +469,7 @@ insert into app.sourcing_run_jobs(
   'crust-person-search-2025-11-01.strategy-filters-v2',
   repeat('e',64),repeat('f',64),repeat('1',64),repeat('2',64),0,5000,
   100,1,'{}',repeat('3',64),'{}',repeat('4',64),'[]',repeat('5',64),
-  'a507-scoring-v1',100000,1000,1000,0,1,1
+  'openai-gpt-5.6-terra-2026-09-09-v1',17600,1000,1000,0,1,1
 );
 insert into app.sourcing_search_receipts(
   id,sourcing_run_id,job_run_id,provider_attempt_id,

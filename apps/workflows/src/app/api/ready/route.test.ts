@@ -501,6 +501,24 @@ function databaseHandle(
     loadStrategyExecutionReadiness: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingCandidateEvaluation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingEvaluationInput: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    claimSourcingEvaluation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    markSourcingEvaluationCalling: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    settleSourcingEvaluation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    loadSourcingEvaluationAttemptState: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
   } satisfies Database;
 }
 

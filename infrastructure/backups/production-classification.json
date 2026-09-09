@@ -414,6 +414,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_evaluation_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_evaluation_replacement_authorizations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_evaluation_work_items",
       "disposition": "exported"
     },
@@ -436,6 +444,10 @@
     {
       "name": "app.sourcing_runs",
       "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_scoring_cost_policies",
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.sourcing_search_profile_references",

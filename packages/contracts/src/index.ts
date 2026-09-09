@@ -278,6 +278,21 @@ export {
   type SourcingProfessionalProfileSnapshotRecord,
 } from "./sourcing.ts";
 export {
+  sourcingAcceptedCriterionAssessmentSchema,
+  sourcingAcceptedEvaluationSchema,
+  sourcingCriterionAssessmentSchema,
+  sourcingEvaluationEvidenceFieldSchema,
+  sourcingEvaluationEvidenceReferenceSchema,
+  sourcingEvaluationInputSchema,
+  sourcingEvaluationModelOutputJsonSchema,
+  sourcingEvaluationModelOutputSchema,
+  sourcingEvaluationReasonSchema,
+  sourcingEvaluationRubricCriterionSchema,
+  sourcingEvaluationScoreSchema,
+  type SourcingAcceptedEvaluation,
+  type SourcingCriterionAssessmentOutput,
+} from "./sourcing-evaluation.ts";
+export {
   activateRoleForSourcingRequestSchema,
   exactSourcingStrategyIdentitySchema,
   reviewedIanaTimeZoneSchema,

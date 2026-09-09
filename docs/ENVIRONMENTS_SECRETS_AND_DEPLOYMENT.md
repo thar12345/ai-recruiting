@@ -114,6 +114,7 @@ exposing an error.
 | `SENDING_RELEASE_ENABLED`              | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off | workflows                |
 | `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                               | workflows                |
 | `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                       | workflows                |
+| `A5_CANDIDATE_SCORING_AI_ENABLED`      | exact `1` selects the A5 scorer only when the shared key is also present; absent/blank defaults off      | workflows                |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 
@@ -183,6 +184,19 @@ Security/Legal approval for the account's retention and regional controls, and
 FinOps approval for provider budget alerts and a spend ceiling. `store: false`
 alone is not evidence of zero retention. This repository change sets no hosted
 value and makes no live request.
+
+A5 candidate scoring has its own independently default-off gate. The checked
+adapter pins `gpt-5.6-terra`, `reasoning.effort: low`, strict Structured
+Outputs, no tools, `store: false`, no SDK retry, one 30-second deadline and a
+4,000-token output ceiling. The complete prompt plus professional-only evidence
+envelope is limited to 64,000 UTF-8 bytes, with explicit field-preserving
+truncation. Its selected immutable cost policy records OpenAI's July 30, 2026 rate card:
+$2 per million input tokens and $12 per million output tokens. A conservative
+64,000-input-token reservation plus the output ceiling is 176 milli-USD per
+attempt. A configured key or gate does not bypass the inactive prompt, database
+claim, exact cost reservation, or suppression checks. This migration and its
+synthetic tests activate no hosted value and make no provider request; live
+quality remains the explicitly authorized A5-15 canary.
 
 `CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
 projection as `crustDataApiKey`; it is excluded from web and browser projections.

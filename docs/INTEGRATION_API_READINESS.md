@@ -529,6 +529,24 @@ present; the generation port has the independent
 `A4_STRATEGY_GENERATION_AI_ENABLED` gate. The reviewed prompts remain inactive,
 so checked default behavior still makes no A4 provider request.
 
+A5 scoring uses a separate, inactive capability and exact-`1` runtime gate. Its
+candidate adapter pins
+[`gpt-5.6-terra`](https://developers.openai.com/api/docs/models/gpt-5.6-terra),
+one foreground Responses request, strict Structured Outputs, no tools,
+`reasoning.effort: low`, `store: false`, zero SDK retries, a 30-second deadline,
+and 4,000 maximum output tokens. The server bounds the complete prompt plus
+professional-only evidence envelope to 64,000 UTF-8 bytes and reserves a
+conservative 64,000 input tokens.
+The immutable policy records OpenAI's
+[July 30, 2026 rate change](https://openai.com/index/advancing-the-price-performance-frontier-with-gpt-5-6/):
+$2 per million input tokens and $12 per million output tokens, for a maximum
+176 milli-USD reservation per attempt. Names, photos, contact data and provider
+instructions are excluded; missing, withheld and truncated facts retain their
+availability state. Exact snapshot/rubric evidence is validated and arithmetic
+is recomputed in code. `A5_CANDIDATE_SCORING_AI_ENABLED` and a key merely select
+the adapter; inactive prompt admission still prevents a request. Synthetic
+tests make no provider call, and live account/quality proof remains A5-15.
+
 The supported A4 subset is deliberately closed:
 
 - current, past, or any title text and exact sets;

@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, the exact A5 sourcing dispatcher, Role Brain, Company Brain, Strategy, campaign-copy, Contact-enrichment, Role-sending, and bounded Sourcing Search/safe-surfacing workers are implemented or registered at their documented boundary. `dispatch-a5-sourcing-outbox-v1` alone claims A5 sourcing events, and `execute-sourcing-run-v1` consumes the persisted Run request through a two-phase paid-call fence, durable normalized receipt, deterministic ingestion and safety-surfacing chunks of at most 50 rows. Its production Professional Search factory intentionally returns the unavailable port even when a key exists; only injected fakes exercise execution before A5-14/A5-15, and these changes made no provider call. The remaining provider activation, scoring, expansion, import, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, the exact A5 sourcing dispatcher, Role Brain, Company Brain, Strategy, campaign-copy, Contact-enrichment, Role-sending, bounded Sourcing Search/safe-surfacing, and the provider-neutral single-candidate scoring operation are implemented or registered at their documented boundary. `dispatch-a5-sourcing-outbox-v1` alone claims A5 sourcing events, and `execute-sourcing-run-v1` consumes the persisted Run request through a two-phase paid-call fence, durable normalized receipt, deterministic ingestion and safety-surfacing chunks of at most 50 rows. Professional Search remains unavailable in production before A5-14/A5-15, and the A5 scorer remains behind an inactive prompt plus an independent default-off gate. The A5-09 evaluation event, batch fanout and recovery are not registered yet. These changes made no provider call. The remaining provider activation, batch recovery, expansion, import, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
 **Last updated:** September 10, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -55,12 +55,29 @@ atomically opens a net-new Candidacy, its first state event and one pinned
 evaluation work intent. Identity conflicts that cannot select one Person stay
 as immutable receipt/quarantine evidence and appear only through the protected
 non-reviewable projection. No profile, message or suppression payload crosses
-an Inngest step. The evaluation event and scoring worker remain owned by A5-08/09.
+an Inngest step. The evaluation event and batch-scoring worker remain owned by
+A5-09.
 The worker-only admission read rechecks current suppression before future paid
 scoring. A proof-bound Member override can continue only the latest completed
 Run under its remaining server-priced scoring allowance; it cannot grant a
 Search retry, bypass suppression or emit evaluation work outside the database
 transaction.
+
+A5-08 implements the provider-neutral operation for one exact evaluation work
+item without registering an Inngest consumer. Database admission pins the
+immutable professional snapshot, complete non-hard Criteria, prompt/schema,
+`gpt-5.6-terra` model settings, scoring/threshold versions and July 30, 2026
+rate policy. It reserves the server-priced maximum before a durable `calling`
+transition. The application builds a name/contact/photo-free 64,000-byte
+envelope, invokes the injected scorer at most once, validates every criterion
+and source-field reference, computes score/tier/coverage in fixed-point code,
+and settles immutable criterion evidence, AI usage/effect and the current
+Candidate projection together. Unknown usage/cost remains unknown rather than
+zero. Suppression arriving during the call may retain usage/evaluation evidence
+but cannot create a reviewable projection. The reviewed prompt is inactive and
+`A5_CANDIDATE_SCORING_AI_ENABLED` defaults off; tests inject responses, and no
+provider or Crust endpoint is called by this slice. A5-09 owns delivery
+ordinals, parent fanout, transport recovery and Run reconciliation.
 
 `provena/role-sending.setup.requested.v1` and
 `provena/role-sending.mailbox.requested.v1` are consumed with eight retries and

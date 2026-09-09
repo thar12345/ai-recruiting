@@ -10,6 +10,7 @@ import {
 const workflowsConfigKeys = [
   "a4StrategyAgentAiEnabled",
   "a4StrategyGenerationAiEnabled",
+  "a5CandidateScoringAiEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -44,6 +45,7 @@ describe("workflows environment", () => {
     expect(config).toMatchObject({
       a4StrategyAgentAiEnabled: false,
       a4StrategyGenerationAiEnabled: false,
+      a5CandidateScoringAiEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
       appVersion: "0123456789abcdef0123456789abcdef01234567",
@@ -180,6 +182,34 @@ describe("workflows environment", () => {
     expect(config.a4StrategyAgentAiEnabled).toBe(true);
     expect(config.a4StrategyGenerationAiEnabled).toBe(true);
   });
+
+  it("defaults the A5 scoring gate off and accepts only the exact enabled value", () => {
+    const absent = parseWorkflowsEnv(hostedWorkflowsEnv);
+    const empty = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_CANDIDATE_SCORING_AI_ENABLED: "",
+    });
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_CANDIDATE_SCORING_AI_ENABLED: "1",
+    });
+
+    expect(absent.a5CandidateScoringAiEnabled).toBe(false);
+    expect(empty.a5CandidateScoringAiEnabled).toBe(false);
+    expect(enabled.a5CandidateScoringAiEnabled).toBe(true);
+  });
+
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects the non-literal A5 scoring gate value %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          A5_CANDIDATE_SCORING_AI_ENABLED: value,
+        }),
+      ).toThrow(/A5_CANDIDATE_SCORING_AI_ENABLED/);
+    },
+  );
 
   it("allows the optional Instantly API key to be absent", () => {
     const config = parseWorkflowsEnv(

@@ -714,6 +714,23 @@ completion-dependent proposals are invalidated. Suppression cannot be
 overridden and is rechecked again by the worker-only evaluation admission
 read. No scoring worker or review action is live yet.
 
+The A5 single-candidate scoring boundary now exists without a registered batch
+worker. It loads one exact evaluation work item, builds a bounded
+professional-only input that omits names, contact details and photos, calls an
+injected scorer at most once behind a durable paid-call fence, validates every
+criterion and snapshot field reference, and computes the four-decimal score,
+tier and evidence coverage in fixed-point code. Settlement keeps immutable
+criterion evidence, AI usage/effect and the latest Candidate projection
+atomic; an intervening suppression may retain usage/evaluation evidence but
+cannot make the result reviewable. The inactive prompt and immutable cost policy pin
+`gpt-5.6-terra`, a 64,000-input-token/4,000-output-token maximum and OpenAI's
+July 30, 2026 $2/$12 per-million-token rate card, which is a 176-milli-USD
+maximum per attempt. `A5_CANDIDATE_SCORING_AI_ENABLED` is independently
+default-off, and a key or gate cannot bypass prompt activation or database
+admission. Tests inject fake model responses; no model or Crust request was
+made. A5-09 still owns evaluator event registration, fanout, recovery, Run
+reconciliation and lifecycle controls, so production batch scoring is not live.
+
 The Professional Search adapter itself is fixed to Crustdata API `2025-11-01`,
 one `POST /person/search`, a 30-second deadline, 20 MiB and 500-row bounds, and
 an explicit professional-only projection. It has no retry, pagination, arbitrary
