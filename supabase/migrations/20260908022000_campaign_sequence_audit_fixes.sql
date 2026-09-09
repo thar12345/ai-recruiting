@@ -248,6 +248,17 @@ begin
     pg_catalog.hashtextextended('campaign-role:' || coalesce(p_role_id::text, ''), 0)
   );
 
+  if not exists (
+    select 1 from app.members as member_row
+    where member_row.id = p_actor_member_id
+      and member_row.auth_user_id = p_actor_auth_user_id
+      and member_row.status = 'active'::app.member_status
+  ) then
+    return query select 'actor_forbidden'::text, null::uuid, null::uuid,
+      null::uuid, null::uuid, null::uuid, null::uuid, null::uuid, false;
+    return;
+  end if;
+
   command_hash := pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     pg_catalog.jsonb_build_object(
       'roleId', p_role_id,
@@ -266,6 +277,7 @@ begin
   from app.idempotency_records as record_row
   where record_row.scope = 'campaign_copy_draft:' || p_role_id::text
     and record_row.idempotency_key = p_idempotency_key::text;
+  prior_record_exists := found;
 
   -- Records written before this migration have only the former partial
   -- identity. They cannot be proven to describe this full request, so an
@@ -278,12 +290,10 @@ begin
     return;
   end if;
 
-  if exists (
-    select 1 from app.members as member_row
-    where member_row.id = p_actor_member_id
-      and member_row.auth_user_id = p_actor_auth_user_id
-      and member_row.status = 'active'::app.member_status
-  ) then
+  -- A matching completed request must reach the underlying replay path even
+  -- after its draft advances the campaign pointer. Freshness applies only to
+  -- new intent; replay returns the result already committed for this key.
+  if not prior_record_exists then
     select campaign_row.current_version_id, campaign_row.status
       into campaign_current_version_id, campaign_status
     from app.campaigns as campaign_row

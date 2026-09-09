@@ -4,7 +4,7 @@
 -- through a direct insert, which is what a hand-crafted request would reach.
 begin;
 
-select plan(74);
+select plan(76);
 
 select ok(
   exists (
@@ -1104,6 +1104,41 @@ select is(
   || (select completed.version_id::text from completed_draft as completed)
   || ':[{"text": "Synthetic Ventures", "stepNumber": 1}]:succeeded:succeeded',
   'the campaign points at the new version and the spans are kept as provenance'
+);
+
+select is(
+  (
+    select replayed.outcome || ':'
+      || (replayed.draft_id = created.draft_id)::text || ':'
+      || replayed.was_replayed::text
+    from second_draft as created
+    cross join lateral private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006001',
+      '00000000-0000-4000-8000-000000006031',
+      'sequence', null, null, '[0, 3]'::jsonb, 'auto', null, null, null,
+      '00000000-0000-4000-8000-0000000060b3',
+      '00000000-0000-4000-8000-0000000060fa'
+    ) as replayed
+  ),
+  'replayed:true:true',
+  'a completed first draft replays after it advances the campaign version'
+);
+
+select is(
+  (
+    select refused.outcome
+    from private.request_campaign_copy_draft(
+      '00000000-0000-4000-8000-000000006011',
+      '00000000-0000-4000-8000-000000006002',
+      '00000000-0000-4000-8000-000000006031',
+      'sequence', null, null, '[0, 3]'::jsonb, 'auto', null, null, null,
+      '00000000-0000-4000-8000-0000000060b3',
+      '00000000-0000-4000-8000-0000000060fa'
+    ) as refused
+  ),
+  'actor_forbidden',
+  'a forged actor cannot inspect a known completed draft request key'
 );
 
 select is(
