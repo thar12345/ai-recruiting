@@ -62,6 +62,7 @@ export function createLocalEnvironmentBundle(
     A4_STRATEGY_AGENT_AI_ENABLED: "",
     SND06_INACTIVE_CAMPAIGN_ENABLED: "",
     INSTANTLY_API_KEY: "",
+    INSTANTLY_WEBHOOK_SECRET: "",
   } as const;
 
   parseWebServerEnv(web);
@@ -78,6 +79,7 @@ export function createLocalEnvironmentBundle(
       A4_STRATEGY_AGENT_AI_ENABLED: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       INSTANTLY_API_KEY: "",
+      INSTANTLY_WEBHOOK_SECRET: "",
     },
     web,
     workflows,

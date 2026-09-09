@@ -60,7 +60,7 @@ No recovery project exists today.
   client generation)
 - Node version: the repository's `.node-version`
 - Region: `iad1`
-- Routes: operator application, `/auth/callback`, `/api/slack/events`, `/api/webhooks/instantly/[connectionPublicId]`, `/api/health`, `/api/ready`
+- Routes: operator application, `/auth/callback`, `/api/slack/events`, `/api/health`, `/api/ready`
 - Database login: active `provena_web_login_blue` or `provena_web_login_green` slot through Supavisor transaction mode
 
 ### `apps/workflows`
@@ -70,7 +70,7 @@ No recovery project exists today.
 - Install command: identical root frozen install
 - Build command: `pnpm --workspace-root build:workflows` (including deterministic database client generation)
 - Node version and region: identical to web
-- Routes: `/api/inngest`, `/api/internal/sending-orders`, `/api/health`, `/api/ready`; no operator pages
+- Routes: `/api/inngest`, `/api/internal/sending-orders`, `/api/webhooks/instantly/[connectionPublicId]`, `/api/health`, `/api/ready`; no operator pages
 - Database login: active `provena_worker_login_blue` or `provena_worker_login_green` slot through Supavisor transaction mode
 - `maxDuration`: initially 300 seconds on the Inngest route; durable functions split longer work into bounded steps/waits
 
@@ -123,7 +123,6 @@ Feature flags default false, are parsed as exact strings, and may never bypass s
 | `DATABASE_URL`                       | active blue/green `provena_web_login_*` Supavisor transaction URL                                                           |
 | `INNGEST_EVENT_KEY`                  | sends versioned best-effort outbox-wake events only by application policy; does not authenticate `/api/inngest` invocations |
 | `SLACK_SIGNING_SECRET`               | raw-body verification for Events API/interactivity                                                                          |
-| `INSTANTLY_WEBHOOK_SECRET`           | raw-body verification if the selected Instantly contract provides one                                                       |
 | `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                                                       |
 | `INTERNAL_SERVICE_TOKEN`             | shared with workflows; at least 32 characters hosted; bearer token the web app presents to internal workflow routes         |
 | `SENTRY_DSN`                         | server error and structured-log destination                                                                                 |
@@ -145,6 +144,7 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 | `CRUSTDATA_API_KEY`                  | optional workflows-only Crust account discovery credential; no runtime caller yet |
 | `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                 |
 | `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list      |
+| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key |
 | `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                  |
 | `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                       |
 | `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                             |
@@ -212,7 +212,7 @@ to the Sentry Next.js plugin. They upload release source maps for the exact
 `APP_VERSION`, and the uploaded maps are deleted from the build artifact. These
 three names are forbidden from runtime projections and Vercel `--env` input.
 
-`INSTANTLY_API_KEY` is a static, workspace-wide workflows secret held in Vercel under [ADR 0003](./adr/0003-provider-credential-storage.md), not a Vault credential; it is optional, and a `fake-local-only` value is rejected in hosted environments. `INTERNAL_SERVICE_TOKEN` is one shared value forwarded to both deployables; rotate it in both in the same release. If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
+`INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` are static, workspace-wide workflows secrets held in Vercel under [ADR 0003](./adr/0003-provider-credential-storage.md), not Vault credentials. They are optional as a pair, and hosted configuration rejects placeholder values. `INTERNAL_SERVICE_TOKEN` is one shared value forwarded to both deployables; rotate it in both in the same release. If a provider issues per-Company/OAuth credentials, remove that credential from static variables and store it in Vault. Config validation rejects `FEATURE_CLAY_FALLBACK=true` without `CLAY_API_KEY` and rejects production with any `FAKE_*` adapter mode.
 
 ### Local-only variables
 
@@ -303,6 +303,7 @@ enter their output or artifacts.
 | `OPENAI_API_KEY`                           | optional workflows-only Role/Company Brain credential; absence fails safely       |
 | `INSTANTLY_API_KEY`                        | optional workflow runtime Instantly credential; absent until the key is issued    |
 | `SND06_INACTIVE_CAMPAIGN_ENABLED`          | environment variable; exact `1` enables SND-06 only when the Instantly key exists |
+| `INSTANTLY_WEBHOOK_SECRET`                 | optional paired Instantly intake bearer; absent until the API key is issued       |
 | `INTERNAL_SERVICE_TOKEN`                   | shared web/workflow runtime token; generated, at least 32 characters              |
 | `SMOKE_TEST_MEMBER_EMAIL`                  | synthetic allowlisted staging user; production uses controlled service check      |
 | `HEALTHCHECK_TOKEN`                        | readiness/smoke bearer token                                                      |
@@ -401,7 +402,8 @@ product/provider values remain absent until their owning features ship. The
 optional `INNGEST_SIGNING_KEY_FALLBACK` is correctly absent outside a
 signing-key rotation. `INTERNAL_SERVICE_TOKEN` is required by the release
 preflight and must be installed before the next staging release; the optional
-`INSTANTLY_API_KEY` may stay absent until the Instantly key is issued.
+`INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` may stay absent until the
+Instantly key is issued; configure them together.
 The production release capability is checked, but its GitHub environment and
 hosted resources are not live yet. The private repository's current GitHub Team
 plan cannot enforce required environment reviewers; upgrade to GitHub

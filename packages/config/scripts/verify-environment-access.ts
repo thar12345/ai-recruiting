@@ -174,6 +174,14 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/database/verify-pg-catalog-names.ts",
     new Set(["argv", "exitCode"]),
   ],
+  [
+    "scripts/database/verify-migration-writers.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/database/verify-outbox-event-producers.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/database/verify-schema-revision.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/health.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-prompts.ts", new Set(["argv", "exitCode"])],
@@ -281,6 +289,7 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
+  ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
   ["packages/domain/src/strategy-agent.ts", new Set(["crypto"])],
   ["packages/domain/src/strategy.ts", new Set(["crypto"])],
   ["packages/config/src/internal/web-public-env.ts", new Set(["atob"])],
@@ -1559,6 +1568,16 @@ function verifyRuleFixtures(): number {
     },
     {
       path: "scripts/database/verify-drift.ts",
+      source:
+        "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
+    },
+    {
+      path: "scripts/database/verify-migration-writers.ts",
+      source:
+        "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
+    },
+    {
+      path: "scripts/database/verify-outbox-event-producers.ts",
       source:
         "const argument = process.argv[1]; process.exitCode = argument?.length ?? 0;",
     },

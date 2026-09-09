@@ -1012,6 +1012,16 @@ export {
 } from "./enrichment-discovery-probe.ts";
 
 export {
+  createSendingObservationRouter,
+  sendingObservationKindForEventType,
+  type SendingEnrollmentMatch,
+  type SendingIdentityResolution,
+  type SendingIdentityResolverPort,
+  type SendingObservationEnvelope,
+  type SendingObservationKind,
+  type SendingObservationRoute,
+} from "./sending/observation-router.ts";
+export {
   invalidateContactMethodForBounce,
   parseContactInvalidationResult,
   parseInvalidateContactMethodForBounceCommand,

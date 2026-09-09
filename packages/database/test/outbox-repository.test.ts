@@ -282,6 +282,7 @@ describe("operator alert repository", () => {
     "provider_effect",
     "sending_domain",
     "sending_inbox",
+    "webhook_inbox",
   ] as const)(
     "raises a %s task through the general task function",
     async (subjectType) => {
@@ -309,7 +310,7 @@ describe("operator alert repository", () => {
 
   it.each([
     ["a fleet-wide alert with no subject", { subjectId: null }],
-    ["a subject the function does not know", { subjectType: "webhook_inbox" }],
+    ["a subject the function does not know", { subjectType: "campaign" }],
     ["a task type that needs a Role request", { type: "role_request_alert" }],
     ["a blank dedupe key", { dedupeKey: "   " }],
     ["a dedupe key over the column limit", { dedupeKey: "k".repeat(201) }],

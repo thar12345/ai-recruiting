@@ -34,6 +34,7 @@ describe("provider-free test environment", () => {
       A4_STRATEGY_GENERATION_AI_ENABLED: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       INSTANTLY_API_KEY: "",
+      INSTANTLY_WEBHOOK_SECRET: "",
       CRUSTDATA_API_KEY: "",
       OPENAI_API_KEY: "",
     });
@@ -42,6 +43,7 @@ describe("provider-free test environment", () => {
       A4_STRATEGY_GENERATION_AI_ENABLED: "1",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
+      INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       OPENAI_API_KEY: "synthetic-openai-key",
     });

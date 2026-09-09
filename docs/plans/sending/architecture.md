@@ -753,6 +753,14 @@ role-sending envelopes' precedent; `accept_webhook_event` writes it into
 `payload_json` with `recordId` = the inbox row id and `roleId` / `companyId` /
 `candidacyId` null (no enrollment is matched at accept).
 
+The first authenticated callback carrying `workspace` latches that non-secret
+identity in the existing connection's `config_json.workspace_id`; later payloads
+must agree in the processor. `redact-webhook-payloads-v1` runs hourly with
+concurrency one and calls the bounded worker-only
+`private.redact_expired_webhook_payloads`. After thirty days it replaces raw
+content with a redaction marker while preserving hashes, routing, outcome and
+observation evidence; unfinished deliveries are dead-lettered before redaction.
+
 **`process-webhook-inbox-v1`** (the INNGEST doc's id): triggers
 `provena/webhook.process.requested.v1` **and** `cron("*/1 * * * *")` recovery
 scan so crashed claims are re-driven. The scan-shaped
@@ -776,7 +784,9 @@ and informational outcomes finalize successfully without the generic processor's
 unknown-type task; invalid known payloads, retryable failures and unmatched facts
 have distinct bounded outcomes. No last-observation watermark may discard an
 older distinct fact. Payloads, names, addresses and bodies never enter event/step
-names, results or logs.
+names, results or logs. Every claimed delivery emits the shared
+`webhookDeliveryTelemetry` projection once with internal IDs, event type,
+attempt, outcome and safe reason only.
 
 ---
 

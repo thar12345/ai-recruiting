@@ -10,9 +10,8 @@
  */
 
 /**
- * `webhook_inbox` names the webhook use case, which has no live producer yet;
- * the database adapter accepts the other four, which are the subjects
- * `private.raise_operator_task` knows, and fails closed on the rest.
+ * `webhook_inbox` names the durable Instantly intake use case. The database
+ * adapter accepts this closed set and fails closed on every other subject.
  */
 export type OperatorAlertSubjectType =
   | "outbox_event"

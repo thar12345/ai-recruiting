@@ -86,6 +86,17 @@ export {
   type ProvisioningRepositoryErrorCode,
 } from "./provisioning-repository.ts";
 export {
+  createSendingWebhookRepository,
+  SendingWebhookRepositoryError,
+  type AcceptedSendingWebhook,
+  type ClaimedSendingWebhook,
+  type SendingWebhookFinalizationOutcome,
+  type SendingWebhookMaintenanceStore,
+  type SendingWebhookQueryExecutor,
+  type SendingWebhookRepositoryErrorCode,
+  type SendingWebhookStore,
+} from "./sending-webhook-repository.ts";
+export {
   createSendingSyncRepository,
   SendingSyncRepositoryError,
   sendingSyncStoreFor,

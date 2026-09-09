@@ -309,6 +309,45 @@ refused. No HeyReach API call is wired. Migration M6
 refuses pre-existing legacy exports rather than inventing their request identity;
 see the operator preflight in the Operations runbook.
 
+The webhook intake and observation database contracts now exist in revision
+`20260908050000`. A provider connection has a
+non-secret `public_id` routing segment that authenticates nothing. Worker-only
+commands accept a delivery into the baseline inbox, claim it under a lease,
+finalize it against the exact claim token and record its failure; content
+identity rather than transport metadata is the replay defence, payload retention
+is thirty days and the dedupe identity seven, so disposable transport expires
+before the payload it guarded. `private.find_enrollment_for_webhook` matches a
+delivery back to an enrollment only when the declared connection, the provider
+campaign and the historical address ownership agree; a supplied enrollment
+identifier that disagrees, and one address owned twice in one provider campaign,
+are both retained as conflicts rather than resolved by guessing.
+`app.sending_observations` stores the immutable fact — its kind, times, content
+identity and protected inbox evidence frozen by trigger, with only its
+attribution and application markers able to move. `app.enrollment_conversations`
+maps an enrollment to a provisional conversation before any provider thread
+exists, and `app.reply_classification_handoffs` holds one durable reply identity
+whose acknowledgement is scoped to the exact dispatch generation.
+`private.record_reply` writes the inbound message, the reply and its pending
+handoff with one identifiers-only event, atomically. The fact reducers are
+stored contracts, but the SND-11 processor does not call them yet.
+
+`POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
+It requires the configured static Instantly bearer, reads at most 64 KiB once,
+strictly validates the observed payload shape and persists accepted or duplicate
+content without calling Instantly. `process-webhook-inbox-v1` consumes the
+IDs-only wake and runs a one-minute recovery scan with global concurrency four,
+eight retries and a five-minute database claim. A known fact is recorded as a
+pending immutable observation for the consumer that owns its reduction;
+informational and unknown facts finalize inert without the generic unknown-type
+task, while unmatched identity creates content-free operator evidence. The
+authenticated intake latches the first non-secret workspace identifier on the
+connection, and `redact-webhook-payloads-v1` replaces expired raw payloads with
+a content-free marker in bounded hourly batches. Each processed delivery emits
+the shared content-free webhook telemetry projection: internal identifiers,
+event type, attempt, outcome and safe reason only. A bounce writes no
+suppression through this path, V1 has no unsubscribe signal, and no webhook
+subscription is created. Nothing here sends email or calls a provider.
+
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
 worker-only commands register, admit, settle, acknowledge and recover it. The
@@ -609,8 +648,9 @@ cannot starve controls that can progress. Repairable ineligibility and unavailab
 provider scope remain audit-visible under bounded durable backoff, while direct
 event replay can recheck them immediately after repair. Permanent Resume rejection terminates;
 permanent mandatory Stop rejection stays open with an operator task. Nothing
-sends email, and no Slack, HeyReach or webhook
-integration is wired. Contact Enrichment also uses the separate account-discovery
+sends email, and no Slack or HeyReach integration is wired. The authenticated
+Instantly webhook intake is the exception described above; its checked runtime
+makes no provider call. Contact Enrichment also uses the separate account-discovery
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing
 reconciler share a persisted thirty-second lease, fifteen-minute minimum cadence
 and stable request identity before calling its bounded permissions/credits port.

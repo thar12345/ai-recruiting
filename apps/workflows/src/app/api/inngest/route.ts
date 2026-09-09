@@ -45,6 +45,8 @@ import { createRefreshCompanyBrains } from "../../../inngest/refresh-company-bra
 import { createProvisionRoleSending } from "../../../inngest/provision-role-sending";
 import { createStopEnrollment } from "../../../inngest/stop-enrollment";
 import { createRecoverEnrollmentControls } from "../../../inngest/recover-enrollment-controls";
+import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
+import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
@@ -143,6 +145,8 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           sendingEnrollmentControl,
         ),
+        createProcessWebhookInbox(client, database),
+        createRedactWebhookPayloads(client, database),
         createDraftCampaignCopy(
           client,
           database,

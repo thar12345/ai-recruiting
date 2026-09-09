@@ -61,6 +61,8 @@ const enrichmentIntegrationModule =
   "./apps/workflows/testkit/verify-enrichment-integration.ts";
 const enrollmentControlIntegrationModule =
   "./apps/workflows/testkit/verify-enrollment-control-integration.ts";
+const sendingWebhookIntegrationModule =
+  "./apps/workflows/testkit/verify-sending-webhook-integration.ts";
 const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
@@ -88,9 +90,11 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],
+    ["process-webhook-inbox-v1", 2],
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["recover-enrollment-controls-v1", 1],
+    ["redact-webhook-payloads-v1", 1],
     ["respond-to-strategy-message-v1", 1],
     ["respond-to-strategy-message-v1-failure", 1],
     ["stop-enrollment-v1", 2],
@@ -309,7 +313,7 @@ async function verifyRegisteredFunctions(): Promise<void> {
   while (Date.now() < deadline) {
     const functions = registeredFunctions(
       await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=28`,
+        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=${expectedFunctions.length}`,
       ),
     );
     if (
@@ -1168,6 +1172,47 @@ async function verifyEnrollmentControl(): Promise<void> {
   }
 }
 
+/** Real authenticated route, worker repository and processor over local PostgreSQL. */
+async function verifySendingWebhook(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${sendingWebhookIntegrationModule}"); await check.verifySendingWebhookIntegration();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: ["ignore", "ignore", "pipe"],
+    },
+  );
+  let diagnosticTail = "";
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    diagnosticTail = (diagnosticTail + chunk).slice(-4_096);
+  });
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
+  if (result === null) {
+    await stopChild(child);
+    console.error("Sending-webhook integration exceeded its deadline.");
+    if (diagnosticTail !== "") console.error(diagnosticTail);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) {
+    console.error(
+      `Sending-webhook integration failed with exit ${String(exitCode)} and signal ${String(signal)}.`,
+    );
+    if (diagnosticTail !== "") console.error(diagnosticTail);
+    throw new Error(failureMessage);
+  }
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   let providerFixture:
@@ -1182,6 +1227,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyStrategyGeneration();
     await verifyEnrichment();
     await verifyEnrollmentControl();
+    await verifySendingWebhook();
     providerFixture = await openProviderReconcileFixture();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);
@@ -1204,7 +1250,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 28 &&
+        body.function_count === 30 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

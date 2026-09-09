@@ -802,7 +802,7 @@ async function main(): Promise<void> {
     const addSettlement = await workerB.query<{ outcome: string }>(
       `select outcome from private.settle_pending_enrollments($1,'per_item_response',true,
        jsonb_build_array(jsonb_build_object('sequenceEnrollmentId',$2::uuid,
-         'outcome','accepted','providerLeadId','m11-provider-lead',
+         'outcome','accepted','providerLeadId',$8::text,
          'connectionId',$3::uuid,'providerCampaignId',$4::uuid,
          'sendingInboxId',$5::uuid,'normalizedEmail',$7::text)),$6)`,
       [
@@ -813,6 +813,7 @@ async function main(): Promise<void> {
         ids.inboxA,
         randomUUID(),
         `add-${ids.addPerson}@example.test`,
+        `m11-provider-lead-${ids.addEnrollment}`,
       ],
     );
     assert.equal(addSettlement.rows[0]?.outcome, "accepted");

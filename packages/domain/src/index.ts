@@ -635,3 +635,8 @@ export {
   type SendingControlFence,
   type SendingControlResolution,
 } from "./sending/control.ts";
+export {
+  canonicalInstantlyDeliveryIdentity,
+  deriveInstantlyDeliveryKey,
+  type InstantlyDeliveryIdentityFields,
+} from "./sending/webhook-identity.ts";

@@ -206,7 +206,8 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `dispatch-a4-strategy-outbox-v1` (live)         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
 | `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
-| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 per provider connection; 20 total            |
+| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection)           |
+| `redact-webhook-payloads-v1`                    | hourly at minute 17                                 | recovery    | 5       | 1 per environment                              |
 | `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
 | `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
 | `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
@@ -223,6 +224,14 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                            |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
 | `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
+
+`process-webhook-inbox-v1` is the exception to the keyed pattern above, and
+deliberately so. Its claim is scan-shaped — `claim(batchSize, leaseSeconds)`
+returns whatever is due on any connection — and its one-minute recovery cron
+invokes it with no connection in hand, so a per-connection key would bound the
+event-triggered path while the scan walked straight past it. The bound is
+therefore global. Connection identifiers still travel in the envelope and are
+still validated for scope; they are not a concurrency key.
 
 When the SDK supports two concurrency clauses, enforce both the total and keyed value. When a third ordering constraint is needed, use database claims/aggregate versions—not an in-memory mutex. Bulk work never shares a concurrency key with interactive Slack/Triage work.
 
@@ -318,17 +327,21 @@ Alert thresholds: oldest eligible unpublished row over 2 minutes, over 100 eligi
 
 Inbound HTTP routes do only verification and durable acceptance:
 
-1. read exact raw bytes once and reject oversized bodies before JSON/form parsing;
-2. verify provider signature and timestamp with constant-time comparison;
-3. derive a stable provider delivery/event ID; if absent, derive an HMAC digest from immutable envelope fields plus raw-body checksum;
-4. call `private.accept_webhook_event(...)` using the web database role;
+1. read exact raw bytes once and reject oversized bodies before JSON parsing;
+2. compare the configured static bearer in constant time; Instantly supplies no HMAC or usable replay timestamp;
+3. derive the stable content ID from the observed immutable envelope fields and retain a separate raw-body checksum;
+4. call `private.accept_webhook_event(...)` using the workflows worker database role;
 5. commit the raw artifact reference/minimal envelope and enqueue an Outbox event in one database command;
 6. acknowledge with the provider-required response;
 7. schedule a best-effort outbox wake with Next.js `after()` after acknowledgment/commit.
 
-The inbox processor uses a five-minute claim lease and parses the stored provider payload with a versioned adapter schema. It updates normalized messages/provider mappings/state through application commands, then marks the inbox row succeeded. Duplicate delivery returns the original acceptance outcome without repeating business effects.
+The inbox processor uses a five-minute claim lease and parses the stored provider payload with a versioned adapter schema. SND-11 records known facts as pending observations for the later feature-owned consumers; informational and unknown events are inert, and unmatched identity is retained with content-free operator evidence. Duplicate delivery returns the original acceptance outcome without repeating business effects.
 
-Raw successful payloads are encrypted/restricted and expire after 30 days; unresolved failures may remain 90 days. Logs retain only delivery IDs, sizes, timestamps, checksums, and safe error classes.
+Raw payload content is restricted and redacted after 30 days in bounded hourly
+batches. A still-pending delivery is dead-lettered before redaction rather than
+being left claimable without its evidence. Hashes, routing identity, outcomes
+and observation references remain; logs retain only delivery IDs, sizes,
+timestamps, checksums, and safe error classes.
 
 ## HTTP ingress routes
 

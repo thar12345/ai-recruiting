@@ -43,6 +43,7 @@ export {
   roleSendingSetupRequestedEnvelopeSchema,
   strategyGenerationRequestedEnvelopeSchema,
   strategyAgentRequestedEnvelopeSchema,
+  webhookProcessRequestedEnvelopeSchema,
   validateOutboxEvent,
   type OutboxEventEnvelope,
   type OutboxEventName,
@@ -55,6 +56,7 @@ export {
   type RoleSendingSetupRequestedEnvelope,
   type StrategyGenerationRequestedEnvelope,
   type StrategyAgentRequestedEnvelope,
+  type WebhookProcessRequestedEnvelope,
 } from "./outbox-events.ts";
 export {
   roleBrainDiffJsonSchema,
@@ -72,6 +74,17 @@ export {
   type RoleBrainGenerationOutput,
   type RoleBrainSectionName,
 } from "./role-brain-generation.ts";
+export {
+  instantlyWebhookEventNames,
+  isKnownInstantlyWebhookEvent,
+  maximumInstantlyWebhookBodyBytes,
+  parseInstantlyWebhookPayload,
+  parseInstantlyWebhookRawBody,
+  type InstantlyWebhookEventName,
+  type InstantlyWebhookParseResult,
+  type InstantlyWebhookRawParseResult,
+  type ParsedInstantlyWebhook,
+} from "./instantly-webhooks.ts";
 export {
   selectSuggestedDomains,
   sendingOrderInvalidReasons,

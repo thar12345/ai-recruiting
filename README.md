@@ -442,6 +442,22 @@ only from fresh lead-scoped readback. Resume rechecks current local eligibility.
 The manual Company suppression action can therefore stop an active provider lead
 when the workflows Instantly key is configured. Complaint-triggered suppression
 has no producer until a vendor-supported attributable complaint source is proven.
+
+The workflows app accepts authenticated Instantly callbacks at
+`POST /api/webhooks/instantly/[connectionPublicId]`. The public connection UUID
+is routing only; one configured bearer is the authority. The route reads at most
+64 KiB once, validates the observed payload and commits the restricted raw JSON,
+content identity and IDs-only process intent atomically. The global
+`process-webhook-inbox-v1` worker has concurrency four, eight retries, a
+five-minute fenced claim and a one-minute recovery trigger. It records known
+facts as pending observations for their feature-owned consumers, finalizes
+informational and unknown events without mutation, and preserves unmatched
+identity as content-free operator evidence. The first authenticated callback
+latches the connection's non-secret workspace identity, and
+`redact-webhook-payloads-v1` removes retained raw payload content in bounded
+hourly batches after thirty days. It creates no provider subscription, calls no
+provider and sends no email.
+
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
 Memberships awaiting enrichment, Membership-sourced pipeline events and an IDs-only

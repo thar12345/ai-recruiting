@@ -319,6 +319,66 @@ hold once M1 requires a bounced membership to clear its selection. The enrollmen
 keeps its address-to-Person key and its membership key, and still records the
 address it used.
 
+### Webhook intake and observations
+
+Land an authenticated provider delivery durably, then separate the facts it
+carries from the state transitions they justify.
+
+- `provider_connections.public_id`: a non-secret routing segment for the inbound
+  path, unique and generated. It authenticates nothing; the bearer is the whole
+  authentication, and an unknown segment must be answered exactly as a wrong
+  bearer is so the segment cannot be enumerated by anyone without the bearer.
+- `webhook_inbox.outcome_code`: `applied` | `informational` | `unknown_event` |
+  `unmatched`, and only on a `succeeded` row. `last_error_code` cannot carry a
+  successful outcome without lying about it, and an invalid known payload, an
+  unmatched identity and a retryable failure must stay distinct.
+- `sending_observations`: one immutable provider fact — kind, connection,
+  provider resource identity, occurrence, resource-creation and receipt times
+  kept apart, content `evidence_sha256`, protected `webhook_inbox_id` evidence,
+  an `unresolved` | `attributed` | `conflict` association and a `pending` |
+  `applied` | `not_applicable` application marker; UQ
+  `(provider_connection_id, evidence_sha256)`. A trigger refuses every delete
+  and every change to a fact column, permitting only the two markers to move,
+  and refuses returning an applied fact to the queue.
+- `enrollment_conversations`: one enrollment to one provisional conversation,
+  unique on the enrollment and keyed to the conversation's own owner scope. It
+  exists because a null provider thread is never its own dedupe key.
+- `reply_classification_handoffs`: one durable reply identity with
+  `pending` | `accepted` | `failed`, dispatch attempt and generation,
+  `next_retry_at` and Triage's acknowledgement, which is scoped to the exact
+  generation it answered.
+- `operator_tasks.webhook_inbox_id`: the delivery a task could not place.
+
+M12 (`20260908050000_webhook_intake_and_observations`) adds the worker-only
+`private.accept_webhook_event`, which writes the dedupe identity, the inbox row
+and the processing wake in one command or none of them. Dedupe is content
+identity rather than transport metadata: the provider signs nothing, supplies no
+delivery identifier and retries carry their original timestamps, so the only
+defence against a replay is that the same content lands once. Payload retention
+is thirty days and the dedupe identity expires after seven, above the provider's
+three-day retention, so disposable transport identity expires before the payload
+it guarded. `claim_webhook_deliveries` is scan-shaped so the one-minute recovery
+cron can re-drive a crashed claim on any connection; `finalize_webhook_delivery`
+and `record_webhook_failure` are fenced on the exact claim token.
+`find_enrollment_for_webhook` requires the declared connection, the provider
+campaign and the historical address ownership to agree, and treats a supplied
+enrollment identifier that disagrees as contradictory evidence rather than
+authority; two owners of one address in one provider campaign is a conflict, not
+a chosen winner.
+
+M12 reduces no fact into domain state. A known fact is recorded and left
+`pending` for the consumer that owns its reduction, because this slice cannot
+finalize a known fact merely because its consumer has not landed. A bounce
+belongs to M7's contact invalidation above and writes no suppression row; a
+complaint reaches suppression only through the shared Company cascade, never
+through a second writer here; V1 has no unsubscribe. `record_reply` is the one
+place a fact and a transition commit together, writing the inbound message, the
+reply and its pending handoff with an identifiers-only event: a reply without a
+handoff is a reply nobody will triage, and publisher acceptance of that event is
+not Triage's acknowledgement. The workflows route and processor use these
+commands through the worker role, but create no webhook subscription, make no
+provider call and send no email.
+
 The five protected export functions validate the active Member pair and exact
 Role. Same-key replay precedes current eligibility; commit serializes on the
 campaign, locks Person/descendant rows in the shared order and compares the
@@ -1151,9 +1211,9 @@ Expiring fallback replay protection for providers that supply no stable event ID
 
 The first durable write for Slack and Instantly callbacks and any provider webhook added later.
 
-Critical columns: `id`, `provider_connection_id`, `provider`, nullable `external_event_id`, nullable `webhook_dedupe_key_id`, `event_type`, `payload_json`, `payload_sha256`, `signature_verified_at`, `received_at`, `status`, `attempt_count`, `next_attempt_at`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `processed_at`, `last_error_code`, `retention_expires_at`, `correlation_id`. A partial UQ on `(provider_connection_id, external_event_id) WHERE external_event_id IS NOT NULL` handles provider identifiers; otherwise the accepted fallback key is required. Index `(status, next_attempt_at)`, `(lease_expires_at)`, `(provider, received_at DESC)`.
+Critical columns: `id`, `provider_connection_id`, `provider`, nullable `external_event_id`, nullable `webhook_dedupe_key_id`, `event_type`, `payload_json`, `payload_sha256`, `signature_verified_at`, `received_at`, `status`, `attempt_count`, `next_attempt_at`, `last_attempt_at`, `claimed_by`, `claim_token`, `lease_expires_at`, `processed_at`, `last_error_code`, `retention_expires_at`, `payload_redacted_at`, `correlation_id`. A partial UQ on `(provider_connection_id, external_event_id) WHERE external_event_id IS NOT NULL` handles provider identifiers; otherwise the accepted fallback key is required. Index `(status, next_attempt_at)`, `(lease_expires_at)`, `(provider, received_at DESC)`.
 
-Signature validation and timestamp/replay checks occur before acceptance. The short-lived Vercel ingress uses `provena_web` only through `private.accept_webhook_event(...)`, which atomically deduplicates and inserts the minimal inbox record; it receives no permission to normalize provider state. Acknowledge provider requests promptly after that durable write. The `provena_worker` role later claims and processes the event asynchronously using `FOR UPDATE SKIP LOCKED`, commits a lease before work leaves the transaction, and permits reclaim after expiry. Raw payloads receive short retention because they may contain PII and duplicated message bodies.
+The workflows ingress compares the configured static Instantly bearer before acceptance; Instantly supplies no HMAC or usable replay timestamp, so stable content identity is the replay defense. It uses `provena_worker` only through protected `private` functions: `accept_webhook_event` atomically deduplicates, latches the first authenticated non-secret workspace identity and inserts the inbox plus IDs-only wake; claim returns the complete restricted processing projection without direct table grants. The same role later claims and processes the event asynchronously using `FOR UPDATE SKIP LOCKED`, commits a lease before work leaves the transaction, and permits reclaim after expiry. `redact_expired_webhook_payloads` replaces raw payload content in bounded batches after thirty days while retaining hashes, outcomes and observation references; `redact-webhook-payloads-v1` runs it hourly.
 
 #### `outbox_events`
 
@@ -1460,14 +1520,14 @@ The recommended V1 boundary is server-only Prisma access:
 - Keep `app` out of the exposed schema list.
 - Revoke `USAGE` on `app` and `private`, and all table/function privileges there, from `PUBLIC`, `anon`, `authenticated`, and the Supabase `service_role` database role. Then grant runtime roles `USAGE` on `app` and only the narrow `private` function access they require; no runtime role receives broad `private` table access.
 - Enable RLS explicitly in migrations on every business table even though no browser policies exist; this prevents accidental exposure from becoming public access.
-- Create separate non-owner privilege-group roles: `provena_web` for authenticated web commands and reads plus the narrow verified-webhook acceptance function, and `provena_worker` for asynchronous callback normalization and background work. Grant only required table operations and protected-function execution; neither role receives the other's broader capabilities.
+- Create separate non-owner privilege-group roles: `provena_web` for authenticated operator commands and reads, and `provena_worker` for the narrowly authenticated Instantly ingress, asynchronous callback normalization and background work. Grant only required table operations and protected-function execution; neither role receives the other's broader capabilities.
 - Create `provena_backup` as a `NOLOGIN`, read-only group with explicit `SELECT` and read-all RLS policies only for the `app` data included in independent logical backups. It receives no `private` or Vault access and is assumed only by the protected backup login.
 - Keep an owner/migration credential (`provena_migrator` or the reviewed project-owner connection) in CI/release secrets only. Runtime roles get no DDL, role management, RLS bypass, or direct credential-secret access. Neither runtime role owns application tables.
 - Set owner-specific default privileges so future tables/functions do not silently regain `PUBLIC`, `anon`, `authenticated`, or `service_role` access; each migration still grants its intended runtime surface explicitly.
 - Add explicit RLS policies for `provena_web` and `provena_worker`; for this internal single-tenant V1 they may authorize all rows available to each role while protected writes remain function-only. RLS still supplies default-deny and privilege boundaries.
 - Prisma connects as a database role and does **not** inherit the end user's Supabase JWT or `auth.uid()`. Therefore user-JWT RLS cannot authorize pooled Prisma queries: `requireMember()` and domain ownership checks are the primary human authorization layer, with grants/RLS as defense in depth.
 - A Supabase browser publishable key and server secret key are API credentials, not Prisma database passwords. Never place a server secret key, runtime database credential, migration password, or provider secret in the browser.
-- Machine routes authenticate with signatures or scoped secrets and call explicit domain commands; they are not anonymous exceptions to application authorization. Slack and Instantly ingress may use `provena_web` only to call `accept_webhook_event`, while `provena_worker` owns subsequent normalization, state changes, and provider side effects. OAuth callbacks and Inngest jobs receive only the role and commands required for their boundary.
+- Machine routes authenticate with signatures or scoped secrets and call explicit domain commands; they are not anonymous exceptions to application authorization. Slack ingress remains in `apps/web`; Instantly ingress and its `accept_webhook_event` command use `provena_worker`, which also owns subsequent normalization and provider side effects. OAuth callbacks and Inngest jobs receive only the role and commands required for their boundary.
 
 Migrations create `provena_web` and `provena_worker` as `NOLOGIN` roles and define their grants; no password appears in Git. Local setup creates one login per group. Hosted environments use blue/green login slots per group so release tooling can provision the inactive slot, deploy and verify its pooled URL, preserve the prior slot for rollback, then terminate and disable the prior slot without downtime. Restore runbooks must reprovision custom-role passwords before traffic resumes because a database backup is not the credential recovery mechanism.
 
@@ -1544,7 +1604,7 @@ Use separate database users and secrets for runtime and schema administration:
 | Consumer                         | Connection                                                                                                        | Boundary                                                                                                                |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Vercel web                       | `DATABASE_URL` as the active blue/green web login (member of `provena_web`) through Supavisor transaction mode    | Authenticated human reads/commands and signed ingress only; deliberately small Prisma driver-adapter pool               |
-| Vercel Inngest handlers          | `WORKER_DATABASE_URL` as the active blue/green worker login (member of `provena_worker`) through transaction mode | Background/provider commands only; deployed separately from browser-facing secrets                                      |
+| Vercel workflows                 | `WORKER_DATABASE_URL` as the active blue/green worker login (member of `provena_worker`) through transaction mode | Inngest handlers plus narrowly authenticated Instantly ingress; deployed separately from the operator application       |
 | Optional persistent connector    | Scoped worker/connector role through a bounded direct or session-mode pool                                        | Only if a Railway process is required; give it only the tables/functions and provider connection it operates            |
 | GitHub Actions migration release | `DIRECT_URL` as owner/migrator                                                                                    | Selected migration command, introspection, controlled `pg_dump`, and role provisioning; never available to app runtimes |
 | GitHub Actions backup            | `BACKUP_DATABASE_URL` as `provena_backup_login` through a read-only direct/session route                          | Scheduled `app` data export only; no DDL, writes, Auth administration, or Vault access                                  |
