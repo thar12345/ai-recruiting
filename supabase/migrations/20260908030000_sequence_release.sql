@@ -111,6 +111,7 @@ create table app.send_release_batches (
   slot_key text not null,
   request_hash text not null,
   serialization_id uuid not null,
+  desired_generation bigint not null,
   sender_inputs_json jsonb not null,
   policy_snapshot_json jsonb not null,
   frozen_member_count integer not null,
@@ -165,6 +166,7 @@ create table app.send_release_batches (
     pg_catalog.btrim(slot_key) <> '' and pg_catalog.length(slot_key) <= 64
   ),
   constraint send_release_batches_hash_check check (request_hash ~ '^[a-f0-9]{64}$'),
+  constraint send_release_batches_generation_check check (desired_generation >= 1),
   constraint send_release_batches_sender_inputs_check check (
     pg_catalog.jsonb_typeof(sender_inputs_json) = 'object'
   ),
@@ -732,6 +734,7 @@ begin
     or old.slot_key is distinct from new.slot_key
     or old.request_hash is distinct from new.request_hash
     or old.serialization_id is distinct from new.serialization_id
+    or old.desired_generation is distinct from new.desired_generation
     or old.sender_inputs_json is distinct from new.sender_inputs_json
     or old.policy_snapshot_json is distinct from new.policy_snapshot_json
     or old.frozen_member_count is distinct from new.frozen_member_count
@@ -1798,12 +1801,14 @@ begin
     insert into app.send_release_batches(
       id, company_id, role_id, campaign_id, campaign_version_id, provider_campaign_id,
       sending_inbox_id, ledger_day, run_id, slot_key, request_hash, serialization_id,
+      desired_generation,
       sender_inputs_json, policy_snapshot_json, frozen_member_count, excluded_json, state,
       correlation_id)
     values(
       batch_id_value, company_row.id, role_row.id, campaign_row.id,
       campaign_row.current_version_id, provider_row.id, p_sending_inbox_id,
       ledger_row.policy_day, p_run_id, p_slot_key, request_hash_value, serialization_row.id,
+      provider_row.desired_generation,
       pg_catalog.jsonb_build_object(
         'sendingInboxId', p_sending_inbox_id,
         'firstName', inbox_row.first_name,
@@ -2324,7 +2329,7 @@ security definer
 set search_path = ''
 as $function$
   select batch.id, batch.state, batch.provider_campaign_id, mapping.external_id,
-    provider_campaign.provider_connection_id, provider_campaign.desired_generation,
+    provider_campaign.provider_connection_id, batch.desired_generation,
     batch.sending_inbox_id, inbox.email::text,
     batch.sender_inputs_json, batch.ledger_day, batch.campaign_version_id, batch.correlation_id,
     batch_member.sequence_enrollment_id, batch_member.campaign_membership_id,
@@ -2344,7 +2349,7 @@ as $function$
 $function$;
 
 comment on function private.load_release_batch_payload(uuid) is
-  'The frozen decision and its members, one row each. Reads only what release pinned, never the live contact or mailbox rows, because a batch must be pushed with the inputs it was admitted on. The provider campaign external id is null until the campaign has been created at the provider. The desired generation is the campaign''s current one rather than the batch''s: a batch carries no generation, and the control that pushes it must be enqueued at the generation in force when it is pushed.';
+  'The frozen decision and its members, one row each. Reads only what release pinned, never the live contact, mailbox, campaign version or provider generation, because a batch must be pushed with the inputs it was admitted on. The provider campaign external id is null until the campaign has been created at the provider.';
 
 -- The queue `release_members` consumes.
 --
@@ -2413,10 +2418,12 @@ declare
   provider_row app.provider_campaigns%rowtype;
   campaign_row app.campaigns%rowtype;
   role_row app.roles%rowtype;
+  brain_row app.role_brains%rowtype;
   company_row app.companies%rowtype;
   inbox_row app.sending_inboxes%rowtype;
   ledger_row app.mailbox_send_ledger%rowtype;
   authorizing app.provider_campaign_transitions%rowtype;
+  serialization_row app.provider_campaign_serializations%rowtype;
   now_value timestamptz;
 begin
   if p_release_batch_id is null then
@@ -2445,6 +2452,8 @@ begin
   select campaign.* into campaign_row from app.campaigns as campaign
   where campaign.id = batch_row.campaign_id;
   select role.* into role_row from app.roles as role where role.id = batch_row.role_id;
+  select brain.* into brain_row from app.role_brains as brain
+  where brain.role_id = batch_row.role_id;
   select company.* into company_row from app.companies as company
   where company.id = batch_row.company_id;
   select inbox.* into inbox_row from app.sending_inboxes as inbox
@@ -2456,6 +2465,18 @@ begin
   end if;
   if campaign_row.status is distinct from 'launched'::app.campaign_status then
     return 'campaign_not_live';
+  end if;
+  if brain_row.current_version_id is null
+    or brain_row.latest_approved_version_id is null
+    or brain_row.latest_approved_version_id <> brain_row.current_version_id then
+    return 'role_brain_not_approved';
+  end if;
+  if campaign_row.current_version_id is null
+    or campaign_row.current_version_id <> batch_row.campaign_version_id
+    or campaign_row.client_reviewed_version_id is null
+    or campaign_row.client_reviewed_version_id <> campaign_row.current_version_id
+    or campaign_row.launched_version_id is distinct from campaign_row.current_version_id then
+    return 'client_review_required';
   end if;
   if inbox_row.retired_at is not null
     or inbox_row.warmup_status <> 'ready'::app.inbox_warmup_status
@@ -2475,8 +2496,22 @@ begin
   select transition.* into authorizing from app.provider_campaign_transitions as transition
   where transition.id = provider_row.authorized_transition_id;
   if authorizing.id is null or authorizing.kind <> 'authorize_day'
-    or authorizing.desired_generation <> provider_row.desired_generation then
+    or authorizing.desired_generation <> provider_row.desired_generation
+    or provider_row.desired_generation <> batch_row.desired_generation then
     return 'day_not_authorized';
+  end if;
+
+  select serialization.* into serialization_row
+  from app.provider_campaign_serializations as serialization
+  where serialization.id = batch_row.serialization_id;
+  if provider_row.serialized_version_id is null
+    or provider_row.serialized_version_id <> batch_row.campaign_version_id
+    or serialization_row.id is null
+    or serialization_row.provider_campaign_id <> provider_row.id
+    or serialization_row.source_version_id <> batch_row.campaign_version_id
+    or serialization_row.acknowledged_at is null
+    or serialization_row.desired_generation <> batch_row.desired_generation then
+    return 'copy_not_serialized';
   end if;
 
   select ledger.* into ledger_row from app.mailbox_send_ledger as ledger
@@ -2512,7 +2547,7 @@ end
 $function$;
 
 comment on function private.recheck_release_before_send(uuid) is
-  'The last check between claiming the control lane and the provider call. Re-proves lifecycle, mailbox releasability, exact day authorization, the live window and Company suppression over the members still unsettled. Returns `clear` or the named reason not to send. It takes no locks and authorizes nothing: `clear` means no known reason to stop, never permission, because a check that ran a moment ago is the most any caller can hold before a network call. Do not treat this as a gate.';
+  'The last check between claiming the control lane and the provider call. Re-proves exact Brain approval, campaign/review/serialization version identity, lifecycle, mailbox releasability, the frozen provider generation, exact day authorization, the live window and Company suppression over the members still unsettled. Returns `clear` or the named reason not to send. It takes no locks and authorizes nothing: `clear` means no known reason to stop, never permission, because a check that ran a moment ago is the most any caller can hold before a network call. Do not treat this as a gate.';
 
 revoke all privileges on function private.list_unfinished_release_batches(integer)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,

@@ -3422,6 +3422,7 @@ model send_release_batches {
   slot_key                                                                                          String
   request_hash                                                                                      String
   serialization_id                                                                                  String                           @db.Uuid
+  desired_generation                                                                                BigInt
   sender_inputs_json                                                                                Json
   policy_snapshot_json                                                                              Json
   frozen_member_count                                                                               Int

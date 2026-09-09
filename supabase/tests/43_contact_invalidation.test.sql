@@ -243,7 +243,10 @@ select is((select status::text from app.campaign_memberships where id=pg_temp.bx
 select is((select selected_contact_method_id from app.campaign_memberships where id=pg_temp.bx_id(5201)),pg_temp.bx_id(801),
   'a completed membership keeps its historical selection');
 select is((select pg_catalog.count(*)::integer from app.company_suppressions),0,'no suppression is created');
-select is((select pg_catalog.count(*)::integer from app.audit_events where action='enrichment.contact_invalidated'),1,'exactly one audit is appended');
+select is((select pg_catalog.count(*)::integer from app.audit_events
+  where action='enrichment.contact_invalidated' and resource_type='contact_method'
+    and resource_id=pg_temp.bx_id(801)),1,
+  'exactly one audit is appended for this contact');
 select ok(not exists(select 1 from app.audit_events where action='enrichment.contact_invalidated'
   and (after_json ? 'emailAddress' or after_json ? 'personId')),'the audit stays free of address and Person evidence');
 
@@ -271,7 +274,9 @@ select is((select pg_catalog.count(distinct invalidated_at)::integer from app.co
 select ok((select invalidated_at < observed_at from app.contact_bounce_applications where campaign_membership_id=pg_temp.bx_id(4201)),
   'a later observation records itself without rewinding the first invalidation');
 select is((select status::text from app.campaign_memberships where id=pg_temp.bx_id(5201)),'completed','completed stays completed');
-select is((select pg_catalog.count(*)::integer from app.audit_events where action='enrichment.contact_invalidated'),3,
+select is((select pg_catalog.count(*)::integer from app.audit_events
+  where action='enrichment.contact_invalidated' and resource_type='contact_method'
+    and resource_id=pg_temp.bx_id(801)),3,
   'the replay appended no second audit while new observations did');
 
 -- The enrollment still records the address it actually used after the member is

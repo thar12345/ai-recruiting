@@ -676,8 +676,8 @@ export async function verifySequenceReleaseConcurrency(
       for (const fixture of fixtures.toReversed()) {
         const company = fixture.companyId;
         await owner.query(
-          "delete from app.audit_events where correlation_id is not null and resource_id in(select id from app.campaigns where company_id=$1)",
-          [company],
+          "delete from app.audit_events where correlation_id is not null and (resource_id in(select id from app.campaigns where company_id=$1) or resource_id=any($2::uuid[]))",
+          [company, fixture.people.map((row) => row.contactId)],
         );
         await owner.query(
           "delete from app.contact_bounce_applications where person_id in(select id from app.people where id=any($1::uuid[]))",

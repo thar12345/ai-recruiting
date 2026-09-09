@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(155);
+select plan(159);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m10(n integer) returns uuid language sql immutable as $fn$
@@ -133,7 +133,8 @@ insert into app.role_brain_versions(id, role_brain_id, version_number, source, s
     content_checksum, section_coverage_json, created_by_member_id) values
   (pg_temp.m10(38), pg_temp.m10(35), 1, 'human_edit', 1, 'm10-brain-a1', '{}', pg_temp.m10(11)),
   (pg_temp.m10(39), pg_temp.m10(36), 1, 'human_edit', 1, 'm10-brain-a2', '{}', pg_temp.m10(11)),
-  (pg_temp.m10(40), pg_temp.m10(37), 1, 'human_edit', 1, 'm10-brain-b1', '{}', pg_temp.m10(11));
+  (pg_temp.m10(40), pg_temp.m10(37), 1, 'human_edit', 1, 'm10-brain-b1', '{}', pg_temp.m10(11)),
+  (pg_temp.m10(938), pg_temp.m10(35), 2, 'human_edit', 1, 'm10-brain-a1-edited', '{}', pg_temp.m10(11));
 update app.role_brains set current_version_id = pg_temp.m10(38),
   latest_approved_version_id = pg_temp.m10(38) where id = pg_temp.m10(35);
 update app.role_brains set current_version_id = pg_temp.m10(39),
@@ -181,7 +182,9 @@ insert into app.campaign_versions(id, campaign_id, company_id, version_number, s
   (pg_temp.m10(84), pg_temp.m10(72), pg_temp.m10(21), 2, 1, pg_temp.m10(11), 'cpl_edited',
     pg_catalog.repeat('8', 64)),
   (pg_temp.m10(85), pg_temp.m10(73), pg_temp.m10(22), 2, 1, pg_temp.m10(11), 'cpl_edited',
-    pg_catalog.repeat('7', 64));
+    pg_catalog.repeat('7', 64)),
+  (pg_temp.m10(86), pg_temp.m10(71), pg_temp.m10(21), 2, 1, pg_temp.m10(11), 'cpl_edited',
+    pg_catalog.repeat('6', 64));
 insert into app.campaign_steps(campaign_version_id, position, day_offset, subject_template,
     body_template, template_variables_json) values
   (pg_temp.m10(81), 1, 0, 'Synthetic subject', '<p>Synthetic M10 copy.</p>', '[]'),
@@ -193,7 +196,9 @@ insert into app.campaign_steps(campaign_version_id, position, day_offset, subjec
   (pg_temp.m10(84), 1, 0, 'Synthetic subject', '<p>Fifty-member vector.</p>', '[]'),
   (pg_temp.m10(84), 2, 4, null, '<p>Weekend convergence.</p>', '[]'),
   (pg_temp.m10(85), 1, 0, 'Long-gap subject', '<p>Long-gap opening.</p>', '[]'),
-  (pg_temp.m10(85), 2, 8, null, '<p>Long-gap follow-up.</p>', '[]');
+  (pg_temp.m10(85), 2, 8, null, '<p>Long-gap follow-up.</p>', '[]'),
+  (pg_temp.m10(86), 1, 0, 'Rotated subject', '<p>Rotated M10 copy.</p>', '[]'),
+  (pg_temp.m10(86), 2, 4, null, '<p>Rotated M10 follow-up.</p>', '[]');
 update app.campaigns set current_version_id = pg_temp.m10(81),
   client_reviewed_version_id = pg_temp.m10(81), client_reviewed_by_member_id = pg_temp.m10(11),
   client_reviewed_at = now(), status = 'launched', launched_at = now(),
@@ -412,13 +417,13 @@ select is(
 select throws_ok($$
   insert into app.send_release_batches(company_id, role_id, campaign_id, campaign_version_id,
     provider_campaign_id, sending_inbox_id, ledger_day, run_id, slot_key, request_hash,
-    serialization_id, sender_inputs_json, policy_snapshot_json, frozen_member_count,
+    serialization_id, desired_generation, sender_inputs_json, policy_snapshot_json, frozen_member_count,
     excluded_json, correlation_id)
   values ('46000000-0000-4000-8000-000000000021', '46000000-0000-4000-8000-000000000031',
     '46000000-0000-4000-8000-000000000071', '46000000-0000-4000-8000-000000000081',
     '46000000-0000-4000-8000-000000000091', '46000000-0000-4000-8000-000000000062',
     date '2026-09-08', '46000000-0000-4000-8000-000000000501', 'slot-a',
-    repeat('f', 64), '46000000-0000-4000-8000-000000001001', '{}',
+    repeat('f', 64), '46000000-0000-4000-8000-000000001001', 1, '{}',
     pg_temp.m10_snapshot(), 1,
     '{"schemaVersion":1,"excluded":[]}',
     '46000000-0000-4000-8000-000000000502')
@@ -428,13 +433,13 @@ $$, '23503', null,
 select throws_ok($$
   insert into app.send_release_batches(company_id, role_id, campaign_id, campaign_version_id,
     provider_campaign_id, sending_inbox_id, ledger_day, run_id, slot_key, request_hash,
-    serialization_id, sender_inputs_json, policy_snapshot_json, frozen_member_count,
+    serialization_id, desired_generation, sender_inputs_json, policy_snapshot_json, frozen_member_count,
     excluded_json, correlation_id)
   values ('46000000-0000-4000-8000-000000000021', '46000000-0000-4000-8000-000000000031',
     '46000000-0000-4000-8000-000000000071', '46000000-0000-4000-8000-000000000081',
     '46000000-0000-4000-8000-000000000091', '46000000-0000-4000-8000-000000000061',
     date '2026-09-11', '46000000-0000-4000-8000-000000000503', 'slot-a',
-    repeat('f', 64), '46000000-0000-4000-8000-000000001001', '{}',
+    repeat('f', 64), '46000000-0000-4000-8000-000000001001', 1, '{}',
     pg_temp.m10_snapshot(), 1,
     '{"schemaVersion":1,"excluded":[]}',
     '46000000-0000-4000-8000-000000000504')
@@ -1256,12 +1261,24 @@ select is(
   1,
   'and every member of one batch carries the one mailbox it was released through');
 
+select throws_ok(
+  pg_catalog.format(
+    'update app.send_release_batches set desired_generation = 2 where id = %L',
+    (select (value ->> 'batchId')::uuid from m10_results where name = 'release')),
+  '23514',
+  'A release batch''s frozen decision is immutable.',
+  'the provider generation frozen into a release batch cannot be rewritten');
+
 update app.provider_campaigns set desired_generation = 4 where id = pg_temp.m10(91);
 select is(
   (select distinct desired_generation from private.load_release_batch_payload(
     (select (value ->> 'batchId')::uuid from m10_results where name = 'release'))),
-  4::bigint,
-  'the payload carries the campaign''s current generation, not one frozen at release, because the control is enqueued at the generation in force when it is pushed');
+  1::bigint,
+  'the payload carries the generation frozen at release rather than a later provider generation');
+select is(private.recheck_release_before_send(
+  (select (value ->> 'batchId')::uuid from m10_results where name = 'release')),
+  'day_not_authorized',
+  'a provider generation advanced after admission cannot push the stale batch');
 update app.provider_campaigns set desired_generation = 1 where id = pg_temp.m10(91);
 
 -- The demand read must not re-offer a member who already holds an enrollment,
@@ -1293,6 +1310,26 @@ select is(private.recheck_release_before_send(
   (select (value ->> 'batchId')::uuid from m10_results where name = 'release')),
   'clear',
   'a batch whose operands still hold is clear to send');
+
+update app.role_brains set current_version_id = pg_temp.m10(938)
+where id = pg_temp.m10(35);
+select is(private.recheck_release_before_send(
+  (select (value ->> 'batchId')::uuid from m10_results where name = 'release')),
+  'role_brain_not_approved',
+  'a Role Brain edited after admission relocks the final provider call');
+update app.role_brains set current_version_id = pg_temp.m10(38)
+where id = pg_temp.m10(35);
+
+update app.campaigns set current_version_id = pg_temp.m10(86),
+  client_reviewed_version_id = pg_temp.m10(86), launched_version_id = pg_temp.m10(86)
+where id = pg_temp.m10(71);
+select is(private.recheck_release_before_send(
+  (select (value ->> 'batchId')::uuid from m10_results where name = 'release')),
+  'client_review_required',
+  'a campaign version rotated after admission cannot recover an older frozen batch');
+update app.campaigns set current_version_id = pg_temp.m10(81),
+  client_reviewed_version_id = pg_temp.m10(81), launched_version_id = pg_temp.m10(81)
+where id = pg_temp.m10(71);
 
 update app.sending_inboxes set halted_at = now(), halt_reason = 'bounce_rate'
 where id = pg_temp.m10(61);
