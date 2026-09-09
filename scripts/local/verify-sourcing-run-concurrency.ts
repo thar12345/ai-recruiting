@@ -24,7 +24,7 @@ import { createSourcingSearchRepository } from "../../packages/database/src/sour
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
-import { localWebDatabaseUrl } from "./environment.js";
+import { localWebDatabaseUrl, localWorkerDatabaseUrl } from "./environment.js";
 
 const failureMessage = "Local Sourcing Run concurrency verification failed.";
 const sharedLocalDatabasePort = "54322";
@@ -148,6 +148,7 @@ interface VerificationTarget {
   readonly runtimeDatabaseUrl: string;
   readonly switchRuntimeRole: boolean;
   readonly verify: () => Promise<boolean>;
+  readonly workerDatabaseUrl: string;
 }
 
 function companySection(coverage: "supported" | "unknown") {
@@ -242,6 +243,7 @@ async function verificationTarget(
       dispose: prepared.session.dispose,
       runtimeDatabaseUrl: localWebDatabaseUrl,
       switchRuntimeRole: false,
+      workerDatabaseUrl: localWorkerDatabaseUrl,
       verify: async () => {
         const topology = await verifyLocalSupabaseTopology(
           prepared.session.runtime,
@@ -264,6 +266,7 @@ async function verificationTarget(
         dispose: () => true,
         runtimeDatabaseUrl: databaseUrl,
         switchRuntimeRole: true,
+        workerDatabaseUrl: databaseUrl,
         verify: async () => true,
       };
 }
@@ -1635,7 +1638,8 @@ async function verifySearchWorkflow(
 
 async function verifyAmbiguousReplacementAndLateSettlement(
   owner: Client,
-  runtime: Client,
+  workerRuntime: Client,
+  webRuntime: Client,
   fixtureIds: FixtureIds,
   run: Readonly<{
     correlationId: string;
@@ -1645,7 +1649,12 @@ async function verifyAmbiguousReplacementAndLateSettlement(
   }>,
   switchRole: boolean,
 ): Promise<void> {
-  const repository = createSourcingSearchRepository(queryExecutor(runtime));
+  const workerRepository = createSourcingSearchRepository(
+    queryExecutor(workerRuntime),
+  );
+  const webRepository = createSourcingSearchRepository(
+    queryExecutor(webRuntime),
+  );
   const workflowRunId = `sourcing-search-replacement:${run.jobRunId}`;
   await migratorTransaction(owner, async () => {
     const published = await owner.query<{ readonly id: string }>(
@@ -1659,9 +1668,9 @@ async function verifyAmbiguousReplacementAndLateSettlement(
     if (published.rows[0]?.id !== run.outboxEventId) fail();
   });
   const registration = await workerTransaction(
-    runtime,
+    workerRuntime,
     () =>
-      repository.registerSourcingRunWorkflow({
+      workerRepository.registerSourcingRunWorkflow({
         correlationId: run.correlationId,
         expectedCompanyId: fixtureIds.companyId,
         expectedRoleId: fixtureIds.roleId,
@@ -1775,9 +1784,9 @@ async function verifyAmbiguousReplacementAndLateSettlement(
     if (effect.rows[0]?.outcome !== "claimed") fail();
   });
   const needsAuthorization = await workerTransaction(
-    runtime,
+    workerRuntime,
     () =>
-      repository.reserveSourcingSearchAttempt({
+      workerRepository.reserveSourcingSearchAttempt({
         correlationId: run.correlationId,
         expectedGeneration: 1,
         sourcingRunId: run.sourcingRunId,
@@ -1792,9 +1801,9 @@ async function verifyAmbiguousReplacementAndLateSettlement(
   }
 
   const authorization = await webTransaction(
-    runtime,
+    webRuntime,
     () =>
-      authorizeSourcingSearchReplacement(repository, {
+      authorizeSourcingSearchReplacement(webRepository, {
         actorAuthUserId: fixtureIds.authUserId,
         actorMemberId: fixtureIds.memberId,
         correlationId: randomUUID(),
@@ -1813,9 +1822,9 @@ async function verifyAmbiguousReplacementAndLateSettlement(
     fail();
   }
   const secondAttempt = await workerTransaction(
-    runtime,
+    workerRuntime,
     () =>
-      repository.reserveSourcingSearchAttempt({
+      workerRepository.reserveSourcingSearchAttempt({
         correlationId: run.correlationId,
         expectedGeneration: 1,
         sourcingRunId: run.sourcingRunId,
@@ -1832,9 +1841,9 @@ async function verifyAmbiguousReplacementAndLateSettlement(
     fail();
   }
   const secondCalling = await workerTransaction(
-    runtime,
+    workerRuntime,
     () =>
-      repository.markSourcingSearchAttemptCalling({
+      workerRepository.markSourcingSearchAttemptCalling({
         correlationId: run.correlationId,
         fence: secondAttempt.fence,
       }),
@@ -1872,9 +1881,9 @@ async function verifyAmbiguousReplacementAndLateSettlement(
     },
   };
   const replacementSettled = await workerTransaction(
-    runtime,
+    workerRuntime,
     () =>
-      repository.settleSourcingSearchAttempt({
+      workerRepository.settleSourcingSearchAttempt({
         correlationId: run.correlationId,
         fence: secondAttempt.fence,
         result: emptyAcceptedResult,
@@ -1888,9 +1897,9 @@ async function verifyAmbiguousReplacementAndLateSettlement(
     fail();
   }
   const lateSettled = await workerTransaction(
-    runtime,
+    workerRuntime,
     () =>
-      repository.settleSourcingSearchAttempt({
+      workerRepository.settleSourcingSearchAttempt({
         correlationId: run.correlationId,
         fence: firstAttempt.fence,
         result: {
@@ -2124,9 +2133,14 @@ async function verify(target: VerificationTarget): Promise<void> {
     target.runtimeDatabaseUrl,
     "provena_sourcing_run_concurrency_runtime_b",
   );
+  const worker = ownerClient(
+    target.workerDatabaseUrl,
+    "provena_sourcing_run_concurrency_worker",
+  );
   let ownerConnected = false;
   let firstConnected = false;
   let secondConnected = false;
+  let workerConnected = false;
   let firstOpen = false;
   let secondOpen = false;
   let fixtureOwned = false;
@@ -2141,6 +2155,8 @@ async function verify(target: VerificationTarget): Promise<void> {
     firstConnected = true;
     await second.connect();
     secondConnected = true;
+    await worker.connect();
+    workerConnected = true;
     stage = "create fixture";
     const fixture = await createFixture(owner, fixtureIds);
     fixtureOwned = true;
@@ -2294,14 +2310,12 @@ async function verify(target: VerificationTarget): Promise<void> {
     );
     if (stale.outcome !== "stale") fail();
     stage = "search workflow and receipt ingestion";
-    // This owner-only harness connection changes to the exact worker/web roles
-    // inside each transaction so both runtime grant boundaries are exercised.
     await verifySearchWorkflow(
       owner,
-      owner,
+      worker,
       fixtureIds,
       created,
-      true,
+      target.switchRuntimeRole,
     );
     stage = "complete first synthetic run";
     await migratorTransaction(owner, async () => {
@@ -2362,10 +2376,11 @@ async function verify(target: VerificationTarget): Promise<void> {
     stage = "ambiguous replacement and late settlement";
     await verifyAmbiguousReplacementAndLateSettlement(
       owner,
-      owner,
+      worker,
+      first,
       fixtureIds,
       replacementRun,
-      true,
+      target.switchRuntimeRole,
     );
     stage = "final evidence";
     exactEvidence(await evidence(owner, fixtureIds), {
@@ -2396,6 +2411,7 @@ async function verify(target: VerificationTarget): Promise<void> {
       ownerConnected ? owner.end().catch(() => (failed = true)) : undefined,
       firstConnected ? first.end().catch(() => (failed = true)) : undefined,
       secondConnected ? second.end().catch(() => (failed = true)) : undefined,
+      workerConnected ? worker.end().catch(() => (failed = true)) : undefined,
     ]);
     if (!target.dispose()) failed = true;
   }
