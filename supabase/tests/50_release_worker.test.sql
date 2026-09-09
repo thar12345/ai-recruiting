@@ -7,12 +7,12 @@ set local role provena_migrator;
 
 select ok(
   exists(select 1 from app.schema_revisions
-    where revision = '20260908060000' and minimum_runtime_revision = '20260907221500'),
+    where revision = '20260908060000' and minimum_runtime_revision = '20260908022000'),
   'recovery migration records the inherited runtime floor');
 
 select ok(
   exists(select 1 from app.schema_revisions
-    where revision = '20260908061000' and minimum_runtime_revision = '20260907221500'),
+    where revision = '20260908061000' and minimum_runtime_revision = '20260908022000'),
   'terminal settlement migration records the inherited runtime floor');
 
 select has_column(
