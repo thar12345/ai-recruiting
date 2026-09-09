@@ -256,7 +256,7 @@ export async function seedEnrichmentRecoveryFixture(
   const claim = claimed.rows[0]?.result;
   if (claim?.outcome !== "admitted") {
     throw new Error(
-      `Synthetic enrichment recovery claim was ${claim?.outcome ?? "missing"}.`,
+      `Synthetic enrichment recovery claim was ${claim?.outcome ?? "missing"}: ${JSON.stringify(claim)}.`,
     );
   }
   if (claim === undefined)
