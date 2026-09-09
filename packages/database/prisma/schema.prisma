@@ -1503,58 +1503,58 @@ model message_participants {
 }
 
 model messages {
-  id                                                                                    String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  conversation_id                                                                       String                     @db.Uuid
-  company_id                                                                            String?                    @db.Uuid
-  role_id                                                                               String?                    @db.Uuid
-  candidacy_id                                                                          String?                    @db.Uuid
-  person_id                                                                             String?                    @db.Uuid
+  id                                                                                    String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id                                                                       String                    @db.Uuid
+  company_id                                                                            String?                   @db.Uuid
+  role_id                                                                               String?                   @db.Uuid
+  candidacy_id                                                                          String?                   @db.Uuid
+  person_id                                                                             String?                   @db.Uuid
   channel                                                                               message_channel
   direction                                                                             message_direction
   sender_actor_kind                                                                     actor_kind
-  sender_member_id                                                                      String?                    @db.Uuid
-  sender_person_id                                                                      String?                    @db.Uuid
-  sender_external_actor_id                                                              String?                    @db.Uuid
-  sender_contact_method_id                                                              String?                    @db.Uuid
-  sender_sending_inbox_id                                                               String?                    @db.Uuid
-  sender_provider_connection_id                                                         String?                    @db.Uuid
+  sender_member_id                                                                      String?                   @db.Uuid
+  sender_person_id                                                                      String?                   @db.Uuid
+  sender_external_actor_id                                                              String?                   @db.Uuid
+  sender_contact_method_id                                                              String?                   @db.Uuid
+  sender_sending_inbox_id                                                               String?                   @db.Uuid
+  sender_provider_connection_id                                                         String?                   @db.Uuid
   subject                                                                               String?
   body_text                                                                             String
   body_html                                                                             String?
   external_message_id                                                                   String?
   external_parent_message_id                                                            String?
-  provider_connection_id                                                                String                     @db.Uuid
-  provider_mapping_id                                                                   String?                    @db.Uuid
-  webhook_inbox_id                                                                      String?                    @db.Uuid
+  provider_connection_id                                                                String                    @db.Uuid
+  provider_mapping_id                                                                   String?                   @db.Uuid
+  webhook_inbox_id                                                                      String?                   @db.Uuid
   delivery_status                                                                       String
-  accepted_at                                                                           DateTime?                  @db.Timestamptz(6)
-  sent_at                                                                               DateTime?                  @db.Timestamptz(6)
-  delivered_at                                                                          DateTime?                  @db.Timestamptz(6)
-  failed_at                                                                             DateTime?                  @db.Timestamptz(6)
-  occurred_at                                                                           DateTime                   @db.Timestamptz(6)
-  recorded_at                                                                           DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  raw_payload_retention_expires_at                                                      DateTime?                  @db.Timestamptz(6)
+  accepted_at                                                                           DateTime?                 @db.Timestamptz(6)
+  sent_at                                                                               DateTime?                 @db.Timestamptz(6)
+  delivered_at                                                                          DateTime?                 @db.Timestamptz(6)
+  failed_at                                                                             DateTime?                 @db.Timestamptz(6)
+  occurred_at                                                                           DateTime                  @db.Timestamptz(6)
+  recorded_at                                                                           DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  raw_payload_retention_expires_at                                                      DateTime?                 @db.Timestamptz(6)
   contact_safety_checks                                                                 contact_safety_checks[]
   message_delivery_events                                                               message_delivery_events[]
   message_drafts                                                                        message_drafts[]
   message_participants                                                                  message_participants[]
-  candidacies_messages_candidacy_id_person_idTocandidacies                              candidacies?               @relation("messages_candidacy_id_person_idTocandidacies", fields: [candidacy_id, person_id], references: [id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_candidacy_person_fkey")
-  candidacies_messages_candidacy_id_role_idTocandidacies                                candidacies?               @relation("messages_candidacy_id_role_idTocandidacies", fields: [candidacy_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_candidacy_role_fkey")
-  companies                                                                             companies?                 @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  roles                                                                                 roles?                     @relation(fields: [company_id, role_id], references: [company_id, id], onDelete: Restrict, onUpdate: NoAction, map: "messages_company_role_fkey")
-  conversations_messages_conversation_id_channel_provider_connection_idToconversations  conversations              @relation("messages_conversation_id_channel_provider_connection_idToconversations", fields: [conversation_id, channel, provider_connection_id], references: [id, channel, provider_connection_id], onUpdate: NoAction, map: "messages_conversation_id_fkey")
-  conversations_messages_conversation_id_company_id_role_id_candidacy_idToconversations conversations?             @relation("messages_conversation_id_company_id_role_id_candidacy_idToconversations", fields: [conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "messages_conversation_scope_fkey")
-  provider_connections_messages_provider_connection_idToprovider_connections            provider_connections       @relation("messages_provider_connection_idToprovider_connections", fields: [provider_connection_id], references: [id], onUpdate: NoAction)
-  provider_object_mappings                                                              provider_object_mappings?  @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "messages_provider_mapping_id_fkey")
-  contact_methods                                                                       contact_methods?           @relation(fields: [sender_contact_method_id, sender_person_id], references: [id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_sender_contact_method_id_fkey")
-  external_actors                                                                       external_actors?           @relation(fields: [sender_external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                                                                               members?                   @relation(fields: [sender_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  people                                                                                people?                    @relation(fields: [sender_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  provider_connections_messages_sender_provider_connection_idToprovider_connections     provider_connections?      @relation("messages_sender_provider_connection_idToprovider_connections", fields: [sender_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  sending_inboxes                                                                       sending_inboxes?           @relation(fields: [sender_sending_inbox_id, company_id, provider_connection_id], references: [id, company_id, provider_connection_id], onUpdate: NoAction, map: "messages_sender_sending_inbox_id_fkey")
-  webhook_inbox                                                                         webhook_inbox?             @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "messages_webhook_inbox_id_fkey")
+  candidacies_messages_candidacy_id_person_idTocandidacies                              candidacies?              @relation("messages_candidacy_id_person_idTocandidacies", fields: [candidacy_id, person_id], references: [id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_candidacy_person_fkey")
+  candidacies_messages_candidacy_id_role_idTocandidacies                                candidacies?              @relation("messages_candidacy_id_role_idTocandidacies", fields: [candidacy_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_candidacy_role_fkey")
+  companies                                                                             companies?                @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  roles                                                                                 roles?                    @relation(fields: [company_id, role_id], references: [company_id, id], onDelete: Restrict, onUpdate: NoAction, map: "messages_company_role_fkey")
+  conversations_messages_conversation_id_channel_provider_connection_idToconversations  conversations             @relation("messages_conversation_id_channel_provider_connection_idToconversations", fields: [conversation_id, channel, provider_connection_id], references: [id, channel, provider_connection_id], onUpdate: NoAction, map: "messages_conversation_id_fkey")
+  conversations_messages_conversation_id_company_id_role_id_candidacy_idToconversations conversations?            @relation("messages_conversation_id_company_id_role_id_candidacy_idToconversations", fields: [conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "messages_conversation_scope_fkey")
+  provider_connections_messages_provider_connection_idToprovider_connections            provider_connections      @relation("messages_provider_connection_idToprovider_connections", fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  provider_object_mappings                                                              provider_object_mappings? @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "messages_provider_mapping_id_fkey")
+  contact_methods                                                                       contact_methods?          @relation(fields: [sender_contact_method_id, sender_person_id], references: [id, person_id], onDelete: Restrict, onUpdate: NoAction, map: "messages_sender_contact_method_id_fkey")
+  external_actors                                                                       external_actors?          @relation(fields: [sender_external_actor_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                                                                               members?                  @relation(fields: [sender_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  people                                                                                people?                   @relation(fields: [sender_person_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_connections_messages_sender_provider_connection_idToprovider_connections     provider_connections?     @relation("messages_sender_provider_connection_idToprovider_connections", fields: [sender_provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sending_inboxes                                                                       sending_inboxes?          @relation(fields: [sender_sending_inbox_id, company_id, provider_connection_id], references: [id, company_id, provider_connection_id], onUpdate: NoAction, map: "messages_sender_sending_inbox_id_fkey")
+  webhook_inbox                                                                         webhook_inbox?            @relation(fields: [webhook_inbox_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "messages_webhook_inbox_id_fkey")
   replies                                                                               replies?
-  sequence_step_executions                                                              sequence_step_executions[]
+  sequence_step_executions                                                              sequence_step_executions?
 
   @@unique([provider_connection_id, channel, external_message_id], map: "messages_external_message_key", where: raw("(external_message_id IS NOT NULL)"))
   @@unique([id, company_id, person_id], map: "messages_id_company_person_key")
@@ -2388,6 +2388,7 @@ model sequence_step_executions {
   provider_object_mappings    provider_object_mappings?    @relation(fields: [provider_mapping_id, provider_connection_id], references: [id, provider_connection_id], onUpdate: NoAction, map: "sequence_step_executions_provider_mapping_id_fkey")
 
   @@unique([sequence_enrollment_id, campaign_step_id, attempt_number], map: "sequence_step_executions_enrollment_step_attempt_key")
+  @@unique([message_id, provider_connection_id, channel, candidacy_id], map: "sequence_step_executions_message_key")
   @@index([sequence_enrollment_id, campaign_step_id], map: "sequence_step_executions_enrollment_step_idx")
   @@index([status, scheduled_for], map: "sequence_step_executions_status_scheduled_idx")
   @@schema("app")
@@ -2954,6 +2955,7 @@ model sending_observations {
   webhook_inbox_id           String?                  @db.Uuid
   provider_resource_type     String?
   provider_resource_id       String?
+  provider_step_ordinal      Int?
   occurred_at                DateTime                 @db.Timestamptz(6)
   resource_created_at        DateTime?                @db.Timestamptz(6)
   received_at                DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)

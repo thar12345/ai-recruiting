@@ -117,7 +117,7 @@ select ok(
     'finalize_webhook_delivery(uuid,uuid,text,timestamptz)',
     'record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz)',
     'find_enrollment_for_webhook(uuid,uuid,text,uuid)',
-    'record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid)',
+    'record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer)',
     'mark_sending_observation_applied(uuid,timestamptz)',
     'ensure_enrollment_conversation(uuid,uuid)',
     'bind_sending_conversation_thread(uuid,text,uuid)',

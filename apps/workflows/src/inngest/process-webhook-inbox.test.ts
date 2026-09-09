@@ -269,6 +269,7 @@ describe("process webhook inbox", () => {
     expect(database.observations[0]).toMatchObject({
       kind: "send",
       sequenceEnrollmentId: enrollmentId,
+      stepOrdinal: 1,
       webhookInboxId: inboxId,
     });
     expect(database.finalized).toEqual([
@@ -318,7 +319,7 @@ describe("process webhook inbox", () => {
     ]);
   });
 
-  it("keeps an unresolved nullable-identity bounce durable without invalidating", async () => {
+  it("retries an unresolved nullable-identity bounce without invalidating", async () => {
     database.deliveries = [
       claimed({
         eventType: "email_bounced",
@@ -329,14 +330,22 @@ describe("process webhook inbox", () => {
 
     const result = await run();
 
-    expect(result.result).toMatchObject({ applied: 1 });
+    expect(result.result).toMatchObject({ retried: 1 });
     expect(database.invalidations).toEqual([]);
     expect(database.markers).toEqual([]);
-    expect(database.finalized).toEqual([
-      { claimToken, id: inboxId, now, outcome: "applied" },
+    expect(database.finalized).toEqual([]);
+    expect(database.failures).toEqual([
+      {
+        claimToken,
+        deadLetter: false,
+        errorCode: "bounce_message_unresolved",
+        id: inboxId,
+        nextAttemptAt: new Date("2026-09-09T08:00:06.000Z"),
+        now,
+      },
     ]);
     expect(telemetry[0]).toMatchObject({
-      outcome: "applied",
+      outcome: "retry_scheduled",
       reason_code: "bounce_message_unresolved",
     });
   });
@@ -359,6 +368,37 @@ describe("process webhook inbox", () => {
       reasonCode: "bounce_observation_mismatch",
       subjectId: inboxId,
       subjectType: "webhook_inbox",
+      type: "provider_failure",
+    });
+  });
+
+  it("keeps global bounce invalidation and raises deduplicated mismatch evidence", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "email_bounced",
+        payload: payload("email_bounced"),
+      }),
+    ];
+    const invalidation = database.invalidationAnswer;
+    if (!("applicationId" in invalidation))
+      throw new Error("Expected attributable fixture");
+    database.invalidationAnswer = {
+      ...invalidation,
+      outcome: "selection_mismatch",
+    };
+
+    const result = await run();
+
+    expect(result.result).toMatchObject({ applied: 1 });
+    expect(database.invalidations).toHaveLength(1);
+    expect(database.markers).toEqual([
+      { now: "2026-09-09T08:00:01.000Z", observationId },
+    ]);
+    expect(database.alerts).toContainEqual({
+      dedupeKey: `bounce_invalidation_mismatch:${applicationId}`,
+      reasonCode: "invalidation_mismatch",
+      subjectId: deliveryEventId,
+      subjectType: "provider_effect",
       type: "provider_failure",
     });
   });

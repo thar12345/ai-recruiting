@@ -122,6 +122,7 @@ create table app.sending_observations (
   webhook_inbox_id uuid,
   provider_resource_type text,
   provider_resource_id text,
+  provider_step_ordinal integer,
   -- Occurrence, resource creation and receipt are three different times and are
   -- kept apart on purpose: actual-day counting reads occurrence, and paging
   -- through provider history reads creation chronology.
@@ -161,6 +162,9 @@ create table app.sending_observations (
     source in ('webhook', 'reconcile')) is true),
   constraint sending_observations_evidence_sha_check check (
     evidence_sha256 ~ '^[0-9a-f]{64}$'),
+  constraint sending_observations_step_ordinal_check check ((
+    provider_step_ordinal is null
+      or provider_step_ordinal between 0 and 10000) is true),
   -- A webhook-sourced fact must name the delivery it came from. Without this a
   -- fact could claim webhook provenance with no protected evidence behind it.
   constraint sending_observations_webhook_evidence_check check ((
@@ -237,11 +241,13 @@ begin
   end if;
   if (old.id, old.provider_connection_id, old.provider, old.kind, old.source,
       old.webhook_inbox_id, old.provider_resource_type, old.provider_resource_id,
+      old.provider_step_ordinal,
       old.occurred_at, old.resource_created_at, old.received_at,
       old.evidence_sha256, old.correlation_id)
      is distinct from
      (new.id, new.provider_connection_id, new.provider, new.kind, new.source,
       new.webhook_inbox_id, new.provider_resource_type, new.provider_resource_id,
+      new.provider_step_ordinal,
       new.occurred_at, new.resource_created_at, new.received_at,
       new.evidence_sha256, new.correlation_id) then
     raise exception using errcode = '55000',
@@ -287,6 +293,13 @@ alter table app.message_delivery_events
 create unique index message_delivery_events_observation_key
   on app.message_delivery_events (sending_observation_id)
   where sending_observation_id is not null;
+
+-- One outbound message is one execution. The procedural checks give callers a
+-- named conflict; this database invariant also closes the concurrent insert
+-- race between attribution and bounce-first reduction.
+create unique index sequence_step_executions_message_key
+  on app.sequence_step_executions (
+    message_id, provider_connection_id, channel, candidacy_id);
 
 comment on column app.message_delivery_events.sending_observation_id is
   'The observation this delivery evidence was reduced from. Null for a row written before observations existed, or by a path that has none.';
@@ -856,7 +869,8 @@ create function private.record_sending_observation(
   p_evidence_sha256 text,
   p_sequence_enrollment_id uuid,
   p_conflict_reason text,
-  p_correlation_id uuid)
+  p_correlation_id uuid,
+  p_provider_step_ordinal integer default null)
 returns table (outcome text, observation_id uuid, application_state text)
 language plpgsql security definer set search_path = '' as $function$
 declare
@@ -864,6 +878,8 @@ declare
   existing app.sending_observations;
   resolved_association text;
   resolved_application text;
+  resolved_campaign_version_id uuid;
+  resolved_execution_id uuid;
   new_id uuid := pg_catalog.gen_random_uuid();
 begin
   select connection.provider into connection_provider
@@ -901,16 +917,61 @@ begin
     resolved_application := 'pending';
   end if;
 
+  -- The provider ordinal is evidence only when the enrollment's frozen release
+  -- serialization maps it to exactly one source step and exactly one execution.
+  -- Current campaign pointers are deliberately absent from this join.
+  if resolved_association = 'attributed' and p_provider_step_ordinal is not null then
+    select (pg_catalog.array_agg(matched.campaign_version_id))[1],
+      (pg_catalog.array_agg(matched.execution_id))[1]
+      into resolved_campaign_version_id, resolved_execution_id
+    from (
+      select enrollment.campaign_version_id,
+        execution.id as execution_id
+      from app.sequence_enrollments as enrollment
+      inner join app.send_release_batches as batch
+        on batch.id = enrollment.release_batch_id
+      inner join app.provider_campaign_serializations as serialization
+        on serialization.id = batch.serialization_id
+       and serialization.source_version_id = enrollment.campaign_version_id
+       and serialization.acknowledged_at is not null
+      cross join lateral pg_catalog.jsonb_array_elements(
+        serialization.step_mapping_json) as mapping(value)
+      inner join app.campaign_steps as step
+        on step.id = case
+          when mapping.value->>'sourceStepId'
+            ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+          then (mapping.value->>'sourceStepId')::uuid end
+       and step.campaign_version_id = enrollment.campaign_version_id
+       and step.position = case
+         when mapping.value->>'sourcePosition' ~ '^[0-9]+$'
+         then (mapping.value->>'sourcePosition')::integer end
+      inner join app.sequence_step_executions as execution
+        on execution.sequence_enrollment_id = enrollment.id
+       and execution.campaign_version_id = enrollment.campaign_version_id
+       and execution.campaign_step_id = step.id
+      where enrollment.id = p_sequence_enrollment_id
+        and mapping.value->>'position' ~ '^[0-9]+$'
+        and mapping.value->>'sourcePosition' ~ '^[0-9]+$'
+        and mapping.value->>'sourceStepId'
+          ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+        and (mapping.value->>'position')::integer = p_provider_step_ordinal
+    ) as matched
+    having pg_catalog.count(*) = 1;
+  end if;
+
   insert into app.sending_observations (
     id, provider_connection_id, provider, kind, source, webhook_inbox_id,
     provider_resource_type, provider_resource_id, occurred_at, resource_created_at,
-    evidence_sha256, association_state, sequence_enrollment_id, conflict_reason,
-    application_state, correlation_id)
+    provider_step_ordinal, evidence_sha256, association_state,
+    sequence_enrollment_id, campaign_version_id, sequence_step_execution_id,
+    conflict_reason, application_state, correlation_id)
   values (
     new_id, p_provider_connection_id, connection_provider, p_kind, p_source,
     p_webhook_inbox_id, p_provider_resource_type, p_provider_resource_id,
-    p_occurred_at, p_resource_created_at, p_evidence_sha256, resolved_association,
+    p_occurred_at, p_resource_created_at, p_provider_step_ordinal,
+    p_evidence_sha256, resolved_association,
     case when resolved_association = 'attributed' then p_sequence_enrollment_id end,
+    resolved_campaign_version_id, resolved_execution_id,
     case when resolved_association = 'conflict' then p_conflict_reason end,
     resolved_application, p_correlation_id);
 
@@ -993,13 +1054,27 @@ declare
 begin
   select * into observation_row
   from app.sending_observations as observation
-  where observation.id = p_observation_id
-  for update;
+  where observation.id = p_observation_id;
 
   if not found then
     return query select 'not_found'::text;
     return;
   end if;
+
+  select * into execution_row
+  from app.sequence_step_executions as execution
+  where execution.id = p_sequence_step_execution_id;
+
+  if execution_row.id is not null then
+    perform 1 from app.sequence_enrollments
+      where id = execution_row.sequence_enrollment_id for update;
+    perform 1 from app.sequence_step_executions
+      where id = p_sequence_step_execution_id for update;
+  end if;
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
 
   -- Stated by the command rather than left to the execution-link check
   -- constraint, so the caller gets a named outcome instead of an error whose
@@ -1022,8 +1097,7 @@ begin
 
   select * into execution_row
   from app.sequence_step_executions as execution
-  where execution.id = p_sequence_step_execution_id
-  for update;
+  where execution.id = p_sequence_step_execution_id;
 
   -- The execution has to belong to the enrollment the fact is attributed to and
   -- to the version being bound. An execution from another enrollment would
@@ -1660,6 +1734,9 @@ declare
   enrollment_row app.sequence_enrollments;
   successor_row app.sequence_enrollments;
   candidacy_role_id uuid;
+  campaign_id uuid;
+  sending_domain_id uuid;
+  successor_id uuid;
   conversation_result record;
   existing_event app.message_delivery_events;
   adopted_message app.messages;
@@ -1668,10 +1745,11 @@ declare
   target_execution_id uuid;
   new_event_id uuid := pg_catalog.gen_random_uuid();
 begin
+  -- Discover identifiers without locks, then take every required rank in the
+  -- shared order. Predicates are re-read after the complete lock set exists.
   select * into observation_row
   from app.sending_observations as observation
-  where observation.id = p_observation_id
-  for update;
+  where observation.id = p_observation_id;
 
   if not found then
     return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
@@ -1679,10 +1757,6 @@ begin
     return;
   end if;
 
-  -- Instantly is not observed to distinguish soft from hard, and §4·H2 treats
-  -- every `email_bounced` as hard, so this is the writer's refusal rather than a
-  -- soft-bounce feature: it is what keeps an observation that establishes no
-  -- permanent failure from ever reaching Enrichment's invalidation.
   if observation_row.kind <> 'hard_bounce' then
     return query select 'severity_unestablished'::text, null::uuid, null::uuid,
       null::uuid, null::uuid, null::timestamptz;
@@ -1702,14 +1776,62 @@ begin
     return;
   end if;
 
-  select * into enrollment_row
+  select enrollment.* into enrollment_row
   from app.sequence_enrollments as enrollment
-  where enrollment.id = observation_row.sequence_enrollment_id
-  for update;
+  where enrollment.id = observation_row.sequence_enrollment_id;
 
   if not found then
     return query select 'not_found'::text, null::uuid, null::uuid, null::uuid,
       null::uuid, null::timestamptz;
+    return;
+  end if;
+
+  select candidacy.role_id into candidacy_role_id
+  from app.candidacies as candidacy where candidacy.id = enrollment_row.candidacy_id;
+  select member.campaign_id into campaign_id
+  from app.campaign_memberships as member
+  where member.id = enrollment_row.campaign_membership_id;
+  select inbox.sending_domain_id into sending_domain_id
+  from app.sending_inboxes as inbox where inbox.id = enrollment_row.sending_inbox_id;
+
+  select successor.id into successor_id
+  from app.sequence_enrollments as successor
+  where successor.campaign_membership_id = enrollment_row.campaign_membership_id
+    and successor.channel = enrollment_row.channel
+    and successor.id <> enrollment_row.id
+    and successor.status in ('pending', 'active', 'stopping', 'paused')
+    and successor.contact_method_id = enrollment_row.contact_method_id;
+
+  perform 1 from app.companies where id = enrollment_row.company_id for share;
+  perform 1 from app.roles where id = candidacy_role_id for key share;
+  perform 1 from app.campaigns where id = campaign_id for key share;
+  perform 1 from app.people where id = enrollment_row.person_id for no key update;
+  perform 1 from app.sending_domains where id = sending_domain_id for key share;
+  perform 1 from app.sending_inboxes where id = enrollment_row.sending_inbox_id for key share;
+  perform 1 from app.candidacies where id = enrollment_row.candidacy_id for key share;
+  perform 1 from app.contact_methods where id = enrollment_row.contact_method_id for key share;
+  perform 1 from app.campaign_memberships
+    where id = enrollment_row.campaign_membership_id for key share;
+  perform 1 from app.sequence_enrollments as locked_enrollment
+    where locked_enrollment.id = enrollment_row.id
+       or locked_enrollment.id = successor_id
+    order by locked_enrollment.id for update;
+  perform 1 from app.sequence_step_executions as locked_execution
+    where locked_execution.sequence_enrollment_id = enrollment_row.id
+       or locked_execution.sequence_enrollment_id = successor_id
+    order by locked_execution.id for update;
+
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = observation_row.sequence_enrollment_id;
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+
+  if observation_row.sequence_enrollment_id is distinct from enrollment_row.id then
+    return query select 'observation_mismatch'::text, null::uuid, null::uuid,
+      null::uuid, null::uuid, null::timestamptz;
     return;
   end if;
 
@@ -1727,94 +1849,119 @@ begin
     return;
   end if;
 
-  select candidacy.role_id into candidacy_role_id
-  from app.candidacies as candidacy
-  where candidacy.id = enrollment_row.candidacy_id;
+  -- Exact settled execution evidence wins and is never replaced by a temporal
+  -- guess. A linked message must remain in the observation's recipient scope.
+  if observation_row.sequence_step_execution_id is not null then
+    select execution.id, execution.message_id
+      into target_execution_id, target_message_id
+    from app.sequence_step_executions as execution
+    where execution.id = observation_row.sequence_step_execution_id
+      and execution.sequence_enrollment_id = enrollment_row.id
+      and execution.campaign_version_id = observation_row.campaign_version_id;
+    if target_execution_id is null then
+      return query select 'execution_unresolved'::text, null::uuid, null::uuid,
+        null::uuid, enrollment_row.id, observation_row.occurred_at;
+      return;
+    end if;
+  end if;
 
-  -- One physical send, one outbound row. The mirror of the send reducer's rule:
-  -- that one adopts the shape only this command produces, and this one adopts
-  -- the shape only that command produces — an outbound message carrying a `sent`
-  -- delivery event and no `bounced` one.
-  --
-  -- Exact provider-message or settled-execution evidence wins. Otherwise the
-  -- latest clean send at or before the provider occurrence is the only safe
-  -- temporal attribution: a webhook may arrive after a later step was sent.
-  -- Equal-time candidates remain unresolved rather than depending on UUID
-  -- ordering.
-  select message.* into adopted_message
-  from app.messages as message
-  where message.person_id = enrollment_row.person_id
-    and message.candidacy_id = enrollment_row.candidacy_id
-    and message.direction = 'outbound'
-    and message.channel = enrollment_row.channel
-    and message.provider_connection_id = enrollment_row.provider_connection_id
-    and message.occurred_at <= observation_row.occurred_at
-    and (
-      (observation_row.provider_resource_type = 'email'
-        and observation_row.provider_resource_id is not null
-        and message.external_message_id = observation_row.provider_resource_id)
-      or (observation_row.sequence_step_execution_id is not null and exists (
-        select 1 from app.sequence_step_executions as linked
-        where linked.id = observation_row.sequence_step_execution_id
-          and linked.message_id = message.id
-          and linked.sequence_enrollment_id = enrollment_row.id))
-      or (observation_row.provider_resource_type is distinct from 'email'
-        and observation_row.sequence_step_execution_id is null))
-    and exists (select 1 from app.message_delivery_events as sent
-      where sent.message_id = message.id and sent.status = 'sent')
-    and not exists (select 1 from app.message_delivery_events as bounced
-      where bounced.message_id = message.id and bounced.status = 'bounced')
-  order by message.occurred_at desc, message.id
-  limit 1
-  for update;
-
-  if adopted_message.id is not null then
-    select pg_catalog.count(*)::integer into candidate_count
+  -- Exact external identity proves the message when the provider supplies it.
+  -- Its absence is valid: the observed Instantly payload usually has no email id.
+  if observation_row.provider_resource_type = 'email'
+    and observation_row.provider_resource_id is not null then
+    select message.* into adopted_message
     from app.messages as message
+    where message.provider_connection_id = enrollment_row.provider_connection_id
+      and message.channel = enrollment_row.channel
+      and message.external_message_id = observation_row.provider_resource_id
+    for update;
+    if adopted_message.id is not null then
+      if adopted_message.person_id is distinct from enrollment_row.person_id
+        or adopted_message.candidacy_id is distinct from enrollment_row.candidacy_id
+        or adopted_message.direction <> 'outbound' then
+        return query select 'message_unresolved'::text, null::uuid, null::uuid,
+          null::uuid, enrollment_row.id, observation_row.occurred_at;
+        return;
+      end if;
+      if target_message_id is not null
+        and target_message_id is distinct from adopted_message.id then
+        return query select 'observation_mismatch'::text, null::uuid, null::uuid,
+          null::uuid, enrollment_row.id, observation_row.occurred_at;
+        return;
+      end if;
+      target_message_id := adopted_message.id;
+    end if;
+  end if;
+
+  if target_message_id is not null then
+    select message.* into adopted_message
+    from app.messages as message
+    where message.id = target_message_id
+    for update;
+    if adopted_message.id is null
+      or adopted_message.person_id is distinct from enrollment_row.person_id
+      or adopted_message.candidacy_id is distinct from enrollment_row.candidacy_id
+      or adopted_message.provider_connection_id
+           is distinct from enrollment_row.provider_connection_id
+      or adopted_message.channel is distinct from enrollment_row.channel
+      or adopted_message.direction <> 'outbound'
+      or (observation_row.provider_resource_type = 'email'
+        and adopted_message.external_message_id is not null
+        and adopted_message.external_message_id
+          is distinct from observation_row.provider_resource_id) then
+      return query select 'message_unresolved'::text, null::uuid, null::uuid,
+        null::uuid, enrollment_row.id, observation_row.occurred_at;
+      return;
+    end if;
+    if observation_row.provider_resource_type = 'email' then
+      update app.messages
+      set external_message_id = observation_row.provider_resource_id
+      where id = target_message_id and external_message_id is null;
+    end if;
+  end if;
+
+  -- Without exact identity, adoption is permitted only when there is exactly one
+  -- clean sent candidate already linked to this enrollment. Timestamps constrain
+  -- eligibility but never choose among multiple candidates.
+  if target_message_id is null
+    and observation_row.provider_resource_type is distinct from 'email' then
+    select pg_catalog.count(*)::integer,
+      (pg_catalog.array_agg(message.id order by message.id))[1],
+      (pg_catalog.array_agg(execution.id order by execution.id))[1]
+      into candidate_count, target_message_id, target_execution_id
+    from app.messages as message
+    inner join app.sequence_step_executions as execution
+      on execution.message_id = message.id
+     and execution.sequence_enrollment_id = enrollment_row.id
     where message.person_id = enrollment_row.person_id
       and message.candidacy_id = enrollment_row.candidacy_id
       and message.direction = 'outbound'
       and message.channel = enrollment_row.channel
       and message.provider_connection_id = enrollment_row.provider_connection_id
-      and message.occurred_at = adopted_message.occurred_at
-      and (
-        (observation_row.provider_resource_type = 'email'
-          and observation_row.provider_resource_id is not null
-          and message.external_message_id = observation_row.provider_resource_id)
-        or (observation_row.sequence_step_execution_id is not null and exists (
-          select 1 from app.sequence_step_executions as linked
-          where linked.id = observation_row.sequence_step_execution_id
-            and linked.message_id = message.id
-            and linked.sequence_enrollment_id = enrollment_row.id))
-        or (observation_row.provider_resource_type is distinct from 'email'
-          and observation_row.sequence_step_execution_id is null))
+      and message.occurred_at <= observation_row.occurred_at
       and exists (select 1 from app.message_delivery_events as sent
         where sent.message_id = message.id and sent.status = 'sent')
       and not exists (select 1 from app.message_delivery_events as bounced
         where bounced.message_id = message.id and bounced.status = 'bounced');
+    if candidate_count > 1 then
+      return query select 'message_unresolved'::text, null::uuid, null::uuid,
+        null::uuid, enrollment_row.id, observation_row.occurred_at;
+      return;
+    end if;
   end if;
 
-  if candidate_count > 1 then
-    return query select 'message_unresolved'::text, null::uuid, null::uuid,
-      null::uuid, enrollment_row.id, observation_row.occurred_at;
-    return;
-  elsif adopted_message.id is null
-    and observation_row.provider_resource_type = 'email'
-    and observation_row.provider_resource_id is not null
-  then
-    return query select 'message_unresolved'::text, null::uuid, null::uuid,
-      null::uuid, enrollment_row.id, observation_row.occurred_at;
-    return;
-  end if;
-
-  if adopted_message.id is not null then
-    target_message_id := adopted_message.id;
-
-    select execution.id into target_execution_id
+  if target_message_id is not null and target_execution_id is null then
+    select pg_catalog.count(*)::integer,
+      (pg_catalog.array_agg(execution.id order by execution.id))[1]
+      into candidate_count, target_execution_id
     from app.sequence_step_executions as execution
-    where execution.message_id = adopted_message.id
-      and execution.sequence_enrollment_id = enrollment_row.id
-    limit 1;
+    where execution.message_id = target_message_id
+      and execution.sequence_enrollment_id = enrollment_row.id;
+    if candidate_count > 1 then
+      return query select 'execution_unresolved'::text, null::uuid, null::uuid,
+        null::uuid, enrollment_row.id, observation_row.occurred_at;
+      return;
+    end if;
   end if;
 
   -- The link, and the provisional message when the bounce beat its own send.
@@ -1826,31 +1973,23 @@ begin
   -- a bad fixture. The spike observed the two events six seconds apart, so this
   -- is the ordinary ordering rather than a race.
   --
-  -- Any execution of this enrollment satisfies the link. Enrichment's join
-  -- reaches the address through `sequence_enrollments.contact_method_id` rather
-  -- than through the execution, and constrains no execution status; the
-  -- message-required check demands a link only of a `sent`, `delivered` or
-  -- `bounced` row, so a `scheduled` one may carry it.
+  -- Exact serialized step evidence may already have settled the execution. If
+  -- not, a single eligible execution is safe to link; multiple candidates stay
+  -- unresolved rather than inventing sent-history attribution.
   if target_execution_id is null then
-    select execution.id into target_execution_id
+    select pg_catalog.count(*)::integer,
+      (pg_catalog.array_agg(execution.id order by execution.id))[1]
+      into candidate_count, target_execution_id
     from app.sequence_step_executions as execution
     where execution.sequence_enrollment_id = enrollment_row.id
       and execution.message_id is null
       and (observation_row.sequence_step_execution_id is null
-        or execution.id = observation_row.sequence_step_execution_id)
-    order by execution.scheduled_for, execution.id
-    limit 1;
+        or execution.id = observation_row.sequence_step_execution_id);
 
-    if observation_row.sequence_step_execution_id is null then
-      select pg_catalog.count(*)::integer into candidate_count
-      from app.sequence_step_executions as execution
-      where execution.sequence_enrollment_id = enrollment_row.id
-        and execution.message_id is null;
-      if candidate_count > 1 then
-        return query select 'execution_unresolved'::text, null::uuid, null::uuid,
-          null::uuid, enrollment_row.id, observation_row.occurred_at;
-        return;
-      end if;
+    if candidate_count > 1 then
+      return query select 'execution_unresolved'::text, null::uuid, null::uuid,
+        null::uuid, enrollment_row.id, observation_row.occurred_at;
+      return;
     end if;
 
     -- Local release history can be behind the provider, so a bounce for an
@@ -1891,11 +2030,26 @@ begin
         enrollment_row.provider_connection_id, '',
         enrollment_row.provider_connection_id, observation_row.webhook_inbox_id,
         'bounced', observation_row.occurred_at);
+
+      if observation_row.provider_resource_type = 'email' then
+        update app.messages
+        set external_message_id = observation_row.provider_resource_id
+        where id = target_message_id;
+      end if;
     end if;
 
     update app.sequence_step_executions as execution
     set message_id = target_message_id
-    where execution.id = target_execution_id;
+    where execution.id = target_execution_id
+      and execution.message_id is null;
+
+    if not found and not exists (
+      select 1 from app.sequence_step_executions
+      where id = target_execution_id and message_id = target_message_id) then
+      return query select 'observation_mismatch'::text, null::uuid, null::uuid,
+        null::uuid, enrollment_row.id, observation_row.occurred_at;
+      return;
+    end if;
   end if;
 
   insert into app.message_delivery_events (
@@ -2793,7 +2947,7 @@ revoke all privileges on function
   private.finalize_webhook_delivery(uuid,uuid,text,timestamptz),
   private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz),
   private.find_enrollment_for_webhook(uuid,uuid,text,uuid),
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid),
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer),
   private.mark_sending_observation_applied(uuid,timestamptz),
   private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
@@ -2837,7 +2991,7 @@ grant execute on function
   private.find_enrollment_for_webhook(uuid,uuid,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid)
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer)
   to provena_worker;
 grant execute on function
   private.mark_sending_observation_applied(uuid,timestamptz)

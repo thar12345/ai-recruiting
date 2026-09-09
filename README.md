@@ -452,7 +452,11 @@ content identity and IDs-only process intent atomically. The global
 five-minute fenced claim and a one-minute recovery trigger. It records known
 facts as pending observations for their feature-owned consumers, finalizes
 informational and unknown events without mutation, and preserves unmatched
-identity as content-free operator evidence. The first authenticated callback
+identity as content-free operator evidence. Its hard-bounce consumer preserves
+exact provider/frozen-step attribution, retries ambiguity before finalization,
+and globally invalidates the attributable email address through Contact
+Enrichment. Selection/status mismatch retains that invalidation and raises
+deduplicated operator evidence; no bounce creates suppression. The first authenticated callback
 latches the connection's non-secret workspace identity, and
 `redact-webhook-payloads-v1` removes retained raw payload content in bounded
 hourly batches after thirty days. It creates no provider subscription, calls no

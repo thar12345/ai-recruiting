@@ -177,6 +177,7 @@ async function processOne(
     providerResourceId: providerResource.id,
     providerResourceType: providerResource.type,
     sequenceEnrollmentId: route.sequenceEnrollmentId,
+    stepOrdinal: parsed.value.stepOrdinal,
     webhookInboxId: delivery.id,
   });
 
@@ -200,6 +201,7 @@ async function processOne(
         evidence: database,
         invalidation: database,
         observations: database,
+        operator: database,
       },
       {
         correlationId: delivery.correlationId,
@@ -229,15 +231,22 @@ async function processOne(
       };
     }
     if (reduction.outcome === "pending_consumer") {
-      const finalized = await database.finalizeSendingWebhook({
-        claimToken: delivery.claimToken,
-        id: delivery.id,
+      const outcome = await failDelivery(
+        database,
+        delivery,
         now,
-        outcome: "applied",
-      });
-      return finalized === "claim_lost"
-        ? { reasonCode: "webhook_claim_lost", summary: "claimLost" }
-        : { reasonCode: reduction.reasonCode, summary: "applied" };
+        reduction.reasonCode,
+        false,
+      );
+      return {
+        reasonCode: reduction.reasonCode,
+        summary:
+          outcome === "claim_lost"
+            ? "claimLost"
+            : outcome === "dead_lettered"
+              ? "deadLettered"
+              : "retried",
+      };
     }
   }
 

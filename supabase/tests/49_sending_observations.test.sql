@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(223);
+select plan(225);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1819,7 +1819,8 @@ create function pg_temp.bounce_obs(
   p_seed text,
   p_kind text,
   p_execution_id uuid default null,
-  p_occurred_at timestamptz default (now() - interval '5 minutes'))
+  p_occurred_at timestamptz default (now() - interval '5 minutes'),
+  p_step_ordinal integer default null)
 returns void language plpgsql as $fn$
 declare
   recorded_id uuid;
@@ -1831,7 +1832,7 @@ begin
     'provider-campaign-' || p_slot::text,
     p_occurred_at, null, pg_temp.sha(p_seed),
     (select enrollment_id from ob_slot where slot = p_slot), null,
-    '49000000-0000-4000-8000-000000000900') as recorded;
+    '49000000-0000-4000-8000-000000000900', p_step_ordinal) as recorded;
   insert into ob_obs values (p_label, recorded_id);
   if p_execution_id is not null then
     perform *
@@ -1842,7 +1843,7 @@ begin
   end if;
 end
 $fn$;
-grant execute on function pg_temp.bounce_obs(text, integer, text, text, uuid, timestamptz)
+grant execute on function pg_temp.bounce_obs(text, integer, text, text, uuid, timestamptz, integer)
   to provena_worker;
 
 -- Slot 5 is untouched by everything above, so it is where the bounce-first
@@ -1852,6 +1853,51 @@ select pg_temp.ob_slot(5, pg_temp.ob(20), pg_temp.ob(9005), 'lead.five@example.t
 -- fixture built after the opening block would otherwise never be checked at all.
 set constraints all immediate;
 set constraints all deferred;
+
+insert into app.provider_campaign_transitions(
+  id, provider_campaign_id, campaign_id, role_id, company_id, kind, step,
+  state, desired_generation, request_hash, inputs_json, settled_at)
+select pg_temp.ob(8501), slot.provider_campaign_id, slot.campaign_id,
+  slot.role_id, pg_temp.ob(20), 'resume', 'serialise', 'done', 1,
+  pg_catalog.repeat('8',64), '{"schemaVersion":1}', now()
+from ob_slot as slot where slot.slot=5;
+insert into app.provider_campaign_serializations(
+  id, provider_campaign_id, campaign_id, transition_id, source_version_id,
+  payload_hash, step_mapping_json, desired_generation, requested_at, acknowledged_at)
+select pg_temp.ob(8502), slot.provider_campaign_id, slot.campaign_id,
+  pg_temp.ob(8501), slot.version_id, pg_catalog.repeat('9',64),
+  (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+      'position', step.position, 'providerDelay', step.day_offset,
+      'sourceStepId', step.id, 'sourcePosition', step.position)
+      order by step.position)
+   from app.campaign_steps as step
+   where step.campaign_version_id=slot.version_id),
+  1, now(), now()
+from ob_slot as slot where slot.slot=5;
+insert into app.mailbox_send_ledger(
+  company_id,sending_inbox_id,policy_day,policy_snapshot_json,send_time_zone,
+  window_start_at,window_end_at,total_allowance,ramp_day,sent_count)
+select pg_temp.ob(20),slot.inbox_id,current_date,
+  '{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,"minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,"rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"UTC","weekdays":[1,2,3,4,5,6,7],"windowStartMinute":0,"windowEndMinute":1439},"releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,"rateMinimumSends":50}',
+  'UTC',date_trunc('day',now()),date_trunc('day',now())+interval '23 hours 59 minutes',
+  10,1,0
+from ob_slot as slot where slot.slot=5;
+insert into app.send_release_batches(
+  id,company_id,role_id,campaign_id,campaign_version_id,provider_campaign_id,
+  sending_inbox_id,ledger_day,run_id,slot_key,request_hash,serialization_id,
+  desired_generation,sender_inputs_json,policy_snapshot_json,frozen_member_count,
+  excluded_json,state,correlation_id,settled_at)
+select pg_temp.ob(8503),pg_temp.ob(20),slot.role_id,slot.campaign_id,slot.version_id,
+  slot.provider_campaign_id,slot.inbox_id,current_date,pg_temp.ob(8504),'bounce-step',
+  pg_catalog.repeat('a',64),pg_temp.ob(8502),1,'{}',ledger.policy_snapshot_json,1,
+  '{"schemaVersion":1,"excluded":[]}','settled',pg_temp.ob(900),now()
+from ob_slot as slot
+inner join app.mailbox_send_ledger as ledger
+  on ledger.sending_inbox_id=slot.inbox_id and ledger.policy_day=current_date
+where slot.slot=5;
+update app.sequence_enrollments
+set release_batch_id=pg_temp.ob(8503),released_at=now()-interval '1 hour'
+where id=(select enrollment_id from ob_slot where slot=5);
 insert into app.sequence_step_executions(
   id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
   channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
@@ -1884,7 +1930,8 @@ select is(
 -- The ordinary ordering: the bounce arrives before its own send.
 set local role provena_worker;
 select pg_temp.bounce_obs(
-  'first', 5, 'bounce-fact-5', 'hard_bounce', pg_temp.ob(801));
+  'first', 5, 'bounce-fact-5', 'hard_bounce', null,
+  now()-interval '5 minutes', 2);
 insert into ob_bounce
 select 'bouncefirst', done.outcome, done.delivery_event_id, done.contact_method_id,
   done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
@@ -1906,6 +1953,18 @@ select is(
   (select contact_method_id from app.sequence_enrollments
    where id = (select enrollment_id from ob_slot where slot = 5)),
   'with the address the sequence actually sent to, which is the address that died');
+
+select is(
+  (select provider_step_ordinal from app.sending_observations
+   where id=(select observation_id from ob_obs where label='first')),
+  2,
+  'the provider step ordinal is preserved as immutable observation evidence');
+
+select is(
+  (select sequence_step_execution_id from app.sending_observations
+   where id=(select observation_id from ob_obs where label='first')),
+  pg_temp.ob(802),
+  'and the frozen release serialization maps it to the exact second-step execution before send evidence exists');
 
 -- The whole point of the ordering fix: without a linked message, Enrichment's
 -- join finds nothing and the address is never invalidated, reported as a
@@ -2048,7 +2107,7 @@ where direction = 'outbound' and person_id = (select person_id from ob_slot wher
 
 set local role provena_worker;
 select pg_temp.bounce_obs(
-  'second', 3, 'bounce-fact-3', 'hard_bounce', null, now() - interval '2 days');
+  'second', 3, 'bounce-fact-3', 'hard_bounce', null, now());
 insert into ob_bounce
 select 'sendfirst', done.outcome, done.delivery_event_id, done.contact_method_id,
   done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
@@ -2057,8 +2116,8 @@ from private.record_hard_bounce(
   '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
-select is((select outcome from ob_bounce where label = 'sendfirst'), 'recorded',
-  'a bounce arriving after its own send is recorded too');
+select is((select outcome from ob_bounce where label = 'sendfirst'), 'message_unresolved',
+  'a delayed bounce with multiple clean sends remains ambiguous rather than choosing by timestamp');
 
 select results_eq(
   $$select provider_resource_type::text, provider_resource_id
@@ -2074,17 +2133,15 @@ select is(
   'against the message the send already wrote, so one physical send still leaves one outbound row');
 
 select is(
-  (select delivery.message_id from app.message_delivery_events as delivery
-   where delivery.id = (select delivery_event_id from ob_bounce where label = 'sendfirst')),
-  pg_temp.ob(785),
-  'and occurrence time keeps a delayed earlier bounce off the later send');
+  (select delivery_event_id from ob_bounce where label = 'sendfirst'),
+  null,
+  'and ambiguity writes no delivery-to-message assertion');
 
 select is(
-  (select pg_catalog.count(*)::integer from app.sequence_step_executions
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 3)
-     and message_id = pg_temp.ob(785)),
-  1,
-  'and exactly one execution holds that message, because a link another fact already established is never duplicated or moved');
+  (select application_state from app.sending_observations
+   where id=(select observation_id from ob_obs where label='second')),
+  'pending',
+  'and the ambiguous fact remains pending for bounded recovery and escalation');
 
 select is(
   (select status::text from app.sequence_step_executions where id = pg_temp.ob(771)),

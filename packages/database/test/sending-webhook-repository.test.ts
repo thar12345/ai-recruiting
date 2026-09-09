@@ -171,6 +171,7 @@ describe("sending webhook repository", () => {
         providerResourceId: campaignId,
         providerResourceType: "campaign",
         sequenceEnrollmentId: enrollmentId,
+        stepOrdinal: 2,
         webhookInboxId: inboxId,
       }),
     ).resolves.toMatchObject({

@@ -8,6 +8,7 @@ import {
   enrichmentTimestamp,
   enrichmentUuid,
 } from "../enrichment-values.ts";
+import type { OperatorAlertPort } from "../operator-alerts.ts";
 
 import type {
   MatchedSendingFactContext,
@@ -120,34 +121,14 @@ export type HardBounceEvidenceResult =
  *   carries its own `webhook_inbox_id`, so the send's evidence and the bounce's
  *   each resolve to the delivery that proved them. Content availability is read
  *   from the delivery events, not from the message's single link.
- * - Adopts rather than duplicates, keyed on the delivery evidence and never on
- *   the execution. The execution cannot be the key: "create only when the
- *   execution has none" is satisfied by any unlinked execution, which is all of
- *   them unless both writers resolve the same one. A provider identifier cannot
- *   be either — the observed `email_sent` and `email_bounced` payloads carry no
- *   message id, so one physical send has no provider-side identity. What this
- *   command adopts is the enrollment's outbound message carrying a `sent`
- *   delivery event and no `bounced` one, **taking the latest by `occurred_at`**:
- *   unordered, a step-2 bounce would attach itself to a cleanly sent step 1,
- *   whose message has exactly that shape. It creates a message only when there
- *   is none to adopt. The send writer's mirror adopts the shape only this
- *   command produces — a `bounced` delivery event with no `sent` one — so one
- *   physical send ends with one row whichever fact arrives first, and neither
- *   ordering is guaranteed.
- * - Two outbound rows for one send would double-count every message-based read.
- *   They would not confuse Enrichment's join, which is keyed on the delivery
- *   event and reaches exactly one message through it: the double count is the
- *   whole of the harm, and a second row is not a safety failure.
- * - Any execution of the correct enrollment satisfies that link. Enrichment's
- *   join reaches the address through `sequence_enrollments.contact_method_id`,
- *   not through the execution, and it constrains no execution status — a
- *   `scheduled` row may carry `message_id`, since the check requires only that a
- *   `sent`, `delivered` or `bounced` one does. So invalidating the address never
- *   depends on knowing which step bounced. Identifying that step is sent-history
- *   attribution and belongs to the send reducer; this command must not assert a
- *   step it cannot establish, and it marks no execution `bounced` — it cancels
- *   the enrollment's non-terminal executions and moves the enrollment, which is
- *   correct whichever step the provider was reporting.
+ * - Adopts an existing outbound message only when exact external identity or a
+ *   settled execution proves the relationship. If neither exists, one clean
+ *   candidate is safe to adopt; multiple candidates remain pending instead of
+ *   being guessed by timestamp. The database also prevents one message from
+ *   attaching to multiple executions.
+ * - Exact serialized step evidence can settle the execution before this command
+ *   runs. Without it, the command links only when one eligible execution exists;
+ *   ambiguity is durable retryable state, never fabricated sent history.
  * - Never repoints an execution's `message_id` once a bounce's delivery evidence
  *   hangs from it. Enrichment runs that join *before* it reads its replay
  *   receipt, so an attribution that later moved the link would turn the replay of
@@ -200,6 +181,7 @@ export type HardBounceFactDependencies = Readonly<{
   evidence: HardBounceEvidenceStore;
   invalidation: ContactInvalidationStore;
   observations: SendingObservationMarkerStore;
+  operator: OperatorAlertPort;
 }>;
 
 export function parseHardBounceEvidenceResult(
@@ -299,22 +281,13 @@ export async function applyHardBounceObservation(
   if (evidence.outcome === "not_found")
     return bounceStop("bounce_enrollment_unavailable");
   if (evidence.outcome === "execution_unresolved")
-    return {
-      outcome: "pending_consumer",
-      reasonCode: "bounce_execution_unresolved",
-    };
+    return bounceRetry("bounce_execution_unresolved");
   if (evidence.outcome === "message_unresolved")
-    return {
-      outcome: "pending_consumer",
-      reasonCode: "bounce_message_unresolved",
-    };
+    return bounceRetry("bounce_message_unresolved");
   if (evidence.outcome === "observation_mismatch")
     return bounceStop("bounce_observation_mismatch");
   if (evidence.outcome === "severity_unestablished")
-    return {
-      outcome: "pending_consumer",
-      reasonCode: "bounce_severity_unestablished",
-    };
+    return bounceStop("bounce_severity_unestablished");
 
   // Evidence for a different enrollment would invalidate a third party's
   // address, and nothing downstream would notice: Enrichment validates that its
@@ -349,6 +322,25 @@ export async function applyHardBounceObservation(
     return bounceStop("bounce_evidence_unprovable");
   if (application.outcome === "invalid_request")
     return bounceStop("bounce_invalidation_refused");
+
+  if (
+    application.outcome === "selection_mismatch" ||
+    application.outcome === "status_conflict"
+  ) {
+    try {
+      await dependencies.operator.raise({
+        dedupeKey: `bounce_invalidation_mismatch:${application.applicationId}`,
+        reasonCode: "invalidation_mismatch",
+        subjectId: evidence.deliveryEventId,
+        subjectType: "provider_effect",
+        type: "provider_failure",
+      });
+    } catch {
+      // The contact fact is already durable and replay-safe. Keep the observation
+      // pending until its equally durable operator evidence has been recorded.
+      return bounceRetry("bounce_operator_evidence_unavailable");
+    }
+  }
 
   let markerAnswer: unknown;
   try {

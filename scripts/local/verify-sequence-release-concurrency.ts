@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 
@@ -455,6 +455,78 @@ async function prepareBounceEvidence(
   });
 }
 
+async function prepareBounceObservation(
+  owner: Client,
+  worker: Client,
+  fixture: Fixture,
+): Promise<string> {
+  const candidate = fixture.people[0]!;
+  const released = await release(
+    worker,
+    fixture,
+    [candidate.membershipId],
+    randomUUID(),
+    "bounce-lock-order",
+  );
+  assert.equal(released.outcome, "released");
+  assert.ok(released.batch_id);
+  const enrollment = await owner.query<{ id: string }>(
+    "select id from app.sequence_enrollments where release_batch_id=$1",
+    [released.batch_id],
+  );
+  const enrollmentId = enrollment.rows[0]!.id;
+  await worker.query(
+    "select outcome from private.settle_pending_enrollments($1::uuid,'per_item_response',true,jsonb_build_array(jsonb_build_object('sequenceEnrollmentId',$2::text,'outcome','accepted','providerLeadId',$3::text,'connectionId',$4::text,'providerCampaignId',$5::text,'sendingInboxId',$6::text,'normalizedEmail',$7::text)),$8::uuid)",
+    [
+      released.batch_id,
+      enrollmentId,
+      `lead-${enrollmentId}`,
+      fixture.connectionId,
+      fixture.providerCampaignId,
+      fixture.inboxId,
+      candidate.email,
+      randomUUID(),
+    ],
+  );
+  const execution = await owner.query<{ id: string }>(
+    "select id from app.sequence_step_executions where sequence_enrollment_id=$1 order by id limit 1",
+    [enrollmentId],
+  );
+  const evidenceHash = createHash("sha256")
+    .update(`bounce-lock-order:${randomUUID()}`)
+    .digest("hex");
+  const observation = await worker.query<{ observation_id: string }>(
+    `select observation_id from private.record_sending_observation(
+       $1::uuid,'hard_bounce','reconcile',null,'campaign',$2,now(),null,$3,
+       $4::uuid,null,$5::uuid,null)`,
+    [
+      fixture.connectionId,
+      `external-${fixture.providerCampaignId}`,
+      evidenceHash,
+      enrollmentId,
+      randomUUID(),
+    ],
+  );
+  const observationId = observation.rows[0]!.observation_id;
+  const settled = await worker.query<{ outcome: string }>(
+    "select outcome from private.settle_sending_observation_attribution($1,$2,$3,null,null,now())",
+    [observationId, execution.rows[0]!.id, fixture.versionId],
+  );
+  assert.equal(settled.rows[0]?.outcome, "settled");
+  return observationId;
+}
+
+async function recordBounce(
+  worker: Client,
+  observationId: string,
+): Promise<string> {
+  const result = await worker.query<{ outcome: string }>(
+    "select outcome from private.record_hard_bounce($1,$2)",
+    [observationId, randomUUID()],
+  );
+  return result.rows[0]!.outcome;
+}
+
 export async function verifySequenceReleaseConcurrency(
   ownerUrl: string,
   webUrl: string,
@@ -594,6 +666,73 @@ export async function verifySequenceReleaseConcurrency(
     await first.query("commit");
     assert.equal((await blockedSuppression).rows[0]?.outcome, "created");
 
+    const suppressionBeforeBounce = await seed(owner, 1);
+    fixtures.push(suppressionBeforeBounce);
+    const suppressionBeforeBouncePerson = suppressionBeforeBounce.people[0]!;
+    const suppressionBeforeBounceObservation = await prepareBounceObservation(
+      owner,
+      first,
+      suppressionBeforeBounce,
+    );
+    await web.query("begin");
+    const suppressionBeforeBounceResult = await web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1,$2,$3,'Synthetic bounce race Person','manual','manual',$4::jsonb,now(),$5)",
+      [
+        suppressionBeforeBounce.memberId,
+        suppressionBeforeBounce.authId,
+        suppressionBeforeBounce.companyId,
+        JSON.stringify([
+          {
+            kind: "email",
+            rawValue: suppressionBeforeBouncePerson.email,
+            normalizedValue: suppressionBeforeBouncePerson.email,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    assert.equal(suppressionBeforeBounceResult.rows[0]?.outcome, "created");
+    const blockedBounce = recordBounce(
+      second,
+      suppressionBeforeBounceObservation,
+    );
+    await requireBlockedBy(owner, secondPid, webPid);
+    await web.query("commit");
+    assert.equal(await blockedBounce, "recorded");
+
+    const bounceBeforeSuppression = await seed(owner, 1);
+    fixtures.push(bounceBeforeSuppression);
+    const bounceBeforeSuppressionPerson = bounceBeforeSuppression.people[0]!;
+    const bounceBeforeSuppressionObservation = await prepareBounceObservation(
+      owner,
+      first,
+      bounceBeforeSuppression,
+    );
+    await second.query("begin");
+    assert.equal(
+      await recordBounce(second, bounceBeforeSuppressionObservation),
+      "recorded",
+    );
+    const suppressionAfterBounce = web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1,$2,$3,'Synthetic reverse bounce race Person','manual','manual',$4::jsonb,now(),$5)",
+      [
+        bounceBeforeSuppression.memberId,
+        bounceBeforeSuppression.authId,
+        bounceBeforeSuppression.companyId,
+        JSON.stringify([
+          {
+            kind: "email",
+            rawValue: bounceBeforeSuppressionPerson.email,
+            normalizedValue: bounceBeforeSuppressionPerson.email,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    await requireBlockedBy(owner, webPid, secondPid);
+    await second.query("commit");
+    assert.equal((await suppressionAfterBounce).rows[0]?.outcome, "created");
+
     // A real invalidation race is assembled from persisted outbound evidence.
     const invalidation = await seed(owner, 1);
     fixtures.push(invalidation);
@@ -700,12 +839,20 @@ export async function verifySequenceReleaseConcurrency(
           [company],
         );
         await owner.query(
+          "delete from app.sending_observations where sequence_enrollment_id in(select id from app.sequence_enrollments where company_id=$1)",
+          [company],
+        );
+        await owner.query(
           "delete from app.sequence_step_executions where sequence_enrollment_id in(select id from app.sequence_enrollments where company_id=$1)",
           [company],
         );
         await owner.query("delete from app.messages where company_id=$1", [
           company,
         ]);
+        await owner.query(
+          "delete from app.enrollment_conversations where sequence_enrollment_id in(select id from app.sequence_enrollments where company_id=$1)",
+          [company],
+        );
         await owner.query("delete from app.conversations where company_id=$1", [
           company,
         ]);
@@ -887,7 +1034,14 @@ export async function verifySequenceReleaseConcurrency(
           (select count(*) from app.provider_campaign_control_requests
             where subject_kind='enrollment_control_transition' and subject_id=any($6::uuid[])) +
           (select count(*) from app.outbox_events
-            where aggregate_type='enrollment_control_transition' and aggregate_id=any($6::uuid[]))
+            where aggregate_type='enrollment_control_transition' and aggregate_id=any($6::uuid[])) +
+          (select count(*) from app.sending_observations
+            where sequence_enrollment_id in(select id from app.sequence_enrollments where company_id=any($3::uuid[]))) +
+          (select count(*) from app.enrollment_conversations
+            where sequence_enrollment_id in(select id from app.sequence_enrollments where company_id=any($3::uuid[]))) +
+          (select count(*) from app.messages where company_id=any($3::uuid[])) +
+          (select count(*) from app.message_delivery_events
+            where message_id in(select id from app.messages where company_id=any($3::uuid[])))
         )::text as count`,
         [
           fixtures.map((fixture) => fixture.memberId),

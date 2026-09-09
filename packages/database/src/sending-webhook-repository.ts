@@ -94,6 +94,7 @@ export interface SendingWebhookStore
       providerResourceId: string | null;
       providerResourceType: "campaign" | "email" | null;
       sequenceEnrollmentId: string | null;
+      stepOrdinal: number | null;
       webhookInboxId: string;
     }>,
   ) => Promise<
@@ -484,7 +485,11 @@ export function createSendingWebhookRepository(
         (input.conflictReason !== null &&
           input.conflictReason !== "sending_identity_conflict") ||
         (input.providerResourceType === null) !==
-          (input.providerResourceId === null)
+          (input.providerResourceId === null) ||
+        (input.stepOrdinal !== null &&
+          (!Number.isInteger(input.stepOrdinal) ||
+            input.stepOrdinal < 0 ||
+            input.stepOrdinal > 10_000))
       ) {
         throw createError("invalid_input");
       }
@@ -508,7 +513,8 @@ export function createSendingWebhookRepository(
           ${input.evidenceSha256}::pg_catalog.text,
           ${enrollmentId}::pg_catalog.uuid,
           ${input.conflictReason}::pg_catalog.text,
-          ${correlationId}::pg_catalog.uuid
+          ${correlationId}::pg_catalog.uuid,
+          ${input.stepOrdinal}::pg_catalog.int4
         ) as recorded
       `,
       );

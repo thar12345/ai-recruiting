@@ -329,7 +329,12 @@ exists, and `app.reply_classification_handoffs` holds one durable reply identity
 whose acknowledgement is scoped to the exact dispatch generation.
 `private.record_reply` writes the inbound message, the reply and its pending
 handoff with one identifiers-only event, atomically. The fact reducers are
-stored contracts, but the SND-11 processor does not call them yet.
+stored contracts. The SND-11 processor invokes only the hard-bounce reducer:
+exact provider or frozen-step evidence attributes the message and execution,
+while ambiguous attribution remains pending for bounded transport retry. An
+attributable hard bounce globally invalidates that contact method through the
+Contact Enrichment command; selection/status mismatch preserves that safety
+change and adds deduplicated operator evidence. It creates no suppression.
 
 `POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
 It requires the configured static Instantly bearer, reads at most 64 KiB once,
@@ -340,6 +345,10 @@ eight retries and a five-minute database claim. A known fact is recorded as a
 pending immutable observation for the consumer that owns its reduction;
 informational and unknown facts finalize inert without the generic unknown-type
 task, while unmatched identity creates content-free operator evidence. The
+hard-bounce consumer retries unresolved attribution before transport
+finalization and dead-letters with operator evidence when the bounded budget is
+spent. It preserves exact serialized campaign-step evidence and never chooses
+among multiple messages or executions by timestamp. The
 authenticated intake latches the first non-secret workspace identifier on the
 connection, and `redact-webhook-payloads-v1` replaces expired raw payloads with
 a content-free marker in bounded hourly batches. Each processed delivery emits

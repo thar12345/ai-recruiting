@@ -100,6 +100,7 @@ function harness(
     evidence?: Answer;
     invalidation?: InvalidationAnswer;
     marker?: Answer;
+    operator?: Answer;
   }>,
 ): Readonly<{ calls: Call[]; dependencies: HardBounceFactDependencies }> {
   const calls: Call[] = [];
@@ -120,6 +121,12 @@ function harness(
       markSendingObservationApplied: async (command) => {
         calls.push({ command, name: "markSendingObservationApplied" });
         return answer(script.marker ?? { outcome: "applied" });
+      },
+    },
+    operator: {
+      raise: async (command) => {
+        calls.push({ command, name: "raiseOperatorEvidence" });
+        answer(script.operator);
       },
     },
   };
@@ -189,7 +196,7 @@ describe("hard bounce reduction", () => {
     expect(calls).toEqual([]);
   });
 
-  it("keeps a bounce with no identifiable execution pending, touching nothing", async () => {
+  it("retries a bounce with no identifiable execution on the bounded inbox schedule", async () => {
     const { calls, dependencies } = harness({
       evidence: { outcome: "execution_unresolved" },
     });
@@ -197,13 +204,14 @@ describe("hard bounce reduction", () => {
     const result = await applyHardBounceObservation(dependencies, context);
 
     expect(result).toEqual({
-      outcome: "pending_consumer",
-      reasonCode: "bounce_execution_unresolved",
+      errorCode: "bounce_execution_unresolved",
+      outcome: "rejected",
+      permanent: false,
     });
     expect(names(calls)).toEqual(["recordHardBounceEvidence"]);
   });
 
-  it("keeps a bounce with nullable external identity and ambiguous message pending", async () => {
+  it("retries nullable external identity when multiple messages remain ambiguous", async () => {
     const { calls, dependencies } = harness({
       evidence: { outcome: "message_unresolved" },
     });
@@ -211,8 +219,9 @@ describe("hard bounce reduction", () => {
     const result = await applyHardBounceObservation(dependencies, context);
 
     expect(result).toEqual({
-      outcome: "pending_consumer",
-      reasonCode: "bounce_message_unresolved",
+      errorCode: "bounce_message_unresolved",
+      outcome: "rejected",
+      permanent: false,
     });
     expect(names(calls)).toEqual(["recordHardBounceEvidence"]);
   });
@@ -240,8 +249,9 @@ describe("hard bounce reduction", () => {
     const result = await applyHardBounceObservation(dependencies, context);
 
     expect(result).toEqual({
-      outcome: "pending_consumer",
-      reasonCode: "bounce_severity_unestablished",
+      errorCode: "bounce_severity_unestablished",
+      outcome: "rejected",
+      permanent: true,
     });
     expect(names(calls)).toEqual(["recordHardBounceEvidence"]);
   });
@@ -303,9 +313,43 @@ describe("terminal history and reassignment", () => {
       expect(names(calls)).toEqual([
         "recordHardBounceEvidence",
         "invalidateContactMethodForBounce",
+        ...(outcome === "selection_mismatch" || outcome === "status_conflict"
+          ? ["raiseOperatorEvidence"]
+          : []),
         "markSendingObservationApplied",
       ]);
+      if (outcome === "selection_mismatch" || outcome === "status_conflict") {
+        expect(calls[2]?.command).toEqual({
+          dedupeKey: `bounce_invalidation_mismatch:${applicationId}`,
+          reasonCode: "invalidation_mismatch",
+          subjectId: deliveryEventId,
+          subjectType: "provider_effect",
+          type: "provider_failure",
+        });
+      }
     });
+
+  it("does not mark a mismatch applied until operator evidence is durable", async () => {
+    const { calls, dependencies } = harness({
+      invalidation: receipt({ outcome: "selection_mismatch" }),
+      operator: () => {
+        throw new Error("operator store unavailable");
+      },
+    });
+
+    await expect(
+      applyHardBounceObservation(dependencies, context),
+    ).resolves.toEqual({
+      errorCode: "bounce_operator_evidence_unavailable",
+      outcome: "rejected",
+      permanent: false,
+    });
+    expect(names(calls)).toEqual([
+      "recordHardBounceEvidence",
+      "invalidateContactMethodForBounce",
+      "raiseOperatorEvidence",
+    ]);
+  });
 
   it("invalidates the address a reassigned membership no longer selects", async () => {
     // The successor selects a new address, so the member projection is a
