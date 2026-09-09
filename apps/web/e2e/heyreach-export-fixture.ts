@@ -14,10 +14,19 @@ import { createMembersFixture } from "./outreach-members-fixture";
 export async function createHeyReachBrowserFixture(
   memberId: string,
   authId: string,
+  options: Readonly<{ includeBounced?: boolean }> = {},
 ) {
   const fixture = await createMembersFixture(memberId, [
     { name: "Synthetic CSV Candidate", status: "linkedin_only" },
     { name: "No URL Candidate", status: "linkedin_only" },
+    ...(options.includeBounced === true
+      ? [
+          {
+            name: "Synthetic Bounced Candidate",
+            status: "linkedin_only" as const,
+          },
+        ]
+      : []),
   ]);
   const owner = new Client({
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -40,6 +49,27 @@ export async function createHeyReachBrowserFixture(
       "update app.people set first_name='Synthetic',last_name='CSV Candidate',current_company_name='Example, Inc.' where id in(select person_id from app.campaign_memberships where id=$1::uuid)",
       [fixture.membershipIds[0]],
     );
+    if (options.includeBounced === true) {
+      await owner.query(
+        "insert into app.person_identifiers(person_id,kind,raw_value,normalized_value,first_seen_at,last_seen_at) select person_id,'linkedin_url',$2,$3,now(),now() from app.campaign_memberships where id=$1::uuid",
+        [
+          fixture.membershipIds[2],
+          `https://www.linkedin.com/in/bounced-${fixture.roleId}`,
+          `linkedin.com/in/bounced-${fixture.roleId}`,
+        ],
+      );
+      await owner.query(
+        `update app.campaign_memberships
+            set status = 'blocked', blocked_reason = 'email_bounced',
+                linkedin_only_at = null, selected_contact_method_id = null
+          where id = $1::uuid`,
+        [fixture.membershipIds[2]],
+      );
+      await owner.query(
+        "update app.people set first_name='Synthetic', last_name='Bounced Candidate' where id in(select person_id from app.campaign_memberships where id=$1::uuid)",
+        [fixture.membershipIds[2]],
+      );
+    }
   } finally {
     await owner.end();
   }

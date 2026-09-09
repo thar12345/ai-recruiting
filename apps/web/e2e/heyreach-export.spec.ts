@@ -299,4 +299,53 @@ test.describe("private original HeyReach exports", () => {
     await expect(downloads).toHaveCount(1);
     await expect(card).toContainText("1 candidate exported");
   });
+
+  test("hands a bounced member to the exact one-member export", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const fixture = await createHeyReachBrowserFixture(
+      syntheticSession.ids.memberId,
+      syntheticSession.ids.authUserId,
+      { includeBounced: true },
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    const row = card.getByRole("row").filter({
+      hasText: "Synthetic Bounced Candidate",
+    });
+
+    await expect(row.getByText("Bounced", { exact: true })).toBeVisible();
+    await row
+      .getByRole("button", { name: exportCopy.openBounced, exact: true })
+      .click();
+
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toContainText(exportCopy.titleMember);
+    await expect(sheet).toContainText(
+      "This export covers Synthetic Bounced Candidate.",
+    );
+    await expect(sheet).toContainText(exportCopy.scope.bouncedNote);
+    await expect(
+      sheet.getByRole("button", { name: "Export 1 to HeyReach" }),
+    ).toBeEnabled();
+    await sheet.getByRole("button", { name: "Export 1 to HeyReach" }).click();
+
+    await expect(sheet).toHaveCount(0);
+    await expect(row).toContainText("Exported to HeyReach");
+    await card.getByRole("button", { name: members.exports }).click();
+    await expect(card).toContainText("1 candidate exported");
+    const download = card.getByRole("link", {
+      name: /^Download the export of/u,
+    });
+    await expect(download).toHaveCount(1);
+    const written = page.waitForEvent("download");
+    await download.click();
+    const csv = await readDownload(await written);
+    const rows = csv.trim().split(/\r?\n/u);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toContain("Synthetic,Bounced Candidate");
+    expect(csv).not.toContain("Synthetic CSV Candidate");
+    expect(csv).not.toContain("No URL Candidate");
+  });
 });

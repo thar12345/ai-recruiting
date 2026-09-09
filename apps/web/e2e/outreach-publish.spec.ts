@@ -6,6 +6,8 @@ import { test } from "./authenticated-test";
 import {
   clearSequenceClientReview,
   createMembersFixture,
+  markSyntheticEnrichmentConnectionHealthy,
+  agePendingEnrichmentMember,
   publishWhileDialogOpen,
   readCampaignLaunchState,
   readEnrichmentIntentFootprint,
@@ -14,6 +16,7 @@ import {
   readSendingIntentFootprint,
   restoreSyntheticEnrichmentGlobals,
   runSyntheticEnrichmentWorker,
+  setSyntheticEnrichmentPublicationOrder,
   sanitizeSyntheticWorkerDiagnostic,
   seedSyntheticPreviousEnrichmentGlobals,
   snapshotSyntheticEnrichmentGlobals,
@@ -24,16 +27,32 @@ const members = englishMessages.Product.Outreach.members;
 const publish = members.publish;
 const readyName = "Synthetic ready candidate";
 
-function registeredSettlement(generation: number) {
+function registeredSettlement(
+  generation: number,
+  options: Readonly<{
+    currentProviderRequests?: number;
+    memberStatusAfterRun?: string;
+    parentAcknowledged?: number;
+    retainedAttempts?: number;
+  }> = {},
+) {
+  const {
+    currentProviderRequests = 1,
+    memberStatusAfterRun = "email_eligible",
+    parentAcknowledged = 1,
+    retainedAttempts = currentProviderRequests,
+  } = options;
   return {
     childEnvelopeMatched: true,
     childFunctionId: "enrich-campaign-member-v1",
-    contactProviderRequestsAfterRun: 1,
+    contactProviderRequestsAfterRun: currentProviderRequests,
     contactProviderRequestsBeforeRun: 0,
     discoveryProviderRequests: 0,
     dispatcherFunctionId: "dispatch-outbox-v1",
     generation,
-    parentAcknowledged: 1,
+    memberAttemptsAfterRun: retainedAttempts,
+    memberStatusAfterRun,
+    parentAcknowledged,
     parentEnvelopeMatched: true,
     parentFunctionId: "enrich-publication-v1",
     recoveryWiringMatched: true,
@@ -736,7 +755,9 @@ test.describe("public Publish on the Outreach route", () => {
         fixture.roleId,
         "miss",
       );
-      expect(settlement).toEqual(registeredSettlement(0));
+      expect(settlement).toEqual(
+        registeredSettlement(0, { memberStatusAfterRun: "linkedin_only" }),
+      );
       await page.reload();
       const row = card.getByRole("row").filter({ hasText: missedName });
       await expect(
@@ -776,7 +797,11 @@ test.describe("public Publish on the Outreach route", () => {
     const globals = await snapshotSyntheticEnrichmentGlobals();
     try {
       const halted = await runSyntheticEnrichmentWorker(fixture.roleId, "halt");
-      expect(halted).toEqual(registeredSettlement(0));
+      expect(halted).toEqual(
+        registeredSettlement(0, {
+          memberStatusAfterRun: "pending_enrichment",
+        }),
+      );
       await page.reload();
       await expect(
         card
@@ -789,6 +814,18 @@ test.describe("public Publish on the Outreach route", () => {
         name: /^Retry enrichment for the .* UTC batch$/u,
       });
       await expect(retry).toBeEnabled();
+
+      await markSyntheticEnrichmentConnectionHealthy();
+      await page.reload();
+      await expect(
+        card
+          .getByText("Contact enrichment isn't enabled on the account", {
+            exact: true,
+          })
+          .filter({ visible: true }),
+      ).toBeVisible();
+      await expect(retry).toBeEnabled();
+
       await retry.click();
       await expect(
         card.getByText("Retry queued for 1 candidate.", { exact: true }),
@@ -798,7 +835,16 @@ test.describe("public Publish on the Outreach route", () => {
         fixture.roleId,
         "eligible",
       );
-      expect(retried).toEqual(registeredSettlement(1));
+      expect(retried).toEqual(registeredSettlement(1, { retainedAttempts: 2 }));
+      expect(retried.generation).toBe(halted.generation + 1);
+      expect(retried.memberAttemptsAfterRun).toBe(
+        halted.memberAttemptsAfterRun + 1,
+      );
+      expect(await readEnrichmentIntentFootprint(fixture.roleId)).toEqual({
+        attempts: 2,
+        outboxEvents: 2,
+        workItems: 2,
+      });
       await page.reload();
       const row = card.getByRole("row").filter({ hasText: retriedName });
       await expect(
@@ -807,6 +853,203 @@ test.describe("public Publish on the Outreach route", () => {
       await expect(
         card.getByText(/Contact enrichment isn't enabled on the account/u),
       ).toHaveCount(0);
+    } finally {
+      await restoreSyntheticEnrichmentGlobals(globals, fixture.roleId);
+    }
+  });
+
+  test("shows one persisted batch in partial hit, reuse, miss, slow and failed states", async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.setTimeout(90_000);
+    const names = {
+      failed: "Synthetic partial failed",
+      hit: "Synthetic partial hit",
+      miss: "Synthetic partial miss",
+      pending: "Synthetic partial pending",
+      reuse: "Synthetic partial reuse",
+    } as const;
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [],
+      {
+        readyNames: [
+          names.hit,
+          names.reuse,
+          names.miss,
+          names.failed,
+          names.pending,
+        ],
+      },
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await card.getByRole("button", { name: publish.open, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: publish.title });
+    for (const name of Object.values(names))
+      await dialog.getByRole("checkbox", { name }).check();
+    await dialog
+      .getByRole("button", { name: /^Publish 5 candidates$/u })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await setSyntheticEnrichmentPublicationOrder(fixture.roleId, [
+      names.hit,
+      names.reuse,
+      names.miss,
+      names.failed,
+      names.pending,
+    ]);
+
+    const globals = await snapshotSyntheticEnrichmentGlobals();
+    try {
+      const hit = await runSyntheticEnrichmentWorker(
+        fixture.roleId,
+        "eligible",
+        names.hit,
+      );
+      expect(hit).toMatchObject({
+        contactProviderRequestsAfterRun: 1,
+        memberAttemptsAfterRun: 1,
+        memberStatusAfterRun: "email_eligible",
+      });
+      const reuse = await runSyntheticEnrichmentWorker(
+        fixture.roleId,
+        "reuse",
+        names.reuse,
+      );
+      expect(reuse).toMatchObject({
+        contactProviderRequestsAfterRun: 0,
+        memberAttemptsAfterRun: 0,
+        memberStatusAfterRun: "email_eligible",
+      });
+      const miss = await runSyntheticEnrichmentWorker(
+        fixture.roleId,
+        "miss",
+        names.miss,
+      );
+      expect(miss).toMatchObject({
+        contactProviderRequestsAfterRun: 1,
+        memberAttemptsAfterRun: 1,
+        memberStatusAfterRun: "linkedin_only",
+      });
+      const failed = await runSyntheticEnrichmentWorker(
+        fixture.roleId,
+        "malformed",
+        names.failed,
+      );
+      expect(failed).toMatchObject({
+        contactProviderRequestsAfterRun: 1,
+        memberAttemptsAfterRun: 1,
+        memberStatusAfterRun: "pending_enrichment",
+      });
+      expect(await readEnrichmentIntentFootprint(fixture.roleId)).toEqual({
+        attempts: 3,
+        outboxEvents: 1,
+        workItems: 5,
+      });
+      await agePendingEnrichmentMember(fixture.roleId, names.pending, 40);
+      await page.reload();
+
+      const memberSummary = card.getByRole("list").first();
+      await expect(
+        memberSummary.getByText("2 email-eligible", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        memberSummary.getByText("1 LinkedIn-only", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        memberSummary.getByText("1 failed", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        memberSummary.getByText("1 still finding", { exact: true }),
+      ).toBeVisible();
+      for (const name of [names.hit, names.reuse]) {
+        const row = card.getByRole("row").filter({ hasText: name });
+        await expect(row.getByRole("cell").nth(1)).toContainText(
+          members.status.emailEligible,
+        );
+      }
+      const missRow = card.getByRole("row").filter({ hasText: names.miss });
+      const missCells = missRow.getByRole("cell");
+      await expect(missCells.nth(1)).toContainText(members.status.linkedinOnly);
+      await expect(missCells.nth(2)).toContainText("No email found");
+      const failedRow = card.getByRole("row").filter({ hasText: names.failed });
+      const failedCells = failedRow.getByRole("cell");
+      await expect(failedCells.nth(1)).toContainText("Failed");
+      await expect(failedCells.nth(2)).toContainText(
+        "Crust Data answered in a shape Provena doesn't trust",
+      );
+      const pendingRow = card
+        .getByRole("row")
+        .filter({ hasText: names.pending });
+      const pendingCells = pendingRow.getByRole("cell");
+      const pendingStatusCell = pendingCells.nth(1);
+      await expect(
+        pendingStatusCell.getByText("Finding email", { exact: true }),
+      ).toBeVisible();
+      const pendingAge = pendingStatusCell.getByText(
+        /^(\d+) min · taking longer than usual$/u,
+      );
+      await expect(pendingAge).toBeVisible();
+      const pendingStatus = /^(\d+) min · taking longer than usual$/u.exec(
+        (await pendingAge.textContent()) ?? "",
+      );
+      expect(pendingStatus).not.toBeNull();
+      expect(Number(pendingStatus?.[1])).toBeGreaterThanOrEqual(39);
+      await expect(pendingCells.nth(2)).toBeEmpty();
+      await expect(
+        pendingRow.getByRole("button", { name: /retry/iu }),
+      ).toHaveCount(0);
+      await expect(
+        card.getByRole("button", { name: /^Retry enrichment/u }),
+      ).toHaveCount(0);
+    } finally {
+      await restoreSyntheticEnrichmentGlobals(globals, fixture.roleId);
+    }
+  });
+
+  test("resumes a committed worker result after its acknowledgement is lost", async ({
+    page,
+    syntheticSession,
+  }) => {
+    const interruptedName = "Synthetic interrupted worker";
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [],
+      { readyNames: [interruptedName] },
+    );
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    await card.getByRole("button", { name: publish.open, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: publish.title });
+    await dialog.getByRole("checkbox", { name: interruptedName }).check();
+    await dialog
+      .getByRole("button", { name: /^Publish 1 candidate$/u })
+      .click();
+
+    const globals = await snapshotSyntheticEnrichmentGlobals();
+    try {
+      const resumed = await runSyntheticEnrichmentWorker(
+        fixture.roleId,
+        "interrupted",
+        interruptedName,
+      );
+      expect(resumed).toMatchObject({
+        contactProviderRequestsAfterRun: 1,
+        memberAttemptsAfterRun: 1,
+        memberStatusAfterRun: "email_eligible",
+      });
+      expect(await readEnrichmentIntentFootprint(fixture.roleId)).toEqual({
+        attempts: 1,
+        outboxEvents: 1,
+        workItems: 1,
+      });
+      await page.reload();
+      const row = card.getByRole("row").filter({ hasText: interruptedName });
+      await expect(
+        row.getByText(members.status.emailEligible, { exact: true }),
+      ).toBeVisible();
     } finally {
       await restoreSyntheticEnrichmentGlobals(globals, fixture.roleId);
     }

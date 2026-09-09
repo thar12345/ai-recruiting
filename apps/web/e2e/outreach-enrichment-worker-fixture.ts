@@ -5,6 +5,7 @@ import {
 import { createEnrichCampaignMember } from "../../workflows/src/inngest/enrich-campaign-member.js";
 import { createEnrichPublication } from "../../workflows/src/inngest/enrich-publication.js";
 import { createOutboxDispatcher } from "../../workflows/src/inngest/outbox-dispatcher.js";
+import { inngestCheckpoints } from "../../workflows/src/test/inngest-checkpoints.js";
 
 import {
   runSyntheticEnrichmentWorkerInChild,
@@ -16,6 +17,7 @@ import {
 const composition = {
   InngestTestEngine,
   createChild: createEnrichCampaignMember,
+  createCheckpointRun: inngestCheckpoints,
   createDispatcher: createOutboxDispatcher,
   createParent: createEnrichPublication,
   mockCtx,
@@ -89,6 +91,9 @@ process.once("message", (message: unknown) => {
     typeof request.roleId !== "string" ||
     (request.scenario !== "eligible" &&
       request.scenario !== "halt" &&
+      request.scenario !== "interrupted" &&
+      request.scenario !== "malformed" &&
+      request.scenario !== "reuse" &&
       request.scenario !== "miss")
   ) {
     sendChildResult({ kind: "error", message: "invalid child request" }, 1);
@@ -98,6 +103,7 @@ process.once("message", (message: unknown) => {
     request.roleId,
     request.scenario,
     composition,
+    typeof request.targetName === "string" ? request.targetName : undefined,
   ).then(
     (result) => sendChildResult({ kind: "settled", ...result }, 0),
     (error: unknown) =>

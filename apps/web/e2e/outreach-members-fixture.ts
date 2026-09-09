@@ -39,7 +39,10 @@ async function withMembersFixtureOwner<T>(
     return result;
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
-    throw new Error("Synthetic Members fixture failed", { cause: error });
+    throw new Error(
+      `Synthetic Members fixture failed${error instanceof Error ? `: ${error.message}` : ""}`,
+      { cause: error },
+    );
   } finally {
     await owner.end().catch(() => undefined);
   }
@@ -643,6 +646,20 @@ export async function seedSyntheticPreviousEnrichmentGlobals(
   });
 }
 
+/** A successful later probe updates account health but must not resume a halted batch. */
+export async function markSyntheticEnrichmentConnectionHealthy(): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query(
+      `update app.provider_connections
+          set status = 'connected', last_health_check_at = now(),
+              last_error_code = null
+        where provider = 'crust' and scope_type = 'global' and scope_key = 'global'`,
+    );
+    if (result.rowCount !== 1)
+      throw new Error("Synthetic Crust connection missing");
+  });
+}
+
 export async function restoreSyntheticEnrichmentGlobals(
   snapshot: SyntheticEnrichmentGlobalSnapshot,
   roleId: string | null,
@@ -729,7 +746,8 @@ export async function restoreSyntheticEnrichmentGlobals(
     throw new Error("Synthetic global restoration did not match its snapshot");
 }
 
-export type SyntheticEnrichmentScenario = "eligible" | "halt" | "miss";
+export type SyntheticEnrichmentScenario =
+  "eligible" | "halt" | "interrupted" | "malformed" | "miss" | "reuse";
 
 export type SyntheticEnrichmentSettlement = Readonly<{
   childFunctionId: "enrich-campaign-member-v1";
@@ -739,7 +757,9 @@ export type SyntheticEnrichmentSettlement = Readonly<{
   discoveryProviderRequests: 0;
   dispatcherFunctionId: "dispatch-outbox-v1";
   generation: number;
-  parentAcknowledged: 1;
+  memberAttemptsAfterRun: number;
+  memberStatusAfterRun: string;
+  parentAcknowledged: number;
   parentEnvelopeMatched: true;
   parentFunctionId: "enrich-publication-v1";
   recoveryWiringMatched: true;
@@ -749,33 +769,42 @@ type PendingEnrichmentIntent = Readonly<{
   batchId: string;
   generation: number;
   membershipId: string;
+  membershipIds: readonly string[];
   personId: string;
+  parentEnvelope: unknown;
   profileUrl: string;
+  requestPublished: boolean;
   requestOutboxId: string;
 }>;
 
 async function preparePendingEnrichmentIntent(
   roleId: string,
+  targetName?: string,
 ): Promise<PendingEnrichmentIntent> {
   return withMembersFixtureOwner(async (owner) => {
     const selected = await owner.query<{
       batch_id: string;
       enrichment_generation: number;
       membership_id: string;
+      parent_envelope: unknown;
       person_id: string;
+      request_published: boolean;
       request_outbox_id: string;
     }>(
       `select batch.id as batch_id,
          batch.enrichment_generation::integer as enrichment_generation,
          membership.id as membership_id, membership.person_id,
+         event_row.payload_json as parent_envelope,
+         event_row.published_at is not null as request_published,
          event_row.id as request_outbox_id
        from app.campaigns as campaign
        join app.campaign_publication_batches as batch
          on batch.campaign_id = campaign.id
        join app.campaign_memberships as membership
          on membership.publication_batch_id = batch.id
+       join app.people as people on people.id = membership.person_id
        join lateral (
-         select event_row.id
+         select event_row.id, event_row.payload_json, event_row.published_at
          from app.outbox_events as event_row
          where event_row.aggregate_type = 'campaign_publication_batch'
            and event_row.aggregate_id = batch.id
@@ -786,13 +815,29 @@ async function preparePendingEnrichmentIntent(
        ) as event_row on true
        where campaign.role_id = $1::uuid
          and membership.status = 'pending_enrichment'
+         and ($2::text is null or people.full_name = $2)
        order by batch.confirmed_at desc, batch.id desc
        limit 1`,
-      [roleId],
+      [roleId, targetName ?? null],
     );
     const intent = selected.rows[0];
     if (selected.rows.length !== 1 || intent === undefined)
       throw new Error("Synthetic pending enrichment intent missing");
+    const pendingMemberships = await owner.query<{ membership_id: string }>(
+      `select membership.id as membership_id
+         from app.campaign_memberships as membership
+        where membership.publication_batch_id = $1::uuid
+          and membership.status = 'pending_enrichment'
+        order by membership.published_at, membership.id`,
+      [intent.batch_id],
+    );
+    const membershipIds = pendingMemberships.rows.map(
+      ({ membership_id }) => membership_id,
+    );
+    if (!membershipIds.includes(intent.membership_id))
+      throw new Error("Synthetic target left its pending enrichment batch");
+    if (membershipIds[0] !== intent.membership_id)
+      throw new Error("Synthetic target is not the earliest pending member");
     const profileUrl = `https://www.linkedin.com/in/${intent.person_id}`;
     await owner.query(
       `insert into app.person_identifiers (
@@ -844,10 +889,56 @@ async function preparePendingEnrichmentIntent(
       batchId: intent.batch_id,
       generation: intent.enrichment_generation,
       membershipId: intent.membership_id,
+      membershipIds,
+      parentEnvelope: intent.parent_envelope,
       personId: intent.person_id,
       profileUrl,
+      requestPublished: intent.request_published,
       requestOutboxId: intent.request_outbox_id,
     };
+  });
+}
+
+export async function agePendingEnrichmentMember(
+  roleId: string,
+  fullName: string,
+  minutes: number,
+): Promise<void> {
+  await withMembersFixtureAdmin(async (admin) => {
+    const result = await admin.query(
+      `update app.campaign_memberships as membership
+          set published_at = clock_timestamp() - $3::integer * interval '1 minute'
+         from app.people as person
+        where membership.role_id = $1::uuid
+          and membership.person_id = person.id
+          and person.full_name = $2
+          and membership.status = 'pending_enrichment'`,
+      [roleId, fullName, minutes],
+    );
+    if (result.rowCount !== 1)
+      throw new Error("Synthetic pending enrichment member missing");
+  });
+}
+
+export async function setSyntheticEnrichmentPublicationOrder(
+  roleId: string,
+  fullNames: readonly string[],
+): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    for (let index = 0; index < fullNames.length; index += 1) {
+      const result = await owner.query(
+        `update app.campaign_memberships as membership
+            set published_at = timestamptz '2026-09-09 00:00:00+00'
+              + $3::integer * interval '1 second'
+           from app.people as person
+          where membership.role_id = $1::uuid
+            and membership.person_id = person.id
+            and person.full_name = $2`,
+        [roleId, fullNames[index], index],
+      );
+      if (result.rowCount !== 1)
+        throw new Error("Synthetic enrichment member ordering failed");
+    }
   });
 }
 
@@ -906,6 +997,11 @@ export type SyntheticWorkerComposition = Readonly<{
     ): Promise<SyntheticTestRun>;
   };
   createChild: SyntheticWorkflowFactory;
+  createCheckpointRun: (options: {
+    events: readonly unknown[];
+    function: SyntheticRegisteredWorkflow;
+    transformCtx?: (context: unknown) => unknown;
+  }) => { run(): Promise<SyntheticTestRun> };
   createDispatcher: SyntheticWorkflowFactory;
   createParent: SyntheticWorkflowFactory;
   mockCtx: (context: unknown) => SyntheticMockContext;
@@ -919,11 +1015,13 @@ export async function runSyntheticEnrichmentWorkerInChild(
   roleId: string,
   scenario: SyntheticEnrichmentScenario,
   composition: SyntheticWorkerComposition,
+  targetName?: string,
 ): Promise<SyntheticEnrichmentSettlement> {
   let stage = "load composition";
   const {
     InngestTestEngine,
     createChild,
+    createCheckpointRun,
     createDispatcher,
     createParent,
     mockCtx,
@@ -937,7 +1035,7 @@ export async function runSyntheticEnrichmentWorkerInChild(
       import("inngest"),
     ]);
   stage = "prepare intent";
-  const intent = await preparePendingEnrichmentIntent(roleId);
+  const intent = await preparePendingEnrichmentIntent(roleId, targetName);
   stage = "create worker database";
   const database = databasePackage.createDatabase(
     environment.localWorkerDatabaseUrl,
@@ -979,11 +1077,14 @@ export async function runSyntheticEnrichmentWorkerInChild(
         publication.envelope !== null &&
         Reflect.get(publication.envelope, "recordId") === intent.batchId,
     );
-    if (parentPublications.length !== 1)
-      throw new Error("Dispatcher did not publish one exact parent envelope");
+    const expectedParentPublications = intent.requestPublished ? 0 : 1;
+    if (parentPublications.length !== expectedParentPublications)
+      throw new Error(
+        `Dispatcher published ${parentPublications.length} matching parent envelopes; expected ${expectedParentPublications}`,
+      );
     const parentEnvelope =
       contracts.publicationEnrichmentRequestedEnvelopeSchema.parse(
-        parentPublications[0]?.envelope,
+        parentPublications[0]?.envelope ?? intent.parentEnvelope,
       );
     if (
       parentEnvelope.outboxEventId !== intent.requestOutboxId ||
@@ -994,10 +1095,32 @@ export async function runSyntheticEnrichmentWorkerInChild(
 
     stage = "run registered parent";
     const childEvents = new Map<string, unknown>();
+    const recordChildEvent = async (event: unknown) => {
+      const eventId =
+        typeof event === "object" && event !== null
+          ? Reflect.get(event, "id")
+          : null;
+      if (typeof eventId !== "string")
+        throw new Error("Synthetic child event had no id");
+      const existing = childEvents.get(eventId);
+      if (
+        existing !== undefined &&
+        JSON.stringify(existing) !== JSON.stringify(event)
+      )
+        throw new Error("Synthetic child event identity changed");
+      childEvents.set(eventId, event);
+      return { ids: [eventId] };
+    };
     const parent = createParent(client, database, discovery);
     if (syntheticWorkflowId(parent) !== "enrich-publication-v1")
       throw new Error("Unexpected parent registration");
-    const parentRun = await new InngestTestEngine({
+    const parentRun = await createCheckpointRun({
+      events: [
+        {
+          name: "provena/publication.enrich.requested.v1",
+          data: parentEnvelope,
+        },
+      ],
       function: parent,
       transformCtx: (context) => {
         const mocked = mockCtx(context);
@@ -1010,45 +1133,52 @@ export async function runSyntheticEnrichmentWorkerInChild(
               ) => Promise<{ ids: string[] }>,
             ): void;
           }
-        ).mockImplementation(async (_id: unknown, event: unknown) => {
-          const eventId =
-            typeof event === "object" && event !== null
-              ? Reflect.get(event, "id")
-              : null;
-          if (typeof eventId !== "string")
-            throw new Error("Synthetic child event had no id");
-          const existing = childEvents.get(eventId);
-          if (
-            existing !== undefined &&
-            JSON.stringify(existing) !== JSON.stringify(event)
-          )
-            throw new Error("Synthetic child event identity changed");
-          childEvents.set(eventId, event);
-          return { ids: [eventId] };
-        });
+        ).mockImplementation(async (_id: unknown, event: unknown) =>
+          recordChildEvent(event),
+        );
         return mocked;
       },
-    }).execute({
-      events: [
-        {
-          name: "provena/publication.enrich.requested.v1",
-          data: parentEnvelope,
-        },
-      ],
-    });
+    }).run();
     if (parentRun.error !== undefined)
       throw new Error("Registered parent rejected");
     const parentSummary = parentRun.result as
       Record<string, unknown> | undefined;
+    const childMembershipIds = [...childEvents.values()]
+      .map((event) =>
+        typeof event === "object" && event !== null
+          ? Reflect.get(event, "data")
+          : null,
+      )
+      .map((data) =>
+        typeof data === "object" && data !== null
+          ? Reflect.get(data, "membershipId")
+          : null,
+      )
+      .filter(
+        (membershipId): membershipId is string =>
+          membershipId !== null && typeof membershipId === "string",
+      )
+      .sort();
     if (
       parentSummary?.outcome !== "completed" ||
-      parentSummary.acknowledged !== 1 ||
-      childEvents.size !== 1
+      parentSummary.acknowledged !== intent.membershipIds.length ||
+      JSON.stringify(childMembershipIds) !==
+        JSON.stringify([...intent.membershipIds].sort())
     )
       throw new Error(
-        `Registered parent did not acknowledge one child summary=${JSON.stringify(parentSummary)} children=${childEvents.size}`,
+        `Registered parent fan-out changed summary=${JSON.stringify(parentSummary)} children=${JSON.stringify(childMembershipIds)}`,
       );
-    const childTransport = childEvents.values().next().value;
+    const childTransport = [...childEvents.values()].find((event) => {
+      const data =
+        typeof event === "object" && event !== null
+          ? Reflect.get(event, "data")
+          : null;
+      return (
+        typeof data === "object" &&
+        data !== null &&
+        Reflect.get(data, "membershipId") === intent.membershipId
+      );
+    });
     const childEvent = contracts.campaignMemberEnrichmentRequestedSchema.parse(
       typeof childTransport === "object" && childTransport !== null
         ? Reflect.get(childTransport, "data")
@@ -1084,6 +1214,23 @@ export async function runSyntheticEnrichmentWorkerInChild(
     )
       throw new Error("Persisted recovery association changed");
 
+    if (scenario === "reuse")
+      await withMembersFixtureOwner((owner) =>
+        owner.query(
+          `insert into app.contact_methods (
+             id, person_id, kind, classification, value, normalized_value,
+             verification_status, verified_at, first_seen_at, last_seen_at
+           ) values (
+             $1::uuid, $2::uuid, 'email', 'personal', $3, $3,
+             'verified', now(), now(), now()
+           )`,
+          [
+            randomUUID(),
+            intent.personId,
+            `reused-${intent.personId}@example.test`,
+          ],
+        ),
+      );
     provider.respondWith(
       scenario === "miss"
         ? {
@@ -1108,39 +1255,54 @@ export async function runSyntheticEnrichmentWorkerInChild(
               status: 403,
               body: { error: { type: "permission_error" } },
             }
-          : {
-              kind: "response",
-              status: 200,
-              headers: { "x-credits-used": "1" },
-              body: [
-                {
-                  matched_on: intent.profileUrl,
-                  match_type: "professional_network_profile_url",
-                  matches: [
-                    {
-                      confidence_score: 1,
-                      person_data: {
-                        contact: {
-                          personal_emails: [
-                            {
-                              email: `synthetic-${intent.personId}@example.test`,
-                              status: "deliverable",
-                            },
-                          ],
+          : scenario === "malformed"
+            ? { kind: "response", status: 200, body: {} }
+            : {
+                kind: "response",
+                status: 200,
+                headers: { "x-credits-used": "1" },
+                body: [
+                  {
+                    matched_on: intent.profileUrl,
+                    match_type: "professional_network_profile_url",
+                    matches: [
+                      {
+                        confidence_score: 1,
+                        person_data: {
+                          contact: {
+                            personal_emails: [
+                              {
+                                email: `synthetic-${intent.personId}@example.test`,
+                                status: "deliverable",
+                              },
+                            ],
+                          },
                         },
                       },
-                    },
-                  ],
-                },
-              ],
-            },
+                    ],
+                  },
+                ],
+              },
     );
 
     if (intent.generation > 0)
       await ageSyntheticPriorEnrichmentAttempt(intent.membershipId);
     await waitForEnrichmentCallGate();
     stage = "run registered child";
-    const child = createChild(client, database, provider);
+    const interruptedStore = {
+      ...database,
+      async completeEnrichmentAttempt(command: unknown) {
+        await Reflect.apply(database.completeEnrichmentAttempt, database, [
+          command,
+        ]);
+        throw new Error("synthetic_completion_acknowledgement_lost");
+      },
+    };
+    const child = createChild(
+      client,
+      scenario === "interrupted" ? interruptedStore : database,
+      provider,
+    );
     if (syntheticWorkflowId(child) !== "enrich-campaign-member-v1")
       throw new Error("Unexpected child registration");
     const childRun = await new InngestTestEngine({ function: child }).execute({
@@ -1151,15 +1313,36 @@ export async function runSyntheticEnrichmentWorkerInChild(
         },
       ],
     });
-    if (childRun.error !== undefined)
+    if (scenario === "interrupted" && childRun.error === undefined)
+      throw new Error("Interrupted child unexpectedly acknowledged completion");
+    if (scenario !== "interrupted" && childRun.error !== undefined)
       throw new Error("Registered child rejected");
-    const childSummary = childRun.result as Record<string, unknown> | undefined;
-    if (childSummary?.outcome !== "settled")
+    const resumedRun =
+      scenario === "interrupted"
+        ? await new InngestTestEngine({
+            function: createChild(client, database, provider),
+          }).execute({
+            events: [
+              {
+                name: contracts.campaignMemberEnrichmentRequestedEventName,
+                data: childEvent,
+              },
+            ],
+          })
+        : childRun;
+    if (resumedRun.error !== undefined)
+      throw new Error("Registered child resume rejected");
+    const childSummary = resumedRun.result as
+      Record<string, unknown> | undefined;
+    if (
+      childSummary?.outcome !== "settled" &&
+      childSummary?.outcome !== "resolved"
+    )
       throw new Error("Registered child did not settle");
     const safeHistory = JSON.stringify([
       dispatched.result,
       parentRun.result,
-      childRun.result,
+      resumedRun.result,
     ]);
     if (
       /linkedin[.]com|@example[.]test|personal_emails|profileUrl|claimToken|permitId|x-credits-used/u.test(
@@ -1169,6 +1352,21 @@ export async function runSyntheticEnrichmentWorkerInChild(
       throw new Error("Workflow history contained sensitive provider data");
     if (discovery.dispatches.length !== 0)
       throw new Error("Current admission proof unexpectedly probed discovery");
+    const persisted = await withMembersFixtureOwner(async (owner) => {
+      const result = await owner.query<{ attempts: number; status: string }>(
+        `select membership.status::text as status,
+           count(attempt.id)::integer as attempts
+         from app.campaign_memberships as membership
+         left join app.enrichment_attempts as attempt
+           on attempt.campaign_membership_id = membership.id
+        where membership.id = $1::uuid
+        group by membership.status`,
+        [intent.membershipId],
+      );
+      return result.rows[0];
+    });
+    if (persisted === undefined)
+      throw new Error("Persisted enrichment member result missing");
     return {
       childEnvelopeMatched: true,
       childFunctionId: "enrich-campaign-member-v1",
@@ -1177,7 +1375,9 @@ export async function runSyntheticEnrichmentWorkerInChild(
       discoveryProviderRequests: 0,
       dispatcherFunctionId: "dispatch-outbox-v1",
       generation: intent.generation,
-      parentAcknowledged: 1,
+      memberAttemptsAfterRun: persisted.attempts,
+      memberStatusAfterRun: persisted.status,
+      parentAcknowledged: parentSummary.acknowledged,
       parentEnvelopeMatched: true,
       parentFunctionId: "enrich-publication-v1",
       recoveryWiringMatched: true,
@@ -1220,17 +1420,22 @@ function isSyntheticSettlement(
   const result = value as Record<string, unknown>;
   return (
     Object.keys(result).sort().join(",") ===
-      "childEnvelopeMatched,childFunctionId,contactProviderRequestsAfterRun,contactProviderRequestsBeforeRun,discoveryProviderRequests,dispatcherFunctionId,generation,kind,parentAcknowledged,parentEnvelopeMatched,parentFunctionId,recoveryWiringMatched" &&
+      "childEnvelopeMatched,childFunctionId,contactProviderRequestsAfterRun,contactProviderRequestsBeforeRun,discoveryProviderRequests,dispatcherFunctionId,generation,kind,memberAttemptsAfterRun,memberStatusAfterRun,parentAcknowledged,parentEnvelopeMatched,parentFunctionId,recoveryWiringMatched" &&
     result.kind === "settled" &&
     result.childEnvelopeMatched === true &&
     result.childFunctionId === "enrich-campaign-member-v1" &&
     result.contactProviderRequestsBeforeRun === 0 &&
-    result.contactProviderRequestsAfterRun === 1 &&
+    (result.contactProviderRequestsAfterRun === 0 ||
+      result.contactProviderRequestsAfterRun === 1) &&
     result.discoveryProviderRequests === 0 &&
     result.dispatcherFunctionId === "dispatch-outbox-v1" &&
     Number.isSafeInteger(result.generation) &&
     Number(result.generation) >= 0 &&
-    result.parentAcknowledged === 1 &&
+    Number.isSafeInteger(result.memberAttemptsAfterRun) &&
+    Number(result.memberAttemptsAfterRun) >= 0 &&
+    typeof result.memberStatusAfterRun === "string" &&
+    Number.isSafeInteger(result.parentAcknowledged) &&
+    Number(result.parentAcknowledged) >= 1 &&
     result.parentEnvelopeMatched === true &&
     result.parentFunctionId === "enrich-publication-v1" &&
     result.recoveryWiringMatched === true
@@ -1369,6 +1574,8 @@ function runSyntheticWorkerChild(
           discoveryProviderRequests: settlement.discoveryProviderRequests,
           dispatcherFunctionId: settlement.dispatcherFunctionId,
           generation: settlement.generation,
+          memberAttemptsAfterRun: settlement.memberAttemptsAfterRun,
+          memberStatusAfterRun: settlement.memberStatusAfterRun,
           parentAcknowledged: settlement.parentAcknowledged,
           parentEnvelopeMatched: settlement.parentEnvelopeMatched,
           parentFunctionId: settlement.parentFunctionId,
@@ -1446,8 +1653,12 @@ function runSyntheticWorkerChild(
 export function runSyntheticEnrichmentWorker(
   roleId: string,
   scenario: SyntheticEnrichmentScenario,
+  targetName?: string,
 ): Promise<SyntheticEnrichmentSettlement> {
-  return runSyntheticWorkerChild({ kind: "run", roleId, scenario }, 30_000);
+  return runSyntheticWorkerChild(
+    { kind: "run", roleId, scenario, targetName },
+    30_000,
+  );
 }
 
 export function runSyntheticWorkerProcessFixture(
