@@ -48,7 +48,10 @@ describe("fake sending campaign", () => {
         { campaignId: "provider-campaign-one", leads },
         context,
       ),
-    ).rejects.toBeInstanceOf(FakeSendingCallError);
+    ).resolves.toEqual({
+      outcome: "not_dispatched",
+      reasonCode: "transport_failed_before_request",
+    });
 
     // Both halves. The first proves the orchestration reached the call site;
     // without it the second would pass for code that never ran.
@@ -85,7 +88,7 @@ describe("fake sending campaign", () => {
 
     await Promise.all([call(before), call(after)]);
 
-    // Identical from the caller's point of view; different in what was touched.
+    // The typed outcome and transport evidence distinguish the safe replay.
     expect(before.dispatches).toHaveLength(0);
     expect(after.dispatches).toHaveLength(1);
   });

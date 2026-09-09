@@ -916,6 +916,7 @@ export type {
   SendingCampaignPort,
   SendingCampaignMethod,
   SendingCampaignResult,
+  SendingDispatchBoundary,
   SendingCampaignDay,
   SendingCampaignSnapshot,
   SendingPage,

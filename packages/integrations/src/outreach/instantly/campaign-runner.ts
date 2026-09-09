@@ -1,6 +1,7 @@
 import { RequiredError, ResponseError } from "@instantlyai/sdk";
 import type {
   ProviderCallContext,
+  SendingDispatchBoundary,
   SendingCampaignMethod,
   SendingCampaignResult,
 } from "@provena/application";
@@ -32,6 +33,7 @@ export type CampaignRunner = <T>(
   mutation: boolean,
   context: ProviderCallContext,
   run: (signal: AbortSignal, tally: UnknownEnumTally) => Promise<T>,
+  dispatchBoundary?: SendingDispatchBoundary,
 ) => Promise<SendingCampaignResult<T>>;
 
 const invalid = () =>
@@ -69,9 +71,30 @@ export function createCampaignRunner(
   }>,
 ): CampaignRunner {
   const now = options.now ?? Date.now;
-  return async (method, mutation, context, run) => {
+  return async (method, mutation, context, run, dispatchBoundary) => {
     const started = now();
     const trace = createCallTrace();
+    if (dispatchBoundary !== undefined) {
+      const boundary = await dispatchBoundary();
+      if (boundary.outcome === "not_started") {
+        options.telemetry.record(
+          Object.freeze({
+            code: boundary.reasonCode,
+            correlationId: context.correlationId,
+            durationBucket: bucketDuration(now() - started),
+            method,
+            outcome: "not_dispatched",
+            provider: "instantly",
+            statusBucket: trace.statusBucket,
+            unknownEnumCount: trace.unknownEnumCount(),
+          }),
+        );
+        return Object.freeze({
+          outcome: "not_dispatched",
+          reasonCode: boundary.reasonCode,
+        });
+      }
+    }
     let captured:
       Readonly<{ value: Awaited<ReturnType<typeof run>> }> | undefined;
     const outcome = await callProviderWithDeadline(

@@ -362,6 +362,76 @@ describe("campaign-scoped lead contracts", () => {
       },
     ],
   };
+  it("validates locally before crossing the durable dispatch boundary", async () => {
+    const h = harness(() => jsonResponse({}));
+    const boundary = vi.fn(async () => ({ outcome: "marked" as const }));
+
+    expect(
+      await h.adapter.addLeads(
+        { ...INPUT, leads: [{ ...INPUT.leads[0]!, firstName: "<unsafe>" }] },
+        context(),
+        boundary,
+      ),
+    ).toMatchObject({
+      outcome: "rejected",
+      kind: "invalid_request",
+      retryable: false,
+    });
+    expect(boundary).not.toHaveBeenCalled();
+    expect(h.requests).toHaveLength(0);
+  });
+
+  it("refuses transport when the durable dispatch boundary is not marked", async () => {
+    const h = harness(() => jsonResponse({}));
+    const boundary = vi.fn(async () => ({
+      outcome: "not_started" as const,
+      reasonCode: "dispatch_marker_stale",
+    }));
+
+    expect(await h.adapter.addLeads(INPUT, context(), boundary)).toEqual({
+      outcome: "not_dispatched",
+      reasonCode: "dispatch_marker_stale",
+    });
+    expect(boundary).toHaveBeenCalledTimes(1);
+    expect(h.requests).toHaveLength(0);
+    expect(h.events[0]).toMatchObject({
+      code: "dispatch_marker_stale",
+      outcome: "not_dispatched",
+      statusBucket: "no_response",
+    });
+  });
+
+  it("marks immediately before transport and keeps malformed success ambiguous", async () => {
+    const h = harness(() => jsonResponse({ status: "success" }));
+    const boundary = vi.fn(async () => {
+      expect(h.requests).toHaveLength(0);
+      return { outcome: "marked" as const };
+    });
+
+    expect(await h.adapter.addLeads(INPUT, context(), boundary)).toMatchObject({
+      outcome: "ambiguous",
+    });
+    expect(boundary).toHaveBeenCalledTimes(1);
+    expect(h.requests).toHaveLength(1);
+  });
+
+  it.each([
+    [400, "invalid_request"],
+    [401, "unauthorized"],
+    [409, "conflict"],
+  ] as const)(
+    "returns a definite non-retryable lead-add HTTP%i as %s",
+    async (status, kind) => {
+      const h = harness(() => jsonResponse({ message: "synthetic" }, status));
+      const boundary = vi.fn(async () => ({ outcome: "marked" as const }));
+
+      expect(
+        await h.adapter.addLeads(INPUT, context(), boundary),
+      ).toMatchObject({ outcome: "rejected", kind, retryable: false });
+      expect(boundary).toHaveBeenCalledTimes(1);
+      expect(h.requests).toHaveLength(1);
+    },
+  );
   it.each([
     '<a href="https://example.invalid">Synthetic</a>',
     "&lt;Synthetic&gt;",

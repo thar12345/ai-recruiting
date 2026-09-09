@@ -182,7 +182,8 @@ declare
   now_at timestamptz := pg_catalog.transaction_timestamp();
 begin
   if p_release_batch_id is null
-    or p_kind not in ('permanent', 'unauthorized')
+    or p_kind not in ('conflict', 'invalid_request', 'permanent',
+      'unauthorized', 'unknown')
     or p_error_code is null
     or p_error_code !~ '^[a-z0-9][a-z0-9_]{0,63}$' then
     raise exception using errcode = '22023', message = 'Release provider failure input is invalid.';

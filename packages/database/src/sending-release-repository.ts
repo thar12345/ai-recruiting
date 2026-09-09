@@ -933,7 +933,13 @@ export function createSendingReleaseRepository(
         !isUuid(command.releaseBatchId) ||
         !Number.isSafeInteger(command.ownerGeneration) ||
         !Number.isSafeInteger(command.effectGeneration) ||
-        (command.kind !== "permanent" && command.kind !== "unauthorized") ||
+        ![
+          "conflict",
+          "invalid_request",
+          "permanent",
+          "unauthorized",
+          "unknown",
+        ].includes(command.kind) ||
         typeof command.errorCode !== "string" ||
         !/^[a-z0-9][a-z0-9_]{0,63}$/u.test(command.errorCode)
       )

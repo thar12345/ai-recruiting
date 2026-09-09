@@ -1,4 +1,5 @@
 import type { SendingReleaseOpeningState } from "@provena/domain";
+import type { ProviderErrorKind } from "../outreach-ports.ts";
 
 /**
  * The durable surface the release worker needs, defined here because
@@ -420,7 +421,7 @@ export interface SendingReleaseStore {
     > &
       Readonly<{
         releaseBatchId: string;
-        kind: "permanent" | "unauthorized";
+        kind: Exclude<ProviderErrorKind, "rate_limited" | "transient">;
         errorCode: string;
       }>,
   ): Promise<SettleTerminalLeadsAddResult>;

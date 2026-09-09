@@ -1,7 +1,7 @@
 -- SND-09: the release worker's recovery, dispatch and terminal-settlement doors.
 -- Catalogue and privilege assertions only. No provider is contacted and nothing sends.
 begin;
-select plan(11);
+select plan(12);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local role provena_migrator;
 
@@ -90,6 +90,12 @@ select is(
     where oid = 'private.settle_release_provider_failure(uuid,uuid,bigint,uuid,bigint,uuid,text,text)'::regprocedure),
   'v'::"char",
   'terminal provider settlement is volatile');
+
+select ok(
+  pg_catalog.pg_get_functiondef(
+    'private.settle_release_provider_failure(uuid,uuid,bigint,uuid,bigint,uuid,text,text)'::regprocedure
+  ) ~ $regexp$p_kind not in \('conflict', 'invalid_request', 'permanent',\s+'unauthorized', 'unknown'\)$regexp$,
+  'terminal settlement accepts every definite non-retryable provider kind');
 
 select throws_ok(
   $$select private.settle_release_provider_failure(null,null,null,null,null,null,'permanent','provider_disabled')$$,

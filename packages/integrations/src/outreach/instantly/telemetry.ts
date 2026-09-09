@@ -14,12 +14,12 @@ export type InstantlyDurationBucket =
   "ge_10s" | "lt_100ms" | "lt_10s" | "lt_2s" | "lt_500ms";
 
 export type InstantlyTelemetryEvent = Readonly<{
-  /** The rejection's error code or the ambiguity's reason code; null when accepted. */
+  /** The rejection/pre-dispatch code or ambiguity reason; null when accepted. */
   code: string | null;
   correlationId: string;
   durationBucket: InstantlyDurationBucket;
   method: SendingInfrastructureCallName;
-  outcome: "accepted" | "ambiguous" | "rejected";
+  outcome: "accepted" | "ambiguous" | "not_dispatched" | "rejected";
   provider: "instantly";
   statusBucket: InstantlyStatusBucket;
   /** Provider enum values the mapping did not recognize and folded to a safe variant. */

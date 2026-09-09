@@ -1,3 +1,4 @@
+import type { ProviderErrorKind } from "../outreach-ports.ts";
 import type {
   SendingCampaignPort,
   SendingCampaignResult,
@@ -23,16 +24,15 @@ import type {
  *
  * Two rules govern every exit:
  *
- * A transport error is never evidence of a non-dispatch. `addLeads` throwing
- * says nothing about whether the request reached the provider, so it settles
- * `ambiguous` and the liability is retained. Treating it as a non-dispatch is
- * how the same people get added twice.
+ * A transport error is never evidence of a non-dispatch. Only the adapter's
+ * typed `not_dispatched` outcome proves it never entered provider transport;
+ * every throw or uncertain transport outcome settles ambiguous.
  *
  * A definite retryable provider rejection proves the mutation did not happen.
  * That one outcome releases this holder's control and effect fences together,
  * so the same immutable request can perform again. Ambiguous failures never
- * use that door. Permanent and unauthorized refusals atomically settle the
- * batch and persist the operational gate that blocks fresh admission.
+ * use that door. Every definite non-retryable refusal atomically settles the
+ * batch and persists the operational gate that blocks fresh admission.
  */
 
 export type OrderedLeadsAddResult =
@@ -85,6 +85,17 @@ export type OrderedLeadsAddCommand = Readonly<{
 
 const listPageSize = 100;
 const listPageLimit = 10_000;
+
+type TerminalProviderErrorKind = Exclude<
+  ProviderErrorKind,
+  "rate_limited" | "transient"
+>;
+
+function terminalProviderErrorKind(
+  kind: ProviderErrorKind,
+): TerminalProviderErrorKind {
+  return kind === "rate_limited" || kind === "transient" ? "unknown" : kind;
+}
 
 function unsettled(batch: FrozenReleaseBatch): readonly FrozenReleaseMember[] {
   return batch.members.filter((member) => member.outcome === "not_observed");
@@ -261,18 +272,6 @@ export async function runOrderedLeadsAdd(
       };
     }
 
-    const marked = await ports.store.markLeadsAddDispatched({
-      requestId: command.controlRequestId,
-      ownerToken: claim.ownerToken,
-      ownerGeneration: claim.ownerGeneration,
-    });
-    if (marked.outcome !== "marked")
-      return {
-        outcome: "not_claimed",
-        batchId: batch.batchId,
-        reason: `dispatch_marker_${marked.outcome}`,
-      };
-
     let added: SendingCampaignResult<SendingLeadAddReceipt>;
     try {
       added = await provider.addLeads(
@@ -281,11 +280,44 @@ export async function runOrderedLeadsAdd(
           leads: leadInputs(members),
         },
         context,
+        async () => {
+          const marked = await ports.store.markLeadsAddDispatched({
+            requestId: command.controlRequestId,
+            ownerToken: claim.ownerToken,
+            ownerGeneration: claim.ownerGeneration,
+          });
+          return marked.outcome === "marked"
+            ? { outcome: "marked" as const }
+            : {
+                outcome: "not_started" as const,
+                reasonCode: `dispatch_marker_${marked.outcome}`,
+              };
+        },
       );
     } catch {
       // An exception carries no trustworthy evidence of a non-dispatch.
       await settleAmbiguous(ports.store, command, claim, "provider_unknown");
       return { outcome: "ambiguous", batchId: batch.batchId, dispatched: true };
+    }
+    if (added.outcome === "not_dispatched") {
+      const released = await ports.store.retryLeadsAddControl({
+        requestId: command.controlRequestId,
+        ownerToken: claim.ownerToken,
+        ownerGeneration: claim.ownerGeneration,
+        effectToken: claim.effectToken,
+        effectGeneration: claim.effectGeneration,
+      });
+      if (released.outcome !== "released")
+        return {
+          outcome: "not_claimed",
+          batchId: batch.batchId,
+          reason: `pre_dispatch_release_${released.outcome}`,
+        };
+      return {
+        outcome: "refused_before_dispatch",
+        batchId: batch.batchId,
+        reason: added.reasonCode,
+      };
     }
     if (added.outcome === "ambiguous") {
       await settleAmbiguous(ports.store, command, claim, "provider_unknown");
@@ -296,7 +328,7 @@ export async function runOrderedLeadsAdd(
       };
     }
     if (added.outcome === "rejected") {
-      if (added.kind === "unauthorized" || added.kind === "permanent") {
+      if (!added.retryable) {
         const terminal = await ports.store.settleTerminalLeadsAddFailure({
           requestId: command.controlRequestId,
           ownerToken: claim.ownerToken,
@@ -305,7 +337,7 @@ export async function runOrderedLeadsAdd(
           effectGeneration: claim.effectGeneration,
           releaseBatchId: batch.batchId,
           errorCode: added.errorCode,
-          kind: added.kind,
+          kind: terminalProviderErrorKind(added.kind),
         });
         if (terminal.outcome !== "settled")
           return {

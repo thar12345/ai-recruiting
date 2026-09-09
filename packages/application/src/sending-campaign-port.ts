@@ -7,7 +7,17 @@ import type { ProviderCampaignSerialization } from "./sending/serialize-campaign
 /** An accepted wire response is evidence, never permission to send or retry. */
 export type SendingCampaignResult<T> =
   | Readonly<{ outcome: "accepted"; value: T }>
-  | Exclude<ProviderCallOutcome, { outcome: "accepted" }>;
+  | Exclude<ProviderCallOutcome, { outcome: "accepted" }>
+  | Readonly<{
+      /** The adapter proved that it did not enter the provider transport. */
+      outcome: "not_dispatched";
+      reasonCode: string;
+    }>;
+
+export type SendingDispatchBoundary = () => Promise<
+  | Readonly<{ outcome: "marked" }>
+  | Readonly<{ outcome: "not_started"; reasonCode: string }>
+>;
 
 export type SendingPageRequest = Readonly<{
   cursor: string | null;
@@ -172,6 +182,8 @@ export interface SendingCampaignPort {
   addLeads(
     input: Readonly<{ campaignId: string; leads: readonly SendingLeadInput[] }>,
     context: ProviderCallContext,
+    /** Called after local validation and immediately before the provider SDK. */
+    dispatchBoundary?: SendingDispatchBoundary,
   ): Promise<SendingCampaignResult<SendingLeadAddReceipt>>;
   listLeads(
     request: SendingPageRequest &

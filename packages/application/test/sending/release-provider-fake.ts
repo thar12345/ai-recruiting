@@ -2,6 +2,7 @@ import type {
   SendingCampaignMethod,
   SendingCampaignPort,
   SendingCampaignResult,
+  SendingDispatchBoundary,
   SendingLeadAddReceipt,
   SendingLeadInput,
   SendingLeadSnapshot,
@@ -157,14 +158,23 @@ export function createFakeSendingCampaign(
   async function perform<T>(
     entry: FakeSendingEntry,
     behaviours: readonly FakeSendingBehaviour<T>[] | undefined,
+    dispatchBoundary?: SendingDispatchBoundary,
   ): Promise<SendingCampaignResult<T>> {
     entries.push(entry);
     const behaviour = next(entry.method, behaviours);
     if (behaviour.interrupt === "before_request")
-      throw new FakeSendingCallError(
-        behaviour.errorCode ?? "transport_failed_before_request",
-        false,
-      );
+      return {
+        outcome: "not_dispatched",
+        reasonCode: behaviour.errorCode ?? "transport_failed_before_request",
+      };
+    if (dispatchBoundary !== undefined) {
+      const boundary = await dispatchBoundary();
+      if (boundary.outcome === "not_started")
+        return {
+          outcome: "not_dispatched",
+          reasonCode: boundary.reasonCode,
+        };
+    }
     // Past this line the request has left. Everything after it — the hook, the
     // lost response, the returned outcome — happens with the provider already
     // touched, which is what makes the ambiguous case ambiguous.
@@ -196,6 +206,7 @@ export function createFakeSendingCampaign(
         leads: readonly SendingLeadInput[];
       }>,
       context: Readonly<{ correlationId: string; idempotencyKey: string }>,
+      dispatchBoundary?: SendingDispatchBoundary,
     ) =>
       perform(
         {
@@ -206,6 +217,7 @@ export function createFakeSendingCampaign(
           idempotencyKey: context.idempotencyKey,
         },
         script.addLeads,
+        dispatchBoundary,
       ),
     listLeads: (
       request: Readonly<{ campaignId: string; emails: readonly string[] }>,

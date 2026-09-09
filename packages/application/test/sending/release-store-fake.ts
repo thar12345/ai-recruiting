@@ -46,6 +46,9 @@ export type FakeReleaseStoreOptions = Readonly<{
   retryLeadsAdd?: readonly Readonly<{
     outcome: "released" | "stale" | "missing" | "unavailable";
   }>[];
+  markLeadsAdd?: readonly Readonly<{
+    outcome: "marked" | "already_marked" | "stale";
+  }>[];
   settlePendingUnavailable?: boolean;
   campaigns?: readonly ReleaseCampaign[];
   campaignPages?: readonly (readonly ReleaseCampaign[])[];
@@ -228,7 +231,9 @@ export function createFakeReleaseStore(
     },
     markLeadsAddDispatched: async (input) => {
       record("markLeadsAddDispatched", null, input);
-      return { outcome: "marked" };
+      return (
+        take("markLeadsAdd", options.markLeadsAdd) ?? { outcome: "marked" }
+      );
     },
     settleLeadsAddControl: async (command) => {
       record("settleLeadsAddControl", null, {

@@ -220,6 +220,33 @@ describe("sending release repository", () => {
     ).resolves.toEqual({ outcome: "released" });
   });
 
+  it.each([
+    "conflict",
+    "invalid_request",
+    "permanent",
+    "unauthorized",
+    "unknown",
+  ] as const)(
+    "passes terminal provider kind %s to atomic settlement",
+    async (kind) => {
+      const { execute, store } = repository([{ outcome: "settled" }]);
+
+      await expect(
+        store.settleTerminalLeadsAddFailure({
+          requestId: batchId,
+          ownerToken: campaignId,
+          ownerGeneration: 2,
+          effectToken: connectionId,
+          effectGeneration: 3,
+          releaseBatchId: batchId,
+          kind,
+          errorCode: "provider_definite_rejection",
+        }),
+      ).resolves.toEqual({ outcome: "settled" });
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("parses atomic control and member settlement together", async () => {
     const { store } = repository([
       {
