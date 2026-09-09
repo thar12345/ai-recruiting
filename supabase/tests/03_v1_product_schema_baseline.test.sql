@@ -110,14 +110,20 @@ values
   ('sequence_step_executions'),
   ('slack_channels'),
   ('slack_installations'),
+  ('sourcing_batch_runtime_policy'),
   ('sourcing_endpoint_call_gates'),
   ('sourcing_evaluation_attempts'),
+  ('sourcing_evaluation_call_permits'),
   ('sourcing_evaluation_replacement_authorizations'),
   ('sourcing_evaluation_work_items'),
   ('sourcing_provider_attempts'),
+  ('sourcing_run_completion_revisions'),
   ('sourcing_run_continuations'),
   ('sourcing_run_jobs'),
   ('sourcing_run_results'),
+  ('sourcing_run_retry_authorizations'),
+  ('sourcing_run_retry_items'),
+  ('sourcing_run_terminal_actions'),
   ('sourcing_runs'),
   ('sourcing_scoring_cost_policies'),
   ('sourcing_search_profile_references'),
@@ -213,6 +219,7 @@ select is(
     where expected.name not in (
       'strategy_ai_submission_policies',
       'enrichment_policy',
+      'sourcing_batch_runtime_policy',
       'sourcing_scoring_cost_policies'
     )
       and not pg_catalog.has_table_privilege(
@@ -234,6 +241,7 @@ select is(
     where expected.name not in (
       'strategy_ai_submission_policies',
       'enrichment_policy',
+      'sourcing_batch_runtime_policy',
       'sourcing_scoring_cost_policies'
     )
       and not exists (
@@ -1653,6 +1661,10 @@ values
   ('role_brain_versions'),
   ('role_target_events'),
   ('sourcing_evaluation_replacement_authorizations'),
+  ('sourcing_run_completion_revisions'),
+  ('sourcing_run_retry_authorizations'),
+  ('sourcing_run_retry_items'),
+  ('sourcing_run_terminal_actions'),
   ('sourcing_scoring_cost_policies'),
   ('strategy_approvals'),
   ('strategy_content_sources'),
@@ -1798,7 +1810,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 39 generic immutable guards and the ten accepted custom guards are installed'
+  'exactly 43 generic immutable guards and the ten accepted custom guards are installed'
 );
 
 set role provena_migrator;
