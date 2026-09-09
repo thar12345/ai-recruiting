@@ -584,11 +584,6 @@ alter table app.sourcing_evaluation_attempts enable row level security;
 alter table app.sourcing_evaluation_replacement_authorizations
   enable row level security;
 
-grant select on table app.sourcing_scoring_cost_policies to provena_backup;
-grant select on table app.sourcing_evaluation_attempts to provena_backup;
-grant select on table app.sourcing_evaluation_replacement_authorizations
-  to provena_backup;
-
 -- Exact ordered projection of the only scoreable rubric items. Hard excludes
 -- remain safety operands and are never converted into soft model judgments.
 create function private.sourcing_scoring_criteria_json(
@@ -2201,7 +2196,20 @@ revoke all privileges on table
   app.sourcing_evaluation_attempts,
   app.sourcing_evaluation_replacement_authorizations
 from public,anon,authenticated,service_role,authenticator,
-  supabase_auth_admin,provena_web,provena_worker;
+  supabase_auth_admin,provena_web,provena_worker,provena_backup;
+
+grant select on table
+  app.sourcing_evaluation_attempts,
+  app.sourcing_evaluation_replacement_authorizations
+to provena_backup;
+
+create policy sourcing_evaluation_attempts_backup_select
+on app.sourcing_evaluation_attempts as permissive for select
+to provena_backup using (true);
+
+create policy sourcing_evaluation_replacement_authorizations_backup_select
+on app.sourcing_evaluation_replacement_authorizations as permissive for select
+to provena_backup using (true);
 
 revoke all privileges on function
   private.sourcing_scoring_criteria_json(uuid),

@@ -50,15 +50,36 @@ select ok(not exists(
 
 select ok(not exists(
   select 1 from pg_catalog.unnest(array[
-    'sourcing_scoring_cost_policies','sourcing_evaluation_attempts',
+    'sourcing_evaluation_attempts',
     'sourcing_evaluation_replacement_authorizations'
   ]) table_name
   where not pg_catalog.has_table_privilege(
       'provena_backup','app.'||table_name,'SELECT'
     ) or pg_catalog.has_table_privilege(
       'provena_backup','app.'||table_name,'INSERT,UPDATE,DELETE'
+    ) or not exists(
+      select 1
+      from pg_catalog.pg_policy policy_row
+      join pg_catalog.pg_class relation_row
+        on relation_row.oid=policy_row.polrelid
+      join pg_catalog.pg_namespace namespace_row
+        on namespace_row.oid=relation_row.relnamespace
+      join pg_catalog.pg_roles policy_role
+        on policy_role.oid=any(policy_row.polroles)
+      where namespace_row.nspname='app'
+        and relation_row.relname=table_name
+        and policy_role.rolname='provena_backup'
+        and policy_row.polpermissive
+        and policy_row.polcmd in ('*','r')
+        and pg_catalog.pg_get_expr(
+          policy_row.polqual,policy_row.polrelid
+        )='true'
     )
-),'backup can read but cannot mutate retained scoring evidence');
+),'backup can read all exported scoring evidence through permissive RLS policies');
+
+select ok(not pg_catalog.has_table_privilege(
+  'provena_backup','app.sourcing_scoring_cost_policies','SELECT'
+),'migration-recreated scoring policy is excluded from backup data access');
 
 select ok(
   pg_catalog.has_function_privilege(
