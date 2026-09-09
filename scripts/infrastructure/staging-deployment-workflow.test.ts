@@ -66,6 +66,33 @@ function assertCurrentWorkflowReadinessContract(source: string): void {
   assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
 }
 
+function assertExpectedSendingGateValues(source: string): void {
+  assert.match(
+    source,
+    /EXPECTED_SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+  );
+  assert.match(
+    source,
+    /EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ vars[.]SND06_INACTIVE_CAMPAIGN_ENABLED \}\}/u,
+  );
+  assert.match(
+    source,
+    /--arg expected_sending_release_enabled "\$\{EXPECTED_SENDING_RELEASE_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /--arg expected_snd06_inactive_campaign_enabled "\$\{EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /[.]sendingReleaseEnabled == \(\$expected_sending_release_enabled == "1"\)/u,
+  );
+  assert.match(
+    source,
+    /[.]snd06InactiveCampaignEnabled == \(\$expected_snd06_inactive_campaign_enabled == "1"\)/u,
+  );
+}
+
 test("requires successful push CI and Database runs for the exact main SHA", () => {
   const gate = step(
     "Verify exact main CI and Database results",
@@ -280,6 +307,7 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
     const source = step(name, nextName);
     assert.doesNotMatch(source, /\] or\s+\(\(keys \| sort\) == \[/u);
     assertCurrentWorkflowReadinessContract(source);
+    assertExpectedSendingGateValues(source);
   }
 
   for (const [name, nextName] of [

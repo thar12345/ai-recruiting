@@ -952,6 +952,8 @@ jobs:
       - name: Check production workflow candidate
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
@@ -996,6 +998,8 @@ jobs:
             --write-out "%{http_code}")"
           test "${readiness_status}" = "200"
           jq --exit-status \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
@@ -1012,6 +1016,8 @@ jobs:
             .status == "ready" and
             (.sendingReleaseEnabled | type == "boolean") and
             (.snd06InactiveCampaignEnabled | type == "boolean") and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
@@ -1095,6 +1101,8 @@ jobs:
         env:
           CANDIDATE_DEPLOYMENT_ID: ${{ steps.workflows_candidate.outputs.id }}
           CANDIDATE_DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
@@ -1159,6 +1167,8 @@ jobs:
             "${canonical_origin}/api/ready")"
           test "${readiness_status}" = "200"
           jq --exit-status \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
+            --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
@@ -1175,6 +1185,8 @@ jobs:
             .status == "ready" and
             (.sendingReleaseEnabled | type == "boolean") and
             (.snd06InactiveCampaignEnabled | type == "boolean") and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
+            .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
