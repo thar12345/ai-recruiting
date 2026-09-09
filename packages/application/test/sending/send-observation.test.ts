@@ -12,6 +12,7 @@ import {
   settleOutboundAttribution,
   type MatchedSendingFactContext,
   type ProvisionalSendObservation,
+  type ProvisionalSendPort,
   type SendConfirmationOutcome,
   type SendingFactStore,
   type SendingObservationEnvelope,
@@ -530,6 +531,7 @@ describe("settling a provisional send from outbound history", () => {
     options: Readonly<{
       history?: readonly (typeof historyRecord)[];
       provisional?: readonly (typeof provisionalSend)[];
+      relevant?: ProvisionalSendPort["listRelevant"];
       store?: ReturnType<typeof store>;
     }> = {},
   ) => {
@@ -547,7 +549,8 @@ describe("settling a provisional send from outbound history", () => {
               }),
             },
             provisional: {
-              listProvisional: async () =>
+              listRelevant: async (request) =>
+                (await options.relevant?.(request)) ??
                 options.provisional ?? [provisionalSend],
             },
             store: fake.port,
@@ -601,6 +604,8 @@ describe("settling a provisional send from outbound history", () => {
       outcome: "refused",
       reasonCode: "evidence_ambiguous",
     });
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(result.unobservedEvidence).toHaveLength(2);
     expect(fake.calls.settlements).toEqual([]);
   });
 
@@ -608,10 +613,15 @@ describe("settling a provisional send from outbound history", () => {
     const { run } = settle({
       history: [{ ...historyRecord, recipientAddress: "other@example.com" }],
     });
-    expect((await run()).settlements[0]).toMatchObject({
+    const result = await run();
+    expect(result.settlements[0]).toMatchObject({
       outcome: "refused",
       reasonCode: "evidence_not_found",
     });
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(result.unobservedEvidence).toEqual([
+      { ...historyRecord, recipientAddress: "other@example.com" },
+    ]);
   });
 
   it("does not treat a nullable provider campaign as positive attribution evidence", async () => {
@@ -628,6 +638,25 @@ describe("settling a provisional send from outbound history", () => {
     expect(fake.calls.settlements).toEqual([]);
   });
 
+  it("does not consume page evidence from an externally bound but unsettled observation", async () => {
+    const { run } = settle({
+      provisional: [
+        {
+          ...provisionalSend,
+          boundExternalMessageId: historyRecord.externalMessageId,
+        },
+      ],
+    });
+    const result = await run();
+    expect(result.settlements[0]).toEqual({
+      observationId: "observation-1",
+      outcome: "refused",
+      reasonCode: "observation_already_bound",
+    });
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(result.unobservedEvidence).toEqual([historyRecord]);
+  });
+
   it("refuses when outbound content matches no immutable execution", async () => {
     const { fake, run } = settle({
       provisional: [
@@ -637,10 +666,13 @@ describe("settling a provisional send from outbound history", () => {
         },
       ],
     });
-    expect((await run()).settlements[0]).toMatchObject({
+    const result = await run();
+    expect(result.settlements[0]).toMatchObject({
       outcome: "refused",
       reasonCode: "execution_evidence_not_found",
     });
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(result.unobservedEvidence).toEqual([historyRecord]);
     expect(fake.calls.settlements).toEqual([]);
   });
 
@@ -650,13 +682,43 @@ describe("settling a provisional send from outbound history", () => {
       const { fake, run } = settle({
         history: [{ ...historyRecord, ...evidence }],
       });
-      expect((await run()).settlements[0]).toMatchObject({
+      const result = await run();
+      expect(result.settlements[0]).toMatchObject({
         outcome: "refused",
         reasonCode: "execution_evidence_not_found",
       });
+      expect(result.pageReadyToCommit).toBe(false);
+      expect(result.unobservedEvidence).toEqual([
+        { ...historyRecord, ...evidence },
+      ]);
       expect(fake.calls.settlements).toEqual([]);
     },
   );
+
+  it("retains evidence that matches more than one immutable execution", async () => {
+    const { run } = settle({
+      provisional: [
+        {
+          ...provisionalSend,
+          attributionCandidates: [
+            ...provisionalSend.attributionCandidates,
+            {
+              ...provisionalSend.attributionCandidates[0]!,
+              messageId: "message-2",
+              sequenceStepExecutionId: "execution-2",
+            },
+          ],
+        },
+      ],
+    });
+    const result = await run();
+    expect(result.settlements[0]).toMatchObject({
+      outcome: "refused",
+      reasonCode: "execution_evidence_ambiguous",
+    });
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(result.unobservedEvidence).toEqual([historyRecord]);
+  });
 
   it("keeps one refusal from stopping the rest of the page", async () => {
     const { fake, run } = settle({
@@ -674,6 +736,7 @@ describe("settling a provisional send from outbound history", () => {
       "refused",
       "bound",
     ]);
+    expect(result.pageReadyToCommit).toBe(false);
     expect(fake.calls.settlements).toHaveLength(1);
   });
 
@@ -711,6 +774,7 @@ describe("settling a provisional send from outbound history", () => {
       { observationId: "observation-2", outcome: "bound", reasonCode: null },
     ]);
     expect(result.pageReadyToCommit).toBe(false);
+    expect(result.unobservedEvidence).toEqual([historyRecord]);
     expect(fake.calls.settlements).toHaveLength(2);
   });
 
@@ -761,7 +825,7 @@ describe("settling a provisional send from outbound history", () => {
     await settleOutboundAttribution(
       {
         history: { listOutbound },
-        provisional: { listProvisional: async () => [provisionalSend] },
+        provisional: { listRelevant: async () => [provisionalSend] },
         store: store().port,
       },
       {
@@ -786,10 +850,80 @@ describe("settling a provisional send from outbound history", () => {
 
   it("reports a settle conflict without claiming it bound", async () => {
     const { run } = settle({ store: store({ settleOutcome: "conflict" }) });
-    expect((await run()).settlements[0]).toMatchObject({
+    const result = await run();
+    expect(result.settlements[0]).toMatchObject({
       outcome: "conflict",
       reasonCode: "conflict",
     });
+    expect(result.pageReadyToCommit).toBe(false);
+    expect(result.unobservedEvidence).toEqual([historyRecord]);
+  });
+
+  it.each(["not_attributed", "not_found"] as const)(
+    "retains exact evidence when settlement returns %s",
+    async (settleOutcome) => {
+      const { run } = settle({ store: store({ settleOutcome }) });
+      const result = await run();
+      expect(result.settlements[0]).toEqual({
+        observationId: "observation-1",
+        outcome: settleOutcome,
+        reasonCode: settleOutcome,
+      });
+      expect(result.pageReadyToCommit).toBe(false);
+      expect(result.unobservedEvidence).toEqual([historyRecord]);
+    },
+  );
+
+  it("treats an already-settled attribution as durably consumed", async () => {
+    const { run } = settle({
+      store: store({ settleOutcome: "already_settled" }),
+    });
+    const result = await run();
+    expect(result.settlements[0]).toMatchObject({
+      outcome: "already_settled",
+    });
+    expect(result.pageReadyToCommit).toBe(true);
+    expect(result.unobservedEvidence).toEqual([]);
+  });
+
+  it("queries exact page identities without truncating behind pageSize", async () => {
+    const unrelated = Array.from({ length: 51 }, (_, index) => ({
+      ...provisionalSend,
+      observationId: `unrelated-${index}`,
+      recipientAddress: `unrelated-${index}@example.com`,
+    }));
+    const listRelevant = vi.fn(
+      async (request: Parameters<ProvisionalSendPort["listRelevant"]>[0]) =>
+        [...unrelated, provisionalSend].filter((observation) =>
+          request.evidence.some(
+            (candidate) =>
+              candidate.providerCampaignId === observation.providerCampaignId &&
+              candidate.mailboxAddress === observation.mailboxAddress &&
+              candidate.recipientAddress === observation.recipientAddress &&
+              Math.abs(
+                candidate.occurredAt.getTime() -
+                  observation.occurredAt.getTime(),
+              ) <= outboundOccurrenceToleranceMs,
+          ),
+        ),
+    );
+    const result = await settle({ relevant: listRelevant }).run();
+    expect(listRelevant).toHaveBeenCalledWith({
+      evidence: [
+        {
+          externalMessageId: historyRecord.externalMessageId,
+          mailboxAddress: historyRecord.mailboxAddress,
+          occurredAt: historyRecord.occurredAt,
+          providerCampaignId: historyRecord.providerCampaignId,
+          recipientAddress: historyRecord.recipientAddress,
+        },
+      ],
+      occurrenceToleranceMs: outboundOccurrenceToleranceMs,
+      providerConnectionId: "connection-1",
+    });
+    expect(Object.keys(listRelevant.mock.calls[0]![0])).not.toContain("limit");
+    expect(result.observationsExamined).toBe(1);
+    expect(result.pageReadyToCommit).toBe(true);
   });
 
   it("has an occurrence tolerance far narrower than the provider's send pacing", async () => {

@@ -165,6 +165,7 @@ export {
   settleOutboundAttribution,
   type OutboundAttributionRunResult,
   type OutboundAttributionSettlement,
+  type OutboundEvidenceIdentity,
   type OutboundHistoryPort,
   type ProvisionalSendObservation,
   type ProvisionalSendPort,

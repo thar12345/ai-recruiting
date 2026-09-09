@@ -68,9 +68,30 @@ export interface OutboundHistoryPort {
   >;
 }
 
+export type OutboundEvidenceIdentity = Readonly<
+  Pick<
+    OutboundEvidenceRecord,
+    | "externalMessageId"
+    | "mailboxAddress"
+    | "occurredAt"
+    | "providerCampaignId"
+    | "recipientAddress"
+  >
+>;
+
 export interface ProvisionalSendPort {
-  readonly listProvisional: (
-    request: Readonly<{ limit: number; providerConnectionId: string }>,
+  /**
+   * Return every durable send observation that could match this bounded provider
+   * page. The evidence page, not an unrelated connection-wide limit, bounds the
+   * query. Implementations must use its campaign/mailbox/recipient/occurrence
+   * identities and must not truncate matching observations.
+   */
+  readonly listRelevant: (
+    request: Readonly<{
+      evidence: readonly OutboundEvidenceIdentity[];
+      occurrenceToleranceMs: number;
+      providerConnectionId: string;
+    }>,
   ) => Promise<readonly ProvisionalSendObservation[]>;
 }
 
@@ -95,9 +116,9 @@ export type OutboundAttributionRunResult = Readonly<{
   pagination: "exhausted" | "more";
   settlements: readonly OutboundAttributionSettlement[];
   /**
-   * Provider rows for which no durable send observation exists. SND-12 exposes
-   * every such fact without inventing ownership; SND-15 records and reduces
-   * them before committing this page's cursor.
+   * Provider rows not durably consumed by attribution. This includes fully lost
+   * callbacks and exact evidence for every unresolved/refused settlement.
+   * SND-15 persists or repairs them before committing this page's cursor.
    */
   unobservedEvidence: readonly OutboundEvidenceRecord[];
 }>;
@@ -148,20 +169,25 @@ export async function settleOutboundAttribution(
     providerConnectionId: request.providerConnectionId,
   });
 
-  const provisional = await ports.provisional.listProvisional({
-    limit: request.pageSize,
+  const evidenceIdentities = page.items.map((evidence) =>
+    Object.freeze({
+      externalMessageId: evidence.externalMessageId,
+      mailboxAddress: evidence.mailboxAddress,
+      occurredAt: evidence.occurredAt,
+      providerCampaignId: evidence.providerCampaignId,
+      recipientAddress: evidence.recipientAddress,
+    }),
+  );
+  const provisional = await ports.provisional.listRelevant({
+    evidence: evidenceIdentities,
+    occurrenceToleranceMs: outboundOccurrenceToleranceMs,
     providerConnectionId: request.providerConnectionId,
   });
 
   const settlements: OutboundAttributionSettlement[] = [];
-  const observedExternalMessageIds = new Set(
-    provisional.flatMap((observation) =>
-      observation.boundExternalMessageId === null
-        ? []
-        : [observation.boundExternalMessageId],
-    ),
-  );
-  let settlementFailed = false;
+  const durablyConsumedExternalMessageIds = new Set<string>();
+  const blockedExternalMessageIds = new Set<string>();
+  let unresolvedSettlement = false;
   for (const observation of provisional) {
     const plan = planOutboundAttribution({
       boundExternalMessageId: observation.boundExternalMessageId,
@@ -176,6 +202,7 @@ export async function settleOutboundAttribution(
     });
 
     if (plan.decision === "refuse") {
+      unresolvedSettlement = true;
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -191,8 +218,9 @@ export async function settleOutboundAttribution(
     // body to agree with one immutable serialization candidate breaks the old
     // circular contract without guessing across an in-flight copy update.
     const evidence = plan.evidence;
-    observedExternalMessageIds.add(evidence.externalMessageId);
     if (evidence.providerStep === null || evidence.bodyText === null) {
+      unresolvedSettlement = true;
+      blockedExternalMessageIds.add(evidence.externalMessageId);
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -209,6 +237,8 @@ export async function settleOutboundAttribution(
         candidate.bodyText === evidence.bodyText,
     );
     if (attributionCandidates.length !== 1) {
+      unresolvedSettlement = true;
+      blockedExternalMessageIds.add(evidence.externalMessageId);
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -234,6 +264,15 @@ export async function settleOutboundAttribution(
         sequenceStepExecutionId: attribution.sequenceStepExecutionId,
         subject: evidence.subject,
       });
+      if (
+        result.outcome === "settled" ||
+        result.outcome === "already_settled"
+      ) {
+        durablyConsumedExternalMessageIds.add(evidence.externalMessageId);
+      } else {
+        unresolvedSettlement = true;
+        blockedExternalMessageIds.add(evidence.externalMessageId);
+      }
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -242,7 +281,8 @@ export async function settleOutboundAttribution(
         }),
       );
     } catch {
-      settlementFailed = true;
+      unresolvedSettlement = true;
+      blockedExternalMessageIds.add(evidence.externalMessageId);
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
@@ -254,13 +294,15 @@ export async function settleOutboundAttribution(
   }
 
   const unobservedEvidence = page.items.filter(
-    (evidence) => !observedExternalMessageIds.has(evidence.externalMessageId),
+    (evidence) =>
+      blockedExternalMessageIds.has(evidence.externalMessageId) ||
+      !durablyConsumedExternalMessageIds.has(evidence.externalMessageId),
   );
 
   return Object.freeze({
     nextCursor: page.nextCursor,
     observationsExamined: provisional.length,
-    pageReadyToCommit: !settlementFailed && unobservedEvidence.length === 0,
+    pageReadyToCommit: !unresolvedSettlement && unobservedEvidence.length === 0,
     pagination: page.pagination,
     settlements: Object.freeze(settlements),
     unobservedEvidence: Object.freeze(unobservedEvidence),
