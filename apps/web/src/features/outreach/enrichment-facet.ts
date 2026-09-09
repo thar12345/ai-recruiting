@@ -23,7 +23,7 @@ export const enrichmentFailureReasons = Object.freeze([
   "provider_discovery_billed",
   "ambiguous",
   "retries_exhausted",
-  "missing_identifier",
+  "identifier_missing",
   "role_inactive",
   "dispatch_failed",
 ] as const);

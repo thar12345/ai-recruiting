@@ -13,11 +13,11 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("M9 raises MAX; M7 left the worker and runtime minima at its own revision", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908020000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260907103253");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260907221500");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260907221500");
+  it("the correctness migration raises MAX and the worker/runtime minima", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260908021000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908021000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908021000");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908021000");
   });
   it.each([
     {

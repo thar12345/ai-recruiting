@@ -1,7 +1,7 @@
 -- CE-07/M7: synthetic publication, enrichment and Sending delivery evidence.
 -- No provider is called. Worker doors execute as provena_worker, reads as provena_web.
 begin;
-select plan(117);
+select plan(125);
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.bx_id(n integer) returns uuid language sql immutable as $fn$
   select ('43000000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
@@ -209,6 +209,8 @@ select is((select (value->>'untouchedEnrolledCount')::integer from bx_out where 
 
 set local role provena_migrator;
 select is((select verification_status::text from app.contact_methods where id=pg_temp.bx_id(801)),'invalid','the global contact fact is applied once');
+select is((select invalid_reason from app.contact_methods where id=pg_temp.bx_id(801)),'bounce',
+  'the contact stores the signed invalidation reason token');
 select ok((select invalidated_at from app.contact_methods where id=pg_temp.bx_id(801))
   = (select observed_at from app.contact_bounce_applications where campaign_membership_id=pg_temp.bx_id(2201)),
   'the first invalidation time is the observation time');
@@ -266,6 +268,17 @@ select is((select contact_method_id from app.sequence_enrollments where campaign
 
 -- An older address bounces after the member already moved to a successor.
 update app.campaign_memberships set selected_contact_method_id=pg_temp.bx_id(803) where id=pg_temp.bx_id(6201);
+update app.contact_methods set verification_status='invalid',invalidated_at=pg_catalog.transaction_timestamp()-interval '3 hours',
+  invalid_reason='provider_invalid' where id=pg_temp.bx_id(802);
+select is((select invalid_reason from app.contact_methods where id=pg_temp.bx_id(802)),'provider_invalid',
+  'the regression fixture starts with a non-bounce invalidation reason');
+set local role provena_worker;
+select is(private.invalidate_contact_method_for_bounce(pg_temp.bx_id(802),pg_temp.bx_id(6201),
+  pg_catalog.transaction_timestamp()-interval '50 minutes',pg_temp.bx_ev('hard_2201'),pg_temp.bx_id(65))->>'outcome',
+  'not_found','cross-scope evidence cannot authorize bounce normalization');
+set local role provena_migrator;
+select is((select invalid_reason from app.contact_methods where id=pg_temp.bx_id(802)),'provider_invalid',
+  'refused cross-scope evidence preserves the prior invalidation reason');
 set local role provena_worker;
 insert into bx_out values('mismatch',private.invalidate_contact_method_for_bounce(pg_temp.bx_id(802),pg_temp.bx_id(6201),
   pg_catalog.transaction_timestamp()-interval '2 minutes',pg_temp.bx_ev('hard_6201'),pg_temp.bx_id(65)));
@@ -278,8 +291,23 @@ select is((select selected_contact_method_id from app.campaign_memberships where
   'the successor selection is never replaced');
 select is((select verification_status::text from app.contact_methods where id=pg_temp.bx_id(802)),'invalid',
   'the older address is still invalidated globally');
+select ok((select invalid_reason='bounce'
+  and invalidated_at=pg_catalog.transaction_timestamp()-interval '3 hours'
+  from app.contact_methods where id=pg_temp.bx_id(802)),
+  'valid bounce evidence replaces a prior invalid reason without changing first invalidation time');
 select is((select verification_status::text from app.contact_methods where id=pg_temp.bx_id(803)),'verified',
   'a never-bounced address of the same Person stays verified, and none is selected in its place');
+set local role provena_worker;
+insert into bx_out values('mismatch-replay',private.invalidate_contact_method_for_bounce(pg_temp.bx_id(802),pg_temp.bx_id(6201),
+  pg_catalog.transaction_timestamp()-interval '2 minutes',pg_temp.bx_ev('hard_6201'),pg_temp.bx_id(67)));
+select is((select (value->>'replayed')::boolean from bx_out where name='mismatch-replay'),true,
+  'the valid non-bounce-reason observation replays exactly');
+select is((select value-'replayed' from bx_out where name='mismatch-replay'),
+  (select value-'replayed' from bx_out where name='mismatch'),
+  'the replay repeats the original mismatch outcome and receipt counts');
+set local role provena_migrator;
+select is((select invalid_reason from app.contact_methods where id=pg_temp.bx_id(802)),'bounce',
+  'replay preserves the canonical bounce reason');
 set local role provena_worker;
 insert into bx_out values('conflict',private.invalidate_contact_method_for_bounce(pg_temp.bx_id(804),pg_temp.bx_id(7201),
   pg_catalog.transaction_timestamp()-interval '1 minute',pg_temp.bx_ev('hard_7201'),pg_temp.bx_id(66)));
@@ -564,7 +592,7 @@ select is((select (value#>>'{figures,operands,counts,qualifyingAttemptCount}')::
   'the figures under a failing probe are the same complete ledger');
 
 set local role provena_migrator;
-update app.contact_methods set verification_status='invalid',invalidated_at=now(),invalid_reason='hard_bounce' where id=pg_temp.bx_id(814);
+update app.contact_methods set verification_status='invalid',invalidated_at=now(),invalid_reason='bounce' where id=pg_temp.bx_id(814);
 set local role provena_web;
 insert into bx_summary values('bounced',private.load_enrichment_connection_summary(pg_temp.bx_id(11),pg_temp.bx_id(1)));
 select is((select (value#>>'{figures,operands,first100,verifiedCount}')::integer from bx_summary where name='bounced'),0,
