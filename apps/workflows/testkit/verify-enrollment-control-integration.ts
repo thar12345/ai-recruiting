@@ -394,7 +394,9 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
       [input.transitionId],
     );
     await owner.query(
-      "delete from app.provider_campaign_control_requests where subject_id=$1::uuid",
+      `delete from app.provider_campaign_control_requests
+       where subject_kind='enrollment_control_transition'
+         and subject_id=$1::uuid`,
       [input.transitionId],
     );
     await owner.query(
@@ -472,6 +474,34 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
       input.authUserId,
     ]);
     await owner.query("commit");
+    const residue = await owner.query<{ count: string }>(
+      `select (
+        (select count(*) from app.audit_events where member_id=$1::uuid) +
+        (select count(*) from app.operator_tasks where dedupe_key=any($2::text[])) +
+        (select count(*) from app.enrollment_holds where sequence_enrollment_id=$3::uuid) +
+        (select count(*) from app.enrollment_control_transitions where id=$4::uuid) +
+        (select count(*) from app.provider_campaign_control_requests
+          where subject_kind='enrollment_control_transition' and subject_id=$4::uuid) +
+        (select count(*) from app.outbox_events where id=$5::uuid) +
+        (select count(*) from app.sequence_enrollments where id=$3::uuid) +
+        (select count(*) from app.campaign_memberships where id=$6::uuid) +
+        (select count(*) from app.members where id=$1::uuid) +
+        (select count(*) from auth.users where id=$7::uuid)
+      )::text as count`,
+      [
+        input.memberId,
+        [
+          `enrollment_stop_unconfirmed:${input.transitionId}`,
+          `enrollment_control_permanent:${input.transitionId}`,
+        ],
+        input.enrollmentId,
+        input.transitionId,
+        input.outboxEventId,
+        input.membershipId,
+        input.authUserId,
+      ],
+    );
+    assert.equal(residue.rows[0]?.count, "0");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw error;
