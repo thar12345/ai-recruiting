@@ -10,10 +10,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import {
-  membersLinkedinOnlyCount,
-  type MembersView,
-} from "../members-view-model";
+import { type MembersView } from "../members-view-model";
 import { HeyReachExportSheet } from "./heyreach-export-sheet";
 import { MembersRefresher } from "./members-refresher";
 
@@ -94,12 +91,14 @@ export function ExportsDisclosure({ view }: { view: MembersView }) {
         {/* A campaign with nobody LinkedIn-only has no export to offer, and a
             sheet reading "everyone has already been exported" would be the
             wrong sentence for a Role that never had one. */}
-        {view.archived || membersLinkedinOnlyCount(view) === 0 ? null : (
+        {view.archived || view.unexportedLinkedinOnlyCount === 0 ? null : (
           <HeyReachExportSheet
             exports={view.exports}
             roleId={view.roleId}
             scope={{ kind: "campaign" }}
-            triggerLabel={exportT("open")}
+            triggerLabel={exportT("open", {
+              count: view.unexportedLinkedinOnlyCount,
+            })}
           />
         )}
       </CollapsibleContent>

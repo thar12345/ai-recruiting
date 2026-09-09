@@ -126,6 +126,7 @@ describe("persisted Members projection", () => {
       page: 2,
       pageCount: 3,
       pending: true,
+      unexportedLinkedinOnlyCount: 0,
     });
     expect(view.summary).toMatchObject({
       kind: "members",
@@ -150,7 +151,34 @@ describe("persisted Members projection", () => {
       pageCount: 3,
       rows: [],
       pending: true,
+      unexportedLinkedinOnlyCount: 0,
     });
+  });
+
+  it("keeps the protected unexported LinkedIn-only count independent of the page", () => {
+    const all = Array.from({ length: 61 }, (_, index) =>
+      memberFixture(index + 1, {
+        status: "linkedin_only",
+        exportedAt: index < 7 ? membersNow : null,
+      }),
+    );
+    const snapshot = membersSnapshot(all);
+    const view = toMembersView(
+      {
+        ...snapshot,
+        base: {
+          ...snapshot.base,
+          rows: all.slice(50),
+          summary: { ...snapshot.base.summary, offset: 50 },
+        },
+      },
+      unavailablePool,
+      membersNow,
+      null,
+    );
+
+    expect(view.rows).toHaveLength(11);
+    expect(view.unexportedLinkedinOnlyCount).toBe(54);
   });
 
   it("does not infer failure or a slow threshold from absent enrichment", () => {

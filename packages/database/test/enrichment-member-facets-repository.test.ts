@@ -173,6 +173,7 @@ const baseRows = [
         enrolled: 0,
         completed: 0,
       },
+      unexportedLinkedinOnlyCount: 0,
       totalMembers: 0,
       offset: 100,
       limit: 1,

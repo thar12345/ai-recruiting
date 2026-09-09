@@ -121,6 +121,8 @@ export type MembersView = Readonly<{
   enrichmentAvailable: boolean;
   sendingAvailable: boolean;
   unmatchedReplies: number | null;
+  /** Whole-campaign protected operand; never derived from a visible page. */
+  unexportedLinkedinOnlyCount: number;
   batches: MembersOptionalView<readonly MembersBatchView[]>;
   exports: MembersOptionalView<readonly MembersExportView[]>;
 }>;
@@ -133,18 +135,6 @@ function positiveCounts(
 ): readonly MembersCount[] {
   return campaignMemberSummaryBuckets.flatMap((bucket) =>
     counts[bucket] > 0 ? [{ bucket, count: counts[bucket] }] : [],
-  );
-}
-
-/**
- * Whether this campaign has anyone an export could ever cover. The protected
- * read reports LinkedIn-only members but not which of them already have an
- * export, so this decides only whether the decision is offered; the sheet reads
- * the population itself and states the number it will write.
- */
-export function membersLinkedinOnlyCount(view: MembersView): number {
-  return (
-    view.totals.find((count) => count.bucket === "linkedin_only")?.count ?? 0
   );
 }
 
@@ -286,6 +276,7 @@ export function toMembersView(
       snapshot.sending.kind === "available"
         ? snapshot.sending.value.summary.unmatchedReplyCount
         : null,
+    unexportedLinkedinOnlyCount: base.summary.unexportedLinkedinOnlyCount,
     batches:
       snapshot.batches.kind === "unavailable"
         ? { status: "unavailable" }

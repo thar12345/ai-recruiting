@@ -9,7 +9,6 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  membersLinkedinOnlyCount,
   type MembersData,
   type MembersGate,
   type MembersSummary,
@@ -238,18 +237,19 @@ export function MembersCard({
                       onPublished={onPublished}
                     />
                   ) : null}
-                  {/* screens.md §E. The campaign-wide entry point. The count
-                      belongs to the sheet, which reads the population it is
-                      about to write; this button only says which people it
-                      concerns. */}
+                  {/* screens.md §E. The protected whole-campaign operand is
+                      independent of this page. The sheet still re-reads its
+                      exact mutable population before writing. */}
                   {data.status === "ready" &&
                   !data.view.archived &&
-                  membersLinkedinOnlyCount(data.view) > 0 ? (
+                  data.view.unexportedLinkedinOnlyCount > 0 ? (
                     <HeyReachExportSheet
                       exports={data.view.exports}
                       roleId={data.view.roleId}
                       scope={{ kind: "campaign" }}
-                      triggerLabel={exportT("open")}
+                      triggerLabel={exportT("open", {
+                        count: data.view.unexportedLinkedinOnlyCount,
+                      })}
                     />
                   ) : null}
                   <MembersRefresher retry={data.status !== "ready"} />

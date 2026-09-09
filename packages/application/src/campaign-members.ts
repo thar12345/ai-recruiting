@@ -39,6 +39,8 @@ export type CampaignMembersBaseRead = Readonly<{
   /** Whole-campaign operands, present even when rows is empty or offset is beyond the last page. */
   summary: Readonly<{
     statusCounts: Readonly<Record<CampaignMembershipStatus, number>>;
+    /** Current LinkedIn-only memberships with no immutable export-row lineage. */
+    unexportedLinkedinOnlyCount: number;
     totalMembers: number;
     offset: number;
     limit: number;

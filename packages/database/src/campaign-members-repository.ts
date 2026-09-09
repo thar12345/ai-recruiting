@@ -174,6 +174,7 @@ function parseBase(
     "campaignStatus",
     "roleArchived",
     "statusCounts",
+    "unexportedLinkedinOnlyCount",
     "totalMembers",
     "offset",
     "limit",
@@ -182,6 +183,9 @@ function parseBase(
   ]);
   const members = publicationRows(summary.members).map(summaryMember);
   const counts = statusCounts(summary.statusCounts);
+  const unexportedLinkedinOnlyCount = publicationCount(
+    summary.unexportedLinkedinOnlyCount,
+  );
   const total = publicationCount(summary.totalMembers);
   const id = publicationUuid(summary.roleId);
   const campaignId = publicationNullable(summary.campaignId, publicationUuid);
@@ -204,7 +208,8 @@ function parseBase(
       (state) =>
         members.filter((member) => member.status === state).length !==
         counts[state],
-    )
+    ) ||
+    unexportedLinkedinOnlyCount > counts.linkedin_only
   )
     throw new TypeError("Incoherent publication summary.");
   const page = rows.slice(1).map((value) => {
@@ -239,6 +244,7 @@ function parseBase(
       rows: Object.freeze(page),
       summary: Object.freeze({
         statusCounts: counts,
+        unexportedLinkedinOnlyCount,
         totalMembers: total,
         offset,
         limit,

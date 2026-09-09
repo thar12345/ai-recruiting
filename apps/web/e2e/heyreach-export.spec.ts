@@ -199,7 +199,12 @@ test.describe("private original HeyReach exports", () => {
       card.getByRole("button", { name: exportCopy.openMember }),
     ).toHaveCount(2);
 
-    await card.getByRole("button", { name: exportCopy.open }).first().click();
+    await card
+      .getByRole("button", {
+        name: "Export 2 LinkedIn-only candidates to HeyReach",
+      })
+      .first()
+      .click();
     const sheet = page.getByRole("dialog");
 
     // PS33. Only one of the two has a LinkedIn URL. The count on the button is
@@ -260,7 +265,12 @@ test.describe("private original HeyReach exports", () => {
 
     // E6. The skipped member has no export row, so they are still awaiting one.
     // That is a different sentence from everyone having been exported.
-    await card.getByRole("button", { name: exportCopy.open }).first().click();
+    await card
+      .getByRole("button", {
+        name: "Export 1 LinkedIn-only candidate to HeyReach",
+      })
+      .first()
+      .click();
     await expect(sheet).toContainText(exportCopy.noneWithUrl);
     await expect(sheet).not.toContainText(exportCopy.alreadyExported);
     await expect(

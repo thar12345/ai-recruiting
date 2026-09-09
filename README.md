@@ -438,8 +438,11 @@ that stored snapshot with 50-row pagination, complete totals and batch/exclusion
 history. Its per-Member dismissal survives reload and preserves history. Pending
 members refresh every twenty seconds while visible, pausing behind dialogs and
 sheets. Missing sibling details are explicitly unavailable, and archived history
-has no mutation controls. There is still no public Publish action, production candidate
-creation command or sending path. The registered enrichment parent and child
+has no mutation controls. The protected campaign-wide HeyReach operand counts
+current LinkedIn-only Memberships with no export-row lineage independently of
+pagination; bounced manual exports and repeat exports do not alter that count.
+There is still no public Publish action, production candidate creation command
+or sending path. The registered enrichment parent and child
 are described below. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest
@@ -460,11 +463,11 @@ immutable metadata; the transaction rechecks the full eligible membership and
 normalized LinkedIn URL set. A repeated key returns the original result, and an
 unknown commit keeps the same request identity. Members export history shares the
 read snapshot; awaiting/exported LinkedIn ordering happens before pagination.
-The guarded export action is ready for PUB08's future control. The authenticated
+Campaign, batch and one-member export sheets use the guarded export action. The authenticated
 `/roles/[roleId]/outreach/exports/[exportId]` attachment route returns verified
 original bytes with private/no-store headers. The private bucket rejects overwrite,
-delete and uncommitted-object reads. No export button or HeyReach provider call is
-wired. M6 refuses a nonempty legacy export table because those rows have no proven
+delete and uncommitted-object reads. No HeyReach provider call is wired. M6
+refuses a nonempty legacy export table because those rows have no proven
 request identity; the [Operations runbook](docs/OPERATIONS_RUNBOOKS.md) describes
 its preflight and recovery boundary.
 

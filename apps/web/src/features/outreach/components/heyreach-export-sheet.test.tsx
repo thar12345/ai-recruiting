@@ -31,7 +31,7 @@ const id = (n: number) =>
 const roleId = id(1);
 const batchId = id(2);
 const exportId = id(3);
-const trigger = copy.open;
+const trigger = "Export 3 LinkedIn-only candidates to HeyReach";
 
 function candidate(
   n: number,

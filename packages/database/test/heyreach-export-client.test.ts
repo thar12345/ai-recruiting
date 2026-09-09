@@ -165,6 +165,7 @@ describe("M6 database handle export composition", () => {
                   enrolled: 0,
                   completed: 0,
                 },
+                unexportedLinkedinOnlyCount: 0,
                 totalMembers: 0,
                 offset: 0,
                 limit: 50,
