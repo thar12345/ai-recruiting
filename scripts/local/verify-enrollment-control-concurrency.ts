@@ -488,9 +488,12 @@ async function seed(owner: Client, ids: Ids): Promise<void> {
   await owner.query(
     `insert into app.send_release_batches(id,company_id,role_id,campaign_id,
       provider_campaign_id,sending_inbox_id,ledger_day,campaign_version_id,run_id,
-      slot_key,request_hash,serialization_id,sender_inputs_json,frozen_member_count,
-      excluded_json,correlation_id) values($1,$2,$3,$4,$5,$6,current_date,$7,$8,$9,
-      repeat('7',64),$10,'{}',1,'{"excluded":[],"schemaVersion":1}',$11)`,
+      slot_key,request_hash,serialization_id,desired_generation,sender_inputs_json,
+      policy_snapshot_json,frozen_member_count,excluded_json,correlation_id)
+     values($1,$2,$3,$4,$5,$6,current_date,$7,$8,$9,repeat('7',64),$10,1,'{}',
+      (select policy_snapshot_json from app.mailbox_send_ledger
+       where sending_inbox_id=$6 and policy_day=current_date),
+      1,'{"excluded":[],"schemaVersion":1}',$11)`,
     [
       ids.releaseBatch,
       ids.companyA,
