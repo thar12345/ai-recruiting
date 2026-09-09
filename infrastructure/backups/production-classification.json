@@ -54,6 +54,22 @@
       "disposition": "exported"
     },
     {
+      "name": "app.candidate_import_jobs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_import_lookup_receipts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_import_profile_references",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_import_row_revisions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.candidate_state_events",
       "disposition": "exported"
     },
@@ -595,6 +611,10 @@
     }
   ],
   "storageBuckets": [
+    {
+      "name": "candidate-imports",
+      "disposition": "exported"
+    },
     {
       "name": "heyreach-exports",
       "disposition": "exported"

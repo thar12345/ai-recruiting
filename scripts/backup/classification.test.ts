@@ -30,6 +30,7 @@ test("loads the checked production classification", () => {
 
   assert.equal(classification.formatVersion, 1);
   assert.deepEqual(classification.storageBuckets, [
+    { disposition: "exported", name: "candidate-imports" },
     { disposition: "exported", name: "heyreach-exports" },
     {
       disposition: "exported",
@@ -74,8 +75,12 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 140);
+  assert.equal(exported.length, 144);
   for (const name of [
+    "app.candidate_import_jobs",
+    "app.candidate_import_lookup_receipts",
+    "app.candidate_import_profile_references",
+    "app.candidate_import_row_revisions",
     "app.contact_bounce_applications",
     "app.crust_token_rate_gate",
     "app.enrichment_attempts",
