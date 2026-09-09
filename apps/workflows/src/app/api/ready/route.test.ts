@@ -418,6 +418,11 @@ function databaseHandle(
     recordSendingObservation: vi.fn(),
     recordSendingWebhookFailure: vi.fn(),
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue(0),
+    loadSendSnapshot: vi.fn().mockResolvedValue(null),
+    loadCompletionSnapshot: vi.fn().mockResolvedValue(null),
+    recordSendConfirmed: vi.fn(),
+    recordSequenceCompleted: vi.fn(),
+    settleAttribution: vi.fn(),
   } satisfies Database;
 }
 
@@ -428,6 +433,7 @@ async function expectJson(response: Response, expected: unknown) {
 
 describe("workflows readiness route", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     loadConfig.mockReturnValue(config);
     vi.setSystemTime(new Date("2026-08-28T12:00:00.000Z"));
   });

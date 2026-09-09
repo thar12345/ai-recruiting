@@ -191,16 +191,3 @@ export {
   type StrategyCrustdataRejectedVector,
   type StrategyCrustdataWireFilter,
 } from "./strategy-crustdata.ts";
-export {
-  classifyInstantlyWebhookEvent,
-  instantlyWebhookEnvelopeSchema,
-  instantlyWebhookEventNames,
-  isInertSendingFactKind,
-  parseInstantlyWebhookPayload,
-  sendingFactEvidenceSource,
-  sendingFactKinds,
-  type InstantlyWebhookEnvelope,
-  type InstantlyWebhookParseResult,
-  type SendingFactKind,
-  type SendingWebhookEnvelope,
-} from "./instantly-webhooks.ts";

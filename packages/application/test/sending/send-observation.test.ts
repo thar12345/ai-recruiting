@@ -1,5 +1,5 @@
-import type { SendingWebhookEnvelope } from "@provena/contracts";
 import type {
+  OutboundEvidenceRecord,
   SendEnrollmentSnapshot,
   SendExecutionCandidate,
 } from "@provena/domain";
@@ -14,6 +14,7 @@ import {
   type ProvisionalSendObservation,
   type SendConfirmationOutcome,
   type SendingFactStore,
+  type SendingObservationEnvelope,
   type SequenceCompletionOutcome,
   type SequenceCompletionSnapshot,
 } from "../../src/index.ts";
@@ -24,20 +25,21 @@ const correlationId = "11111111-1111-4111-8111-111111111111";
 const policyDay = "2026-09-14";
 
 const envelope = (
-  overrides: Partial<SendingWebhookEnvelope> = {},
-): SendingWebhookEnvelope => ({
+  overrides: Partial<SendingObservationEnvelope> = {},
+): SendingObservationEnvelope => ({
   eventType: "email_sent",
-  evidenceSha256: "sha-1",
   leadEmail: "lead@example.com",
   mailboxAddress: null,
   occurredAt,
   providerCampaignId: "campaign-1",
-  providerLeadId: null,
+  providerEmailId: null,
   provenaEnrollmentId: null,
-  resourceCreatedAt: null,
-  resourceId: null,
-  resourceType: null,
+  replyHtml: null,
+  replySenderEmail: null,
+  replySubject: null,
+  replyText: null,
   stepOrdinal: 1,
+  workspaceId: null,
   ...overrides,
 });
 
@@ -45,27 +47,22 @@ const context = (
   overrides: Partial<MatchedSendingFactContext> = {},
 ): MatchedSendingFactContext => ({
   correlationId,
-  delivery: {
-    attemptCount: 1,
-    claimToken: "claim-1",
-    eventType: "email_sent",
-    id: "inbox-1",
-    payload: {},
-    provider: "instantly",
-    providerConnectionId: "connection-1",
-  },
   envelope: envelope(),
   match: {
     campaignMembershipId: "membership-1",
+    channel: "email",
     companyId: "company-1",
+    leadEmail: "lead@example.com",
+    mailboxAddress: "ada@warp-talent.com",
     personId: "person-1",
+    providerCampaignId: "campaign-1",
+    providerConnectionId: "connection-1",
+    providerLeadId: null,
     sendingInboxId: "mailbox-1",
     sequenceEnrollmentId: "enrollment-1",
   },
-  now,
   observationId: "observation-1",
   observationState: "pending",
-  payload: {},
   ...overrides,
 });
 
@@ -123,7 +120,7 @@ function store(
         options.completionSnapshot === undefined
           ? {
               enrollmentStatus: "active",
-              finalStepSent: true,
+              allStepsSent: true,
               hasRecordedReply: false,
             }
           : options.completionSnapshot,
@@ -196,9 +193,7 @@ describe("the send handler", () => {
       context(),
     );
     expect(fake.calls.sends[0]).toMatchObject({
-      campaignVersionId: null,
       externalMessageId: null,
-      sequenceStepExecutionId: null,
       sentBodyText: null,
     });
   });
@@ -223,17 +218,15 @@ describe("the send handler", () => {
     const fake = store();
     await createSendConfirmationHandler({ store: fake.port }).applyMatched(
       context({
-        envelope: envelope({ resourceId: "provider-message-1" }),
+        envelope: envelope({ providerEmailId: "provider-message-1" }),
       }),
     );
     expect(fake.calls.sends[0]).toMatchObject({
-      campaignVersionId: "version-1",
       externalMessageId: "provider-message-1",
-      sequenceStepExecutionId: "execution-1",
     });
   });
 
-  it.each(["replied", "stopped", "bounced", "completed"] as const)(
+  it.each(["replied", "stopped", "bounced", "completed_no_response"] as const)(
     "records a send that arrived after the enrollment %s",
     async (status) => {
       const fake = store({ enrollment: enrollment({ status }) });
@@ -389,7 +382,7 @@ describe("the completion handler", () => {
     const fake = store({
       completionSnapshot: {
         enrollmentStatus: "active",
-        finalStepSent: false,
+        allStepsSent: false,
         hasRecordedReply: false,
       },
     });
@@ -407,7 +400,7 @@ describe("the completion handler", () => {
     const fake = store({
       completionSnapshot: {
         enrollmentStatus: "active",
-        finalStepSent: true,
+        allStepsSent: true,
         hasRecordedReply: true,
       },
     });
@@ -425,7 +418,7 @@ describe("the completion handler", () => {
     const fake = store({
       completionSnapshot: {
         enrollmentStatus: "stopped",
-        finalStepSent: true,
+        allStepsSent: true,
         hasRecordedReply: false,
       },
     });
@@ -474,24 +467,35 @@ describe("the completion handler", () => {
 });
 
 describe("settling a provisional send from outbound history", () => {
-  const historyRecord = {
+  const historyRecord: OutboundEvidenceRecord = {
+    bodyText: "Hello Ada",
     createdAt: new Date("2026-09-16T09:00:00Z"),
     externalMessageId: "provider-message-1",
     mailboxAddress: "ada@warp-talent.com",
     occurredAt,
     providerCampaignId: "campaign-1",
+    providerStep: "0_0_0",
     recipientAddress: "lead@example.com",
+    subject: "A role",
   };
 
   const provisionalSend: ProvisionalSendObservation = {
+    attributionCandidates: [
+      {
+        bodyText: "Hello Ada",
+        campaignVersionId: "version-1",
+        messageId: "message-1",
+        providerStep: "0_0_0",
+        sequenceStepExecutionId: "execution-1",
+        subject: "A role",
+      },
+    ],
     boundExternalMessageId: null,
-    campaignVersionId: "version-1",
     mailboxAddress: "ada@warp-talent.com",
     observationId: "observation-1",
     occurredAt,
     providerCampaignId: "campaign-1",
     recipientAddress: "lead@example.com",
-    sequenceStepExecutionId: "execution-1",
   };
 
   const settle = (
@@ -520,6 +524,7 @@ describe("settling a provisional send from outbound history", () => {
             createdAfter: null,
             pageSize: 50,
             providerConnectionId: "connection-1",
+            settledAt: now,
           },
         ),
     };
@@ -534,8 +539,12 @@ describe("settling a provisional send from outbound history", () => {
     expect(fake.calls.settlements[0]).toEqual({
       campaignVersionId: "version-1",
       externalMessageId: "provider-message-1",
+      messageId: "message-1",
+      now,
       observationId: "observation-1",
+      sentBodyText: "Hello Ada",
       sequenceStepExecutionId: "execution-1",
+      subject: "A role",
     });
   });
 
@@ -568,22 +577,35 @@ describe("settling a provisional send from outbound history", () => {
     });
   });
 
-  it("refuses to bind an id onto a send whose execution is still unresolved", async () => {
+  it("refuses when outbound content matches no immutable execution", async () => {
     const { fake, run } = settle({
       provisional: [
         {
           ...provisionalSend,
-          campaignVersionId: null,
-          sequenceStepExecutionId: null,
+          attributionCandidates: [],
         },
       ],
     });
     expect((await run()).settlements[0]).toMatchObject({
       outcome: "refused",
-      reasonCode: "execution_attribution_unresolved",
+      reasonCode: "execution_evidence_not_found",
     });
     expect(fake.calls.settlements).toEqual([]);
   });
+
+  it.each([{ bodyText: null }, { providerStep: null }])(
+    "keeps incomplete provider evidence unresolved: %j",
+    async (evidence) => {
+      const { fake, run } = settle({
+        history: [{ ...historyRecord, ...evidence }],
+      });
+      expect((await run()).settlements[0]).toMatchObject({
+        outcome: "refused",
+        reasonCode: "execution_evidence_not_found",
+      });
+      expect(fake.calls.settlements).toEqual([]);
+    },
+  );
 
   it("keeps one refusal from stopping the rest of the page", async () => {
     const { fake, run } = settle({
@@ -637,6 +659,7 @@ describe("settling a provisional send from outbound history", () => {
         createdAfter: null,
         pageSize: 50,
         providerConnectionId: "connection-1",
+        settledAt: now,
       },
     );
     expect(listOutbound).toHaveBeenCalledWith({

@@ -984,6 +984,8 @@ create function private.settle_sending_observation_attribution(
   p_campaign_version_id uuid,
   p_message_id uuid,
   p_external_message_id text,
+  p_sent_body_text text,
+  p_subject text,
   p_now timestamptz)
 returns table (outcome text)
 language plpgsql security definer set search_path = '' as $function$
@@ -1055,6 +1057,34 @@ begin
     return;
   end if;
 
+  if p_message_id is not null and (
+    p_external_message_id is null
+    or p_sent_body_text is null
+    or p_subject is null
+  ) then
+    return query select 'conflict'::text;
+    return;
+  end if;
+
+  -- The message is not caller-selected metadata. It must be the provisional
+  -- outbound row this exact observation created, and any value already known
+  -- on it must agree with the provider evidence being used to settle it.
+  if p_message_id is not null and not exists (
+    select 1
+    from app.message_delivery_events as delivery
+    inner join app.messages as message on message.id = delivery.message_id
+    where delivery.sending_observation_id = p_observation_id
+      and delivery.status = 'sent'
+      and message.id = p_message_id
+      and (message.external_message_id is null
+        or message.external_message_id = p_external_message_id)
+      and (message.subject is null or message.subject = p_subject)
+      and (message.body_text = '' or message.body_text = p_sent_body_text)
+  ) then
+    return query select 'conflict'::text;
+    return;
+  end if;
+
   update app.sending_observations as observation
   set sequence_step_execution_id = p_sequence_step_execution_id,
       campaign_version_id = p_campaign_version_id
@@ -1062,9 +1092,15 @@ begin
 
   if p_message_id is not null then
     update app.messages as message
-    set external_message_id = p_external_message_id
+    set external_message_id = coalesce(message.external_message_id, p_external_message_id),
+        subject = coalesce(message.subject, p_subject),
+        body_text = case when message.body_text = '' then p_sent_body_text
+          else message.body_text end
     where message.id = p_message_id
-      and message.external_message_id is null;
+      and (message.external_message_id is null
+        or message.external_message_id = p_external_message_id)
+      and (message.subject is null or message.subject = p_subject)
+      and (message.body_text = '' or message.body_text = p_sent_body_text);
 
     update app.sequence_step_executions as execution
     set status = 'sent',
@@ -1624,6 +1660,63 @@ begin
 
   return query select 'completed'::text;
 end
+$function$;
+
+-- Worker-only snapshots for the SND-12 reducers. These are hints for deciding
+-- whether to invoke a command; each command repeats the checks under its own
+-- enrollment lock and remains authoritative.
+create function private.load_send_confirmation_snapshot(
+  p_sequence_enrollment_id uuid)
+returns jsonb
+language sql stable security definer set search_path = '' as $function$
+  select pg_catalog.jsonb_build_object(
+    'status', enrollment.status::text,
+    'firstSentAt', membership.first_sent_at,
+    'mailboxAddress', inbox.email::text,
+    'timeZone', policy.send_time_zone)
+  from app.sequence_enrollments as enrollment
+  inner join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  inner join app.sending_inboxes as inbox
+    on inbox.id = enrollment.sending_inbox_id
+  cross join lateral private.current_sending_policy() as policy
+  where enrollment.id = p_sequence_enrollment_id
+$function$;
+
+create function private.load_sequence_completion_snapshot(
+  p_sequence_enrollment_id uuid)
+returns jsonb
+language sql stable security definer set search_path = '' as $function$
+  select pg_catalog.jsonb_build_object(
+    'status', enrollment.status::text,
+    'hasRecordedReply', exists (
+      select 1
+      from app.replies as reply
+      inner join app.messages as message on message.id = reply.message_id
+      inner join app.enrollment_conversations as mapping
+        on mapping.conversation_id = message.conversation_id
+      where mapping.sequence_enrollment_id = enrollment.id
+        and message.direction = 'inbound'),
+    'allStepsSent',
+      exists (
+        select 1 from app.campaign_steps as actual_step
+        where actual_step.campaign_version_id = enrollment.campaign_version_id)
+      and not exists (
+        select 1
+        from app.campaign_steps as actual_step
+        where actual_step.campaign_version_id = enrollment.campaign_version_id
+          and not exists (
+            select 1
+            from app.sequence_step_executions as execution
+            inner join app.sending_observations as observation
+              on observation.sequence_step_execution_id = execution.id
+             and observation.sequence_enrollment_id = enrollment.id
+             and observation.kind = 'send'
+            where execution.sequence_enrollment_id = enrollment.id
+              and execution.campaign_version_id = enrollment.campaign_version_id
+              and execution.campaign_step_id = actual_step.id)))
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id
 $function$;
 
 -- A hard bounce: the address died, and Sending's evidence of it.
@@ -2790,12 +2883,14 @@ revoke all privileges on function
   private.find_enrollment_for_webhook(uuid,uuid,text,uuid),
   private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid),
   private.mark_sending_observation_applied(uuid,timestamptz),
-  private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz),
+  private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,text,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
   private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
+  private.load_send_confirmation_snapshot(uuid),
+  private.load_sequence_completion_snapshot(uuid),
   private.record_hard_bounce(uuid,uuid),
   private.record_spam_complaint(uuid,uuid),
   private.record_unattributed_inbound(uuid,uuid),
@@ -2838,7 +2933,7 @@ grant execute on function
   private.mark_sending_observation_applied(uuid,timestamptz)
   to provena_worker;
 grant execute on function
-  private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz)
+  private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,text,text,timestamptz)
   to provena_worker;
 grant execute on function
   private.ensure_enrollment_conversation(uuid,uuid)
@@ -2854,6 +2949,12 @@ grant execute on function
   to provena_worker;
 grant execute on function
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid)
+  to provena_worker;
+grant execute on function
+  private.load_send_confirmation_snapshot(uuid)
+  to provena_worker;
+grant execute on function
+  private.load_sequence_completion_snapshot(uuid)
   to provena_worker;
 grant execute on function
   private.record_hard_bounce(uuid,uuid)

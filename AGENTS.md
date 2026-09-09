@@ -328,8 +328,14 @@ maps an enrollment to a provisional conversation before any provider thread
 exists, and `app.reply_classification_handoffs` holds one durable reply identity
 whose acknowledgement is scoped to the exact dispatch generation.
 `private.record_reply` writes the inbound message, the reply and its pending
-handoff with one identifiers-only event, atomically. The fact reducers are
-stored contracts, but the SND-11 processor does not call them yet.
+handoff with one identifiers-only event, atomically. The processor composes the
+SND-12 send and per-lead-completion reducers over worker-only database adapters.
+A send records its outbound message, first-send fact and authorized-day ledger
+count without reopening lifecycle. Completion requires attributed send evidence
+for every actual step in the enrollment's immutable version and an active,
+reply-free enrollment; raw send count and campaign-level completion prove
+nothing. Exact outbound-history attribution has a scoped Instantly page adapter,
+but no polling worker is scheduled until SND-15 owns durable pagination.
 
 `POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
 It requires the configured static Instantly bearer, reads at most 64 KiB once,
@@ -337,7 +343,8 @@ strictly validates the observed payload shape and persists accepted or duplicate
 content without calling Instantly. `process-webhook-inbox-v1` consumes the
 IDs-only wake and runs a one-minute recovery scan with global concurrency four,
 eight retries and a five-minute database claim. A known fact is recorded as a
-pending immutable observation for the consumer that owns its reduction;
+pending immutable observation before its registered reducer runs; unsupported
+fact kinds remain pending for their owning slices;
 informational and unknown facts finalize inert without the generic unknown-type
 task, while unmatched identity creates content-free operator evidence. The
 authenticated intake latches the first non-secret workspace identifier on the

@@ -29,14 +29,20 @@ import type { SendingFactStore } from "./send-observation.ts";
  */
 
 export type ProvisionalSendObservation = Readonly<{
+  attributionCandidates: readonly Readonly<{
+    bodyText: string;
+    campaignVersionId: string;
+    messageId: string;
+    providerStep: string;
+    sequenceStepExecutionId: string;
+    subject: string;
+  }>[];
   boundExternalMessageId: string | null;
-  campaignVersionId: string | null;
   mailboxAddress: string | null;
   observationId: string;
   occurredAt: Date;
   providerCampaignId: string | null;
   recipientAddress: string | null;
-  sequenceStepExecutionId: string | null;
 }>;
 
 export interface OutboundHistoryPort {
@@ -113,6 +119,7 @@ export async function settleOutboundAttribution(
     createdAfter: Date | null;
     pageSize: number;
     providerConnectionId: string;
+    settledAt: Date;
   }>,
 ): Promise<OutboundAttributionRunResult> {
   const page = await ports.history.listOutbound({
@@ -151,29 +158,51 @@ export async function settleOutboundAttribution(
       continue;
     }
 
-    // A message id alone does not settle an attribution: the version and step
-    // must already be established. Binding an id onto an observation with no
-    // execution would be an attribution with nothing to attribute to, and the
-    // execution-link constraint refuses it anyway.
-    if (
-      observation.campaignVersionId === null ||
-      observation.sequenceStepExecutionId === null
-    ) {
+    // Resolve from the outbound evidence, never from fields already attached to
+    // the provisional observation. Requiring the provider step, subject and
+    // body to agree with one immutable serialization candidate breaks the old
+    // circular contract without guessing across an in-flight copy update.
+    const evidence = plan.evidence;
+    if (evidence.providerStep === null || evidence.bodyText === null) {
       settlements.push(
         Object.freeze({
           observationId: observation.observationId,
           outcome: "refused",
-          reasonCode: "execution_attribution_unresolved",
+          reasonCode: "execution_evidence_not_found",
         }),
       );
       continue;
     }
+    const attributionCandidates = observation.attributionCandidates.filter(
+      (candidate) =>
+        candidate.providerStep === evidence.providerStep &&
+        candidate.subject === evidence.subject &&
+        candidate.bodyText === evidence.bodyText,
+    );
+    if (attributionCandidates.length !== 1) {
+      settlements.push(
+        Object.freeze({
+          observationId: observation.observationId,
+          outcome: "refused",
+          reasonCode:
+            attributionCandidates.length === 0
+              ? "execution_evidence_not_found"
+              : "execution_evidence_ambiguous",
+        }),
+      );
+      continue;
+    }
+    const attribution = attributionCandidates[0]!;
 
     const result = await ports.store.settleAttribution({
-      campaignVersionId: observation.campaignVersionId,
-      externalMessageId: plan.externalMessageId,
+      campaignVersionId: attribution.campaignVersionId,
+      externalMessageId: evidence.externalMessageId,
+      messageId: attribution.messageId,
+      now: request.settledAt,
       observationId: observation.observationId,
-      sequenceStepExecutionId: observation.sequenceStepExecutionId,
+      sentBodyText: evidence.bodyText,
+      sequenceStepExecutionId: attribution.sequenceStepExecutionId,
+      subject: evidence.subject,
     });
     settlements.push(
       Object.freeze({

@@ -116,7 +116,7 @@ describe("a late send records without reopening a terminal enrollment", () => {
     "replied",
     "stopped",
     "bounced",
-    "completed",
+    "completed_no_response",
   ];
 
   it.each(terminal)("records a send arriving after %s", (status) => {
@@ -391,7 +391,7 @@ describe("a provisional send stays explicitly unavailable", () => {
 describe("per-lead completion needs supported final-step evidence and no reply", () => {
   const evidence = {
     enrollmentStatus: "active" as SendingEnrollmentStatus,
-    finalStepSent: true,
+    allStepsSent: true,
     hasRecordedReply: false,
     occurredAt,
   };
@@ -405,7 +405,7 @@ describe("per-lead completion needs supported final-step evidence and no reply",
 
   it("refuses without final-step send evidence", () => {
     expect(
-      planSequenceCompletion({ ...evidence, finalStepSent: false }),
+      planSequenceCompletion({ ...evidence, allStepsSent: false }),
     ).toEqual({
       decision: "refuse",
       reasonCode: "final_step_evidence_unsupported",
@@ -438,7 +438,10 @@ describe("per-lead completion needs supported final-step evidence and no reply",
 
   it("completes no member twice", () => {
     expect(
-      planSequenceCompletion({ ...evidence, enrollmentStatus: "completed" }),
+      planSequenceCompletion({
+        ...evidence,
+        enrollmentStatus: "completed_no_response",
+      }),
     ).toEqual({ decision: "refuse", reasonCode: "already_completed" });
   });
 
@@ -449,7 +452,7 @@ describe("per-lead completion needs supported final-step evidence and no reply",
     expect(
       planSequenceCompletion({
         ...evidence,
-        finalStepSent: false,
+        allStepsSent: false,
         hasRecordedReply: false,
       }),
     ).toEqual({
@@ -463,12 +466,15 @@ describe("binding a provisional send to the provider's own outbound history", ()
   const record = (
     overrides: Partial<OutboundEvidenceRecord> = {},
   ): OutboundEvidenceRecord => ({
+    bodyText: "Hello Ada",
     createdAt: new Date("2026-09-16T09:00:00Z"),
     externalMessageId: "provider-message-1",
     mailboxAddress: "ada@warp-talent.com",
     occurredAt,
     providerCampaignId: "campaign-1",
+    providerStep: "0_0_0",
     recipientAddress: "lead@example.com",
+    subject: "A role",
     ...overrides,
   });
 
@@ -493,8 +499,7 @@ describe("binding a provisional send to the provider's own outbound history", ()
   it("binds the one identity-consistent record", () => {
     expect(bind()).toEqual({
       decision: "bind",
-      externalMessageId: "provider-message-1",
-      occurredAt,
+      evidence: record(),
     });
   });
 

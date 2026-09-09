@@ -1,0 +1,143 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import type {
+  ProviderCallContext,
+  SendingCampaignPort,
+} from "@provena/application";
+
+import { createInstantlyOutboundHistory } from "../../src/outreach/instantly/emails.ts";
+
+const context: ProviderCallContext = {
+  correlationId: "correlation-1",
+  deadline: new Date("2026-09-10T12:01:00Z"),
+  idempotencyKey: "outbound-history-1",
+  providerConnectionId: "connection-1",
+  reconciliationTag: "history-1",
+};
+
+describe("Instantly outbound attribution history", () => {
+  it("maps exact body, subject, step and chronology from the reviewed page port", async () => {
+    const fetchOutboundPage = vi.fn(async () => ({
+      outcome: "accepted" as const,
+      value: {
+        items: [
+          {
+            bodyHtml: "<p>Hello Ada</p>",
+            bodyText: "Hello Ada",
+            campaignId: "campaign-1",
+            createdAt: "2026-09-10T11:00:00Z",
+            direction: "outbound" as const,
+            externalConversationId: "thread-1",
+            externalMessageId: "message-1",
+            fromEmail: "sender@example.com",
+            id: "email-1",
+            leadEmail: "candidate@example.com",
+            leadId: "lead-1",
+            mailboxEmail: "sender@example.com",
+            occurredAt: "2026-09-10T10:59:58Z",
+            providerStep: "0_0_0",
+            rawType: 1,
+            subject: "A role",
+            toEmails: ["candidate@example.com"],
+          },
+        ],
+        nextCursor: null,
+        pagination: "exhausted" as const,
+      },
+    }));
+    const history = createInstantlyOutboundHistory(
+      { fetchOutboundPage } as Pick<SendingCampaignPort, "fetchOutboundPage">,
+      {
+        campaignId: "campaign-1",
+        context,
+        historyStart: new Date("2026-09-01T00:00:00Z"),
+        mailboxEmail: "sender@example.com",
+        now: () => new Date("2026-09-10T12:00:00Z"),
+      },
+    );
+
+    await expect(
+      history.listOutbound({
+        createdAfter: new Date("2026-09-09T00:00:00Z"),
+        limit: 25,
+        providerConnectionId: "connection-1",
+      }),
+    ).resolves.toEqual([
+      {
+        bodyText: "Hello Ada",
+        createdAt: new Date("2026-09-10T11:00:00Z"),
+        externalMessageId: "message-1",
+        mailboxAddress: "sender@example.com",
+        occurredAt: new Date("2026-09-10T10:59:58Z"),
+        providerCampaignId: "campaign-1",
+        providerStep: "0_0_0",
+        recipientAddress: "candidate@example.com",
+        subject: "A role",
+      },
+    ]);
+    expect(fetchOutboundPage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        campaignId: "campaign-1",
+        createdFrom: "2026-09-09T00:00:00.000Z",
+        createdThrough: "2026-09-10T12:00:00.000Z",
+        mailboxEmail: "sender@example.com",
+      }),
+      context,
+    );
+  });
+
+  it("does not turn provider failure into an empty history page", async () => {
+    const history = createInstantlyOutboundHistory(
+      {
+        fetchOutboundPage: async () => ({
+          errorCode: "provider_unavailable",
+          kind: "transient",
+          outcome: "rejected",
+          retryable: true,
+        }),
+      },
+      {
+        campaignId: "campaign-1",
+        context,
+        historyStart: new Date("2026-09-01T00:00:00Z"),
+        mailboxEmail: "sender@example.com",
+        now: () => new Date("2026-09-10T12:00:00Z"),
+      },
+    );
+    await expect(
+      history.listOutbound({
+        createdAfter: null,
+        limit: 25,
+        providerConnectionId: "connection-1",
+      }),
+    ).rejects.toThrow("instantly_outbound_history_unavailable");
+  });
+
+  it("refuses a provider-connection scope mismatch before making a call", async () => {
+    const fetchOutboundPage = vi.fn();
+    const history = createInstantlyOutboundHistory(
+      { fetchOutboundPage } as unknown as Pick<
+        SendingCampaignPort,
+        "fetchOutboundPage"
+      >,
+      {
+        campaignId: "campaign-1",
+        context,
+        historyStart: new Date("2026-09-01T00:00:00Z"),
+        mailboxEmail: "sender@example.com",
+        now: () => new Date("2026-09-10T12:00:00Z"),
+      },
+    );
+
+    await expect(
+      history.listOutbound({
+        createdAfter: null,
+        limit: 25,
+        providerConnectionId: "connection-2",
+      }),
+    ).rejects.toThrow("instantly_outbound_history_scope_conflict");
+    expect(fetchOutboundPage).not.toHaveBeenCalled();
+  });
+});

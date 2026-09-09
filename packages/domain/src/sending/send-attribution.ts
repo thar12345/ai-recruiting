@@ -36,10 +36,12 @@ import {
 export type SendingEnrollmentStatus =
   | "active"
   | "bounced"
-  | "completed"
+  | "completed_no_response"
+  | "failed"
   | "paused"
   | "pending"
   | "replied"
+  | "suppressed"
   | "stopped"
   | "stopping";
 
@@ -49,7 +51,14 @@ export type SendingEnrollmentStatus =
  * decision rather than one per handler.
  */
 const terminalEnrollmentStatuses: ReadonlySet<SendingEnrollmentStatus> =
-  new Set(["bounced", "completed", "replied", "stopped"]);
+  new Set([
+    "bounced",
+    "completed_no_response",
+    "failed",
+    "replied",
+    "suppressed",
+    "stopped",
+  ]);
 
 export function isTerminalSendingEnrollmentStatus(
   status: SendingEnrollmentStatus,
@@ -344,16 +353,16 @@ export type SequenceCompletionPlan =
 /**
  * Per-lead completion evidence.
  *
- * `finalStepSent` is the operand the acceptance calls "supported final-step
- * evidence": a recorded send fact for the last step of the sequence the lead was
- * on. A provider lead status of Completed is not that, and a `campaign_completed`
- * event — the campaign itself expiring — is not evidence about any member at all
- * and never reaches this function: it classifies as informational.
+ * `allStepsSent` means every actual step in the enrollment's immutable campaign
+ * version has an attributed send observation. A raw count cannot establish that:
+ * repeated sends for one earlier step must never stand in for the final step.
+ * Provider status is not evidence either, and campaign-level completion remains
+ * informational.
  */
 export type SequenceCompletionEvidence = Readonly<{
   enrollmentStatus: SendingEnrollmentStatus;
-  /** True only when a send fact is recorded for the sequence's last step. */
-  finalStepSent: boolean;
+  /** True only when every actual sequence step has attributed send evidence. */
+  allStepsSent: boolean;
   hasRecordedReply: boolean;
   /** The provider's own occurrence time for the completion. */
   occurredAt: Date;
@@ -362,7 +371,7 @@ export type SequenceCompletionEvidence = Readonly<{
 export function planSequenceCompletion(
   evidence: SequenceCompletionEvidence,
 ): SequenceCompletionPlan {
-  if (evidence.enrollmentStatus === "completed") {
+  if (evidence.enrollmentStatus === "completed_no_response") {
     return Object.freeze({
       decision: "refuse",
       reasonCode: "already_completed",
@@ -380,7 +389,7 @@ export function planSequenceCompletion(
       reasonCode: "enrollment_not_active",
     });
   }
-  if (!evidence.finalStepSent) {
+  if (!evidence.allStepsSent) {
     return Object.freeze({
       decision: "refuse",
       reasonCode: "final_step_evidence_unsupported",
@@ -397,19 +406,22 @@ export function planSequenceCompletion(
  * a send that arrived provisionally.
  */
 export type OutboundEvidenceRecord = Readonly<{
+  bodyText: string | null;
   createdAt: Date;
   externalMessageId: string;
   mailboxAddress: string;
   occurredAt: Date;
   providerCampaignId: string;
+  providerStep: string | null;
   recipientAddress: string;
+  subject: string;
 }>;
 
 export type OutboundAttributionRefusalReason =
   "evidence_ambiguous" | "evidence_not_found" | "observation_already_bound";
 
 export type OutboundAttributionPlan =
-  | Readonly<{ decision: "bind"; externalMessageId: string; occurredAt: Date }>
+  | Readonly<{ decision: "bind"; evidence: OutboundEvidenceRecord }>
   | Readonly<{
       decision: "refuse";
       reasonCode: OutboundAttributionRefusalReason;
@@ -502,8 +514,7 @@ export function planOutboundAttribution(
   }
   return Object.freeze({
     decision: "bind",
-    externalMessageId: only.externalMessageId,
-    occurredAt: only.occurredAt,
+    evidence: only,
   });
 }
 

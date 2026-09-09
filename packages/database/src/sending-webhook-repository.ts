@@ -1,7 +1,9 @@
 import type {
+  SendingFactStore,
   SendingIdentityResolution,
   SendingObservationKind,
 } from "@provena/application";
+import type { SendingEnrollmentStatus } from "@provena/domain";
 
 export type SendingWebhookQueryExecutor = (
   query: TemplateStringsArray,
@@ -179,7 +181,7 @@ function oneRow(
 export function createSendingWebhookRepository(
   execute: SendingWebhookQueryExecutor,
   createError: ErrorFactory = defaultErrorFactory,
-): SendingWebhookStore & SendingWebhookMaintenanceStore {
+): SendingWebhookStore & SendingWebhookMaintenanceStore & SendingFactStore {
   return Object.freeze({
     async hasInstantlyWebhookConnection(
       connectionPublicId: Parameters<
@@ -533,6 +535,269 @@ export function createSendingWebhookRepository(
         observationId,
         outcome: row.outcome as
           "attribution_pending" | "conflict" | "duplicate" | "recorded",
+      });
+    },
+
+    async loadSendSnapshot(
+      sequenceEnrollmentId: Parameters<SendingFactStore["loadSendSnapshot"]>[0],
+    ) {
+      const enrollmentId = uuid(sequenceEnrollmentId);
+      if (enrollmentId === null) throw createError("invalid_input");
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select private.load_send_confirmation_snapshot(
+          ${enrollmentId}::pg_catalog.uuid
+        ) as snapshot
+      `,
+      );
+      const snapshot = oneRow(rows, createError).snapshot;
+      if (snapshot === null) return null;
+      if (!record(snapshot)) throw createError("invalid_result");
+      const statuses = new Set<SendingEnrollmentStatus>([
+        "active",
+        "bounced",
+        "completed_no_response",
+        "failed",
+        "paused",
+        "pending",
+        "replied",
+        "stopped",
+        "stopping",
+        "suppressed",
+      ]);
+      if (
+        typeof snapshot.status !== "string" ||
+        !statuses.has(snapshot.status as SendingEnrollmentStatus) ||
+        typeof snapshot.mailboxAddress !== "string" ||
+        snapshot.mailboxAddress.trim() === "" ||
+        typeof snapshot.timeZone !== "string" ||
+        snapshot.timeZone.trim() === "" ||
+        (snapshot.firstSentAt !== null &&
+          typeof snapshot.firstSentAt !== "string")
+      ) {
+        throw createError("invalid_result");
+      }
+      const firstSentAt =
+        snapshot.firstSentAt === null
+          ? null
+          : new Date(snapshot.firstSentAt as string);
+      if (firstSentAt !== null && !date(firstSentAt))
+        throw createError("invalid_result");
+      return Object.freeze({
+        candidates: Object.freeze([]),
+        enrollment: Object.freeze({
+          firstSentAt,
+          mailboxAddress: snapshot.mailboxAddress,
+          status: snapshot.status as SendingEnrollmentStatus,
+          timeZone: snapshot.timeZone,
+        }),
+      });
+    },
+
+    async loadCompletionSnapshot(
+      sequenceEnrollmentId: Parameters<
+        SendingFactStore["loadCompletionSnapshot"]
+      >[0],
+    ) {
+      const enrollmentId = uuid(sequenceEnrollmentId);
+      if (enrollmentId === null) throw createError("invalid_input");
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select private.load_sequence_completion_snapshot(
+          ${enrollmentId}::pg_catalog.uuid
+        ) as snapshot
+      `,
+      );
+      const snapshot = oneRow(rows, createError).snapshot;
+      if (snapshot === null) return null;
+      if (
+        !record(snapshot) ||
+        typeof snapshot.status !== "string" ||
+        typeof snapshot.allStepsSent !== "boolean" ||
+        typeof snapshot.hasRecordedReply !== "boolean"
+      ) {
+        throw createError("invalid_result");
+      }
+      const statuses = new Set<SendingEnrollmentStatus>([
+        "active",
+        "bounced",
+        "completed_no_response",
+        "failed",
+        "paused",
+        "pending",
+        "replied",
+        "stopped",
+        "stopping",
+        "suppressed",
+      ]);
+      if (!statuses.has(snapshot.status as SendingEnrollmentStatus))
+        throw createError("invalid_result");
+      return Object.freeze({
+        allStepsSent: snapshot.allStepsSent,
+        enrollmentStatus: snapshot.status as SendingEnrollmentStatus,
+        hasRecordedReply: snapshot.hasRecordedReply,
+      });
+    },
+
+    async recordSendConfirmed(
+      input: Parameters<SendingFactStore["recordSendConfirmed"]>[0],
+    ) {
+      const enrollmentId = uuid(input.sequenceEnrollmentId);
+      const observationId = uuid(input.observationId);
+      const correlationId = uuid(input.correlationId);
+      if (
+        enrollmentId === null ||
+        observationId === null ||
+        correlationId === null ||
+        !date(input.occurredAt) ||
+        (input.freezeFirstSentAt !== null && !date(input.freezeFirstSentAt))
+      ) {
+        throw createError("invalid_input");
+      }
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select recorded.outcome, recorded.sending_day::text as "sendingDay"
+        from private.record_send_confirmed(
+          ${enrollmentId}::pg_catalog.uuid,
+          ${observationId}::pg_catalog.uuid,
+          ${input.externalMessageId}::pg_catalog.text,
+          ${input.sentBodyText}::pg_catalog.text,
+          ${input.subject}::pg_catalog.text,
+          ${input.occurredAt}::pg_catalog.timestamptz,
+          ${input.freezeFirstSentAt}::pg_catalog.timestamptz,
+          ${correlationId}::pg_catalog.uuid
+        ) as recorded
+      `,
+      );
+      const row = oneRow(rows, createError);
+      const outcomes = new Set([
+        "attribution_conflict",
+        "duplicate",
+        "not_found",
+        "observation_mismatch",
+        "recorded",
+      ]);
+      if (
+        typeof row.outcome !== "string" ||
+        !outcomes.has(row.outcome) ||
+        (row.sendingDay !== null &&
+          (typeof row.sendingDay !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}$/u.test(row.sendingDay)))
+      ) {
+        throw createError("invalid_result");
+      }
+      return Object.freeze({
+        outcome: row.outcome as Awaited<
+          ReturnType<SendingFactStore["recordSendConfirmed"]>
+        >["outcome"],
+        sendingDay: row.sendingDay as string | null,
+      });
+    },
+
+    async recordSequenceCompleted(
+      input: Parameters<SendingFactStore["recordSequenceCompleted"]>[0],
+    ) {
+      const enrollmentId = uuid(input.sequenceEnrollmentId);
+      const observationId = uuid(input.observationId);
+      const correlationId = uuid(input.correlationId);
+      if (
+        enrollmentId === null ||
+        observationId === null ||
+        correlationId === null ||
+        !date(input.occurredAt)
+      ) {
+        throw createError("invalid_input");
+      }
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select completed.outcome
+        from private.record_sequence_completed(
+          ${enrollmentId}::pg_catalog.uuid,
+          ${observationId}::pg_catalog.uuid,
+          ${input.occurredAt}::pg_catalog.timestamptz,
+          ${correlationId}::pg_catalog.uuid
+        ) as completed
+      `,
+      );
+      const row = oneRow(rows, createError);
+      const outcomes = new Set([
+        "already_completed",
+        "completed",
+        "not_found",
+        "observation_mismatch",
+        "refused_enrollment_not_active",
+        "refused_final_step_evidence_unsupported",
+        "refused_reply_recorded",
+      ]);
+      if (typeof row.outcome !== "string" || !outcomes.has(row.outcome))
+        throw createError("invalid_result");
+      return Object.freeze({
+        outcome: row.outcome as Awaited<
+          ReturnType<SendingFactStore["recordSequenceCompleted"]>
+        >["outcome"],
+      });
+    },
+
+    async settleAttribution(
+      input: Parameters<SendingFactStore["settleAttribution"]>[0],
+    ) {
+      const observationId = uuid(input.observationId);
+      const executionId = uuid(input.sequenceStepExecutionId);
+      const campaignVersionId = uuid(input.campaignVersionId);
+      const messageId = uuid(input.messageId);
+      if (
+        observationId === null ||
+        executionId === null ||
+        campaignVersionId === null ||
+        messageId === null ||
+        !date(input.now) ||
+        input.externalMessageId.trim() === "" ||
+        input.externalMessageId !== input.externalMessageId.trim() ||
+        input.externalMessageId.length > 255 ||
+        input.sentBodyText.length > 262_144 ||
+        input.subject.length > 10_000
+      ) {
+        throw createError("invalid_input");
+      }
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select settled.outcome
+        from private.settle_sending_observation_attribution(
+          ${observationId}::pg_catalog.uuid,
+          ${executionId}::pg_catalog.uuid,
+          ${campaignVersionId}::pg_catalog.uuid,
+          ${messageId}::pg_catalog.uuid,
+          ${input.externalMessageId}::pg_catalog.text,
+          ${input.sentBodyText}::pg_catalog.text,
+          ${input.subject}::pg_catalog.text,
+          ${input.now}::pg_catalog.timestamptz
+        ) as settled
+      `,
+      );
+      const row = oneRow(rows, createError);
+      const outcomes = new Set([
+        "already_settled",
+        "conflict",
+        "not_attributed",
+        "not_found",
+        "settled",
+      ]);
+      if (typeof row.outcome !== "string" || !outcomes.has(row.outcome))
+        throw createError("invalid_result");
+      return Object.freeze({
+        outcome: row.outcome as Awaited<
+          ReturnType<SendingFactStore["settleAttribution"]>
+        >["outcome"],
       });
     },
 

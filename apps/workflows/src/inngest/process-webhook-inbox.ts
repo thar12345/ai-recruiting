@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  createSendConfirmationHandler,
+  createSequenceCompletionHandler,
   createSendingObservationRouter,
   type OperatorAlertPort,
   type ProcessWebhookDeliveryResult,
+  type SendingFactHandler,
+  type SendingFactStore,
   type TelemetryRecord,
   webhookDeliveryTelemetry,
 } from "@provena/application";
@@ -39,6 +43,7 @@ export type ProcessWebhookInboxSummary = Readonly<{
   claimLost: number;
   deadLettered: number;
   informational: number;
+  pendingConsumer: number;
   retried: number;
   unknown: number;
   unmatched: number;
@@ -54,7 +59,8 @@ export interface ProcessWebhookInboxTelemetry {
 }
 
 export type ProcessWebhookInboxDatabase = SendingWebhookStore &
-  OperatorAlertPort;
+  OperatorAlertPort &
+  SendingFactStore;
 
 const productionDependencies: ProcessWebhookInboxDependencies = Object.freeze({
   claimToken: randomUUID,
@@ -77,6 +83,7 @@ function emptySummary(): ProcessWebhookInboxSummary {
     claimLost: 0,
     deadLettered: 0,
     informational: 0,
+    pendingConsumer: 0,
     retried: 0,
     unknown: 0,
     unmatched: 0,
@@ -132,6 +139,7 @@ async function processOne(
   database: ProcessWebhookInboxDatabase,
   delivery: ClaimedSendingWebhook,
   now: Date,
+  handlers: ReadonlyMap<string, SendingFactHandler>,
 ): Promise<DeliveryResult> {
   const parsed = parseInstantlyWebhookPayload(delivery.payload);
   if (!parsed.ok || parsed.value.eventType !== delivery.eventType) {
@@ -163,7 +171,7 @@ async function processOne(
         ? { id: parsed.value.providerCampaignId, type: "campaign" as const }
         : { id: null, type: null };
 
-  await database.recordSendingObservation({
+  const observation = await database.recordSendingObservation({
     conflictReason:
       route.associationState === "conflict" ? route.reasonCode : null,
     correlationId: delivery.correlationId,
@@ -177,6 +185,45 @@ async function processOne(
     webhookInboxId: delivery.id,
   });
 
+  const handler = handlers.get(route.kind);
+  let pendingReason: string | null = null;
+  if (
+    handler !== undefined &&
+    route.match !== null &&
+    observation.applicationState !== "not_applicable"
+  ) {
+    const reduced = await handler.applyMatched({
+      correlationId: delivery.correlationId,
+      envelope: parsed.value,
+      match: route.match,
+      observationId: observation.observationId,
+      observationState: observation.applicationState,
+    });
+    if (reduced.outcome === "rejected") {
+      const failed = await failDelivery(
+        database,
+        delivery,
+        now,
+        reduced.errorCode,
+        reduced.permanent,
+      );
+      return {
+        reasonCode: reduced.errorCode,
+        summary:
+          failed === "claim_lost"
+            ? "claimLost"
+            : failed === "dead_lettered"
+              ? "deadLettered"
+              : "retried",
+      };
+    }
+    if (reduced.outcome === "pending_consumer") {
+      pendingReason = reduced.reasonCode;
+    }
+  } else if (route.match !== null && handler === undefined) {
+    pendingReason = "sending_fact_consumer_unavailable";
+  }
+
   if (route.operatorReasonCode !== null) {
     await database.raise({
       dedupeKey: `${route.operatorReasonCode}:${delivery.id}`,
@@ -185,6 +232,16 @@ async function processOne(
       subjectType: "webhook_inbox",
       type: "provider_failure",
     });
+  }
+
+  // A durable observation whose reducer is not ready must remain claimable.
+  // Finalizing its transport here would strand an early completion forever:
+  // once outbound attribution later supplies the missing step evidence, no
+  // recovery scan would deliver the fact to this handler again. The five-minute
+  // lease bounds the retry cadence without turning an expected evidence gap
+  // into a failure or consuming the bounded failure budget.
+  if (pendingReason !== null) {
+    return { reasonCode: pendingReason, summary: "pendingConsumer" };
   }
 
   const inboxOutcome =
@@ -237,6 +294,7 @@ async function processBatch(
   database: ProcessWebhookInboxDatabase,
   dependencies: ProcessWebhookInboxDependencies,
   telemetry: ProcessWebhookInboxTelemetry,
+  handlers: ReadonlyMap<string, SendingFactHandler>,
 ): Promise<ProcessWebhookInboxSummary> {
   const now = dependencies.now();
   const deliveries = await database.claimSendingWebhooks({
@@ -250,7 +308,7 @@ async function processBatch(
   for (const delivery of deliveries) {
     let result: DeliveryResult;
     try {
-      result = await processOne(database, delivery, now);
+      result = await processOne(database, delivery, now, handlers);
     } catch {
       const failed = await failDelivery(
         database,
@@ -282,7 +340,16 @@ export function createProcessWebhookInbox(
   database: ProcessWebhookInboxDatabase,
   dependencies: ProcessWebhookInboxDependencies = productionDependencies,
   telemetry: ProcessWebhookInboxTelemetry = productionTelemetry,
+  registeredHandlers?: readonly SendingFactHandler[],
 ) {
+  const handlers = new Map(
+    (
+      registeredHandlers ?? [
+        createSendConfirmationHandler({ store: database }),
+        createSequenceCompletionHandler({ store: database }),
+      ]
+    ).map((handler) => [handler.factKind, handler] as const),
+  );
   return inngest.createFunction(
     {
       concurrency: processWebhookInboxConcurrency,
@@ -301,7 +368,7 @@ export function createProcessWebhookInbox(
         }
       }
       return step.run("process-webhook-inbox-batch", () =>
-        processBatch(database, dependencies, telemetry),
+        processBatch(database, dependencies, telemetry, handlers),
       );
     },
   );

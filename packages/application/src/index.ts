@@ -161,6 +161,24 @@ export {
   type LoadApprovedStrategyForSourcingResult,
 } from "./strategy-readiness.ts";
 export {
+  outboundOccurrenceToleranceMs,
+  settleOutboundAttribution,
+  type OutboundAttributionRunResult,
+  type OutboundAttributionSettlement,
+  type OutboundHistoryPort,
+  type ProvisionalSendObservation,
+  type ProvisionalSendPort,
+} from "./sending/outbound-attribution.ts";
+export {
+  createSendConfirmationHandler,
+  createSequenceCompletionHandler,
+  type SendConfirmationOutcome,
+  type SendingFactStore,
+  type SendingSnapshot,
+  type SequenceCompletionOutcome,
+  type SequenceCompletionSnapshot,
+} from "./sending/send-observation.ts";
+export {
   enqueueDueCompanyBrainRefreshes,
   requestCompanyBrainRefresh,
   type CompanyBrainRefreshCommandResult,
@@ -1013,6 +1031,9 @@ export {
 
 export {
   createSendingObservationRouter,
+  type MatchedSendingFactContext,
+  type SendingFactHandler,
+  type SendingFactHandlerResult,
   sendingObservationKindForEventType,
   type SendingEnrollmentMatch,
   type SendingIdentityResolution,

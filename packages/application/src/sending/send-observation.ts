@@ -52,23 +52,11 @@ export type SendingSnapshot = Readonly<{
 export type SequenceCompletionSnapshot = Readonly<{
   enrollmentStatus: SendingEnrollmentStatus;
   /**
-   * Whether stored evidence supports the sequence's final step having sent.
-   *
-   * The predicate is DISTINCT recorded `send` observations for the enrollment
-   * being at least the step count of its campaign version — not a send
-   * attributed to the last step. The obvious reading was the attributed one and
-   * it is unimplementable: the observed `email_sent` payload carries no message
-   * identifier, so per-step attribution may never resolve and no member would
-   * ever complete. A predicate that can never fire is not conservative.
-   *
-   * Distinct, not merely counted: a redelivery of one send must not advance the
-   * count and complete a member early.
-   *
-   * Read from durable facts under the same lock the command takes — never from
-   * the provider's own lead status, which reads Completed for a replied lead and
-   * a finished-without-reply lead alike.
+   * True only when every step in the enrollment's immutable campaign version
+   * has an attributed send observation. A count is insufficient because repeat
+   * sends for one earlier step must not stand in for the final step.
    */
-  finalStepSent: boolean;
+  allStepsSent: boolean;
   hasRecordedReply: boolean;
 }>;
 
@@ -109,11 +97,6 @@ export interface SendingFactStore {
    * comes back for comparison. A provisional send with no attribution still
    * counts against its day, because it physically happened.
    *
-   * Touches `app.sequence_step_executions` only when an execution is supplied.
-   * With none, every execution stays scheduled and the observation carries the
-   * send alone — unresolved version or step belongs in observation staging
-   * rather than inventing an id to satisfy a required foreign key.
-   *
    * No execution is resolved from a webhook send at all. The provider does
    * supply a `step`, but it is a current-position field — the spike observed a
    * reply reporting step 1 for a reply to step 2, and left the send semantics
@@ -138,7 +121,6 @@ export interface SendingFactStore {
    */
   readonly recordSendConfirmed: (
     request: Readonly<{
-      campaignVersionId: string | null;
       correlationId: string;
       externalMessageId: string | null;
       /**
@@ -152,7 +134,6 @@ export interface SendingFactStore {
       occurredAt: Date;
       sentBodyText: string | null;
       sequenceEnrollmentId: string;
-      sequenceStepExecutionId: string | null;
       subject: string | null;
     }>,
   ) => Promise<
@@ -191,8 +172,12 @@ export interface SendingFactStore {
     request: Readonly<{
       campaignVersionId: string;
       externalMessageId: string;
+      messageId: string;
+      now: Date;
       observationId: string;
+      sentBodyText: string;
       sequenceStepExecutionId: string;
+      subject: string;
     }>,
   ) => Promise<
     Readonly<{
@@ -243,11 +228,11 @@ export function createSendConfirmationHandler(
         candidates: snapshot.candidates,
         enrollment: snapshot.enrollment,
         fact: {
-          externalMessageId: context.envelope.resourceId,
+          externalMessageId: context.envelope.providerEmailId,
           mailboxAddress: context.envelope.mailboxAddress,
           occurredAt: context.envelope.occurredAt,
           providerStepOrdinal: context.envelope.stepOrdinal,
-          resourceCreatedAt: context.envelope.resourceCreatedAt,
+          resourceCreatedAt: null,
           // The observed `email_sent` payload carries no message identifier and
           // no body — only `reply_received` carries one. So a webhook send is
           // provisional with content explicitly unavailable, rather than an
@@ -265,10 +250,6 @@ export function createSendConfirmationHandler(
       }
 
       const result = await ports.store.recordSendConfirmed({
-        campaignVersionId:
-          plan.value.attribution.state === "resolved"
-            ? plan.value.attribution.campaignVersionId
-            : null,
         correlationId: context.correlationId,
         externalMessageId: plan.value.externalMessageId,
         freezeFirstSentAt: plan.value.freezeFirstSentAt,
@@ -279,10 +260,6 @@ export function createSendConfirmationHandler(
             ? plan.value.content.bodyText
             : null,
         sequenceEnrollmentId: context.match.sequenceEnrollmentId,
-        sequenceStepExecutionId:
-          plan.value.attribution.state === "resolved"
-            ? plan.value.attribution.sequenceStepExecutionId
-            : null,
         subject: null,
       });
 
@@ -340,8 +317,8 @@ export function createSequenceCompletionHandler(
       }
 
       const plan = planSequenceCompletion({
+        allStepsSent: snapshot.allStepsSent,
         enrollmentStatus: snapshot.enrollmentStatus,
-        finalStepSent: snapshot.finalStepSent,
         hasRecordedReply: snapshot.hasRecordedReply,
         occurredAt: context.envelope.occurredAt,
       });
