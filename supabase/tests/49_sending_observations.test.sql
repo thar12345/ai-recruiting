@@ -6,7 +6,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(227);
+select plan(228);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -1543,6 +1543,20 @@ select is(
    where id = (select message_id from ob_send where label = 'unattributed')),
   'Exact sent body',
   'and settlement replaces unavailable content with the exact outbound-history body atomically');
+
+set local role provena_worker;
+insert into ob_settle
+select 'conflicting-replay', settled.outcome
+from private.settle_sending_observation_attribution(
+  (select observation_id from ob_obs where label = 'send3'),
+  pg_temp.ob(771),
+  (select version_id from ob_slot where slot = 3),
+  (select message_id from ob_send where label = 'unattributed'),
+  'provider-external-3', 'Different body', 'Exact sent subject', now()) as settled;
+set local role provena_migrator;
+
+select is((select outcome from ob_settle where label = 'conflicting-replay'), 'conflict',
+  'a settled observation refuses a replay whose claimed outbound content disagrees');
 
 -- ---------------------------------------------------------------------------
 -- record_sequence_completed

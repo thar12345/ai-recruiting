@@ -1018,6 +1018,16 @@ begin
              is not distinct from p_sequence_step_execution_id
         and observation_row.campaign_version_id
              is not distinct from p_campaign_version_id
+        and (p_message_id is null or exists (
+          select 1
+          from app.message_delivery_events as delivery
+          inner join app.messages as message on message.id = delivery.message_id
+          where delivery.sending_observation_id = p_observation_id
+            and delivery.status = 'sent'
+            and message.id = p_message_id
+            and message.external_message_id = p_external_message_id
+            and message.subject is not distinct from p_subject
+            and message.body_text = p_sent_body_text))
       then 'already_settled' else 'conflict' end;
     return;
   end if;
@@ -1080,6 +1090,20 @@ begin
         or message.external_message_id = p_external_message_id)
       and (message.subject is null or message.subject = p_subject)
       and (message.body_text = '' or message.body_text = p_sent_body_text)
+  ) then
+    return query select 'conflict'::text;
+    return;
+  end if;
+
+  if p_message_id is not null and exists (
+    select 1
+    from app.messages as target
+    inner join app.messages as holder
+      on holder.provider_connection_id = target.provider_connection_id
+     and holder.channel = target.channel
+     and holder.external_message_id = p_external_message_id
+     and holder.id <> target.id
+    where target.id = p_message_id
   ) then
     return query select 'conflict'::text;
     return;
