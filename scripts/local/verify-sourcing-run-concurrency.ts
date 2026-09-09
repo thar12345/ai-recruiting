@@ -870,6 +870,17 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
        where id in(select profile_snapshot_id from sourcing_search_cleanup_people)`,
     );
     await owner.query(
+      `delete from app.person_identity_subjects as subject_row
+       using app.person_identifiers as identifier_row
+       where identifier_row.person_id in(
+         select person_id from sourcing_search_cleanup_people
+       )
+         and subject_row.kind=identifier_row.kind
+         and subject_row.provider_connection_id
+           is not distinct from identifier_row.provider_connection_id
+         and subject_row.normalized_value=identifier_row.normalized_value`,
+    );
+    await owner.query(
       `delete from app.person_identifiers
        where person_id in(select person_id from sourcing_search_cleanup_people)`,
     );
