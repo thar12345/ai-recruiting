@@ -896,6 +896,22 @@ model enrollment_control_transitions {
   @@schema("app")
 }
 
+model enrollment_conversations {
+  id                     String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence_enrollment_id String               @unique(map: "enrollment_conversations_enrollment_key") @db.Uuid
+  conversation_id        String               @db.Uuid
+  company_id             String               @db.Uuid
+  role_id                String               @db.Uuid
+  candidacy_id           String               @db.Uuid
+  campaign_id            String?              @db.Uuid
+  created_at             DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  conversations          conversations        @relation(fields: [conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "enrollment_conversations_conversation_fkey")
+  sequence_enrollments   sequence_enrollments @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "enrollment_conversations_enrollment_fkey")
+
+  @@index([conversation_id], map: "enrollment_conversations_conversation_idx")
+  @@schema("app")
+}
+
 model enrollment_holds {
   id                                                     String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sequence_enrollment_id                                 String                          @db.Uuid
