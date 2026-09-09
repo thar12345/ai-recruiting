@@ -67,6 +67,8 @@ import type {
   SendingWebhookDeliveryHealthStore,
   SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionStore,
+  SourcingSearchReplacementStore,
+  SourcingSearchStore,
   SourcingRunCommandStore,
   SourcingRunReadStore,
   StrategyAgentCommandStore,
@@ -209,6 +211,10 @@ import { createStrategyReadinessRepository } from "./strategy-readiness-reposito
 import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import {
+  createSourcingSearchRepository,
+  type SourcingSearchWorkflowStore,
+} from "./sourcing-search-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
@@ -313,6 +319,9 @@ export interface Database
     SendingLaunchDatabaseStore,
     Partial<SendingDayAuthorizationDatabaseStore>,
     RoleSourcingActivationStore,
+    SourcingSearchReplacementStore,
+    SourcingSearchStore,
+    SourcingSearchWorkflowStore,
     SourcingRunCommandStore,
     SourcingRunReadStore,
     StrategyAgentCommandStore,
@@ -689,6 +698,9 @@ export function createDatabase(
   const sourcingRuns = createSourcingRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+  );
+  const sourcingSearch = createSourcingSearchRepository(
+    executeMemberAccessQuery,
   );
   const suppressionActor = options.suppressionActor;
   const companySuppression =
@@ -2394,6 +2406,76 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyExecution.loadStrategyExecutionReadiness(...arguments_);
+    },
+    authorizeSourcingSearchReplacement: async (
+      ...arguments_: Parameters<
+        SourcingSearchReplacementStore["authorizeSourcingSearchReplacement"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.authorizeSourcingSearchReplacement(...arguments_);
+    },
+    registerSourcingRunWorkflow: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["registerSourcingRunWorkflow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.registerSourcingRunWorkflow(...arguments_);
+    },
+    reserveSourcingSearchAttempt: async (
+      ...arguments_: Parameters<
+        SourcingSearchStore["reserveSourcingSearchAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.reserveSourcingSearchAttempt(...arguments_);
+    },
+    markSourcingSearchAttemptCalling: async (
+      ...arguments_: Parameters<
+        SourcingSearchStore["markSourcingSearchAttemptCalling"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.markSourcingSearchAttemptCalling(...arguments_);
+    },
+    settleSourcingSearchAttempt: async (
+      ...arguments_: Parameters<
+        SourcingSearchStore["settleSourcingSearchAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.settleSourcingSearchAttempt(...arguments_);
+    },
+    loadSourcingSearchReceipt: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["loadSourcingSearchReceipt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.loadSourcingSearchReceipt(...arguments_);
+    },
+    ingestSourcingSearchReceiptChunk: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["ingestSourcingSearchReceiptChunk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.ingestSourcingSearchReceiptChunk(...arguments_);
     },
     activateRoleForSourcing: async (
       ...arguments_: Parameters<

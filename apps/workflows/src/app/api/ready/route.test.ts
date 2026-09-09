@@ -293,6 +293,13 @@ function databaseHandle(
     loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     loadSourcingRunPreparation: vi.fn(),
     loadSourcingRunSummary: vi.fn(),
+    authorizeSourcingSearchReplacement: vi.fn(),
+    registerSourcingRunWorkflow: vi.fn(),
+    reserveSourcingSearchAttempt: vi.fn(),
+    markSourcingSearchAttemptCalling: vi.fn(),
+    settleSourcingSearchAttempt: vi.fn(),
+    loadSourcingSearchReceipt: vi.fn(),
+    ingestSourcingSearchReceiptChunk: vi.fn(),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     retireRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",

@@ -2,12 +2,19 @@
 
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import {
+  unavailableProfessionalSearch,
+  type ProfessionalSearchPort,
+  type ProfessionalSearchRequest,
+} from "@provena/application";
+import { sourcingProfessionalSearchProjectionV1 } from "@provena/contracts";
 import { testUuid } from "@provena/testkit";
 
 import {
   createExecuteSourcingRun,
+  type SourcingRunExecutionStore,
   unavailableSourcingExecutionFailure,
 } from "./execute-sourcing-run";
 
@@ -25,27 +32,330 @@ const event = Object.freeze({
   name: "provena/sourcing-run.execute.requested.v1" as const,
 });
 
-describe("unavailable sourcing Run executor", () => {
-  it("consumes the registered IDs-only event without a provider or database port", async () => {
-    const fn = createExecuteSourcingRun(
-      new Inngest({ id: "sourcing-run-test", isDev: true }),
-    );
+const request: ProfessionalSearchRequest = {
+  fields: [...sourcingProfessionalSearchProjectionV1],
+  filters: {
+    conditions: [
+      {
+        conditions: [
+          {
+            field: "basic_profile.location.country" as const,
+            type: "in" as const,
+            value: ["Canada"],
+          },
+        ],
+        op: "and" as const,
+      },
+    ],
+    op: "and" as const,
+  },
+  limit: 120,
+  sorts: [
+    {
+      field: "crustdata_person_id" as const,
+      order: "asc" as const,
+    },
+  ],
+};
 
-    const result = await new InngestTestEngine({ function: fn }).execute({
-      events: [event],
-    });
+function store(
+  overrides: Partial<SourcingRunExecutionStore> = {},
+): SourcingRunExecutionStore {
+  return {
+    registerSourcingRunWorkflow: vi.fn(async () => ({
+      generation: 1,
+      outcome: "registered" as const,
+    })),
+    reserveSourcingSearchAttempt: vi.fn(async () => ({
+      attemptNumber: 1,
+      fence: {
+        attemptId: testUuid(6),
+        claimToken: "test-claim-token-00000001",
+        expectedGeneration: 1,
+        jobRunId: testUuid(7),
+        permitId: testUuid(8),
+        runId: event.data.recordId,
+      },
+      leaseExpiresAt: "2099-01-01T00:10:00.000Z",
+      maxCreditsMilli: 3_600,
+      outcome: "reserved" as const,
+      request,
+      requestHash: "a".repeat(64),
+    })),
+    markSourcingSearchAttemptCalling: vi.fn(async () => ({
+      outcome: "calling" as const,
+    })),
+    settleSourcingSearchAttempt: vi.fn(async () => ({
+      acceptedCount: 120,
+      outcome: "receipt_stored" as const,
+      quarantinedCount: 0,
+    })),
+    loadSourcingSearchReceipt: vi.fn(async () => ({
+      ingestedCount: 0,
+      nextOrdinal: 0,
+      outcome: "ready" as const,
+      quarantinedCount: 0,
+      returnedCount: 120,
+    })),
+    ingestSourcingSearchReceiptChunk: vi
+      .fn()
+      .mockResolvedValueOnce({
+        ingestedCount: 50,
+        nextOrdinal: 50,
+        outcome: "advanced" as const,
+        quarantinedCount: 0,
+        returnedCount: 120,
+      })
+      .mockResolvedValueOnce({
+        ingestedCount: 100,
+        nextOrdinal: 100,
+        outcome: "advanced" as const,
+        quarantinedCount: 0,
+        returnedCount: 120,
+      })
+      .mockResolvedValue({
+        ingestedCount: 119,
+        nextOrdinal: 120,
+        outcome: "completed" as const,
+        quarantinedCount: 1,
+        returnedCount: 120,
+      }),
+    ...overrides,
+  };
+}
+
+function provider(privateSentinel = "private-request-id-never-crosses") {
+  return {
+    provider: "crust" as const,
+    search: vi.fn(async () => ({
+      dispatched: true as const,
+      metadata: {
+        creditsUsedMilli: 4_000,
+        privateRequestId: privateSentinel,
+        rateRemaining: 17,
+        retryAfterMs: null,
+      },
+      outcome: "accepted" as const,
+      value: {
+        cursorState: "more_available" as const,
+        nextCursor: "private-cursor-never-crosses",
+        profiles: Array.from({ length: 120 }, (_, index) => ({
+          crustdata_person_id: index + 1,
+          email: "unsolicited@example.test",
+        })),
+        responseBytes: 12_000,
+        responseChecksum: "b".repeat(64),
+        totalCount: 900,
+      },
+    })),
+  } satisfies ProfessionalSearchPort;
+}
+
+function workflow(
+  executionStore: SourcingRunExecutionStore,
+  professionalSearch: ProfessionalSearchPort,
+) {
+  return createExecuteSourcingRun(
+    new Inngest({ id: "sourcing-run-test", isDev: true }),
+    executionStore,
+    professionalSearch,
+    { now: () => new Date("2099-01-01T00:00:00.000Z") },
+  );
+}
+
+describe("sourcing Run executor", () => {
+  it("dispatches once and ingests only the durable receipt in 50-row chunks", async () => {
+    const executionStore = store();
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
 
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
-      outcome: "executor_unavailable",
+      ingestedCount: 119,
+      outcome: "completed",
+      quarantinedCount: 1,
+      returnedCount: 120,
       runId: event.data.recordId,
     });
-    expect(result.ctx.step.run).toHaveBeenCalledTimes(1);
-    expect(fn.opts).toMatchObject({
+    expect(professionalSearch.search).toHaveBeenCalledTimes(1);
+    expect(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).toHaveBeenCalledTimes(3);
+    expect(
+      vi.mocked(executionStore.ingestSourcingSearchReceiptChunk).mock.calls,
+    ).toEqual([
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+    ]);
+    const serializedStepOutputs = JSON.stringify(
+      Object.fromEntries(
+        await Promise.all(
+          Object.entries(result.state).map(async ([name, output]) => [
+            name,
+            await output,
+          ]),
+        ),
+      ),
+    );
+    expect(
+      JSON.stringify({
+        error: result.error ?? null,
+        result: result.result,
+        stepOutputs: serializedStepOutputs,
+      }),
+    ).not.toMatch(
+      /private-request-id-never-crosses|private-cursor-never-crosses|unsolicited@example\.test/,
+    );
+    expect(workflow(executionStore, professionalSearch).opts).toMatchObject({
       concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
       retries: 5,
     });
-    expect(fn.opts.triggers).toHaveLength(1);
+  });
+
+  it("reloads a committed receipt after lost acknowledgement without dispatching again", async () => {
+    const executionStore = store({
+      reserveSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "already_reserved" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        ingestedCount: 118,
+        nextOrdinal: 120,
+        outcome: "completed" as const,
+        quarantinedCount: 2,
+        returnedCount: 120,
+      })),
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      ingestedCount: 118,
+      outcome: "completed",
+      quarantinedCount: 2,
+      returnedCount: 120,
+      runId: event.data.recordId,
+    });
+    expect(professionalSearch.search).not.toHaveBeenCalled();
+    expect(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("waits out a pre-dispatch crash and admits only one safe successor call", async () => {
+    const executionStore = store();
+    vi.mocked(executionStore.reserveSourcingSearchAttempt)
+      .mockResolvedValueOnce({ outcome: "already_reserved" })
+      .mockResolvedValueOnce({
+        attemptNumber: 2,
+        fence: {
+          attemptId: testUuid(9),
+          claimToken: "test-claim-token-00000002",
+          expectedGeneration: 1,
+          jobRunId: testUuid(7),
+          permitId: testUuid(10),
+          runId: event.data.recordId,
+        },
+        leaseExpiresAt: "2099-01-01T00:10:00.000Z",
+        maxCreditsMilli: 3_600,
+        outcome: "reserved",
+        request,
+        requestHash: "a".repeat(64),
+      });
+    vi.mocked(executionStore.loadSourcingSearchReceipt)
+      .mockResolvedValueOnce({ outcome: "pending" })
+      .mockResolvedValueOnce({
+        ingestedCount: 0,
+        nextOrdinal: 0,
+        outcome: "ready",
+        quarantinedCount: 0,
+        returnedCount: 120,
+      });
+    vi.mocked(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).mockResolvedValue({
+      ingestedCount: 120,
+      nextOrdinal: 120,
+      outcome: "completed",
+      quarantinedCount: 0,
+      returnedCount: 120,
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+      steps: [
+        {
+          handler: () => undefined,
+          id: "wait-for-sourcing-search-reconciliation-0",
+        },
+      ],
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      ingestedCount: 120,
+      outcome: "completed",
+    });
+    expect(executionStore.reserveSourcingSearchAttempt).toHaveBeenCalledTimes(
+      2,
+    );
+    expect(professionalSearch.search).toHaveBeenCalledTimes(1);
+    expect(result.ctx.step.sleep).toHaveBeenCalledExactlyOnceWith(
+      "wait-for-sourcing-search-reconciliation-0",
+      "125s",
+    );
+  });
+
+  it("settles missing production configuration before dispatch and returns a closed code", async () => {
+    const executionStore = store({
+      settleSourcingSearchAttempt: vi.fn(async ({ result }) => ({
+        outcome:
+          result.outcome === "failed" && !result.dispatched
+            ? ("failed_before_dispatch" as const)
+            : ("unknown" as const),
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        outcome: "pending" as const,
+      })),
+    });
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, unavailableProfessionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "failed_before_dispatch",
+      runId: event.data.recordId,
+    });
+    expect(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).not.toHaveBeenCalled();
   });
 
   it("keeps malformed failure payloads content-free", () => {

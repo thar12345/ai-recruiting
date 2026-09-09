@@ -426,6 +426,30 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_search_profile_references",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_quarantines",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_receipt_rows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_receipts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_replacement_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_settlements",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategies",
       "disposition": "exported"
     },

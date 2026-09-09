@@ -300,6 +300,37 @@ describe("runtime database client", () => {
     await worker.close();
   });
 
+  it("keeps Search execution worker-only and replacement authorization web-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.authorizeSourcingSearchReplacement({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await worker.close();
+
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      web.registerSourcingRunWorkflow({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.reserveSourcingSearchAttempt({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.markSourcingSearchAttemptCalling({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.settleSourcingSearchAttempt({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.loadSourcingSearchReceipt({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.ingestSourcingSearchReceiptChunk({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
   it("keeps Strategy agent member commands web-only and worker commands worker-only", async () => {
     const worker = createDatabase(connectionString, { runtime: "worker" });
     await expect(
@@ -1004,7 +1035,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260908180000",
+        currentRevision: "20260908230655",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);
@@ -1013,7 +1044,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260908180000",
+      currentRevision: "20260908230655",
       minimumRuntimeRevision: "20260908022000",
       status: "compatible",
     });

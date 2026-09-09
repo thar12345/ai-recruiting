@@ -77,6 +77,7 @@ import {
   createSendingProviderStateReadRuntime,
   createSendingWebhookRecoveryRuntime,
 } from "../../../lib/sending-history";
+import { createSourcingProfessionalSearchProvider } from "../../../lib/sourcing-professional-search";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -160,6 +161,7 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
+  const sourcingSearch = createSourcingProfessionalSearchProvider();
   return {
     database,
     handlers: serve({
@@ -179,7 +181,7 @@ function createHandlers(config: WorkflowsConfig) {
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
-        createExecuteSourcingRun(client),
+        createExecuteSourcingRun(client, database, sourcingSearch),
         createReconcileProvider(
           client,
           database,

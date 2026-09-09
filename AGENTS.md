@@ -659,11 +659,42 @@ confirms its exact current base and acknowledges any contradiction warning;
 confirmation appends one immutable version and one Feedback Event, while reject,
 replay, stale, and no-op paths append neither. Confirmation preserves unchanged
 item provenance, including prior direct-edit reasons, and attributes only new or
-changed items to the originating Member message. The page displays future-A5
-readiness but starts no Sourcing Run, and the internal transactional lock helper
-is reserved for the future A5 start command. Sourcing Runs, candidates,
-expansion, review, and imports remain absent or an unmistakably labelled,
-disabled sample until their own slices; no sample control mutates or navigates.
+changed items to the originating Member message. Candidate scoring, expansion,
+review, and imports remain absent or an unmistakably labelled, disabled sample
+until their own slices; no sample control mutates or navigates.
+
+### Sourcing Run request and bounded Search (A5)
+
+The Role Sourcing page now has a live A5 request slice. An active Member can
+explicitly activate a prepared Draft Role, select a batch size from 100 through
+500, and request a Sourcing Run against the exact approved Strategy and Brain
+inputs. The protected command freezes the compiler output, exclusion snapshot,
+as-of date, API/mapping/policy versions and cost ceilings, then commits the Run,
+job, IDs-only outbox intent, idempotency and audit together. The page reads the
+persisted Run summary and refreshes active state. Repeat Runs remain gated by
+the accepted-review contract; the future review UI cannot be bypassed.
+
+The dedicated A5 dispatcher owns the sourcing event lane and the registered
+`execute-sourcing-run-v1` worker implements one bounded professional Search
+operation behind a two-phase paid-call fence. Admission reserves the exact cost
+and aggregate/endpoint rate permits; a committed `calling` transition precedes
+the sole HTTP operation. Settlement atomically retains normalized response,
+checksum, byte/cardinality/cursor, exact milli-credit, private request-ID,
+provider-effect and permit evidence. Deterministic chunks of at most 50 converge
+Person identities, immutable professional snapshots and Run references; bad
+rows are quarantined independently with bounded, contact-free shape evidence.
+A crash after receipt persistence resumes ingestion without another Search. A
+possibly dispatched or consumed attempt requires the one server-priced,
+active-Member-authorized replacement; transport retries never grant paid-call
+permission.
+
+The Professional Search adapter itself is fixed to Crustdata API `2025-11-01`,
+one `POST /person/search`, a 30-second deadline, 20 MiB and 500-row bounds, and
+an explicit professional-only projection. It has no retry, pagination, arbitrary
+override, Contact lookup or Profile-enrichment path. Production selection is
+deliberately unavailable regardless of credentials until A5-14/A5-15; injected
+fakes exercise the complete local boundary, no provider was called for A5-06,
+and no scoring or candidate review is live yet.
 
 ### Create Role and Company Brain (A3)
 

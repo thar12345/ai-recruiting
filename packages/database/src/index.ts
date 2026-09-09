@@ -51,6 +51,19 @@ export {
   type SourcingRunRepository,
 } from "./sourcing-run-repository.ts";
 export {
+  createSourcingSearchRepository,
+  type IngestSourcingSearchReceiptChunkInput,
+  type IngestSourcingSearchReceiptChunkResult,
+  type LoadSourcingSearchReceiptInput,
+  type LoadSourcingSearchReceiptResult,
+  type RegisterSourcingRunWorkflowInput,
+  type RegisterSourcingRunWorkflowResult,
+  type SourcingSearchQueryExecutor,
+  type SourcingSearchReceiptProgress,
+  type SourcingSearchRepository,
+  type SourcingSearchWorkflowStore,
+} from "./sourcing-search-repository.ts";
+export {
   createCompanyBrainRefreshRepository,
   type CompanyBrainRefreshQueryExecutor,
 } from "./company-brain-refresh-repository.ts";

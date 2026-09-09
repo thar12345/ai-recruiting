@@ -1,8 +1,14 @@
-import { eventType, type Inngest } from "inngest";
+import { eventType, NonRetriableError, type Inngest } from "inngest";
 
+import {
+  executeSourcingSearch,
+  type ProfessionalSearchPort,
+  type SourcingSearchStore,
+} from "@provena/application";
 import {
   sourcingRunExecuteRequestedEnvelopeSchema,
   sourcingRunExecuteRequestedEventName,
+  type SourcingRunExecuteRequestedEnvelope,
 } from "@provena/contracts";
 
 export const sourcingRunExecuteRequestedEvent = eventType(
@@ -15,6 +21,75 @@ export type UnavailableSourcingExecutionResult = Readonly<{
   runId: string | null;
 }>;
 
+type RegisterSourcingRunWorkflowResult =
+  | Readonly<{
+      outcome: "registered" | "replayed";
+      generation: number;
+    }>
+  | Readonly<{
+      outcome: "not_found" | "stale" | "already_terminal" | "unavailable";
+    }>;
+
+type LoadSourcingSearchReceiptResult =
+  | Readonly<{
+      outcome: "ready" | "completed";
+      nextOrdinal: number;
+      returnedCount: number;
+      ingestedCount: number;
+      quarantinedCount: number;
+    }>
+  | Readonly<{
+      outcome: "pending" | "not_found" | "stale" | "unavailable";
+    }>;
+
+type IngestSourcingSearchReceiptChunkResult =
+  | Readonly<{
+      outcome: "advanced" | "completed";
+      nextOrdinal: number;
+      returnedCount: number;
+      ingestedCount: number;
+      quarantinedCount: number;
+    }>
+  | Readonly<{
+      outcome: "not_found" | "stale" | "unavailable";
+    }>;
+
+export interface SourcingRunExecutionStore extends SourcingSearchStore {
+  readonly registerSourcingRunWorkflow: (
+    input: Readonly<{
+      sourcingRunId: string;
+      expectedCompanyId: string;
+      expectedRoleId: string;
+      outboxEventId: string;
+      workflowRunId: string;
+      correlationId: string;
+    }>,
+  ) => Promise<RegisterSourcingRunWorkflowResult>;
+  readonly loadSourcingSearchReceipt: (
+    input: Readonly<{
+      sourcingRunId: string;
+      expectedGeneration: number;
+      correlationId: string;
+    }>,
+  ) => Promise<LoadSourcingSearchReceiptResult>;
+  readonly ingestSourcingSearchReceiptChunk: (
+    input: Readonly<{
+      sourcingRunId: string;
+      expectedGeneration: number;
+      maximumRows: 50;
+      correlationId: string;
+    }>,
+  ) => Promise<IngestSourcingSearchReceiptChunkResult>;
+}
+
+export interface ExecuteSourcingRunDependencies {
+  readonly now: () => Date;
+}
+
+const productionDependencies: ExecuteSourcingRunDependencies = Object.freeze({
+  now: () => new Date(),
+});
+
 /** Keep failure payload parsing closed and identifiers-only. */
 export function unavailableSourcingExecutionFailure(
   payload: unknown,
@@ -26,12 +101,47 @@ export function unavailableSourcingExecutionFailure(
   });
 }
 
+function registerCommand(
+  data: SourcingRunExecuteRequestedEnvelope,
+  workflowRunId: string,
+) {
+  return Object.freeze({
+    correlationId: data.correlationId,
+    expectedCompanyId: data.companyId,
+    expectedRoleId: data.roleId,
+    outboxEventId: data.outboxEventId,
+    sourcingRunId: data.recordId,
+    workflowRunId,
+  });
+}
+
+function publicProgress(
+  runId: string,
+  value: Extract<
+    LoadSourcingSearchReceiptResult | IngestSourcingSearchReceiptChunkResult,
+    { outcome: "ready" | "advanced" | "completed" }
+  >,
+) {
+  return Object.freeze({
+    ingestedCount: value.ingestedCount,
+    outcome: value.outcome,
+    quarantinedCount: value.quarantinedCount,
+    returnedCount: value.returnedCount,
+    runId,
+  });
+}
+
 /**
- * Registered A5 seam while provider execution is intentionally disabled.
- * A5-06 replaces this closed result with the claim/search pipeline; no provider
- * or database capability is reachable from this composition today.
+ * Register one exact Run, execute at most one fenced Search call, then consume
+ * only the durable receipt in bounded chunks. No request, profile, cursor or
+ * provider request identifier crosses an Inngest step boundary.
  */
-export function createExecuteSourcingRun(inngest: Inngest) {
+export function createExecuteSourcingRun(
+  inngest: Inngest,
+  store: SourcingRunExecutionStore,
+  provider: ProfessionalSearchPort,
+  dependencies: ExecuteSourcingRunDependencies = productionDependencies,
+) {
   return inngest.createFunction(
     {
       concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
@@ -44,12 +154,136 @@ export function createExecuteSourcingRun(inngest: Inngest) {
       retries: 5,
       triggers: [sourcingRunExecuteRequestedEvent],
     },
-    async ({ event, step }) =>
-      step.run("report-sourcing-executor-unavailable", () =>
-        Object.freeze({
-          outcome: "executor_unavailable" as const,
-          runId: event.data.recordId,
-        }),
-      ),
+    async ({ event, runId, step }) => {
+      const parsed = sourcingRunExecuteRequestedEnvelopeSchema.safeParse(
+        event.data,
+      );
+      if (!parsed.success)
+        throw new NonRetriableError("sourcing_run_invalid_event");
+      const data = parsed.data;
+      const registered = await step.run(
+        "register-sourcing-run-workflow",
+        async () => {
+          try {
+            return await store.registerSourcingRunWorkflow(
+              registerCommand(data, runId),
+            );
+          } catch {
+            throw new Error("sourcing_run_registration_failed");
+          }
+        },
+      );
+      if (
+        registered.outcome !== "registered" &&
+        registered.outcome !== "replayed"
+      ) {
+        if (registered.outcome === "unavailable")
+          throw new Error("sourcing_run_registration_unavailable");
+        return Object.freeze({
+          outcome: registered.outcome,
+          runId: data.recordId,
+        });
+      }
+
+      const command = Object.freeze({
+        correlationId: data.correlationId,
+        expectedGeneration: registered.generation,
+        sourcingRunId: data.recordId,
+      });
+      for (let admissionCycle = 0; admissionCycle < 3; admissionCycle += 1) {
+        const search = await step.run(
+          `execute-fenced-sourcing-search-${admissionCycle}`,
+          async () => {
+            try {
+              const result = await executeSourcingSearch(
+                { provider, store },
+                command,
+                dependencies,
+              );
+              if (result.outcome === "unavailable")
+                throw new Error("sourcing_search_unavailable");
+              return result;
+            } catch {
+              // A retry re-enters durable admission. A calling/unknown attempt
+              // can never be dispatched by that admission again.
+              throw new Error("sourcing_search_execution_failed");
+            }
+          },
+        );
+
+        const receipt = await step.run(
+          `load-sourcing-search-receipt-${admissionCycle}`,
+          async () => {
+            try {
+              const result = await store.loadSourcingSearchReceipt(command);
+              if (result.outcome === "unavailable")
+                throw new Error("sourcing_receipt_unavailable");
+              return result;
+            } catch {
+              throw new Error("sourcing_receipt_load_failed");
+            }
+          },
+        );
+        if (receipt.outcome === "completed")
+          return publicProgress(data.recordId, receipt);
+        if (receipt.outcome === "ready") {
+          // A 500-row receipt needs at most ten iterations. The extra iteration
+          // accepts an idempotent completion replay after a lost acknowledgement.
+          for (let chunk = 0; chunk < 11; chunk += 1) {
+            const progress = await step.run(
+              `ingest-sourcing-search-receipt-${admissionCycle}-${chunk}`,
+              async () => {
+                try {
+                  const result = await store.ingestSourcingSearchReceiptChunk({
+                    ...command,
+                    maximumRows: 50,
+                  });
+                  if (result.outcome === "unavailable")
+                    throw new Error("sourcing_receipt_ingestion_unavailable");
+                  return result;
+                } catch {
+                  throw new Error("sourcing_receipt_ingestion_failed");
+                }
+              },
+            );
+            if (progress.outcome === "completed")
+              return publicProgress(data.recordId, progress);
+            if (progress.outcome !== "advanced")
+              return Object.freeze({
+                outcome: progress.outcome,
+                runId: data.recordId,
+              });
+          }
+          throw new Error("sourcing_receipt_chunk_bound_exceeded");
+        }
+        if (receipt.outcome === "stale")
+          return Object.freeze({
+            outcome: "stale" as const,
+            runId: data.recordId,
+          });
+        if (
+          search.outcome !== "already_reserved" &&
+          search.outcome !== "reconciliation_required"
+        )
+          return Object.freeze({
+            outcome: search.outcome,
+            runId: data.recordId,
+          });
+        if (admissionCycle === 2)
+          return Object.freeze({
+            outcome: "reconciliation_required" as const,
+            runId: data.recordId,
+          });
+
+        // A reserve lease is two minutes. Waiting slightly beyond it lets a
+        // pre-dispatch crash safely reserve its final attempt, while a possible
+        // dispatch becomes unknown and requires explicit replacement approval.
+        await step.sleep(
+          `wait-for-sourcing-search-reconciliation-${admissionCycle}`,
+          "125s",
+        );
+      }
+      throw new Error("sourcing_search_admission_cycle_invariant");
+    },
   );
 }

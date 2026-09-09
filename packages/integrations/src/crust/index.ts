@@ -10,8 +10,25 @@ export {
   projectContactEnrichmentAccountAccess,
   type CrustCapabilityParseResult,
 } from "./account-contract.ts";
-export { DeadlineError, MalformedBodyError, readJson } from "./http.ts";
+export {
+  BodySizeLimitError,
+  DeadlineError,
+  MalformedBodyError,
+  readJson,
+} from "./http.ts";
 export {
   readCrustMetadata,
   readContactEnrichmentMetadata,
 } from "./metadata.ts";
+export {
+  createCrustProfessionalSearch,
+  type CrustProfessionalSearchOptions,
+} from "./professional-search.ts";
+export {
+  crustProfessionalSearchApiVersion,
+  crustProfessionalSearchHttpFailure,
+  crustProfessionalSearchUrl,
+  parseCrustProfessionalSearchRequest,
+  parseCrustProfessionalSearchResponse,
+  type ProfessionalSearchContractResult,
+} from "./professional-search-contract.ts";

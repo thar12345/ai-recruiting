@@ -1,4 +1,5 @@
 export class MalformedBodyError extends Error {}
+export class BodySizeLimitError extends MalformedBodyError {}
 export class DeadlineError extends Error {}
 
 /** Bounded, fatal-UTF-8 JSON consumption shared by all Crust transports. */
@@ -6,6 +7,7 @@ export async function readJson(
   response: Response,
   signal: AbortSignal,
   byteLimit: number,
+  onBytesRead?: (bytes: number) => void,
 ): Promise<unknown> {
   if (!response.body) throw new MalformedBodyError();
   const reader = response.body.getReader();
@@ -27,10 +29,11 @@ export async function readJson(
       if (signal.aborted) throw new DeadlineError();
       if (done) {
         consumed = true;
+        onBytesRead?.(bytes);
         break;
       }
       bytes += value.byteLength;
-      if (bytes > byteLimit) throw new MalformedBodyError();
+      if (bytes > byteLimit) throw new BodySizeLimitError();
       try {
         body += decoder.decode(value, { stream: true });
       } catch {

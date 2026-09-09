@@ -41,6 +41,12 @@ import {
   type EnrichmentRecoveryExpectation,
 } from "./enrichment-recovery-fixture.js";
 import {
+  cleanSourcingSearchRecoveryFixture,
+  seedSourcingSearchRecoveryFixture,
+  sourcingSearchRecoveryFixture,
+  type SourcingSearchRecoveryExpectation,
+} from "./sourcing-search-recovery-fixture.js";
+import {
   readProductionBackupRowCounts,
   restoreProductionBackupLocally,
   type ModernStrategyRecoveryFixtureExpectation,
@@ -175,6 +181,13 @@ const fixtureRowIncrements = Object.freeze({
   "app.sourcing_provider_attempts": 1n,
   "app.sourcing_run_jobs": 1n,
   "app.sourcing_runs": 1n,
+  "app.sourcing_search_profile_references": 1n,
+  "app.sourcing_search_quarantines": 1n,
+  "app.sourcing_search_receipt_rows": 1n,
+  "app.sourcing_search_receipts": 1n,
+  "app.sourcing_search_replacement_authorizations": 1n,
+  "app.sourcing_search_settlements": 1n,
+  "app.person_profile_snapshots": 1n,
   "app.strategy_agent_turns": 1n,
   "app.strategy_ai_submission_buckets": 3n,
   "app.strategy_approvals": 2n,
@@ -341,6 +354,7 @@ async function runSmoke(): Promise<void> {
   let initialRows: Readonly<Record<string, string>> = Object.freeze({});
   let modernExpectation: ModernStrategyRecoveryFixtureExpectation | undefined;
   let enrichmentExpectation: EnrichmentRecoveryExpectation | undefined;
+  let sourcingSearchExpectation: SourcingSearchRecoveryExpectation | undefined;
   const enrichmentFixture = enrichmentRecoveryFixture(
     syntheticCompanyId,
     syntheticRoleId,
@@ -1456,7 +1470,7 @@ async function runSmoke(): Promise<void> {
            possible_dispatch_at,completed_at,usage_outcome,error_code
          ) values(
            $1::uuid,$2::uuid,'search','sourcing_run',$3::uuid,$3::uuid,
-           0,1,$4,repeat('d',64),1,1000,'unknown',$5::uuid,$6::uuid,
+           1,1,$4,repeat('d',64),1,1000,'unknown',$5::uuid,$6::uuid,
            clock_timestamp()+interval '1 day',clock_timestamp(),clock_timestamp(),
            'unknown','provider_unavailable'
          )`,
@@ -1474,7 +1488,7 @@ async function runSmoke(): Promise<void> {
            endpoint,permit_id,attempt_id,work_id,generation,claim_token,
            acquired_at,expires_at,next_allowed_at
          ) values(
-           'search',$1::uuid,$2::uuid,$3::uuid,0,$4::uuid,
+           'search',$1::uuid,$2::uuid,$3::uuid,1,$4::uuid,
            clock_timestamp(),clock_timestamp()+interval '1 day',
            clock_timestamp()+interval '1 day'
          )`,
@@ -1484,6 +1498,20 @@ async function runSmoke(): Promise<void> {
           sourcingRunId,
           sourcingClaimToken,
         ],
+      );
+      const searchFixture = sourcingSearchRecoveryFixture({
+        claimToken: sourcingClaimToken,
+        jobRunId: sourcingJobId,
+        memberId: modernMemberId,
+        personId: enrichmentFixture.personId,
+        permitId: sourcingPermitId,
+        providerAttemptId: sourcingAttemptId,
+        providerConnectionId: enrichmentFixture.providerId,
+        sourcingRunId,
+      });
+      sourcingSearchExpectation = await seedSourcingSearchRecoveryFixture(
+        source,
+        searchFixture,
       );
       await source.query("set constraints all immediate");
       await source.query("commit");
@@ -1608,6 +1636,7 @@ async function runSmoke(): Promise<void> {
         },
         modernStrategy: modernExpectation,
         enrichment: enrichmentExpectation,
+        sourcingSearch: sourcingSearchExpectation,
       },
     );
     const restoredFixtureCountsAreExact = Object.entries(
@@ -1649,6 +1678,11 @@ async function runSmoke(): Promise<void> {
             await source.query(
               "set local session_replication_role = 'replica'",
             );
+            if (sourcingSearchExpectation !== undefined)
+              await cleanSourcingSearchRecoveryFixture(
+                source,
+                sourcingSearchExpectation.fixture,
+              );
             await source.query(
               "delete from app.sourcing_endpoint_call_gates where attempt_id=$1::uuid",
               [sourcingAttemptId],

@@ -51,6 +51,10 @@ import {
   verifyEnrichmentRecoveryFixture,
   type EnrichmentRecoveryExpectation,
 } from "./enrichment-recovery-fixture.js";
+import {
+  verifySourcingSearchRecoveryFixture,
+  type SourcingSearchRecoveryExpectation,
+} from "./sourcing-search-recovery-fixture.js";
 
 const failureMessage = "Production backup recovery verification failed.";
 const databaseNamePattern = /^provena_recovery_[0-9a-f]{32}$/u;
@@ -74,6 +78,7 @@ export interface ProductionBackupRecoveryFixtureExpectation {
   };
   readonly modernStrategy?: ModernStrategyRecoveryFixtureExpectation;
   readonly enrichment?: EnrichmentRecoveryExpectation;
+  readonly sourcingSearch?: SourcingSearchRecoveryExpectation;
 }
 
 export interface ModernStrategyRecoveryFixtureExpectation {
@@ -1845,6 +1850,11 @@ export async function restoreProductionBackupLocally(
         await verifyEnrichmentRecoveryFixture(
           verification,
           fixtureExpectation.enrichment,
+        );
+      if (fixtureExpectation?.sourcingSearch !== undefined)
+        await verifySourcingSearchRecoveryFixture(
+          verification,
+          fixtureExpectation.sourcingSearch,
         );
       await clearRecoveryAuthUserPlaceholders(verification, boundAuthUserIds);
       await verifyProductionBackupSchema(verification, manifest);

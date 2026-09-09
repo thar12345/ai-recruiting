@@ -62,7 +62,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 125);
+  assert.equal(exported.length, 131);
   for (const name of [
     "app.contact_bounce_applications",
     "app.crust_token_rate_gate",
@@ -82,6 +82,12 @@ test("loads the checked production classification", () => {
     "app.sourcing_endpoint_call_gates",
     "app.sourcing_provider_attempts",
     "app.sourcing_run_jobs",
+    "app.sourcing_search_profile_references",
+    "app.sourcing_search_quarantines",
+    "app.sourcing_search_receipt_rows",
+    "app.sourcing_search_receipts",
+    "app.sourcing_search_replacement_authorizations",
+    "app.sourcing_search_settlements",
   ]) {
     assert.deepEqual(
       exported.find((entry) => entry.name === name),
