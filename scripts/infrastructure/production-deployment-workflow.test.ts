@@ -56,6 +56,15 @@ function assertSignedRegistryProbe(source: string): void {
   assert.match(source, /[.]authentication_succeeded == true/u);
 }
 
+function assertCurrentWorkflowReadinessContract(source: string): void {
+  assert.match(
+    source,
+    /"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
+  );
+  assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+  assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
+}
+
 test("uses curl-compatible long option arguments", () => {
   assert.doesNotMatch(workflow, /--(?:data|header)=/u);
 });
@@ -191,6 +200,47 @@ test("checks web and workflow runtimes against their own schema floors", () => {
     /recovered_workflow_runtime_minimum="\$\{TARGET_WORKER_RUNTIME_MINIMUM\}"/u,
   );
   assert.doesNotMatch(workflow, /steps[.]schema[.]outputs[.]runtime_minimum/u);
+});
+
+test("checks the workflow-only readiness gates across a compatible cutover", () => {
+  const preflight = step(
+    "Preflight serving workflow deployment compatibility",
+    "Provision hosted database",
+  );
+  const afterMigration = step(
+    "Recheck serving workflow deployment after migration",
+    "Deploy production workflow candidate",
+  );
+
+  for (const source of [preflight, afterMigration]) {
+    assert.match(source, /\] or\s+\(\(keys \| sort\) == \[/u);
+    assertCurrentWorkflowReadinessContract(source);
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check production workflow candidate",
+      "Record production workflow candidate identity",
+    ],
+    [
+      "Check canonical production workflow",
+      "Sync and verify production workflow registry",
+    ],
+  ] as const) {
+    const source = step(name, nextName);
+    assert.doesNotMatch(source, /\] or\s+\(\(keys \| sort\) == \[/u);
+    assertCurrentWorkflowReadinessContract(source);
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check production web candidate readiness",
+      "Record production web candidate identity",
+    ],
+    ["Check canonical production web readiness", "Record deployment evidence"],
+  ] as const) {
+    assert.doesNotMatch(step(name, nextName), /sendingReleaseEnabled/u);
+  }
 });
 
 test("releases only an immutable main commit that passed staging", () => {

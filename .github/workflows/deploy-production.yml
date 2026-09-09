@@ -574,13 +574,26 @@ jobs:
             serving_window="$(jq --exit-status --compact-output \
               --arg target_head "${TARGET_SCHEMA_HEAD}" \
               --arg target_floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" '
-              if (keys | sort) == [
-                "minimumRuntimeSchemaRevision",
-                "runtimeMaximumSchemaRevision",
-                "runtimeMinimumSchemaRevision",
-                "schemaRevision",
-                "status"
-              ] and
+              if (
+                (keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "status"
+                ] or
+                ((keys | sort) == [
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "sendingReleaseEnabled",
+                  "snd06InactiveCampaignEnabled",
+                  "status"
+                ] and
+                  (.sendingReleaseEnabled | type == "boolean") and
+                  (.snd06InactiveCampaignEnabled | type == "boolean"))
+              ) and
                 .status == "ready" and
                 ([
                   .minimumRuntimeSchemaRevision,
@@ -848,13 +861,26 @@ jobs:
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${PREVIOUS_RUNTIME_MAXIMUM}" \
             --arg runtime_minimum "${PREVIOUS_RUNTIME_MINIMUM}" '
-            (keys | sort) == [
-              "minimumRuntimeSchemaRevision",
-              "runtimeMaximumSchemaRevision",
-              "runtimeMinimumSchemaRevision",
-              "schemaRevision",
-              "status"
-            ] and
+            (
+              (keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "status"
+              ] or
+              ((keys | sort) == [
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "sendingReleaseEnabled",
+                "snd06InactiveCampaignEnabled",
+                "status"
+              ] and
+                (.sendingReleaseEnabled | type == "boolean") and
+                (.snd06InactiveCampaignEnabled | type == "boolean"))
+            ) and
             .status == "ready" and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
@@ -979,9 +1005,13 @@ jobs:
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
+              "snd06InactiveCampaignEnabled",
               "status"
             ] and
             .status == "ready" and
+            (.sendingReleaseEnabled | type == "boolean") and
+            (.snd06InactiveCampaignEnabled | type == "boolean") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
@@ -1138,9 +1168,13 @@ jobs:
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
+              "snd06InactiveCampaignEnabled",
               "status"
             ] and
             .status == "ready" and
+            (.sendingReleaseEnabled | type == "boolean") and
+            (.snd06InactiveCampaignEnabled | type == "boolean") and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and

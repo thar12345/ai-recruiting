@@ -57,6 +57,15 @@ function assertSignedRegistryProbe(source: string): void {
   assert.match(source, /[.]authentication_succeeded == true/u);
 }
 
+function assertCurrentWorkflowReadinessContract(source: string): void {
+  assert.match(
+    source,
+    /"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
+  );
+  assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+  assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
+}
+
 test("requires successful push CI and Database runs for the exact main SHA", () => {
   const gate = step(
     "Verify exact main CI and Database results",
@@ -241,6 +250,47 @@ test("checks web and workflow runtimes against their own schema floors", () => {
   }
 
   assert.doesNotMatch(workflow, /steps[.]schema[.]outputs[.]runtime_minimum/u);
+});
+
+test("checks the workflow-only readiness gates across a compatible cutover", () => {
+  const preflight = step(
+    "Preflight serving workflow deployment compatibility",
+    "Provision hosted database",
+  );
+  const afterMigration = step(
+    "Recheck serving workflow deployment after migration",
+    "Deploy staging workflow candidate",
+  );
+
+  for (const source of [preflight, afterMigration]) {
+    assert.match(source, /\] or\s+\(\(keys \| sort\) == \[/u);
+    assertCurrentWorkflowReadinessContract(source);
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check staging workflow candidate",
+      "Record staging workflow candidate identity",
+    ],
+    [
+      "Check canonical staging workflow",
+      "Sync and verify staging workflow registry",
+    ],
+  ] as const) {
+    const source = step(name, nextName);
+    assert.doesNotMatch(source, /\] or\s+\(\(keys \| sort\) == \[/u);
+    assertCurrentWorkflowReadinessContract(source);
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check staging web candidate readiness",
+      "Record staging web candidate identity",
+    ],
+    ["Check canonical staging web readiness", "Record deployment evidence"],
+  ] as const) {
+    assert.doesNotMatch(step(name, nextName), /sendingReleaseEnabled/u);
+  }
 });
 
 test("migrates once before cutting over workflows and then web", () => {
