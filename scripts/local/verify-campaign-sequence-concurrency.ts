@@ -125,6 +125,7 @@ async function requireFixtureAbsent(
          exists (select 1 from app.members where id = $1::uuid)
          or exists (select 1 from app.companies where id = $2::uuid)
          or exists (select 1 from app.roles where id = $3::uuid)
+         or exists (select 1 from app.strategies where role_id = $3::uuid)
          or exists (select 1 from app.campaigns where role_id = $3::uuid)
          as present`,
       [ids.memberId, ids.companyId, ids.roleId],
@@ -537,6 +538,9 @@ async function removeFixture(owner: Client, ids: FixtureIds): Promise<void> {
     );
     await owner.query("delete from app.role_brains where id = $1::uuid", [
       ids.roleBrainId,
+    ]);
+    await owner.query("delete from app.strategies where role_id = $1::uuid", [
+      ids.roleId,
     ]);
     await owner.query("delete from app.roles where id = $1::uuid", [
       ids.roleId,
