@@ -132,6 +132,7 @@ model contact_safety_checks {
 }
 
 model sourcing_run_results {
+  id                              String @id
   sourcing_evaluation_work_items sourcing_evaluation_work_items?
   review_actions                 review_actions?
 
@@ -267,6 +268,10 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(
     sanitized,
     /strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages\s+strategy_agent_turns\[\]/u,
+  );
+  assert.match(
+    sanitized,
+    /model sourcing_run_results \{\n  id                              String  @id/u,
   );
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
