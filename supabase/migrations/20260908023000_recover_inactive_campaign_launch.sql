@@ -688,7 +688,7 @@ begin
     where q.subject_kind='provider_campaign_transition' and q.subject_id=p_transition_id
       and (q.state='claimed'
         or (q.state='settled' and q.resolution in ('confirmed','ambiguous'))
-        or effect_row.status in ('processing','completed'))
+        or effect_row.status in ('processing','completed','ambiguous'))
   ) into possible_commit;
   if possible_commit then return pg_catalog.jsonb_build_object('outcome','recovery_required'); end if;
   update app.provider_campaign_transitions set state='failed',failure_code=p_code,

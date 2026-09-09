@@ -1,7 +1,7 @@
 -- SND-06 blocking-review recovery: frozen launch input and fenced finalization.
 -- Synthetic fixtures only. No provider is contacted and nothing sends.
 begin;
-select plan(33);
+select plan(35);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.s6(n integer) returns uuid language sql immutable as $fn$
@@ -165,12 +165,30 @@ select is((select value->>'outcome' from s6_results where name='dead-letter-acti
   'retry exhaustion cannot dead-letter a control while another delivery owns its lease');
 
 set local role provena_worker;
-insert into s6_results select 'settled',private.settle_sending_launch_control(
+insert into s6_results select 'ambiguous-settled',private.settle_sending_launch_control(
   (select (value->>'requestId')::uuid from s6_results where name='event'),
   (select (value->>'owner_token')::uuid from s6_results where name='reclaim'),
   (select (value->>'owner_generation')::bigint from s6_results where name='reclaim'),
   (select (value->>'effect_token')::uuid from s6_results where name='reclaim'),
   (select (value->>'effect_generation')::bigint from s6_results where name='reclaim'),
+  'ambiguous','provider_unknown',null);
+insert into s6_results select 'dead-letter-ambiguous',private.fail_sending_launch(
+  pg_temp.s6(101),'retries_exhausted');
+set local role provena_migrator;
+update app.idempotency_records set started_at=started_at-interval '121 seconds'
+where scope='provider_effect:instantly'
+  and idempotency_key='v1|instantly_campaign_create|'||pg_temp.s6(101)::text;
+set local role provena_worker;
+insert into s6_results select 'reconcile-claim',pg_catalog.to_jsonb(claimed) from
+  private.claim_provider_campaign_control(
+    (select (value->>'requestId')::uuid from s6_results where name='event'),
+    pg_temp.s6(115),pg_temp.s6(116),120) claimed;
+insert into s6_results select 'settled',private.settle_sending_launch_control(
+  (select (value->>'requestId')::uuid from s6_results where name='event'),
+  (select (value->>'owner_token')::uuid from s6_results where name='reconcile-claim'),
+  (select (value->>'owner_generation')::bigint from s6_results where name='reconcile-claim'),
+  (select (value->>'effect_token')::uuid from s6_results where name='reconcile-claim'),
+  (select (value->>'effect_generation')::bigint from s6_results where name='reconcile-claim'),
   'confirmed','readback',pg_temp.s6(901)::text);
 insert into s6_results select 'dead-letter-settled',private.fail_sending_launch(
   pg_temp.s6(101),'retries_exhausted');
@@ -182,6 +200,10 @@ insert into s6_results select 'stale-finalize',private.finalize_sending_launch(
   pg_temp.s6(101),(select (value->>'requestId')::uuid from s6_results where name='event'),1);
 set local role provena_migrator;
 
+select is((select value->>'outcome' from s6_results where name='ambiguous-settled'),'settled',
+  'an unknown provider create records ambiguous evidence and returns the control to its queue');
+select is((select value->>'outcome' from s6_results where name='dead-letter-ambiguous'),
+  'recovery_required','retry exhaustion cannot fail a queued control with an ambiguous provider effect');
 select is((select value->>'outcome' from s6_results where name='settled'),'settled',
   'confirmed create evidence settles before projection');
 select is((select value->>'outcome' from s6_results where name='dead-letter-settled'),
