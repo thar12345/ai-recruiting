@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(229);
+select plan(242);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -138,6 +138,7 @@ select pg_temp.ob_slot(2, pg_temp.ob(21), pg_temp.ob(9002), 'lead.two@example.te
 select pg_temp.ob_slot(3, pg_temp.ob(20), pg_temp.ob(9003), 'lead.three@example.test', 'robin');
 -- Slot 4 claims no address, so it is free to be given a contradictory one later.
 select pg_temp.ob_slot(4, pg_temp.ob(20), pg_temp.ob(9004), 'lead.four@example.test', 'sam', false);
+select pg_temp.ob_slot(11, pg_temp.ob(20), pg_temp.ob(9011), 'lead.eleven@example.test', 'taylor');
 set constraints all immediate;
 set constraints all deferred;
 
@@ -320,7 +321,7 @@ from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'reply', 'reconcile',
   null, 'email', 'provider-email-1',
   now() - interval '30 minutes', now() - interval '31 minutes',
-  pg_temp.sha('reply-fact'), (select enrollment_id from ob_slot where slot = 1),
+  pg_temp.sha('reply-fact'), (select enrollment_id from ob_slot where slot = 11),
   null, '49000000-0000-4000-8000-000000000900') as recorded;
 
 insert into ob_rec
@@ -329,7 +330,7 @@ from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-1',
   now(), now(), pg_temp.sha('reply-fact'),
-  (select enrollment_id from ob_slot where slot = 1), null,
+  (select enrollment_id from ob_slot where slot = 11), null,
   '49000000-0000-4000-8000-000000000901') as recorded;
 
 insert into ob_rec
@@ -820,16 +821,24 @@ insert into ob_reply
 select 'mismatch', replied.outcome, replied.message_id, replied.handoff_state,
   replied.outbox_event_id, replied.queued_control_count, replied.held_without_control_count
 from private.record_reply(
-  (select enrollment_id from ob_slot where slot = 1),
+  (select enrollment_id from ob_slot where slot = 3),
   (select observation_id from ob_rec where label = 'unresolved'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 11),
+  'lead.eleven@example.test',
+  'taylor@observation-11.example',
+  null,
   null, null, 'Must not be stored.', false, null, now(), false,
   (select inbox_row from ob_inbox where label = 'one'), pg_temp.ob(899)) as replied;
 insert into ob_reply
 select 'first', replied.outcome, replied.message_id, replied.handoff_state,
   replied.outbox_event_id, replied.queued_control_count, replied.held_without_control_count
 from private.record_reply(
-  (select enrollment_id from ob_slot where slot = 1),
+  (select enrollment_id from ob_slot where slot = 11),
   (select observation_id from ob_rec where label = 'attributed'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 11),
+  'lead.eleven@example.test',
+  'taylor@observation-11.example',
+  null,
   null, 'thread-initial', 'Thanks, I am interested.', false, 'Re: Synthetic subject',
   now() - interval '10 minutes', false,
   null,
@@ -838,8 +847,12 @@ insert into ob_reply
 select 'replay', replied.outcome, replied.message_id, replied.handoff_state,
   replied.outbox_event_id, replied.queued_control_count, replied.held_without_control_count
 from private.record_reply(
-  (select enrollment_id from ob_slot where slot = 1),
+  (select enrollment_id from ob_slot where slot = 11),
   (select observation_id from ob_rec where label = 'attributed'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 11),
+  'lead.eleven@example.test',
+  'taylor@observation-11.example',
+  null,
   null, 'thread-initial', 'Thanks, I am interested.', false, 'Re: Synthetic subject',
   now(), false, null,
   '49000000-0000-4000-8000-000000000901') as replied;
@@ -2618,42 +2631,42 @@ select ok(
 
 select is(
   (select status::text from app.sequence_enrollments
-   where id = (select enrollment_id from ob_slot where slot = 1)),
+   where id = (select enrollment_id from ob_slot where slot = 11)),
   'replied',
   'the replied enrollment takes the replied disposition');
 
 select ok(
   (select stop_reason is null from app.sequence_enrollments
-   where id = (select enrollment_id from ob_slot where slot = 1)),
+   where id = (select enrollment_id from ob_slot where slot = 11)),
   'with stop_reason left null, because a reply is not one of the four stop reasons M10 closed that column to');
 
 select is(
   (select status::text from app.campaign_memberships
-   where id = (select membership_id from ob_slot where slot = 1)),
+   where id = (select membership_id from ob_slot where slot = 11)),
   'completed',
   'and the membership completes');
 
 select is(
   (select cause from app.enrollment_control_transitions
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1)),
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 11)),
   'reply',
   'the enrollment gets its own stop intent, caused by the reply rather than by somebody else''s');
 
 select is(
   (select control_generation from app.enrollment_control_transitions
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1)),
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 11)),
   1::bigint,
   'at the first generation, allocated from the enrollment''s own controls');
 
 select is(
   (select provider_campaign_id from app.enrollment_control_transitions
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1)),
-  (select provider_campaign_id from ob_slot where slot = 1),
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 11)),
+  (select provider_campaign_id from ob_slot where slot = 11),
   'scoped to the provider campaign this enrollment''s own mailbox sends through');
 
 select is(
   (select state from app.enrollment_control_transitions
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1)),
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 11)),
   'pending',
   'appended as intent and dispatched by nothing here');
 
@@ -2662,7 +2675,7 @@ select is(
    where aggregate_type = 'enrollment_control_transition'
      and aggregate_id = (
        select id from app.enrollment_control_transitions
-       where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1))),
+       where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 11))),
   0,
   'and enqueued nowhere: no dispatcher claims an enrollment control event, so one appended now would never be dead-lettered either');
 
@@ -2678,7 +2691,7 @@ select is((select queued from ob_reply where label = 'replay'), null,
 
 select is(
   (select pg_catalog.count(*)::integer from app.enrollment_control_transitions
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1)),
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 11)),
   1,
   'and leaves exactly one control on the enrollment');
 
@@ -2695,6 +2708,7 @@ grant select, insert on ob_reply2 to provena_web, provena_worker;
 -- suppression's work as the reply's.
 select pg_temp.ob_slot(7, pg_temp.ob(22), pg_temp.ob(9007), 'lead.seven@example.test', 'wren');
 select pg_temp.ob_slot(8, pg_temp.ob(22), pg_temp.ob(9007), 'lead.eight@example.test', 'ari');
+select pg_temp.ob_slot(10, pg_temp.ob(21), pg_temp.ob(9007), 'lead.ten@example.test', 'morgan');
 set constraints all immediate;
 set constraints all deferred;
 
@@ -2725,15 +2739,96 @@ from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000900') as recorded;
 
 insert into ob_reply2
+select 'wrong-mailbox', replied.outcome, replied.queued_control_count,
+  replied.held_without_control_count
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 7),
+  (select observation_id from ob_obs where label = 'reply7a'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 7),
+  'lead.seven@example.test', 'wrong@observation-7.example', null,
+  'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
+  now(), false, (select inbox_row from ob_inbox where label = 'one'),
+  '49000000-0000-4000-8000-000000000900') as replied;
+
+insert into ob_reply2
+select 'wrong-custom-id', replied.outcome, replied.queued_control_count,
+  replied.held_without_control_count
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 7),
+  (select observation_id from ob_obs where label = 'reply7a'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 7),
+  'lead.seven@example.test', 'wren@observation-7.example',
+  (select enrollment_id from ob_slot where slot = 8),
+  'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
+  now(), false, (select inbox_row from ob_inbox where label = 'one'),
+  '49000000-0000-4000-8000-000000000900') as replied;
+
+insert into ob_reply2
+select 'wrong-campaign', replied.outcome, replied.queued_control_count,
+  replied.held_without_control_count
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 7),
+  (select observation_id from ob_obs where label = 'reply7a'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 8),
+  'lead.seven@example.test', 'wren@observation-7.example', null,
+  'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
+  now(), false, (select inbox_row from ob_inbox where label = 'one'),
+  '49000000-0000-4000-8000-000000000900') as replied;
+
+insert into ob_reply2
+select 'wrong-connection', replied.outcome, replied.queued_control_count,
+  replied.held_without_control_count
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 7),
+  (select observation_id from ob_obs where label = 'reply7a'),
+  pg_temp.ob(31), (select provider_campaign_id from ob_slot where slot = 7),
+  'lead.seven@example.test', 'wren@observation-7.example', null,
+  'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
+  now(), false, (select inbox_row from ob_inbox where label = 'one'),
+  '49000000-0000-4000-8000-000000000900') as replied;
+
+insert into ob_reply2
+select 'wrong-address', replied.outcome, replied.queued_control_count,
+  replied.held_without_control_count
+from private.record_reply(
+  (select enrollment_id from ob_slot where slot = 7),
+  (select observation_id from ob_obs where label = 'reply7a'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 7),
+  'never-owned@example.test', 'wren@observation-7.example', null,
+  'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
+  now(), false, (select inbox_row from ob_inbox where label = 'one'),
+  '49000000-0000-4000-8000-000000000900') as replied;
+
+insert into ob_reply2
 select 'cascade', replied.outcome, replied.queued_control_count,
   replied.held_without_control_count
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 7),
   (select observation_id from ob_obs where label = 'reply7a'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 7),
+  'lead.seven@example.test',
+  'wren@observation-7.example',
+  null,
   'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
   '49000000-0000-4000-8000-000000000900') as replied;
 set local role provena_migrator;
+
+select is((select outcome from ob_reply2 where label = 'wrong-mailbox'),
+  'observation_mismatch',
+  'the mutation boundary independently refuses mailbox evidence changed after matching');
+select is((select outcome from ob_reply2 where label = 'wrong-custom-id'),
+  'observation_mismatch',
+  'the mutation boundary independently refuses a contradictory custom enrollment id');
+select is((select outcome from ob_reply2 where label = 'wrong-campaign'),
+  'observation_mismatch',
+  'the mutation boundary independently refuses a different provider campaign');
+select is((select outcome from ob_reply2 where label = 'wrong-connection'),
+  'observation_mismatch',
+  'the mutation boundary independently refuses a different provider connection');
+select is((select outcome from ob_reply2 where label = 'wrong-address'),
+  'observation_mismatch',
+  'the mutation boundary independently refuses an address absent from historical ownership');
 
 select is((select outcome from ob_reply2 where label = 'cascade'), 'recorded',
   'a reply on one enrollment is recorded');
@@ -2764,6 +2859,30 @@ select is(
   (select provider_campaign_id from ob_slot where slot = 8),
   'scoped to its OWN provider campaign, not the one the reply arrived through');
 
+select is(
+  (select cause from app.enrollment_holds
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 8)
+     and cleared_at is null),
+  'replied_on_other_role',
+  'the email descendant has the required durable replied-on-other-Role hold');
+select is(
+  (select source_transition_id from app.enrollment_holds
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 8)
+     and cleared_at is null),
+  (select id from app.enrollment_control_transitions
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 8)),
+  'the email hold is linked to the exact stop transition when one exists');
+select is(
+  (select status::text from app.sequence_enrollments
+   where id = (select enrollment_id from ob_slot where slot = 10)),
+  'active',
+  'same-Person work at another Company is preserved');
+select is(
+  (select pg_catalog.count(*)::integer from app.enrollment_holds
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 10)),
+  0,
+  'and no cross-Company hold is invented');
+
 -- A LinkedIn enrollment for the same Person takes the hold and gets no
 -- transition, because there is no LinkedIn provider campaign to name.
 insert into app.sequence_enrollments(
@@ -2771,9 +2890,21 @@ insert into app.sequence_enrollments(
   channel, contact_method_id, status, provider_connection_id, company_id,
   enrolled_at, idempotency_key)
 select pg_temp.ob(820), slot.membership_id, slot.version_id, slot.candidacy_id,
-  slot.person_id, 'linkedin', null, 'active', pg_temp.ob(30), pg_temp.ob(22),
+  slot.person_id, 'linkedin', null, 'active', pg_temp.ob(30), null,
   now() - interval '1 hour', 'observation-enrollment-7-linkedin'
 from ob_slot as slot where slot.slot = 8;
+
+insert into app.sequence_step_executions(
+  id, sequence_enrollment_id, campaign_version_id, provider_connection_id,
+  channel, candidacy_id, campaign_step_id, status, scheduled_for, attempt_number)
+select pg_temp.ob(821), enrollment.id, enrollment.campaign_version_id,
+  enrollment.provider_connection_id, enrollment.channel,
+  enrollment.candidacy_id, step.id, 'scheduled', now() + interval '1 hour', 1
+from app.sequence_enrollments as enrollment
+join app.campaign_steps as step
+  on step.campaign_version_id = enrollment.campaign_version_id
+  and step.position = 1
+where enrollment.id = pg_temp.ob(820);
 
 set local role provena_worker;
 insert into ob_obs
@@ -2791,6 +2922,10 @@ select 'linkedin', replied.outcome, replied.queued_control_count,
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 8),
   (select observation_id from ob_obs where label = 'reply8'),
+  pg_temp.ob(30), (select provider_campaign_id from ob_slot where slot = 8),
+  'lead.eight@example.test',
+  'ari@observation-8.example',
+  null,
   'provider-message-8', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
   '49000000-0000-4000-8000-000000000900') as replied;
@@ -2804,6 +2939,25 @@ select is(
    where sequence_enrollment_id = pg_temp.ob(820)),
   0,
   'and gets no transition, because a control must name the provider campaign it acts in and there is none');
+
+select is(
+  (select status::text from app.sequence_enrollments where id = pg_temp.ob(820)),
+  'stopping',
+  'the LinkedIn enrollment is durably stopped locally rather than only counted');
+select is(
+  (select cause from app.enrollment_holds
+   where sequence_enrollment_id = pg_temp.ob(820) and cleared_at is null),
+  'replied_on_other_role',
+  'the LinkedIn enrollment carries the same durable hold despite having no provider control');
+select is(
+  (select company_id from app.enrollment_holds
+   where sequence_enrollment_id = pg_temp.ob(820) and cleared_at is null),
+  pg_temp.ob(22),
+  'the LinkedIn hold derives Company scope through membership and Role when enrollment.company_id is null');
+select is(
+  (select status from app.sequence_step_executions where id = pg_temp.ob(821)),
+  'cancelled',
+  'the LinkedIn hold cancels its unsent execution rather than leaving runnable work behind');
 
 select is(
   (select queued from ob_reply2 where label = 'linkedin'),

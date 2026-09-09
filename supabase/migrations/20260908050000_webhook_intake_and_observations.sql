@@ -2324,6 +2324,11 @@ $function$;
 create function private.record_reply(
   p_sequence_enrollment_id uuid,
   p_observation_id uuid,
+  p_provider_connection_id uuid,
+  p_provider_campaign_id uuid,
+  p_lead_email text,
+  p_mailbox_address text,
+  p_provena_enrollment_id uuid,
   p_external_message_id text,
   p_external_thread_id text,
   p_body_text text,
@@ -2344,6 +2349,9 @@ language plpgsql security definer set search_path = '' as $function$
 declare
   enrollment_row app.sequence_enrollments;
   observation_row app.sending_observations;
+  source_scope record;
+  supplied_campaign_scope record;
+  identity_row record;
   conversation_result record;
   candidacy_role_id uuid;
   campaign_row_id uuid;
@@ -2357,10 +2365,21 @@ declare
   new_message_id uuid := pg_catalog.gen_random_uuid();
   new_outbox_id uuid := pg_catalog.gen_random_uuid();
 begin
-  select * into enrollment_row
+  -- Discovery takes no locks. The complete parent/Person/descendant order below
+  -- is the lock boundary; every predicate is re-read after it. In particular,
+  -- never lock an enrollment here and then reach backwards for its Person.
+  select enrollment.person_id, enrollment.sending_inbox_id,
+    enrollment.provider_connection_id, enrollment.candidacy_id,
+    enrollment.campaign_membership_id, membership.campaign_id,
+    membership.role_id, role.company_id, inbox.sending_domain_id
+  into source_scope
   from app.sequence_enrollments as enrollment
-  where enrollment.id = p_sequence_enrollment_id
-  for update;
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  left join app.sending_inboxes as inbox
+    on inbox.id = enrollment.sending_inbox_id
+  where enrollment.id = p_sequence_enrollment_id;
 
   if not found then
     return query select 'not_found'::text, null::uuid, null::text, null::uuid,
@@ -2370,14 +2389,152 @@ begin
 
   select * into observation_row
   from app.sending_observations as observation
-  where observation.id = p_observation_id
-  for update;
+  where observation.id = p_observation_id;
 
-  if not found
+  select provider_campaign.company_id, provider_campaign.role_id,
+    provider_campaign.campaign_id, provider_campaign.sending_inbox_id,
+    provider_campaign.provider_connection_id, inbox.sending_domain_id
+  into supplied_campaign_scope
+  from app.provider_campaigns as provider_campaign
+  join app.sending_inboxes as inbox
+    on inbox.id = provider_campaign.sending_inbox_id
+  where provider_campaign.id = p_provider_campaign_id;
+
+  if observation_row.id is null
     or observation_row.kind <> 'reply'
     or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
-    or observation_row.provider_connection_id <> enrollment_row.provider_connection_id
+    or observation_row.provider_connection_id <> p_provider_connection_id
     or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id then
+    return query select 'observation_mismatch'::text, null::uuid, null::text,
+      null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  -- Canonical M11 lock order: connection and campaign parents, Person, safety
+  -- descendants, then enrollment descendants and the observation. Both the
+  -- supplied and discovered campaign scopes are locked because contradictory
+  -- evidence must be fenced while it is refused too.
+  perform 1 from app.provider_connections as connection
+  where connection.id in (source_scope.provider_connection_id,
+    p_provider_connection_id, observation_row.provider_connection_id,
+    supplied_campaign_scope.provider_connection_id)
+  order by connection.id for no key update;
+  perform 1 from app.companies as company
+  where company.id in (source_scope.company_id, supplied_campaign_scope.company_id)
+  order by company.id for no key update;
+  perform 1 from app.roles as role
+  where role.id in (source_scope.role_id, supplied_campaign_scope.role_id)
+  order by role.id for no key update;
+  perform 1 from app.campaigns as campaign
+  where campaign.id in (source_scope.campaign_id, supplied_campaign_scope.campaign_id)
+  order by campaign.id for no key update;
+  perform 1 from app.provider_campaigns as provider_campaign
+  where provider_campaign.id = p_provider_campaign_id
+  -- UPDATE conflicts with the FK key-share taken by a new historical ownership
+  -- claim. That closes the predicate race where a second owner could appear
+  -- after the matcher counted one but before this transaction committed.
+  for update;
+  perform 1 from app.people as person
+  where person.id = source_scope.person_id
+  for no key update;
+  perform 1 from app.sending_domains as domain
+  where domain.id in (source_scope.sending_domain_id,
+    supplied_campaign_scope.sending_domain_id)
+  order by domain.id for no key update;
+  perform 1 from app.sending_inboxes as inbox
+  where inbox.id in (source_scope.sending_inbox_id,
+    supplied_campaign_scope.sending_inbox_id)
+  order by inbox.id for no key update;
+  perform 1 from app.sending_address_ownership as ownership
+  join app.sequence_enrollments as owner_enrollment
+    on owner_enrollment.id = ownership.sequence_enrollment_id
+  where ownership.normalized_email = private.normalize_email(p_lead_email)
+    and ownership.provider_campaign_id = p_provider_campaign_id
+    and owner_enrollment.provider_connection_id = p_provider_connection_id
+  order by ownership.id for no key update of ownership;
+  perform 1 from app.candidacies as candidacy
+  join app.roles as role on role.id = candidacy.role_id
+  where candidacy.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by candidacy.id for update of candidacy;
+  perform 1 from app.contact_methods as contact
+  where contact.person_id = source_scope.person_id
+  order by contact.id for update;
+  perform 1 from app.campaign_memberships as membership
+  join app.roles as role on role.id = membership.role_id
+  where membership.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by membership.id for update of membership;
+  perform 1 from app.sequence_enrollments as enrollment
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  where enrollment.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by enrollment.id for update of enrollment;
+  perform 1 from app.sequence_step_executions as execution
+  join app.sequence_enrollments as enrollment
+    on enrollment.id = execution.sequence_enrollment_id
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  where enrollment.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by execution.id for update of execution;
+
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id;
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+  select provider_campaign.company_id, provider_campaign.role_id,
+    provider_campaign.campaign_id, provider_campaign.sending_inbox_id,
+    provider_campaign.provider_connection_id, inbox.sending_domain_id
+  into supplied_campaign_scope
+  from app.provider_campaigns as provider_campaign
+  join app.sending_inboxes as inbox
+    on inbox.id = provider_campaign.sending_inbox_id
+  where provider_campaign.id = p_provider_campaign_id;
+  select enrollment.person_id, enrollment.sending_inbox_id,
+    enrollment.provider_connection_id, enrollment.candidacy_id,
+    enrollment.campaign_membership_id, membership.campaign_id,
+    membership.role_id, role.company_id, inbox.sending_domain_id
+  into source_scope
+  from app.sequence_enrollments as enrollment
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  left join app.sending_inboxes as inbox
+    on inbox.id = enrollment.sending_inbox_id
+  where enrollment.id = p_sequence_enrollment_id;
+
+  select * into identity_row
+  from private.find_enrollment_for_webhook(
+    p_provider_connection_id, p_provider_campaign_id, p_lead_email,
+    p_provena_enrollment_id);
+
+  if enrollment_row.id is null
+    or observation_row.id is null
+    or observation_row.kind <> 'reply'
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or observation_row.provider_connection_id <> p_provider_connection_id
+    or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id
+    or identity_row.outcome is distinct from 'matched'
+    or identity_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or identity_row.campaign_membership_id is distinct from source_scope.campaign_membership_id
+    or identity_row.company_id is distinct from source_scope.company_id
+    or identity_row.person_id is distinct from source_scope.person_id
+    or identity_row.sending_inbox_id is distinct from source_scope.sending_inbox_id
+    or private.normalize_email(identity_row.mailbox_address)
+      is distinct from private.normalize_email(p_mailbox_address)
+    or supplied_campaign_scope.campaign_id is distinct from source_scope.campaign_id
+    or supplied_campaign_scope.role_id is distinct from source_scope.role_id
+    or supplied_campaign_scope.company_id is distinct from source_scope.company_id
+    or supplied_campaign_scope.sending_inbox_id is distinct from source_scope.sending_inbox_id
+    or supplied_campaign_scope.provider_connection_id is distinct from p_provider_connection_id
+    or source_scope.provider_connection_id is distinct from p_provider_connection_id then
     return query select 'observation_mismatch'::text, null::uuid, null::text,
       null::uuid, null::integer, null::integer;
     return;
@@ -2436,7 +2593,7 @@ begin
     subject, body_text, content_availability, external_message_id, provider_connection_id,
     webhook_inbox_id, delivery_status, occurred_at)
   values (
-    new_message_id, conversation_result.conversation_id, enrollment_row.company_id,
+    new_message_id, conversation_result.conversation_id, source_scope.company_id,
     candidacy_role_id, enrollment_row.candidacy_id, enrollment_row.person_id,
     enrollment_row.channel, 'inbound', 'person'::app.actor_kind,
     enrollment_row.person_id, p_subject, p_body_text,
@@ -2474,7 +2631,7 @@ begin
       'causationId', null,
       'outboxEventId', new_outbox_id,
       'dispatchGeneration', 1,
-      'companyId', enrollment_row.company_id,
+      'companyId', source_scope.company_id,
       'roleId', candidacy_role_id,
       'candidacyId', enrollment_row.candidacy_id,
       'recordId', new_message_id),
@@ -2509,24 +2666,19 @@ begin
   set status = 'completed'
   where member.id = enrollment_row.campaign_membership_id;
 
-  -- Person, then the enrollments in id order. Sorted so two replies for one
-  -- Person serialize rather than deadlock, and `for no key update` because this
-  -- reads the Person to find their work rather than changing it.
-  perform 1 from app.people as person
-  where person.id = enrollment_row.person_id
-  for no key update;
-
   -- `campaign_id` and `role_id` are the membership's, because an enrollment
   -- carries neither and a control transition's composite scope key needs both.
   for descendant_row in
     select enrollment.id, enrollment.channel, enrollment.sending_inbox_id,
       enrollment.company_id, enrollment.person_id, enrollment.contact_method_id,
-      enrollment.campaign_membership_id, member.campaign_id, member.role_id
+      enrollment.campaign_membership_id, member.campaign_id, member.role_id,
+      role.company_id as scope_company_id
     from app.sequence_enrollments as enrollment
     inner join app.campaign_memberships as member
       on member.id = enrollment.campaign_membership_id
+    inner join app.roles as role on role.id = member.role_id
     where enrollment.person_id = enrollment_row.person_id
-      and enrollment.company_id = enrollment_row.company_id
+      and role.company_id = source_scope.company_id
       and enrollment.status in ('pending', 'active', 'stopping', 'paused')
     order by enrollment.id
   loop
@@ -2536,72 +2688,91 @@ begin
     -- a provider nothing has ever contacted. It is not counted as queued either,
     -- because a count that includes work nobody will do is the figure an
     -- operator would use to conclude the stop is in hand.
-    if descendant_row.channel <> 'email' then
+    new_transition_id := null;
+    scoped_provider_campaign := null;
+
+    if descendant_row.channel = 'email' then
+      -- Resolved per enrollment, and against the enrollment's own mailbox, so a
+      -- Role with several provider campaigns cannot have one enrollment's stop
+      -- scoped to another's. A retired campaign still resolves: it is the right
+      -- scope for a control about work it once held.
+      select provider_campaign.id into scoped_provider_campaign
+      from app.provider_campaigns as provider_campaign
+      where provider_campaign.campaign_id = descendant_row.campaign_id
+        and provider_campaign.sending_inbox_id = descendant_row.sending_inbox_id
+      order by (provider_campaign.retired_at is null) desc,
+        provider_campaign.retired_at desc,
+        provider_campaign.id
+      limit 1;
+
+      if scoped_provider_campaign is null then
+        perform private.raise_operator_task(
+          'sending_attention',
+          'enrollment_stop_unscopable:' || descendant_row.id::text,
+          'sequence_enrollment', descendant_row.id,
+          'provider_campaign_missing');
+        if descendant_row.id <> p_sequence_enrollment_id then
+          held_count := held_count + 1;
+        end if;
+      else
+        select coalesce(pg_catalog.max(transition.control_generation), 0) + 1
+        into next_generation
+        from app.enrollment_control_transitions as transition
+        where transition.sequence_enrollment_id = descendant_row.id;
+
+        insert into app.enrollment_control_transitions (
+          sequence_enrollment_id, provider_campaign_id, campaign_id, role_id,
+          company_id, campaign_membership_id, person_id, contact_method_id,
+          kind, cause, control_generation, desired_target, request_hash,
+          actor_kind, actor_provider_connection_id)
+        values (
+          descendant_row.id, scoped_provider_campaign, descendant_row.campaign_id,
+          descendant_row.role_id, descendant_row.scope_company_id,
+          descendant_row.campaign_membership_id, descendant_row.person_id,
+          descendant_row.contact_method_id, 'stop',
+          case when descendant_row.id = p_sequence_enrollment_id
+            then 'reply' else 'replied_on_other_role' end,
+          next_generation, 'stopped',
+          pg_catalog.encode(
+            extensions.digest(
+              descendant_row.id::text || ':' || next_generation::text
+                || ':stop:reply',
+              'sha256'),
+            'hex'),
+          'provider'::app.actor_kind, enrollment_row.provider_connection_id)
+        on conflict do nothing
+        returning app.enrollment_control_transitions.id into new_transition_id;
+
+        if new_transition_id is not null then
+          queued_count := queued_count + 1;
+        else
+          select transition.id into new_transition_id
+          from app.enrollment_control_transitions as transition
+          where transition.sequence_enrollment_id = descendant_row.id
+            and transition.state in (
+              'pending', 'dispatching', 'awaiting_confirmation', 'ambiguous')
+          order by transition.control_generation desc
+          limit 1;
+        end if;
+      end if;
+    elsif descendant_row.id <> p_sequence_enrollment_id then
       held_count := held_count + 1;
-      continue;
     end if;
 
-    -- Resolved per enrollment, and against the enrollment's own mailbox, so a
-    -- Role with several provider campaigns cannot have one enrollment's stop
-    -- scoped to another's. A retired campaign still resolves: it is the right
-    -- scope for a control about work it once held.
-    select provider_campaign.id into scoped_provider_campaign
-    from app.provider_campaigns as provider_campaign
-    where provider_campaign.campaign_id = descendant_row.campaign_id
-      and provider_campaign.sending_inbox_id = descendant_row.sending_inbox_id
-    order by (provider_campaign.retired_at is null) desc,
-      provider_campaign.retired_at desc,
-      provider_campaign.id
-    limit 1;
-
-    if scoped_provider_campaign is null then
-      -- Skipping silently is the worst outcome available: the membership would
-      -- read completed while the lead ran on.
-      perform private.raise_operator_task(
-        'sending_attention',
-        'enrollment_stop_unscopable:' || descendant_row.id::text,
-        'sequence_enrollment',
-        descendant_row.id,
-        'provider_campaign_missing');
-      continue;
-    end if;
-
-    select coalesce(pg_catalog.max(transition.control_generation), 0) + 1
-    into next_generation
-    from app.enrollment_control_transitions as transition
-    where transition.sequence_enrollment_id = descendant_row.id;
-
-    insert into app.enrollment_control_transitions (
-      sequence_enrollment_id, provider_campaign_id, campaign_id, role_id,
-      company_id, campaign_membership_id, person_id, contact_method_id,
-      kind, cause, control_generation, desired_target, request_hash,
-      actor_kind, actor_provider_connection_id)
-    values (
-      descendant_row.id, scoped_provider_campaign, descendant_row.campaign_id,
-      descendant_row.role_id, descendant_row.company_id,
-      descendant_row.campaign_membership_id, descendant_row.person_id,
-      descendant_row.contact_method_id, 'stop',
-      -- The replied enrollment's own stop and the Person's other work are two
-      -- different facts, and M11's vocabulary already separates them. Collapsing
-      -- them would leave an operator unable to tell a member who replied from a
-      -- member stopped because someone else did.
-      case when descendant_row.id = p_sequence_enrollment_id
-        then 'reply' else 'replied_on_other_role' end,
-      next_generation, 'stopped',
-      pg_catalog.encode(
-        extensions.digest(
-          descendant_row.id::text || ':' || next_generation::text
-            || ':stop:reply',
-          'sha256'),
-        'hex'),
-      'provider'::app.actor_kind, enrollment_row.provider_connection_id)
-    -- An enrollment already carrying an open control keeps it: a second stop for
-    -- the same reason is the same intent, not a new one.
-    on conflict do nothing
-    returning app.enrollment_control_transitions.id into new_transition_id;
-
-    if new_transition_id is not null then
-      queued_count := queued_count + 1;
+    -- The hold is the durable cross-enrollment fact for every other live row,
+    -- including LinkedIn and email rows whose provider stop cannot be scoped.
+    -- It is written even when an equivalent control already exists.
+    if descendant_row.id <> p_sequence_enrollment_id then
+      insert into app.enrollment_holds (
+        sequence_enrollment_id, company_id, campaign_membership_id, cause,
+        source_transition_id, applied_by_actor_kind,
+        applied_by_provider_connection_id)
+      values (
+        descendant_row.id, descendant_row.scope_company_id,
+        descendant_row.campaign_membership_id, 'replied_on_other_role',
+        new_transition_id, 'provider'::app.actor_kind,
+        enrollment_row.provider_connection_id)
+      on conflict do nothing;
     end if;
 
     if descendant_row.id <> p_sequence_enrollment_id then
@@ -3018,7 +3189,7 @@ revoke all privileges on function
   private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
-  private.record_reply(uuid,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid),
+  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
   private.record_hard_bounce(uuid,uuid),
@@ -3072,7 +3243,7 @@ grant execute on function
   private.bind_sending_conversation_thread(uuid,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_reply(uuid,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid)
+  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid)
   to provena_worker;
 grant execute on function
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)

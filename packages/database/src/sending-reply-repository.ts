@@ -171,12 +171,25 @@ export function createSendingReplyRepository(
     async recordReply(input) {
       const enrollmentId = uuid(input.sequenceEnrollmentId);
       const observationId = uuid(input.observationId);
+      const providerCampaignId = uuid(input.providerCampaignId);
+      const providerConnectionId = uuid(input.providerConnectionId);
+      const provenaEnrollmentId =
+        input.provenaEnrollmentId === null
+          ? null
+          : uuid(input.provenaEnrollmentId);
       const deliveryId =
         input.deliveryId === null ? null : uuid(input.deliveryId);
       const correlationId = uuid(input.correlationId);
       if (
         enrollmentId === null ||
         observationId === null ||
+        providerCampaignId === null ||
+        providerConnectionId === null ||
+        (input.provenaEnrollmentId !== null && provenaEnrollmentId === null) ||
+        typeof input.leadEmail !== "string" ||
+        input.leadEmail.trim() === "" ||
+        typeof input.mailboxAddress !== "string" ||
+        input.mailboxAddress.trim() === "" ||
         (input.deliveryId !== null && deliveryId === null) ||
         correlationId === null ||
         !date(input.occurredAt) ||
@@ -194,6 +207,11 @@ export function createSendingReplyRepository(
         from private.record_reply(
           ${enrollmentId}::pg_catalog.uuid,
           ${observationId}::pg_catalog.uuid,
+          ${providerConnectionId}::pg_catalog.uuid,
+          ${providerCampaignId}::pg_catalog.uuid,
+          ${input.leadEmail}::pg_catalog.text,
+          ${input.mailboxAddress}::pg_catalog.text,
+          ${provenaEnrollmentId}::pg_catalog.uuid,
           ${input.externalMessageId}::pg_catalog.text,
           ${input.externalThreadId}::pg_catalog.text,
           ${input.bodyText}::pg_catalog.text,

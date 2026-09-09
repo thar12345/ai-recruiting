@@ -155,6 +155,11 @@ describe("captureReply", () => {
       bodyText: "",
       contentUnavailable: true,
       deliveryId,
+      leadEmail: "candidate@example.com",
+      mailboxAddress: "sender@sending.example",
+      providerCampaignId: "6f708192-a3b4-45c6-97e8-f9a0b1c2d3e4",
+      providerConnectionId: connectionId,
+      provenaEnrollmentId: null,
       subject: null,
     });
   });

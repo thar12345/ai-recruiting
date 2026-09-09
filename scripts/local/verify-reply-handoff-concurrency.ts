@@ -9,7 +9,7 @@ const portArg = process.argv.find((value) =>
 const port = Number(portArg?.slice("--database-port=".length));
 if (
   !Number.isInteger(port) ||
-  port < 54_000 ||
+  port !== 54_322 ||
   !process.argv.includes("--confirm-disposable-local")
 ) {
   throw new Error(
@@ -35,9 +35,39 @@ async function main(): Promise<void> {
   const memberId = randomUUID();
   const correlationId = randomUUID();
   const messageIds = [randomUUID(), randomUUID()];
+  const reply = Object.fromEntries(
+    [
+      "company",
+      "role",
+      "campaign",
+      "version",
+      "stepA",
+      "stepB",
+      "person",
+      "contact",
+      "candidacy",
+      "event",
+      "publication",
+      "membership",
+      "domain",
+      "inbox",
+      "providerCampaign",
+      "enrollment",
+      "observation",
+    ].map((key) => [key, randomUUID()]),
+  ) as Readonly<Record<string, string>>;
+  const leadEmail = `reply-${reply.person}@example.test`;
+  const mailboxAddress = `sender@reply-${reply.domain}.example.test`;
 
   await Promise.all([owner.connect(), workerA.connect(), workerB.connect()]);
   try {
+    const workerAPid = (
+      await workerA.query<{ pid: number }>("select pg_backend_pid() as pid")
+    ).rows[0]?.pid;
+    const workerBPid = (
+      await workerB.query<{ pid: number }>("select pg_backend_pid() as pid")
+    ).rows[0]?.pid;
+    assert.ok(workerAPid !== undefined && workerBPid !== undefined);
     await owner.query(
       "grant provena_worker to postgres with inherit false, set true",
     );
@@ -57,6 +87,156 @@ async function main(): Promise<void> {
      values($1,'instantly','workspace',$2,'SND14 concurrency','connected',now(),
        '{}','{}',$3)`,
       [connectionId, `snd14-${connectionId}`, memberId],
+    );
+    await owner.query(
+      `insert into app.companies(id,name,slug,time_zone,created_by_member_id)
+       values($1,'SND14 lock order',$2,'UTC',$3)`,
+      [reply.company, `snd14-lock-${reply.company}`, memberId],
+    );
+    await owner.query(
+      `insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
+       values($1,$2,'SND14 lock order','active','UTC',$3)`,
+      [reply.role, reply.company, memberId],
+    );
+    await owner.query(
+      `insert into app.campaigns(id,company_id,role_id,created_by_member_id)
+       values($1,$2,$3,$4)`,
+      [reply.campaign, reply.company, reply.role, memberId],
+    );
+    await owner.query(
+      `insert into app.campaign_versions(id,campaign_id,company_id,version_number,
+       schema_version,created_by_member_id,origin,content_hash)
+       values($1,$2,$3,1,1,$4,'cpl_edited',repeat('a',64))`,
+      [reply.version, reply.campaign, reply.company, memberId],
+    );
+    await owner.query(
+      `insert into app.campaign_steps(id,campaign_version_id,position,day_offset,
+       subject_template,body_template,template_variables_json) values
+       ($1,$3,1,0,'Synthetic','<p>Synthetic.</p>','[]'),
+       ($2,$3,2,2,null,'<p>Follow up.</p>','[]')`,
+      [reply.stepA, reply.stepB, reply.version],
+    );
+    await owner.query(
+      "update app.campaigns set current_version_id=$2 where id=$1",
+      [reply.campaign, reply.version],
+    );
+    await owner.query(
+      "insert into app.people(id,full_name) values($1,'SND14 lock person')",
+      [reply.person],
+    );
+    await owner.query(
+      `insert into app.contact_methods(id,person_id,kind,classification,value,
+       normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
+       values($1,$2,'email','personal',$3,$3,'verified',now(),now(),now())`,
+      [reply.contact, reply.person, leadEmail],
+    );
+    await owner.query(
+      `insert into app.candidacies(id,role_id,person_id,current_state_event_id,surfaced_at)
+       values($1,$2,$3,$4,now())`,
+      [reply.candidacy, reply.role, reply.person, reply.event],
+    );
+    await owner.query(
+      `insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,
+       company_id,to_state,actor_kind,source_type,occurred_at)
+       values($1,$2,1,$3,$4,'surfaced','system','manual',now())`,
+      [reply.event, reply.candidacy, reply.role, reply.company],
+    );
+    await owner.query(
+      `insert into app.campaign_publication_batches(id,campaign_id,campaign_version_id,
+       published_by_member_id,idempotency_key,confirmed_at,request_hash)
+       values($1,$2,$3,$4,$5,now(),repeat('b',64))`,
+      [
+        reply.publication,
+        reply.campaign,
+        reply.version,
+        memberId,
+        `snd14-${reply.publication}`,
+      ],
+    );
+    await owner.query(
+      `insert into app.campaign_memberships(id,campaign_id,campaign_version_id,
+       publication_batch_id,candidacy_id,role_id,person_id,status,published_at,
+       selected_contact_method_id) values($1,$2,$3,$4,$5,$6,$7,'email_eligible',
+       now(),$8)`,
+      [
+        reply.membership,
+        reply.campaign,
+        reply.version,
+        reply.publication,
+        reply.candidacy,
+        reply.role,
+        reply.person,
+        reply.contact,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_domains(id,company_id,role_id,domain_name,
+       created_by_member_id,provider_connection_id)
+       values($1,$2,$3,$4,$5,$6)`,
+      [
+        reply.domain,
+        reply.company,
+        reply.role,
+        `reply-${reply.domain}.example.test`,
+        memberId,
+        connectionId,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+       first_name,last_name,title,provider_connection_id)
+       values($1,$2,$3,'sender',$4,'Sender','SND14','Recruiter',$5)`,
+      [reply.inbox, reply.domain, reply.company, mailboxAddress, connectionId],
+    );
+    await owner.query(
+      `insert into app.provider_campaigns(id,campaign_id,role_id,company_id,
+       sending_inbox_id,provider_connection_id) values($1,$2,$3,$4,$5,$6)`,
+      [
+        reply.providerCampaign,
+        reply.campaign,
+        reply.role,
+        reply.company,
+        reply.inbox,
+        connectionId,
+      ],
+    );
+    await owner.query(
+      `insert into app.sequence_enrollments(id,campaign_membership_id,
+       campaign_version_id,candidacy_id,person_id,channel,contact_method_id,status,
+       provider_connection_id,company_id,sending_inbox_id,enrolled_at,idempotency_key)
+       values($1,$2,$3,$4,$5,'email',$6,'active',$7,$8,$9,now(),$10)`,
+      [
+        reply.enrollment,
+        reply.membership,
+        reply.version,
+        reply.candidacy,
+        reply.person,
+        reply.contact,
+        connectionId,
+        reply.company,
+        reply.inbox,
+        `snd14-${reply.enrollment}`,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_address_ownership(sending_inbox_id,company_id,
+       normalized_email,person_id,provider_campaign_id,sequence_enrollment_id)
+       values($1,$2,$3,$4,$5,$6)`,
+      [
+        reply.inbox,
+        reply.company,
+        leadEmail,
+        reply.person,
+        reply.providerCampaign,
+        reply.enrollment,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_observations(id,provider_connection_id,provider,kind,
+       source,occurred_at,evidence_sha256,association_state,sequence_enrollment_id,
+       application_state,correlation_id) values($1,$2,'instantly','reply','reconcile',
+       now(),repeat('c',64),'attributed',$3,'pending',$4)`,
+      [reply.observation, connectionId, reply.enrollment, correlationId],
     );
     for (const messageId of messageIds) {
       const conversationId = randomUUID();
@@ -128,8 +308,74 @@ async function main(): Promise<void> {
       "2",
       "each handoff gets exactly one successor",
     );
+
+    await workerB.query("begin");
+    await workerB.query("set local role provena_migrator");
+    await workerB.query(
+      "select 1 from app.people where id=$1 for no key update",
+      [reply.person],
+    );
+    await workerA.query("set role provena_worker");
+    const recordPromise = workerA
+      .query<{ outcome: string }>(
+        `select outcome from private.record_reply(
+       $1,$2,$3,$4,$5,$6,null,null,null,'Synthetic reply',false,null,now(),false,null,$7)`,
+        [
+          reply.enrollment,
+          reply.observation,
+          connectionId,
+          reply.providerCampaign,
+          leadEmail,
+          mailboxAddress,
+          correlationId,
+        ],
+      )
+      .then(
+        (result) => ({ error: null, result }),
+        (error: unknown) => ({ error, result: null }),
+      );
+
+    let waitsForPerson = false;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const waiting = await owner.query<{ blocked: boolean }>(
+        `select coalesce($1::integer = any(pg_blocking_pids($2::integer)), false) as blocked`,
+        [workerBPid, workerAPid],
+      );
+      if (waiting.rows[0]?.blocked) {
+        waitsForPerson = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (!waitsForPerson) {
+      await workerB.query("rollback");
+      const early = await recordPromise;
+      if (early.error !== null) throw early.error;
+      assert.fail(
+        `record_reply did not wait at Person (early outcome: ${early.result?.rows[0]?.outcome ?? "none"})`,
+      );
+    }
+
+    try {
+      await owner.query("begin");
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        "select 1 from app.sequence_enrollments where id=$1 for update nowait",
+        [reply.enrollment],
+      );
+      await owner.query("rollback");
+    } finally {
+      await workerB.query("commit");
+    }
+    const recorded = await recordPromise;
+    if (recorded.error !== null) throw recorded.error;
+    assert.equal(
+      recorded.result?.rows[0]?.outcome,
+      "recorded",
+      "the serialized reply must complete",
+    );
     process.stdout.write(
-      "SND-14 reply handoff concurrency verification passed.\n",
+      "SND-14 reply handoff and Person-first lock concurrency verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

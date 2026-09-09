@@ -164,7 +164,7 @@ export interface ReplyCaptureStorePort {
    * - One immutable `app.enrollment_control_transitions` row, kind `'stop'`,
    *   cause `'reply'`, scoped to the enrollment's provider campaign. Settlement
    *   is `record_enrollment_stopped`'s and does not move enrollment status.
-   * - Other non-terminal memberships of this Person **at this Company** gain a
+   * - Other non-terminal enrollments of this Person **at this Company** gain a
    *   clearable `'replied_on_other_role'` hold and their own stop transitions.
    *   Company scope is read from the membership's campaign and role, never from
    *   `sequence_enrollments.company_id`, which is null for a LinkedIn enrollment
@@ -175,25 +175,19 @@ export interface ReplyCaptureStorePort {
    *
    * For a reply on a **historical** source (completed, stopped or reassigned):
    * the reply is still persisted and handed off, the historical disposition is
-   * preserved rather than rewritten, and an eligible current successor of the
-   * **same** membership is stopped or completed. Only *different* memberships at
-   * that Company receive replied-on-other-Role holds — the distinction that
-   * "stop everything at this Company" would flatten.
+   * preserved rather than rewritten. Every eligible current successor and
+   * other enrollment at that Company receives the durable hold and local stop;
+   * another Company remains untouched.
    *
    * Enrollments already in a terminal status are left alone in every case. That
    * is the difference between recording history and rewriting it, and it is why
    * a bounce that arrives after a reply keeps its own disposition.
    *
-   * One assumption this consumer relies on, recorded because it is invisible
-   * until it breaks: the command resolves the conversation, the membership and
-   * the stop from the `sequenceEnrollmentId` it was given, and returns no
-   * enrollment of its own. There is therefore no second identity here to
-   * disagree with the one the caller matched, and nothing for the caller to
-   * cross-check. If a later revision returns the enrollment it settled on, that
-   * stops being true: the caller must then compare it against the one it asked
-   * for and refuse a mismatch, because a writer that resolves its own subject
-   * can resolve a different one than the caller meant — which on this path
-   * would file a reply into another person's conversation.
+   * The command does not trust the earlier match. Connection, provider
+   * campaign, historical lead-address ownership, mailbox and optional custom
+   * enrollment identity cross this port so PostgreSQL can lock their rows and
+   * revalidate the complete association immediately before mutation. That is
+   * also the fence for a reconcile-sourced reply, whose `deliveryId` is null.
    */
   readonly recordReply: (
     command: Readonly<{
@@ -205,8 +199,13 @@ export interface ReplyCaptureStorePort {
       deliveryId: string | null;
       externalMessageId: string | null;
       externalThreadId: string | null;
+      leadEmail: string;
+      mailboxAddress: string;
       observationId: string;
       occurredAt: Date;
+      providerCampaignId: string;
+      providerConnectionId: string;
+      provenaEnrollmentId: string | null;
       sequenceEnrollmentId: string;
       subject: string | null;
     }>,
@@ -274,6 +273,17 @@ export async function captureReply(
     });
   }
 
+  // The domain decision proves these are present. Keep the runtime assertion at
+  // this boundary as well so a future evaluator change cannot weaken the SQL
+  // command's evidence contract through a type assertion.
+  if (
+    context.evidence.leadEmail === null ||
+    context.evidence.mailboxAddress === null ||
+    context.evidence.providerCampaignId === null
+  ) {
+    throw new Error("reply_attribution_invariant");
+  }
+
   const conversation = await ports.store.ensureConversation({
     correlationId: context.correlationId,
     sequenceEnrollmentId: context.facts.sequenceEnrollmentId,
@@ -301,8 +311,13 @@ export async function captureReply(
     deliveryId: context.deliveryId,
     externalMessageId: context.reply.externalMessageId,
     externalThreadId: context.reply.externalThreadId,
+    leadEmail: context.evidence.leadEmail,
+    mailboxAddress: context.evidence.mailboxAddress,
     observationId: context.observationId,
     occurredAt: context.occurredAt,
+    providerCampaignId: context.evidence.providerCampaignId,
+    providerConnectionId: context.providerConnectionId,
+    provenaEnrollmentId: context.evidence.provenaEnrollmentId,
     sequenceEnrollmentId: context.facts.sequenceEnrollmentId,
     subject: context.reply.subject,
   });

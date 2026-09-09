@@ -7,6 +7,8 @@ const observationId = "22222222-2222-4222-8222-222222222222";
 const deliveryId = "33333333-3333-4333-8333-333333333333";
 const correlationId = "44444444-4444-4444-8444-444444444444";
 const messageId = "55555555-5555-4555-8555-555555555555";
+const providerCampaignId = "66666666-6666-4666-8666-666666666666";
+const providerConnectionId = "77777777-7777-4777-8777-777777777777";
 const now = new Date("2026-09-09T12:00:00Z");
 
 describe("sending reply repository", () => {
@@ -30,8 +32,13 @@ describe("sending reply repository", () => {
       deliveryId,
       externalMessageId: null,
       externalThreadId: null,
+      leadEmail: "candidate@example.test",
+      mailboxAddress: "sender@sending.example.test",
       observationId,
       occurredAt: now,
+      providerCampaignId,
+      providerConnectionId,
+      provenaEnrollmentId: null,
       sequenceEnrollmentId: enrollmentId,
       subject: null,
     });
@@ -51,8 +58,13 @@ describe("sending reply repository", () => {
         deliveryId,
         externalMessageId: null,
         externalThreadId: null,
+        leadEmail: "candidate@example.test",
+        mailboxAddress: "sender@sending.example.test",
         observationId,
         occurredAt: now,
+        providerCampaignId,
+        providerConnectionId,
+        provenaEnrollmentId: enrollmentId,
         sequenceEnrollmentId: enrollmentId,
         subject: null,
       }),
