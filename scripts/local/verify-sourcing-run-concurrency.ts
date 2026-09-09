@@ -849,6 +849,29 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
       [fixtureIds.roleId],
     );
     await owner.query(
+      `delete from app.sourcing_run_retry_items
+       where authorization_id in(
+         select id from app.sourcing_run_retry_authorizations
+         where role_id=$1::uuid
+       )`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_retry_authorizations
+       where role_id=$1::uuid`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_terminal_actions
+       where role_id=$1::uuid`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      `delete from app.sourcing_run_completion_revisions
+       where role_id=$1::uuid`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
       `delete from app.sourcing_search_profile_references
        where sourcing_run_id in(
          select id from app.sourcing_runs where role_id=$1::uuid

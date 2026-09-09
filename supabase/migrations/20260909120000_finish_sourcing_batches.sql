@@ -246,11 +246,10 @@ create table app.sourcing_run_retry_authorizations (
   ),
   constraint sourcing_run_retry_authorizations_run_fkey foreign key(
     sourcing_run_id,role_id
-  ) references app.sourcing_runs(id,role_id) on delete restrict
-    deferrable initially deferred,
+  ) references app.sourcing_runs(id,role_id) on delete restrict,
   constraint sourcing_run_retry_authorizations_member_fkey foreign key(
     authorized_by_member_id
-  ) references app.members(id) on delete restrict deferrable initially deferred
+  ) references app.members(id) on delete restrict
 );
 
 create table app.sourcing_run_retry_items (
@@ -272,14 +271,12 @@ create table app.sourcing_run_retry_items (
   constraint sourcing_run_retry_items_authorization_fkey foreign key(
     authorization_id,sourcing_run_id
   ) references app.sourcing_run_retry_authorizations(id,sourcing_run_id)
-    on delete restrict deferrable initially deferred,
+    on delete restrict,
   constraint sourcing_run_retry_items_work_fkey foreign key(work_item_id)
-    references app.sourcing_evaluation_work_items(id) on delete restrict
-      deferrable initially deferred,
+    references app.sourcing_evaluation_work_items(id) on delete restrict,
   constraint sourcing_run_retry_items_attempt_fkey foreign key(
     predecessor_attempt_id
   ) references app.sourcing_evaluation_attempts(id) on delete restrict
-    deferrable initially deferred
 );
 
 create table app.sourcing_run_completion_revisions (
@@ -349,7 +346,6 @@ create table app.sourcing_run_completion_revisions (
   constraint sourcing_run_completion_revisions_run_fkey foreign key(
     sourcing_run_id,role_id
   ) references app.sourcing_runs(id,role_id) on delete restrict
-    deferrable initially deferred
 );
 
 create index sourcing_run_completion_revisions_role_created_idx
@@ -388,11 +384,10 @@ create table app.sourcing_run_terminal_actions (
   ),
   constraint sourcing_run_terminal_actions_run_fkey foreign key(
     sourcing_run_id,role_id
-  ) references app.sourcing_runs(id,role_id) on delete restrict
-    deferrable initially deferred,
+  ) references app.sourcing_runs(id,role_id) on delete restrict,
   constraint sourcing_run_terminal_actions_member_fkey foreign key(
     actor_member_id
-  ) references app.members(id) on delete restrict deferrable initially deferred
+  ) references app.members(id) on delete restrict
 );
 
 create trigger sourcing_run_retry_authorizations_immutable

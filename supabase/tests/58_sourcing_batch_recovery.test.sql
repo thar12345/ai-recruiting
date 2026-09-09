@@ -135,21 +135,6 @@ select ok((select policy_row.evaluator_global_maximum=4
   from app.sourcing_batch_runtime_policy policy_row where policy_row.singleton),
   'bounded concurrency, delivery and transport recovery are stored policy');
 
-select is((
-  select pg_catalog.count(*)::integer
-  from pg_catalog.pg_constraint constraint_row
-  where constraint_row.conname in (
-    'sourcing_run_retry_authorizations_run_fkey',
-    'sourcing_run_retry_authorizations_member_fkey',
-    'sourcing_run_retry_items_authorization_fkey',
-    'sourcing_run_retry_items_work_fkey',
-    'sourcing_run_retry_items_attempt_fkey',
-    'sourcing_run_completion_revisions_run_fkey',
-    'sourcing_run_terminal_actions_run_fkey',
-    'sourcing_run_terminal_actions_member_fkey'
-  ) and constraint_row.condeferrable and constraint_row.condeferred
-),8,'append-only Run evidence validates parent ownership at transaction commit');
-
 select ok(
   exists(
     select 1
