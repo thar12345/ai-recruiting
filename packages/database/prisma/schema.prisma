@@ -1385,8 +1385,8 @@ model members {
   contact_safety_checks                                                   contact_safety_checks[]
   enrichment_policy                                                       enrichment_policy[]
   enrollment_control_transitions                                          enrollment_control_transitions[]
-  enrollment_holds_enrollment_holds_applied_by_member_idTomembers         enrollment_holds[]                           @relation("enrollment_holds_applied_by_member_idTomembers")
-  enrollment_holds_enrollment_holds_cleared_by_member_idTomembers         enrollment_holds[]                           @relation("enrollment_holds_cleared_by_member_idTomembers")
+  enrollment_holds_enrollment_holds_applied_by_member_idTomembers         enrollment_holds[]                               @relation("enrollment_holds_applied_by_member_idTomembers")
+  enrollment_holds_enrollment_holds_cleared_by_member_idTomembers         enrollment_holds[]                               @relation("enrollment_holds_cleared_by_member_idTomembers")
   exports                                                                 exports[]
   feedback_events                                                         feedback_events[]
   file_artifacts                                                          file_artifacts[]
