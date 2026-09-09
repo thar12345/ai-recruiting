@@ -161,6 +161,103 @@ async function withOwnerClient<T>(
   }
 }
 
+export async function createSyntheticProviderCampaign(
+  owner: Client,
+  roleId: string,
+  memberId: string,
+  campaignStatus: "launched" | "paused",
+  connectionId = randomUUID(),
+): Promise<void> {
+  const fixture = await owner.query<{
+    campaign_id: string;
+    company_id: string;
+    current_version_id: string;
+    sending_inbox_id: string;
+  }>(
+    `select campaign.id as campaign_id, campaign.company_id,
+            campaign.current_version_id, inbox.id as sending_inbox_id
+       from app.campaigns as campaign
+       join app.sending_domains as domain_row on domain_row.role_id = campaign.role_id
+       join app.sending_inboxes as inbox
+         on inbox.sending_domain_id = domain_row.id
+        and inbox.warmup_status = 'ready'
+      where campaign.role_id = $1::uuid
+      order by inbox.created_at, inbox.id
+      limit 1`,
+    [roleId],
+  );
+  const row = fixture.rows[0];
+  if (row === undefined)
+    throw new Error("Synthetic provider campaign prerequisites missing");
+
+  const connection = await owner.query<{ id: string }>(
+    `insert into app.provider_connections (
+       id, provider, scope_type, scope_key, company_id, display_name, status,
+       config_json, capabilities_json, connected_at, created_by_member_id
+     ) values (
+       $3::uuid, 'instantly', 'company', $1::text, $1::uuid,
+       'Synthetic Instantly sending', 'connected', '{}'::jsonb, '{}'::jsonb,
+       now(), $2::uuid
+     )
+     on conflict (provider, scope_type, scope_key) do update
+       set status = 'connected', connected_at = coalesce(app.provider_connections.connected_at, now())
+     returning id`,
+    [row.company_id, memberId, connectionId],
+  );
+  const storedConnectionId = connection.rows[0]?.id;
+  if (storedConnectionId === undefined)
+    throw new Error("Synthetic provider connection missing");
+
+  await owner.query(
+    `update app.sending_inboxes
+        set provider_connection_id = $2::uuid
+      where id = $1::uuid and provider_connection_id is null`,
+    [row.sending_inbox_id, storedConnectionId],
+  );
+
+  const providerCampaignId = randomUUID();
+  const mappingId = randomUUID();
+  await owner.query(
+    `insert into app.provider_object_mappings (
+       id, provider_connection_id, object_type, internal_type, internal_id,
+       external_id, metadata_json, first_seen_at, last_synced_at
+     ) values (
+       $1::uuid, $2::uuid, 'campaign', 'provider_campaign', $3::uuid,
+       $4::text, '{}'::jsonb, now(), now()
+     )`,
+    [
+      mappingId,
+      storedConnectionId,
+      providerCampaignId,
+      `synthetic-${providerCampaignId}`,
+    ],
+  );
+  await owner.query(
+    `insert into app.provider_campaigns (
+       id, campaign_id, role_id, company_id, sending_inbox_id,
+       provider_connection_id, provider_mapping_id, launch_state,
+       serialized_version_id, serialized_at, desired_state,
+       observed_generation, observed_state, last_reconciled_at
+     ) values (
+       $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+       $6::uuid, $7::uuid, $8::text, $9::uuid, now(), $10::text,
+       1, $10::text, now()
+     )`,
+    [
+      providerCampaignId,
+      row.campaign_id,
+      roleId,
+      row.company_id,
+      row.sending_inbox_id,
+      storedConnectionId,
+      mappingId,
+      campaignStatus === "paused" ? "paused" : "live",
+      row.current_version_id,
+      campaignStatus === "paused" ? "paused" : "active",
+    ],
+  );
+}
+
 export async function createOutreachFixture(
   state: OutreachFixtureState,
   memberId: string,
@@ -355,20 +452,6 @@ export async function createOutreachFixture(
         await ensureCompanyBrain(owner, companyId, memberId);
       }
 
-      if (isLive) {
-        await owner.query(
-          `insert into app.provider_connections (
-             id, provider, scope_type, scope_key, company_id, display_name,
-             config_json, capabilities_json, created_by_member_id
-           )
-           values (
-             $1::uuid, 'instantly', 'company', $2::text, $2::uuid, $3::text,
-             '{}'::jsonb, '{}'::jsonb, $4::uuid
-           )`,
-          [connectionId, companyId, `${companyName} sending`, memberId],
-        );
-      }
-
       if (hasDomain) {
         await owner.query(
           `insert into app.sending_domains (
@@ -456,7 +539,7 @@ export async function createOutreachFixture(
               warmedInboxEmail,
               hoursAgo(500),
               lastHealthSyncAt,
-              isLive ? connectionId : null,
+              null,
             ],
           );
         }
@@ -502,6 +585,13 @@ export async function createOutreachFixture(
         }
 
         if (isLive) {
+          await createSyntheticProviderCampaign(
+            owner,
+            roleId,
+            memberId,
+            "launched",
+            connectionId,
+          );
           await owner.query(
             `update app.campaigns
              set status = 'launched',
