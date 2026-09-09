@@ -228,6 +228,23 @@ describe("process webhook inbox", () => {
     ]);
   });
 
+  it("records a bounce campaign as routing evidence, not a message identifier", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "email_bounced",
+        payload: payload("email_bounced"),
+      }),
+    ];
+    const result = await run();
+    expect(result.error).toBeUndefined();
+    expect(database.observations[0]).toMatchObject({
+      kind: "hard_bounce",
+      providerResourceId: campaignId,
+      providerResourceType: "campaign",
+      sequenceEnrollmentId: enrollmentId,
+    });
+  });
+
   it.each([
     ["campaign_completed", "informational", "informational"],
     ["provider_added_this_later", "unknown_event", "unknown"],

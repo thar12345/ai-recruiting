@@ -13,6 +13,7 @@ import {
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
+import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createInstantlyWebhookHandler } from "../src/app/api/webhooks/instantly/[connectionPublicId]/route.js";
 import {
   createProcessWebhookInbox,
@@ -47,6 +48,102 @@ function executor(client: Client): SendingWebhookQueryExecutor {
   };
 }
 
+async function verifyConcurrentConversationBinding(
+  connectionId: string,
+): Promise<void> {
+  const firstConversationId = randomUUID();
+  const secondConversationId = randomUUID();
+  const threadId = "concurrent-thread-" + randomUUID();
+  const owner = new Client({
+    application_name: "provena_sending_thread_race_owner",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  const first = new Client({
+    application_name: "provena_sending_thread_race_first",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  const second = new Client({
+    application_name: "provena_sending_thread_race_second",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+  let ownerConnected = false;
+  let firstConnected = false;
+  let secondConnected = false;
+  try {
+    await owner.connect();
+    ownerConnected = true;
+    await first.connect();
+    firstConnected = true;
+    await second.connect();
+    secondConnected = true;
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.conversations(
+         id,channel,provider_connection_id,status)
+       values($1::uuid,'email',$3::uuid,'unmatched'),
+         ($2::uuid,'email',$3::uuid,'unmatched')`,
+      [firstConversationId, secondConversationId, connectionId],
+    );
+    await owner.query("commit");
+
+    const bind = async (client: Client, conversationId: string) => {
+      await client.query("begin");
+      try {
+        const result = await client.query<{ outcome: string }>(
+          `select outcome from private.bind_sending_conversation_thread(
+             $1::uuid,$2::text,$3::uuid)`,
+          [conversationId, threadId, connectionId],
+        );
+        await client.query("commit");
+        return result.rows[0]?.outcome;
+      } catch (error) {
+        await client.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    };
+    const outcomes = await Promise.all([
+      bind(first, firstConversationId),
+      bind(second, secondConversationId),
+    ]);
+    assert.deepEqual(outcomes.toSorted(), ["bound", "merged"]);
+    const canonical = await owner.query<{ count: string }>(
+      `select count(*)::text as count from app.conversations
+       where id=any($1::uuid[]) and external_thread_id=$2::text`,
+      [[firstConversationId, secondConversationId], threadId],
+    );
+    assert.equal(canonical.rows[0]?.count, "1");
+  } finally {
+    if (firstConnected) await first.query("rollback").catch(() => undefined);
+    if (secondConnected) await second.query("rollback").catch(() => undefined);
+    if (ownerConnected) {
+      await owner.query("rollback").catch(() => undefined);
+      await owner.query("begin");
+      try {
+        await owner.query("set local session_replication_role='replica'");
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          "delete from app.conversations where id=any($1::uuid[])",
+          [[firstConversationId, secondConversationId]],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    }
+    if (firstConnected) await first.end();
+    if (secondConnected) await second.end();
+    if (ownerConnected) await owner.end();
+  }
+}
+
 export async function verifySendingWebhookIntegration(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) fail();
@@ -60,7 +157,14 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     connectionTimeoutMillis: 10_000,
     query_timeout: 30_000,
   });
+  const worker = new Client({
+    application_name: "provena_sending_webhook_integration_worker",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
   let connected = false;
+  let workerConnected = false;
   let transactionOpen = false;
   try {
     const topology = await verifyLocalSupabaseTopology(
@@ -69,6 +173,8 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     if (!("state" in topology) || topology.state !== "ready") fail();
     await owner.connect();
     connected = true;
+    await worker.connect();
+    workerConnected = true;
     await owner.query("begin");
     transactionOpen = true;
     await owner.query("set constraints all deferred");
@@ -81,13 +187,14 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       `insert into app.provider_connections(
          id,provider,scope_type,scope_key,display_name,status,connected_at,
          config_json,capabilities_json,public_id)
-       values($1::uuid,'instantly','workspace',$1::text,
+       values($1::uuid,'instantly','global','global',
          'M12 webhook integration','connected',now(),'{}','{}',$2::uuid)`,
       [connectionId, publicId],
     );
-    await owner.query("set local role provena_worker");
+    await owner.query("commit");
+    transactionOpen = false;
 
-    const repository = createSendingWebhookRepository(executor(owner));
+    const repository = createSendingWebhookRepository(executor(worker));
     const handler = createInstantlyWebhookHandler({
       createStore: () => ({
         ...repository,
@@ -115,6 +222,8 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     );
     assert.equal(response.status, 202);
 
+    await owner.query("begin");
+    transactionOpen = true;
     await owner.query("set local role provena_migrator");
     const accepted = await owner.query<{
       data: Record<string, unknown>;
@@ -132,7 +241,8 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     );
     assert.equal(accepted.rows.length, 1);
     assert.equal(accepted.rows[0]?.outbox_count, 1);
-    await owner.query("set local role provena_worker");
+    await owner.query("commit");
+    transactionOpen = false;
 
     const database = {
       ...repository,
@@ -171,6 +281,8 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     });
     assert.equal(telemetry.length, 1);
 
+    await owner.query("begin");
+    transactionOpen = true;
     await owner.query("set local role provena_migrator");
     const final = await owner.query<{
       application_state: string;
@@ -199,11 +311,54 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         workspace_id: "m12-workspace",
       },
     ]);
-    await owner.query("rollback");
+    await owner.query("commit");
     transactionOpen = false;
+    await verifyConcurrentConversationBinding(connectionId);
   } finally {
     if (connected && transactionOpen)
       await owner.query("rollback").catch(() => undefined);
+    if (connected) {
+      await owner.query("begin");
+      try {
+        await owner.query("set local session_replication_role='replica'");
+        await owner.query("set local role provena_migrator");
+        await owner.query(
+          `delete from app.operator_tasks
+           where webhook_inbox_id in (
+             select id from app.webhook_inbox where provider_connection_id=$1::uuid
+           )`,
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.sending_observations where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          `delete from app.outbox_events where aggregate_type='webhook_inbox'
+           and aggregate_id in (
+             select id from app.webhook_inbox where provider_connection_id=$1::uuid
+           )`,
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.webhook_inbox where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.webhook_dedupe_keys where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.provider_connections where id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        throw error;
+      }
+    }
+    if (workerConnected) await worker.end();
     if (connected) await owner.end();
     prepared.session.dispose();
   }

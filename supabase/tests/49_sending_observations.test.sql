@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(222);
+select plan(223);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -732,7 +732,7 @@ select is((select outcome from ob_bind where label = 'same-owner-merge'), 'merge
   'same-owner duplicate conversations converge on the already-bound thread');
 select is(
   (select conversation_id from app.enrollment_conversations
-   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 1)),
+   where sequence_enrollment_id = (select enrollment_id from ob_slot where slot = 2)),
   (select conversation_id from ob_conv where label = 'created'),
   'the provisional enrollment mapping moves to the canonical conversation');
 select is((select pg_catalog.count(*)::integer from app.conversations where id = pg_temp.ob(696)), 0,
@@ -1814,7 +1814,8 @@ create function pg_temp.bounce_obs(
   p_slot integer,
   p_seed text,
   p_kind text,
-  p_execution_id uuid default null)
+  p_execution_id uuid default null,
+  p_occurred_at timestamptz default (now() - interval '5 minutes'))
 returns void language plpgsql as $fn$
 declare
   recorded_id uuid;
@@ -1822,8 +1823,9 @@ begin
   select recorded.observation_id into recorded_id
   from private.record_sending_observation(
     '49000000-0000-4000-8000-000000000030', p_kind, 'webhook',
-    (select inbox_row from ob_inbox where label = 'one'), 'email', null,
-    now() - interval '5 minutes', null, pg_temp.sha(p_seed),
+    (select inbox_row from ob_inbox where label = 'one'), 'campaign',
+    'provider-campaign-' || p_slot::text,
+    p_occurred_at, null, pg_temp.sha(p_seed),
     (select enrollment_id from ob_slot where slot = p_slot), null,
     '49000000-0000-4000-8000-000000000900') as recorded;
   insert into ob_obs values (p_label, recorded_id);
@@ -1836,7 +1838,7 @@ begin
   end if;
 end
 $fn$;
-grant execute on function pg_temp.bounce_obs(text, integer, text, text, uuid)
+grant execute on function pg_temp.bounce_obs(text, integer, text, text, uuid, timestamptz)
   to provena_worker;
 
 -- Slot 5 is untouched by everything above, so it is where the bounce-first
@@ -2041,7 +2043,8 @@ select 'slot3msgs', pg_catalog.count(*)::integer from app.messages
 where direction = 'outbound' and person_id = (select person_id from ob_slot where slot = 3);
 
 set local role provena_worker;
-select pg_temp.bounce_obs('second', 3, 'bounce-fact-3', 'hard_bounce');
+select pg_temp.bounce_obs(
+  'second', 3, 'bounce-fact-3', 'hard_bounce', null, now() - interval '2 days');
 insert into ob_bounce
 select 'sendfirst', done.outcome, done.delivery_event_id, done.contact_method_id,
   done.campaign_membership_id, done.sequence_enrollment_id, done.observed_at
@@ -2052,6 +2055,13 @@ set local role provena_migrator;
 
 select is((select outcome from ob_bounce where label = 'sendfirst'), 'recorded',
   'a bounce arriving after its own send is recorded too');
+
+select results_eq(
+  $$select provider_resource_type::text, provider_resource_id
+    from app.sending_observations
+    where id = (select observation_id from ob_obs where label = 'second')$$,
+  $$values ('campaign'::text, 'provider-campaign-3'::text)$$,
+  'the delayed-bounce path is exercised with Instantly campaign evidence rather than an impossible empty email identifier');
 
 select is(
   (select pg_catalog.count(*)::integer from app.messages

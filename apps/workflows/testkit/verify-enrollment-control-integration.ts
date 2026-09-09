@@ -482,9 +482,27 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
         (select count(*) from app.enrollment_control_transitions where id=$4::uuid) +
         (select count(*) from app.provider_campaign_control_requests
           where subject_kind='enrollment_control_transition' and subject_id=$4::uuid) +
+        (select count(*) from app.idempotency_records
+          where scope='provider_effect:instantly' and idempotency_key=$8::text) +
         (select count(*) from app.outbox_events where id=$5::uuid) +
         (select count(*) from app.sequence_enrollments where id=$3::uuid) +
         (select count(*) from app.campaign_memberships where id=$6::uuid) +
+        (select count(*) from app.campaign_publication_batches where id=$9::uuid) +
+        (select count(*) from app.candidate_state_events where id=$10::uuid) +
+        (select count(*) from app.candidacies where id=$11::uuid) +
+        (select count(*) from app.contact_methods where id=$12::uuid) +
+        (select count(*) from app.people where id=$13::uuid) +
+        (select count(*) from app.provider_campaigns where id=$14::uuid) +
+        (select count(*) from app.provider_object_mappings where id=$15::uuid) +
+        (select count(*) from app.campaign_versions where id=$16::uuid) +
+        (select count(*) from app.campaigns where id=$17::uuid) +
+        (select count(*) from app.sending_inboxes where id=$18::uuid) +
+        (select count(*) from app.sending_domains where id=$19::uuid) +
+        (select count(*) from app.strategies where role_id=$20::uuid) +
+        (select count(*) from app.roles where id=$20::uuid) +
+        (select count(*) from app.companies where id=$21::uuid) +
+        (select count(*) from app.provider_connections
+          where id=$22::uuid and $23::boolean) +
         (select count(*) from app.members where id=$1::uuid) +
         (select count(*) from auth.users where id=$7::uuid)
       )::text as count`,
@@ -499,6 +517,22 @@ async function cleanup(owner: Client, input: Fixture): Promise<void> {
         input.outboxEventId,
         input.membershipId,
         input.authUserId,
+        `v1|instantly_lead_stop|${input.transitionId}`,
+        input.publicationId,
+        input.candidateEventId,
+        input.candidacyId,
+        input.contactMethodId,
+        input.personId,
+        input.providerCampaignId,
+        input.providerMappingId,
+        input.campaignVersionId,
+        input.campaignId,
+        input.inboxId,
+        input.sendingDomainId,
+        input.roleId,
+        input.companyId,
+        input.providerConnectionId,
+        input.providerConnectionCreated,
       ],
     );
     assert.equal(residue.rows[0]?.count, "0");

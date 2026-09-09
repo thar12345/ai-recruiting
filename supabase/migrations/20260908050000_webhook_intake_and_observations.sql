@@ -1189,6 +1189,16 @@ begin
     return;
   end if;
 
+  -- Two provisional conversations can discover the same provider thread at
+  -- the same time. Serialize that identity before either transaction searches
+  -- for or creates its canonical binding; a hash collision only adds harmless
+  -- serialization and cannot merge identities because the exact values are
+  -- still compared below.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    p_provider_connection_id::text || ':' || conversation_row.channel::text ||
+      ':' || normalized_thread_id,
+    0));
+
   if conversation_row.external_thread_id is not null then
     return query select case
       when conversation_row.external_thread_id = normalized_thread_id
@@ -1746,7 +1756,7 @@ begin
         where linked.id = observation_row.sequence_step_execution_id
           and linked.message_id = message.id
           and linked.sequence_enrollment_id = enrollment_row.id))
-      or (observation_row.provider_resource_id is null
+      or (observation_row.provider_resource_type is distinct from 'email'
         and observation_row.sequence_step_execution_id is null))
     and exists (
       select 1 from app.message_delivery_events as sent
@@ -1773,7 +1783,7 @@ begin
           where linked.id = observation_row.sequence_step_execution_id
             and linked.message_id = message.id
             and linked.sequence_enrollment_id = enrollment_row.id))
-        or (observation_row.provider_resource_id is null
+        or (observation_row.provider_resource_type is distinct from 'email'
           and observation_row.sequence_step_execution_id is null))
       and exists (select 1 from app.message_delivery_events as sent
         where sent.message_id = message.id and sent.status = 'sent')
@@ -1784,7 +1794,9 @@ begin
     return query select 'message_unresolved'::text, null::uuid, null::uuid,
       null::uuid, enrollment_row.id, observation_row.occurred_at;
     return;
-  elsif observation_row.provider_resource_id is not null then
+  elsif observation_row.provider_resource_type = 'email'
+    and observation_row.provider_resource_id is not null
+  then
     return query select 'message_unresolved'::text, null::uuid, null::uuid,
       null::uuid, enrollment_row.id, observation_row.occurred_at;
     return;
