@@ -47,18 +47,21 @@ const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
 
 /**
  * A failure handler has one SDK attempt. If its job still has a live claim,
- * wait for that exact lease before trying to terminalize it. A claimant that
- * succeeds during the wait wins; an abandoned final claim becomes visible as
- * retries exhausted instead of remaining processing forever.
+ * wait through each authoritative lease before trying to terminalize it. A
+ * claimant that succeeds during a wait wins; an abandoned final claim becomes
+ * visible as retries exhausted instead of remaining processing forever.
  */
 export async function settleCampaignCopyDraftFailure(
-  deadLetter: () => ReturnType<typeof deadLetterCampaignCopyDraft>,
-  sleepUntil: (date: Date) => Promise<unknown>,
+  deadLetter: (
+    attempt: number,
+  ) => ReturnType<typeof deadLetterCampaignCopyDraft>,
+  sleepUntil: (date: Date, attempt: number) => Promise<unknown>,
 ) {
-  const first = await deadLetter();
-  if (first.outcome !== "busy") return first;
-  await sleepUntil(afterLease(first.retryAt));
-  return deadLetter();
+  for (let attempt = 0; ; attempt += 1) {
+    const result = await deadLetter(attempt);
+    if (result.outcome !== "busy") return result;
+    await sleepUntil(afterLease(result.retryAt), attempt);
+  }
 }
 
 /**
@@ -85,16 +88,20 @@ export function createDraftCampaignCopy(
       id: "draft-campaign-copy-v1",
       name: "Draft a Role's campaign sequence",
       onFailure: async ({ event, step }) => {
-        let settlementAttempt = 0;
         return settleCampaignCopyDraftFailure(
-          () => {
-            const suffix = settlementAttempt === 0 ? "" : "-after-lease";
-            settlementAttempt += 1;
+          (attempt) => {
+            const suffix = attempt === 0 ? "" : `-after-lease-${attempt}`;
             return step.run(`dead-letter-campaign-copy-draft${suffix}`, () =>
               deadLetterCampaignCopyDraft(database, event.data.event.data),
             );
           },
-          (date) => step.sleepUntil("wait-for-campaign-copy-lease", date),
+          (date, attempt) =>
+            step.sleepUntil(
+              attempt === 0
+                ? "wait-for-campaign-copy-lease"
+                : `wait-for-campaign-copy-lease-${attempt}`,
+              date,
+            ),
         );
       },
       retries: 5,

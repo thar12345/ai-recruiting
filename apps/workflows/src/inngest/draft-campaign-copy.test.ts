@@ -359,7 +359,32 @@ describe("campaign copy drafting workflow", () => {
     expect(deadLetter).toHaveBeenCalledTimes(2);
     expect(sleepUntil).toHaveBeenCalledExactlyOnceWith(
       new Date("2026-09-08T14:02:01.000Z"),
+      0,
     );
+  });
+
+  it("keeps waiting when a recovered claimant renews the final lease", async () => {
+    const deadLetter = vi
+      .fn()
+      .mockResolvedValueOnce({
+        outcome: "busy",
+        retryAt: "2026-09-08T14:02:00.000Z",
+      })
+      .mockResolvedValueOnce({
+        outcome: "busy",
+        retryAt: "2026-09-08T14:04:00.000Z",
+      })
+      .mockResolvedValueOnce({ outcome: "dead_lettered" });
+    const sleepUntil = vi.fn().mockResolvedValue(undefined);
+
+    await expect(
+      settleCampaignCopyDraftFailure(deadLetter, sleepUntil),
+    ).resolves.toStrictEqual({ outcome: "dead_lettered" });
+    expect(deadLetter).toHaveBeenCalledTimes(3);
+    expect(sleepUntil.mock.calls).toEqual([
+      [new Date("2026-09-08T14:02:01.000Z"), 0],
+      [new Date("2026-09-08T14:04:01.000Z"), 1],
+    ]);
   });
 
   it("dead-letters nothing when the original envelope no longer parses", async () => {
