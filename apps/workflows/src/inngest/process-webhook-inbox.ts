@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  applyHardBounceObservation,
   createSendConfirmationHandler,
   createSequenceCompletionHandler,
   createSendingObservationRouter,
+  type ContactInvalidationStore,
   type OperatorAlertPort,
   type ProcessWebhookDeliveryResult,
   type SendingFactHandler,
@@ -59,6 +61,7 @@ export interface ProcessWebhookInboxTelemetry {
 }
 
 export type ProcessWebhookInboxDatabase = SendingWebhookStore &
+  ContactInvalidationStore &
   OperatorAlertPort &
   SendingFactStore;
 
@@ -116,7 +119,7 @@ async function failDelivery(
     // leave a dead-lettered row with no remaining path to alert an operator.
     await database.raise({
       dedupeKey: `webhook_inbox:${delivery.id}`,
-      reasonCode: plan.reason,
+      reasonCode: permanent ? errorCode : plan.reason,
       subjectId: delivery.id,
       subjectType: "webhook_inbox",
       type: "provider_failure",
@@ -177,17 +180,23 @@ async function processOne(
     correlationId: delivery.correlationId,
     evidenceSha256,
     kind: route.kind,
+    observedLeadEmail: parsed.value.leadEmail,
+    observedMailboxAddress: parsed.value.mailboxAddress,
+    observedProviderCampaignId: parsed.value.providerCampaignId,
+    observedProvenaEnrollmentId: parsed.value.provenaEnrollmentId,
     occurredAt: parsed.value.occurredAt,
     providerConnectionId: delivery.providerConnectionId,
     providerResourceId: providerResource.id,
     providerResourceType: providerResource.type,
     sequenceEnrollmentId: route.sequenceEnrollmentId,
+    stepOrdinal: parsed.value.stepOrdinal,
     webhookInboxId: delivery.id,
   });
 
   const handler = handlers.get(route.kind);
   let pendingReason: string | null = null;
   if (
+    route.kind !== "hard_bounce" &&
     handler !== undefined &&
     route.match !== null &&
     observation.applicationState !== "not_applicable"
@@ -221,7 +230,11 @@ async function processOne(
     if (reduced.outcome === "pending_consumer") {
       pendingReason = reduced.reasonCode;
     }
-  } else if (route.match !== null && handler === undefined) {
+  } else if (
+    route.match !== null &&
+    handler === undefined &&
+    route.kind !== "hard_bounce"
+  ) {
     pendingReason = "sending_fact_consumer_unavailable";
   }
 
@@ -233,6 +246,65 @@ async function processOne(
       subjectType: "webhook_inbox",
       type: "provider_failure",
     });
+  }
+
+  if (
+    route.kind === "hard_bounce" &&
+    route.associationState === "attributed" &&
+    route.sequenceEnrollmentId !== null
+  ) {
+    const reduction = await applyHardBounceObservation(
+      {
+        evidence: database,
+        invalidation: database,
+        observations: database,
+        operator: database,
+      },
+      {
+        correlationId: delivery.correlationId,
+        match: { sequenceEnrollmentId: route.sequenceEnrollmentId },
+        now,
+        observationId: observation.observationId,
+        observationState:
+          observation.applicationState === "applied" ? "applied" : "pending",
+      },
+    );
+    if (reduction.outcome === "rejected") {
+      const outcome = await failDelivery(
+        database,
+        delivery,
+        now,
+        reduction.errorCode,
+        reduction.permanent,
+      );
+      return {
+        reasonCode: reduction.errorCode,
+        summary:
+          outcome === "claim_lost"
+            ? "claimLost"
+            : outcome === "dead_lettered"
+              ? "deadLettered"
+              : "retried",
+      };
+    }
+    if (reduction.outcome === "pending_consumer") {
+      const outcome = await failDelivery(
+        database,
+        delivery,
+        now,
+        reduction.reasonCode,
+        false,
+      );
+      return {
+        reasonCode: reduction.reasonCode,
+        summary:
+          outcome === "claim_lost"
+            ? "claimLost"
+            : outcome === "dead_lettered"
+              ? "deadLettered"
+              : "retried",
+      };
+    }
   }
 
   // A durable observation whose reducer is not ready must remain claimable.

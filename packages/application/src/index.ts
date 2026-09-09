@@ -1091,6 +1091,25 @@ export {
   type SendingObservationRoute,
 } from "./sending/observation-router.ts";
 export {
+  applyHardBounceObservation,
+  createHardBounceFactHandler,
+  parseHardBounceEvidenceResult,
+  parseSendingObservationApplicationResult,
+  type HardBounceEvidenceResult,
+  type HardBounceEvidenceStore,
+  type HardBounceFactDependencies,
+  type MarkSendingObservationAppliedCommand,
+  type RecordedHardBounceEvidence,
+  type RecordHardBounceEvidenceCommand,
+  type SendingObservationApplicationResult,
+  type SendingObservationMarkerStore,
+} from "./sending/bounce-application.ts";
+export {
+  applySpamComplaintObservation,
+  createSpamComplaintFactHandler,
+  sendingComplaintCapability,
+} from "./sending/complaint-application.ts";
+export {
   invalidateContactMethodForBounce,
   parseContactInvalidationResult,
   parseInvalidateContactMethodForBounceCommand,

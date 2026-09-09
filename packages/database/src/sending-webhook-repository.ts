@@ -1,7 +1,9 @@
 import type {
+  HardBounceEvidenceStore,
   SendingFactStore,
   SendingIdentityResolution,
   SendingObservationKind,
+  SendingObservationMarkerStore,
 } from "@provena/application";
 import type { SendingEnrollmentStatus } from "@provena/domain";
 
@@ -39,7 +41,8 @@ export type ClaimedSendingWebhook = Readonly<{
 
 export type SendingWebhookFinalizationOutcome = "claim_lost" | "finalized";
 
-export interface SendingWebhookStore {
+export interface SendingWebhookStore
+  extends HardBounceEvidenceStore, SendingObservationMarkerStore {
   readonly acceptInstantlyWebhook: (
     request: Readonly<{
       authenticatedAt: Date;
@@ -88,11 +91,16 @@ export interface SendingWebhookStore {
       correlationId: string;
       evidenceSha256: string;
       kind: SendingObservationKind;
+      observedLeadEmail: string | null;
+      observedMailboxAddress: string | null;
+      observedProviderCampaignId: string | null;
+      observedProvenaEnrollmentId: string | null;
       occurredAt: Date;
       providerConnectionId: string;
       providerResourceId: string | null;
       providerResourceType: "campaign" | "email" | null;
       sequenceEnrollmentId: string | null;
+      stepOrdinal: number | null;
       webhookInboxId: string;
     }>,
   ) => Promise<
@@ -150,6 +158,18 @@ function uuid(value: unknown): string | null {
   return typeof value === "string" && uuidPattern.test(value)
     ? value.toLowerCase()
     : null;
+}
+
+function externalId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim();
+  return normalized.length >= 1 && normalized.length <= 200 ? normalized : null;
+}
+
+function observedEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toLowerCase();
+  return normalized.length >= 3 && normalized.length <= 320 ? normalized : null;
 }
 
 function date(value: unknown): value is Date {
@@ -473,17 +493,44 @@ export function createSendingWebhookRepository(
         input.sequenceEnrollmentId === null
           ? null
           : uuid(input.sequenceEnrollmentId);
+      const observedEnrollmentId =
+        input.observedProvenaEnrollmentId === null
+          ? null
+          : uuid(input.observedProvenaEnrollmentId);
+      const observedCampaignExternalId =
+        input.observedProviderCampaignId === null
+          ? null
+          : externalId(input.observedProviderCampaignId);
+      const observedMailboxAddress =
+        input.observedMailboxAddress === null
+          ? null
+          : observedEmail(input.observedMailboxAddress);
+      const observedLeadEmail =
+        input.observedLeadEmail === null
+          ? null
+          : observedEmail(input.observedLeadEmail);
       if (
         connectionId === null ||
         inboxId === null ||
         correlationId === null ||
         (input.sequenceEnrollmentId !== null && enrollmentId === null) ||
+        (input.observedProvenaEnrollmentId !== null &&
+          observedEnrollmentId === null) ||
+        (input.observedProviderCampaignId !== null &&
+          observedCampaignExternalId === null) ||
+        (input.observedMailboxAddress !== null &&
+          observedMailboxAddress === null) ||
+        (input.observedLeadEmail !== null && observedLeadEmail === null) ||
         !shaPattern.test(input.evidenceSha256) ||
         !date(input.occurredAt) ||
         (input.conflictReason !== null &&
           input.conflictReason !== "sending_identity_conflict") ||
         (input.providerResourceType === null) !==
-          (input.providerResourceId === null)
+          (input.providerResourceId === null) ||
+        (input.stepOrdinal !== null &&
+          (!Number.isInteger(input.stepOrdinal) ||
+            input.stepOrdinal < 0 ||
+            input.stepOrdinal > 10_000))
       ) {
         throw createError("invalid_input");
       }
@@ -507,7 +554,12 @@ export function createSendingWebhookRepository(
           ${input.evidenceSha256}::pg_catalog.text,
           ${enrollmentId}::pg_catalog.uuid,
           ${input.conflictReason}::pg_catalog.text,
-          ${correlationId}::pg_catalog.uuid
+          ${correlationId}::pg_catalog.uuid,
+          ${input.stepOrdinal}::pg_catalog.int4,
+          ${observedCampaignExternalId}::pg_catalog.text,
+          ${observedMailboxAddress}::pg_catalog.text,
+          ${observedLeadEmail}::pg_catalog.text,
+          ${observedEnrollmentId}::pg_catalog.uuid
         ) as recorded
       `,
       );
@@ -536,6 +588,108 @@ export function createSendingWebhookRepository(
         outcome: row.outcome as
           "attribution_pending" | "conflict" | "duplicate" | "recorded",
       });
+    },
+
+    async recordHardBounceEvidence(
+      input: Parameters<SendingWebhookStore["recordHardBounceEvidence"]>[0],
+    ) {
+      const observationId = uuid(input.observationId);
+      const correlationId = uuid(input.correlationId);
+      if (observationId === null || correlationId === null) {
+        throw createError("invalid_input");
+      }
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select
+          recorded.outcome,
+          recorded.delivery_event_id::text as "deliveryEventId",
+          recorded.contact_method_id::text as "contactMethodId",
+          recorded.campaign_membership_id::text as "campaignMembershipId",
+          recorded.sequence_enrollment_id::text as "sequenceEnrollmentId",
+          to_char(recorded.observed_at at time zone 'UTC',
+            'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "observedAt"
+        from private.record_hard_bounce(
+          ${observationId}::pg_catalog.uuid,
+          ${correlationId}::pg_catalog.uuid
+        ) as recorded
+      `,
+      );
+      const row = oneRow(rows, createError);
+      if (
+        row.outcome === "execution_unresolved" ||
+        row.outcome === "message_unresolved" ||
+        row.outcome === "not_found" ||
+        row.outcome === "observation_mismatch" ||
+        row.outcome === "severity_unestablished"
+      ) {
+        return Object.freeze({ outcome: row.outcome });
+      }
+      const deliveryEventId = uuid(row.deliveryEventId);
+      const contactMethodId = uuid(row.contactMethodId);
+      const campaignMembershipId = uuid(row.campaignMembershipId);
+      const sequenceEnrollmentId = uuid(row.sequenceEnrollmentId);
+      const observedAt = row.observedAt;
+      const observedAtDate =
+        typeof observedAt === "string" ? new Date(observedAt) : null;
+      if (
+        (row.outcome !== "recorded" && row.outcome !== "duplicate") ||
+        deliveryEventId === null ||
+        contactMethodId === null ||
+        campaignMembershipId === null ||
+        sequenceEnrollmentId === null ||
+        observedAtDate === null ||
+        !date(observedAtDate) ||
+        observedAtDate.toISOString() !== observedAt
+      ) {
+        throw createError("invalid_result");
+      }
+      return Object.freeze({
+        campaignMembershipId,
+        contactMethodId,
+        deliveryEventId,
+        observedAt,
+        outcome: row.outcome,
+        sequenceEnrollmentId,
+      });
+    },
+
+    async markSendingObservationApplied(
+      input: Parameters<
+        SendingWebhookStore["markSendingObservationApplied"]
+      >[0],
+    ) {
+      const observationId = uuid(input.observationId);
+      const now = new Date(input.now);
+      if (
+        observationId === null ||
+        !date(now) ||
+        now.toISOString() !== input.now
+      ) {
+        throw createError("invalid_input");
+      }
+      const rows = await query(
+        execute,
+        createError,
+        () => execute`
+        select marked.outcome
+        from private.mark_sending_observation_applied(
+          ${observationId}::pg_catalog.uuid,
+          ${now}::pg_catalog.timestamptz
+        ) as marked
+      `,
+      );
+      const row = oneRow(rows, createError);
+      if (
+        row.outcome !== "applied" &&
+        row.outcome !== "already_applied" &&
+        row.outcome !== "not_applicable" &&
+        row.outcome !== "not_found"
+      ) {
+        throw createError("invalid_result");
+      }
+      return Object.freeze({ outcome: row.outcome });
     },
 
     async loadSendSnapshot(

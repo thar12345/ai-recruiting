@@ -11,13 +11,17 @@ const claimToken = "66666666-6666-4666-8666-666666666666";
 const enrollmentId = "77777777-7777-4777-8777-777777777777";
 const campaignId = "88888888-8888-4888-8888-888888888888";
 const observationId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const deliveryEventId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const contactMethodId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const membershipId = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
 const messageId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const executionId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 const versionId = "12121212-1212-4212-8212-121212121212";
 const now = new Date("2026-09-09T08:00:00Z");
 
 function executor() {
-  return vi.fn(async (strings: TemplateStringsArray) => {
+  return vi.fn(async (strings: TemplateStringsArray, ..._values: unknown[]) => {
+    void _values;
     const sql = strings.join("?");
     if (sql.includes("private.has_instantly_webhook_connection")) {
       return [{ exists: true }];
@@ -67,6 +71,18 @@ function executor() {
           applicationState: "pending",
           observationId,
           outcome: "recorded",
+        },
+      ];
+    }
+    if (sql.includes("private.record_hard_bounce")) {
+      return [
+        {
+          campaignMembershipId: membershipId,
+          contactMethodId,
+          deliveryEventId,
+          observedAt: "2026-09-09T08:00:00.000Z",
+          outcome: "recorded",
+          sequenceEnrollmentId: enrollmentId,
         },
       ];
     }
@@ -186,17 +202,59 @@ describe("sending webhook repository", () => {
         correlationId,
         evidenceSha256: "c".repeat(64),
         kind: "send",
+        observedLeadEmail: "candidate@example.com",
+        observedMailboxAddress: "sender@example.com",
+        observedProviderCampaignId: campaignId,
+        observedProvenaEnrollmentId: enrollmentId,
         occurredAt: now,
         providerConnectionId: connectionId,
         providerResourceId: campaignId,
         providerResourceType: "campaign",
         sequenceEnrollmentId: enrollmentId,
+        stepOrdinal: 2,
         webhookInboxId: inboxId,
       }),
     ).resolves.toMatchObject({
       applicationState: "pending",
       outcome: "recorded",
     });
+    const observationCall = execute.mock.calls.find(([strings]) =>
+      strings.join("?").includes("private.record_sending_observation"),
+    );
+    expect(observationCall?.slice(1)).toEqual([
+      connectionId,
+      "send",
+      inboxId,
+      "campaign",
+      campaignId,
+      now,
+      null,
+      "c".repeat(64),
+      enrollmentId,
+      null,
+      correlationId,
+      2,
+      campaignId,
+      "sender@example.com",
+      "candidate@example.com",
+      enrollmentId,
+    ]);
+    await expect(
+      repository.recordHardBounceEvidence({ correlationId, observationId }),
+    ).resolves.toEqual({
+      campaignMembershipId: membershipId,
+      contactMethodId,
+      deliveryEventId,
+      observedAt: "2026-09-09T08:00:00.000Z",
+      outcome: "recorded",
+      sequenceEnrollmentId: enrollmentId,
+    });
+    await expect(
+      repository.markSendingObservationApplied({
+        now: "2026-09-09T08:00:00.000Z",
+        observationId,
+      }),
+    ).resolves.toEqual({ outcome: "applied" });
 
     await expect(repository.loadSendSnapshot(enrollmentId)).resolves.toEqual({
       candidates: [],
@@ -271,7 +329,7 @@ describe("sending webhook repository", () => {
     await expect(
       repository.redactExpiredSendingWebhookPayloads({ batchSize: 250, now }),
     ).resolves.toBe(2);
-    expect(execute).toHaveBeenCalledTimes(14);
+    expect(execute).toHaveBeenCalledTimes(16);
     const redactionSql = execute.mock.calls
       .map(([strings]) =>
         (strings as unknown as TemplateStringsArray).join("?"),
@@ -313,5 +371,50 @@ describe("sending webhook repository", () => {
       }),
     ).rejects.toMatchObject({ code: "invalid_input" });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("normalizes nullable refusal columns to the exact application contract", async () => {
+    const execute = vi.fn(async () => [
+      {
+        campaignMembershipId: null,
+        contactMethodId: null,
+        deliveryEventId: null,
+        observedAt: "2026-09-09T08:00:00.000Z",
+        outcome: "message_unresolved",
+        sequenceEnrollmentId: enrollmentId,
+      },
+    ]);
+    const repository = createSendingWebhookRepository(execute);
+
+    await expect(
+      repository.recordHardBounceEvidence({ correlationId, observationId }),
+    ).resolves.toEqual({ outcome: "message_unresolved" });
+  });
+
+  it("fails closed on malformed recorded bounce evidence and marker outcomes", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          campaignMembershipId: membershipId,
+          contactMethodId: null,
+          deliveryEventId,
+          observedAt: "2026-09-09T08:00:00.000Z",
+          outcome: "recorded",
+          sequenceEnrollmentId: enrollmentId,
+        },
+      ])
+      .mockResolvedValueOnce([{ outcome: "pending" }]);
+    const repository = createSendingWebhookRepository(execute);
+
+    await expect(
+      repository.recordHardBounceEvidence({ correlationId, observationId }),
+    ).rejects.toMatchObject({ code: "invalid_result" });
+    await expect(
+      repository.markSendingObservationApplied({
+        now: "2026-09-09T08:00:00.000Z",
+        observationId,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_result" });
   });
 });

@@ -413,6 +413,8 @@ function databaseHandle(
     findSendingEnrollment: vi.fn(),
     hasInstantlyWebhookConnection: vi.fn().mockResolvedValue(false),
     recordSendingObservation: vi.fn(),
+    recordHardBounceEvidence: vi.fn(),
+    markSendingObservationApplied: vi.fn(),
     recordSendingWebhookFailure: vi.fn(),
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue([]),
     loadSendSnapshot: vi.fn().mockResolvedValue(null),

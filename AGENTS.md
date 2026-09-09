@@ -342,7 +342,13 @@ exists, and `app.reply_classification_handoffs` holds one durable reply identity
 whose acknowledgement is scoped to the exact dispatch generation.
 `private.record_reply` writes the inbound message, the reply and its pending
 handoff with one identifiers-only event, atomically. The processor composes the
-SND-12 send and per-lead-completion reducers over worker-only database adapters.
+SND-12 send and per-lead-completion reducers and the hard-bounce reducer over
+worker-only database adapters. For a hard bounce,
+exact provider or frozen-step evidence attributes the message and execution,
+while ambiguous attribution remains pending for bounded transport retry. An
+attributable hard bounce globally invalidates that contact method through the
+Contact Enrichment command; selection/status mismatch preserves that safety
+change and adds deduplicated operator evidence. It creates no suppression.
 A send records its outbound message, first-send fact and authorized-day ledger
 count without reopening lifecycle. Completion requires attributed send evidence
 for every actual step in the enrollment's immutable version and an active,
@@ -362,6 +368,10 @@ pending immutable observation before its registered reducer runs; unsupported
 fact kinds remain pending for their owning slices;
 informational and unknown facts finalize inert without the generic unknown-type
 task, while unmatched identity creates content-free operator evidence. The
+hard-bounce consumer retries unresolved attribution before transport
+finalization and dead-letters with operator evidence when the bounded budget is
+spent. It preserves exact serialized campaign-step evidence and never chooses
+among multiple messages or executions by timestamp. The
 authenticated intake latches the first non-secret workspace identifier on the
 connection, and `redact-webhook-payloads-v1` replaces expired raw payloads with
 a content-free marker in bounded hourly batches. Each processed delivery emits
