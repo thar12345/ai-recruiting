@@ -311,7 +311,7 @@ async function verifyRegisteredFunctions(): Promise<void> {
   while (Date.now() < deadline) {
     const functions = registeredFunctions(
       await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=29`,
+        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=${expectedFunctions.length}`,
       ),
     );
     if (
