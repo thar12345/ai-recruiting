@@ -183,7 +183,7 @@ export interface SendingCampaignPort {
     input: Readonly<{ campaignId: string; leads: readonly SendingLeadInput[] }>,
     context: ProviderCallContext,
     /** Called after local validation and immediately before the provider SDK. */
-    dispatchBoundary?: SendingDispatchBoundary,
+    dispatchBoundary: SendingDispatchBoundary,
   ): Promise<SendingCampaignResult<SendingLeadAddReceipt>>;
   listLeads(
     request: SendingPageRequest &

@@ -670,6 +670,54 @@ describe("runOrderedLeadsAdd", () => {
       },
     );
 
+    it.each([
+      ["conflict", true, "conflict"],
+      ["invalid_request", true, "invalid_request"],
+      ["permanent", true, "permanent"],
+      ["unauthorized", true, "unauthorized"],
+      ["unknown", true, "unknown"],
+      ["rate_limited", false, "unknown"],
+      ["transient", false, "unknown"],
+    ] as const)(
+      "fails closed for contradictory %s/retryable=%s provider evidence",
+      async (kind, retryable, terminalKind) => {
+        const store = createFakeReleaseStore({
+          batches: [batch({ batchId: "batch-one" })],
+        });
+        const provider = createFakeSendingCampaign({
+          addLeads: [
+            {
+              interrupt: null,
+              result: {
+                outcome: "rejected",
+                errorCode: `provider_inconsistent_${kind}`,
+                kind,
+                retryable,
+              },
+            },
+          ],
+        });
+
+        expect(
+          await runOrderedLeadsAdd(
+            { store: store.store, provider: provider.port },
+            command,
+            clock,
+          ),
+        ).toMatchObject({
+          outcome: "refused_by_provider",
+          retryable: false,
+        });
+        expect(store.callsTo("retryLeadsAddControl")).toHaveLength(0);
+        expect(
+          store.callsTo("settleTerminalLeadsAddFailure")[0]?.detail,
+        ).toEqual({
+          errorCode: `provider_inconsistent_${kind}`,
+          kind: terminalKind,
+        });
+      },
+    );
+
     it("does not relabel a terminal-settlement failure as provider ambiguity", async () => {
       const store = createFakeReleaseStore({
         batches: [batch({ batchId: "batch-one" })],

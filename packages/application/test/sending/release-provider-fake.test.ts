@@ -31,6 +31,7 @@ const leads = [
     lastName: null,
   },
 ];
+const markDispatched = async () => ({ outcome: "marked" as const });
 
 /**
  * The harness is an instrument, so it is tested on cases whose answer is known
@@ -47,6 +48,7 @@ describe("fake sending campaign", () => {
       fake.port.addLeads(
         { campaignId: "provider-campaign-one", leads },
         context,
+        markDispatched,
       ),
     ).resolves.toEqual({
       outcome: "not_dispatched",
@@ -65,7 +67,11 @@ describe("fake sending campaign", () => {
     });
 
     const failure = await fake.port
-      .addLeads({ campaignId: "provider-campaign-one", leads }, context)
+      .addLeads(
+        { campaignId: "provider-campaign-one", leads },
+        context,
+        markDispatched,
+      )
       .catch((cause: unknown) => cause);
 
     expect(failure).toBeInstanceOf(FakeSendingCallError);
@@ -83,7 +89,11 @@ describe("fake sending campaign", () => {
     });
     const call = (fake: ReturnType<typeof createFakeSendingCampaign>) =>
       fake.port
-        .addLeads({ campaignId: "provider-campaign-one", leads }, context)
+        .addLeads(
+          { campaignId: "provider-campaign-one", leads },
+          context,
+          markDispatched,
+        )
         .catch(() => undefined);
 
     await Promise.all([call(before), call(after)]);
@@ -105,6 +115,7 @@ describe("fake sending campaign", () => {
     const result = await fake.port.addLeads(
       { campaignId: "provider-campaign-one", leads },
       context,
+      markDispatched,
     );
     order.push("resolved");
 
@@ -126,10 +137,18 @@ describe("fake sending campaign", () => {
     });
 
     await lost.port
-      .addLeads({ campaignId: "provider-campaign-one", leads }, context)
+      .addLeads(
+        { campaignId: "provider-campaign-one", leads },
+        context,
+        markDispatched,
+      )
       .catch(() => undefined);
     await never.port
-      .addLeads({ campaignId: "provider-campaign-one", leads }, context)
+      .addLeads(
+        { campaignId: "provider-campaign-one", leads },
+        context,
+        markDispatched,
+      )
       .catch(() => undefined);
 
     // Suppression committed while a call is in flight must still land for the
@@ -145,6 +164,7 @@ describe("fake sending campaign", () => {
     await fake.port.addLeads(
       { campaignId: "provider-campaign-one", leads },
       context,
+      markDispatched,
     );
 
     expect(fake.dispatchesTo("addLeads")[0]).toEqual({
@@ -167,9 +187,14 @@ describe("fake sending campaign", () => {
     const first = await fake.port.addLeads(
       { campaignId: "provider-campaign-one", leads },
       context,
+      markDispatched,
     );
     const second = await fake.port
-      .addLeads({ campaignId: "provider-campaign-one", leads }, context)
+      .addLeads(
+        { campaignId: "provider-campaign-one", leads },
+        context,
+        markDispatched,
+      )
       .catch((cause: unknown) => cause);
 
     expect(first.outcome).toBe("accepted");
@@ -187,12 +212,14 @@ describe("fake sending campaign", () => {
     await fake.port.addLeads(
       { campaignId: "provider-campaign-one", leads },
       context,
+      markDispatched,
     );
 
     await expect(
       fake.port.addLeads(
         { campaignId: "provider-campaign-one", leads },
         context,
+        markDispatched,
       ),
     ).rejects.toThrow(/no scripted addLeads call at index 1/);
     expect(fake.dispatchesTo("addLeads")).toHaveLength(1);

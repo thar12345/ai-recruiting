@@ -91,10 +91,23 @@ type TerminalProviderErrorKind = Exclude<
   "rate_limited" | "transient"
 >;
 
-function terminalProviderErrorKind(
+type ProviderRejectionDecision =
+  | Readonly<{ retryable: true }>
+  | Readonly<{ retryable: false; terminalKind: TerminalProviderErrorKind }>;
+
+function providerRejectionDecision(
   kind: ProviderErrorKind,
-): TerminalProviderErrorKind {
-  return kind === "rate_limited" || kind === "transient" ? "unknown" : kind;
+  declaredRetryable: boolean,
+): ProviderRejectionDecision {
+  const canonicallyRetryable = kind === "rate_limited" || kind === "transient";
+  if (canonicallyRetryable && declaredRetryable) return { retryable: true };
+
+  // A contradictory adapter answer never opens the retry door. Preserve a
+  // terminal kind where one exists; retry-only kinds fail closed as unknown.
+  return {
+    retryable: false,
+    terminalKind: canonicallyRetryable ? "unknown" : kind,
+  };
 }
 
 function unsettled(batch: FrozenReleaseBatch): readonly FrozenReleaseMember[] {
@@ -328,7 +341,8 @@ export async function runOrderedLeadsAdd(
       };
     }
     if (added.outcome === "rejected") {
-      if (!added.retryable) {
+      const rejection = providerRejectionDecision(added.kind, added.retryable);
+      if (!rejection.retryable) {
         const terminal = await ports.store.settleTerminalLeadsAddFailure({
           requestId: command.controlRequestId,
           ownerToken: claim.ownerToken,
@@ -337,7 +351,7 @@ export async function runOrderedLeadsAdd(
           effectGeneration: claim.effectGeneration,
           releaseBatchId: batch.batchId,
           errorCode: added.errorCode,
-          kind: terminalProviderErrorKind(added.kind),
+          kind: rejection.terminalKind,
         });
         if (terminal.outcome !== "settled")
           return {
@@ -346,7 +360,7 @@ export async function runOrderedLeadsAdd(
             reason: `terminal_settlement_${terminal.outcome}`,
           };
       }
-      if (added.retryable) {
+      if (rejection.retryable) {
         const released = await ports.store.retryLeadsAddControl({
           requestId: command.controlRequestId,
           ownerToken: claim.ownerToken,
@@ -365,7 +379,7 @@ export async function runOrderedLeadsAdd(
         outcome: "refused_by_provider",
         batchId: batch.batchId,
         errorCode: added.errorCode,
-        retryable: added.retryable,
+        retryable: rejection.retryable,
       };
     }
 

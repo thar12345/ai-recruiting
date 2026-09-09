@@ -206,9 +206,14 @@ export function createFakeSendingCampaign(
         leads: readonly SendingLeadInput[];
       }>,
       context: Readonly<{ correlationId: string; idempotencyKey: string }>,
-      dispatchBoundary?: SendingDispatchBoundary,
-    ) =>
-      perform(
+      dispatchBoundary: SendingDispatchBoundary,
+    ) => {
+      if (typeof dispatchBoundary !== "function")
+        return Promise.resolve({
+          outcome: "not_dispatched" as const,
+          reasonCode: "dispatch_boundary_required",
+        });
+      return perform(
         {
           method: "addLeads",
           campaignId: input.campaignId,
@@ -218,7 +223,8 @@ export function createFakeSendingCampaign(
         },
         script.addLeads,
         dispatchBoundary,
-      ),
+      );
+    },
     listLeads: (
       request: Readonly<{ campaignId: string; emails: readonly string[] }>,
       context: Readonly<{ correlationId: string; idempotencyKey: string }>,

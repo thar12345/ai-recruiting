@@ -78,6 +78,7 @@ const MAIL_PAGE = {
   createdFrom: FROM,
   createdThrough: THROUGH,
 };
+const markDispatched = async () => ({ outcome: "marked" as const });
 function campaign(overrides: Record<string, unknown> = {}) {
   return {
     id: CAMPAIGN,
@@ -362,6 +363,23 @@ describe("campaign-scoped lead contracts", () => {
       },
     ],
   };
+  it("cannot perform a lead mutation without a durable dispatch boundary", async () => {
+    const h = harness(() =>
+      jsonResponse({
+        status: "success",
+        total_sent: 1,
+        leads_uploaded: 1,
+        skipped_count: 0,
+      }),
+    );
+
+    // @ts-expect-error The mutation contract requires the durable boundary.
+    expect(await h.adapter.addLeads(INPUT, context())).toEqual({
+      outcome: "not_dispatched",
+      reasonCode: "dispatch_boundary_required",
+    });
+    expect(h.requests).toHaveLength(0);
+  });
   it("validates locally before crossing the durable dispatch boundary", async () => {
     const h = harness(() => jsonResponse({}));
     const boundary = vi.fn(async () => ({ outcome: "marked" as const }));
@@ -465,6 +483,7 @@ describe("campaign-scoped lead contracts", () => {
             ],
           },
           context(),
+          markDispatched,
         ),
       ).toMatchObject({
         outcome: "rejected",
@@ -498,6 +517,7 @@ describe("campaign-scoped lead contracts", () => {
             ],
           },
           context(),
+          markDispatched,
         ),
       ).toMatchObject({ outcome: "accepted" });
       expect(h.requests[0]?.body).toMatchObject({
@@ -514,7 +534,9 @@ describe("campaign-scoped lead contracts", () => {
         skipped_count: 1,
       }),
     );
-    expect(await h.adapter.addLeads(INPUT, context())).toMatchObject({
+    expect(
+      await h.adapter.addLeads(INPUT, context(), markDispatched),
+    ).toMatchObject({
       outcome: "ambiguous",
     });
     expect(
@@ -531,6 +553,7 @@ describe("campaign-scoped lead contracts", () => {
           ],
         },
         context(),
+        markDispatched,
       ),
     ).toMatchObject({
       outcome: "rejected",
@@ -547,7 +570,7 @@ describe("campaign-scoped lead contracts", () => {
         skipped_count: 0,
       }),
     );
-    expect(await h.adapter.addLeads(INPUT, context())).toEqual({
+    expect(await h.adapter.addLeads(INPUT, context(), markDispatched)).toEqual({
       outcome: "accepted",
       value: { requested: 1, uploaded: 1, skipped: 0, created: [] },
     });
@@ -579,6 +602,7 @@ describe("campaign-scoped lead contracts", () => {
       await harness(() => jsonResponse(valid)).adapter.addLeads(
         INPUT,
         context(),
+        markDispatched,
       ),
     ).toMatchObject({
       outcome: "accepted",
@@ -590,7 +614,7 @@ describe("campaign-scoped lead contracts", () => {
           ...valid,
           created_leads: [{ id: LEAD, email: EMAIL, index: 1 }],
         }),
-      ).adapter.addLeads(INPUT, context()),
+      ).adapter.addLeads(INPUT, context(), markDispatched),
     ).toMatchObject({ outcome: "ambiguous" });
   });
   it.each([

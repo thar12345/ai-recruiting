@@ -138,6 +138,11 @@ export function createLeadOperations(
 > {
   return {
     addLeads: (input, context, dispatchBoundary) => {
+      if (typeof dispatchBoundary !== "function")
+        return Promise.resolve({
+          outcome: "not_dispatched" as const,
+          reasonCode: "dispatch_boundary_required",
+        });
       const parsed = addLeadsRequest.safeParse(input);
       if (!parsed.success)
         return Promise.resolve({
