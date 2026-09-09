@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 
@@ -246,6 +246,20 @@ async function seed(
     ],
   );
   await owner.query(
+    `insert into app.sending_address_ownership(
+       sending_inbox_id,company_id,normalized_email,person_id,
+       provider_campaign_id,sequence_enrollment_id,claimed_at)
+     values($1,$2,private.normalize_email($3),$4,$5,$6,now())`,
+    [
+      id.inbox,
+      id.company,
+      address,
+      id.person,
+      id.providerCampaign,
+      id.enrollment,
+    ],
+  );
+  await owner.query(
     `insert into app.sequence_step_executions(
        id,sequence_enrollment_id,campaign_version_id,provider_connection_id,
        channel,candidacy_id,campaign_step_id,status,scheduled_for,attempt_number)
@@ -267,26 +281,30 @@ async function seed(
   await owner.query("set role provena_worker");
   const observations = await Promise.all(
     ["a", "b"].map(async (suffix) => {
+      const occurredAt = new Date();
       const result = await owner.query<{ observation_id: string }>(
         `select observation_id from private.record_sending_observation(
-           $1,'send','reconcile',null,'email',$2,now(),now(),$3,$4,null,$5)`,
+           $1,'send','reconcile',null,'email',$2,$6,$6,$3,$4,null,$5)`,
         [
           connectionId,
           `snd12-history-${suffix}-${id.enrollment}`,
-          suffix.repeat(64),
+          createHash("sha256")
+            .update(`${suffix}:${id.enrollment}`)
+            .digest("hex"),
           id.enrollment,
           id.correlation,
+          occurredAt,
         ],
       );
       const observationId = result.rows[0]?.observation_id;
       assert(observationId !== undefined);
-      const sent = await owner.query<{ message_id: string }>(
-        `select message_id from private.record_send_confirmed(
-           $1,$2,null,null,null,now(),null,$3)`,
-        [id.enrollment, observationId, id.correlation],
+      const sent = await owner.query<{ message_id: string; outcome: string }>(
+        `select outcome,message_id from private.record_send_confirmed(
+           $1,$2,null,null,null,$3,null,$4)`,
+        [id.enrollment, observationId, occurredAt, id.correlation],
       );
       const messageId = sent.rows[0]?.message_id;
-      assert(messageId !== undefined);
+      assert(typeof messageId === "string", sent.rows[0]?.outcome);
       return { messageId, observationId };
     }),
   );

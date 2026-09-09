@@ -51,6 +51,7 @@ async function main(): Promise<void> {
       "membership",
       "domain",
       "inbox",
+      "mapping",
       "providerCampaign",
       "enrollment",
       "observation",
@@ -58,6 +59,8 @@ async function main(): Promise<void> {
   ) as Readonly<Record<string, string>>;
   const leadEmail = `reply-${reply.person}@example.test`;
   const mailboxAddress = `sender@reply-${reply.domain}.example.test`;
+  const providerCampaignExternalId = `snd14-campaign-${reply.providerCampaign}`;
+  const replyOccurredAt = new Date();
 
   await Promise.all([owner.connect(), workerA.connect(), workerB.connect()]);
   try {
@@ -189,8 +192,20 @@ async function main(): Promise<void> {
       [reply.inbox, reply.domain, reply.company, mailboxAddress, connectionId],
     );
     await owner.query(
+      `insert into app.provider_object_mappings(id,provider_connection_id,
+       object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at)
+       values($1,$2,'campaign','provider_campaign',$3,$4,'{}',now())`,
+      [
+        reply.mapping,
+        connectionId,
+        reply.providerCampaign,
+        providerCampaignExternalId,
+      ],
+    );
+    await owner.query(
       `insert into app.provider_campaigns(id,campaign_id,role_id,company_id,
-       sending_inbox_id,provider_connection_id) values($1,$2,$3,$4,$5,$6)`,
+       sending_inbox_id,provider_connection_id,provider_mapping_id)
+       values($1,$2,$3,$4,$5,$6,$7)`,
       [
         reply.providerCampaign,
         reply.campaign,
@@ -198,6 +213,7 @@ async function main(): Promise<void> {
         reply.company,
         reply.inbox,
         connectionId,
+        reply.mapping,
       ],
     );
     await owner.query(
@@ -234,9 +250,20 @@ async function main(): Promise<void> {
     await owner.query(
       `insert into app.sending_observations(id,provider_connection_id,provider,kind,
        source,occurred_at,evidence_sha256,association_state,sequence_enrollment_id,
-       application_state,correlation_id) values($1,$2,'instantly','reply','reconcile',
-       now(),repeat('c',64),'attributed',$3,'pending',$4)`,
-      [reply.observation, connectionId, reply.enrollment, correlationId],
+       application_state,correlation_id,observed_provider_campaign_external_id,
+       observed_mailbox_address,observed_lead_email)
+       values($1,$2,'instantly','reply','reconcile',$5,repeat('c',64),'attributed',
+       $3,'pending',$4,$6,$7,$8)`,
+      [
+        reply.observation,
+        connectionId,
+        reply.enrollment,
+        correlationId,
+        replyOccurredAt,
+        providerCampaignExternalId,
+        mailboxAddress,
+        leadEmail,
+      ],
     );
     for (const messageId of messageIds) {
       const conversationId = randomUUID();
@@ -319,7 +346,7 @@ async function main(): Promise<void> {
     const recordPromise = workerA
       .query<{ outcome: string }>(
         `select outcome from private.record_reply(
-       $1,$2,$3,$4,$5,$6,null,null,null,'Synthetic reply',false,null,now(),false,null,$7)`,
+       $1,$2,$3,$4,$5,$6,null,null,null,'Synthetic reply',false,null,$8,false,null,$7)`,
         [
           reply.enrollment,
           reply.observation,
@@ -328,6 +355,7 @@ async function main(): Promise<void> {
           leadEmail,
           mailboxAddress,
           correlationId,
+          replyOccurredAt,
         ],
       )
       .then(
