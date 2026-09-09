@@ -111,12 +111,15 @@ values
   ('slack_channels'),
   ('slack_installations'),
   ('sourcing_endpoint_call_gates'),
+  ('sourcing_evaluation_attempts'),
+  ('sourcing_evaluation_replacement_authorizations'),
   ('sourcing_evaluation_work_items'),
   ('sourcing_provider_attempts'),
   ('sourcing_run_continuations'),
   ('sourcing_run_jobs'),
   ('sourcing_run_results'),
   ('sourcing_runs'),
+  ('sourcing_scoring_cost_policies'),
   ('sourcing_search_profile_references'),
   ('sourcing_search_quarantines'),
   ('sourcing_search_receipt_rows'),
@@ -207,7 +210,11 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
+    where expected.name not in (
+      'strategy_ai_submission_policies',
+      'enrichment_policy',
+      'sourcing_scoring_cost_policies'
+    )
       and not pg_catalog.has_table_privilege(
       'provena_backup',
       relation.oid,
@@ -224,7 +231,11 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
+    where expected.name not in (
+      'strategy_ai_submission_policies',
+      'enrichment_policy',
+      'sourcing_scoring_cost_policies'
+    )
       and not exists (
       select 1
       from pg_catalog.pg_policy as policy
@@ -1641,6 +1652,8 @@ values
   ('role_brain_items'),
   ('role_brain_versions'),
   ('role_target_events'),
+  ('sourcing_evaluation_replacement_authorizations'),
+  ('sourcing_scoring_cost_policies'),
   ('strategy_approvals'),
   ('strategy_content_sources'),
   ('strategy_conversations'),
@@ -1785,7 +1798,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 37 generic immutable guards and the ten accepted custom guards are installed'
+  'exactly 39 generic immutable guards and the ten accepted custom guards are installed'
 );
 
 set role provena_migrator;
