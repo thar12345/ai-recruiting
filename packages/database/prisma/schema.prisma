@@ -1521,6 +1521,7 @@ model messages {
   subject                                                                               String?
   body_text                                                                             String
   body_html                                                                             String?
+  content_availability                                                                  String                     @default("available")
   external_message_id                                                                   String?
   external_parent_message_id                                                            String?
   provider_connection_id                                                                String                     @db.Uuid
@@ -1660,6 +1661,8 @@ model outbox_events {
   provider_campaign_transitions  provider_campaign_transitions[]
   strategy_agent_turns           strategy_agent_turns[]
   strategy_generation_jobs       strategy_generation_jobs[]
+  reply_classification_handoffs  reply_classification_handoffs[] @relation("reply_handoff_current_outbox")
+  reply_handoff_dispatches       reply_handoff_dispatches[]      @relation("reply_handoff_dispatch_outbox")
 
   @@index([status, available_at, created_at], map: "outbox_events_dispatch_idx")
   @@index([lease_expires_at], map: "outbox_events_lease_expires_idx")
@@ -1863,6 +1866,7 @@ model replies {
   close_outcome                 String?
   address_differs               Boolean
   sending_observation_id        String?                        @unique(map: "replies_sending_observation_key", where: raw("(sending_observation_id IS NOT NULL)")) @db.Uuid
+  external_thread_id_evidence   String?
   campaigns                     campaigns?                     @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   ai_runs                       ai_runs?                       @relation(fields: [classifier_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   members                       members?                       @relation(fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -1879,21 +1883,36 @@ model replies {
 }
 
 model reply_classification_handoffs {
-  message_id              String    @id @db.Uuid
-  state                   String    @default("pending")
-  dispatch_attempt        Int       @default(0)
-  dispatch_generation     Int       @default(1)
-  next_retry_at           DateTime? @db.Timestamptz(6)
-  last_error_code         String?
-  acknowledged_at         DateTime? @db.Timestamptz(6)
-  acknowledged_generation Int?
-  published_generation    Int?
-  created_at              DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at              DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  correlation_id          String    @db.Uuid
-  replies                 replies   @relation(fields: [message_id], references: [message_id], onUpdate: NoAction, map: "reply_classification_handoffs_reply_fkey")
+  message_id               String                     @id @db.Uuid
+  state                    String                     @default("pending")
+  dispatch_attempt         Int                        @default(1)
+  dispatch_generation      Int                        @default(1)
+  backfill_count           Int                        @default(0)
+  last_error_code          String?
+  acknowledged_at          DateTime?                  @db.Timestamptz(6)
+  acknowledged_generation  Int?
+  current_outbox_event_id  String                     @db.Uuid
+  created_at               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  correlation_id           String                     @db.Uuid
+  replies                  replies                    @relation(fields: [message_id], references: [message_id], onUpdate: NoAction, map: "reply_classification_handoffs_reply_fkey")
+  current_outbox_event     outbox_events              @relation("reply_handoff_current_outbox", fields: [current_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reply_classification_handoffs_current_outbox_fkey")
+  reply_handoff_dispatches reply_handoff_dispatches[]
 
-  @@index([state, next_retry_at], map: "reply_classification_handoffs_due_idx", where: raw("(state <> 'accepted'::text)"))
+  @@index([state, updated_at, message_id], map: "reply_classification_handoffs_due_idx", where: raw("(state <> 'accepted'::text)"))
+  @@schema("app")
+}
+
+model reply_handoff_dispatches {
+  message_id                    String                        @db.Uuid
+  dispatch_generation           Int
+  outbox_event_id               String                        @unique(map: "reply_handoff_dispatches_outbox_key") @db.Uuid
+  created_at                    DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  reply_classification_handoffs reply_classification_handoffs @relation(fields: [message_id], references: [message_id], onDelete: Restrict, onUpdate: NoAction, map: "reply_handoff_dispatches_handoff_fkey")
+  outbox_events                 outbox_events                 @relation("reply_handoff_dispatch_outbox", fields: [outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reply_handoff_dispatches_outbox_fkey")
+
+  @@id([message_id, dispatch_generation], map: "reply_handoff_dispatches_pkey")
+  @@index([created_at, message_id, dispatch_generation], map: "reply_handoff_dispatches_created_idx")
   @@schema("app")
 }
 

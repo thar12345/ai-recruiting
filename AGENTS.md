@@ -331,8 +331,10 @@ whose acknowledgement is scoped to the exact dispatch generation.
 handoff with one identifiers-only event, atomically. The fact reducers are
 stored contracts; the processor calls only the reply and unattributed-inbound
 reducers. Matched replies stop applicable Sending work in the same transaction,
-while unmatched replies become durable manual-triage evidence without guessing
-an owner. Other fact reducers remain inactive.
+while unmatched replies become ownerless conversations, messages and replies
+with durable pending Triage work, without guessing an owner. Reply content is
+canonical plain text, including sanitised HTML-only input, or an explicit
+unavailable state. Other fact reducers remain inactive.
 
 `POST /api/webhooks/instantly/[connectionPublicId]` is a live workflows route.
 It requires the configured static Instantly bearer, reads at most 64 KiB once,
@@ -342,17 +344,23 @@ IDs-only wake and runs a one-minute recovery scan with global concurrency four,
 eight retries and a five-minute database claim. A known fact is recorded as a
 pending immutable observation for the consumer that owns its reduction;
 informational and unknown facts finalize inert without the generic unknown-type
-task, while unmatched identity creates content-free operator evidence. The
+task, while unmatched identity preserves ownerless content and operator evidence. The
 authenticated intake latches the first non-secret workspace identifier on the
 connection, and `redact-webhook-payloads-v1` replaces expired raw payloads with
 a content-free marker in bounded hourly batches. Each processed delivery emits
 the shared content-free webhook telemetry projection: internal identifiers,
 event type, attempt, outcome and safe reason only. A bounce writes no
 suppression through this path, V1 has no unsubscribe signal, and no webhook
-subscription is created. `dispatch-reply-handoffs-v1` fairly claims at most fifty
-pending reply handoffs per minute and republishes an identifiers-only event
-fenced by dispatch generation; publication never accepts Triage work. Nothing
-here sends email or calls a provider.
+subscription is created. The generic outbox dispatcher is the sole publisher of
+identifiers-only reply handoff generations; publication never accepts Triage
+work. SND-14 exposes worker-only, bounded durable recovery and explicit backfill
+without registering a scheduler. SND-15's sole reconcile schedule owns invoking
+recovery and its reconcile-specific operator alerts. A legitimately published
+prior generation remains acknowledgeable after recovery advances the current
+pointer. Webhook provenance is nullable so later polled replies need not
+fabricate a delivery, mailbox evidence is required for matching, and thread
+evidence remains separately composable for SND-15. Nothing here sends email or
+calls a provider.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;

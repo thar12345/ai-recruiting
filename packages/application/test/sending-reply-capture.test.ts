@@ -153,9 +153,21 @@ describe("captureReply", () => {
     const recordCall = calls.find(({ name }) => name === "recordReply");
     expect(recordCall?.argument).toMatchObject({
       bodyText: "",
+      contentUnavailable: true,
       deliveryId,
       subject: null,
     });
+  });
+
+  it("persists reconcile provenance without fabricating a webhook delivery", async () => {
+    const { calls, port } = store();
+    await captureReply(
+      { alerts: noAlerts, store: port },
+      context({ deliveryId: null }),
+    );
+    expect(
+      calls.find(({ name }) => name === "recordReply")?.argument,
+    ).toMatchObject({ deliveryId: null, observationId });
   });
 
   it("stores a body the provider did supply", async () => {

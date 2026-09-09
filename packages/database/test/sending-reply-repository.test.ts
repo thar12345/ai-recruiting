@@ -7,9 +7,6 @@ const observationId = "22222222-2222-4222-8222-222222222222";
 const deliveryId = "33333333-3333-4333-8333-333333333333";
 const correlationId = "44444444-4444-4444-8444-444444444444";
 const messageId = "55555555-5555-4555-8555-555555555555";
-const companyId = "66666666-6666-4666-8666-666666666666";
-const roleId = "77777777-7777-4777-8777-777777777777";
-const candidacyId = "88888888-8888-4888-8888-888888888888";
 const now = new Date("2026-09-09T12:00:00Z");
 
 describe("sending reply repository", () => {
@@ -28,9 +25,11 @@ describe("sending reply repository", () => {
     await repository.recordReply({
       addressDiffers: false,
       bodyText: "",
+      contentUnavailable: true,
       correlationId,
       deliveryId,
       externalMessageId: null,
+      externalThreadId: null,
       observationId,
       occurredAt: now,
       sequenceEnrollmentId: enrollmentId,
@@ -47,9 +46,11 @@ describe("sending reply repository", () => {
       repository.recordReply({
         addressDiffers: false,
         bodyText: "",
+        contentUnavailable: true,
         correlationId,
         deliveryId,
         externalMessageId: null,
+        externalThreadId: null,
         observationId,
         occurredAt: now,
         sequenceEnrollmentId: enrollmentId,
@@ -58,41 +59,46 @@ describe("sending reply repository", () => {
     ).resolves.toEqual({ outcome: "observation_mismatch" });
   });
 
-  it("maps claimed owner IDs and settles the exact generation", async () => {
-    const execute = vi.fn(async (strings: TemplateStringsArray) => {
-      const sql = strings.join("?");
-      return sql.includes("claim_reply_classification_handoffs")
-        ? [
-            {
-              candidacyId,
-              companyId,
-              correlationId,
-              dispatchAttempt: 1,
-              dispatchGeneration: 2,
-              messageId,
-              roleId,
-            },
-          ]
-        : [{ outcome: "published" }];
-    });
-    const repository = createSendingReplyRepository(execute);
-    await expect(repository.claimDue({ batchSize: 50, now })).resolves.toEqual([
+  it("maps durable recovery generations without requiring owner ids", async () => {
+    const outboxEventId = "99999999-9999-4999-8999-999999999999";
+    const repository = createSendingReplyRepository(
+      vi.fn(async () => [
+        {
+          dispatchGeneration: 3,
+          messageId,
+          outcome: "queued",
+          outboxEventId,
+        },
+      ]),
+    );
+    await expect(
+      repository.recoverDue({ batchSize: 10, now }),
+    ).resolves.toEqual([
       {
-        candidacyId,
-        companyId,
-        correlationId,
-        dispatchAttempt: 1,
-        dispatchGeneration: 2,
+        dispatchGeneration: 3,
         messageId,
-        roleId,
+        outcome: "queued",
+        outboxEventId,
       },
     ]);
-    await repository.settle({
-      dispatchGeneration: 2,
-      messageId,
-      now,
-      outcome: "announced",
+  });
+
+  it("exposes explicit bounded backfill outcomes", async () => {
+    const repository = createSendingReplyRepository(
+      vi.fn(async () => [
+        {
+          dispatchGeneration: 9,
+          outcome: "backfill_budget_exhausted",
+          outboxEventId: null,
+        },
+      ]),
+    );
+    await expect(
+      repository.backfill({ correlationId, messageId, now }),
+    ).resolves.toEqual({
+      dispatchGeneration: 9,
+      outcome: "backfill_budget_exhausted",
+      outboxEventId: null,
     });
-    expect(execute.mock.calls[1]?.slice(1)).toContain(2);
   });
 });

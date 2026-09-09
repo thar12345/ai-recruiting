@@ -162,6 +162,12 @@ export function evaluateReplyAttribution(
 
   const statedMailbox = comparableAddress(evidence.mailboxAddress);
   const ownMailbox = comparableAddress(facts.mailboxAddress);
+  if (statedMailbox === null) {
+    return Object.freeze({
+      decision: "refuse",
+      reasonCode: "reply_identity_incomplete",
+    });
+  }
   if (
     statedMailbox !== null &&
     ownMailbox !== null &&
@@ -217,120 +223,5 @@ export function decideConversationThreadBinding(
     : Object.freeze({ decision: "bind", externalThreadId: trimmed });
 }
 
-const second = 1_000;
-const minute = 60 * second;
-const hour = 60 * minute;
-
-/**
- * Redispatch backoff for a pending Triage handoff.
- *
- * Longer than the webhook inbox's schedule and deliberately so. An unprocessed
- * webhook is latency against work already durable elsewhere; an unacknowledged
- * handoff is work whose consumer does not exist, and retrying that quickly
- * spends a budget to re-announce it to nobody. The tail is an hour because that
- * is roughly how soon a newly deployed Triage should pick up a backlog.
- */
-export const replyHandoffRetryDelaysMs: readonly number[] = Object.freeze([
-  30 * second,
-  2 * minute,
-  10 * minute,
-  30 * minute,
-  hour,
-  hour,
-  hour,
-]);
-
-/**
- * The bound on redispatch attempts. Exhausting it marks the handoff `failed`,
- * which keeps it in the due index rather than removing it: `failed` is a
- * reportable state a later backfill can still pick up, not a discard. Nothing
- * is lost when this is reached — the reply, its message and the handoff row all
- * remain exactly as they were.
- */
-export const replyHandoffMaximumAttempts = 8;
-
-/** The per-run bound on how many handoffs one redispatch pass may claim. */
+/** The per-call bound on durable recovery generations SND-15 may append. */
 export const replyHandoffDispatchBatchSize = 50;
-
-export type ReplyHandoffDispatchPlan =
-  | Readonly<{ attemptCount: number; decision: "retry"; nextRetryAt: Date }>
-  | Readonly<{
-      attemptCount: number;
-      decision: "exhaust";
-      reasonCode: "reply_handoff_attempt_budget_exhausted";
-    }>;
-
-/**
- * Plan the next redispatch of one handoff whose publication failed.
- *
- * Publication failure only. A successful publication is not planned here
- * because it changes nothing: the handoff stays pending until Triage
- * acknowledges the exact generation, and treating a successful publish as
- * progress towards acceptance is the specific mistake this slice must not make.
- */
-export function planReplyHandoffRedispatch(
-  attemptCount: number,
-  now: Date,
-): ReplyHandoffDispatchPlan {
-  // The claim command increments before returning, so attemptCount names the
-  // failed attempt being settled rather than the attempt before it.
-  const delayMs = replyHandoffRetryDelaysMs[attemptCount - 1];
-
-  if (delayMs === undefined || attemptCount >= replyHandoffMaximumAttempts) {
-    return Object.freeze({
-      attemptCount,
-      decision: "exhaust",
-      reasonCode: "reply_handoff_attempt_budget_exhausted",
-    });
-  }
-
-  return Object.freeze({
-    attemptCount,
-    decision: "retry",
-    nextRetryAt: new Date(now.getTime() + delayMs),
-  });
-}
-
-export type ReplyHandoffAcknowledgement = Readonly<{
-  /** The generation Triage is answering for. */
-  acknowledgedGeneration: number;
-  /** The generation the handoff currently stands at. */
-  currentGeneration: number;
-  state: "accepted" | "failed" | "pending";
-}>;
-
-export type ReplyHandoffAcknowledgementDecision =
-  | Readonly<{ decision: "accept" }>
-  | Readonly<{
-      decision: "refuse";
-      reasonCode:
-        "reply_handoff_already_accepted" | "reply_handoff_generation_stale";
-    }>;
-
-/**
- * Decide whether an acknowledgement answers the dispatch it claims to.
- *
- * A late acknowledgement of a superseded generation is history: the consumer
- * answered an announcement that a redispatch has already replaced, and treating
- * it as current would accept work against a generation nobody is waiting on.
- * The database enforces this too; deciding it here as well is what lets the
- * caller report the refusal rather than discover it as an outcome string.
- */
-export function evaluateReplyHandoffAcknowledgement(
-  acknowledgement: ReplyHandoffAcknowledgement,
-): ReplyHandoffAcknowledgementDecision {
-  if (acknowledgement.state === "accepted") {
-    return Object.freeze({
-      decision: "refuse",
-      reasonCode: "reply_handoff_already_accepted",
-    });
-  }
-
-  return acknowledgement.acknowledgedGeneration ===
-    acknowledgement.currentGeneration
-    ? Object.freeze({ decision: "accept" })
-    : Object.freeze({
-        decision: "refuse",
-        reasonCode: "reply_handoff_generation_stale",
-      });
-}

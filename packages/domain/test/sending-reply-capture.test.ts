@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   decideConversationThreadBinding,
   evaluateReplyAttribution,
-  evaluateReplyHandoffAcknowledgement,
-  planReplyHandoffRedispatch,
-  replyHandoffMaximumAttempts,
-  replyHandoffRetryDelaysMs,
   type ReplyEnrollmentFacts,
   type ReplyIdentityEvidence,
 } from "../src/index.js";
@@ -130,10 +126,13 @@ describe("evaluateReplyAttribution", () => {
   });
 
   describe("silence is not disagreement", () => {
-    it("attributes when the provider states no mailbox", () => {
+    it("refuses when the provider states no mailbox", () => {
       expect(
         evaluateReplyAttribution(evidence({ mailboxAddress: null }), facts()),
-      ).toEqual({ addressDiffers: false, decision: "attribute" });
+      ).toEqual({
+        decision: "refuse",
+        reasonCode: "reply_identity_incomplete",
+      });
     });
 
     it("attributes when the provider states no lead identifier", () => {
@@ -237,138 +236,6 @@ describe("decideConversationThreadBinding", () => {
     expect(decideConversationThreadBinding("   ")).toEqual({
       decision: "skip",
       reasonCode: "reply_thread_absent",
-    });
-  });
-});
-
-describe("planReplyHandoffRedispatch", () => {
-  const now = new Date("2026-09-08T12:00:00.000Z");
-
-  it("schedules the first retry at the first configured delay", () => {
-    expect(planReplyHandoffRedispatch(1, now)).toEqual({
-      attemptCount: 1,
-      decision: "retry",
-      nextRetryAt: new Date(now.getTime() + replyHandoffRetryDelaysMs[0]!),
-    });
-  });
-
-  it("walks the configured delays in order", () => {
-    for (const [index, delay] of replyHandoffRetryDelaysMs.entries()) {
-      const attempt = index + 1;
-      const plan = planReplyHandoffRedispatch(attempt, now);
-      expect(plan).toEqual({
-        attemptCount: attempt,
-        decision: "retry",
-        nextRetryAt: new Date(now.getTime() + delay),
-      });
-    }
-  });
-
-  it("exhausts the budget rather than retrying forever", () => {
-    expect(
-      planReplyHandoffRedispatch(replyHandoffMaximumAttempts, now),
-    ).toEqual({
-      attemptCount: replyHandoffMaximumAttempts,
-      decision: "exhaust",
-      reasonCode: "reply_handoff_attempt_budget_exhausted",
-    });
-  });
-
-  it("keeps exhausting once past the budget", () => {
-    expect(
-      planReplyHandoffRedispatch(replyHandoffMaximumAttempts + 5, now).decision,
-    ).toBe("exhaust");
-  });
-
-  it("bounds the delay table by the attempt budget", () => {
-    // If the table ever grew past the budget its tail would be unreachable, and
-    // a delay nobody can schedule reads as a policy that is not in force.
-    expect(replyHandoffRetryDelaysMs.length).toBe(
-      replyHandoffMaximumAttempts - 1,
-    );
-  });
-
-  it("never schedules a retry in the past", () => {
-    for (let attempt = 1; attempt < replyHandoffMaximumAttempts; attempt += 1) {
-      const plan = planReplyHandoffRedispatch(attempt, now);
-      if (plan.decision === "retry") {
-        expect(plan.nextRetryAt.getTime()).toBeGreaterThan(now.getTime());
-      }
-    }
-  });
-});
-
-describe("evaluateReplyHandoffAcknowledgement", () => {
-  it("accepts an acknowledgement of the current generation", () => {
-    expect(
-      evaluateReplyHandoffAcknowledgement({
-        acknowledgedGeneration: 3,
-        currentGeneration: 3,
-        state: "pending",
-      }),
-    ).toEqual({ decision: "accept" });
-  });
-
-  it("accepts an acknowledgement of the current generation while failed", () => {
-    // A handoff whose redispatch budget ran out is still work Triage may answer.
-    expect(
-      evaluateReplyHandoffAcknowledgement({
-        acknowledgedGeneration: 8,
-        currentGeneration: 8,
-        state: "failed",
-      }),
-    ).toEqual({ decision: "accept" });
-  });
-
-  it("refuses an acknowledgement of a superseded generation", () => {
-    expect(
-      evaluateReplyHandoffAcknowledgement({
-        acknowledgedGeneration: 2,
-        currentGeneration: 3,
-        state: "pending",
-      }),
-    ).toEqual({
-      decision: "refuse",
-      reasonCode: "reply_handoff_generation_stale",
-    });
-  });
-
-  it("refuses an acknowledgement running ahead of the dispatch", () => {
-    expect(
-      evaluateReplyHandoffAcknowledgement({
-        acknowledgedGeneration: 4,
-        currentGeneration: 3,
-        state: "pending",
-      }),
-    ).toEqual({
-      decision: "refuse",
-      reasonCode: "reply_handoff_generation_stale",
-    });
-  });
-
-  it("refuses a second acknowledgement of an accepted handoff", () => {
-    expect(
-      evaluateReplyHandoffAcknowledgement({
-        acknowledgedGeneration: 3,
-        currentGeneration: 3,
-        state: "accepted",
-      }),
-    ).toEqual({
-      decision: "refuse",
-      reasonCode: "reply_handoff_already_accepted",
-    });
-  });
-
-  it("reports acceptance before staleness on an accepted handoff", () => {
-    expect(
-      evaluateReplyHandoffAcknowledgement({
-        acknowledgedGeneration: 1,
-        currentGeneration: 9,
-        state: "accepted",
-      }),
-    ).toEqual({
-      decision: "refuse",
-      reasonCode: "reply_handoff_already_accepted",
     });
   });
 });

@@ -144,6 +144,19 @@ describe("M12 observation routing", () => {
     expect(test.findEnrollment).not.toHaveBeenCalled();
   });
 
+  it("refuses a webhook match without mailbox evidence", async () => {
+    const test = router();
+    const result = await test.subject.route(
+      envelope({ eventType: "reply_received", mailboxAddress: null }),
+      context,
+    );
+    expect(result).toMatchObject({
+      associationState: "conflict",
+      kind: "unattributed_inbound",
+      sequenceEnrollmentId: null,
+    });
+  });
+
   it.each([
     ["connection", { providerConnectionId: "connection-2" }],
     ["channel", { channel: "linkedin" }],

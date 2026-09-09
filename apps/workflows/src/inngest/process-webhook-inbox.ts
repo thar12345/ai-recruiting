@@ -16,6 +16,7 @@ import {
   deriveInstantlyDeliveryKey,
   planWebhookFailure,
 } from "@provena/domain";
+import { normalizeReplyContent } from "@provena/integrations/outreach/reply-content";
 import type {
   ClaimedSendingWebhook,
   SendingWebhookStore,
@@ -183,12 +184,24 @@ async function processOne(
   let replyOutcome: "applied" | "unmatched" | null = null;
   let replyReasonCode: string | null = null;
   if (parsed.value.eventType === "reply_received") {
+    const content = normalizeReplyContent(
+      parsed.value.replyText,
+      parsed.value.replyHtml,
+    );
     if (route.kind === "unattributed_inbound") {
       const reduced = await database.recordUnattributedInbound({
+        bodyText: content.bodyText,
         correlationId: delivery.correlationId,
+        contentUnavailable: content.contentUnavailable,
+        externalMessageId: parsed.value.providerEmailId,
+        externalThreadId: parsed.value.providerThreadId,
+        mailboxAddress: parsed.value.mailboxAddress,
         observationId: observation.observationId,
+        occurredAt: parsed.value.occurredAt,
+        senderAddress: parsed.value.replySenderEmail,
+        subject: parsed.value.replySubject,
       });
-      if (reduced !== "recorded") {
+      if (reduced !== "recorded" && reduced !== "duplicate") {
         replyReasonCode = "reply_observation_mismatch";
         await database.raise({
           dedupeKey: `reply_observation_mismatch:${observation.observationId}`,
@@ -227,9 +240,10 @@ async function processOne(
           occurredAt: parsed.value.occurredAt,
           providerConnectionId: delivery.providerConnectionId,
           reply: {
-            bodyText: parsed.value.replyText,
+            bodyText: content.bodyText,
+            contentUnavailable: content.contentUnavailable,
             externalMessageId: parsed.value.providerEmailId,
-            externalThreadId: null,
+            externalThreadId: parsed.value.providerThreadId,
             subject: parsed.value.replySubject,
           },
         },

@@ -86,6 +86,7 @@ const knownEnvelopeSchema = discriminatorSchema.extend({
   lead_email: nullableEmail,
   provena_enrollment_id: nullableUuid,
   step: nullableStep,
+  thread_id: nullableIdentifier,
 });
 const replyEnvelopeSchema = knownEnvelopeSchema.extend({
   email: nullableEmail,
@@ -102,6 +103,7 @@ export type ParsedInstantlyWebhook = Readonly<{
   occurredAtIso: string;
   providerCampaignId: string | null;
   providerEmailId: string | null;
+  providerThreadId: string | null;
   provenaEnrollmentId: string | null;
   replyHtml: string | null;
   replySenderEmail: string | null;
@@ -123,6 +125,7 @@ const emptyEvidence = Object.freeze({
   mailboxAddress: null,
   providerCampaignId: null,
   providerEmailId: null,
+  providerThreadId: null,
   provenaEnrollmentId: null,
   replyHtml: null,
   replySenderEmail: null,
@@ -176,6 +179,7 @@ export function parseInstantlyWebhookPayload(
       occurredAtIso: parsed.data.timestamp.iso,
       providerCampaignId: parsed.data.campaign_id,
       providerEmailId: parsed.data.email_id,
+      providerThreadId: parsed.data.thread_id,
       provenaEnrollmentId: parsed.data.provena_enrollment_id,
       replyHtml: reply?.reply_html ?? null,
       replySenderEmail: reply?.email ?? null,

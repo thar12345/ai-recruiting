@@ -409,46 +409,34 @@ describe("outbox event registry", () => {
       }
     });
 
-    it.each(["candidacyId", "companyId", "roleId"] as const)(
-      "refuses an envelope whose %s is null",
-      (field) => {
-        expect(
-          validateOutboxEvent(
-            "provena/reply.classify.requested.v1",
-            1,
-            replyEnvelope({ [field]: null }),
-          ),
-        ).toMatchObject({
-          error: { code: "invalid_event_payload", paths: [field] },
-          ok: false,
-        });
-      },
-    );
+    it("accepts ownerless unmatched reply scope", () => {
+      expect(
+        validateOutboxEvent(
+          "provena/reply.classify.requested.v1",
+          1,
+          replyEnvelope({ candidacyId: null, companyId: null, roleId: null }),
+        ),
+      ).toMatchObject({ ok: true });
+    });
 
-    it("accepts a recovery announcement without an outbox row", () => {
+    it("requires every recovery generation to name its durable outbox row", () => {
       expect(
         validateOutboxEvent(
           "provena/reply.classify.requested.v1",
           1,
           replyEnvelope({ dispatchGeneration: 3, outboxEventId: null }),
         ),
-      ).toMatchObject({
-        ok: true,
-        value: { envelope: { dispatchGeneration: 3, outboxEventId: null } },
-      });
+      ).toMatchObject({ error: { paths: ["outboxEventId"] }, ok: false });
     });
 
-    it("refuses a causation identifier the producer never writes", () => {
+    it("accepts the prior generation outbox as causation", () => {
       expect(
         validateOutboxEvent(
           "provena/reply.classify.requested.v1",
           1,
           replyEnvelope({ causationId: roleId }),
         ),
-      ).toMatchObject({
-        error: { code: "invalid_event_payload", paths: ["causationId"] },
-        ok: false,
-      });
+      ).toMatchObject({ ok: true });
     });
 
     it("refuses a reply body smuggled onto the envelope", () => {

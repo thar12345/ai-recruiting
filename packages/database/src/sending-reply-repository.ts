@@ -3,7 +3,8 @@ import type {
   ObservationApplicationOutcome,
   ReplyCaptureStorePort,
   ReplyHandoffAcknowledgementOutcome,
-  ReplyHandoffStorePort,
+  ReplyHandoffAcknowledgementStorePort,
+  ReplyHandoffRecoveryStorePort,
 } from "@provena/application";
 
 export type SendingReplyQueryExecutor = (
@@ -12,22 +13,28 @@ export type SendingReplyQueryExecutor = (
 ) => Promise<unknown>;
 
 export type UnattributedInboundOutcome =
-  "not_found" | "observation_mismatch" | "recorded";
+  "duplicate" | "not_found" | "observation_mismatch" | "recorded";
 
 export interface SendingReplyStore
-  extends ReplyCaptureStorePort, ReplyHandoffStorePort {
+  extends ReplyCaptureStorePort, ReplyHandoffAcknowledgementStorePort {
   readonly recordUnattributedInbound: (
     request: Readonly<{
       correlationId: string;
+      bodyText: string;
+      contentUnavailable: boolean;
+      externalMessageId: string | null;
+      externalThreadId: string | null;
+      mailboxAddress: string | null;
       observationId: string;
+      occurredAt: Date;
+      senderAddress: string | null;
+      subject: string | null;
     }>,
   ) => Promise<UnattributedInboundOutcome>;
 }
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
-const errorPattern = /^[a-z0-9][a-z0-9_]{0,63}$/u;
-
 function uuid(value: unknown): string | null {
   return typeof value === "string" && uuidPattern.test(value)
     ? value.toLowerCase()
@@ -72,7 +79,7 @@ function requireUuid(value: unknown): string {
 
 export function createSendingReplyRepository(
   execute: SendingReplyQueryExecutor,
-): SendingReplyStore {
+): SendingReplyStore & ReplyHandoffRecoveryStorePort {
   const query: SendingReplyQueryExecutor = async (strings, ...values) => {
     try {
       return await execute(strings, ...values);
@@ -80,7 +87,7 @@ export function createSendingReplyRepository(
       throw new Error("sending_reply_query_failed");
     }
   };
-  const repository: SendingReplyStore = {
+  const repository: SendingReplyStore & ReplyHandoffRecoveryStorePort = {
     async ensureConversation(input) {
       const enrollmentId = uuid(input.sequenceEnrollmentId);
       const correlationId = uuid(input.correlationId);
@@ -164,14 +171,16 @@ export function createSendingReplyRepository(
     async recordReply(input) {
       const enrollmentId = uuid(input.sequenceEnrollmentId);
       const observationId = uuid(input.observationId);
-      const deliveryId = uuid(input.deliveryId);
+      const deliveryId =
+        input.deliveryId === null ? null : uuid(input.deliveryId);
       const correlationId = uuid(input.correlationId);
       if (
         enrollmentId === null ||
         observationId === null ||
-        deliveryId === null ||
+        (input.deliveryId !== null && deliveryId === null) ||
         correlationId === null ||
-        !date(input.occurredAt)
+        !date(input.occurredAt) ||
+        typeof input.contentUnavailable !== "boolean"
       )
         throw new Error("sending_reply_invalid_input");
       const result = row(
@@ -186,10 +195,12 @@ export function createSendingReplyRepository(
           ${enrollmentId}::pg_catalog.uuid,
           ${observationId}::pg_catalog.uuid,
           ${input.externalMessageId}::pg_catalog.text,
+          ${input.externalThreadId}::pg_catalog.text,
           ${input.bodyText}::pg_catalog.text,
+          ${input.contentUnavailable}::pg_catalog.bool,
           ${input.subject}::pg_catalog.text,
           ${input.occurredAt}::pg_catalog.timestamptz,
-          ${input.addressDiffers}::pg_catalog.boolean,
+          ${input.addressDiffers}::pg_catalog.bool,
           ${deliveryId}::pg_catalog.uuid,
           ${correlationId}::pg_catalog.uuid
         ) as recorded
@@ -235,110 +246,40 @@ export function createSendingReplyRepository(
     async recordUnattributedInbound(input) {
       const observationId = uuid(input.observationId);
       const correlationId = uuid(input.correlationId);
-      if (observationId === null || correlationId === null)
+      if (
+        observationId === null ||
+        correlationId === null ||
+        !date(input.occurredAt) ||
+        typeof input.contentUnavailable !== "boolean"
+      )
         throw new Error("sending_reply_invalid_input");
       const result = row(
         await query`
         select recorded.outcome
         from private.record_unattributed_inbound(
           ${observationId}::pg_catalog.uuid,
+          ${input.externalMessageId}::pg_catalog.text,
+          ${input.externalThreadId}::pg_catalog.text,
+          ${input.bodyText}::pg_catalog.text,
+          ${input.contentUnavailable}::pg_catalog.bool,
+          ${input.subject}::pg_catalog.text,
+          ${input.senderAddress}::pg_catalog.text,
+          ${input.mailboxAddress}::pg_catalog.text,
+          ${input.occurredAt}::pg_catalog.timestamptz,
           ${correlationId}::pg_catalog.uuid
         ) as recorded
       `,
       );
       if (
-        !["not_found", "observation_mismatch", "recorded"].includes(
-          String(result.outcome),
-        )
-      )
-        throw new Error("sending_reply_invalid_result");
-      return result.outcome as UnattributedInboundOutcome;
-    },
-
-    async claimDue(input) {
-      if (
-        !Number.isInteger(input.batchSize) ||
-        input.batchSize < 1 ||
-        input.batchSize > 50 ||
-        !date(input.now)
-      )
-        throw new Error("sending_reply_invalid_input");
-      const result = rows(
-        await query`
-        select claimed.message_id as "messageId",
-          claimed.company_id as "companyId",
-          claimed.role_id as "roleId",
-          claimed.candidacy_id as "candidacyId",
-          claimed.correlation_id as "correlationId",
-          claimed.dispatch_generation as "dispatchGeneration",
-          claimed.dispatch_attempt as "dispatchAttempt"
-        from private.claim_reply_classification_handoffs(
-          ${input.batchSize}::pg_catalog.int4,
-          ${input.now}::pg_catalog.timestamptz
-        ) as claimed
-      `,
-      );
-      if (result.length > input.batchSize)
-        throw new Error("sending_reply_invalid_result");
-      return Object.freeze(
-        result.map((item) => {
-          if (
-            !Number.isInteger(item.dispatchGeneration) ||
-            !Number.isInteger(item.dispatchAttempt)
-          )
-            throw new Error("sending_reply_invalid_result");
-          return Object.freeze({
-            candidacyId: requireUuid(item.candidacyId),
-            companyId: requireUuid(item.companyId),
-            correlationId: requireUuid(item.correlationId),
-            dispatchAttempt: item.dispatchAttempt as number,
-            dispatchGeneration: item.dispatchGeneration as number,
-            messageId: requireUuid(item.messageId),
-            roleId: requireUuid(item.roleId),
-          });
-        }),
-      );
-    },
-
-    async settle(input) {
-      const messageId = uuid(input.messageId);
-      if (
-        messageId === null ||
-        !date(input.now) ||
-        !Number.isInteger(input.dispatchGeneration) ||
-        input.dispatchGeneration < 1
-      )
-        throw new Error("sending_reply_invalid_input");
-      const errorCode = input.outcome === "announced" ? null : input.errorCode;
-      const nextRetryAt =
-        input.outcome === "retry_scheduled" ? input.nextRetryAt : null;
-      if (
-        (errorCode !== null && !errorPattern.test(errorCode)) ||
-        (nextRetryAt !== null && !date(nextRetryAt))
-      )
-        throw new Error("sending_reply_invalid_input");
-      const result = row(
-        await query`
-        select settled.outcome
-        from private.settle_reply_classification_dispatch(
-          ${messageId}::pg_catalog.uuid,
-          ${input.dispatchGeneration}::pg_catalog.int4,
-          ${errorCode}::pg_catalog.text,
-          ${nextRetryAt}::pg_catalog.timestamptz,
-          ${input.now}::pg_catalog.timestamptz
-        ) as settled
-      `,
-      );
-      if (
         ![
-          "published",
-          "deferred",
-          "already_accepted",
-          "stale_generation",
+          "duplicate",
           "not_found",
+          "observation_mismatch",
+          "recorded",
         ].includes(String(result.outcome))
       )
         throw new Error("sending_reply_invalid_result");
+      return result.outcome as UnattributedInboundOutcome;
     },
 
     async acknowledge(input) {
@@ -370,6 +311,86 @@ export function createSendingReplyRepository(
       )
         throw new Error("sending_reply_invalid_result");
       return result.outcome as ReplyHandoffAcknowledgementOutcome;
+    },
+
+    async recoverDue(input) {
+      if (
+        !Number.isInteger(input.batchSize) ||
+        input.batchSize < 1 ||
+        input.batchSize > 50 ||
+        !date(input.now)
+      )
+        throw new Error("sending_reply_invalid_input");
+      const result = rows(
+        await query`
+        select recovered.message_id as "messageId",
+          recovered.outcome,
+          recovered.outbox_event_id as "outboxEventId",
+          recovered.dispatch_generation as "dispatchGeneration"
+        from private.recover_reply_classification_handoffs(
+          ${input.batchSize}::pg_catalog.int4,
+          ${input.now}::pg_catalog.timestamptz
+        ) as recovered
+      `,
+      );
+      return Object.freeze(
+        result.map((item) => {
+          if (
+            (item.outcome !== "queued" && item.outcome !== "exhausted") ||
+            !Number.isInteger(item.dispatchGeneration)
+          )
+            throw new Error("sending_reply_invalid_result");
+          return Object.freeze({
+            dispatchGeneration: item.dispatchGeneration as number,
+            messageId: requireUuid(item.messageId),
+            outcome: item.outcome,
+            outboxEventId:
+              item.outboxEventId === null
+                ? null
+                : requireUuid(item.outboxEventId),
+          });
+        }),
+      );
+    },
+
+    async backfill(input) {
+      const messageId = uuid(input.messageId);
+      const correlationId = uuid(input.correlationId);
+      if (messageId === null || correlationId === null || !date(input.now))
+        throw new Error("sending_reply_invalid_input");
+      const result = row(
+        await query`
+        select backfilled.outcome,
+          backfilled.outbox_event_id as "outboxEventId",
+          backfilled.dispatch_generation as "dispatchGeneration"
+        from private.backfill_reply_classification_handoff(
+          ${messageId}::pg_catalog.uuid,
+          ${input.now}::pg_catalog.timestamptz,
+          ${correlationId}::pg_catalog.uuid
+        ) as backfilled
+      `,
+      );
+      if (
+        ![
+          "queued",
+          "not_found",
+          "not_failed",
+          "backfill_budget_exhausted",
+        ].includes(String(result.outcome))
+      )
+        throw new Error("sending_reply_invalid_result");
+      return Object.freeze({
+        dispatchGeneration:
+          result.dispatchGeneration === null
+            ? null
+            : Number(result.dispatchGeneration),
+        outcome: result.outcome as
+          "backfill_budget_exhausted" | "not_failed" | "not_found" | "queued",
+        outboxEventId:
+          result.outboxEventId === null
+            ? null
+            : requireUuid(result.outboxEventId),
+      });
     },
   };
   return Object.freeze(repository);

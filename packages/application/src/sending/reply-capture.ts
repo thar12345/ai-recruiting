@@ -24,8 +24,8 @@ import type { OperatorAlertPort } from "../operator-alerts.ts";
 /** What the router hands a reply handler once it has recorded the fact. */
 export type ReplyFactContext = Readonly<{
   correlationId: string;
-  /** The inbox row this fact arrived on; the link that makes content availability legible. */
-  deliveryId: string;
+  /** Optional webhook provenance. Reconcile observations deliberately carry null. */
+  deliveryId: string | null;
   evidence: ReplyIdentityEvidence;
   /** Facts Provena holds about the matched enrollment, for the joint identity check. */
   facts: ReplyEnrollmentFacts;
@@ -49,12 +49,11 @@ export type ReplyFactContext = Readonly<{
 
 export type InboundReplyContent = Readonly<{
   /**
-   * Null whenever the provider did not supply the body. It is stored as an
-   * empty string because `app.messages.body_text` is not null, and the delivery
-   * link is what tells a reader the difference between "not fetched" and "they
-   * sent nothing".
+   * Null whenever the provider did not supply the body. Persistence carries a
+   * separate content-availability state, independent of source provenance.
    */
   bodyText: string | null;
+  contentUnavailable?: boolean;
   externalMessageId: string | null;
   /** Null is not a dedupe key; an unthreaded reply binds no thread. */
   externalThreadId: string | null;
@@ -200,15 +199,12 @@ export interface ReplyCaptureStorePort {
     command: Readonly<{
       addressDiffers: boolean;
       bodyText: string;
+      contentUnavailable: boolean;
       correlationId: string;
-      /**
-       * The inbox row, passed as `p_webhook_inbox_id`. Load-bearing rather than
-       * provenance decoration: `body_text` is not null and the observed reply
-       * payload carries none, so this link is the only thing that lets a reader
-       * resolve an empty body as unavailable instead of as an empty message.
-       */
-      deliveryId: string;
+      /** Optional webhook row; null is the source-neutral reconcile contract. */
+      deliveryId: string | null;
       externalMessageId: string | null;
+      externalThreadId: string | null;
       observationId: string;
       occurredAt: Date;
       sequenceEnrollmentId: string;
@@ -263,13 +259,15 @@ export async function captureReply(
   if (attribution.decision === "refuse") {
     // Durable and unreduced. The fact stays pending because the association we
     // were offered is not one we are willing to write into a Company.
-    await ports.alerts.raise({
-      dedupeKey: `${attribution.reasonCode}:${context.observationId}`,
-      reasonCode: attribution.reasonCode,
-      subjectId: context.deliveryId,
-      subjectType: "webhook_inbox",
-      type: "manual_triage",
-    });
+    if (context.deliveryId !== null) {
+      await ports.alerts.raise({
+        dedupeKey: `${attribution.reasonCode}:${context.observationId}`,
+        reasonCode: attribution.reasonCode,
+        subjectId: context.deliveryId,
+        subjectType: "webhook_inbox",
+        type: "manual_triage",
+      });
+    }
     return Object.freeze({
       outcome: "pending_consumer",
       reasonCode: attribution.reasonCode,
@@ -295,13 +293,14 @@ export async function captureReply(
   const recorded = await ports.store.recordReply({
     addressDiffers: attribution.addressDiffers,
     // Not null-coalesced to a sentence, a placeholder or a marker string. The
-    // empty string plus the delivery link is what a reader resolves into
-    // "unavailable"; inventing text here would make an unfetched body
-    // indistinguishable from a real one.
+    // explicit availability flag is what a reader resolves into "unavailable".
     bodyText: context.reply.bodyText ?? "",
+    contentUnavailable:
+      context.reply.contentUnavailable ?? context.reply.bodyText === null,
     correlationId: context.correlationId,
     deliveryId: context.deliveryId,
     externalMessageId: context.reply.externalMessageId,
+    externalThreadId: context.reply.externalThreadId,
     observationId: context.observationId,
     occurredAt: context.occurredAt,
     sequenceEnrollmentId: context.facts.sequenceEnrollmentId,
@@ -317,13 +316,14 @@ export async function captureReply(
   }
 
   if (recorded.outcome === "observation_mismatch") {
-    await ports.alerts.raise({
-      dedupeKey: `reply_observation_mismatch:${context.observationId}`,
-      reasonCode: "reply_observation_mismatch",
-      subjectId: context.deliveryId,
-      subjectType: "webhook_inbox",
-      type: "manual_triage",
-    });
+    if (context.deliveryId !== null)
+      await ports.alerts.raise({
+        dedupeKey: `reply_observation_mismatch:${context.observationId}`,
+        reasonCode: "reply_observation_mismatch",
+        subjectId: context.deliveryId,
+        subjectType: "webhook_inbox",
+        type: "manual_triage",
+      });
     return Object.freeze({
       outcome: "pending_consumer",
       reasonCode: "reply_observation_mismatch",
@@ -360,13 +360,14 @@ export async function captureReply(
         });
 
   if (threadBinding === "conflict") {
-    await ports.alerts.raise({
-      dedupeKey: `reply_thread_identity_conflict:${context.observationId}`,
-      reasonCode: "reply_thread_identity_conflict",
-      subjectId: context.deliveryId,
-      subjectType: "webhook_inbox",
-      type: "manual_triage",
-    });
+    if (context.deliveryId !== null)
+      await ports.alerts.raise({
+        dedupeKey: `reply_thread_identity_conflict:${context.observationId}`,
+        reasonCode: "reply_thread_identity_conflict",
+        subjectId: context.deliveryId,
+        subjectType: "webhook_inbox",
+        type: "manual_triage",
+      });
   }
 
   return Object.freeze({
@@ -380,17 +381,9 @@ export async function captureReply(
  * An inbound fact the router could not attribute, or attributed to contradictory
  * owners.
  *
- * There is nothing to reduce and there is no honest way to invent one.
- * `app.replies.message_id` references `app.messages`, whose `conversation_id`,
- * `company_id`, `role_id` and `candidacy_id` are all not null, so storing an
- * unmatched inbound as a reply would mean choosing a Company for it — which is
- * the address-only cross-Company merge this slice exists to prevent, arriving
- * through the back door.
- *
- * The recorded observation is the evidence. Production passes it to
- * `private.record_unattributed_inbound`, which atomically marks it applied and
- * opens one deduplicated manual-triage task; this pure decision remains useful
- * to callers that have not yet reached that durable reducer.
+ * Production preserves this as an ownerless conversation, message and reply,
+ * then commits pending Triage work without touching an enrollment. This pure
+ * decision remains useful to callers that have not reached that durable reducer.
  */
 export function captureUnattributedInbound(
   match: Readonly<{ state: "conflict" | "unmatched" }>,

@@ -454,13 +454,22 @@ facts as pending observations for their feature-owned consumers, except that
 matched replies are reduced to their durable message/reply/handoff and stop
 intent and unmatched replies become operator-owned evidence. It finalizes
 informational and unknown events without mutation, and preserves unmatched
-identity as content-free operator evidence. The first authenticated callback
+inbound replies as ownerless content plus durable pending Triage work. Reply
+content is canonical plain text, including sanitised HTML-only input, or an
+explicit unavailable state. Webhook and later reconcile observations share the
+same nullable provenance contract, so polling does not fabricate a webhook
+delivery. A reply match requires mailbox evidence; thread evidence is retained
+separately for SND-15 convergence. The first authenticated callback
 latches the connection's non-secret workspace identity, and
 `redact-webhook-payloads-v1` removes retained raw payload content in bounded
-hourly batches after thirty days. `dispatch-reply-handoffs-v1` fairly republishes
-bounded identifiers-only handoff pages with exact generation fencing while
-Triage remains absent. It creates no provider subscription, calls no provider
-and sends no email.
+hourly batches after thirty days. The generic outbox dispatcher is the sole
+publisher of identifiers-only Triage handoffs. SND-14 exposes bounded durable
+handoff recovery and explicit backfill, but registers no scheduler; SND-15's
+single reconcile scheduler owns invoking recovery and its reconcile-specific
+operator alerts. Triage acknowledgement accepts any exact generation with
+durable publication evidence, including a prior generation delivered before a
+recovery successor was queued. This creates no provider subscription, calls no
+provider and sends no email.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,

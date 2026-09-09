@@ -131,6 +131,38 @@ describe("outbox dispatcher", () => {
     assertNoPersonalData("dispatcher logs", logged);
   });
 
+  it("is the transport for an ownerless reply handoff generation", async () => {
+    const id = testUuid(18);
+    const reply = database.append(
+      {
+        eventType: "provena/reply.classify.requested.v1",
+        id,
+        payload: {
+          ...envelope(id),
+          candidacyId: null,
+          companyId: null,
+          dispatchGeneration: 3,
+          roleId: null,
+        },
+      },
+      clock.now(),
+    );
+
+    const result = await run(dispatcher(database));
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      claimedCount: 1,
+      publishedCount: 1,
+    });
+    expect(reply.status).toBe("succeeded");
+    expect(publisher.published).toEqual([
+      expect.objectContaining({
+        eventName: "provena/reply.classify.requested.v1",
+      }),
+    ]);
+  });
+
   it("dead-letters a row the registry rejects with one alert and still completes", async () => {
     const row = database.append(
       {

@@ -8,7 +8,7 @@
 -- A declared plan rather than no_plan(): a suite that raises mid-way stops
 -- producing results, and only a declared plan makes the missing ones visible.
 begin;
-select plan(228);
+select plan(229);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.ob(n integer) returns uuid language sql immutable as $fn$
@@ -317,8 +317,8 @@ set local role provena_worker;
 insert into ob_rec
 select 'attributed', recorded.outcome, recorded.observation_id, recorded.application_state
 from private.record_sending_observation(
-  '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
-  (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-1',
+  '49000000-0000-4000-8000-000000000030', 'reply', 'reconcile',
+  null, 'email', 'provider-email-1',
   now() - interval '30 minutes', now() - interval '31 minutes',
   pg_temp.sha('reply-fact'), (select enrollment_id from ob_slot where slot = 1),
   null, '49000000-0000-4000-8000-000000000900') as recorded;
@@ -822,7 +822,7 @@ select 'mismatch', replied.outcome, replied.message_id, replied.handoff_state,
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 1),
   (select observation_id from ob_rec where label = 'unresolved'),
-  null, 'Must not be stored.', null, now(), false,
+  null, null, 'Must not be stored.', false, null, now(), false,
   (select inbox_row from ob_inbox where label = 'one'), pg_temp.ob(899)) as replied;
 insert into ob_reply
 select 'first', replied.outcome, replied.message_id, replied.handoff_state,
@@ -830,9 +830,9 @@ select 'first', replied.outcome, replied.message_id, replied.handoff_state,
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 1),
   (select observation_id from ob_rec where label = 'attributed'),
-  null, 'Thanks, I am interested.', 'Re: Synthetic subject',
+  null, 'thread-initial', 'Thanks, I am interested.', false, 'Re: Synthetic subject',
   now() - interval '10 minutes', false,
-  (select inbox_row from ob_inbox where label = 'one'),
+  null,
   '49000000-0000-4000-8000-000000000900') as replied;
 insert into ob_reply
 select 'replay', replied.outcome, replied.message_id, replied.handoff_state,
@@ -840,8 +840,8 @@ select 'replay', replied.outcome, replied.message_id, replied.handoff_state,
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 1),
   (select observation_id from ob_rec where label = 'attributed'),
-  null, 'Thanks, I am interested.', 'Re: Synthetic subject',
-  now(), false, (select inbox_row from ob_inbox where label = 'one'),
+  null, 'thread-initial', 'Thanks, I am interested.', false, 'Re: Synthetic subject',
+  now(), false, null,
   '49000000-0000-4000-8000-000000000901') as replied;
 set local role provena_migrator;
 
@@ -883,7 +883,7 @@ select is(
 
 select ok(
   (select acknowledged_at is null and acknowledged_generation is null
-     and dispatch_generation = 1 and dispatch_attempt = 0
+     and dispatch_generation = 1 and dispatch_attempt = 1
    from app.reply_classification_handoffs
    where message_id = (select message_id from ob_reply where label = 'first')),
   'it is pending because nothing has acknowledged it, not because nothing could');
@@ -943,6 +943,7 @@ select is(
 -- could not arise in production because nothing wrote the generation. A literal
 -- in a test is an assertion that some producer can produce that value, and it
 -- is the one assertion the test never makes.
+/* Retired direct-publisher contract. Recovery now appends generic outbox rows.
 create temporary table ob_ack(label text primary key, outcome text) on commit drop;
 grant select, insert on ob_ack to provena_web, provena_worker;
 create temporary table ob_dispatch(
@@ -1101,6 +1102,67 @@ select throws_ok($$
   update app.reply_classification_handoffs set acknowledged_generation = 7$$,
   '23514', null,
   'a handoff cannot record acknowledgement of a generation it never dispatched');
+*/
+
+create temporary table ob_ack(label text primary key, outcome text) on commit drop;
+grant select, insert on ob_ack to provena_web, provena_worker;
+create temporary table ob_recovery(label text primary key, message_id uuid,
+  outcome text, outbox_event_id uuid, generation integer) on commit drop;
+grant select, insert on ob_recovery to provena_web, provena_worker;
+
+select ok((select dispatch_attempt = 1 and dispatch_generation = 1
+    from app.reply_classification_handoffs
+    where message_id = (select message_id from ob_reply where label = 'first')),
+  'the transactional outbox row is dispatch generation one and attempt one');
+select is((select pg_catalog.count(*)::integer from app.reply_handoff_dispatches
+    where message_id = (select message_id from ob_reply where label = 'first')), 1,
+  'the initial generation has an immutable dispatch-to-outbox association');
+
+update app.outbox_events set status = 'succeeded', published_at = now() - interval '6 minutes'
+where id = (select outbox_event_id from ob_reply where label = 'first');
+
+set local role provena_worker;
+insert into ob_recovery
+select 'expired', recovered.message_id, recovered.outcome,
+  recovered.outbox_event_id, recovered.dispatch_generation
+from private.recover_reply_classification_handoffs(10, now()) as recovered;
+set local role provena_migrator;
+
+select is((select outcome from ob_recovery where label = 'expired'), 'queued',
+  'a published but unacknowledged generation expires into durable recovery');
+select is((select generation from ob_recovery where label = 'expired'), 2,
+  'recovery mints a new generation rather than replaying an ambiguous identity');
+select is((select pg_catalog.count(*)::integer from app.reply_handoff_dispatches
+    where message_id = (select message_id from ob_reply where label = 'first')), 2,
+  'both generations remain durable for late acknowledgement evidence');
+select is((select causation_id from app.outbox_events
+    where id = (select outbox_event_id from ob_recovery where label = 'expired')),
+  (select outbox_event_id from ob_reply where label = 'first'),
+  'the recovery outbox row causally names the prior generation');
+select ok((select payload_json ->> 'outboxEventId' = id::text
+    and (payload_json ->> 'dispatchGeneration')::integer = 2
+    from app.outbox_events
+    where id = (select outbox_event_id from ob_recovery where label = 'expired')),
+  'the generic transport envelope carries its own durable generation identity');
+
+set local role provena_worker;
+insert into ob_ack
+select 'delivered-prior', acked.outcome
+from private.acknowledge_reply_handoff(
+  (select message_id from ob_reply where label = 'first'), 1, now()) as acked;
+set local role provena_migrator;
+
+select is((select outcome from ob_ack where label = 'delivered-prior'), 'accepted',
+  'a legitimately published prior generation remains acknowledgeable after recovery');
+select is((select acknowledged_generation from app.reply_classification_handoffs
+    where message_id = (select message_id from ob_reply where label = 'first')), 1,
+  'acceptance records the delivered generation rather than the newer current pointer');
+select is((select pg_catalog.count(*)::integer
+    from private.recover_reply_classification_handoffs(10, now() + interval '1 day')), 0,
+  'accepted work is never recovered again');
+select ok(pg_catalog.to_regprocedure(
+    'private.claim_reply_classification_handoffs(integer,timestamp with time zone)') is null,
+  'the direct-publisher claim door no longer exists');
 
 -- ---------------------------------------------------------------------------
 -- Resource cursors
@@ -2258,6 +2320,8 @@ insert into ob_three
 select 'stray', done.outcome, done.operator_task_id, null::uuid
 from private.record_unattributed_inbound(
   (select observation_id from ob_obs where label = 'stray'),
+  'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
+  'Re: unknown', 'stranger@example.test', 'sender@observation-1.example', now(),
   '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
@@ -2274,8 +2338,109 @@ select is(
   (select pg_catalog.count(*)::integer from app.messages as message
    where message.direction = 'inbound'
      and message.person_id is null),
-  0,
-  'while no message is manufactured at all: an unmatched inbound has no Person to attribute one to');
+  1,
+  'the unmatched inbound is a durable ownerless message rather than an invented Person');
+
+select is((select message.body_text || ':' || message.content_availability
+    from app.messages as message
+    inner join app.replies as reply on reply.message_id = message.id
+    where reply.sending_observation_id = (select observation_id from ob_obs where label = 'stray')),
+  'Who is this?:available',
+  'unmatched reply content survives independently of the expiring webhook payload');
+select is((select reply.match_status || ':' || reply.external_thread_id_evidence
+    from app.replies as reply
+    where reply.sending_observation_id = (select observation_id from ob_obs where label = 'stray')),
+  'unmatched:unmatched-thread-1',
+  'thread evidence is preserved without using it to invent candidacy ownership');
+select ok((select handoff.state = 'pending'
+      and event_row.payload_json -> 'companyId' = 'null'::jsonb
+      and event_row.payload_json -> 'candidacyId' = 'null'::jsonb
+    from app.replies as reply
+    inner join app.reply_classification_handoffs as handoff
+      on handoff.message_id = reply.message_id
+    inner join app.outbox_events as event_row
+      on event_row.id = handoff.current_outbox_event_id
+    where reply.sending_observation_id = (select observation_id from ob_obs where label = 'stray')),
+  'ownerless replies still commit a pending IDs-only Triage handoff');
+
+create temporary table ob_backfill(label text primary key, outcome text,
+  outbox_event_id uuid, generation integer) on commit drop;
+grant select, insert on ob_backfill to provena_web, provena_worker;
+create temporary table ob_unmatched_id(message_id uuid primary key) on commit drop;
+insert into ob_unmatched_id
+select message_id from app.replies where sending_observation_id =
+  (select observation_id from ob_obs where label = 'stray');
+grant select on ob_unmatched_id to provena_web, provena_worker;
+update app.reply_classification_handoffs as handoff
+set dispatch_attempt = 8
+from app.replies as reply
+where reply.message_id = handoff.message_id
+  and reply.sending_observation_id = (select observation_id from ob_obs where label = 'stray');
+update app.outbox_events as event_row set status = 'dead_lettered',
+  last_error_code = 'outbox_attempt_budget_exhausted'
+from app.reply_classification_handoffs as handoff
+inner join app.replies as reply on reply.message_id = handoff.message_id
+where event_row.id = handoff.current_outbox_event_id
+  and reply.sending_observation_id = (select observation_id from ob_obs where label = 'stray');
+
+set local role provena_worker;
+insert into ob_backfill
+select 'exhausted', recovered.outcome, recovered.outbox_event_id,
+  recovered.dispatch_generation
+from private.recover_reply_classification_handoffs(10, now()) as recovered;
+set local role provena_migrator;
+select is((select outcome from ob_backfill where label = 'exhausted'), 'exhausted',
+  'the bounded generation budget terminates automatic recovery explicitly');
+select is((select pg_catalog.count(*)::integer from app.operator_tasks
+    where dedupe_key like 'reply_handoff:%'), 1,
+  'handoff exhaustion raises one durable operator task');
+select is((select pg_catalog.count(*)::integer
+    from private.recover_reply_classification_handoffs(10, now())), 0,
+  'an exhausted handoff is not silently auto-replayed');
+select is((select pg_catalog.count(*)::integer from app.operator_tasks
+    where dedupe_key like 'reply_handoff:%'), 1,
+  'repeated recovery observes deduplicated operator evidence');
+
+set local role provena_worker;
+insert into ob_backfill
+select 'first', filled.outcome, filled.outbox_event_id, filled.dispatch_generation
+from private.backfill_reply_classification_handoff(
+  (select message_id from ob_unmatched_id),
+  now(), pg_temp.ob(901)) as filled;
+set local role provena_migrator;
+select is((select outcome from ob_backfill where label = 'first'), 'queued',
+  'explicit backfill creates a fresh durable outbox generation');
+select ok((select state = 'pending' and backfill_count = 1 and dispatch_attempt = 1
+    from app.reply_classification_handoffs where message_id =
+      (select message_id from app.replies where sending_observation_id =
+        (select observation_id from ob_obs where label = 'stray'))),
+  'backfill resets only the automatic-attempt cycle and records its bounded count');
+
+update app.reply_classification_handoffs set state = 'failed'
+where message_id = (select message_id from app.replies where sending_observation_id =
+  (select observation_id from ob_obs where label = 'stray'));
+set local role provena_worker;
+insert into ob_backfill
+select 'second', filled.outcome, filled.outbox_event_id, filled.dispatch_generation
+from private.backfill_reply_classification_handoff(
+  (select message_id from ob_unmatched_id),
+  now(), pg_temp.ob(902)) as filled;
+set local role provena_migrator;
+select is((select outcome from ob_backfill where label = 'second'), 'queued',
+  'the second explicit backfill is the last permitted cycle');
+update app.reply_classification_handoffs set state = 'failed'
+where message_id = (select message_id from app.replies where sending_observation_id =
+  (select observation_id from ob_obs where label = 'stray'));
+set local role provena_worker;
+insert into ob_backfill
+select 'third', filled.outcome, filled.outbox_event_id, filled.dispatch_generation
+from private.backfill_reply_classification_handoff(
+  (select message_id from ob_unmatched_id),
+  now(), pg_temp.ob(903)) as filled;
+set local role provena_migrator;
+select is((select outcome from ob_backfill where label = 'third'),
+  'backfill_budget_exhausted',
+  'a third explicit backfill is refused without appending another outbox row');
 
 -- An observation that names an enrollment is not unattributed, whatever its kind says.
 set local role provena_worker;
@@ -2292,6 +2457,7 @@ insert into ob_three
 select 'notstray', done.outcome, done.operator_task_id, null::uuid
 from private.record_unattributed_inbound(
   (select observation_id from ob_obs where label = 'notstray'),
+  null, null, '', true, null, null, null, now(),
   '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
@@ -2446,9 +2612,9 @@ select is((select outcome from ob_three where label = 'echofuture'), 'matched_op
 -- ---------------------------------------------------------------------------
 
 select ok(
-  (select message.webhook_inbox_id is not null from app.messages as message
+  (select message.webhook_inbox_id is null from app.messages as message
    where message.id = (select message_id from ob_reply where label = 'first')),
-  'the inbound message carries the delivery that proved it, so a reply resolves back to its evidence');
+  'a reconcile reply stays source-neutral rather than fabricating webhook provenance');
 
 select is(
   (select status::text from app.sequence_enrollments
@@ -2564,7 +2730,7 @@ select 'cascade', replied.outcome, replied.queued_control_count,
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 7),
   (select observation_id from ob_obs where label = 'reply7a'),
-  'provider-message-7a', 'No thanks.', 'Re: Synthetic subject',
+  'provider-message-7a', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
   '49000000-0000-4000-8000-000000000900') as replied;
 set local role provena_migrator;
@@ -2625,7 +2791,7 @@ select 'linkedin', replied.outcome, replied.queued_control_count,
 from private.record_reply(
   (select enrollment_id from ob_slot where slot = 8),
   (select observation_id from ob_obs where label = 'reply8'),
-  'provider-message-8', 'No thanks.', 'Re: Synthetic subject',
+  'provider-message-8', null, 'No thanks.', false, 'Re: Synthetic subject',
   now(), false, (select inbox_row from ob_inbox where label = 'one'),
   '49000000-0000-4000-8000-000000000900') as replied;
 set local role provena_migrator;

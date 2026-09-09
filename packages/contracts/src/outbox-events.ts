@@ -240,22 +240,19 @@ export type ProviderCampaignLaunchRequestedEnvelope = z.infer<
  * stays `pending` until Triage acknowledges the exact dispatch generation;
  * publishing this event is not that acknowledgement and never advances it.
  *
- * `companyId` is required rather than nullable even though
- * `app.sequence_enrollments.company_id` is nullable for a LinkedIn enrollment. A
- * reply that cannot be scoped to a Company cannot be triaged, so it dead-letters
- * loudly here instead of reaching a consumer as an unscopable event. The reply
- * handler refuses a non-email enrollment before `record_reply` is reached, so
- * this bound is the second of two rather than the only one.
+ * Owner identifiers are nullable because unmatched inbound replies are durable
+ * Triage work too. Consumers must reload ownership rather than infer it from
+ * nullable envelope fields.
  */
 export const replyClassificationRequestedEnvelopeSchema =
   outboxEventEnvelopeSchema
     .extend({
-      candidacyId: z.uuid(),
-      causationId: z.null(),
-      companyId: z.uuid(),
+      candidacyId: z.uuid().nullable(),
+      causationId: z.uuid().nullable(),
+      companyId: z.uuid().nullable(),
       dispatchGeneration: z.number().int().positive(),
-      outboxEventId: z.uuid().nullable(),
-      roleId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid().nullable(),
     })
     .strict();
 

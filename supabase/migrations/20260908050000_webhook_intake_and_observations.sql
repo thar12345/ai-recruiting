@@ -338,13 +338,13 @@ comment on table app.enrollment_conversations is
 create table app.reply_classification_handoffs (
   message_id uuid primary key,
   state text not null default 'pending',
-  dispatch_attempt integer not null default 0,
+  dispatch_attempt integer not null default 1,
   dispatch_generation integer not null default 1,
-  next_retry_at timestamptz,
+  backfill_count integer not null default 0,
   last_error_code text,
   acknowledged_at timestamptz,
   acknowledged_generation integer,
-  published_generation integer,
+  current_outbox_event_id uuid not null,
   created_at timestamptz not null default pg_catalog.transaction_timestamp(),
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   correlation_id uuid not null,
@@ -353,7 +353,8 @@ create table app.reply_classification_handoffs (
   constraint reply_classification_handoffs_state_check check ((
     state in ('pending', 'accepted', 'failed')) is true),
   constraint reply_classification_handoffs_attempt_check check (
-    dispatch_attempt >= 0 and dispatch_generation >= 1),
+    dispatch_attempt >= 1 and dispatch_generation >= 1
+      and backfill_count between 0 and 2),
   -- Acknowledgement is Triage's, and it is scoped to the exact dispatch
   -- generation it answered. Publisher acceptance is not acknowledgement, so
   -- only an acknowledged handoff may be accepted.
@@ -366,9 +367,25 @@ create table app.reply_classification_handoffs (
   constraint reply_classification_handoffs_ack_generation_check check ((
     acknowledged_generation is null
     or acknowledged_generation <= dispatch_generation) is true),
-  constraint reply_classification_handoffs_publish_generation_check check ((
-    published_generation is null
-    or published_generation <= dispatch_generation) is true)
+  constraint reply_classification_handoffs_current_outbox_fkey
+    foreign key (current_outbox_event_id) references app.outbox_events (id)
+    on delete restrict deferrable initially deferred
+);
+
+create table app.reply_handoff_dispatches (
+  message_id uuid not null,
+  dispatch_generation integer not null,
+  outbox_event_id uuid not null,
+  created_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  constraint reply_handoff_dispatches_pkey
+    primary key (message_id, dispatch_generation),
+  constraint reply_handoff_dispatches_handoff_fkey foreign key (message_id)
+    references app.reply_classification_handoffs (message_id) on delete restrict,
+  constraint reply_handoff_dispatches_outbox_key unique (outbox_event_id),
+  constraint reply_handoff_dispatches_outbox_fkey foreign key (outbox_event_id)
+    references app.outbox_events (id) on delete restrict,
+  constraint reply_handoff_dispatches_generation_check check (
+    dispatch_generation >= 1)
 );
 
 -- Named on the side the contract closes, not the side that is live. A partial
@@ -379,11 +396,28 @@ create table app.reply_classification_handoffs (
 -- acknowledgement, so acceptance is closed by contract and safe to name; an
 -- unrecognised state then reads as still-due, which waits rather than forgets.
 create index reply_classification_handoffs_due_idx
-  on app.reply_classification_handoffs (state, next_retry_at)
+  on app.reply_classification_handoffs (state, updated_at, message_id)
   where state <> 'accepted';
+
+create index reply_handoff_dispatches_created_idx
+  on app.reply_handoff_dispatches (created_at, message_id, dispatch_generation);
 
 comment on table app.reply_classification_handoffs is
   'Durable pending work for Triage, which does not exist yet. A reply and its handoff are written together; the handoff stays pending until Triage acknowledges it for the exact dispatch generation. Publishing the event is not delivery, and no fixture destination is presented as a live one.';
+
+-- Empty reply content is an evidence state, not message text. Existing rows are
+-- available by construction; M12's reply writers set this explicitly.
+alter table app.messages
+  add column content_availability text not null default 'available';
+alter table app.messages
+  add constraint messages_content_availability_check check ((
+    content_availability = 'available'
+    or (content_availability = 'unavailable' and body_text = '')
+  ) is true);
+alter table app.replies add column external_thread_id_evidence text;
+alter table app.replies add constraint replies_thread_evidence_check check (
+  external_thread_id_evidence is null
+  or pg_catalog.btrim(external_thread_id_evidence) <> '');
 
 -- ---------------------------------------------------------------------------
 -- Operator task subject
@@ -404,23 +438,28 @@ alter table app.operator_tasks
 alter table app.sending_observations enable row level security;
 alter table app.enrollment_conversations enable row level security;
 alter table app.reply_classification_handoffs enable row level security;
+alter table app.reply_handoff_dispatches enable row level security;
 
 revoke all privileges on table
   app.sending_observations,
   app.enrollment_conversations,
-  app.reply_classification_handoffs
+  app.reply_classification_handoffs,
+  app.reply_handoff_dispatches
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
 
 grant select on table app.sending_observations to provena_backup;
 grant select on table app.enrollment_conversations to provena_backup;
 grant select on table app.reply_classification_handoffs to provena_backup;
+grant select on table app.reply_handoff_dispatches to provena_backup;
 
 create policy sending_observations_backup_select on app.sending_observations
   as permissive for select to provena_backup using (true);
 create policy enrollment_conversations_backup_select on app.enrollment_conversations
   as permissive for select to provena_backup using (true);
 create policy reply_classification_handoffs_backup_select on app.reply_classification_handoffs
+  as permissive for select to provena_backup using (true);
+create policy reply_handoff_dispatches_backup_select on app.reply_handoff_dispatches
   as permissive for select to provena_backup using (true);
 
 -- ---------------------------------------------------------------------------
@@ -2034,11 +2073,25 @@ $function$;
 -- deduplicated on the observation so a redelivery does not raise a second one.
 create function private.record_unattributed_inbound(
   p_observation_id uuid,
+  p_external_message_id text,
+  p_external_thread_id text,
+  p_body_text text,
+  p_content_unavailable boolean,
+  p_subject text,
+  p_sender_address text,
+  p_mailbox_address text,
+  p_occurred_at timestamptz,
   p_correlation_id uuid)
-returns table (outcome text, operator_task_id uuid)
+returns table (outcome text, message_id uuid, handoff_state text,
+  outbox_event_id uuid, operator_task_id uuid)
 language plpgsql security definer set search_path = '' as $function$
 declare
   observation_row app.sending_observations;
+  inbox_row app.sending_inboxes;
+  existing_message_id uuid;
+  new_conversation_id uuid := pg_catalog.gen_random_uuid();
+  new_message_id uuid := pg_catalog.gen_random_uuid();
+  new_outbox_id uuid := pg_catalog.gen_random_uuid();
   task_id uuid;
 begin
   select * into observation_row
@@ -2047,7 +2100,8 @@ begin
   for update;
 
   if not found or observation_row.kind <> 'unattributed_inbound' then
-    return query select 'not_found'::text, null::uuid;
+    return query select 'not_found'::text, null::uuid, null::text,
+      null::uuid, null::uuid;
     return;
   end if;
 
@@ -2055,9 +2109,110 @@ begin
   -- kind says. Recording it here would leave a matched reply as operator
   -- evidence and never hand it to Triage.
   if observation_row.sequence_enrollment_id is not null then
-    return query select 'observation_mismatch'::text, null::uuid;
+    return query select 'observation_mismatch'::text, null::uuid, null::text,
+      null::uuid, null::uuid;
     return;
   end if;
+
+  select reply.message_id into existing_message_id
+  from app.replies as reply
+  where reply.sending_observation_id = p_observation_id;
+  if existing_message_id is not null then
+    return query select 'duplicate'::text, existing_message_id, handoff.state,
+      null::uuid, null::uuid
+    from app.reply_classification_handoffs as handoff
+    where handoff.message_id = existing_message_id;
+    return;
+  end if;
+
+  if p_external_message_id is not null then
+    select message.id into existing_message_id
+    from app.messages as message
+    where message.provider_connection_id = observation_row.provider_connection_id
+      and message.channel = 'email'
+      and message.external_message_id = p_external_message_id;
+    if existing_message_id is not null then
+      return query select 'observation_mismatch'::text, null::uuid, null::text,
+        null::uuid, null::uuid;
+      return;
+    end if;
+  end if;
+
+  -- Mailbox is recipient evidence, not authority to attach a Company, Role or
+  -- candidacy. Ambiguous or absent evidence still preserves the ownerless reply.
+  if nullif(pg_catalog.btrim(p_mailbox_address), '') is not null then
+    select inbox.* into inbox_row
+    from app.sending_inboxes as inbox
+    where inbox.provider_connection_id = observation_row.provider_connection_id
+      and pg_catalog.lower(inbox.email::text) =
+        pg_catalog.lower(pg_catalog.btrim(p_mailbox_address))
+    order by inbox.id
+    limit 1;
+  end if;
+
+  insert into app.conversations (
+    id, company_id, role_id, channel, provider_connection_id,
+    external_thread_id, subject_snapshot, status, last_message_at)
+  values (
+    new_conversation_id, null, null, 'email',
+    observation_row.provider_connection_id,
+    null, p_subject, 'unmatched',
+    p_occurred_at);
+
+  insert into app.messages (
+    id, conversation_id, company_id, role_id, candidacy_id, person_id,
+    channel, direction, sender_actor_kind, sender_provider_connection_id,
+    subject, body_text, content_availability,
+    external_message_id, provider_connection_id, webhook_inbox_id,
+    delivery_status, occurred_at)
+  values (
+    new_message_id, new_conversation_id, null, null, null, null,
+    'email', 'inbound', 'provider', observation_row.provider_connection_id,
+    p_subject, coalesce(p_body_text, ''),
+    case when p_content_unavailable then 'unavailable' else 'available' end,
+    p_external_message_id, observation_row.provider_connection_id,
+    observation_row.webhook_inbox_id, 'delivered', p_occurred_at);
+
+  if nullif(pg_catalog.btrim(p_sender_address), '') is not null then
+    insert into app.message_participants (
+      message_id, ordinal, role, actor_kind, address_snapshot)
+    values (new_message_id, 0, 'from', 'system',
+      pg_catalog.lower(pg_catalog.btrim(p_sender_address)));
+  end if;
+  if inbox_row.id is not null then
+    insert into app.message_participants (
+      message_id, ordinal, role, actor_kind, sending_inbox_id, address_snapshot)
+    values (new_message_id, 0, 'to', 'provider', inbox_row.id,
+      pg_catalog.lower(inbox_row.email::text));
+  end if;
+
+  insert into app.replies (
+    message_id, campaign_id, match_status, triage_status, received_at,
+    last_activity_at, address_differs, sending_observation_id,
+    external_thread_id_evidence)
+  values (new_message_id, null, 'unmatched', 'unread', p_occurred_at,
+    p_occurred_at, false, p_observation_id,
+    nullif(pg_catalog.btrim(p_external_thread_id), ''));
+
+  insert into app.reply_classification_handoffs (
+    message_id, state, correlation_id, current_outbox_event_id)
+  values (new_message_id, 'pending', p_correlation_id, new_outbox_id);
+
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id)
+  values (new_outbox_id, 'reply', new_message_id,
+    'provena/reply.classify.requested.v1', pg_catalog.jsonb_build_object(
+      'schemaVersion', 1, 'correlationId', p_correlation_id,
+      'causationId', null, 'outboxEventId', new_outbox_id,
+      'dispatchGeneration', 1, 'companyId', null, 'roleId', null,
+      'candidacyId', null, 'recordId', new_message_id), 1,
+    'reply.classify.requested.v1:' || new_message_id::text || ':1',
+    p_correlation_id);
+
+  insert into app.reply_handoff_dispatches (
+    message_id, dispatch_generation, outbox_event_id)
+  values (new_message_id, 1, new_outbox_id);
 
   -- A reconcile-sourced observation has no inbox row, so the task carries the
   -- connection instead. Both are real subjects; neither is invented.
@@ -2072,7 +2227,8 @@ begin
   perform private.mark_sending_observation_applied(
     p_observation_id, pg_catalog.transaction_timestamp());
 
-  return query select 'recorded'::text, task_id;
+  return query select 'recorded'::text, new_message_id, 'pending'::text,
+    new_outbox_id, task_id;
 end
 $function$;
 
@@ -2169,7 +2325,9 @@ create function private.record_reply(
   p_sequence_enrollment_id uuid,
   p_observation_id uuid,
   p_external_message_id text,
+  p_external_thread_id text,
   p_body_text text,
+  p_content_unavailable boolean,
   p_subject text,
   p_occurred_at timestamptz,
   p_address_differs boolean,
@@ -2275,28 +2433,32 @@ begin
   insert into app.messages (
     id, conversation_id, company_id, role_id, candidacy_id, person_id,
     channel, direction, sender_actor_kind, sender_person_id,
-    subject, body_text, external_message_id, provider_connection_id,
+    subject, body_text, content_availability, external_message_id, provider_connection_id,
     webhook_inbox_id, delivery_status, occurred_at)
   values (
     new_message_id, conversation_result.conversation_id, enrollment_row.company_id,
     candidacy_role_id, enrollment_row.candidacy_id, enrollment_row.person_id,
     enrollment_row.channel, 'inbound', 'person'::app.actor_kind,
-    enrollment_row.person_id, p_subject, p_body_text, p_external_message_id,
+    enrollment_row.person_id, p_subject, p_body_text,
+    case when p_content_unavailable then 'unavailable' else 'available' end,
+    p_external_message_id,
     enrollment_row.provider_connection_id, p_webhook_inbox_id, 'delivered',
     p_occurred_at);
 
   insert into app.replies (
     message_id, campaign_id, match_status, triage_status, received_at,
-    last_activity_at, address_differs, sending_observation_id)
+    last_activity_at, address_differs, sending_observation_id,
+    external_thread_id_evidence)
   values (
     new_message_id, campaign_row_id, 'matched', 'unread', p_occurred_at,
-    p_occurred_at, coalesce(p_address_differs, false), p_observation_id);
+    p_occurred_at, coalesce(p_address_differs, false), p_observation_id,
+    nullif(pg_catalog.btrim(p_external_thread_id), ''));
 
   -- Pending, and it stays pending. No classifier is registered, and publisher
   -- acceptance of the event below is not Triage's acknowledgement.
   insert into app.reply_classification_handoffs (
-    message_id, state, correlation_id)
-  values (new_message_id, 'pending', p_correlation_id);
+    message_id, state, correlation_id, current_outbox_event_id)
+  values (new_message_id, 'pending', p_correlation_id, new_outbox_id);
 
   insert into app.outbox_events (
     id, aggregate_type, aggregate_id, event_type, payload_json,
@@ -2317,8 +2479,12 @@ begin
       'candidacyId', enrollment_row.candidacy_id,
       'recordId', new_message_id),
     1,
-    'reply.classify.requested.v1:' || new_message_id::text,
+    'reply.classify.requested.v1:' || new_message_id::text || ':1',
     p_correlation_id);
+
+  insert into app.reply_handoff_dispatches (
+    message_id, dispatch_generation, outbox_event_id)
+  values (new_message_id, 1, new_outbox_id);
 
   -- ---------------------------------------------------------------------
   -- The stop half.
@@ -2476,128 +2642,163 @@ begin
 end
 $function$;
 
--- Claim handoffs due for dispatch. Fair rather than merely bounded: ordered
--- oldest-first so one wedged handoff cannot starve the rest, the same shape the
--- resource cursor uses.
---
--- Bumping the generation is what makes `acknowledge_reply_handoff`'s fencing
--- mean anything. Without a writer here the stored generation never left its
--- default, so no acknowledgement could ever be stale and the branch that says
--- so was unreachable outside a test that supplied the state itself.
---
--- Claiming writes a short recovery deadline. Successful publication records the
--- exact generation and removes it from the claim set until Triage acknowledges;
--- a crashed publisher becomes due again after the deadline.
-create function private.claim_reply_classification_handoffs(
+-- Append durable recovery intent for handoffs whose current generic-outbox
+-- generation was published without acknowledgement or ended terminally. This
+-- function never publishes and has no schedule of its own: SND-15's sole
+-- reconcile scheduler invokes it. Fair oldest-first locking and a bounded page
+-- let concurrent invocations drain without duplicate successor generations.
+create function private.recover_reply_classification_handoffs(
   p_batch_size integer,
   p_now timestamptz)
-returns table (
-  message_id uuid,
-  company_id uuid,
-  role_id uuid,
-  candidacy_id uuid,
-  correlation_id uuid,
-  dispatch_generation integer,
-  dispatch_attempt integer)
+returns table (message_id uuid, outcome text, outbox_event_id uuid,
+  dispatch_generation integer)
 language plpgsql security definer set search_path = '' as $function$
+declare
+  due record;
+  next_outbox_id uuid;
+  next_generation integer;
 begin
-  return query
-  with due as (
-    select handoff.message_id
+  if p_batch_size is null or p_batch_size < 1 or p_batch_size > 50
+    or p_now is null then
+    raise exception using errcode = '22023',
+      message = 'Reply handoff recovery input is invalid.';
+  end if;
+
+  for due in
+    select handoff.*, event_row.status as outbox_status,
+      event_row.published_at, event_row.id as current_event_id,
+      message.company_id, message.role_id, message.candidacy_id
     from app.reply_classification_handoffs as handoff
-    where handoff.state <> 'accepted'
-      and handoff.published_generation is distinct from handoff.dispatch_generation
-      and (handoff.dispatch_attempt = 0 or handoff.next_retry_at <= p_now)
-    order by
-      handoff.next_retry_at asc nulls first,
-      handoff.created_at,
-      handoff.message_id
-    limit greatest(least(p_batch_size, 50), 0)
-    for update skip locked
-  ), claimed as (
+    inner join app.outbox_events as event_row
+      on event_row.id = handoff.current_outbox_event_id
+    inner join app.messages as message on message.id = handoff.message_id
+    where handoff.state = 'pending'
+      and ((event_row.status = 'succeeded' and
+            event_row.published_at <= p_now - interval '5 minutes')
+        or event_row.status in ('failed', 'dead_lettered', 'cancelled'))
+    order by coalesce(event_row.published_at, event_row.created_at),
+      handoff.created_at, handoff.message_id
+    limit p_batch_size
+    for update of handoff skip locked
+  loop
+    if due.dispatch_attempt >= 8 then
+      update app.reply_classification_handoffs as handoff
+      set state = 'failed',
+          last_error_code = 'reply_handoff_attempt_budget_exhausted',
+          updated_at = p_now
+      where handoff.message_id = due.message_id;
+      perform private.raise_operator_task(
+        'provider_failure', 'reply_handoff:' || due.message_id::text,
+        'outbox_event', due.current_event_id,
+        'reply_handoff_attempt_budget_exhausted');
+      message_id := due.message_id;
+      outcome := 'exhausted';
+      outbox_event_id := null;
+      dispatch_generation := due.dispatch_generation;
+      return next;
+      continue;
+    end if;
+
+    next_outbox_id := pg_catalog.gen_random_uuid();
+    next_generation := due.dispatch_generation + 1;
+    insert into app.outbox_events (
+      id, aggregate_type, aggregate_id, event_type, payload_json,
+      payload_schema_version, idempotency_key, correlation_id, causation_id)
+    values (next_outbox_id, 'reply', due.message_id,
+      'provena/reply.classify.requested.v1', pg_catalog.jsonb_build_object(
+        'schemaVersion', 1, 'correlationId', due.correlation_id,
+        'causationId', due.current_event_id, 'outboxEventId', next_outbox_id,
+        'dispatchGeneration', next_generation, 'companyId', due.company_id,
+        'roleId', due.role_id, 'candidacyId', due.candidacy_id,
+        'recordId', due.message_id), 1,
+      'reply.classify.requested.v1:' || due.message_id::text || ':' ||
+        next_generation::text,
+      due.correlation_id, due.current_event_id);
+    insert into app.reply_handoff_dispatches (
+      message_id, dispatch_generation, outbox_event_id, created_at)
+    values (due.message_id, next_generation, next_outbox_id, p_now);
     update app.reply_classification_handoffs as handoff
-    set state = 'pending',
-        dispatch_attempt = handoff.dispatch_attempt + 1,
-        dispatch_generation = handoff.dispatch_generation + 1,
-        next_retry_at = p_now + interval '5 minutes',
+    set dispatch_attempt = handoff.dispatch_attempt + 1,
+        dispatch_generation = next_generation,
+        current_outbox_event_id = next_outbox_id,
+        last_error_code = null,
         updated_at = p_now
-    from due
-    where handoff.message_id = due.message_id
-    returning handoff.*
-  )
-  select claimed.message_id, message.company_id, message.role_id,
-    message.candidacy_id, claimed.correlation_id,
-    claimed.dispatch_generation, claimed.dispatch_attempt
-  from claimed
-  inner join app.messages as message on message.id = claimed.message_id
-  order by claimed.created_at, claimed.message_id;
+    where handoff.message_id = due.message_id;
+    message_id := due.message_id;
+    outcome := 'queued';
+    outbox_event_id := next_outbox_id;
+    dispatch_generation := next_generation;
+    return next;
+  end loop;
 end
 $function$;
 
--- Settle one dispatch. There is deliberately no path to `accepted` here:
--- publishing an event is not Triage accepting the work, and only
--- `acknowledge_reply_handoff` may reach that state. A publisher that could mark
--- its own output accepted would turn "we told someone" into "someone answered".
-create function private.settle_reply_classification_dispatch(
+create function private.backfill_reply_classification_handoff(
   p_message_id uuid,
-  p_dispatch_generation integer,
-  p_error_code text,
-  p_next_retry_at timestamptz,
-  p_now timestamptz)
-returns table (outcome text)
+  p_now timestamptz,
+  p_correlation_id uuid)
+returns table (outcome text, outbox_event_id uuid, dispatch_generation integer)
 language plpgsql security definer set search_path = '' as $function$
 declare
   handoff_row app.reply_classification_handoffs;
+  message_row app.messages;
+  next_outbox_id uuid := pg_catalog.gen_random_uuid();
+  next_generation integer;
 begin
-  select * into handoff_row
-  from app.reply_classification_handoffs as handoff
-  where handoff.message_id = p_message_id
-  for update;
-
+  if p_message_id is null or p_now is null or p_correlation_id is null then
+    raise exception using errcode = '22023',
+      message = 'Reply handoff backfill input is invalid.';
+  end if;
+  select * into handoff_row from app.reply_classification_handoffs as handoff
+  where handoff.message_id = p_message_id for update;
   if not found then
-    return query select 'not_found'::text;
+    return query select 'not_found'::text, null::uuid, null::integer;
     return;
   end if;
-
-  -- Triage may have answered while the publisher was still in flight. Its
-  -- acknowledgement wins; the publisher's report of its own attempt does not
-  -- reopen it.
-  if handoff_row.state = 'accepted' then
-    return query select 'already_accepted'::text;
+  if handoff_row.state <> 'failed' then
+    return query select 'not_failed'::text, null::uuid,
+      handoff_row.dispatch_generation;
     return;
   end if;
-
-  if p_dispatch_generation <> handoff_row.dispatch_generation then
-    return query select 'stale_generation'::text;
+  if handoff_row.backfill_count >= 2 then
+    return query select 'backfill_budget_exhausted'::text, null::uuid,
+      handoff_row.dispatch_generation;
     return;
   end if;
-
-  if p_error_code is null then
-    update app.reply_classification_handoffs as handoff
-    set last_error_code = null,
-        published_generation = p_dispatch_generation,
-        next_retry_at = null,
-        updated_at = p_now
-    where handoff.message_id = p_message_id;
-    return query select 'published'::text;
-    return;
-  end if;
-
+  select * into message_row from app.messages where id = p_message_id;
+  next_generation := handoff_row.dispatch_generation + 1;
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id, causation_id)
+  values (next_outbox_id, 'reply', p_message_id,
+    'provena/reply.classify.requested.v1', pg_catalog.jsonb_build_object(
+      'schemaVersion', 1, 'correlationId', p_correlation_id,
+      'causationId', handoff_row.current_outbox_event_id,
+      'outboxEventId', next_outbox_id, 'dispatchGeneration', next_generation,
+      'companyId', message_row.company_id, 'roleId', message_row.role_id,
+      'candidacyId', message_row.candidacy_id, 'recordId', p_message_id), 1,
+    'reply.classify.requested.v1:' || p_message_id::text || ':' ||
+      next_generation::text,
+    p_correlation_id, handoff_row.current_outbox_event_id);
+  insert into app.reply_handoff_dispatches (
+    message_id, dispatch_generation, outbox_event_id, created_at)
+  values (p_message_id, next_generation, next_outbox_id, p_now);
   update app.reply_classification_handoffs as handoff
-  set state = 'failed',
-      last_error_code = p_error_code,
-      next_retry_at = case
-        when p_error_code = 'reply_handoff_attempt_budget_exhausted' then null
-        else coalesce(p_next_retry_at, p_now + interval '5 minutes') end,
-      updated_at = p_now
+  set state = 'pending', dispatch_attempt = 1,
+      dispatch_generation = next_generation,
+      backfill_count = handoff.backfill_count + 1,
+      current_outbox_event_id = next_outbox_id,
+      last_error_code = null, updated_at = p_now,
+      correlation_id = p_correlation_id
   where handoff.message_id = p_message_id;
-  return query select 'deferred'::text;
+  return query select 'queued'::text, next_outbox_id, next_generation;
 end
 $function$;
 
--- Triage's acknowledgement, scoped to the exact dispatch generation it
--- answered. A late acknowledgement of a superseded generation is history, not
--- an acceptance of the current one.
+-- Triage's acknowledgement, scoped to the exact durable generation it answered.
+-- A superseded generation remains acceptable when generic-outbox publication
+-- evidence proves it was legitimately delivered before recovery advanced the
+-- current pointer.
 create function private.acknowledge_reply_handoff(
   p_message_id uuid,
   p_dispatch_generation integer,
@@ -2622,7 +2823,18 @@ begin
     return;
   end if;
 
-  if p_dispatch_generation <> handoff_row.dispatch_generation then
+  -- A prior generation remains acceptable if the generic outbox publisher
+  -- durably recorded that exact generation as published. A crash after publish
+  -- may have caused recovery to mint a successor before this acknowledgement.
+  if not exists (
+    select 1 from app.reply_handoff_dispatches as dispatch
+    inner join app.outbox_events as event_row
+      on event_row.id = dispatch.outbox_event_id
+    where dispatch.message_id = p_message_id
+      and dispatch.dispatch_generation = p_dispatch_generation
+      and event_row.status = 'succeeded'
+      and event_row.published_at is not null
+  ) then
     return query select 'stale_generation'::text;
     return;
   end if;
@@ -2631,7 +2843,6 @@ begin
   set state = 'accepted',
       acknowledged_at = p_now,
       acknowledged_generation = p_dispatch_generation,
-      next_retry_at = null,
       updated_at = p_now
   where handoff.message_id = p_message_id;
 
@@ -2807,16 +3018,16 @@ revoke all privileges on function
   private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
-  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid),
+  private.record_reply(uuid,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
   private.record_hard_bounce(uuid,uuid),
   private.record_spam_complaint(uuid,uuid),
-  private.record_unattributed_inbound(uuid,uuid),
+  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid),
   private.record_stop_echo(uuid,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
-  private.claim_reply_classification_handoffs(integer,timestamptz),
-  private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz),
+  private.recover_reply_classification_handoffs(integer,timestamptz),
+  private.backfill_reply_classification_handoff(uuid,timestamptz,uuid),
   private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz),
   private.settle_sending_resource_cursor(uuid,text,jsonb,timestamptz,text,timestamptz)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -2861,7 +3072,7 @@ grant execute on function
   private.bind_sending_conversation_thread(uuid,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid)
+  private.record_reply(uuid,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid)
   to provena_worker;
 grant execute on function
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)
@@ -2876,7 +3087,7 @@ grant execute on function
   private.record_spam_complaint(uuid,uuid)
   to provena_worker;
 grant execute on function
-  private.record_unattributed_inbound(uuid,uuid)
+  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid)
   to provena_worker;
 grant execute on function
   private.record_stop_echo(uuid,uuid)
@@ -2885,10 +3096,10 @@ grant execute on function
   private.acknowledge_reply_handoff(uuid,integer,timestamptz)
   to provena_worker;
 grant execute on function
-  private.claim_reply_classification_handoffs(integer,timestamptz)
+  private.recover_reply_classification_handoffs(integer,timestamptz)
   to provena_worker;
 grant execute on function
-  private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz)
+  private.backfill_reply_classification_handoff(uuid,timestamptz,uuid)
   to provena_worker;
 grant execute on function
   private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz)

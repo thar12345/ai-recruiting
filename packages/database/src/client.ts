@@ -44,7 +44,8 @@ import type {
   RoleDashboardPort,
   RoleIntakePort,
   ReplyCaptureStorePort,
-  ReplyHandoffStorePort,
+  ReplyHandoffAcknowledgementStorePort,
+  ReplyHandoffRecoveryStorePort,
   SendingConnectionPort,
   SendingSyncStore,
   StrategyAgentCommandStore,
@@ -223,7 +224,8 @@ export interface Database
     RoleDashboardPort,
     RoleIntakePort,
     ReplyCaptureStorePort,
-    ReplyHandoffStorePort,
+    ReplyHandoffAcknowledgementStorePort,
+    ReplyHandoffRecoveryStorePort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
     SendingReplyStore,
@@ -1266,26 +1268,28 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return sendingReplies.recordUnattributedInbound(...arguments_);
     },
-    claimDue: async (
-      ...arguments_: Parameters<ReplyHandoffStorePort["claimDue"]>
-    ) => {
-      if (closed || options.runtime !== "worker")
-        throw new RuntimeDatabaseError();
-      return sendingReplies.claimDue(...arguments_);
-    },
-    settle: async (
-      ...arguments_: Parameters<ReplyHandoffStorePort["settle"]>
-    ) => {
-      if (closed || options.runtime !== "worker")
-        throw new RuntimeDatabaseError();
-      return sendingReplies.settle(...arguments_);
-    },
     acknowledge: async (
-      ...arguments_: Parameters<ReplyHandoffStorePort["acknowledge"]>
+      ...arguments_: Parameters<
+        ReplyHandoffAcknowledgementStorePort["acknowledge"]
+      >
     ) => {
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingReplies.acknowledge(...arguments_);
+    },
+    recoverDue: async (
+      ...arguments_: Parameters<ReplyHandoffRecoveryStorePort["recoverDue"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.recoverDue(...arguments_);
+    },
+    backfill: async (
+      ...arguments_: Parameters<ReplyHandoffRecoveryStorePort["backfill"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingReplies.backfill(...arguments_);
     },
     checkSchemaCompatibility: async (): Promise<SchemaCompatibility> => {
       if (closed) throw new RuntimeDatabaseError();

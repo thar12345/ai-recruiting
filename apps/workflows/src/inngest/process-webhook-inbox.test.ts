@@ -303,6 +303,26 @@ describe("process webhook inbox", () => {
     expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
   });
 
+  it("sanitizes HTML-only reply content and preserves thread evidence", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_html: "<p>Hello &amp; interested</p><script>bad()</script>",
+          thread_id: "provider-thread-7",
+        },
+      }),
+    ];
+    await run();
+    expect(database.replies[0]).toMatchObject({
+      bodyText: "Hello & interested",
+      contentUnavailable: false,
+      externalThreadId: "provider-thread-7",
+    });
+  });
+
   it("atomically reduces an unmatched reply to operator-owned evidence", async () => {
     database.resolution = { state: "unmatched" };
     database.deliveries = [
@@ -322,7 +342,14 @@ describe("process webhook inbox", () => {
       sequenceEnrollmentId: null,
     });
     expect(database.unattributed).toEqual([
-      { correlationId, observationId: testUuid(0x5114) },
+      expect.objectContaining({
+        bodyText: "Who is this?",
+        contentUnavailable: false,
+        correlationId,
+        mailboxAddress: "sender@example.com",
+        observationId: testUuid(0x5114),
+        senderAddress: "candidate@example.com",
+      }),
     ]);
     expect(database.alerts).toEqual([]);
   });

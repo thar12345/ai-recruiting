@@ -15,6 +15,7 @@ export type SendingObservationEnvelope = Readonly<{
   occurredAt: Date;
   providerCampaignId: string | null;
   providerEmailId: string | null;
+  providerThreadId?: string | null;
   provenaEnrollmentId: string | null;
   replyHtml: string | null;
   replySenderEmail: string | null;
@@ -126,8 +127,8 @@ function matcherEvidenceAgrees(
     match.providerCampaignId === envelope.providerCampaignId &&
     envelope.leadEmail !== null &&
     normalizedEmail(match.leadEmail) === envelope.leadEmail &&
-    (envelope.mailboxAddress === null ||
-      normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress) &&
+    envelope.mailboxAddress !== null &&
+    normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress &&
     (envelope.provenaEnrollmentId === null ||
       match.sequenceEnrollmentId === envelope.provenaEnrollmentId)
   );
