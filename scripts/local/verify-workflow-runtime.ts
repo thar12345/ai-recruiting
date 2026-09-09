@@ -81,6 +81,9 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["generate-strategy-v1", 1],
     ["generate-strategy-v1-failure", 1],
     ["infrastructure-canary", 0],
+    ["join-ready-sending-mailboxes-v1", 1],
+    ["launch-campaign-v1", 1],
+    ["launch-campaign-v1-failure", 1],
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["respond-to-strategy-message-v1", 1],
@@ -300,7 +303,7 @@ async function verifyRegisteredFunctions(): Promise<void> {
   while (Date.now() < deadline) {
     const functions = registeredFunctions(
       await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=23`,
+        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=26`,
       ),
     );
     if (
@@ -1143,7 +1146,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 23 &&
+        body.function_count === 26 &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },
