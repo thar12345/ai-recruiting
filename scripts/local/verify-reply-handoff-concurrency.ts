@@ -58,6 +58,11 @@ async function main(): Promise<void> {
       "canonicalConversation",
       "raceMatchedObservation",
       "raceUnmatchedObservation",
+      "sendRaceObservation",
+      "sendRaceUnmatchedObservation",
+      "bounceRaceObservation",
+      "bounceRaceUnmatchedObservation",
+      "bounceRaceExecution",
     ].map((key) => [key, randomUUID()]),
   ) as Readonly<Record<string, string>>;
   const leadEmail = `reply-${reply.person}@example.test`;
@@ -460,6 +465,207 @@ async function main(): Promise<void> {
       "the serialized reply must complete",
     );
 
+    const runExternalMessageWriterRace = async ({
+      externalMessageId,
+      firstLabel,
+      firstQuery,
+      secondObservationId,
+      occurredAt,
+    }: {
+      externalMessageId: string;
+      firstLabel: string;
+      firstQuery: string;
+      secondObservationId: string;
+      occurredAt: Date;
+    }) => {
+      await owner.query("begin");
+      await owner.query(
+        `select pg_advisory_xact_lock(hashtextextended(
+         'sending-external-message:' || $1::text || ':email:' || $2::text, 0))`,
+        [connectionId, externalMessageId],
+      );
+      await workerA.query("begin");
+      await workerA.query("set local role provena_worker");
+      const first = workerA.query<{ outcome: string }>(firstQuery).then(
+        (result) => ({ error: null, result }),
+        (error: unknown) => ({ error, result: null }),
+      );
+
+      let firstBlocked = false;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const waiting = await owner.query<{ blocked: boolean }>(
+          `select coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)
+             as blocked`,
+          [ownerPid, workerAPid],
+        );
+        if (waiting.rows[0]?.blocked) {
+          firstBlocked = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal(
+        firstBlocked,
+        true,
+        `${firstLabel} must wait on the shared external-message identity`,
+      );
+
+      await workerB.query("begin");
+      await workerB.query("set local role provena_worker");
+      const second = workerB
+        .query<{ outcome: string }>(
+          `select outcome from private.record_unattributed_inbound(
+           $1,$2,$3,'Cross-writer reply',false,'Re: Cross-writer',$4,$5,$6,$7)`,
+          [
+            secondObservationId,
+            externalMessageId,
+            `snd14-cross-writer-thread-${randomUUID()}`,
+            leadEmail,
+            mailboxAddress,
+            occurredAt,
+            correlationId,
+          ],
+        )
+        .then(
+          (result) => ({ error: null, result }),
+          (error: unknown) => ({ error, result: null }),
+        );
+
+      let secondBlocked = false;
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        const waiting = await owner.query<{ blocked: boolean }>(
+          `select coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)
+             as blocked`,
+          [ownerPid, workerBPid],
+        );
+        if (waiting.rows[0]?.blocked) {
+          secondBlocked = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (!secondBlocked) {
+        await owner.query("rollback");
+        await Promise.allSettled([first, second]);
+        await Promise.allSettled([
+          workerA.query("rollback"),
+          workerB.query("rollback"),
+        ]);
+        assert.fail(
+          `unmatched reply must serialize behind ${firstLabel} on the shared identity`,
+        );
+      }
+
+      await owner.query("commit");
+      const firstResult = await first;
+      if (firstResult.error !== null) {
+        await Promise.allSettled([
+          workerA.query("rollback"),
+          workerB.query("rollback"),
+        ]);
+        assert.notEqual(
+          (firstResult.error as { code?: string }).code,
+          "23505",
+          `${firstLabel} must not leak a unique violation`,
+        );
+        throw firstResult.error;
+      }
+      assert.equal(firstResult.result?.rows[0]?.outcome, "recorded");
+      await workerA.query("commit");
+
+      const secondResult = await second;
+      if (secondResult.error !== null) {
+        await workerB.query("rollback");
+        assert.notEqual(
+          (secondResult.error as { code?: string }).code,
+          "23505",
+          `unmatched reply after ${firstLabel} must not leak a unique violation`,
+        );
+        throw secondResult.error;
+      }
+      assert.equal(
+        secondResult.result?.rows[0]?.outcome,
+        "observation_mismatch",
+        `unmatched reply must fail safely after ${firstLabel} owns the identity`,
+      );
+      await workerB.query("commit");
+    };
+
+    const sendRaceExternalMessageId = `snd14-send-race-${randomUUID()}`;
+    const bounceRaceExternalMessageId = `snd14-bounce-race-${randomUUID()}`;
+    const sendRaceOccurredAt = new Date();
+    const bounceRaceOccurredAt = new Date(sendRaceOccurredAt.getTime() + 1);
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.sequence_step_executions(
+       id,sequence_enrollment_id,campaign_version_id,provider_connection_id,
+       channel,candidacy_id,campaign_step_id,status,scheduled_for,attempt_number)
+       values($1,$2,$3,$4,'email',$5,$6,'scheduled',$7,1)`,
+      [
+        reply.bounceRaceExecution,
+        reply.enrollment,
+        reply.version,
+        connectionId,
+        reply.candidacy,
+        reply.stepA,
+        bounceRaceOccurredAt,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_observations(
+       id,provider_connection_id,provider,kind,source,provider_resource_type,
+       provider_resource_id,occurred_at,evidence_sha256,association_state,
+       sequence_enrollment_id,application_state,correlation_id,
+       observed_provider_campaign_external_id,observed_mailbox_address,
+       observed_lead_email,observed_provena_enrollment_id)
+       values
+       ($1,$5,'instantly','send','reconcile','email',$6,$8,repeat('1',64),
+        'attributed',$10,'pending',$11,$12,$13,$14,$10),
+       ($2,$5,'instantly','unattributed_inbound','reconcile','email',$6,$8,
+        repeat('2',64),'unresolved',null,'pending',$11,null,$13,null,null),
+       ($3,$5,'instantly','hard_bounce','reconcile','email',$7,$9,repeat('3',64),
+        'attributed',$10,'pending',$11,$12,$13,$14,$10),
+       ($4,$5,'instantly','unattributed_inbound','reconcile','email',$7,$9,
+        repeat('4',64),'unresolved',null,'pending',$11,null,$13,null,null)`,
+      [
+        reply.sendRaceObservation,
+        reply.sendRaceUnmatchedObservation,
+        reply.bounceRaceObservation,
+        reply.bounceRaceUnmatchedObservation,
+        connectionId,
+        sendRaceExternalMessageId,
+        bounceRaceExternalMessageId,
+        sendRaceOccurredAt,
+        bounceRaceOccurredAt,
+        reply.enrollment,
+        correlationId,
+        providerCampaignExternalId,
+        mailboxAddress,
+        leadEmail,
+      ],
+    );
+    await owner.query("commit");
+
+    await runExternalMessageWriterRace({
+      externalMessageId: sendRaceExternalMessageId,
+      firstLabel: "send confirmation",
+      firstQuery: `select outcome from private.record_send_confirmed(
+        '${reply.enrollment}','${reply.sendRaceObservation}',
+        '${sendRaceExternalMessageId}','Cross-writer send','Cross-writer',
+        '${sendRaceOccurredAt.toISOString()}',null,'${correlationId}')`,
+      secondObservationId: reply.sendRaceUnmatchedObservation,
+      occurredAt: sendRaceOccurredAt,
+    });
+    await runExternalMessageWriterRace({
+      externalMessageId: bounceRaceExternalMessageId,
+      firstLabel: "hard bounce",
+      firstQuery: `select outcome from private.record_hard_bounce(
+        '${reply.bounceRaceObservation}','${correlationId}')`,
+      secondObservationId: reply.bounceRaceUnmatchedObservation,
+      occurredAt: bounceRaceOccurredAt,
+    });
+
     const raceExternalMessageId = `snd14-race-${randomUUID()}`;
     const raceMatchedOccurredAt = new Date();
     const raceUnmatchedOccurredAt = new Date(
@@ -582,7 +788,7 @@ async function main(): Promise<void> {
     await (firstRace.client === workerA ? workerB : workerA).query("commit");
 
     process.stdout.write(
-      "SND-14 reply handoff, thread-identity lock order, Person-first ordering, and matched/unmatched identity race verification passed.\n",
+      "SND-14 reply handoff, thread-identity lock order, Person-first ordering, and cross-writer external-message identity race verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);
