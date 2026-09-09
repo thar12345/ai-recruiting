@@ -34,6 +34,7 @@ const match: SendingEnrollmentMatch = {
   mailboxAddress: "sender@example.com",
   personId: "person-1",
   providerCampaignId: "campaign-1",
+  providerCampaignInternalId: "provider-campaign-1",
   providerConnectionId: "connection-1",
   providerLeadId: "lead-1",
   sendingInboxId: "sending-inbox-1",
@@ -144,6 +145,19 @@ describe("M12 observation routing", () => {
     expect(test.findEnrollment).not.toHaveBeenCalled();
   });
 
+  it("refuses a webhook match without mailbox evidence", async () => {
+    const test = router();
+    const result = await test.subject.route(
+      envelope({ eventType: "reply_received", mailboxAddress: null }),
+      context,
+    );
+    expect(result).toMatchObject({
+      associationState: "conflict",
+      kind: "unattributed_inbound",
+      sequenceEnrollmentId: null,
+    });
+  });
+
   it.each([
     ["connection", { providerConnectionId: "connection-2" }],
     ["channel", { channel: "linkedin" }],
@@ -175,9 +189,9 @@ describe("M12 observation routing", () => {
     ).toEqual({
       associationState: "unresolved",
       inboxOutcome: "unmatched",
-      kind: "reply",
+      kind: "unattributed_inbound",
       match: null,
-      operatorReasonCode: "sending_identity_unmatched",
+      operatorReasonCode: null,
       reasonCode: "sending_identity_unmatched",
       sequenceEnrollmentId: null,
     });

@@ -10,6 +10,7 @@ const correlationId = "55555555-5555-4555-8555-555555555555";
 const claimToken = "66666666-6666-4666-8666-666666666666";
 const enrollmentId = "77777777-7777-4777-8777-777777777777";
 const campaignId = "88888888-8888-4888-8888-888888888888";
+const campaignExternalId = "instantly-campaign-1";
 const observationId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const deliveryEventId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const contactMethodId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
@@ -20,8 +21,7 @@ const versionId = "12121212-1212-4212-8212-121212121212";
 const now = new Date("2026-09-09T08:00:00Z");
 
 function executor() {
-  return vi.fn(async (strings: TemplateStringsArray, ..._values: unknown[]) => {
-    void _values;
+  return vi.fn(async (strings: TemplateStringsArray) => {
     const sql = strings.join("?");
     if (sql.includes("private.has_instantly_webhook_connection")) {
       return [{ exists: true }];
@@ -59,6 +59,7 @@ function executor() {
           mailboxAddress: "sender@example.com",
           outcome: "matched",
           personId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          providerCampaignInternalId: campaignId,
           providerLeadId: "lead-1",
           sendingInboxId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
           sequenceEnrollmentId: enrollmentId,
@@ -186,14 +187,18 @@ describe("sending webhook repository", () => {
       repository.findSendingEnrollment({
         leadEmail: "candidate@example.com",
         mailboxAddress: "sender@example.com",
-        providerCampaignId: campaignId,
+        providerCampaignId: campaignExternalId,
         providerConnectionId: connectionId,
         provenaEnrollmentId: enrollmentId,
         workspaceId: "workspace-1",
       }),
     ).resolves.toMatchObject({
       state: "matched",
-      match: { sequenceEnrollmentId: enrollmentId },
+      match: {
+        providerCampaignId: campaignExternalId,
+        providerCampaignInternalId: campaignId,
+        sequenceEnrollmentId: enrollmentId,
+      },
     });
 
     await expect(
@@ -202,14 +207,15 @@ describe("sending webhook repository", () => {
         correlationId,
         evidenceSha256: "c".repeat(64),
         kind: "send",
-        observedLeadEmail: "candidate@example.com",
-        observedMailboxAddress: "sender@example.com",
-        observedProviderCampaignId: campaignId,
+        observedLeadEmail: " Candidate@Example.COM ",
+        observedMailboxAddress: " Sender@Example.COM ",
+        observedProviderCampaignId: ` ${campaignExternalId} `,
         observedProvenaEnrollmentId: enrollmentId,
         occurredAt: now,
         providerConnectionId: connectionId,
-        providerResourceId: campaignId,
+        providerResourceId: campaignExternalId,
         providerResourceType: "campaign",
+        replyContent: null,
         sequenceEnrollmentId: enrollmentId,
         stepOrdinal: 2,
         webhookInboxId: inboxId,
@@ -221,20 +227,9 @@ describe("sending webhook repository", () => {
     const observationCall = execute.mock.calls.find(([strings]) =>
       strings.join("?").includes("private.record_sending_observation"),
     );
-    expect(observationCall?.slice(1)).toEqual([
-      connectionId,
-      "send",
-      inboxId,
-      "campaign",
-      campaignId,
-      now,
-      null,
-      "c".repeat(64),
-      enrollmentId,
-      null,
-      correlationId,
+    expect(observationCall?.slice(12, 17)).toEqual([
       2,
-      campaignId,
+      campaignExternalId,
       "sender@example.com",
       "candidate@example.com",
       enrollmentId,

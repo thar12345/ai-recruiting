@@ -12,6 +12,7 @@
       "default": "./src/jd-extraction/index.ts"
     },
     "./outreach/execution": "./src/outreach/execution.ts",
+    "./outreach/reply-content": "./src/outreach/reply-content.ts",
     "./outreach/instantly": {
       "types": "./src/outreach/instantly/index.ts",
       "default": "./src/outreach/instantly/index.ts"

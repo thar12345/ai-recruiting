@@ -29,6 +29,7 @@ export {
   enrollmentControlRequestedEnvelopeSchema,
   publicationEnrichmentRequestedEnvelopeSchema,
   providerCampaignLaunchRequestedEnvelopeSchema,
+  replyClassificationRequestedEnvelopeSchema,
   type PublicationEnrichmentRequestedEnvelope,
   type ProviderCampaignLaunchRequestedEnvelope,
   companyBrainGenerationRequestedEnvelopeSchema,

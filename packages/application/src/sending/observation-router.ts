@@ -5,7 +5,8 @@ export type SendingObservationKind =
   | "send"
   | "sequence_completed"
   | "stop_echo"
-  | "unknown_event";
+  | "unknown_event"
+  | "unattributed_inbound";
 
 export type SendingObservationEnvelope = Readonly<{
   eventType: string;
@@ -14,6 +15,7 @@ export type SendingObservationEnvelope = Readonly<{
   occurredAt: Date;
   providerCampaignId: string | null;
   providerEmailId: string | null;
+  providerThreadId?: string | null;
   provenaEnrollmentId: string | null;
   replyHtml: string | null;
   replySenderEmail: string | null;
@@ -49,6 +51,7 @@ export type SendingEnrollmentMatch = Readonly<{
   mailboxAddress: string;
   personId: string;
   providerCampaignId: string;
+  providerCampaignInternalId: string;
   providerConnectionId: string;
   providerLeadId: string | null;
   sendingInboxId: string;
@@ -99,9 +102,11 @@ function unresolved(
   return Object.freeze({
     associationState: conflict ? "conflict" : "unresolved",
     inboxOutcome: "unmatched",
-    kind,
+    kind: kind === "reply" ? "unattributed_inbound" : kind,
     match: null,
-    operatorReasonCode: reasonCode,
+    // The unattributed reducer creates the one durable task atomically with
+    // applying its observation. Other fact lanes retain the router task.
+    operatorReasonCode: kind === "reply" ? null : reasonCode,
     reasonCode,
     sequenceEnrollmentId: null,
   });
@@ -123,8 +128,8 @@ function matcherEvidenceAgrees(
     match.providerCampaignId === envelope.providerCampaignId &&
     envelope.leadEmail !== null &&
     normalizedEmail(match.leadEmail) === envelope.leadEmail &&
-    (envelope.mailboxAddress === null ||
-      normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress) &&
+    envelope.mailboxAddress !== null &&
+    normalizedEmail(match.mailboxAddress) === envelope.mailboxAddress &&
     (envelope.provenaEnrollmentId === null ||
       match.sequenceEnrollmentId === envelope.provenaEnrollmentId)
   );

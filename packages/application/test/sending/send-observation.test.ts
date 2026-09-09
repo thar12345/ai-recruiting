@@ -63,6 +63,7 @@ const context = (
     mailboxAddress: "ada@warp-talent.com",
     personId: "person-1",
     providerCampaignId: "campaign-1",
+    providerCampaignInternalId: "provider-campaign-1",
     providerConnectionId: "connection-1",
     providerLeadId: null,
     sendingInboxId: "mailbox-1",

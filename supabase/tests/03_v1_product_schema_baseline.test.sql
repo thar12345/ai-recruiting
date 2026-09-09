@@ -80,6 +80,7 @@ values
   ('provider_object_mappings'),
   ('replies'),
   ('reply_classification_handoffs'),
+  ('reply_handoff_dispatches'),
   ('reply_label_events'),
   ('review_actions'),
   ('review_bulk_operations'),

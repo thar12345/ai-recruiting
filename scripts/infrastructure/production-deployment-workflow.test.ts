@@ -56,6 +56,42 @@ function assertSignedRegistryProbe(source: string): void {
   assert.match(source, /[.]authentication_succeeded == true/u);
 }
 
+function assertCurrentWorkflowReadinessContract(source: string): void {
+  assert.match(
+    source,
+    /"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
+  );
+  assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+  assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
+}
+
+function assertExpectedSendingGateValues(source: string): void {
+  assert.match(
+    source,
+    /EXPECTED_SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+  );
+  assert.match(
+    source,
+    /EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: \$\{\{ vars[.]SND06_INACTIVE_CAMPAIGN_ENABLED \}\}/u,
+  );
+  assert.match(
+    source,
+    /--arg expected_sending_release_enabled "\$\{EXPECTED_SENDING_RELEASE_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /--arg expected_snd06_inactive_campaign_enabled "\$\{EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /[.]sendingReleaseEnabled == \(\$expected_sending_release_enabled == "1"\)/u,
+  );
+  assert.match(
+    source,
+    /[.]snd06InactiveCampaignEnabled == \(\$expected_snd06_inactive_campaign_enabled == "1"\)/u,
+  );
+}
+
 test("uses curl-compatible long option arguments", () => {
   assert.doesNotMatch(workflow, /--(?:data|header)=/u);
 });
@@ -191,6 +227,48 @@ test("checks web and workflow runtimes against their own schema floors", () => {
     /recovered_workflow_runtime_minimum="\$\{TARGET_WORKER_RUNTIME_MINIMUM\}"/u,
   );
   assert.doesNotMatch(workflow, /steps[.]schema[.]outputs[.]runtime_minimum/u);
+});
+
+test("checks the workflow-only readiness gates across a compatible cutover", () => {
+  const preflight = step(
+    "Preflight serving workflow deployment compatibility",
+    "Provision hosted database",
+  );
+  const afterMigration = step(
+    "Recheck serving workflow deployment after migration",
+    "Deploy production workflow candidate",
+  );
+
+  for (const source of [preflight, afterMigration]) {
+    assert.match(source, /\] or\s+\(\(keys \| sort\) == \[/u);
+    assertCurrentWorkflowReadinessContract(source);
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check production workflow candidate",
+      "Record production workflow candidate identity",
+    ],
+    [
+      "Check canonical production workflow",
+      "Sync and verify production workflow registry",
+    ],
+  ] as const) {
+    const source = step(name, nextName);
+    assert.doesNotMatch(source, /\] or\s+\(\(keys \| sort\) == \[/u);
+    assertCurrentWorkflowReadinessContract(source);
+    assertExpectedSendingGateValues(source);
+  }
+
+  for (const [name, nextName] of [
+    [
+      "Check production web candidate readiness",
+      "Record production web candidate identity",
+    ],
+    ["Check canonical production web readiness", "Record deployment evidence"],
+  ] as const) {
+    assert.doesNotMatch(step(name, nextName), /sendingReleaseEnabled/u);
+  }
 });
 
 test("releases only an immutable main commit that passed staging", () => {
@@ -534,6 +612,7 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["recover-enrollment-controls-v1", 1\]/u);
   assert.match(sync, /\["redact-webhook-payloads-v1", 1\]/u);
   assert.match(sync, /\["release-sends-v1", 1\]/u);
+  assert.doesNotMatch(sync, /dispatch-reply-handoffs-v1/u);
   assert.match(sync, /\["respond-to-strategy-message-v1", 1\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1-failure", 1\]/u);
   assert.match(sync, /\["stop-enrollment-v1", 2\]/u);
@@ -671,6 +750,19 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     verification,
     /legacy\)[\s\S]*--arg floor "\$\{TARGET_SCHEMA_MINIMUM_RUNTIME\}"[\s\S]*[.]schemaRevision == \$floor/u,
   );
+  assert.match(
+    verification,
+    /--argjson require_sending_gates "\$\{RETAINED_WORKFLOW_CANDIDATE\}"/u,
+  );
+  assert.match(
+    verification,
+    /\(\$require_sending_gates \| not\)[\s\S]*"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled"/u,
+  );
+  assert.match(verification, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+  assert.match(
+    verification,
+    /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u,
+  );
   assert.match(verification, /REGISTRY_RESYNCED/u);
   assert.match(verification, /200\|201\|202\|409/u);
   assert.match(verification, /\([.]data \| length\) == \$expected_count/u);
@@ -755,6 +847,23 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   assert.match(
     verification,
     /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=31[\s\S]*recovered_workflow_registry_manifest='\[\["dispatch-a2-outbox-v1",2\]/u,
+  );
+  const retainedManifestMatch = verification.match(
+    /recovered_workflow_registry_manifest='([^']+)'/u,
+  );
+  assert.ok(retainedManifestMatch);
+  const retainedManifest = JSON.parse(retainedManifestMatch[1] ?? "[]") as [
+    string,
+    number,
+  ][];
+  assert.equal(retainedManifest.length, 31);
+  assert.equal(
+    retainedManifest.some(([id]) => id === "release-sends-v1"),
+    true,
+  );
+  assert.equal(
+    retainedManifest.some(([id]) => id === "dispatch-reply-handoffs-v1"),
+    false,
   );
   assert.match(
     verification,

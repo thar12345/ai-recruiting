@@ -1,4 +1,4 @@
-import type { SendingFactHandlerResult } from "./observation-fact-handler.ts";
+import type { SendingFactHandlerResult } from "./observation-router.ts";
 
 /**
  * Complaint measurement has no source. Instantly's public webhook inventory

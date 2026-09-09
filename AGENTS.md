@@ -38,10 +38,12 @@ counts; the Launch card uses them to distinguish an empty pool, enrichment in
 progress and published candidates without a verified email. This gate records
 local campaign state only; no send worker or provider activation is added.
 
-The protected launch, pause and resume database functions are installed, but
-the public Server Actions and controls deliberately fail closed while the
-matching campaign release consumer and recovery path are absent. Completed
-preparation gates therefore do not make Launch available in this deployable.
+The protected launch, pause and resume database functions, their public Server
+Actions and controls, and the matching campaign release consumer and recovery
+path are checked. The public controls deliberately fail closed behind the
+temporary code-level runtime gate, and the provider workers have independent
+default-off gates. Completed preparation gates therefore do not make Launch
+available in the default deployable.
 
 After the launch the Launch card reports the campaign row rather than a send: a
 launched, a paused and a stopped campaign are three separate states, an
@@ -342,8 +344,12 @@ exists, and `app.reply_classification_handoffs` holds one durable reply identity
 whose acknowledgement is scoped to the exact dispatch generation.
 `private.record_reply` writes the inbound message, the reply and its pending
 handoff with one identifiers-only event, atomically. The processor composes the
-SND-12 send and per-lead-completion reducers and the hard-bounce reducer over
-worker-only database adapters. For a hard bounce,
+reply, unattributed-inbound, SND-12 send and per-lead-completion reducers and the
+hard-bounce reducer over worker-only database adapters. Matched replies stop
+applicable Sending work in the same transaction, while unmatched replies become
+ownerless conversations, messages and replies with durable pending Triage work,
+without guessing an owner. Reply content is canonical plain text, including
+sanitised HTML-only input, or an explicit unavailable state. For a hard bounce,
 exact provider or frozen-step evidence attributes the message and execution,
 while ambiguous attribution remains pending for bounded transport retry. An
 attributable hard bounce globally invalidates that contact method through the
@@ -367,7 +373,8 @@ eight retries and a five-minute database claim. A known fact is recorded as a
 pending immutable observation before its registered reducer runs; unsupported
 fact kinds remain pending for their owning slices;
 informational and unknown facts finalize inert without the generic unknown-type
-task, while unmatched identity creates content-free operator evidence. The
+task, while unmatched replies preserve ownerless content and operator evidence.
+Other unmatched identity creates content-free operator evidence. The
 hard-bounce consumer retries unresolved attribution before transport
 finalization and dead-letters with operator evidence when the bounded budget is
 spent. It preserves exact serialized campaign-step evidence and never chooses
@@ -378,7 +385,16 @@ a content-free marker in bounded hourly batches. Each processed delivery emits
 the shared content-free webhook telemetry projection: internal identifiers,
 event type, attempt, outcome and safe reason only. A bounce writes no
 suppression through this path, V1 has no unsubscribe signal, and no webhook
-subscription is created. Nothing here sends email or calls a provider.
+subscription is created. The generic outbox dispatcher is the sole publisher of
+identifiers-only reply handoff generations; publication never accepts Triage
+work. SND-14 exposes worker-only, bounded durable recovery and explicit backfill
+without registering a scheduler. SND-15's sole reconcile schedule owns invoking
+recovery and its reconcile-specific operator alerts. A legitimately published
+prior generation remains acknowledgeable after recovery advances the current
+pointer. Webhook provenance is nullable so later polled replies need not
+fabricate a delivery, mailbox evidence is required for matching, and thread
+evidence remains separately composable for SND-15. Nothing here sends email or
+calls a provider.
 
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;

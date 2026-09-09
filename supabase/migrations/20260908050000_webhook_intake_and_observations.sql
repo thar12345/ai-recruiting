@@ -11,9 +11,9 @@ set search_path = '';
 -- mapping, and the reply plus its Triage handoff written together.
 --
 -- M12 also owns replay-safe fact reducers so later consumers have one database
--- write path. The SND-11 processor deliberately does not invoke those reducers:
--- it records a known fact as `pending` until its SND-12/13/14 consumer owns the
--- complete effect. A bounce writes no suppression; complaint suppression can
+-- write path. The processor invokes only the SND-14 reply and unattributed
+-- inbound reducers; other known facts remain `pending` until their feature
+-- consumer owns the complete effect. A bounce writes no suppression; complaint suppression can
 -- occur only through M11's shared cascade body, and V1 has no unsubscribe.
 --
 -- The route, `process-webhook-inbox-v1`, payload contracts and configuration
@@ -139,6 +139,11 @@ create table app.sending_observations (
   -- Content identity. Two deliveries of the same fact collapse here, whatever
   -- path they arrived by, so a duplicate never counts twice.
   evidence_sha256 text not null,
+  -- A second digest binds the normalized reply projection consumed by SND-14.
+  -- The body itself remains only in the encrypted webhook inbox until reduction;
+  -- this proves the reducer received the same content without duplicating reply
+  -- text in the observation ledger.
+  reply_content_sha256 text,
   association_state text not null default 'unresolved',
   sequence_enrollment_id uuid,
   campaign_version_id uuid,
@@ -169,6 +174,11 @@ create table app.sending_observations (
     source in ('webhook', 'reconcile')) is true),
   constraint sending_observations_evidence_sha_check check (
     evidence_sha256 ~ '^[0-9a-f]{64}$'),
+  constraint sending_observations_reply_content_sha_check check (
+    ((kind in ('reply', 'unattributed_inbound')) =
+      (reply_content_sha256 is not null)
+    and (reply_content_sha256 is null
+      or reply_content_sha256 ~ '^[0-9a-f]{64}$')) is true),
   constraint sending_observations_step_ordinal_check check ((
     provider_step_ordinal is null
       or provider_step_ordinal between 0 and 10000) is true),
@@ -248,6 +258,8 @@ comment on table app.sending_observations is
   'One immutable provider fact. Facts are separated from the state transitions they justify: recording one never counts a delivery twice, and a terminal enrollment is not a reason to discard a send, reply or bounce that actually happened. Only the application and attribution markers move after insert.';
 comment on column app.sending_observations.evidence_sha256 is
   'Content identity of the fact. The provider signs nothing and retries carry their original timestamps, so the replay defence is content, not transport metadata.';
+comment on column app.sending_observations.reply_content_sha256 is
+  'SHA-256 of the canonical SND-14 reply projection. It binds reducer inputs without copying reply bodies into the observation ledger.';
 comment on column app.sending_observations.application_state is
   'Whether the consumer that owns this fact reduction has applied it. A known fact whose consumer has not landed stays pending; it is never finalized as applied to make an inbox row look complete.';
 comment on column app.sending_observations.occurred_at is
@@ -278,7 +290,7 @@ begin
       old.observed_mailbox_address, old.observed_lead_email,
       old.observed_provena_enrollment_id,
       old.occurred_at, old.resource_created_at, old.received_at,
-      old.evidence_sha256, old.correlation_id)
+      old.evidence_sha256, old.reply_content_sha256, old.correlation_id)
      is distinct from
      (new.id, new.provider_connection_id, new.provider, new.kind, new.source,
       new.webhook_inbox_id, new.provider_resource_type, new.provider_resource_id,
@@ -286,7 +298,7 @@ begin
       new.observed_mailbox_address, new.observed_lead_email,
       new.observed_provena_enrollment_id,
       new.occurred_at, new.resource_created_at, new.received_at,
-      new.evidence_sha256, new.correlation_id) then
+      new.evidence_sha256, new.reply_content_sha256, new.correlation_id) then
     raise exception using errcode = '55000',
       message = 'Sending observation facts are immutable; only attribution and application markers may change.';
   end if;
@@ -301,6 +313,37 @@ $function$;
 create trigger sending_observations_immutable
 before update or delete on app.sending_observations
 for each row execute function private.protect_sending_observation();
+
+-- Canonicalization stays inside PostgreSQL so timestamp rendering and null
+-- semantics cannot drift between the worker and reducers. The JSON text exists
+-- only as transient digest input; no reply content is retained here.
+create function private.reply_observation_content_sha256(
+  p_external_message_id text,
+  p_external_thread_id text,
+  p_body_text text,
+  p_content_unavailable boolean,
+  p_subject text,
+  p_reply_sender_address text,
+  p_mailbox_address text,
+  p_occurred_at timestamptz,
+  p_address_differs boolean)
+returns text language sql immutable set search_path = '' as $function$
+  select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
+    pg_catalog.jsonb_build_array(
+      'snd14-reply-content-v1',
+      nullif(pg_catalog.btrim(p_external_message_id), ''),
+      nullif(pg_catalog.btrim(p_external_thread_id), ''),
+      coalesce(p_body_text, ''),
+      coalesce(p_content_unavailable, true),
+      p_subject,
+      nullif(pg_catalog.lower(pg_catalog.btrim(p_reply_sender_address)), ''),
+      nullif(pg_catalog.lower(pg_catalog.btrim(p_mailbox_address)), ''),
+      extract(epoch from p_occurred_at),
+      coalesce(p_address_differs, false))::text,
+    'UTF8'), 'sha256'), 'hex')
+$function$;
+revoke all on function private.reply_observation_content_sha256(
+  text,text,text,boolean,text,text,text,timestamptz,boolean) from public;
 
 -- ---------------------------------------------------------------------------
 -- Provisional conversations
@@ -388,13 +431,13 @@ comment on table app.enrollment_conversations is
 create table app.reply_classification_handoffs (
   message_id uuid primary key,
   state text not null default 'pending',
-  dispatch_attempt integer not null default 0,
+  dispatch_attempt integer not null default 1,
   dispatch_generation integer not null default 1,
-  next_retry_at timestamptz,
+  backfill_count integer not null default 0,
   last_error_code text,
   acknowledged_at timestamptz,
   acknowledged_generation integer,
-  published_generation integer,
+  current_outbox_event_id uuid not null,
   created_at timestamptz not null default pg_catalog.transaction_timestamp(),
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
   correlation_id uuid not null,
@@ -403,7 +446,8 @@ create table app.reply_classification_handoffs (
   constraint reply_classification_handoffs_state_check check ((
     state in ('pending', 'accepted', 'failed')) is true),
   constraint reply_classification_handoffs_attempt_check check (
-    dispatch_attempt >= 0 and dispatch_generation >= 1),
+    dispatch_attempt >= 1 and dispatch_generation >= 1
+      and backfill_count between 0 and 2),
   -- Acknowledgement is Triage's, and it is scoped to the exact dispatch
   -- generation it answered. Publisher acceptance is not acknowledgement, so
   -- only an acknowledged handoff may be accepted.
@@ -416,9 +460,25 @@ create table app.reply_classification_handoffs (
   constraint reply_classification_handoffs_ack_generation_check check ((
     acknowledged_generation is null
     or acknowledged_generation <= dispatch_generation) is true),
-  constraint reply_classification_handoffs_publish_generation_check check ((
-    published_generation is null
-    or published_generation <= dispatch_generation) is true)
+  constraint reply_classification_handoffs_current_outbox_fkey
+    foreign key (current_outbox_event_id) references app.outbox_events (id)
+    on delete restrict deferrable initially deferred
+);
+
+create table app.reply_handoff_dispatches (
+  message_id uuid not null,
+  dispatch_generation integer not null,
+  outbox_event_id uuid not null,
+  created_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  constraint reply_handoff_dispatches_pkey
+    primary key (message_id, dispatch_generation),
+  constraint reply_handoff_dispatches_handoff_fkey foreign key (message_id)
+    references app.reply_classification_handoffs (message_id) on delete restrict,
+  constraint reply_handoff_dispatches_outbox_key unique (outbox_event_id),
+  constraint reply_handoff_dispatches_outbox_fkey foreign key (outbox_event_id)
+    references app.outbox_events (id) on delete restrict,
+  constraint reply_handoff_dispatches_generation_check check (
+    dispatch_generation >= 1)
 );
 
 -- Named on the side the contract closes, not the side that is live. A partial
@@ -429,11 +489,28 @@ create table app.reply_classification_handoffs (
 -- acknowledgement, so acceptance is closed by contract and safe to name; an
 -- unrecognised state then reads as still-due, which waits rather than forgets.
 create index reply_classification_handoffs_due_idx
-  on app.reply_classification_handoffs (state, next_retry_at)
+  on app.reply_classification_handoffs (state, updated_at, message_id)
   where state <> 'accepted';
+
+create index reply_handoff_dispatches_created_idx
+  on app.reply_handoff_dispatches (created_at, message_id, dispatch_generation);
 
 comment on table app.reply_classification_handoffs is
   'Durable pending work for Triage, which does not exist yet. A reply and its handoff are written together; the handoff stays pending until Triage acknowledges it for the exact dispatch generation. Publishing the event is not delivery, and no fixture destination is presented as a live one.';
+
+-- Empty reply content is an evidence state, not message text. Existing rows are
+-- available by construction; M12's reply writers set this explicitly.
+alter table app.messages
+  add column content_availability text not null default 'available';
+alter table app.messages
+  add constraint messages_content_availability_check check ((
+    content_availability = 'available'
+    or (content_availability = 'unavailable' and body_text = '')
+  ) is true);
+alter table app.replies add column external_thread_id_evidence text;
+alter table app.replies add constraint replies_thread_evidence_check check (
+  external_thread_id_evidence is null
+  or pg_catalog.btrim(external_thread_id_evidence) <> '');
 
 -- ---------------------------------------------------------------------------
 -- Operator task subject
@@ -454,23 +531,28 @@ alter table app.operator_tasks
 alter table app.sending_observations enable row level security;
 alter table app.enrollment_conversations enable row level security;
 alter table app.reply_classification_handoffs enable row level security;
+alter table app.reply_handoff_dispatches enable row level security;
 
 revoke all privileges on table
   app.sending_observations,
   app.enrollment_conversations,
-  app.reply_classification_handoffs
+  app.reply_classification_handoffs,
+  app.reply_handoff_dispatches
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
   provena_web, provena_worker, provena_backup;
 
 grant select on table app.sending_observations to provena_backup;
 grant select on table app.enrollment_conversations to provena_backup;
 grant select on table app.reply_classification_handoffs to provena_backup;
+grant select on table app.reply_handoff_dispatches to provena_backup;
 
 create policy sending_observations_backup_select on app.sending_observations
   as permissive for select to provena_backup using (true);
 create policy enrollment_conversations_backup_select on app.enrollment_conversations
   as permissive for select to provena_backup using (true);
 create policy reply_classification_handoffs_backup_select on app.reply_classification_handoffs
+  as permissive for select to provena_backup using (true);
+create policy reply_handoff_dispatches_backup_select on app.reply_handoff_dispatches
   as permissive for select to provena_backup using (true);
 
 -- ---------------------------------------------------------------------------
@@ -812,7 +894,8 @@ returns table (
   company_id uuid,
   person_id uuid,
   sending_inbox_id uuid,
-  -- Three values the reducers would otherwise each re-read. `channel` decides
+  provider_campaign_id uuid,
+  -- Four values the reducers would otherwise each re-read. `channel` decides
   -- whether a fact has a provider campaign to act in at all; `mailbox_address`
   -- is the mailbox the send left from, which the day accounting is kept per;
   -- and `provider_lead_id` is the provider's own handle for this lead, which
@@ -833,7 +916,7 @@ begin
     or campaign_external_id is null
     or pg_catalog.length(campaign_external_id) > 200 then
     return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -856,7 +939,7 @@ begin
 
   if match_count = 0 then
     return query select 'unmatched'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -865,7 +948,7 @@ begin
   -- cross-Company merge on an address match would be worse than no match.
   if match_count > 1 then
     return query select 'conflict'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -891,7 +974,7 @@ begin
   if p_provena_enrollment_id is not null
      and p_provena_enrollment_id <> matched.sequence_enrollment_id then
     return query select 'conflict'::text, null::uuid, null::uuid, null::uuid,
-      null::uuid, null::uuid, null::text, null::text, null::text;
+      null::uuid, null::uuid, null::uuid, null::text, null::text, null::text;
     return;
   end if;
 
@@ -903,6 +986,7 @@ begin
     matched.company_id,
     matched.person_id,
     matched.sending_inbox_id,
+    matched.provider_campaign_id,
     enrollment.channel::text,
     inbox.email::text,
     matched.provider_lead_id
@@ -933,7 +1017,14 @@ create function private.record_sending_observation(
   p_observed_provider_campaign_external_id text default null,
   p_observed_mailbox_address text default null,
   p_observed_lead_email text default null,
-  p_observed_provena_enrollment_id uuid default null)
+  p_observed_provena_enrollment_id uuid default null,
+  p_reply_external_message_id text default null,
+  p_reply_external_thread_id text default null,
+  p_reply_body_text text default null,
+  p_reply_content_unavailable boolean default null,
+  p_reply_subject text default null,
+  p_reply_sender_address text default null,
+  p_reply_address_differs boolean default null)
 returns table (outcome text, observation_id uuid, application_state text)
 language plpgsql security definer set search_path = '' as $function$
 declare
@@ -946,12 +1037,30 @@ declare
   normalized_observed_campaign_id text;
   normalized_observed_mailbox text;
   normalized_observed_lead text;
+  reply_content_sha text;
   new_id uuid := pg_catalog.gen_random_uuid();
 begin
   normalized_observed_campaign_id := nullif(
     pg_catalog.btrim(p_observed_provider_campaign_external_id), '');
   normalized_observed_mailbox := private.normalize_email(p_observed_mailbox_address);
   normalized_observed_lead := private.normalize_email(p_observed_lead_email);
+  if p_kind in ('reply', 'unattributed_inbound') then
+    reply_content_sha := private.reply_observation_content_sha256(
+      p_reply_external_message_id, p_reply_external_thread_id,
+      p_reply_body_text, p_reply_content_unavailable, p_reply_subject,
+      p_reply_sender_address, p_observed_mailbox_address, p_occurred_at,
+      p_reply_address_differs);
+  elsif p_kind not in ('reply', 'unattributed_inbound') and (
+    p_reply_external_message_id is not null
+    or p_reply_external_thread_id is not null
+    or p_reply_body_text is not null
+    or p_reply_content_unavailable is not null
+    or p_reply_subject is not null
+    or p_reply_sender_address is not null
+    or p_reply_address_differs is not null) then
+    raise exception using errcode = '22023',
+      message = 'Only reply observations may carry reply content evidence.';
+  end if;
   if (p_observed_provider_campaign_external_id is not null
       and (normalized_observed_campaign_id is null
         or pg_catalog.length(normalized_observed_campaign_id) > 200))
@@ -973,6 +1082,15 @@ begin
     return query select 'not_found'::text, null::uuid, null::text;
     return;
   end if;
+
+  -- Concurrent deliveries of one physical fact must converge on the existing
+  -- observation instead of racing into the unique evidence index. The exact
+  -- connection and digest are still compared below; a hash collision only
+  -- adds harmless serialization.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'sending-observation:' || p_provider_connection_id::text || ':' ||
+      p_evidence_sha256,
+    0));
 
   -- Content identity settles duplicates before anything is written, so a
   -- redelivery of the same fact never increments a count a second time.
@@ -1047,7 +1165,7 @@ begin
     provider_resource_type, provider_resource_id, occurred_at, resource_created_at,
     provider_step_ordinal, observed_provider_campaign_external_id,
     observed_mailbox_address, observed_lead_email, observed_provena_enrollment_id,
-    evidence_sha256, association_state,
+    evidence_sha256, reply_content_sha256, association_state,
     sequence_enrollment_id, campaign_version_id, sequence_step_execution_id,
     conflict_reason, application_state, correlation_id)
   values (
@@ -1056,7 +1174,7 @@ begin
     p_occurred_at, p_resource_created_at, p_provider_step_ordinal,
     normalized_observed_campaign_id, normalized_observed_mailbox,
     normalized_observed_lead, p_observed_provena_enrollment_id,
-    p_evidence_sha256, resolved_association,
+    p_evidence_sha256, reply_content_sha, resolved_association,
     case when resolved_association = 'attributed' then p_sequence_enrollment_id end,
     resolved_campaign_version_id, resolved_execution_id,
     case when resolved_association = 'conflict' then p_conflict_reason end,
@@ -1410,8 +1528,7 @@ begin
 
   select * into conversation_row
   from app.conversations as conversation
-  where conversation.id = p_conversation_id
-  for update;
+  where conversation.id = p_conversation_id;
 
   if not found then
     return query select 'not_found'::text;
@@ -1432,6 +1549,25 @@ begin
     p_provider_connection_id::text || ':' || conversation_row.channel::text ||
       ':' || normalized_thread_id,
     0));
+
+  -- Do not retain the target row while waiting for the thread identity. A
+  -- competing provisional conversation may become canonical and then need to
+  -- lock this row to merge it. Re-read and lock only after winning the shared
+  -- identity lock so both paths use one global order.
+  select * into conversation_row
+  from app.conversations as conversation
+  where conversation.id = p_conversation_id
+  for update;
+
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+
+  if conversation_row.provider_connection_id <> p_provider_connection_id then
+    return query select 'conflict'::text;
+    return;
+  end if;
 
   if conversation_row.external_thread_id is not null then
     return query select case
@@ -1567,7 +1703,17 @@ begin
   -- names a different enrollment, or is not a send, cannot reduce here.
   if not found
     or observation_row.kind <> 'send'
-    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id then
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or observation_row.provider_connection_id is distinct from enrollment_row.provider_connection_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or (observation_row.observed_provena_enrollment_id is not null
+      and observation_row.observed_provena_enrollment_id is distinct from p_sequence_enrollment_id)
+    or (p_external_message_id is not null
+      and p_external_message_id is distinct from (case
+        when observation_row.provider_resource_type = 'email'
+        then observation_row.provider_resource_id else null end))
+    or (p_freeze_first_sent_at is not null
+      and p_freeze_first_sent_at is distinct from observation_row.occurred_at) then
     return query select 'observation_mismatch'::text, null::uuid, null::date, false, null::uuid;
     return;
   end if;
@@ -1592,6 +1738,13 @@ begin
   select candidacy.role_id into candidacy_role_id
   from app.candidacies as candidacy
   where candidacy.id = enrollment_row.candidacy_id;
+
+  if p_external_message_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || enrollment_row.provider_connection_id::text ||
+        ':' || enrollment_row.channel::text || ':' || p_external_message_id,
+      0));
+  end if;
 
   -- One physical send, one outbound row — adopted rather than deduplicated.
   --
@@ -1779,7 +1932,11 @@ begin
 
   if not found
     or observation_row.kind <> 'sequence_completed'
-    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id then
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or observation_row.provider_connection_id is distinct from enrollment_row.provider_connection_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or (observation_row.observed_provena_enrollment_id is not null
+      and observation_row.observed_provena_enrollment_id is distinct from p_sequence_enrollment_id) then
     return query select 'observation_mismatch'::text;
     return;
   end if;
@@ -2207,6 +2364,15 @@ begin
     end if;
   end if;
 
+  if observation_row.provider_resource_type = 'email'
+    and observation_row.provider_resource_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || enrollment_row.provider_connection_id::text ||
+        ':' || enrollment_row.channel::text || ':' ||
+        observation_row.provider_resource_id,
+      0));
+  end if;
+
   -- Exact external identity proves the message when the provider supplies it.
   -- Its absence is valid: the observed Instantly payload usually has no email id.
   if observation_row.provider_resource_type = 'email'
@@ -2535,11 +2701,26 @@ $function$;
 -- deduplicated on the observation so a redelivery does not raise a second one.
 create function private.record_unattributed_inbound(
   p_observation_id uuid,
-  p_correlation_id uuid)
-returns table (outcome text, operator_task_id uuid)
+  p_external_message_id text,
+  p_external_thread_id text,
+  p_body_text text,
+  p_content_unavailable boolean,
+  p_subject text,
+  p_sender_address text,
+  p_mailbox_address text,
+  p_occurred_at timestamptz,
+  p_correlation_id uuid,
+  p_address_differs boolean default false)
+returns table (outcome text, message_id uuid, handoff_state text,
+  outbox_event_id uuid, operator_task_id uuid)
 language plpgsql security definer set search_path = '' as $function$
 declare
   observation_row app.sending_observations;
+  inbox_row app.sending_inboxes;
+  existing_message_id uuid;
+  new_conversation_id uuid := pg_catalog.gen_random_uuid();
+  new_message_id uuid := pg_catalog.gen_random_uuid();
+  new_outbox_id uuid := pg_catalog.gen_random_uuid();
   task_id uuid;
 begin
   select * into observation_row
@@ -2548,7 +2729,8 @@ begin
   for update;
 
   if not found or observation_row.kind <> 'unattributed_inbound' then
-    return query select 'not_found'::text, null::uuid;
+    return query select 'not_found'::text, null::uuid, null::text,
+      null::uuid, null::uuid;
     return;
   end if;
 
@@ -2556,9 +2738,130 @@ begin
   -- kind says. Recording it here would leave a matched reply as operator
   -- evidence and never hand it to Triage.
   if observation_row.sequence_enrollment_id is not null then
-    return query select 'observation_mismatch'::text, null::uuid;
+    return query select 'observation_mismatch'::text, null::uuid, null::text,
+      null::uuid, null::uuid;
     return;
   end if;
+
+  if observation_row.occurred_at is distinct from p_occurred_at
+    or observation_row.observed_mailbox_address
+      is distinct from private.normalize_email(p_mailbox_address)
+    or p_external_message_id is distinct from (case
+      when observation_row.provider_resource_type = 'email'
+      then observation_row.provider_resource_id else null end)
+    or observation_row.reply_content_sha256 is distinct from
+      private.reply_observation_content_sha256(
+        p_external_message_id, p_external_thread_id, p_body_text,
+        p_content_unavailable, p_subject, p_sender_address,
+        p_mailbox_address, p_occurred_at, p_address_differs) then
+    return query select 'observation_mismatch'::text, null::uuid, null::text,
+      null::uuid, null::uuid;
+    return;
+  end if;
+
+  select reply.message_id into existing_message_id
+  from app.replies as reply
+  where reply.sending_observation_id = p_observation_id;
+  if existing_message_id is not null then
+    return query select 'duplicate'::text, existing_message_id, handoff.state,
+      null::uuid, null::uuid
+    from app.reply_classification_handoffs as handoff
+    where handoff.message_id = existing_message_id;
+    return;
+  end if;
+
+  if p_external_message_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || observation_row.provider_connection_id::text ||
+        ':email:' || p_external_message_id,
+      0));
+    select message.id into existing_message_id
+    from app.messages as message
+    where message.provider_connection_id = observation_row.provider_connection_id
+      and message.channel = 'email'
+      and message.external_message_id = p_external_message_id;
+    if existing_message_id is not null then
+      return query select 'observation_mismatch'::text, null::uuid, null::text,
+        null::uuid, null::uuid;
+      return;
+    end if;
+  end if;
+
+  -- Mailbox is recipient evidence, not authority to attach a Company, Role or
+  -- candidacy. Ambiguous or absent evidence still preserves the ownerless reply.
+  if nullif(pg_catalog.btrim(p_mailbox_address), '') is not null then
+    select inbox.* into inbox_row
+    from app.sending_inboxes as inbox
+    where inbox.provider_connection_id = observation_row.provider_connection_id
+      and pg_catalog.lower(inbox.email::text) =
+        pg_catalog.lower(pg_catalog.btrim(p_mailbox_address))
+    order by inbox.id
+    limit 1;
+  end if;
+
+  insert into app.conversations (
+    id, company_id, role_id, channel, provider_connection_id,
+    external_thread_id, subject_snapshot, status, last_message_at)
+  values (
+    new_conversation_id, null, null, 'email',
+    observation_row.provider_connection_id,
+    null, p_subject, 'unmatched',
+    p_occurred_at);
+
+  insert into app.messages (
+    id, conversation_id, company_id, role_id, candidacy_id, person_id,
+    channel, direction, sender_actor_kind, sender_provider_connection_id,
+    subject, body_text, content_availability,
+    external_message_id, provider_connection_id, webhook_inbox_id,
+    delivery_status, occurred_at)
+  values (
+    new_message_id, new_conversation_id, null, null, null, null,
+    'email', 'inbound', 'provider', observation_row.provider_connection_id,
+    p_subject, coalesce(p_body_text, ''),
+    case when p_content_unavailable then 'unavailable' else 'available' end,
+    p_external_message_id, observation_row.provider_connection_id,
+    observation_row.webhook_inbox_id, 'delivered', p_occurred_at);
+
+  if nullif(pg_catalog.btrim(p_sender_address), '') is not null then
+    insert into app.message_participants (
+      message_id, ordinal, role, actor_kind, address_snapshot)
+    values (new_message_id, 0, 'from', 'system',
+      pg_catalog.lower(pg_catalog.btrim(p_sender_address)));
+  end if;
+  if inbox_row.id is not null then
+    insert into app.message_participants (
+      message_id, ordinal, role, actor_kind, sending_inbox_id, address_snapshot)
+    values (new_message_id, 0, 'to', 'provider', inbox_row.id,
+      pg_catalog.lower(inbox_row.email::text));
+  end if;
+
+  insert into app.replies (
+    message_id, campaign_id, match_status, triage_status, received_at,
+    last_activity_at, address_differs, sending_observation_id,
+    external_thread_id_evidence)
+  values (new_message_id, null, 'unmatched', 'unread', p_occurred_at,
+    p_occurred_at, coalesce(p_address_differs, false), p_observation_id,
+    nullif(pg_catalog.btrim(p_external_thread_id), ''));
+
+  insert into app.reply_classification_handoffs (
+    message_id, state, correlation_id, current_outbox_event_id)
+  values (new_message_id, 'pending', p_correlation_id, new_outbox_id);
+
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id)
+  values (new_outbox_id, 'reply', new_message_id,
+    'provena/reply.classify.requested.v1', pg_catalog.jsonb_build_object(
+      'schemaVersion', 1, 'correlationId', p_correlation_id,
+      'causationId', null, 'outboxEventId', new_outbox_id,
+      'dispatchGeneration', 1, 'companyId', null, 'roleId', null,
+      'candidacyId', null, 'recordId', new_message_id), 1,
+    'reply.classify.requested.v1:' || new_message_id::text || ':1',
+    p_correlation_id);
+
+  insert into app.reply_handoff_dispatches (
+    message_id, dispatch_generation, outbox_event_id)
+  values (new_message_id, 1, new_outbox_id);
 
   -- A reconcile-sourced observation has no inbox row, so the task carries the
   -- connection instead. Both are real subjects; neither is invented.
@@ -2573,7 +2876,8 @@ begin
   perform private.mark_sending_observation_applied(
     p_observation_id, pg_catalog.transaction_timestamp());
 
-  return query select 'recorded'::text, task_id;
+  return query select 'recorded'::text, new_message_id, 'pending'::text,
+    new_outbox_id, task_id;
 end
 $function$;
 
@@ -2669,13 +2973,21 @@ $function$;
 create function private.record_reply(
   p_sequence_enrollment_id uuid,
   p_observation_id uuid,
+  p_provider_connection_id uuid,
+  p_provider_campaign_id uuid,
+  p_lead_email text,
+  p_mailbox_address text,
+  p_provena_enrollment_id uuid,
   p_external_message_id text,
+  p_external_thread_id text,
   p_body_text text,
+  p_content_unavailable boolean,
   p_subject text,
   p_occurred_at timestamptz,
   p_address_differs boolean,
   p_webhook_inbox_id uuid,
-  p_correlation_id uuid)
+  p_correlation_id uuid,
+  p_reply_sender_address text default null)
 returns table (
   outcome text,
   message_id uuid,
@@ -2687,6 +2999,9 @@ language plpgsql security definer set search_path = '' as $function$
 declare
   enrollment_row app.sequence_enrollments;
   observation_row app.sending_observations;
+  source_scope record;
+  supplied_campaign_scope record;
+  identity_row record;
   conversation_result record;
   candidacy_role_id uuid;
   campaign_row_id uuid;
@@ -2700,10 +3015,21 @@ declare
   new_message_id uuid := pg_catalog.gen_random_uuid();
   new_outbox_id uuid := pg_catalog.gen_random_uuid();
 begin
-  select * into enrollment_row
+  -- Discovery takes no locks. The complete parent/Person/descendant order below
+  -- is the lock boundary; every predicate is re-read after it. In particular,
+  -- never lock an enrollment here and then reach backwards for its Person.
+  select enrollment.person_id, enrollment.sending_inbox_id,
+    enrollment.provider_connection_id, enrollment.candidacy_id,
+    enrollment.campaign_membership_id, membership.campaign_id,
+    membership.role_id, role.company_id, inbox.sending_domain_id
+  into source_scope
   from app.sequence_enrollments as enrollment
-  where enrollment.id = p_sequence_enrollment_id
-  for update;
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  left join app.sending_inboxes as inbox
+    on inbox.id = enrollment.sending_inbox_id
+  where enrollment.id = p_sequence_enrollment_id;
 
   if not found then
     return query select 'not_found'::text, null::uuid, null::text, null::uuid,
@@ -2713,14 +3039,194 @@ begin
 
   select * into observation_row
   from app.sending_observations as observation
-  where observation.id = p_observation_id
-  for update;
+  where observation.id = p_observation_id;
 
-  if not found
+  select provider_campaign.company_id, provider_campaign.role_id,
+    provider_campaign.campaign_id, provider_campaign.sending_inbox_id,
+    provider_campaign.provider_connection_id, inbox.sending_domain_id,
+    campaign_mapping.external_id as provider_campaign_external_id
+  into supplied_campaign_scope
+  from app.provider_campaigns as provider_campaign
+  join app.sending_inboxes as inbox
+    on inbox.id = provider_campaign.sending_inbox_id
+  join app.provider_object_mappings as campaign_mapping
+    on campaign_mapping.id = provider_campaign.provider_mapping_id
+  where provider_campaign.id = p_provider_campaign_id;
+
+  if observation_row.id is null
     or observation_row.kind <> 'reply'
     or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
-    or observation_row.provider_connection_id <> enrollment_row.provider_connection_id
-    or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id then
+    or observation_row.provider_connection_id <> p_provider_connection_id
+    or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or observation_row.observed_provider_campaign_external_id
+      is distinct from supplied_campaign_scope.provider_campaign_external_id
+    or observation_row.observed_lead_email
+      is distinct from private.normalize_email(p_lead_email)
+    or observation_row.observed_mailbox_address
+      is distinct from private.normalize_email(p_mailbox_address)
+    or observation_row.observed_provena_enrollment_id
+      is distinct from p_provena_enrollment_id
+    or (p_external_message_id is distinct from (case
+      when observation_row.provider_resource_type = 'email'
+      then observation_row.provider_resource_id else null end))
+    or observation_row.reply_content_sha256 is distinct from
+      private.reply_observation_content_sha256(
+        p_external_message_id, p_external_thread_id, p_body_text,
+        p_content_unavailable, p_subject, p_reply_sender_address,
+        p_mailbox_address, p_occurred_at, p_address_differs) then
+    return query select 'observation_mismatch'::text, null::uuid, null::text,
+      null::uuid, null::integer, null::integer;
+    return;
+  end if;
+
+  -- Canonical M11 lock order: connection and campaign parents, Person, safety
+  -- descendants, then enrollment descendants and the observation. Both the
+  -- supplied and discovered campaign scopes are locked because contradictory
+  -- evidence must be fenced while it is refused too.
+  perform 1 from app.provider_connections as connection
+  where connection.id in (source_scope.provider_connection_id,
+    p_provider_connection_id, observation_row.provider_connection_id,
+    supplied_campaign_scope.provider_connection_id)
+  order by connection.id for no key update;
+  perform 1 from app.companies as company
+  where company.id in (source_scope.company_id, supplied_campaign_scope.company_id)
+  order by company.id for no key update;
+  perform 1 from app.roles as role
+  where role.id in (source_scope.role_id, supplied_campaign_scope.role_id)
+  order by role.id for no key update;
+  perform 1 from app.campaigns as campaign
+  where campaign.id in (source_scope.campaign_id, supplied_campaign_scope.campaign_id)
+  order by campaign.id for no key update;
+  perform 1 from app.provider_campaigns as provider_campaign
+  where provider_campaign.id = p_provider_campaign_id
+  -- UPDATE conflicts with the FK key-share taken by a new historical ownership
+  -- claim. That closes the predicate race where a second owner could appear
+  -- after the matcher counted one but before this transaction committed.
+  for update;
+  perform 1 from app.people as person
+  where person.id = source_scope.person_id
+  for no key update;
+  perform 1 from app.sending_domains as domain
+  where domain.id in (source_scope.sending_domain_id,
+    supplied_campaign_scope.sending_domain_id)
+  order by domain.id for no key update;
+  perform 1 from app.sending_inboxes as inbox
+  where inbox.id in (source_scope.sending_inbox_id,
+    supplied_campaign_scope.sending_inbox_id)
+  order by inbox.id for no key update;
+  perform 1 from app.sending_address_ownership as ownership
+  join app.sequence_enrollments as owner_enrollment
+    on owner_enrollment.id = ownership.sequence_enrollment_id
+  where ownership.normalized_email = private.normalize_email(p_lead_email)
+    and ownership.provider_campaign_id = p_provider_campaign_id
+    and owner_enrollment.provider_connection_id = p_provider_connection_id
+  order by ownership.id for no key update of ownership;
+  perform 1 from app.candidacies as candidacy
+  join app.roles as role on role.id = candidacy.role_id
+  where candidacy.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by candidacy.id for update of candidacy;
+  perform 1 from app.contact_methods as contact
+  where contact.person_id = source_scope.person_id
+  order by contact.id for update;
+  perform 1 from app.campaign_memberships as membership
+  join app.roles as role on role.id = membership.role_id
+  where membership.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by membership.id for update of membership;
+  perform 1 from app.sequence_enrollments as enrollment
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  where enrollment.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by enrollment.id for update of enrollment;
+  perform 1 from app.sequence_step_executions as execution
+  join app.sequence_enrollments as enrollment
+    on enrollment.id = execution.sequence_enrollment_id
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  where enrollment.person_id = source_scope.person_id
+    and role.company_id = source_scope.company_id
+  order by execution.id for update of execution;
+
+  select * into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id;
+  select * into observation_row
+  from app.sending_observations as observation
+  where observation.id = p_observation_id
+  for update;
+  select provider_campaign.company_id, provider_campaign.role_id,
+    provider_campaign.campaign_id, provider_campaign.sending_inbox_id,
+    provider_campaign.provider_connection_id, inbox.sending_domain_id,
+    campaign_mapping.external_id as provider_campaign_external_id
+  into supplied_campaign_scope
+  from app.provider_campaigns as provider_campaign
+  join app.sending_inboxes as inbox
+    on inbox.id = provider_campaign.sending_inbox_id
+  join app.provider_object_mappings as campaign_mapping
+    on campaign_mapping.id = provider_campaign.provider_mapping_id
+  where provider_campaign.id = p_provider_campaign_id;
+  select enrollment.person_id, enrollment.sending_inbox_id,
+    enrollment.provider_connection_id, enrollment.candidacy_id,
+    enrollment.campaign_membership_id, membership.campaign_id,
+    membership.role_id, role.company_id, inbox.sending_domain_id
+  into source_scope
+  from app.sequence_enrollments as enrollment
+  join app.campaign_memberships as membership
+    on membership.id = enrollment.campaign_membership_id
+  join app.roles as role on role.id = membership.role_id
+  left join app.sending_inboxes as inbox
+    on inbox.id = enrollment.sending_inbox_id
+  where enrollment.id = p_sequence_enrollment_id;
+
+  select * into identity_row
+  from private.find_enrollment_for_webhook(
+    p_provider_connection_id, supplied_campaign_scope.provider_campaign_external_id,
+    p_lead_email,
+    p_provena_enrollment_id);
+
+  if enrollment_row.id is null
+    or observation_row.id is null
+    or observation_row.kind <> 'reply'
+    or observation_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or observation_row.provider_connection_id <> p_provider_connection_id
+    or observation_row.webhook_inbox_id is distinct from p_webhook_inbox_id
+    or observation_row.occurred_at is distinct from p_occurred_at
+    or observation_row.observed_provider_campaign_external_id
+      is distinct from supplied_campaign_scope.provider_campaign_external_id
+    or observation_row.observed_lead_email
+      is distinct from private.normalize_email(p_lead_email)
+    or observation_row.observed_mailbox_address
+      is distinct from private.normalize_email(p_mailbox_address)
+    or observation_row.observed_provena_enrollment_id
+      is distinct from p_provena_enrollment_id
+    or (p_external_message_id is distinct from (case
+      when observation_row.provider_resource_type = 'email'
+      then observation_row.provider_resource_id else null end))
+    or observation_row.reply_content_sha256 is distinct from
+      private.reply_observation_content_sha256(
+        p_external_message_id, p_external_thread_id, p_body_text,
+        p_content_unavailable, p_subject, p_reply_sender_address,
+        p_mailbox_address, p_occurred_at, p_address_differs)
+    or identity_row.outcome is distinct from 'matched'
+    or identity_row.sequence_enrollment_id is distinct from p_sequence_enrollment_id
+    or identity_row.campaign_membership_id is distinct from source_scope.campaign_membership_id
+    or identity_row.company_id is distinct from source_scope.company_id
+    or identity_row.person_id is distinct from source_scope.person_id
+    or identity_row.sending_inbox_id is distinct from source_scope.sending_inbox_id
+    or identity_row.provider_campaign_id is distinct from p_provider_campaign_id
+    or private.normalize_email(identity_row.mailbox_address)
+      is distinct from private.normalize_email(p_mailbox_address)
+    or supplied_campaign_scope.campaign_id is distinct from source_scope.campaign_id
+    or supplied_campaign_scope.role_id is distinct from source_scope.role_id
+    or supplied_campaign_scope.company_id is distinct from source_scope.company_id
+    or supplied_campaign_scope.sending_inbox_id is distinct from source_scope.sending_inbox_id
+    or supplied_campaign_scope.provider_connection_id is distinct from p_provider_connection_id
+    or source_scope.provider_connection_id is distinct from p_provider_connection_id then
     return query select 'observation_mismatch'::text, null::uuid, null::text,
       null::uuid, null::integer, null::integer;
     return;
@@ -2744,11 +3250,17 @@ begin
   -- A provider message identifier may corroborate identity, but may not cause
   -- a different observation to adopt an unrelated reply.
   if p_external_message_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || enrollment_row.provider_connection_id::text ||
+        ':email:' || p_external_message_id,
+      0));
     select message.id into existing_message_id
     from app.messages as message
     where message.provider_connection_id = enrollment_row.provider_connection_id
+      and message.channel = 'email'
       and message.external_message_id = p_external_message_id
-      and message.direction = 'inbound';
+    order by message.id
+    limit 1;
     if existing_message_id is not null then
       return query select 'observation_mismatch'::text, null::uuid, null::text,
         null::uuid, null::integer, null::integer;
@@ -2776,28 +3288,32 @@ begin
   insert into app.messages (
     id, conversation_id, company_id, role_id, candidacy_id, person_id,
     channel, direction, sender_actor_kind, sender_person_id,
-    subject, body_text, external_message_id, provider_connection_id,
+    subject, body_text, content_availability, external_message_id, provider_connection_id,
     webhook_inbox_id, delivery_status, occurred_at)
   values (
-    new_message_id, conversation_result.conversation_id, enrollment_row.company_id,
+    new_message_id, conversation_result.conversation_id, source_scope.company_id,
     candidacy_role_id, enrollment_row.candidacy_id, enrollment_row.person_id,
     enrollment_row.channel, 'inbound', 'person'::app.actor_kind,
-    enrollment_row.person_id, p_subject, p_body_text, p_external_message_id,
+    enrollment_row.person_id, p_subject, p_body_text,
+    case when p_content_unavailable then 'unavailable' else 'available' end,
+    p_external_message_id,
     enrollment_row.provider_connection_id, p_webhook_inbox_id, 'delivered',
     p_occurred_at);
 
   insert into app.replies (
     message_id, campaign_id, match_status, triage_status, received_at,
-    last_activity_at, address_differs, sending_observation_id)
+    last_activity_at, address_differs, sending_observation_id,
+    external_thread_id_evidence)
   values (
     new_message_id, campaign_row_id, 'matched', 'unread', p_occurred_at,
-    p_occurred_at, coalesce(p_address_differs, false), p_observation_id);
+    p_occurred_at, coalesce(p_address_differs, false), p_observation_id,
+    nullif(pg_catalog.btrim(p_external_thread_id), ''));
 
   -- Pending, and it stays pending. No classifier is registered, and publisher
   -- acceptance of the event below is not Triage's acknowledgement.
   insert into app.reply_classification_handoffs (
-    message_id, state, correlation_id)
-  values (new_message_id, 'pending', p_correlation_id);
+    message_id, state, correlation_id, current_outbox_event_id)
+  values (new_message_id, 'pending', p_correlation_id, new_outbox_id);
 
   insert into app.outbox_events (
     id, aggregate_type, aggregate_id, event_type, payload_json,
@@ -2812,13 +3328,18 @@ begin
       'correlationId', p_correlation_id,
       'causationId', null,
       'outboxEventId', new_outbox_id,
-      'companyId', enrollment_row.company_id,
+      'dispatchGeneration', 1,
+      'companyId', source_scope.company_id,
       'roleId', candidacy_role_id,
       'candidacyId', enrollment_row.candidacy_id,
       'recordId', new_message_id),
     1,
-    'reply.classify.requested.v1:' || new_message_id::text,
+    'reply.classify.requested.v1:' || new_message_id::text || ':1',
     p_correlation_id);
+
+  insert into app.reply_handoff_dispatches (
+    message_id, dispatch_generation, outbox_event_id)
+  values (new_message_id, 1, new_outbox_id);
 
   -- ---------------------------------------------------------------------
   -- The stop half.
@@ -2828,10 +3349,10 @@ begin
   -- `app.enrollment_control_transitions`, appended and never dispatched here.
   -- M11's §1.5 ordering is why — a cascade must never acquire another
   -- campaign's lock while holding Person, so the descendant work is appended
-  -- for the control worker to pick up rather than performed inline. Nothing is
-  -- enqueued either: no dispatcher claims the enrollment control events yet, and
-  -- an event no dispatcher claims is never dead-lettered, so it would become
-  -- permanently pending work raising no operator task.
+  -- for the control worker to pick up rather than performed inline. Each
+  -- transition receives its registered IDs-only event in this transaction;
+  -- recovery also needs that row's correlation identity when it reconstructs
+  -- work before the generic dispatcher reaches the event.
   -- ---------------------------------------------------------------------
 
   update app.sequence_step_executions as execution
@@ -2843,24 +3364,19 @@ begin
   set status = 'completed'
   where member.id = enrollment_row.campaign_membership_id;
 
-  -- Person, then the enrollments in id order. Sorted so two replies for one
-  -- Person serialize rather than deadlock, and `for no key update` because this
-  -- reads the Person to find their work rather than changing it.
-  perform 1 from app.people as person
-  where person.id = enrollment_row.person_id
-  for no key update;
-
   -- `campaign_id` and `role_id` are the membership's, because an enrollment
   -- carries neither and a control transition's composite scope key needs both.
   for descendant_row in
     select enrollment.id, enrollment.channel, enrollment.sending_inbox_id,
       enrollment.company_id, enrollment.person_id, enrollment.contact_method_id,
-      enrollment.campaign_membership_id, member.campaign_id, member.role_id
+      enrollment.campaign_membership_id, member.campaign_id, member.role_id,
+      role.company_id as scope_company_id
     from app.sequence_enrollments as enrollment
     inner join app.campaign_memberships as member
       on member.id = enrollment.campaign_membership_id
+    inner join app.roles as role on role.id = member.role_id
     where enrollment.person_id = enrollment_row.person_id
-      and enrollment.company_id = enrollment_row.company_id
+      and role.company_id = source_scope.company_id
       and enrollment.status in ('pending', 'active', 'stopping', 'paused')
     order by enrollment.id
   loop
@@ -2870,72 +3386,98 @@ begin
     -- a provider nothing has ever contacted. It is not counted as queued either,
     -- because a count that includes work nobody will do is the figure an
     -- operator would use to conclude the stop is in hand.
-    if descendant_row.channel <> 'email' then
+    new_transition_id := null;
+    scoped_provider_campaign := null;
+
+    if descendant_row.channel = 'email' then
+      -- Resolved per enrollment, and against the enrollment's own mailbox, so a
+      -- Role with several provider campaigns cannot have one enrollment's stop
+      -- scoped to another's. A retired campaign still resolves: it is the right
+      -- scope for a control about work it once held.
+      select provider_campaign.id into scoped_provider_campaign
+      from app.provider_campaigns as provider_campaign
+      where provider_campaign.campaign_id = descendant_row.campaign_id
+        and provider_campaign.sending_inbox_id = descendant_row.sending_inbox_id
+      order by (provider_campaign.retired_at is null) desc,
+        provider_campaign.retired_at desc,
+        provider_campaign.id
+      limit 1;
+
+      if scoped_provider_campaign is null then
+        perform private.raise_operator_task(
+          'sending_attention',
+          'enrollment_stop_unscopable:' || descendant_row.id::text,
+          'sequence_enrollment', descendant_row.id,
+          'provider_campaign_missing');
+        if descendant_row.id <> p_sequence_enrollment_id then
+          held_count := held_count + 1;
+        end if;
+      else
+        select coalesce(pg_catalog.max(transition.control_generation), 0) + 1
+        into next_generation
+        from app.enrollment_control_transitions as transition
+        where transition.sequence_enrollment_id = descendant_row.id;
+
+        insert into app.enrollment_control_transitions (
+          sequence_enrollment_id, provider_campaign_id, campaign_id, role_id,
+          company_id, campaign_membership_id, person_id, contact_method_id,
+          kind, cause, control_generation, desired_target, request_hash,
+          actor_kind, actor_provider_connection_id)
+        values (
+          descendant_row.id, scoped_provider_campaign, descendant_row.campaign_id,
+          descendant_row.role_id, descendant_row.scope_company_id,
+          descendant_row.campaign_membership_id, descendant_row.person_id,
+          descendant_row.contact_method_id, 'stop',
+          case when descendant_row.id = p_sequence_enrollment_id
+            then 'reply' else 'replied_on_other_role' end,
+          next_generation, 'stopped',
+          pg_catalog.encode(
+            extensions.digest(
+              descendant_row.id::text || ':' || next_generation::text
+                || ':stop:reply',
+              'sha256'),
+            'hex'),
+          'provider'::app.actor_kind, enrollment_row.provider_connection_id)
+        on conflict do nothing
+        returning app.enrollment_control_transitions.id into new_transition_id;
+
+        if new_transition_id is not null then
+          perform private.append_enrollment_control_event(
+            new_transition_id, p_correlation_id);
+          queued_count := queued_count + 1;
+        else
+          select transition.id into new_transition_id
+          from app.enrollment_control_transitions as transition
+          where transition.sequence_enrollment_id = descendant_row.id
+            and transition.state in (
+              'pending', 'dispatching', 'awaiting_confirmation', 'ambiguous')
+          order by transition.control_generation desc
+          limit 1;
+
+          if new_transition_id is not null then
+            perform private.append_enrollment_control_event(
+              new_transition_id, p_correlation_id);
+          end if;
+        end if;
+      end if;
+    elsif descendant_row.id <> p_sequence_enrollment_id then
       held_count := held_count + 1;
-      continue;
     end if;
 
-    -- Resolved per enrollment, and against the enrollment's own mailbox, so a
-    -- Role with several provider campaigns cannot have one enrollment's stop
-    -- scoped to another's. A retired campaign still resolves: it is the right
-    -- scope for a control about work it once held.
-    select provider_campaign.id into scoped_provider_campaign
-    from app.provider_campaigns as provider_campaign
-    where provider_campaign.campaign_id = descendant_row.campaign_id
-      and provider_campaign.sending_inbox_id = descendant_row.sending_inbox_id
-    order by (provider_campaign.retired_at is null) desc,
-      provider_campaign.retired_at desc,
-      provider_campaign.id
-    limit 1;
-
-    if scoped_provider_campaign is null then
-      -- Skipping silently is the worst outcome available: the membership would
-      -- read completed while the lead ran on.
-      perform private.raise_operator_task(
-        'sending_attention',
-        'enrollment_stop_unscopable:' || descendant_row.id::text,
-        'sequence_enrollment',
-        descendant_row.id,
-        'provider_campaign_missing');
-      continue;
-    end if;
-
-    select coalesce(pg_catalog.max(transition.control_generation), 0) + 1
-    into next_generation
-    from app.enrollment_control_transitions as transition
-    where transition.sequence_enrollment_id = descendant_row.id;
-
-    insert into app.enrollment_control_transitions (
-      sequence_enrollment_id, provider_campaign_id, campaign_id, role_id,
-      company_id, campaign_membership_id, person_id, contact_method_id,
-      kind, cause, control_generation, desired_target, request_hash,
-      actor_kind, actor_provider_connection_id)
-    values (
-      descendant_row.id, scoped_provider_campaign, descendant_row.campaign_id,
-      descendant_row.role_id, descendant_row.company_id,
-      descendant_row.campaign_membership_id, descendant_row.person_id,
-      descendant_row.contact_method_id, 'stop',
-      -- The replied enrollment's own stop and the Person's other work are two
-      -- different facts, and M11's vocabulary already separates them. Collapsing
-      -- them would leave an operator unable to tell a member who replied from a
-      -- member stopped because someone else did.
-      case when descendant_row.id = p_sequence_enrollment_id
-        then 'reply' else 'replied_on_other_role' end,
-      next_generation, 'stopped',
-      pg_catalog.encode(
-        extensions.digest(
-          descendant_row.id::text || ':' || next_generation::text
-            || ':stop:reply',
-          'sha256'),
-        'hex'),
-      'provider'::app.actor_kind, enrollment_row.provider_connection_id)
-    -- An enrollment already carrying an open control keeps it: a second stop for
-    -- the same reason is the same intent, not a new one.
-    on conflict do nothing
-    returning app.enrollment_control_transitions.id into new_transition_id;
-
-    if new_transition_id is not null then
-      queued_count := queued_count + 1;
+    -- The hold is the durable cross-enrollment fact for every other live row,
+    -- including LinkedIn and email rows whose provider stop cannot be scoped.
+    -- It is written even when an equivalent control already exists.
+    if descendant_row.id <> p_sequence_enrollment_id then
+      insert into app.enrollment_holds (
+        sequence_enrollment_id, company_id, campaign_membership_id, cause,
+        source_transition_id, applied_by_actor_kind,
+        applied_by_provider_connection_id)
+      values (
+        descendant_row.id, descendant_row.scope_company_id,
+        descendant_row.campaign_membership_id, 'replied_on_other_role',
+        new_transition_id, 'provider'::app.actor_kind,
+        enrollment_row.provider_connection_id)
+      on conflict do nothing;
     end if;
 
     if descendant_row.id <> p_sequence_enrollment_id then
@@ -2976,115 +3518,163 @@ begin
 end
 $function$;
 
--- Claim handoffs due for dispatch. Fair rather than merely bounded: ordered
--- oldest-first so one wedged handoff cannot starve the rest, the same shape the
--- resource cursor uses.
---
--- Bumping the generation is what makes `acknowledge_reply_handoff`'s fencing
--- mean anything. Without a writer here the stored generation never left its
--- default, so no acknowledgement could ever be stale and the branch that says
--- so was unreachable outside a test that supplied the state itself.
---
--- Claiming writes a short recovery deadline. Successful publication records the
--- exact generation and removes it from the claim set until Triage acknowledges;
--- a crashed publisher becomes due again after the deadline.
-create function private.claim_reply_classification_handoffs(
+-- Append durable recovery intent for handoffs whose current generic-outbox
+-- generation was published without acknowledgement or ended terminally. This
+-- function never publishes and has no schedule of its own: SND-15's sole
+-- reconcile scheduler invokes it. Fair oldest-first locking and a bounded page
+-- let concurrent invocations drain without duplicate successor generations.
+create function private.recover_reply_classification_handoffs(
   p_batch_size integer,
   p_now timestamptz)
-returns table (
-  message_id uuid,
-  dispatch_generation integer,
-  dispatch_attempt integer)
+returns table (message_id uuid, outcome text, outbox_event_id uuid,
+  dispatch_generation integer)
 language plpgsql security definer set search_path = '' as $function$
+declare
+  due record;
+  next_outbox_id uuid;
+  next_generation integer;
 begin
-  return query
-  with due as (
-    select handoff.message_id
+  if p_batch_size is null or p_batch_size < 1 or p_batch_size > 50
+    or p_now is null then
+    raise exception using errcode = '22023',
+      message = 'Reply handoff recovery input is invalid.';
+  end if;
+
+  for due in
+    select handoff.*, event_row.status as outbox_status,
+      event_row.published_at, event_row.id as current_event_id,
+      message.company_id, message.role_id, message.candidacy_id
     from app.reply_classification_handoffs as handoff
-    where handoff.state <> 'accepted'
-      and handoff.published_generation is distinct from handoff.dispatch_generation
-      and (handoff.dispatch_attempt = 0 or handoff.next_retry_at <= p_now)
-    order by
-      handoff.next_retry_at asc nulls first,
-      handoff.created_at,
-      handoff.message_id
-    limit greatest(p_batch_size, 0)
-    for update skip locked
-  )
-  update app.reply_classification_handoffs as handoff
-  set state = 'pending',
-      dispatch_attempt = handoff.dispatch_attempt + 1,
-      dispatch_generation = handoff.dispatch_generation + 1,
-      next_retry_at = p_now + interval '5 minutes',
-      updated_at = p_now
-  from due
-  where handoff.message_id = due.message_id
-  returning handoff.message_id, handoff.dispatch_generation, handoff.dispatch_attempt;
+    inner join app.outbox_events as event_row
+      on event_row.id = handoff.current_outbox_event_id
+    inner join app.messages as message on message.id = handoff.message_id
+    where handoff.state = 'pending'
+      and ((event_row.status = 'succeeded' and
+            event_row.published_at <= p_now - interval '5 minutes')
+        or event_row.status in ('failed', 'dead_lettered', 'cancelled'))
+    order by coalesce(event_row.published_at, event_row.created_at),
+      handoff.created_at, handoff.message_id
+    limit p_batch_size
+    for update of handoff skip locked
+  loop
+    if due.dispatch_attempt >= 8 then
+      update app.reply_classification_handoffs as handoff
+      set state = 'failed',
+          last_error_code = 'reply_handoff_attempt_budget_exhausted',
+          updated_at = p_now
+      where handoff.message_id = due.message_id;
+      perform private.raise_operator_task(
+        'provider_failure', 'reply_handoff:' || due.message_id::text,
+        'outbox_event', due.current_event_id,
+        'reply_handoff_attempt_budget_exhausted');
+      message_id := due.message_id;
+      outcome := 'exhausted';
+      outbox_event_id := null;
+      dispatch_generation := due.dispatch_generation;
+      return next;
+      continue;
+    end if;
+
+    next_outbox_id := pg_catalog.gen_random_uuid();
+    next_generation := due.dispatch_generation + 1;
+    insert into app.outbox_events (
+      id, aggregate_type, aggregate_id, event_type, payload_json,
+      payload_schema_version, idempotency_key, correlation_id, causation_id)
+    values (next_outbox_id, 'reply', due.message_id,
+      'provena/reply.classify.requested.v1', pg_catalog.jsonb_build_object(
+        'schemaVersion', 1, 'correlationId', due.correlation_id,
+        'causationId', due.current_event_id, 'outboxEventId', next_outbox_id,
+        'dispatchGeneration', next_generation, 'companyId', due.company_id,
+        'roleId', due.role_id, 'candidacyId', due.candidacy_id,
+        'recordId', due.message_id), 1,
+      'reply.classify.requested.v1:' || due.message_id::text || ':' ||
+        next_generation::text,
+      due.correlation_id, due.current_event_id);
+    insert into app.reply_handoff_dispatches (
+      message_id, dispatch_generation, outbox_event_id, created_at)
+    values (due.message_id, next_generation, next_outbox_id, p_now);
+    update app.reply_classification_handoffs as handoff
+    set dispatch_attempt = handoff.dispatch_attempt + 1,
+        dispatch_generation = next_generation,
+        current_outbox_event_id = next_outbox_id,
+        last_error_code = null,
+        updated_at = p_now
+    where handoff.message_id = due.message_id;
+    message_id := due.message_id;
+    outcome := 'queued';
+    outbox_event_id := next_outbox_id;
+    dispatch_generation := next_generation;
+    return next;
+  end loop;
 end
 $function$;
 
--- Settle one dispatch. There is deliberately no path to `accepted` here:
--- publishing an event is not Triage accepting the work, and only
--- `acknowledge_reply_handoff` may reach that state. A publisher that could mark
--- its own output accepted would turn "we told someone" into "someone answered".
-create function private.settle_reply_classification_dispatch(
+create function private.backfill_reply_classification_handoff(
   p_message_id uuid,
-  p_dispatch_generation integer,
-  p_error_code text,
-  p_next_retry_at timestamptz,
-  p_now timestamptz)
-returns table (outcome text)
+  p_now timestamptz,
+  p_correlation_id uuid)
+returns table (outcome text, outbox_event_id uuid, dispatch_generation integer)
 language plpgsql security definer set search_path = '' as $function$
 declare
   handoff_row app.reply_classification_handoffs;
+  message_row app.messages;
+  next_outbox_id uuid := pg_catalog.gen_random_uuid();
+  next_generation integer;
 begin
-  select * into handoff_row
-  from app.reply_classification_handoffs as handoff
-  where handoff.message_id = p_message_id
-  for update;
-
+  if p_message_id is null or p_now is null or p_correlation_id is null then
+    raise exception using errcode = '22023',
+      message = 'Reply handoff backfill input is invalid.';
+  end if;
+  select * into handoff_row from app.reply_classification_handoffs as handoff
+  where handoff.message_id = p_message_id for update;
   if not found then
-    return query select 'not_found'::text;
+    return query select 'not_found'::text, null::uuid, null::integer;
     return;
   end if;
-
-  -- Triage may have answered while the publisher was still in flight. Its
-  -- acknowledgement wins; the publisher's report of its own attempt does not
-  -- reopen it.
-  if handoff_row.state = 'accepted' then
-    return query select 'already_accepted'::text;
+  if handoff_row.state <> 'failed' then
+    return query select 'not_failed'::text, null::uuid,
+      handoff_row.dispatch_generation;
     return;
   end if;
-
-  if p_dispatch_generation <> handoff_row.dispatch_generation then
-    return query select 'stale_generation'::text;
+  if handoff_row.backfill_count >= 2 then
+    return query select 'backfill_budget_exhausted'::text, null::uuid,
+      handoff_row.dispatch_generation;
     return;
   end if;
-
-  if p_error_code is null then
-    update app.reply_classification_handoffs as handoff
-    set last_error_code = null,
-        published_generation = p_dispatch_generation,
-        next_retry_at = null,
-        updated_at = p_now
-    where handoff.message_id = p_message_id;
-    return query select 'published'::text;
-    return;
-  end if;
-
+  select * into message_row from app.messages where id = p_message_id;
+  next_generation := handoff_row.dispatch_generation + 1;
+  insert into app.outbox_events (
+    id, aggregate_type, aggregate_id, event_type, payload_json,
+    payload_schema_version, idempotency_key, correlation_id, causation_id)
+  values (next_outbox_id, 'reply', p_message_id,
+    'provena/reply.classify.requested.v1', pg_catalog.jsonb_build_object(
+      'schemaVersion', 1, 'correlationId', p_correlation_id,
+      'causationId', handoff_row.current_outbox_event_id,
+      'outboxEventId', next_outbox_id, 'dispatchGeneration', next_generation,
+      'companyId', message_row.company_id, 'roleId', message_row.role_id,
+      'candidacyId', message_row.candidacy_id, 'recordId', p_message_id), 1,
+    'reply.classify.requested.v1:' || p_message_id::text || ':' ||
+      next_generation::text,
+    p_correlation_id, handoff_row.current_outbox_event_id);
+  insert into app.reply_handoff_dispatches (
+    message_id, dispatch_generation, outbox_event_id, created_at)
+  values (p_message_id, next_generation, next_outbox_id, p_now);
   update app.reply_classification_handoffs as handoff
-  set state = 'failed',
-      last_error_code = p_error_code,
-      next_retry_at = coalesce(p_next_retry_at, p_now + interval '5 minutes'),
-      updated_at = p_now
+  set state = 'pending', dispatch_attempt = 1,
+      dispatch_generation = next_generation,
+      backfill_count = handoff.backfill_count + 1,
+      current_outbox_event_id = next_outbox_id,
+      last_error_code = null, updated_at = p_now,
+      correlation_id = p_correlation_id
   where handoff.message_id = p_message_id;
-  return query select 'deferred'::text;
+  return query select 'queued'::text, next_outbox_id, next_generation;
 end
 $function$;
 
--- Triage's acknowledgement, scoped to the exact dispatch generation it
--- answered. A late acknowledgement of a superseded generation is history, not
--- an acceptance of the current one.
+-- Triage's acknowledgement, scoped to the exact durable generation it answered.
+-- A superseded generation remains acceptable when generic-outbox publication
+-- evidence proves it was legitimately delivered before recovery advanced the
+-- current pointer.
 create function private.acknowledge_reply_handoff(
   p_message_id uuid,
   p_dispatch_generation integer,
@@ -3109,7 +3699,18 @@ begin
     return;
   end if;
 
-  if p_dispatch_generation <> handoff_row.dispatch_generation then
+  -- A prior generation remains acceptable if the generic outbox publisher
+  -- durably recorded that exact generation as published. A crash after publish
+  -- may have caused recovery to mint a successor before this acknowledgement.
+  if not exists (
+    select 1 from app.reply_handoff_dispatches as dispatch
+    inner join app.outbox_events as event_row
+      on event_row.id = dispatch.outbox_event_id
+    where dispatch.message_id = p_message_id
+      and dispatch.dispatch_generation = p_dispatch_generation
+      and event_row.status = 'succeeded'
+      and event_row.published_at is not null
+  ) then
     return query select 'stale_generation'::text;
     return;
   end if;
@@ -3118,7 +3719,6 @@ begin
   set state = 'accepted',
       acknowledged_at = p_now,
       acknowledged_generation = p_dispatch_generation,
-      next_retry_at = null,
       updated_at = p_now
   where handoff.message_id = p_message_id;
 
@@ -3289,12 +3889,12 @@ revoke all privileges on function
   private.finalize_webhook_delivery(uuid,uuid,text,timestamptz),
   private.record_webhook_failure(uuid,uuid,text,boolean,timestamptz,timestamptz),
   private.find_enrollment_for_webhook(uuid,text,text,uuid),
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid),
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid,text,text,text,boolean,text,text,boolean),
   private.mark_sending_observation_applied(uuid,timestamptz),
   private.settle_sending_observation_attribution(uuid,uuid,uuid,uuid,text,text,text,timestamptz),
   private.ensure_enrollment_conversation(uuid,uuid),
   private.bind_sending_conversation_thread(uuid,text,uuid),
-  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid),
+  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid,text),
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid),
   private.record_sequence_completed(uuid,uuid,timestamptz,uuid),
   private.lock_sequence_membership_channel(uuid,text),
@@ -3302,11 +3902,11 @@ revoke all privileges on function
   private.load_sequence_completion_snapshot(uuid),
   private.record_hard_bounce(uuid,uuid),
   private.record_spam_complaint(uuid,uuid),
-  private.record_unattributed_inbound(uuid,uuid),
+  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid,boolean),
   private.record_stop_echo(uuid,uuid),
   private.acknowledge_reply_handoff(uuid,integer,timestamptz),
-  private.claim_reply_classification_handoffs(integer,timestamptz),
-  private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz),
+  private.recover_reply_classification_handoffs(integer,timestamptz),
+  private.backfill_reply_classification_handoff(uuid,timestamptz,uuid),
   private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz),
   private.settle_sending_resource_cursor(uuid,text,jsonb,timestamptz,text,timestamptz)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
@@ -3336,7 +3936,7 @@ grant execute on function
   private.find_enrollment_for_webhook(uuid,text,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid)
+  private.record_sending_observation(uuid,text,text,uuid,text,text,timestamptz,timestamptz,text,uuid,text,uuid,integer,text,text,text,uuid,text,text,text,boolean,text,text,boolean)
   to provena_worker;
 grant execute on function
   private.mark_sending_observation_applied(uuid,timestamptz)
@@ -3351,7 +3951,7 @@ grant execute on function
   private.bind_sending_conversation_thread(uuid,text,uuid)
   to provena_worker;
 grant execute on function
-  private.record_reply(uuid,uuid,text,text,text,timestamptz,boolean,uuid,uuid)
+  private.record_reply(uuid,uuid,uuid,uuid,text,text,uuid,text,text,text,boolean,text,timestamptz,boolean,uuid,uuid,text)
   to provena_worker;
 grant execute on function
   private.record_send_confirmed(uuid,uuid,text,text,text,timestamptz,timestamptz,uuid)
@@ -3372,7 +3972,7 @@ grant execute on function
   private.record_spam_complaint(uuid,uuid)
   to provena_worker;
 grant execute on function
-  private.record_unattributed_inbound(uuid,uuid)
+  private.record_unattributed_inbound(uuid,text,text,text,boolean,text,text,text,timestamptz,uuid,boolean)
   to provena_worker;
 grant execute on function
   private.record_stop_echo(uuid,uuid)
@@ -3381,10 +3981,10 @@ grant execute on function
   private.acknowledge_reply_handoff(uuid,integer,timestamptz)
   to provena_worker;
 grant execute on function
-  private.claim_reply_classification_handoffs(integer,timestamptz)
+  private.recover_reply_classification_handoffs(integer,timestamptz)
   to provena_worker;
 grant execute on function
-  private.settle_reply_classification_dispatch(uuid,integer,text,timestamptz,timestamptz)
+  private.backfill_reply_classification_handoff(uuid,timestamptz,uuid)
   to provena_worker;
 grant execute on function
   private.claim_sending_resource_cursor(uuid,text,text,integer,timestamptz)

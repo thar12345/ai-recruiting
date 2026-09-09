@@ -13,7 +13,7 @@ import type { OperatorAlertPort } from "../operator-alerts.ts";
 import type {
   MatchedSendingFactContext,
   SendingFactHandlerResult,
-} from "./observation-fact-handler.ts";
+} from "./observation-router.ts";
 
 export type RecordHardBounceEvidenceCommand = Readonly<{
   observationId: string;
@@ -346,7 +346,7 @@ export async function applyHardBounceObservation(
   try {
     markerAnswer =
       await dependencies.observations.markSendingObservationApplied({
-        now: context.now.toISOString(),
+        now: context.processedAt.toISOString(),
         observationId: context.observationId,
       });
   } catch {

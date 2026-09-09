@@ -12,7 +12,7 @@ import {
   type HardBounceFactDependencies,
   type RecordedHardBounceEvidence,
 } from "../../src/sending/bounce-application.ts";
-import type { MatchedSendingFactContext } from "../../src/sending/observation-fact-handler.ts";
+import type { MatchedSendingFactContext } from "../../src/sending/observation-router.ts";
 
 const observationId = "11111111-1111-4111-8111-111111111111";
 const enrollmentId = "22222222-2222-4222-8222-222222222222";
@@ -29,10 +29,38 @@ const now = new Date("2026-09-08T11:45:30.000Z");
 
 const context: MatchedSendingFactContext = {
   correlationId,
-  match: { sequenceEnrollmentId: enrollmentId },
-  now,
+  envelope: {
+    eventType: "email_bounced",
+    leadEmail: "candidate@example.test",
+    mailboxAddress: "sender@example.test",
+    occurredAt: new Date(occurredAt),
+    providerCampaignId: "provider-campaign",
+    providerEmailId: null,
+    provenaEnrollmentId: enrollmentId,
+    replyHtml: null,
+    replySenderEmail: null,
+    replySubject: null,
+    replyText: null,
+    stepOrdinal: 0,
+    workspaceId: null,
+  },
+  match: {
+    campaignMembershipId: membershipId,
+    channel: "email",
+    companyId: "company-1",
+    leadEmail: "candidate@example.test",
+    mailboxAddress: "sender@example.test",
+    personId: "person-1",
+    providerCampaignId: "provider-campaign",
+    providerCampaignInternalId: "provider-campaign-internal",
+    providerConnectionId: "connection-1",
+    providerLeadId: null,
+    sendingInboxId: "inbox-1",
+    sequenceEnrollmentId: enrollmentId,
+  },
   observationId,
   observationState: "pending",
+  processedAt: now,
 };
 
 const evidence: RecordedHardBounceEvidence = {

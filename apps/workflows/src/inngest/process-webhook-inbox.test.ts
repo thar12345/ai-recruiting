@@ -84,6 +84,13 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   readonly observations: Parameters<
     SendingWebhookStore["recordSendingObservation"]
   >[0][] = [];
+  readonly replies: Parameters<
+    ProcessWebhookInboxDatabase["recordReply"]
+  >[0][] = [];
+  readonly unattributed: Array<{
+    correlationId: string;
+    observationId: string;
+  }> = [];
   readonly bounceEvidence: Parameters<
     SendingWebhookStore["recordHardBounceEvidence"]
   >[0][] = [];
@@ -126,6 +133,17 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     replayed: false,
     untouchedEnrolledCount: 0,
   };
+  replyAnswer: Awaited<ReturnType<ProcessWebhookInboxDatabase["recordReply"]>> =
+    {
+      handoffState: "pending",
+      messageId: testUuid(0x5116),
+      outboxEventId: testUuid(0x5117),
+      outcome: "recorded",
+      stop: { heldWithoutControlCount: 0, queuedControlCount: 1 },
+    };
+  unattributedAnswer: Awaited<
+    ReturnType<ProcessWebhookInboxDatabase["recordUnattributedInbound"]>
+  > = "recorded";
   resolution: Awaited<
     ReturnType<SendingWebhookStore["findSendingEnrollment"]>
   > = {
@@ -137,6 +155,7 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
       mailboxAddress: "sender@example.com",
       personId: testUuid(0x5112),
       providerCampaignId: campaignId,
+      providerCampaignInternalId: testUuid(0x5118),
       providerConnectionId: connectionId,
       providerLeadId: "lead-1",
       sendingInboxId: testUuid(0x5113),
@@ -217,7 +236,8 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     enrollmentStatus: this.completionStatus,
     hasRecordedReply: this.completionHasReply,
   });
-  markObservationApplied = async (observationId: string) => {
+  markObservationApplied = async (observationId: string, _appliedAt: Date) => {
+    void _appliedAt;
     this.markedObservationIds.push(observationId);
     return "applied" as const;
   };
@@ -237,6 +257,27 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
   raise = async (alert: OperatorAlert) => {
     this.alerts.push(alert);
   };
+  acknowledge = async () => "accepted" as const;
+  bindConversationThread = async () => "bound" as const;
+  claimDue = async () => [];
+  ensureConversation = async () => ({
+    conversationId: testUuid(0x5115),
+    outcome: "created" as const,
+  });
+  recordReply = async (
+    request: Parameters<ProcessWebhookInboxDatabase["recordReply"]>[0],
+  ) => {
+    this.replies.push(request);
+    return this.replyAnswer;
+  };
+  recordUnattributedInbound = async (request: {
+    correlationId: string;
+    observationId: string;
+  }) => {
+    this.unattributed.push(request);
+    return this.unattributedAnswer;
+  };
+  settle = async () => undefined;
 }
 
 function event(data: unknown = {}) {
@@ -440,33 +481,175 @@ describe("process webhook inbox", () => {
     ]);
   });
 
-  it("never dispatches hard bounce through the generic fact handler", async () => {
-    const genericBounce = {
-      applyMatched: vi.fn(async () => ({ outcome: "applied" as const })),
-      factKind: "hard_bounce",
+  it("reduces a matched reply even when the provider message id is null", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_subject: "Re: Senior engineer",
+          reply_text: "Interested",
+        },
+      }),
+    ];
+    const result = await run();
+    expect(result.result).toMatchObject({ applied: 1 });
+    expect(database.observations[0]).toMatchObject({
+      kind: "reply",
+      replyContent: {
+        addressDiffers: false,
+        bodyText: "Interested",
+        contentUnavailable: false,
+        externalMessageId: null,
+        externalThreadId: null,
+        replySenderAddress: "candidate@example.com",
+        subject: "Re: Senior engineer",
+      },
+    });
+    expect(database.replies).toHaveLength(1);
+    expect(database.replies[0]).toMatchObject({
+      externalMessageId: null,
+      sequenceEnrollmentId: enrollmentId,
+    });
+    expect(database.finalized[0]).toMatchObject({ outcome: "applied" });
+  });
+
+  it("never dispatches a matched reply through the generic handler registry", async () => {
+    const applyMatched = vi.fn(async () => ({ outcome: "applied" as const }));
+    const handler: SendingFactHandler = {
+      applyMatched,
+      factKind: "reply",
       unresolvedFactKind: null,
-    } satisfies SendingFactHandler;
+    };
     fn = createProcessWebhookInbox(
       new Inngest({ id: "process-webhook-test", isDev: true }),
       database,
       { claimToken: () => claimToken, now: () => now },
       { record: (fields) => telemetry.push(fields) },
-      [genericBounce],
+      [handler],
     );
     database.deliveries = [
       claimed({
-        eventType: "email_bounced",
-        payload: payload("email_bounced"),
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_text: "Interested",
+        },
+      }),
+    ];
+
+    await run();
+
+    expect(applyMatched).not.toHaveBeenCalled();
+    expect(database.replies).toHaveLength(1);
+  });
+
+  it("keeps a matched reply claim recoverable after an observation mismatch", async () => {
+    database.replyAnswer = { outcome: "observation_mismatch" };
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_text: "Interested",
+        },
       }),
     ];
 
     const result = await run();
 
-    expect(result.error).toBeUndefined();
-    expect(genericBounce.applyMatched).not.toHaveBeenCalled();
-    expect(database.bounceEvidence).toEqual([{ correlationId, observationId }]);
-    expect(database.markers).toEqual([
-      { now: "2026-09-09T08:00:01.000Z", observationId },
+    expect(result.result).toMatchObject({ pendingConsumer: 1 });
+    expect(database.finalized).toEqual([]);
+    expect(database.failures).toEqual([]);
+    expect(database.alerts).toEqual([
+      expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
+    ]);
+  });
+
+  it("sanitizes HTML-only reply content and preserves thread evidence", async () => {
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_html: "<p>Hello &amp; interested</p><script>bad()</script>",
+          thread_id: "provider-thread-7",
+        },
+      }),
+    ];
+    await run();
+    expect(database.replies[0]).toMatchObject({
+      bodyText: "Hello & interested",
+      contentUnavailable: false,
+      externalThreadId: "provider-thread-7",
+    });
+  });
+
+  it("atomically reduces an unmatched reply to operator-owned evidence", async () => {
+    database.resolution = { state: "unmatched" };
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_text: "Who is this?",
+          thread_id: "provider-thread-unmatched",
+        },
+      }),
+    ];
+    const result = await run();
+    expect(result.result).toMatchObject({ unmatched: 1 });
+    expect(database.observations[0]).toMatchObject({
+      kind: "unattributed_inbound",
+      replyContent: {
+        addressDiffers: false,
+        bodyText: "Who is this?",
+        contentUnavailable: false,
+        externalThreadId: "provider-thread-unmatched",
+        replySenderAddress: "candidate@example.com",
+      },
+      sequenceEnrollmentId: null,
+    });
+    expect(database.unattributed).toEqual([
+      expect.objectContaining({
+        bodyText: "Who is this?",
+        contentUnavailable: false,
+        correlationId,
+        mailboxAddress: "sender@example.com",
+        observationId: testUuid(0x5114),
+        senderAddress: "candidate@example.com",
+        externalThreadId: "provider-thread-unmatched",
+      }),
+    ]);
+    expect(database.alerts).toEqual([]);
+  });
+
+  it("keeps an unattributed reply claim recoverable after an observation mismatch", async () => {
+    database.resolution = { state: "unmatched" };
+    database.unattributedAnswer = "observation_mismatch";
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: {
+          ...payload("reply_received"),
+          email: "candidate@example.com",
+          reply_text: "Who is this?",
+        },
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.result).toMatchObject({ pendingConsumer: 1 });
+    expect(database.finalized).toEqual([]);
+    expect(database.failures).toEqual([]);
+    expect(database.alerts).toEqual([
+      expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
     ]);
   });
 
@@ -499,6 +682,33 @@ describe("process webhook inbox", () => {
       outcome: "retry_scheduled",
       reason_code: "bounce_message_unresolved",
     });
+  });
+
+  it("never dispatches a hard bounce through the generic handler registry", async () => {
+    const applyMatched = vi.fn(async () => ({ outcome: "applied" as const }));
+    const handler: SendingFactHandler = {
+      applyMatched,
+      factKind: "hard_bounce",
+      unresolvedFactKind: null,
+    };
+    fn = createProcessWebhookInbox(
+      new Inngest({ id: "process-webhook-test", isDev: true }),
+      database,
+      { claimToken: () => claimToken, now: () => now },
+      { record: (fields) => telemetry.push(fields) },
+      [handler],
+    );
+    database.deliveries = [
+      claimed({
+        eventType: "email_bounced",
+        payload: payload("email_bounced"),
+      }),
+    ];
+
+    await run();
+
+    expect(applyMatched).not.toHaveBeenCalled();
+    expect(database.bounceEvidence).toHaveLength(1);
   });
 
   it("dead-letters an observation mismatch with exact operator evidence", async () => {

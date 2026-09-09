@@ -161,11 +161,13 @@ one membership is email-eligible; the Launch card distinguishes no candidates,
 those still finding an email and those without a verified email using protected
 whole-campaign counts. Once a campaign is launched the same card reports the
 stored campaign state — launched, paused, or stopped because the Role was
-archived — and says plainly that no release, send or delivery is recorded,
-because none is. Although the protected launch, pause and resume functions are
-installed, their public Server Actions and controls fail closed until the
-matching campaign release consumer and recovery path are deployed. Retiring is
-refused once a mailbox has sent and
+archived — and says plainly when no release, send or delivery is recorded.
+The protected launch, pause and resume functions, their public Server Actions
+and controls, and the matching campaign release consumer and recovery path are
+checked. The public controls still fail closed behind the code-level campaign
+runtime gate; activating that gate and the independently default-off provider
+workers remains an environment-owned release decision. Retiring is refused once
+a mailbox has sent and
 while the Role's campaign is launched or paused. No mailbox stores a free-text
 signature and none is sent to Instantly: Provena composes the closing itself, as
 the sender's name over the title and the Company, through the one
@@ -456,23 +458,35 @@ content identity and IDs-only process intent atomically. The global
 `process-webhook-inbox-v1` worker has concurrency four, eight retries, a
 five-minute fenced claim and a one-minute recovery trigger. It records known
 facts as pending observations before invoking registered reducers. Send facts
-record actual outbound history, the first-send marker and the authorized-day ledger
-without reopening lifecycle. Per-lead completion requires attributed evidence
-for every sequence step plus an active, reply-free enrollment; repeated sends
-for one step cannot stand in for another. Unsupported facts remain pending for
-their feature-owned consumers. The exact outbound-history page adapter preserves
-provider-opaque cursors and surfaces fully lost callbacks as unobserved evidence,
-but does not record them or run on a schedule until the SND-15 durable-recovery
-owner lands. The worker finalizes
-informational and unknown events without mutation, and preserves unmatched
-identity as content-free operator evidence. Its hard-bounce consumer preserves
-exact provider/frozen-step attribution, retries ambiguity before finalization,
-and globally invalidates the attributable email address through Contact
-Enrichment. Selection/status mismatch retains that invalidation and raises
-deduplicated operator evidence; no bounce creates suppression. The first authenticated callback
+record actual outbound history, the first-send marker and the authorized-day
+ledger without reopening lifecycle. Per-lead completion requires attributed
+evidence for every sequence step plus an active, reply-free enrollment; repeated
+sends for one step cannot stand in for another. Unsupported facts remain pending
+for their feature-owned consumers. Matched replies are reduced to their durable
+message/reply/handoff and stop intent, and unmatched replies become operator-owned
+evidence. The worker finalizes informational and unknown events without mutation,
+and preserves unmatched inbound replies as ownerless content plus durable pending
+Triage work. Reply content is canonical plain text, including sanitised HTML-only
+input, or an explicit unavailable state. Webhook and later reconcile observations
+share the same nullable provenance contract, so polling does not fabricate a
+webhook delivery. A reply match requires mailbox evidence; thread evidence is
+retained separately for SND-15 convergence. The exact outbound-history page
+adapter preserves provider-opaque cursors and surfaces fully lost callbacks as
+unobserved evidence, but does not record them or run on a schedule until the
+SND-15 durable-recovery owner lands. Its hard-bounce consumer preserves exact
+provider/frozen-step attribution, retries ambiguity before finalization, and
+globally invalidates the attributable email address through Contact Enrichment.
+Selection/status mismatch retains that invalidation and raises deduplicated
+operator evidence; no bounce creates suppression. The first authenticated callback
 latches the connection's non-secret workspace identity, and
 `redact-webhook-payloads-v1` removes retained raw payload content in bounded
-hourly batches after thirty days. It creates no provider subscription, calls no
+hourly batches after thirty days. The generic outbox dispatcher is the sole
+publisher of identifiers-only Triage handoffs. SND-14 exposes bounded durable
+handoff recovery and explicit backfill, but registers no scheduler; SND-15's
+single reconcile scheduler owns invoking recovery and its reconcile-specific
+operator alerts. Triage acknowledgement accepts any exact generation with
+durable publication evidence, including a prior generation delivered before a
+recovery successor was queued. This creates no provider subscription, calls no
 provider and sends no email.
 
 The protected
@@ -488,8 +502,9 @@ sheets. Missing sibling details are explicitly unavailable, and archived history
 has no mutation controls. The protected campaign-wide HeyReach operand counts
 current LinkedIn-only Memberships with no export-row lineage independently of
 pagination; bounced manual exports and repeat exports do not alter that count.
-There is still no public Publish action, production candidate creation command
-or sending path. The registered enrichment parent and child
+The protected public Publish action on the Members card writes this durable
+intent and contacts no provider in its transaction. There is still no production
+candidate creation command or enabled sending path. The registered enrichment parent and child
 are described below. The mutually exclusive generic, A2, A3,
 and A4 durable dispatchers are checked; `pnpm test:integration` proves a
 registered generic row goes `pending → succeeded` through the local Inngest

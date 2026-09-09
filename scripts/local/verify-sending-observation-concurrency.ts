@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 
@@ -61,6 +61,7 @@ async function seed(
   id: Ids,
 ): Promise<{
   candidacyId: string;
+  connectionId: string;
   messageA: string;
   messageB: string;
   observationA: string;
@@ -246,6 +247,20 @@ async function seed(
     ],
   );
   await owner.query(
+    `insert into app.sending_address_ownership(
+       sending_inbox_id,company_id,normalized_email,person_id,
+       provider_campaign_id,sequence_enrollment_id,claimed_at)
+     values($1,$2,private.normalize_email($3),$4,$5,$6,now())`,
+    [
+      id.inbox,
+      id.company,
+      address,
+      id.person,
+      id.providerCampaign,
+      id.enrollment,
+    ],
+  );
+  await owner.query(
     `insert into app.sequence_step_executions(
        id,sequence_enrollment_id,campaign_version_id,provider_connection_id,
        channel,candidacy_id,campaign_step_id,status,scheduled_for,attempt_number)
@@ -267,32 +282,37 @@ async function seed(
   await owner.query("set role provena_worker");
   const observations = await Promise.all(
     ["a", "b"].map(async (suffix) => {
+      const occurredAt = new Date();
       const result = await owner.query<{ observation_id: string }>(
         `select observation_id from private.record_sending_observation(
-           $1,'send','reconcile',null,'email',$2,now(),now(),$3,$4,null,$5)`,
+           $1,'send','reconcile',null,'email',$2,$6,$6,$3,$4,null,$5)`,
         [
           connectionId,
           `snd12-history-${suffix}-${id.enrollment}`,
-          suffix.repeat(64),
+          createHash("sha256")
+            .update(`${suffix}:${id.enrollment}`)
+            .digest("hex"),
           id.enrollment,
           id.correlation,
+          occurredAt,
         ],
       );
       const observationId = result.rows[0]?.observation_id;
       assert(observationId !== undefined);
-      const sent = await owner.query<{ message_id: string }>(
-        `select message_id from private.record_send_confirmed(
-           $1,$2,null,null,null,now(),null,$3)`,
-        [id.enrollment, observationId, id.correlation],
+      const sent = await owner.query<{ message_id: string; outcome: string }>(
+        `select outcome,message_id from private.record_send_confirmed(
+           $1,$2,null,null,null,$3,null,$4)`,
+        [id.enrollment, observationId, occurredAt, id.correlation],
       );
       const messageId = sent.rows[0]?.message_id;
-      assert(messageId !== undefined);
+      assert(typeof messageId === "string", sent.rows[0]?.outcome);
       return { messageId, observationId };
     }),
   );
   await owner.query("reset role");
   return {
     candidacyId,
+    connectionId,
     messageA: observations[0]!.messageId,
     messageB: observations[1]!.messageId,
     observationA: observations[0]!.observationId,
@@ -319,6 +339,52 @@ async function main(): Promise<void> {
       first.query("set role provena_worker"),
       second.query("set role provena_worker"),
     ]);
+
+    const duplicateOccurredAt = new Date();
+    const duplicateEvidence = createHash("sha256")
+      .update(`duplicate:${id.enrollment}`)
+      .digest("hex");
+    const recordSql = `select outcome,observation_id
+      from private.record_sending_observation(
+        $1,'informational','reconcile',null,null,null,$2,$2,$3,null,null,$4)`;
+    await first.query("begin");
+    const firstDelivery = await first.query<{
+      observation_id: string;
+      outcome: string;
+    }>(recordSql, [
+      fixture.connectionId,
+      duplicateOccurredAt,
+      duplicateEvidence,
+      id.correlation,
+    ]);
+    assert.equal(firstDelivery.rows[0]?.outcome, "recorded");
+
+    const secondPidForDelivery = await second.query<{ pid: number }>(
+      "select pg_backend_pid() as pid",
+    );
+    const duplicatePromise = second.query<{
+      observation_id: string;
+      outcome: string;
+    }>(recordSql, [
+      fixture.connectionId,
+      duplicateOccurredAt,
+      duplicateEvidence,
+      id.correlation,
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const duplicateBlocked = await owner.query<{ blocked: boolean }>(
+      `select cardinality(pg_blocking_pids($1::integer)) > 0 as blocked`,
+      [secondPidForDelivery.rows[0]?.pid],
+    );
+    assert.equal(duplicateBlocked.rows[0]?.blocked, true);
+    await first.query("commit");
+    const duplicateDelivery = await duplicatePromise;
+    assert.equal(duplicateDelivery.rows[0]?.outcome, "duplicate");
+    assert.equal(
+      duplicateDelivery.rows[0]?.observation_id,
+      firstDelivery.rows[0]?.observation_id,
+    );
+
     const externalMessageId = `snd12-shared-${randomUUID()}`;
     const settleSql = `select outcome
       from private.settle_sending_observation_attribution(
@@ -375,7 +441,7 @@ async function main(): Promise<void> {
     assert.equal(state.rows[0]?.loser_external_message_id, null);
     assert.equal(state.rows[0]?.loser_execution_id, null);
     console.log(
-      "SND-12 observation concurrency verification passed: one settlement won, the competing external-message identity blocked then returned conflict, and the loser stayed provisional.",
+      "SND-12 observation concurrency verification passed: duplicate evidence converged after blocking; one settlement won, the competing external-message identity blocked then returned conflict, and the loser stayed provisional.",
     );
   } catch (cause) {
     await first.query("rollback").catch(() => undefined);

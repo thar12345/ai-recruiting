@@ -650,6 +650,16 @@ export {
   type InstantlyDeliveryIdentityFields,
 } from "./sending/webhook-identity.ts";
 export {
+  decideConversationThreadBinding,
+  evaluateReplyAttribution,
+  replyHandoffDispatchBatchSize,
+  type ConversationThreadBindingDecision,
+  type ReplyAttributionDecision,
+  type ReplyAttributionRefusal,
+  type ReplyEnrollmentFacts,
+  type ReplyIdentityEvidence,
+} from "./sending/reply-capture.ts";
+export {
   isTerminalSendingEnrollmentStatus,
   planOutboundAttribution,
   planSendConfirmation,

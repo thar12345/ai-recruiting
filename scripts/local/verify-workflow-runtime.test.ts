@@ -6,6 +6,7 @@ import {
   formatEnrollmentControlIntegrationDiagnostic,
   parseEnrichmentIntegrationFailureStage,
   requireAvailableLocalPorts,
+  waitForAvailableLocalPorts,
   waitForCompletedRun,
 } from "./verify-workflow-runtime.js";
 
@@ -74,6 +75,62 @@ test("the workflow smoke refuses an occupied port without stopping its owner", a
       owner.close((error) => (error === undefined ? resolve() : reject(error)));
     });
   }
+});
+
+test("workflow cleanup waits for owned ports to become available", async () => {
+  let clock = 0;
+  let probes = 0;
+  await waitForAvailableLocalPorts([3_001, 8_288], 1_000, {
+    now: () => clock,
+    probe: async (ports, timeoutMilliseconds) => {
+      assert.deepEqual(ports, [3_001, 8_288]);
+      assert.equal(timeoutMilliseconds, 1_000 - clock);
+      probes++;
+      if (probes < 3) throw new Error("still stopping");
+    },
+    wait: async (milliseconds) => {
+      clock += milliseconds;
+    },
+  });
+  assert.equal(probes, 3);
+  assert.equal(clock, 500);
+});
+
+test("workflow cleanup refuses ports that remain occupied past its deadline", async () => {
+  let clock = 0;
+  let probes = 0;
+  await assert.rejects(
+    waitForAvailableLocalPorts([3_001], 600, {
+      now: () => clock,
+      probe: async (_ports, timeoutMilliseconds) => {
+        assert.equal(timeoutMilliseconds, 600 - clock);
+        probes++;
+        throw new Error("still occupied");
+      },
+      wait: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    }),
+    /The local workflow runtime smoke test failed\./u,
+  );
+  assert.equal(probes, 3);
+  assert.equal(clock, 600);
+});
+
+test("workflow cleanup rejects a probe that finishes after its deadline", async () => {
+  let clock = 0;
+  await assert.rejects(
+    waitForAvailableLocalPorts([3_001], 100, {
+      now: () => clock,
+      probe: async () => {
+        clock = 101;
+      },
+      wait: async () => {
+        assert.fail("an overdue successful probe must not be retried");
+      },
+    }),
+    /The local workflow runtime smoke test failed\./u,
+  );
 });
 
 function completedRun(output?: Readonly<Record<string, unknown>> | null) {

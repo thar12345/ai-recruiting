@@ -1,4 +1,11 @@
 export {
+  backfillReplyHandoff,
+  recoverReplyHandoffs,
+  type RecoverReplyHandoffsResult,
+  type ReplyHandoffRecoveryRow,
+  type ReplyHandoffRecoveryStorePort,
+} from "./sending/reply-handoff-recovery.ts";
+export {
   editCompanyBrain,
   type CompanyBrainEditPort,
   type EditCompanyBrainCommand,
@@ -935,6 +942,24 @@ export {
   type ReleaseMembersResult,
   type SequenceReleaseStore,
 } from "./sending/release-members.ts";
+export {
+  captureReply,
+  captureUnattributedInbound,
+  type CaptureReplyResult,
+  type ConversationThreadBindingOutcome,
+  type EnsureConversationResult,
+  type InboundReplyContent,
+  type ObservationApplicationOutcome,
+  type RecordReplyResult,
+  type ReplyCaptureStorePort,
+  type ReplyFactContext,
+} from "./sending/reply-capture.ts";
+export {
+  acknowledgeReplyHandoff,
+  type AcknowledgeReplyHandoffResult,
+  type ReplyHandoffAcknowledgementOutcome,
+  type ReplyHandoffAcknowledgementStorePort,
+} from "./sending/reply-handoff.ts";
 export type {
   SendingCampaignPort,
   SendingCampaignMethod,
