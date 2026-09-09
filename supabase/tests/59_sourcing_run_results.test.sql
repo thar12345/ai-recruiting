@@ -17,7 +17,7 @@ set local role provena_migrator;
 select ok(exists(
   select 1 from app.schema_revisions
   where revision='20260909130000'
-    and minimum_runtime_revision='20260909120000'
+    and minimum_runtime_revision='20260907221500'
 ),'A5-10 advances only the web read floor');
 
 select ok(
