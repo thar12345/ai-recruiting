@@ -1736,10 +1736,12 @@ begin
   -- the shape only that command produces — an outbound message carrying a `sent`
   -- delivery event and no `bounced` one.
   --
-  -- Exact provider-message or settled-execution evidence wins. Without either,
-  -- occurrence time may exclude later sends, but it may never choose among two
-  -- remaining candidates; ambiguous evidence stays pending for reconciliation.
-  select pg_catalog.count(*)::integer into candidate_count
+  -- Exact provider-message or settled-execution evidence wins. Otherwise the
+  -- latest clean send at or before the provider occurrence is the only safe
+  -- temporal attribution: a webhook may arrive after a later step was sent.
+  -- Equal-time candidates remain unresolved rather than depending on UUID
+  -- ordering.
+  select message.* into adopted_message
   from app.messages as message
   where message.person_id = enrollment_row.person_id
     and message.candidacy_id = enrollment_row.candidacy_id
@@ -1758,22 +1760,23 @@ begin
           and linked.sequence_enrollment_id = enrollment_row.id))
       or (observation_row.provider_resource_type is distinct from 'email'
         and observation_row.sequence_step_execution_id is null))
-    and exists (
-      select 1 from app.message_delivery_events as sent
+    and exists (select 1 from app.message_delivery_events as sent
       where sent.message_id = message.id and sent.status = 'sent')
-    and not exists (
-      select 1 from app.message_delivery_events as bounced
-      where bounced.message_id = message.id and bounced.status = 'bounced');
+    and not exists (select 1 from app.message_delivery_events as bounced
+      where bounced.message_id = message.id and bounced.status = 'bounced')
+  order by message.occurred_at desc, message.id
+  limit 1
+  for update;
 
-  if candidate_count = 1 then
-    select message.* into adopted_message
+  if adopted_message.id is not null then
+    select pg_catalog.count(*)::integer into candidate_count
     from app.messages as message
     where message.person_id = enrollment_row.person_id
       and message.candidacy_id = enrollment_row.candidacy_id
       and message.direction = 'outbound'
       and message.channel = enrollment_row.channel
       and message.provider_connection_id = enrollment_row.provider_connection_id
-      and message.occurred_at <= observation_row.occurred_at
+      and message.occurred_at = adopted_message.occurred_at
       and (
         (observation_row.provider_resource_type = 'email'
           and observation_row.provider_resource_id is not null
@@ -1788,13 +1791,15 @@ begin
       and exists (select 1 from app.message_delivery_events as sent
         where sent.message_id = message.id and sent.status = 'sent')
       and not exists (select 1 from app.message_delivery_events as bounced
-        where bounced.message_id = message.id and bounced.status = 'bounced')
-    for update;
-  elsif candidate_count > 1 then
+        where bounced.message_id = message.id and bounced.status = 'bounced');
+  end if;
+
+  if candidate_count > 1 then
     return query select 'message_unresolved'::text, null::uuid, null::uuid,
       null::uuid, enrollment_row.id, observation_row.occurred_at;
     return;
-  elsif observation_row.provider_resource_type = 'email'
+  elsif adopted_message.id is null
+    and observation_row.provider_resource_type = 'email'
     and observation_row.provider_resource_id is not null
   then
     return query select 'message_unresolved'::text, null::uuid, null::uuid,

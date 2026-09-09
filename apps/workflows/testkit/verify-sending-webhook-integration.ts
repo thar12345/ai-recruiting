@@ -246,6 +246,9 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
 
     const database = {
       ...repository,
+      invalidateContactMethodForBounce: async () => ({
+        outcome: "unavailable" as const,
+      }),
       raise: async () => {
         throw new Error("unexpected_operator_alert");
       },

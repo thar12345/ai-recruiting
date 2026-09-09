@@ -1203,6 +1203,24 @@ export function createDatabase(
       }
       return sendingWebhooks.recordSendingObservation(...arguments_);
     },
+    recordHardBounceEvidence: async (
+      ...arguments_: Parameters<SendingWebhookStore["recordHardBounceEvidence"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.recordHardBounceEvidence(...arguments_);
+    },
+    markSendingObservationApplied: async (
+      ...arguments_: Parameters<
+        SendingWebhookStore["markSendingObservationApplied"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sendingWebhooks.markSendingObservationApplied(...arguments_);
+    },
     finalizeSendingWebhook: async (
       ...arguments_: Parameters<SendingWebhookStore["finalizeSendingWebhook"]>
     ) => {

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import {
+  applyHardBounceObservation,
   createSendingObservationRouter,
+  type ContactInvalidationStore,
   type OperatorAlertPort,
   type ProcessWebhookDeliveryResult,
   type TelemetryRecord,
@@ -54,6 +56,7 @@ export interface ProcessWebhookInboxTelemetry {
 }
 
 export type ProcessWebhookInboxDatabase = SendingWebhookStore &
+  ContactInvalidationStore &
   OperatorAlertPort;
 
 const productionDependencies: ProcessWebhookInboxDependencies = Object.freeze({
@@ -109,7 +112,7 @@ async function failDelivery(
     // leave a dead-lettered row with no remaining path to alert an operator.
     await database.raise({
       dedupeKey: `webhook_inbox:${delivery.id}`,
-      reasonCode: plan.reason,
+      reasonCode: permanent ? errorCode : plan.reason,
       subjectId: delivery.id,
       subjectType: "webhook_inbox",
       type: "provider_failure",
@@ -163,7 +166,7 @@ async function processOne(
         ? { id: parsed.value.providerCampaignId, type: "campaign" as const }
         : { id: null, type: null };
 
-  await database.recordSendingObservation({
+  const observation = await database.recordSendingObservation({
     conflictReason:
       route.associationState === "conflict" ? route.reasonCode : null,
     correlationId: delivery.correlationId,
@@ -185,6 +188,57 @@ async function processOne(
       subjectType: "webhook_inbox",
       type: "provider_failure",
     });
+  }
+
+  if (
+    route.kind === "hard_bounce" &&
+    route.associationState === "attributed" &&
+    route.sequenceEnrollmentId !== null
+  ) {
+    const reduction = await applyHardBounceObservation(
+      {
+        evidence: database,
+        invalidation: database,
+        observations: database,
+      },
+      {
+        correlationId: delivery.correlationId,
+        match: { sequenceEnrollmentId: route.sequenceEnrollmentId },
+        now,
+        observationId: observation.observationId,
+        observationState:
+          observation.applicationState === "applied" ? "applied" : "pending",
+      },
+    );
+    if (reduction.outcome === "rejected") {
+      const outcome = await failDelivery(
+        database,
+        delivery,
+        now,
+        reduction.errorCode,
+        reduction.permanent,
+      );
+      return {
+        reasonCode: reduction.errorCode,
+        summary:
+          outcome === "claim_lost"
+            ? "claimLost"
+            : outcome === "dead_lettered"
+              ? "deadLettered"
+              : "retried",
+      };
+    }
+    if (reduction.outcome === "pending_consumer") {
+      const finalized = await database.finalizeSendingWebhook({
+        claimToken: delivery.claimToken,
+        id: delivery.id,
+        now,
+        outcome: "applied",
+      });
+      return finalized === "claim_lost"
+        ? { reasonCode: "webhook_claim_lost", summary: "claimLost" }
+        : { reasonCode: reduction.reasonCode, summary: "applied" };
+    }
   }
 
   const inboxOutcome =
