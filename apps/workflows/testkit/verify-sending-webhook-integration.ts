@@ -14,7 +14,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
-import { createInstantlyWebhookHandler } from "../src/app/api/webhooks/instantly/[connectionPublicId]/route.js";
+import { createInstantlyWebhookHandler } from "../src/app/api/webhooks/instantly/[connectionPublicId]/handler.js";
 import {
   createProcessWebhookInbox,
   type ProcessWebhookInboxDatabase,
