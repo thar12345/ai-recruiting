@@ -13,9 +13,9 @@ select ok(
   exists (
     select 1 from app.schema_revisions
     where revision='20260908230655'
-      and minimum_runtime_revision='20260907221500'
+      and minimum_runtime_revision='20260908022000'
   ),
-  'A5-06 is additive and preserves the M7 runtime floor'
+  'A5-06 is additive and preserves the current runtime floor'
 );
 
 select is(

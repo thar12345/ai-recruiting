@@ -338,6 +338,12 @@ async function createFixture(
       fixtureIds.authUserId,
     ]);
     await owner.query("set local role provena_migrator");
+    // Restore the shared gate exactly so this fixture cannot contaminate the
+    // enrichment lane that follows it in check:foundation.
+    await owner.query(
+      `create temporary table sourcing_concurrency_token_gate_snapshot
+         on commit preserve rows as select * from app.crust_token_rate_gate`,
+    );
     await owner.query(
       `insert into app.members(id,auth_user_id,email,display_name,status)
        values($1::uuid,$2::uuid,$3::extensions.citext,
@@ -930,6 +936,17 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
          and payload_json->>'roleId'=$1::text`,
       [fixtureIds.roleId],
     );
+    await owner.query(
+      `delete from app.strategy_feedback_review_inputs
+       where strategy_feedback_review_id in (
+         select id from app.strategy_feedback_reviews where role_id=$1::uuid
+       )`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      "delete from app.strategy_feedback_reviews where role_id=$1::uuid",
+      [fixtureIds.roleId],
+    );
     await owner.query("delete from app.sourcing_runs where role_id=$1::uuid", [
       fixtureIds.roleId,
     ]);
@@ -1021,6 +1038,11 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
     await owner.query(
       "delete from app.provider_connections where id=$1::uuid",
       [fixtureIds.connectionId],
+    );
+    await owner.query("delete from app.crust_token_rate_gate");
+    await owner.query(
+      `insert into app.crust_token_rate_gate
+       select * from pg_temp.sourcing_concurrency_token_gate_snapshot`,
     );
     await owner.query("delete from app.roles where id=$1::uuid", [
       fixtureIds.roleId,
