@@ -194,6 +194,7 @@ const claimKeys = [
   "aiRunId",
   "baseStepPosition",
   "campaignId",
+  "claimToken",
   "companyDomain",
   "companyId",
   "companyName",
@@ -201,6 +202,7 @@ const claimKeys = [
   "jobDescriptionSourceUrl",
   "jobDescriptionText",
   "jobId",
+  "leaseExpiresAt",
   "model",
   "outcome",
   "outputSchema",
@@ -236,10 +238,20 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
     first.outcome === "not_found" ||
     first.outcome === "stale"
   ) {
-    if (rows.length !== 1) {
+    if (rows.length !== 1 || first.leaseExpiresAt !== null) {
       throw new Error("Invalid campaign copy draft claim result.");
     }
     return Object.freeze({ outcome: first.outcome });
+  }
+  if (first.outcome === "busy") {
+    const leaseExpiresAt = readTimestamp(first.leaseExpiresAt);
+    if (rows.length !== 1 || !(leaseExpiresAt instanceof Date)) {
+      throw new Error("Invalid campaign copy draft claim result.");
+    }
+    return Object.freeze({
+      outcome: "busy" as const,
+      retryAt: leaseExpiresAt.toISOString(),
+    });
   }
   if (first.outcome !== "claimed") {
     throw new Error("Invalid campaign copy draft claim result.");
@@ -249,9 +261,11 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
   const draftId = readUuid(first.draftId);
   const aiRunId = readUuid(first.aiRunId);
   const campaignId = readUuid(first.campaignId);
+  const claimToken = readUuid(first.claimToken);
   const roleId = readUuid(first.roleId);
   const companyId = readUuid(first.companyId);
   const promptVersionId = readUuid(first.promptVersionId);
+  const leaseExpiresAt = readTimestamp(first.leaseExpiresAt);
   const companyDomain = readNullableText(first.companyDomain);
   const jobDescriptionSourceUrl = readNullableText(
     first.jobDescriptionSourceUrl,
@@ -289,9 +303,11 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
     draftId === null ||
     aiRunId === null ||
     campaignId === null ||
+    claimToken === null ||
     roleId === null ||
     companyId === null ||
     promptVersionId === null ||
+    !(leaseExpiresAt instanceof Date) ||
     companyDomain === undefined ||
     jobDescriptionSourceUrl === undefined ||
     jobDescriptionText === undefined ||
@@ -324,9 +340,12 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
     if (
       row.outcome !== "claimed" ||
       row.jobId !== jobId ||
+      readTimestamp(row.leaseExpiresAt)?.getTime() !==
+        leaseExpiresAt.getTime() ||
       row.draftId !== draftId ||
       row.aiRunId !== aiRunId ||
       row.campaignId !== campaignId ||
+      row.claimToken !== claimToken ||
       row.roleId !== roleId ||
       row.companyId !== companyId ||
       row.promptVersionId !== promptVersionId ||
@@ -367,6 +386,7 @@ function mapClaim(value: unknown): ClaimCampaignCopyDraftPortResult {
       aiRunId,
       baseStepPosition: first.baseStepPosition as number | null,
       campaignId,
+      claimToken,
       company: Object.freeze({
         domain: companyDomain,
         name: first.companyName,
@@ -406,7 +426,11 @@ function mapComplete(value: unknown): CompleteCampaignCopyDraftPortResult {
     throw new Error("Invalid campaign copy draft completion result.");
   }
   const row = rows[0]!;
-  if (row.outcome === "not_found" || row.outcome === "stale") {
+  if (
+    row.outcome === "not_found" ||
+    row.outcome === "recoverable" ||
+    row.outcome === "stale"
+  ) {
     return Object.freeze({ outcome: row.outcome });
   }
   const versionId = readUuid(row.versionId);
@@ -514,6 +538,8 @@ export function createCampaignCopyDraftRepository(
         const rows = await execute`
           select outcome, job_id as "jobId", draft_id as "draftId",
             ai_run_id as "aiRunId", campaign_id as "campaignId",
+            claim_token as "claimToken",
+            lease_expires_at as "leaseExpiresAt",
             role_id as "roleId", company_id as "companyId",
             prompt_version_id as "promptVersionId", model,
             prompt_template as "promptTemplate",
@@ -541,9 +567,11 @@ export function createCampaignCopyDraftRepository(
       try {
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
         if (
           jobId === null ||
           aiRunId === null ||
+          claimToken === null ||
           command.steps.length < 2 ||
           command.steps.length > 3 ||
           !Number.isSafeInteger(command.inputTokenCount) ||
@@ -566,6 +594,7 @@ export function createCampaignCopyDraftRepository(
             version_number as "versionNumber", step_count as "stepCount"
           from private.complete_campaign_copy_draft(
             ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
             ${JSON.stringify(steps)}::pg_catalog.jsonb,
             ${JSON.stringify(command.unverifiedSpans)}::pg_catalog.jsonb,
             ${JSON.stringify(command.output)}::pg_catalog.jsonb,
@@ -582,6 +611,7 @@ export function createCampaignCopyDraftRepository(
     async failCampaignCopyDraft(
       command: Readonly<{
         aiRunId: string;
+        claimToken: string;
         errorCode: CampaignCopyDraftFailureCode;
         jobId: string;
         retryable: boolean;
@@ -590,9 +620,11 @@ export function createCampaignCopyDraftRepository(
       try {
         const jobId = normalizeUuid(command.jobId);
         const aiRunId = normalizeUuid(command.aiRunId);
+        const claimToken = normalizeUuid(command.claimToken);
         if (
           jobId === null ||
           aiRunId === null ||
+          claimToken === null ||
           !failureCodes.has(command.errorCode)
         ) {
           return Object.freeze({ outcome: "not_found" });
@@ -600,6 +632,7 @@ export function createCampaignCopyDraftRepository(
         const rows = await execute`
           select outcome from private.fail_campaign_copy_draft(
             ${jobId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${claimToken}::pg_catalog.uuid,
             ${command.errorCode satisfies CampaignCopyDraftFailureCode}::pg_catalog.text,
             ${command.retryable}::pg_catalog.bool
           )
@@ -607,9 +640,9 @@ export function createCampaignCopyDraftRepository(
         return Object.freeze({
           outcome: mapOutcomeOnly(
             rows,
-            ["failed", "not_found", "replayed"],
+            ["failed", "not_found", "recoverable", "replayed", "stale"],
             "Invalid campaign copy draft failure result.",
-          ) as "failed" | "not_found" | "replayed",
+          ) as "failed" | "not_found" | "recoverable" | "replayed" | "stale",
         });
       } catch {
         throw createError();
@@ -622,15 +655,34 @@ export function createCampaignCopyDraftRepository(
           return Object.freeze({ outcome: "not_found" as const });
         }
         const rows = await execute`
-          select outcome
+          select outcome, lease_expires_at as "leaseExpiresAt"
           from private.dead_letter_campaign_copy_draft(${canonicalJobId}::pg_catalog.uuid)
         `;
+        const parsed = exactRows(rows, ["leaseExpiresAt", "outcome"]);
+        if (parsed === null || parsed.length !== 1) {
+          throw new Error("Invalid campaign copy draft dead-letter result.");
+        }
+        const row = parsed[0]!;
+        if (row.outcome === "busy") {
+          const leaseExpiresAt = readTimestamp(row.leaseExpiresAt);
+          if (!(leaseExpiresAt instanceof Date)) {
+            throw new Error("Invalid campaign copy draft dead-letter result.");
+          }
+          return Object.freeze({
+            outcome: "busy" as const,
+            retryAt: leaseExpiresAt.toISOString(),
+          });
+        }
+        if (
+          row.leaseExpiresAt !== null ||
+          !["dead_lettered", "not_found", "replayed"].includes(
+            row.outcome as string,
+          )
+        ) {
+          throw new Error("Invalid campaign copy draft dead-letter result.");
+        }
         return Object.freeze({
-          outcome: mapOutcomeOnly(
-            rows,
-            ["dead_lettered", "not_found", "replayed"],
-            "Invalid campaign copy draft dead-letter result.",
-          ) as "dead_lettered" | "not_found" | "replayed",
+          outcome: row.outcome as "dead_lettered" | "not_found" | "replayed",
         });
       } catch {
         throw createError();

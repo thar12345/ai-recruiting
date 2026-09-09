@@ -241,9 +241,18 @@ test.describe("drafting a Role's sequence", () => {
     await page
       .getByRole("button", { name: sequence.drafting.writeItMyself })
       .click();
+    const editor = page.getByRole("form", { name: sequence.editor.formLabel });
+    await expect(editor).toBeVisible();
     await expect(
-      page.getByRole("form", { name: sequence.editor.formLabel }),
-    ).toBeVisible();
+      editor.getByRole("region", { name: /^Step \d+$/u }),
+    ).toHaveCount(3);
+    for (const [position, day] of [0, 3, 7].entries()) {
+      await expect(
+        editor
+          .getByRole("region", { name: `Step ${String(position + 1)}` })
+          .getByLabel(sequence.editor.dayLabel),
+      ).toHaveValue(String(day));
+    }
   });
 
   // PRD E5, CS7. Approving the Brain asked for a draft and the Company's own

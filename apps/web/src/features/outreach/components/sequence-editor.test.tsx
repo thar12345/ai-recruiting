@@ -175,6 +175,23 @@ describe("the sequence editor", () => {
     actions.saveCampaignSequenceAction.mockReset();
   });
 
+  it("starts an unwritten manual sequence with three steps on days 0, 3 and 7", () => {
+    renderWithIntl(<SequenceEditor preview={previewContext} view={view([])} />);
+
+    expect(
+      within(editorForm()).getAllByRole("region", { name: /^Step \d+$/u }),
+    ).toHaveLength(3);
+    expect(
+      [1, 2, 3].map((position) =>
+        within(stepCard(position)).getByLabelText(sequence.editor.dayLabel),
+      ),
+    ).toEqual([
+      expect.objectContaining({ value: "0" }),
+      expect.objectContaining({ value: "3" }),
+      expect.objectContaining({ value: "7" }),
+    ]);
+  });
+
   // SC7. A follow-up replies on the first email's thread, so its subject is
   // shown and not offered.
   it("offers a subject on the first step alone and shows the inherited one", () => {

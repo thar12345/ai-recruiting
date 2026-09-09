@@ -10,7 +10,7 @@
 -- returned.
 begin;
 
-select plan(21);
+select plan(29);
 
 select ok(
   exists (
@@ -73,6 +73,49 @@ select ok(
   'no API, Auth, worker or backup identity reaches the version history'
 );
 
+select is(
+  (
+    select function_row.proname
+      || ':' || pg_catalog.pg_get_userbyid(function_row.proowner)
+      || ':' || function_row.prosecdef::text
+      || ':' || function_row.provolatile::text
+      || ':' || pg_catalog.array_to_string(function_row.proconfig, ',')
+    from pg_catalog.pg_proc as function_row
+    where function_row.oid = pg_catalog.to_regprocedure(
+      'private.load_campaign_sequence_version(uuid,uuid,uuid,uuid)'
+    )
+  ),
+  'load_campaign_sequence_version:provena_migrator:true:s:search_path=""',
+  'the point loader is a migrator-owned stable definer with an empty search path'
+);
+
+select ok(
+  pg_catalog.has_function_privilege(
+    'provena_web',
+    'private.load_campaign_sequence_version(uuid,uuid,uuid,uuid)',
+    'EXECUTE'
+  ),
+  'the web runtime may read an exact immutable version'
+);
+
+select ok(
+  not exists (
+    select 1
+    from pg_catalog.unnest(
+      array[
+        'public', 'anon', 'authenticated', 'service_role', 'authenticator',
+        'supabase_auth_admin', 'provena_worker', 'provena_backup'
+      ]
+    ) as role_names(role_name)
+    where pg_catalog.has_function_privilege(
+      role_names.role_name,
+      'private.load_campaign_sequence_version(uuid,uuid,uuid,uuid)',
+      'EXECUTE'
+    )
+  ),
+  'no API, Auth, worker or backup identity reaches the exact version loader'
+);
+
 -- ---------------------------------------------------------------------------
 -- Fixtures
 -- ---------------------------------------------------------------------------
@@ -133,6 +176,28 @@ from (
     ('00000000-0000-4000-8000-000000004032'::uuid, 'Archived Role', 'archived'),
     ('00000000-0000-4000-8000-000000004033'::uuid, 'Unopened Role', 'active')
 ) as fixture_roles(role_id, role_title, role_status);
+
+insert into app.role_brains (id, role_id)
+values (
+  '00000000-0000-4000-8000-000000004071',
+  '00000000-0000-4000-8000-000000004031'
+);
+
+insert into app.role_brain_versions (
+  id, role_brain_id, version_number, source, schema_version,
+  content_checksum, section_coverage_json, created_by_member_id
+)
+values (
+  '00000000-0000-4000-8000-000000004072',
+  '00000000-0000-4000-8000-000000004071',
+  1, 'human_edit', 1, 'history-role-brain', '{}'::jsonb,
+  '00000000-0000-4000-8000-000000004011'
+);
+
+update app.role_brains
+set current_version_id = '00000000-0000-4000-8000-000000004072',
+  latest_approved_version_id = '00000000-0000-4000-8000-000000004072'
+where id = '00000000-0000-4000-8000-000000004071';
 
 -- Three versions on one campaign: an empty version 1 of the kind
 -- `setup_role_sending` created until 20260904080000, the copy a CPL wrote, and
@@ -547,6 +612,151 @@ select is(
     ) as loaded
   ),
   'the current version reads identically whichever door it came through'
+);
+
+-- The history sheet remains bounded, while a restore holding an immutable
+-- version identifier can point-read and restore anything the Role owns.
+create temporary table overflow_versions on commit drop as
+select pg_catalog.gen_random_uuid() as id, version_number
+from pg_catalog.generate_series(4, 53) as version_number;
+
+insert into app.campaign_versions (
+  id, campaign_id, company_id, version_number, schema_version,
+  created_by_member_id, origin, content_hash
+)
+select
+  overflow.id,
+  '00000000-0000-4000-8000-000000004041',
+  '00000000-0000-4000-8000-000000004021',
+  overflow.version_number,
+  1,
+  '00000000-0000-4000-8000-000000004011',
+  'cpl_edited',
+  private.campaign_sequence_content_hash(pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object(
+      'dayOffset', 0, 'subject', 'Version ' || overflow.version_number::text,
+      'body', '<p>Opening ' || overflow.version_number::text || '.</p>'
+    ),
+    pg_catalog.jsonb_build_object(
+      'dayOffset', 3,
+      'body', '<p>Follow-up ' || overflow.version_number::text || '.</p>'
+    )
+  ))
+from overflow_versions as overflow;
+
+insert into app.campaign_steps (
+  campaign_version_id, position, day_offset, subject_template,
+  body_template, template_variables_json
+)
+select
+  overflow.id,
+  step.position::smallint,
+  case step.position when 1 then 0 else 3 end::smallint,
+  case step.position when 1 then 'Version ' || overflow.version_number::text end,
+  case step.position
+    when 1 then '<p>Opening ' || overflow.version_number::text || '.</p>'
+    else '<p>Follow-up ' || overflow.version_number::text || '.</p>'
+  end,
+  '[]'::jsonb
+from overflow_versions as overflow
+cross join pg_catalog.generate_series(1, 2) as step(position);
+
+update app.campaigns as campaign_row
+set current_version_id = overflow.id
+from overflow_versions as overflow
+where campaign_row.id = '00000000-0000-4000-8000-000000004041'
+  and overflow.version_number = 53;
+
+select is(
+  (
+    select pg_catalog.count(*)::integer
+    from private.load_campaign_sequence_versions(
+      '00000000-0000-4000-8000-000000004011',
+      '00000000-0000-4000-8000-000000004001',
+      '00000000-0000-4000-8000-000000004031', 50
+    ) as listed,
+    pg_catalog.jsonb_array_elements(listed.versions_json) as version
+    where version.value ->> 'id' = '00000000-0000-4000-8000-000000004052'
+  ),
+  0,
+  'the bounded newest-fifty list omits version two after enough later saves'
+);
+
+select is(
+  (
+    select loaded.outcome || ':' || (loaded.version_json ->> 'versionNumber')
+    from private.load_campaign_sequence_version(
+      '00000000-0000-4000-8000-000000004011',
+      '00000000-0000-4000-8000-000000004001',
+      '00000000-0000-4000-8000-000000004031',
+      '00000000-0000-4000-8000-000000004052'
+    ) as loaded
+  ),
+  'loaded:2',
+  'an immutable version beyond the newest fifty remains point-readable'
+);
+
+select is(
+  (
+    select loaded.outcome
+    from private.load_campaign_sequence_version(
+      '00000000-0000-4000-8000-000000004012',
+      '00000000-0000-4000-8000-000000004002',
+      '00000000-0000-4000-8000-000000004031',
+      '00000000-0000-4000-8000-000000004052'
+    ) as loaded
+  ),
+  'actor_forbidden',
+  'the exact loader keeps the active Member-pair authorization gate'
+);
+
+select is(
+  (
+    select loaded.outcome
+    from private.load_campaign_sequence_version(
+      '00000000-0000-4000-8000-000000004011',
+      '00000000-0000-4000-8000-000000004001',
+      '00000000-0000-4000-8000-000000004033',
+      '00000000-0000-4000-8000-000000004052'
+    ) as loaded
+  ),
+  'version_not_found',
+  'a version identifier cannot cross its Role boundary'
+);
+
+create temporary table restored_overflow_version on commit drop as
+select restored.*
+from app.campaigns as campaign_row
+cross join lateral private.load_campaign_sequence_version(
+  '00000000-0000-4000-8000-000000004011',
+  '00000000-0000-4000-8000-000000004001',
+  '00000000-0000-4000-8000-000000004031',
+  '00000000-0000-4000-8000-000000004052'
+) as loaded
+cross join lateral private.save_campaign_sequence(
+  '00000000-0000-4000-8000-000000004011',
+  '00000000-0000-4000-8000-000000004001',
+  '00000000-0000-4000-8000-000000004031',
+  campaign_row.lock_version,
+  campaign_row.current_version_id,
+  loaded.version_json -> 'steps',
+  'restored',
+  '00000000-0000-4000-8000-000000004052',
+  null,
+  'restore-version-outside-history-window',
+  '00000000-0000-4000-8000-0000000040f1'
+) as restored
+where campaign_row.id = '00000000-0000-4000-8000-000000004041';
+
+select is(
+  (
+    select restored.outcome || ':' || restored.version_number::text
+      || ':' || version_row.restored_from_version_id::text
+    from restored_overflow_version as restored
+    join app.campaign_versions as version_row on version_row.id = restored.version_id
+  ),
+  'saved:54:00000000-0000-4000-8000-000000004052',
+  'a version outside the history window restores by appending through the one save path'
 );
 
 select finish();

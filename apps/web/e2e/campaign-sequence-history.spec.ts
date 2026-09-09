@@ -74,6 +74,12 @@ test.describe("a Role's campaign sequence history", () => {
     await card.getByRole("textbox", { name: editor.bodyLabel }).fill(body);
   }
 
+  async function removeStep(page: Page, position: number): Promise<void> {
+    await stepCard(page, position)
+      .getByRole("button", { name: editor.removeStep })
+      .click();
+  }
+
   async function save(page: Page, expectedVersion: number): Promise<void> {
     await sequenceEditor(page)
       .getByRole("button", { name: editor.save })
@@ -97,6 +103,7 @@ test.describe("a Role's campaign sequence history", () => {
     await stepCard(page, 1).getByLabel(editor.subjectLabel).fill("the first");
     await writeStep(page, 1, "The copy a CPL wants back.", "0");
     await writeStep(page, 2, "The follow-up a CPL wants back.", "3");
+    await removeStep(page, 3);
     await save(page, 2);
 
     // Reloaded between saves rather than saved twice against one render: the

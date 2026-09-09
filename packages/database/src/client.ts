@@ -1297,6 +1297,16 @@ export function createDatabase(
       }
       return campaignSequence.loadCampaignSequenceHistory(...arguments_);
     },
+    loadCampaignSequenceVersion: async (
+      ...arguments_: Parameters<
+        CampaignSequencePort["loadCampaignSequenceVersion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return campaignSequence.loadCampaignSequenceVersion(...arguments_);
+    },
     pauseCampaign: async (
       ...arguments_: Parameters<CampaignReviewPort["pauseCampaign"]>
     ) => {

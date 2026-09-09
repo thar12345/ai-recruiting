@@ -15,6 +15,7 @@ const ids = {
   aiRun: "66666666-6666-4666-8666-666666666666",
   authUser: "11111111-1111-4111-8111-111111111111",
   campaign: "44444444-4444-4444-8444-444444444444",
+  claim: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
   company: "77777777-7777-4777-8777-777777777777",
   correlation: "88888888-8888-4888-8888-888888888888",
   draft: "99999999-9999-4999-8999-999999999999",
@@ -91,6 +92,7 @@ const claimHeader = {
   aiRunId: ids.aiRun,
   baseStepPosition: null,
   campaignId: ids.campaign,
+  claimToken: ids.claim,
   companyDomain: "warp.example",
   companyId: ids.company,
   companyName: "Warp",
@@ -98,6 +100,7 @@ const claimHeader = {
   jobDescriptionSourceUrl: "https://warp.example/careers",
   jobDescriptionText: "Warp is hiring.",
   jobId: ids.job,
+  leaseExpiresAt: new Date("2026-09-08T14:02:00.000Z"),
   model: "gpt-5.6-luna",
   outcome: "claimed",
   outputSchema: { type: "object" },
@@ -294,6 +297,7 @@ describe("campaign copy draft repository", () => {
       await expect(
         port.completeCampaignCopyDraft({
           aiRunId: ids.aiRun,
+          claimToken: ids.claim,
           costMinor: 4,
           inputTokenCount: 10,
           jobId: ids.job,
@@ -315,12 +319,43 @@ describe("campaign copy draft repository", () => {
     },
   );
 
+  it.each(["not_found", "recoverable", "stale"] as const)(
+    "returns a fieldless %s completion settlement",
+    async (outcome) => {
+      await expect(
+        repository([
+          {
+            draftId: null,
+            outcome,
+            stepCount: null,
+            versionId: null,
+            versionNumber: null,
+          },
+        ]).port.completeCampaignCopyDraft({
+          aiRunId: ids.aiRun,
+          claimToken: ids.claim,
+          costMinor: 4,
+          inputTokenCount: 10,
+          jobId: ids.job,
+          output: { steps: [] },
+          outputTokenCount: 20,
+          steps: [
+            { body: "<p>One.</p>", dayOffset: 0, subject: "A", variables: [] },
+            { body: "<p>Two.</p>", dayOffset: 3, subject: null, variables: [] },
+          ],
+          unverifiedSpans: [],
+        }),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
+
   it("refuses a failure code outside the allow-list without querying", async () => {
     const { execute, port } = repository([{ outcome: "failed" }]);
 
     await expect(
       port.failCampaignCopyDraft({
         aiRunId: ids.aiRun,
+        claimToken: ids.claim,
         // The dead-letter code belongs to the workflow, not to an attempt, and
         // `fail_campaign_copy_draft` raises 22023 on it.
         errorCode: "workflow_retries_exhausted" as never,
@@ -337,6 +372,7 @@ describe("campaign copy draft repository", () => {
     await expect(
       port.failCampaignCopyDraft({
         aiRunId: ids.aiRun,
+        claimToken: ids.claim,
         errorCode: "campaign_copy_grounding_invalid",
         jobId: ids.job,
         retryable: false,
@@ -345,18 +381,83 @@ describe("campaign copy draft repository", () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
+  it.each(["recoverable", "stale"] as const)(
+    "carries the %s failure settlement through",
+    async (outcome) => {
+      await expect(
+        repository([{ outcome }]).port.failCampaignCopyDraft({
+          aiRunId: ids.aiRun,
+          claimToken: ids.claim,
+          errorCode: "campaign_copy_output_invalid",
+          jobId: ids.job,
+          retryable: false,
+        }),
+      ).resolves.toStrictEqual({ outcome });
+    },
+  );
+
   it("returns the dead-letter outcome and refuses an unknown one", async () => {
     await expect(
       repository([
-        { outcome: "dead_lettered" },
+        { leaseExpiresAt: null, outcome: "dead_lettered" },
       ]).port.deadLetterCampaignCopyDraft(ids.job),
     ).resolves.toStrictEqual({ outcome: "dead_lettered" });
 
     await expect(
-      repository([{ outcome: "invented" }]).port.deadLetterCampaignCopyDraft(
-        ids.job,
-      ),
+      repository([
+        { leaseExpiresAt: null, outcome: "invented" },
+      ]).port.deadLetterCampaignCopyDraft(ids.job),
     ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("returns the database lease deadline for busy claim and dead-letter fences", async () => {
+    const leaseExpiresAt = new Date("2026-09-08T14:02:00.000Z");
+
+    await expect(
+      repository([
+        claimRow({
+          aiRunId: null,
+          campaignId: null,
+          claimToken: null,
+          companyDomain: null,
+          companyId: null,
+          companyName: null,
+          draftId: null,
+          jobDescriptionSourceUrl: null,
+          jobDescriptionText: null,
+          model: null,
+          outcome: "busy",
+          outputSchema: null,
+          promptTemplate: null,
+          promptVersionId: null,
+          redraftComplaints: null,
+          redraftNote: null,
+          redraftWanted: null,
+          requestedDayOffsets: null,
+          roleId: null,
+          roleTitle: null,
+          schemaVersion: null,
+          scope: null,
+          sourceKind: null,
+          sourceOrdinal: null,
+          sourceSection: null,
+          sourceText: null,
+          leaseExpiresAt,
+        }),
+      ]).port.claimCampaignCopyDraft(ids.job),
+    ).resolves.toStrictEqual({
+      outcome: "busy",
+      retryAt: leaseExpiresAt.toISOString(),
+    });
+
+    await expect(
+      repository([
+        { leaseExpiresAt, outcome: "busy" },
+      ]).port.deadLetterCampaignCopyDraft(ids.job),
+    ).resolves.toStrictEqual({
+      outcome: "busy",
+      retryAt: leaseExpiresAt.toISOString(),
+    });
   });
 
   it("never leaks a driver error to the caller", async () => {
@@ -431,6 +532,7 @@ describe("campaign copy draft SQL casts", () => {
       (port) =>
         port.completeCampaignCopyDraft({
           aiRunId: ids.aiRun,
+          claimToken: ids.claim,
           costMinor: 4,
           inputTokenCount: 10,
           jobId: ids.job,
@@ -466,6 +568,7 @@ describe("campaign copy draft SQL casts", () => {
       (port) =>
         port.failCampaignCopyDraft({
           aiRunId: ids.aiRun,
+          claimToken: ids.claim,
           errorCode: "provider_timeout",
           jobId: ids.job,
           retryable: true,
@@ -490,7 +593,7 @@ describe("campaign copy draft SQL casts", () => {
       "dead-letter",
       (port: CampaignCopyDraftPort) =>
         port.deadLetterCampaignCopyDraft(ids.job),
-      [{ outcome: "dead_lettered" }],
+      [{ leaseExpiresAt: null, outcome: "dead_lettered" }],
     ],
   ] as const)(
     "casts the %s through catalog type names alone",

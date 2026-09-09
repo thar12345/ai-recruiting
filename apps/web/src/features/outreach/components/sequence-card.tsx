@@ -257,6 +257,31 @@ export function SequenceCard({
   const hasSteps = version !== null && version.steps.length > 0;
   const drafting = view.draft?.inFlight === true;
   const failure = view.draft?.failure ?? null;
+  const sourceProvenance = version?.sourceProvenance ?? null;
+  const sourceProvenanceVariant =
+    sourceProvenance?.stale === true ? "warning" : "info";
+  const sourceProvenanceLabels =
+    sourceProvenance === null
+      ? null
+      : [
+          sourceProvenance.roleBrainVersionNumber === null
+            ? null
+            : t("provenance.roleBrain", {
+                version: sourceProvenance.roleBrainVersionNumber,
+              }),
+          sourceProvenance.companyBrainVersionNumber === null
+            ? null
+            : t("provenance.companyBrain", {
+                version: sourceProvenance.companyBrainVersionNumber,
+              }),
+          sourceProvenance.jobDescriptionVersionNumber === null
+            ? null
+            : t("provenance.jobDescription", {
+                version: sourceProvenance.jobDescriptionVersionNumber,
+              }),
+        ]
+          .filter((label): label is string => label !== null)
+          .join(" · ");
   // `screens.md` SC1. Nothing written is two actions, not an empty form: with
   // auto-drafting on Brain approval a CPL reaches this only after a failed
   // draft or on a Role that predates the feature, and both readings of "what
@@ -425,6 +450,23 @@ export function SequenceCard({
                       version: version.versionNumber,
                     })}
               </p>
+            ) : null}
+
+            {hasSteps && sourceProvenance != null ? (
+              <Alert variant={sourceProvenanceVariant} role="status">
+                <CircleAlertIcon aria-hidden="true" />
+                <AlertTitle>
+                  {sourceProvenance.stale
+                    ? t("provenance.staleTitle")
+                    : t("provenance.title")}
+                </AlertTitle>
+                <AlertDescription className="flex flex-col gap-1">
+                  <span>{sourceProvenanceLabels}</span>
+                  {sourceProvenance.stale ? (
+                    <span>{t("provenance.staleDescription")}</span>
+                  ) : null}
+                </AlertDescription>
+              </Alert>
             ) : null}
 
             {hasSteps ? (

@@ -70,6 +70,9 @@ jobs:
       - name: Run database contract tests
         run: pnpm db:test
 
+      - name: Verify campaign sequence first-write concurrency
+        run: pnpm test:campaign-sequence-concurrency-foundation
+
       - name: Verify Strategy review concurrency
         run: pnpm test:strategy-review-foundation
 

@@ -189,8 +189,12 @@ stale pointer is a conflict, and a launched campaign is refused. It re-checks
 that the Role Brain is approved, contacts no provider and appends no outbox row.
 The Sequence card on the Role Outreach tab reads the stored sequence and, once
 the Role Brain is approved and the campaign is not launched, is the editor: an
-active Member writes two or three steps by hand and saves them, and every save
-appends a version. The body is a hand-built `contenteditable`; the stored copy
+active Member starts with three steps on days 0, 3 and 7, may keep two or three,
+and every material save appends a version. A human edit preserves the exact
+Role Brain, Company Brain and job-description source pointers carried by the
+copy it edits; the card exposes those version numbers and warns, without
+rewriting copy, when any source has moved on. The body is a hand-built
+`contenteditable`; the stored copy
 crosses as the sanitiser's document model and is rendered as elements, because
 this deployable may neither inject nor parse markup. Its toolbar inserts a
 link, a bullet list, and — when `private.load_campaign_sequence` carries them —
@@ -198,9 +202,10 @@ the Role's job description address and the Company's website. Each of those two
 is one click, is resolved against the copy policy before it is offered, and is
 absent rather than empty when the Role or the Company has no such address. The server sanitiser is the
 authority on what may be stored, and its refusals name the step and the offending
-token against the field at fault. Every version the campaign has had is listed
-in the card's history sheet through `private.load_campaign_sequence_versions`,
-readable there, and restorable: restoring appends a version whose origin is
+token against the field at fault. The card's history sheet lists the newest 50
+versions through `private.load_campaign_sequence_versions`; a protected exact
+version read keeps any older immutable identifier readable and restorable
+without widening authorization. Restoring appends a version whose origin is
 `restored` and whose `restored_from_version_id` names its source, written
 through the same `save_campaign_sequence`, so the earlier versions stand where
 they are and the client-review pointer is cleared as it is by any other save.
@@ -251,7 +256,14 @@ the event: `draft-campaign-copy-v1` reloads it and every source inside the
 claim, then makes one OpenAI Responses request with strict Structured Outputs,
 `store: false`, no SDK retry, a thirty-second deadline and no tools. The result
 goes through the same sanitiser and policy a manual save uses, and output the
-schema rejects or grounding refuses persists no version. The card names six
+schema rejects or grounding refuses persists no version. The worker holds an
+exact two-minute claim lease;
+completion and failure require that claim token, and an expired attempt can be
+recovered without letting the older token settle it. Role Brain approval, draft
+requests and first human saves serialize per Role. The request idempotency
+identity includes the base, scope, offsets, complaint and requested direction,
+and completion rechecks the base version so a late draft becomes
+`campaign_copy_base_stale` instead of overwriting newer human copy. The card names six
 failure states — configuration missing, out of credit, refusal, timeout, invalid
 output and retries exhausted — with everything else reading as one "could not
 finish", and each keeps writing the sequence by hand open. Without
