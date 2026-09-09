@@ -1671,6 +1671,13 @@ begin
   from app.candidacies as candidacy
   where candidacy.id = enrollment_row.candidacy_id;
 
+  if p_external_message_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || enrollment_row.provider_connection_id::text ||
+        ':' || enrollment_row.channel::text || ':' || p_external_message_id,
+      0));
+  end if;
+
   -- One physical send, one outbound row — adopted rather than deduplicated.
   --
   -- `record_hard_bounce` creates the outbound message itself when a bounce
@@ -2287,6 +2294,15 @@ begin
         null::uuid, enrollment_row.id, observation_row.occurred_at;
       return;
     end if;
+  end if;
+
+  if observation_row.provider_resource_type = 'email'
+    and observation_row.provider_resource_id is not null then
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+      'sending-external-message:' || enrollment_row.provider_connection_id::text ||
+        ':' || enrollment_row.channel::text || ':' ||
+        observation_row.provider_resource_id,
+      0));
   end if;
 
   -- Exact external identity proves the message when the provider supplies it.

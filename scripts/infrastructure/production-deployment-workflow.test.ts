@@ -722,6 +722,19 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     verification,
     /legacy\)[\s\S]*--arg floor "\$\{TARGET_SCHEMA_MINIMUM_RUNTIME\}"[\s\S]*[.]schemaRevision == \$floor/u,
   );
+  assert.match(
+    verification,
+    /--argjson require_sending_gates "\$\{RETAINED_WORKFLOW_CANDIDATE\}"/u,
+  );
+  assert.match(
+    verification,
+    /\(\$require_sending_gates \| not\)[\s\S]*"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled"/u,
+  );
+  assert.match(verification, /[.]sendingReleaseEnabled \| type == "boolean"/u);
+  assert.match(
+    verification,
+    /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u,
+  );
   assert.match(verification, /REGISTRY_RESYNCED/u);
   assert.match(verification, /200\|201\|202\|409/u);
   assert.match(verification, /\([.]data \| length\) == \$expected_count/u);
