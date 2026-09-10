@@ -895,9 +895,13 @@ separately gated, and this does not send email.
 The provider-free SND-19 production-port journey uses one persisted Role and
 Campaign Membership through the protected Publish command, injected fake
 enrichment provider, inactive Launch preparation and current-day authorization
-loader. It stops at that loader's real `proof_unavailable` capability decision
-and asserts that no provider activation, lead add, sequence enrollment,
-enrollment control or sending observation was created. The separate webhook and
+loader. The protected loader returns its content-free `blocked` outcome because
+durable provider capability evidence is absent; the pure domain contract tests
+pin the underlying refusal as `proof_unavailable`. The loader retains exactly
+one pending current-day authorization intent across replay, but allocates no
+authorization control or provider effect. The journey asserts that no provider
+activation, lead add, sequence enrollment, enrollment control or sending
+observation was created. The separate webhook and
 enrollment-control runtime cases prove downstream observation and recovery
 contracts against their own synthetic persisted fixtures; they are not evidence
 that this blocked Campaign crossed the SND-20 release gate.

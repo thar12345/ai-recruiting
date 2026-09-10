@@ -797,10 +797,14 @@ synthetic fixtures and regression tests, current-behavior documentation updates.
 
 **Checked boundary:** The provider-free production-port case uses one persisted
 identity through protected Publish, injected fake enrichment, inactive Launch
-preparation and the current-day authorization loader. The real loader returns
-`proof_unavailable` because all required provider capability evidence remains
-absent. The case therefore asserts zero activation, lead add, enrollment,
-enrollment-control and observation side effects. Downstream webhook and control
+preparation and the current-day authorization loader. The protected loader
+returns a content-free `blocked` outcome because all required provider
+capability evidence remains absent; the pure domain contract tests pin the
+underlying refusal as `proof_unavailable`. It retains one replay-stable pending
+current-day authorization intent, but creates no authorization control,
+provider effect or confirmation. The case therefore asserts zero activation,
+lead add, enrollment, enrollment-control and observation side effects.
+Downstream webhook and control
 recovery cases remain separate predecessor-contract proofs; they do not extend
 this Campaign past the SND-20 gate.
 

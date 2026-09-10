@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 
 import {
@@ -21,10 +22,6 @@ import {
   type Database,
 } from "@provena/database";
 import {
-  checkSendingDayControl,
-  sendingDayProofRequirements,
-} from "@provena/domain";
-import {
   FakeContactEnrichmentDiscovery,
   FakeContactEnrichmentProvider,
 } from "@provena/testkit";
@@ -39,7 +36,6 @@ import {
 } from "../../../scripts/local/environment.js";
 import { createLaunchCampaign } from "../src/inngest/launch-campaign.js";
 import { enrichPublication } from "../src/inngest/enrich-publication.js";
-import { probeEnrichmentConnection } from "../src/inngest/enrichment-connection-probe.js";
 import { createProviderCampaignControlRunner } from "../src/lib/sending-day-control.js";
 
 const failureMessage =
@@ -73,7 +69,7 @@ type PolicySnapshot = Readonly<{
 }>;
 
 type HarnessTime = Readonly<{
-  now: Date;
+  now: () => Date;
   policy: PolicySnapshot;
 }>;
 
@@ -341,6 +337,7 @@ async function seed(owner: Client, f: Fixture): Promise<HarnessTime> {
     );
     const observedAt = observed.rows[0]?.observed_at;
     assert.ok(observedAt instanceof Date);
+    const monotonicOrigin = performance.now();
     const utcHour = observedAt.getUTCHours();
     const offset = 12 - utcHour;
     const sendTimeZone =
@@ -483,7 +480,17 @@ async function seed(owner: Client, f: Fixture): Promise<HarnessTime> {
     );
     assert.equal(transitioned.rows[0]?.outcome, "transitioned");
     await owner.query("commit");
-    return { now: observedAt, policy };
+    return {
+      now: () =>
+        // Keep the application clock on the database timeline. A small bounded
+        // lead covers the round-trip between PostgreSQL's millisecond-truncated
+        // lease start and the parser's immediate post-query sample; both timing
+        // contracts explicitly allow up to five seconds of future request skew.
+        new Date(
+          observedAt.valueOf() + (performance.now() - monotonicOrigin) + 250,
+        ),
+      policy,
+    };
   } catch (error) {
     await owner.query("rollback");
     throw error;
@@ -554,7 +561,7 @@ async function publicationAndEnrichment(
   web: Database,
   worker: Database,
   f: Fixture,
-  now: Date,
+  now: () => Date,
 ) {
   const publication = await web.publishCampaignMembers({
     actorMemberId: f.memberId,
@@ -562,7 +569,7 @@ async function publicationAndEnrichment(
     roleId: f.roleId,
     candidacyIds: [f.candidacyId],
     idempotencyKey: randomUUID(),
-    correlationId: randomUUID(),
+    correlationId: f.discoveryCorrelationId,
   });
   assert.equal(publication.outcome, "published");
   if (publication.outcome !== "published") throw new Error(failureMessage);
@@ -592,19 +599,13 @@ async function publicationAndEnrichment(
       return { ids: [randomUUID()] };
     },
   };
-  const proof = await probeEnrichmentConnection(
-    worker,
-    enrichmentDiscovery(),
-    steps,
-    f.discoveryCorrelationId,
-    { createProbeToken: randomUUID, now: () => now },
-  );
-  assert.equal(proof.outcome, "recorded");
   const fanout = await enrichPublication(
     worker,
     steps,
     intent.intent.envelope,
     enrichmentDiscovery(),
+    now,
+    randomUUID,
   );
   assert.equal(fanout.outcome, "completed");
   assert.equal(events.length, 1);
@@ -624,7 +625,7 @@ async function publicationAndEnrichment(
       expectedDeliveryOrdinal: event.deliveryOrdinal,
       correlationId: event.correlationId,
     },
-    { now: () => now },
+    { now },
   );
   assert.equal(enriched.outcome, "settled");
   const state = await owner.query<{ status: string }>(
@@ -641,7 +642,7 @@ async function launchAndRelease(
   worker: Database,
   f: Fixture,
   provider: FakeSendingProvider,
-  now: Date,
+  now: () => Date,
 ) {
   const requested = await web.launchCampaign({
     actorMemberId: f.memberId,
@@ -715,7 +716,7 @@ async function launchAndRelease(
       "createCampaign" | "readCampaign" | "listCampaigns"
     >,
     sanitizer,
-    () => now,
+    now,
   );
   const prepared = await new InngestTestEngine({
     function: launchFunction,
@@ -813,48 +814,6 @@ async function launchAndRelease(
     },
   );
   const dayStore = sendingDayAuthorizationStoreFor(worker);
-  const request = {
-    providerCampaignId: row.provider_campaign_id,
-    requestOutboxId: controlEnvelope.outboxEventId!,
-    caller: "launch" as const,
-    correlationId: controlEnvelope.correlationId,
-  };
-  const loaded = await dayStore.loadNextSendingDayControl(request);
-  assert.equal(loaded.outcome, "control");
-  if (loaded.outcome !== "control") throw new Error(failureMessage);
-  assert.deepEqual(loaded.safety?.verifiedCapabilities, []);
-  assert.ok("copy" in loaded.source && loaded.safety !== null);
-  if (!("copy" in loaded.source) || loaded.safety === null)
-    throw new Error(failureMessage);
-  const capabilityGate = checkSendingDayControl({
-    now,
-    policy: loaded.source.policy,
-    mailboxId: loaded.intent.sendingInboxId,
-    providerCampaignId: loaded.intent.providerCampaignId,
-    policyRevision: loaded.source.policyRevision,
-    desiredGeneration: loaded.intent.desiredGeneration,
-    totalAllowance: loaded.source.totalAllowance,
-    authorization: loaded.safety.authorization,
-    operation: "activate",
-    verifiedCapabilities: loaded.safety.verifiedCapabilities,
-    countsComplete: loaded.safety.countsComplete,
-    priorOutcomesComplete: loaded.safety.priorOutcomesComplete,
-    unresolvedControl: loaded.safety.unresolvedControl,
-    lifecycleReady: loaded.safety.lifecycleReady,
-    reviewCurrent: loaded.safety.reviewCurrent,
-    campaignHeld: loaded.safety.campaignHeld,
-    mailboxHeld: loaded.safety.mailboxHeld,
-  });
-  assert.deepEqual(capabilityGate, {
-    status: "blocked",
-    reason: "proof_unavailable",
-  });
-  assert.equal(
-    sendingDayProofRequirements.every(
-      (proof) => !loaded.safety!.verifiedCapabilities.includes(proof),
-    ),
-    true,
-  );
   const runner = createProviderCampaignControlRunner({
     store: dayStore,
     provider: provider as unknown as Pick<
@@ -866,7 +825,7 @@ async function launchAndRelease(
       | "readCampaign"
     >,
     sanitizer,
-    now: () => now,
+    now,
   });
   const summary = await runner.execute({
     attempt: 1,
@@ -876,6 +835,67 @@ async function launchAndRelease(
     transitionKind: row.kind,
   });
   assert.equal(summary.outcome, "blocked");
+  const dayBoundary = await owner.query<{
+    authorizationConfirmedAt: Date | null;
+    authorizationControls: number;
+    authorizationOutbox: number;
+    authorizationState: string;
+    controlCount: number;
+    ledgerDay: string;
+    transitionCount: number;
+    transitionGeneration: string;
+    transitionState: string;
+  }>(
+    `select provider.authorization_confirmed_at as "authorizationConfirmedAt",
+       provider.authorization_state::text as "authorizationState",
+       day_auth.ledger_day::text as "ledgerDay",
+       day_auth.desired_generation::text as "transitionGeneration",
+       day_auth.state::text as "transitionState",
+       count(*) filter (where day_auth.id is not null)::integer as "transitionCount",
+       (select count(*)::integer from app.provider_campaign_control_requests control
+          where control.provider_campaign_id=provider.id) as "controlCount",
+       (select count(*)::integer from app.provider_campaign_control_requests control
+          where control.provider_campaign_id=provider.id
+            and control.subject_id=day_auth.id) as "authorizationControls",
+       (select count(*)::integer from app.outbox_events outbox
+          where outbox.aggregate_type='provider_campaign_transition'
+            and outbox.aggregate_id=day_auth.id) as "authorizationOutbox"
+     from app.provider_campaigns provider
+     join app.provider_campaign_transitions day_auth
+       on day_auth.provider_campaign_id=provider.id
+      and day_auth.kind='authorize_day'
+     where provider.id=$1
+     group by provider.id,day_auth.id`,
+    [row.provider_campaign_id],
+  );
+  const replayedSummary = await runner.execute({
+    attempt: 2,
+    command: "launch",
+    envelope: row.payload_json as never,
+    priorUnknownSettlement: null,
+    transitionKind: row.kind,
+  });
+  assert.equal(
+    replayedSummary.outcome,
+    "blocked",
+    JSON.stringify({
+      dayBoundary: dayBoundary.rows,
+      replayedSummary,
+    }),
+  );
+  assert.deepEqual(dayBoundary.rows, [
+    {
+      authorizationConfirmedAt: null,
+      authorizationControls: 0,
+      authorizationOutbox: 0,
+      authorizationState: "unverified",
+      controlCount: 1,
+      ledgerDay: now().toISOString().slice(0, 10),
+      transitionCount: 1,
+      transitionGeneration: "1",
+      transitionState: "pending",
+    },
+  ]);
 
   const released = await runSendingReleaseSweep(
     {
@@ -891,7 +911,7 @@ async function launchAndRelease(
       leaseSeconds: 60,
     },
     { ownerToken: randomUUID, effectToken: randomUUID, runId: randomUUID },
-    { now: () => now },
+    { now },
   );
   assert.deepEqual(released, {
     batchesRecovered: 0,
@@ -1185,7 +1205,7 @@ export async function verifyOutreachProductionJourney() {
     time = await seed(owner, f);
     await publicationAndEnrichment(owner, web, worker, f, time.now);
     await launchAndRelease(owner, web, worker, f, provider, time.now);
-    assert.deepEqual(provider.calls, ["createCampaign"]);
+    assert.deepEqual(provider.calls, ["createCampaign", "readCampaign"]);
   } finally {
     try {
       await Promise.allSettled([web?.close(), worker?.close()]);

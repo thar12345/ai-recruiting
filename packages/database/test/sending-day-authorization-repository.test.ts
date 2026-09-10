@@ -59,6 +59,32 @@ describe("sending day authorization repository", () => {
     ).rejects.toThrow("sending_day_authorization_unavailable");
   });
 
+  it("replays the default-off capability boundary without allocating a control", async () => {
+    const execute = vi.fn(async () => [
+      {
+        value: {
+          outcome: "candidate",
+          safety: { verifiedCapabilities: [] },
+          source: { malformed: "not inspected beyond the absent proof" },
+        },
+      },
+    ]);
+    const store = createSendingDayAuthorizationRepository(execute, sanitizer);
+    const request = {
+      providerCampaignId: id(1),
+      requestOutboxId: id(2),
+      caller: "launch" as const,
+      correlationId: id(3),
+    };
+
+    await expect(store.loadNextSendingDayControl(request)).resolves.toEqual({
+      outcome: "blocked",
+      request,
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(sanitizer.sanitizeBody).not.toHaveBeenCalled();
+  });
+
   it.each(["pause", "halt"] as const)(
     "prepares and enqueues a %s without campaign-copy serialization",
     async (transitionKind) => {

@@ -223,6 +223,21 @@ export function createSendingDayAuthorizationRepository(
           >;
         if (loaded.outcome !== "candidate")
           throw new Error("sending_day_authorization_unavailable");
+        const safety = loaded.safety as {
+          verifiedCapabilities?: unknown;
+        } | null;
+        // M12 deliberately projects an exact empty capability-proof set until
+        // SND-20 installs durable provider evidence. Preserve that default-off
+        // boundary before preparing or allocating a provider control. The
+        // first call may retain its replay-safe authorize_day intent in SQL;
+        // every later delivery must still converge on the same public block.
+        if (
+          safety !== null &&
+          typeof safety === "object" &&
+          Array.isArray(safety.verifiedCapabilities) &&
+          safety.verifiedCapabilities.length === 0
+        )
+          return { outcome: "blocked", request };
         const intentWithoutHash = {
           requestId: loaded.requestId,
           providerCampaignId: request.providerCampaignId,
