@@ -715,10 +715,11 @@ capability. Hosted Google Auth and A3 provider-account
 activation remain inactive until separately approved.
 
 The workflow registry includes `execute-provider-command-v1` and
-`renew-sending-days-v1` as fail-closed shells. Both receive an unavailable
-runner until SND-06 supplies the durable database adapter and intent producer;
-M9 emits no provider-command outbox row. They cannot activate a provider
-campaign or send email in checked composition.
+`renew-sending-days-v1` with the durable SND-07 database runner. Missing
+Instantly configuration selects the unavailable provider and fails closed. The
+runner can execute a persisted provider campaign control only after its exact
+database-authored transition and current-day safety checks pass; the release
+path remains separately gated, so this does not by itself send email.
 
 | Route                              | Current surface                                            |
 | ---------------------------------- | ---------------------------------------------------------- |

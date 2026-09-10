@@ -1,6 +1,7 @@
 -- SND-07 worker-only runtime doors. Provider calls are not part of this test.
 begin;
 select plan(7);
+grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
