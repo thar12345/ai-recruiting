@@ -415,6 +415,7 @@ function databaseHandle(
     refreshLifecycle: vi.fn().mockResolvedValue("conflict"),
     mergeDeliveryLag: vi.fn().mockResolvedValue("conflict"),
     acknowledgeEvidence: vi.fn(),
+    listRelevant: vi.fn().mockResolvedValue([]),
     acceptInstantlyWebhook: vi.fn(),
     claimSendingWebhooks: vi.fn().mockResolvedValue([]),
     finalizeSendingWebhook: vi.fn(),
