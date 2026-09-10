@@ -1,6 +1,6 @@
 -- SND-15: provider-free campaign drift/absence and suppressed-lead recovery.
 begin;
-select plan(46);
+select plan(54);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -119,6 +119,49 @@ insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_
 insert into app.enrollment_holds(sequence_enrollment_id,company_id,
   campaign_membership_id,cause,applied_by_actor_kind) values
   (pg_temp.s67(21),pg_temp.s67(3),pg_temp.s67(20),'suppression','system');
+
+-- Two independently suppressed rows model scan-to-record reply and successor
+-- races without weakening the primary late-acceptance fixture.
+insert into app.people(id,full_name) values
+  (pg_temp.s67(50),'Synthetic Reply Race'),
+  (pg_temp.s67(60),'Synthetic Successor Race');
+insert into app.contact_methods(id,person_id,classification,value,normalized_value,
+  first_seen_at,last_seen_at) values
+  (pg_temp.s67(51),pg_temp.s67(50),'personal','reply-race@example.test',
+   'reply-race@example.test','2026-09-01','2026-09-10'),
+  (pg_temp.s67(61),pg_temp.s67(60),'personal','successor-race@example.test',
+   'successor-race@example.test','2026-09-01','2026-09-10');
+insert into app.candidacies(id,role_id,person_id,current_state_event_id,surfaced_at) values
+  (pg_temp.s67(52),pg_temp.s67(4),pg_temp.s67(50),pg_temp.s67(53),'2026-09-10T07:00:00Z'),
+  (pg_temp.s67(62),pg_temp.s67(4),pg_temp.s67(60),pg_temp.s67(63),'2026-09-10T07:00:00Z');
+insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,
+  company_id,to_state,actor_kind,source_type,occurred_at) values
+  (pg_temp.s67(53),pg_temp.s67(52),1,pg_temp.s67(4),pg_temp.s67(3),
+   'surfaced','system','manual','2026-09-10T07:00:00Z'),
+  (pg_temp.s67(63),pg_temp.s67(62),1,pg_temp.s67(4),pg_temp.s67(3),
+   'surfaced','system','manual','2026-09-10T07:00:00Z');
+insert into app.campaign_memberships(id,campaign_id,campaign_version_id,
+  publication_batch_id,candidacy_id,role_id,person_id,status,published_at,
+  selected_contact_method_id) values
+  (pg_temp.s67(54),pg_temp.s67(8),pg_temp.s67(9),pg_temp.s67(19),pg_temp.s67(52),
+   pg_temp.s67(4),pg_temp.s67(50),'enrolled','2026-09-10T07:10:00Z',pg_temp.s67(51)),
+  (pg_temp.s67(64),pg_temp.s67(8),pg_temp.s67(9),pg_temp.s67(19),pg_temp.s67(62),
+   pg_temp.s67(4),pg_temp.s67(60),'enrolled','2026-09-10T07:10:00Z',pg_temp.s67(61));
+insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+  candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+  company_id,sending_inbox_id,enrolled_at,completed_at,provider_lead_id,
+  idempotency_key) values
+  (pg_temp.s67(55),pg_temp.s67(54),pg_temp.s67(9),pg_temp.s67(52),pg_temp.s67(50),
+   'email',pg_temp.s67(51),'suppressed',pg_temp.s67(5),pg_temp.s67(3),pg_temp.s67(7),
+   '2026-09-10T07:20:00Z','2026-09-10T07:30:00Z','reply-race-lead','s67-reply-race'),
+  (pg_temp.s67(65),pg_temp.s67(64),pg_temp.s67(9),pg_temp.s67(62),pg_temp.s67(60),
+   'email',pg_temp.s67(61),'suppressed',pg_temp.s67(5),pg_temp.s67(3),pg_temp.s67(7),
+   '2026-09-10T07:20:00Z','2026-09-10T07:30:00Z','successor-race-lead',
+   's67-successor-race');
+insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+  campaign_membership_id,cause,applied_by_actor_kind) values
+  (pg_temp.s67(55),pg_temp.s67(3),pg_temp.s67(54),'suppression','system'),
+  (pg_temp.s67(65),pg_temp.s67(3),pg_temp.s67(64),'suppression','system');
 insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
   provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
   person_id,contact_method_id,kind,cause,control_generation,desired_target,
@@ -182,7 +225,8 @@ select is((select count(*)::integer from app.provider_campaign_transitions
 
 set local role provena_worker;
 select is((select count(*)::integer from
-  private.list_suppressed_lead_recovery_candidates(200)),1,
+  private.list_suppressed_lead_recovery_candidates(200)
+  where sequence_enrollment_id=pg_temp.s67(21)),1,
   'suppressed lead scan includes a row whose prior Stop is terminal');
 select is((select outcome from private.record_suppressed_lead_recovery(
   pg_temp.s67(21),pg_temp.s67(13),'late-lead','active',
@@ -258,6 +302,76 @@ select is((select count(*)::integer from app.provider_campaign_transitions
       where event.aggregate_id=provider_campaign_transitions.id)),1,
   'exact paused proof persists a terminal Pause without another HTTP command');
 
+-- Candidate discovery is only a hint. A reply/completion or a newer successor
+-- between scan and record must make the locked recheck a side-effect-free stale.
+set local role provena_worker;
+select is((select count(*)::integer
+  from private.list_suppressed_lead_recovery_candidates(200)
+  where sequence_enrollment_id=pg_temp.s67(55)),1,
+  'reply-race enrollment is discoverable before its terminal change');
+reset role;
+create temporary table s67_race_baseline(name text primary key,
+  outbox_count bigint,audit_count bigint) on commit drop;
+grant select,insert on s67_race_baseline to provena_migrator,provena_worker;
+insert into s67_race_baseline
+select 'reply',count(*),(select count(*) from app.audit_events)
+from app.outbox_events;
+set local role provena_migrator;
+update app.sequence_enrollments set status='replied',completed_at=pg_catalog.clock_timestamp()
+where id=pg_temp.s67(55);
+set local role provena_worker;
+select is((select outcome from private.record_suppressed_lead_recovery(
+  pg_temp.s67(55),pg_temp.s67(13),'reply-race-lead','active',
+  '2026-09-10T12:02:40Z',pg_temp.s67(56))),'stale',
+  'reply completed after scan is rejected by the locked record recheck');
+reset role;
+select ok((select enrollment.status='replied' and enrollment.last_reconciled_at is null
+    and enrollment.provider_lead_id='reply-race-lead'
+    and not exists(select 1 from app.enrollment_control_transitions transition
+      where transition.sequence_enrollment_id=enrollment.id)
+    and baseline.outbox_count=(select count(*) from app.outbox_events)
+    and baseline.audit_count=(select count(*) from app.audit_events)
+  from app.sequence_enrollments enrollment cross join s67_race_baseline baseline
+  where enrollment.id=pg_temp.s67(55) and baseline.name='reply'),
+  'stale reply race changes no identity, status, control, audit, or outbox');
+
+set local role provena_worker;
+select is((select count(*)::integer
+  from private.list_suppressed_lead_recovery_candidates(200)
+  where sequence_enrollment_id=pg_temp.s67(65)),1,
+  'successor-race enrollment is discoverable before reassignment');
+reset role;
+insert into s67_race_baseline
+select 'successor',count(*),(select count(*) from app.audit_events)
+from app.outbox_events;
+set local role provena_migrator;
+insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+  candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+  company_id,sending_inbox_id,enrolled_at,idempotency_key) values
+  (pg_temp.s67(66),pg_temp.s67(64),pg_temp.s67(9),pg_temp.s67(62),pg_temp.s67(60),
+   'email',pg_temp.s67(61),'pending',pg_temp.s67(5),pg_temp.s67(3),pg_temp.s67(7),
+   '2026-09-10T12:02:50Z','s67-successor');
+set local role provena_worker;
+select is((select outcome from private.record_suppressed_lead_recovery(
+  pg_temp.s67(65),pg_temp.s67(13),'successor-race-lead','active',
+  '2026-09-10T12:02:55Z',pg_temp.s67(57))),'stale',
+  'a successor created after scan retires the old recovery candidate');
+reset role;
+select ok((select predecessor.status='suppressed'
+    and predecessor.last_reconciled_at is null
+    and predecessor.provider_lead_id='successor-race-lead'
+    and successor.status='pending'
+    and not exists(select 1 from app.enrollment_control_transitions transition
+      where transition.sequence_enrollment_id=predecessor.id)
+    and baseline.outbox_count=(select count(*) from app.outbox_events)
+    and baseline.audit_count=(select count(*) from app.audit_events)
+  from app.sequence_enrollments predecessor
+  join app.sequence_enrollments successor
+    on successor.id=pg_temp.s67(66)
+  cross join s67_race_baseline baseline
+  where predecessor.id=pg_temp.s67(65) and baseline.name='successor'),
+  'stale successor race preserves both projections and creates no work');
+
 set local role provena_worker;
 select is((select outcome from private.record_provider_campaign_recovery(
   pg_temp.s67(13),'missing','provider-campaign-67',null,null,null,null,null,null,null,
@@ -303,8 +417,28 @@ reset role;
 
 -- A replacement provider campaign must not reuse the old campaign's open Stop.
 set local role provena_migrator;
-update app.provider_campaigns set retired_at='2026-09-10T12:05:00Z'
+update app.provider_campaigns set launch_state='paused',
+  retired_at='2026-09-10T12:05:00Z'
 where id=pg_temp.s67(13);
+insert into s67_race_baseline
+select 'retired',count(*),(select count(*) from app.audit_events)
+from app.outbox_events;
+set local role provena_worker;
+select is((select outcome from private.record_suppressed_lead_recovery(
+  pg_temp.s67(21),pg_temp.s67(13),'late-lead','active',
+  '2026-09-10T12:05:10Z',pg_temp.s67(58))),'stale',
+  'direct recovery against a retired provider campaign is stale');
+reset role;
+select ok((select enrollment.status='suppressed'
+    and enrollment.provider_lead_id='late-lead'
+    and baseline.outbox_count=(select count(*) from app.outbox_events)
+    and baseline.audit_count=(select count(*) from app.audit_events)
+    and (select count(*) from app.enrollment_control_transitions transition
+      where transition.sequence_enrollment_id=enrollment.id)=2
+  from app.sequence_enrollments enrollment cross join s67_race_baseline baseline
+  where enrollment.id=pg_temp.s67(21) and baseline.name='retired'),
+  'retired recovery changes no identity, status, controls, audit, or outbox');
+set local role provena_migrator;
 insert into app.provider_object_mappings(id,provider_connection_id,object_type,
   internal_type,internal_id,external_id,metadata_json,first_seen_at) values
   (pg_temp.s67(26),pg_temp.s67(5),'campaign','provider_campaign',pg_temp.s67(25),

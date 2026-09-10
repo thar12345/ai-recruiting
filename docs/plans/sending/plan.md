@@ -194,6 +194,11 @@ provider-campaign lock, missing/retired mappings are refused and an open Stop is
 reused only for the exact current campaign. A drift readback already proving
 Paused still advances the desired generation and records a terminal ordered
 Pause, so an older Activate or Resume cannot project current state.
+Suppressed-lead settlement enters the provider-campaign lane before locking the
+enrollment and rechecks email eligibility, membership/campaign/mailbox identity,
+the live suppression hold, terminal state, and absence of a newer enrollment;
+a reply, completion, or successor that wins before record makes the read stale
+without changing provider identity or creating work.
 SND-16's independently reserved `20260908065000` migration is numerically before
 Publish `070000`, webhook `071000`, and this `072000` correction. Integration
 must retain that timestamp order; this amendment does not renumber or silently

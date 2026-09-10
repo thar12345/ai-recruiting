@@ -425,6 +425,7 @@ declare
   membership_row app.campaign_memberships%rowtype;
   campaign_row app.provider_campaigns%rowtype;
   transition_row app.enrollment_control_transitions%rowtype;
+  enrollment_membership_id uuid;
   next_generation bigint;
 begin
   if p_sequence_enrollment_id is null or p_provider_campaign_id is null
@@ -443,22 +444,39 @@ begin
       message = 'Suppressed lead recovery input is invalid.';
   end if;
 
-  select enrollment.* into enrollment_row
+  -- Discover only immutable identifiers before taking locks. Provider campaign
+  -- ownership is the outer mutation lane across campaign and lead controls, so
+  -- never hold an enrollment while waiting to enter that lane.
+  select enrollment.campaign_membership_id into enrollment_membership_id
   from app.sequence_enrollments as enrollment
-  where enrollment.id = p_sequence_enrollment_id
-  for update;
+  where enrollment.id = p_sequence_enrollment_id;
+  if enrollment_membership_id is null then
+    return query select 'stale'::text, null::uuid;
+    return;
+  end if;
+
   select campaign.* into campaign_row
   from app.provider_campaigns as campaign
   where campaign.id = p_provider_campaign_id
   for update;
+  select enrollment.* into enrollment_row
+  from app.sequence_enrollments as enrollment
+  where enrollment.id = p_sequence_enrollment_id
+  for update;
   select membership.* into membership_row
   from app.campaign_memberships as membership
-  where membership.id = enrollment_row.campaign_membership_id;
+  where membership.id = enrollment_membership_id
+  for update;
 
   if enrollment_row.id is null or campaign_row.id is null
     or membership_row.id is null
+    or enrollment_row.campaign_membership_id <> enrollment_membership_id
     or campaign_row.retired_at is not null
     or campaign_row.launch_state = 'missing'
+    or enrollment_row.channel <> 'email'
+    or enrollment_row.status not in (
+      'pending', 'active', 'stopping', 'paused', 'suppressed'
+    )
     or campaign_row.campaign_id <> membership_row.campaign_id
     or campaign_row.sending_inbox_id <> enrollment_row.sending_inbox_id
     or (enrollment_row.provider_lead_id is not null
@@ -468,6 +486,14 @@ begin
       select 1 from app.enrollment_holds as hold
       where hold.sequence_enrollment_id = enrollment_row.id
         and hold.cause = 'suppression' and hold.cleared_at is null
+    )
+    or exists (
+      select 1 from app.sequence_enrollments as successor
+      where successor.campaign_membership_id = enrollment_row.campaign_membership_id
+        and successor.channel = enrollment_row.channel
+        and successor.id <> enrollment_row.id
+        and (successor.created_at, successor.id)
+          > (enrollment_row.created_at, enrollment_row.id)
     ) then
     return query select 'stale'::text, null::uuid;
     return;

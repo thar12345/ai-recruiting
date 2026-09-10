@@ -333,6 +333,9 @@ after a campaign replacement. A drift readback already proving Paused advances
 the desired generation and records terminal ordered Pause truth, fencing an
 older Activate or Resume. Provider failures advance a durable observation
 checkpoint without being mistaken for absence.
+Suppressed-lead recovery locks the provider campaign before the enrollment and
+revalidates terminal replies/completions and newer successor enrollments; a
+scan-to-record race becomes a side-effect-free stale result.
 The checked database adapter now leases exact
 resource cursors, durably freezes a scan before provider access, checkpoints
 opaque page history, advances a watermark only on exhaustion, and records a

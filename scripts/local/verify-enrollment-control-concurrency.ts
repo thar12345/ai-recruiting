@@ -736,6 +736,82 @@ async function main(): Promise<void> {
     await webA.query("commit");
     assert.equal((await blockedSettlement).rows[0]?.outcome, "stopped");
 
+    // SND-15 recovery must enter the provider-campaign lane before touching the
+    // enrollment. Holding provider then requesting enrollment therefore cannot
+    // deadlock with a recovery waiter, and the waiter cannot mint two Stops.
+    await owner.query("begin");
+    await owner.query(
+      "select id from app.provider_campaigns where id=$1 for update",
+      [ids.providerA],
+    );
+    const ownerPid = await one<{ pid: number }>(
+      owner,
+      "select pg_backend_pid() as pid",
+      [],
+    );
+    const recoveryPid = await one<{ pid: number }>(
+      workerB,
+      "select pg_backend_pid() as pid",
+      [],
+    );
+    assert.ok(ownerPid && recoveryPid);
+    const recovery = workerB.query<{
+      outcome: string;
+      transition_id: string | null;
+    }>(
+      `select outcome,transition_id
+       from private.record_suppressed_lead_recovery(
+         $1,$2,$3,'active',clock_timestamp(),$4)`,
+      [
+        ids.suppressionFirstEnrollment,
+        ids.providerA,
+        `m11-recovered-${ids.suppressionFirstEnrollment}`,
+        randomUUID(),
+      ],
+    );
+    const blockedRecovery = expectBlocked(
+      recovery,
+      "provider-first suppressed-lead recovery",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const providerBlocked = await one<{ blocked: boolean }>(
+      owner,
+      "select $1::integer=any(pg_blocking_pids($2::integer)) as blocked",
+      [ownerPid.pid, recoveryPid.pid],
+    );
+    assert.equal(providerBlocked?.blocked, true);
+    await owner.query(
+      "select id from app.sequence_enrollments where id=$1 for update",
+      [ids.suppressionFirstEnrollment],
+    );
+    await owner.query("commit");
+    const recovered = await blockedRecovery;
+    assert.equal(recovered.rows[0]?.outcome, "stop_queued");
+    assert.ok(recovered.rows[0]?.transition_id);
+    const exactStops = await one<{ count: string }>(
+      owner,
+      `select count(*)::text as count
+       from app.enrollment_control_transitions
+       where sequence_enrollment_id=$1 and provider_campaign_id=$2
+         and kind='stop' and state in ('pending','running','ambiguous')`,
+      [ids.suppressionFirstEnrollment, ids.providerA],
+    );
+    assert.equal(exactStops?.count, "1");
+    await owner.query(
+      `update app.provider_campaign_control_requests
+       set state='abandoned',claim_token=null,claim_generation=null,
+         lease_expires_at=null,updated_at=clock_timestamp()
+       where subject_kind='enrollment_control_transition' and subject_id=$1
+         and state in ('queued','claimed')`,
+      [recovered.rows[0]?.transition_id],
+    );
+    await owner.query(
+      `update app.enrollment_control_transitions
+       set state='superseded',resolution='not_dispatched',settled_at=clock_timestamp()
+       where id=$1 and state='pending'`,
+      [recovered.rows[0]?.transition_id],
+    );
+
     const settlementFirstToken = await createClaimedControl(
       owner,
       workerA,
@@ -964,7 +1040,7 @@ async function main(): Promise<void> {
 
     console.log(
       "M11 concurrency verification passed: two-Company race, Stop/add overlap, " +
-        "both suppression/settlement interleavings, delayed stale Resume, and " +
+        "provider-first SND-15 recovery, both suppression/settlement interleavings, delayed stale Resume, and " +
         "SND-09 release claim/recovery/dispatch fencing.",
     );
   } catch (cause) {
