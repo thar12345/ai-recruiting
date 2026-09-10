@@ -168,6 +168,8 @@ from private.setup_role_sending(
   '00000000-0000-4000-8000-000000002041'
 );
 
+grant select on sending_setup to provena_worker;
+
 select is(
   (select setup_row.outcome from sending_setup as setup_row),
   'set_up',
