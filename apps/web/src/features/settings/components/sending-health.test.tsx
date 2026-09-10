@@ -110,4 +110,12 @@ describe("SendingHealth", () => {
       screen.getByText("No active sending mailboxes yet."),
     ).toBeInTheDocument();
   });
+
+  it("keeps health evidence visible when the connection summary fails", () => {
+    renderWithIntl(<SendingHealth connection={null} health={health} />);
+
+    expect(screen.getByText("Webhooks: status unavailable.")).toBeVisible();
+    expect(screen.getAllByText(/14 released/u)).toHaveLength(2);
+    expect(screen.queryByText(/email replies await/u)).not.toBeInTheDocument();
+  });
 });

@@ -788,8 +788,9 @@ webhook state, complete-or-unknown actual-day totals, per-mailbox seven-day and
 all-time bounce evidence, stored limits, health halts, unmatched reply truth and
 bounded operator-attention count. Complaint measurement stays explicitly
 unavailable until an attributable provider source is proven. The matching Role
-mailbox-health component is an unmounted SND-17 handoff; it does not add a second
-Resume command. Settings also loads Crust health
+mailbox-health block mounts after launch and reuses SND-17's exact, default-off
+Resume-sends command and confirmation rather than adding a second mutation path.
+Settings also loads Crust health
 and known or unknown credits through the active-pair protected
 `private.load_enrichment_connection_summary`. Missing reads stay unavailable,
 while persisted first-100/latest-100, cost and non-call figures render only when

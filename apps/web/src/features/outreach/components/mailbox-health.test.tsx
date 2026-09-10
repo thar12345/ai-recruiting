@@ -1,6 +1,11 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
+  idleResumeMailboxSendsActionState: { status: "idle" },
+  resumeMailboxSendsAction: vi.fn(),
+}));
+
 import { renderWithIntl } from "@/test/render-with-intl";
 import { MailboxHealth } from "./mailbox-health";
 
@@ -51,8 +56,7 @@ const block = {
 
 describe("MailboxHealth", () => {
   it("keeps incomplete coverage visible and hands Resume to its owner", () => {
-    const resume = vi.fn();
-    renderWithIntl(<MailboxHealth block={block} onResume={resume} />);
+    renderWithIntl(<MailboxHealth block={block} runtimeAvailable />);
     expect(screen.getByText(/Bounce rate unavailable/u)).toBeInTheDocument();
     expect(screen.getByText(/Complaints unavailable/u)).toBeInTheDocument();
     expect(screen.getByText(/2 carried over/u)).toBeInTheDocument();
@@ -64,10 +68,14 @@ describe("MailboxHealth", () => {
     const dialog = screen.getByRole("dialog", {
       name: "Resume sending from sender@example.test?",
     });
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Resume sends" }),
+    expect(within(dialog).getByDisplayValue(inboxId)).toHaveAttribute(
+      "name",
+      "sendingInboxId",
     );
-    expect(resume).toHaveBeenCalledWith(inboxId);
+    expect(
+      within(dialog).getByDisplayValue("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+    ).toHaveAttribute("name", "roleId");
+    expect(dialog).toHaveTextContent("2 waiting candidates continue");
   });
 
   it("switches to complete all-time evidence without a client clock", () => {
@@ -75,8 +83,11 @@ describe("MailboxHealth", () => {
     fireEvent.click(screen.getByRole("button", { name: "All time" }));
     expect(screen.getByText(/1% bounced/u)).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Resume sends" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Resume sends" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByText(/unavailable until the sending runtime is deployed/u),
+    ).toBeVisible();
   });
 
   it("does not present the bounce threshold as a complaint threshold", () => {

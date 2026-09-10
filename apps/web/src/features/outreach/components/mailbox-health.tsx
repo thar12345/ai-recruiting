@@ -6,15 +6,16 @@ import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
 import type { RoleMailboxHealthView } from "@/features/outreach/mailbox-health-data";
-import { ResumeSendsDialog } from "./resume-sends-dialog";
+import { ResumeMailboxSendsControl } from "./resume-mailbox-sends-control";
 
 export function MailboxHealth({
   block,
-  onResume,
+  runtimeAvailable = campaignReleaseRuntimeAvailable,
 }: Readonly<{
   block: RoleMailboxHealthView;
-  onResume?: (sendingInboxId: string) => void;
+  runtimeAvailable?: boolean;
 }>) {
   const t = useTranslations("Product.Outreach.sending.health");
   const format = useFormatter();
@@ -115,13 +116,13 @@ export function MailboxHealth({
                       waiting: mailbox.waitingCandidateCount,
                     })}
                   </span>
-                  {onResume === undefined ? null : (
-                    <ResumeSendsDialog
-                      mailbox={mailbox.email}
-                      waitingCandidateCount={mailbox.waitingCandidateCount}
-                      onConfirm={() => onResume(mailbox.sendingInboxId)}
-                    />
-                  )}
+                  <ResumeMailboxSendsControl
+                    mailbox={mailbox.email}
+                    roleId={block.roleId}
+                    runtimeAvailable={runtimeAvailable}
+                    sendingInboxId={mailbox.sendingInboxId}
+                    waitingCandidateCount={mailbox.waitingCandidateCount}
+                  />
                 </AlertDescription>
               </Alert>
             ) : null}

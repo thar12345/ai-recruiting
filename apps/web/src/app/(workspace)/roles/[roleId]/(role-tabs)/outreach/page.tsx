@@ -1,5 +1,6 @@
 import { loadCampaignSequenceData } from "@/features/outreach/sequence-data";
 import { loadCampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
+import { loadRoleMailboxHealthData } from "@/features/outreach/mailbox-health-data";
 import { loadOutreachSendingData } from "@/features/outreach/sending-setup-data";
 import { OutreachScreen } from "@/features/roles/components/outreach-screen";
 import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
@@ -36,12 +37,14 @@ export default async function RoleOutreachPage(
   await requireMember();
   const { roleId } = await props.params;
   const searchParams = await props.searchParams;
-  const [sending, sequence, workspace, campaignSending] = await Promise.all([
-    loadOutreachSendingData(roleId),
-    loadCampaignSequenceData(roleId),
-    loadRoleWorkspaceData(roleId),
-    loadCampaignSendingStateData(roleId),
-  ]);
+  const [sending, sequence, workspace, campaignSending, mailboxHealth] =
+    await Promise.all([
+      loadOutreachSendingData(roleId),
+      loadCampaignSequenceData(roleId),
+      loadRoleWorkspaceData(roleId),
+      loadCampaignSendingStateData(roleId),
+      loadRoleMailboxHealthData(roleId),
+    ]);
 
   if (workspace.status === "not_found") notFound();
   if (workspace.status === "unavailable") {
@@ -57,6 +60,7 @@ export default async function RoleOutreachPage(
       sequence={sequence}
       sending={sending}
       campaignSending={campaignSending}
+      mailboxHealth={mailboxHealth}
       members={
         <Suspense fallback={<MembersSkeleton />}>
           <MembersSection

@@ -215,6 +215,10 @@ mailbox-unusable enrollment and opens an explicit unavailable explanation becaus
 provider continuation from the next unsent step is not proven. The Role Outreach
 Launch card now mounts the campaign Pause/Resume controls and the mailbox-health
 Resume sends handoff.
+Its independently failing mailbox-health block shows actual-day allowance,
+ramp, release, send and carry-over truth, complete-or-unknown seven-day and
+all-time bounce evidence, both stored thresholds, explicit complaint
+unavailability and the evidence timestamp.
 
 That Launch card reads provider progress through the protected
 `private.load_campaign_sending_state` projection. It shows one row per current

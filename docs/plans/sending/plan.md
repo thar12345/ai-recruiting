@@ -280,7 +280,7 @@ stack is explicitly assigned, its PR targets the recorded immediate predecessor.
 | SND-15 | `fair-history-reconcile` — complete paged recovery                   | I after SND-11   | SND-09 and SND-12/13/14 integrated before completion                                                  | Sending reconcile author / Planned            |
 | SND-16 | `member-controls-and-facets` — M13 persisted row actions/reads       | I after SND-11   | SND-10/12/13/14, Publish base coordinator; final table binding belongs to PUB-11                      | Sending member/UI author / Planned            |
 | SND-17 | `outreach-sending-controls` — Launch and mailbox progress            | I after SND-16   | SND-06/07/09/15; PUB-11; SEQ-DIFF                                                                     | Sending Outreach UI author / Planned          |
-| SND-18 | `settings-sending-health` — trustworthy Settings/health              | I after SND-16   | SND-15; leased Settings/translation paths                                                             | Sending Settings UI author / Planned          |
+| SND-18 | `settings-sending-health` — trustworthy Settings/health              | I after SND-16   | SND-15; leased Settings/translation paths                                                             | Implemented on pending branch; not merged     |
 | SND-19 | `outreach-integration-qa` — cross-system synthetic acceptance        | I with SND-01–18 | Publish/Enrichment integration; OWNER-A-ARCHIVE and B-A1 consumer evidence or explicit held scenarios | Cross-project QA lead / Planned               |
 | SND-20 | `sending-release-evidence` — capability proof and controlled release | I after SND-19   | Separate environment/provider/pilot/send authority; TRIAGE-READY before candidates                    | Operator + release lead / Planned             |
 
@@ -739,7 +739,9 @@ map to persisted facts; frontend rollback cannot be treated as provider pause.
 
 **Outcome:** CPLs can distinguish measured rates, unknown coverage, actual sending,
 webhook lag and a missing capability on existing surfaces.
-**Base branch/PR:** I containing SND-16. **Depends on:** SND-15; Settings/locale lease.
+**Base branch/PR:** accepted SND-15/SND-16/PUB-11 integration `931947c018f27f0d46ed9e5c4a2d18d731db603b`
+plus accepted SND-17 handoff `4f907848ac47575a14b92f635f4f3f10f81eb415`.
+**Depends on:** SND-15; Settings/locale lease.
 **Tracking:** See the shared Linear ticket map. **Owned paths:** Instantly Settings and mailbox
 health presentation/reads, locale keys and web/E2E tests; no Crust card ownership.
 

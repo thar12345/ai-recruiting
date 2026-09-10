@@ -15,12 +15,16 @@ export function SendingHealth({
   connection,
   health,
 }: Readonly<{
-  connection: SettingsConnectionView;
+  connection: SettingsConnectionView | null;
   health: SettingsSendingHealthView;
 }>) {
   const t = useTranslations("Product.Settings.connections.instantly.health");
   const format = useFormatter();
   const [windowKind, setWindowKind] = useState<WindowKind>("sevenDay");
+  const webhookCopy =
+    connection === null
+      ? t("webhook.unknown")
+      : t(`webhook.${connection.webhookState}`);
 
   if (health.kind === "unavailable") {
     return (
@@ -34,14 +38,12 @@ export function SendingHealth({
         >
           {t("title")}
         </h2>
-        <p className="text-sm text-muted-foreground">
-          {t(`webhook.${connection.webhookState}`)}
-        </p>
+        <p className="text-sm text-muted-foreground">{webhookCopy}</p>
         <Alert variant="destructive">
           <CircleAlertIcon />
           <AlertDescription>{t("unavailable")}</AlertDescription>
         </Alert>
-        {connection.globalUnmatchedReplyCount > 0 ? (
+        {connection !== null && connection.globalUnmatchedReplyCount > 0 ? (
           <p className="text-sm">
             {t("unmatched", { count: connection.globalUnmatchedReplyCount })}
           </p>
@@ -61,9 +63,7 @@ export function SendingHealth({
       >
         {t("title")}
       </h2>
-      <p className="text-sm text-muted-foreground">
-        {t(`webhook.${connection.webhookState}`)}
-      </p>
+      <p className="text-sm text-muted-foreground">{webhookCopy}</p>
       {health.today.kind === "unknown" ? (
         <p className="text-sm text-muted-foreground">{t("todayUnavailable")}</p>
       ) : (
@@ -172,7 +172,7 @@ export function SendingHealth({
           );
         })}
       </div>
-      {connection.globalUnmatchedReplyCount > 0 ? (
+      {connection !== null && connection.globalUnmatchedReplyCount > 0 ? (
         <p className="text-sm">
           {t("unmatched", { count: connection.globalUnmatchedReplyCount })}
         </p>

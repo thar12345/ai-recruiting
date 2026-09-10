@@ -294,6 +294,7 @@ function databaseHandle(
     loadStrategyAgentInput: vi.fn(),
     loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
+    loadSettingsSendingHealth: vi.fn(),
     retireRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

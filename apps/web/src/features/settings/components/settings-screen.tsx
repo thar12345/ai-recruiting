@@ -182,10 +182,8 @@ function ConnectionCard({
 
 function ConnectionHealth({
   connection,
-  sendingHealth,
 }: Readonly<{
   connection: SettingsConnectionView;
-  sendingHealth: SettingsSendingHealthView | undefined;
 }>) {
   const t = useTranslations("Product.Settings.connections");
   const format = useFormatter();
@@ -252,12 +250,6 @@ function ConnectionHealth({
           </dl>
         )}
       </div>
-      {sendingHealth === undefined ? null : (
-        <>
-          <Separator />
-          <SendingHealth connection={connection} health={sendingHealth} />
-        </>
-      )}
     </div>
   );
 }
@@ -410,10 +402,13 @@ export function SettingsScreen({
                 </AlertDescription>
               </Alert>
             ) : (
-              <ConnectionHealth
-                connection={connection}
-                sendingHealth={sendingHealth}
-              />
+              <ConnectionHealth connection={connection} />
+            )}
+            {sendingHealth === undefined ? null : (
+              <>
+                <Separator />
+                <SendingHealth connection={connection} health={sendingHealth} />
+              </>
             )}
           </ConnectionCard>
           {enrichment === undefined ? null : (
