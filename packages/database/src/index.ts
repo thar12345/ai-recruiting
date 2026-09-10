@@ -232,7 +232,12 @@ export {
   createSendingMemberFacetsRepository,
   createRoleContactCountsRepository,
 } from "./sending-member-facets-repository.ts";
-export { createStopEnrollmentRepository } from "./sending-member-controls-repository.ts";
+export {
+  createStopEnrollmentRepository,
+  createResumeEnrollmentRepository,
+  createReassignEnrollmentRepository,
+  createResumeMailboxSendsRepository,
+} from "./sending-member-controls-repository.ts";
 export {
   EnrichmentRepositoryError,
   type EnrichmentRepositoryErrorCode,

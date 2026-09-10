@@ -6,6 +6,17 @@ set local statement_timeout = '120s';
 set role provena_migrator;
 set search_path = '';
 
+alter table app.sending_inboxes
+  add column halt_rate numeric(12,8),
+  add column halt_window_sent_count integer,
+  add column halt_resumed_by_member_id uuid references app.members(id)
+    on delete restrict,
+  add constraint sending_inboxes_halt_measurement_check check ((
+    (halt_rate is null and halt_window_sent_count is null)
+    or (halted_at is not null and halt_reason in ('bounce_rate','complaint_rate')
+      and halt_rate between 0 and 1 and halt_window_sent_count >= 0)
+  ) is true);
+
 -- M13's sole Sending member facet. Publish supplies the campaign and page ids
 -- from its protected base read on the same repeatable-read handle. This door
 -- repeats both actor and campaign scope checks; page ids are never authority.
@@ -372,16 +383,206 @@ begin
 end
 $function$;
 
+create function private.resume_enrollment(
+  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_enrollment_id uuid,
+  p_correlation_id uuid
+)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare enrollment_row record; inbox_row app.sending_inboxes%rowtype;
+  campaign_row app.campaigns%rowtype; provider_row app.provider_campaigns%rowtype;
+  policy_row record; hold_row app.enrollment_holds%rowtype;
+  transition_id_value uuid; generation_value bigint;
+begin
+  if not exists(select 1 from app.members actor where actor.id=p_actor_member_id
+    and actor.auth_user_id=p_actor_auth_user_id
+    and actor.status='active'::app.member_status)
+    or p_enrollment_id is null or p_correlation_id is null then
+    return pg_catalog.jsonb_build_object('outcome','not_found');
+  end if;
+  select enrollment.*,membership.campaign_id into enrollment_row
+  from app.sequence_enrollments enrollment join app.campaign_memberships membership
+    on membership.id=enrollment.campaign_membership_id
+  where enrollment.id=p_enrollment_id for update of enrollment;
+  if enrollment_row.id is null then return pg_catalog.jsonb_build_object('outcome','not_found'); end if;
+  if enrollment_row.status<>'paused' or exists(select 1 from app.sequence_enrollments
+    where reassigned_from_enrollment_id=enrollment_row.id) then
+    return pg_catalog.jsonb_build_object('outcome','not_paused');
+  end if;
+  select * into campaign_row from app.campaigns where id=enrollment_row.campaign_id;
+  if campaign_row.status<>'launched' then
+    return pg_catalog.jsonb_build_object('outcome','held');
+  end if;
+  select * into hold_row from app.enrollment_holds where sequence_enrollment_id=enrollment_row.id
+    and cleared_at is null order by applied_at,id limit 1;
+  if hold_row.id is null or hold_row.cause<>'mailbox_unusable'
+    or exists(select 1 from app.enrollment_holds where sequence_enrollment_id=enrollment_row.id
+      and cleared_at is null and cause<>'mailbox_unusable') then
+    return pg_catalog.jsonb_build_object('outcome','held');
+  end if;
+  select * into inbox_row from app.sending_inboxes where id=enrollment_row.sending_inbox_id
+    for update;
+  select * into policy_row from private.current_sending_policy();
+  select * into provider_row from app.provider_campaigns
+    where campaign_id=enrollment_row.campaign_id and sending_inbox_id=inbox_row.id
+      and retired_at is null order by id limit 1 for update;
+  if inbox_row.id is null or inbox_row.retired_at is not null or inbox_row.halted_at is not null
+    or not inbox_row.warmup_enabled or inbox_row.warmup_status<>'ready'
+    or not private.inbox_warmup_is_ready(inbox_row.warmup_started_at,
+      inbox_row.warmup_health_score,policy_row.minimum_warmup_hours,
+      policy_row.minimum_health_score,pg_catalog.transaction_timestamp())
+    or provider_row.id is null or provider_row.desired_state<>'active'
+    or provider_row.observed_state<>'active' then
+    return pg_catalog.jsonb_build_object('outcome','mailbox_not_releasable');
+  end if;
+  if exists(select 1 from app.enrollment_control_transitions where
+    sequence_enrollment_id=enrollment_row.id and state not in ('done','failed','superseded')) then
+    return pg_catalog.jsonb_build_object('outcome','held');
+  end if;
+  select coalesce(pg_catalog.max(control_generation),0)+1 into generation_value
+  from app.enrollment_control_transitions where sequence_enrollment_id=enrollment_row.id;
+  insert into app.enrollment_control_transitions(sequence_enrollment_id,
+    provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
+    person_id,contact_method_id,kind,cause,control_generation,desired_target,
+    request_hash,actor_kind,actor_member_id)
+  values(enrollment_row.id,provider_row.id,campaign_row.id,campaign_row.role_id,
+    campaign_row.company_id,enrollment_row.campaign_membership_id,enrollment_row.person_id,
+    enrollment_row.contact_method_id,'resume','mailbox_unusable',generation_value,'active',
+    pg_catalog.encode(extensions.digest(enrollment_row.id::text||':'||
+      generation_value::text||':resume:mailbox_unusable','sha256'),'hex'),
+    'member',p_actor_member_id) returning id into transition_id_value;
+  update app.enrollment_holds set cleared_at=pg_catalog.transaction_timestamp(),
+    cleared_by_member_id=p_actor_member_id where id=hold_row.id;
+  perform private.append_enrollment_control_event(transition_id_value,p_correlation_id);
+  insert into app.audit_events(action,resource_type,resource_id,actor_kind,member_id,
+    correlation_id,before_json,after_json,occurred_at) values(
+    'enrollment.resume_requested','sequence_enrollment',enrollment_row.id,'member',
+    p_actor_member_id,p_correlation_id,pg_catalog.jsonb_build_object('status','paused'),
+    pg_catalog.jsonb_build_object('transitionId',transition_id_value),
+    pg_catalog.transaction_timestamp());
+  return pg_catalog.jsonb_build_object('outcome','resume_requested',
+    'enrollmentId',enrollment_row.id,'transitionId',transition_id_value);
+end
+$function$;
+
+-- Capability truth is part of the command contract. The next-unsent-step
+-- provider behavior is still unproven, so this protected door validates the
+-- exact preconditions but never creates a successor or provider intent.
+create function private.reassign_enrollment(
+  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_enrollment_id uuid,
+  p_target_inbox_id uuid,p_acknowledged boolean,p_correlation_id uuid
+)
+returns jsonb language plpgsql stable security definer set search_path = '' as $function$
+declare enrollment_row app.sequence_enrollments%rowtype;
+begin
+  if not exists(select 1 from app.members actor where actor.id=p_actor_member_id
+    and actor.auth_user_id=p_actor_auth_user_id and actor.status='active'::app.member_status)
+    or p_enrollment_id is null or p_target_inbox_id is null or p_correlation_id is null then
+    return pg_catalog.jsonb_build_object('outcome','not_found');
+  end if;
+  select * into enrollment_row from app.sequence_enrollments where id=p_enrollment_id;
+  if enrollment_row.id is null then return pg_catalog.jsonb_build_object('outcome','not_found'); end if;
+  if enrollment_row.status<>'paused' or not exists(select 1 from app.enrollment_holds
+    where sequence_enrollment_id=enrollment_row.id and cause='mailbox_unusable'
+      and cleared_at is null) or exists(select 1 from app.sequence_enrollments
+    where reassigned_from_enrollment_id=enrollment_row.id) then
+    return pg_catalog.jsonb_build_object('outcome','not_paused_unusable');
+  end if;
+  if p_acknowledged is not true then
+    return pg_catalog.jsonb_build_object('outcome','acknowledgement_required');
+  end if;
+  return pg_catalog.jsonb_build_object('outcome','capability_unavailable');
+end
+$function$;
+
+create function private.resume_mailbox_sends(
+  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_sending_inbox_id uuid,
+  p_correlation_id uuid
+)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare inbox_row app.sending_inboxes%rowtype; provider_row app.provider_campaigns%rowtype;
+  campaign_row app.campaigns%rowtype; transition_id_value uuid;
+  next_generation bigint; waiting_count integer;
+begin
+  if not exists(select 1 from app.members actor where actor.id=p_actor_member_id
+    and actor.auth_user_id=p_actor_auth_user_id and actor.status='active'::app.member_status)
+    or p_sending_inbox_id is null or p_correlation_id is null then
+    return pg_catalog.jsonb_build_object('outcome','not_found');
+  end if;
+  select * into inbox_row from app.sending_inboxes where id=p_sending_inbox_id for update;
+  if inbox_row.id is null then return pg_catalog.jsonb_build_object('outcome','not_found'); end if;
+  if inbox_row.halted_at is null or inbox_row.halt_reason not in ('bounce_rate','complaint_rate') then
+    return pg_catalog.jsonb_build_object('outcome','not_halted');
+  end if;
+  select campaign.* into campaign_row from app.sending_domains domain
+  join app.campaigns campaign on campaign.role_id=domain.role_id
+  where domain.id=inbox_row.sending_domain_id order by campaign.created_at desc,
+    campaign.id desc limit 1;
+  if campaign_row.id is not null then
+    select * into provider_row from app.provider_campaigns where
+      campaign_id=campaign_row.id and sending_inbox_id=inbox_row.id
+      and retired_at is null order by created_at desc,id desc limit 1 for update;
+  end if;
+  if campaign_row.status='launched' and provider_row.id is null then
+    return pg_catalog.jsonb_build_object('outcome','not_found');
+  end if;
+  select pg_catalog.count(*)::integer into waiting_count
+  from app.enrollment_holds hold join app.sequence_enrollments enrollment
+    on enrollment.id=hold.sequence_enrollment_id
+  where enrollment.sending_inbox_id=inbox_row.id and hold.cause='mailbox_health'
+    and hold.cleared_at is null;
+  update app.enrollment_holds hold set cleared_at=pg_catalog.transaction_timestamp(),
+    cleared_by_member_id=p_actor_member_id from app.sequence_enrollments enrollment
+  where enrollment.id=hold.sequence_enrollment_id
+    and enrollment.sending_inbox_id=inbox_row.id and hold.cause='mailbox_health'
+    and hold.cleared_at is null;
+  update app.sending_inboxes set halted_at=null,halt_reason=null,halt_rate=null,
+    halt_window_sent_count=null,halt_resumed_by_member_id=p_actor_member_id
+  where id=inbox_row.id;
+  if provider_row.id is not null and campaign_row.status='launched' then
+    next_generation:=provider_row.desired_generation+1;
+    update app.provider_campaigns set desired_generation=next_generation,
+      desired_state='active',lock_version=lock_version+1,
+      updated_at=pg_catalog.transaction_timestamp() where id=provider_row.id;
+    insert into app.provider_campaign_transitions(provider_campaign_id,campaign_id,
+      role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json,
+      created_by_member_id) values(provider_row.id,provider_row.campaign_id,
+      provider_row.role_id,provider_row.company_id,'resume_sends','activate','pending',
+      next_generation,pg_catalog.encode(extensions.digest('resume_sends|'||
+        next_generation::text||'|'||provider_row.id::text,'sha256'),'hex'),
+      pg_catalog.jsonb_build_object('schemaVersion',1,'targetState','active',
+        'sendingInboxId',inbox_row.id,'desiredGeneration',next_generation),
+      p_actor_member_id) returning id into transition_id_value;
+  end if;
+  insert into app.audit_events(action,resource_type,resource_id,actor_kind,member_id,
+    correlation_id,before_json,after_json,occurred_at) values(
+    'sending_inbox.resume_requested','sending_inbox',inbox_row.id,'member',
+    p_actor_member_id,p_correlation_id,
+    pg_catalog.jsonb_build_object('haltReason',inbox_row.halt_reason,
+      'haltRate',inbox_row.halt_rate),
+    pg_catalog.jsonb_build_object('waitingCandidates',waiting_count,
+      'transitionId',transition_id_value),pg_catalog.transaction_timestamp());
+  return pg_catalog.jsonb_build_object('outcome','resume_requested',
+    'sendingInboxId',inbox_row.id,'transitionId',transition_id_value,
+    'waitingCandidateCount',waiting_count);
+end
+$function$;
+
 revoke all privileges on function
   private.load_member_sending_facets(uuid,uuid,uuid,uuid[]),
   private.load_role_contact_counts(uuid,uuid,uuid),
-  private.stop_enrollment(uuid,uuid,uuid,uuid)
+  private.stop_enrollment(uuid,uuid,uuid,uuid),
+  private.resume_enrollment(uuid,uuid,uuid,uuid),
+  private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
+  private.resume_mailbox_sends(uuid,uuid,uuid,uuid)
 from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,
   provena_web,provena_worker,provena_backup;
 grant execute on function
   private.load_member_sending_facets(uuid,uuid,uuid,uuid[]),
   private.load_role_contact_counts(uuid,uuid,uuid),
-  private.stop_enrollment(uuid,uuid,uuid,uuid)
+  private.stop_enrollment(uuid,uuid,uuid,uuid),
+  private.resume_enrollment(uuid,uuid,uuid,uuid),
+  private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
+  private.resume_mailbox_sends(uuid,uuid,uuid,uuid)
 to provena_web;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)

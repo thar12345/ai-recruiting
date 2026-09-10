@@ -1244,9 +1244,22 @@ export {
 export {
   parseStopEnrollmentCommand,
   parseStopEnrollmentResult,
+  parseResumeEnrollmentResult,
+  parseReassignEnrollmentCommand,
+  parseReassignEnrollmentResult,
+  parseResumeMailboxSendsCommand,
+  parseResumeMailboxSendsResult,
   type StopEnrollmentCommand,
   type StopEnrollmentResult,
   type StopEnrollmentPort,
+  type ResumeEnrollmentResult,
+  type ResumeEnrollmentPort,
+  type ReassignEnrollmentCommand,
+  type ReassignEnrollmentResult,
+  type ReassignEnrollmentPort,
+  type ResumeMailboxSendsCommand,
+  type ResumeMailboxSendsResult,
+  type ResumeMailboxSendsPort,
 } from "./sending-member-controls.ts";
 export {
   parseSendingMailboxLedgerSnapshot,

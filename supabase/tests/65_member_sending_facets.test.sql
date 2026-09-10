@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(17);
+select plan(25);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -13,6 +13,15 @@ select has_function('private','load_role_contact_counts',
 select has_function('private','stop_enrollment',
   array['uuid','uuid','uuid','uuid'],
   'Stop has one exact protected command signature');
+select has_function('private','resume_enrollment',
+  array['uuid','uuid','uuid','uuid'],
+  'Resume has one exact protected command signature');
+select has_function('private','reassign_enrollment',
+  array['uuid','uuid','uuid','uuid','boolean','uuid'],
+  'Reassign has one exact protected command signature');
+select has_function('private','resume_mailbox_sends',
+  array['uuid','uuid','uuid','uuid'],
+  'Resume sends has one exact protected command signature');
 
 select ok(pg_catalog.has_function_privilege('provena_web',
   'private.load_member_sending_facets(uuid,uuid,uuid,uuid[])','EXECUTE'),
@@ -43,6 +52,20 @@ select ok(not pg_catalog.has_function_privilege('provena_worker',
   and not pg_catalog.has_function_privilege('service_role',
   'private.stop_enrollment(uuid,uuid,uuid,uuid)','EXECUTE'),
   'worker and generic service roles cannot impersonate a CPL Stop');
+select ok(pg_catalog.has_function_privilege('provena_web',
+  'private.resume_enrollment(uuid,uuid,uuid,uuid)','EXECUTE')
+  and pg_catalog.has_function_privilege('provena_web',
+  'private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid)','EXECUTE')
+  and pg_catalog.has_function_privilege('provena_web',
+  'private.resume_mailbox_sends(uuid,uuid,uuid,uuid)','EXECUTE'),
+  'the web runtime alone can execute the remaining CPL controls');
+select ok(not pg_catalog.has_function_privilege('provena_worker',
+  'private.resume_enrollment(uuid,uuid,uuid,uuid)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker',
+  'private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker',
+  'private.resume_mailbox_sends(uuid,uuid,uuid,uuid)','EXECUTE'),
+  'the worker cannot impersonate the remaining CPL controls');
 
 set local role provena_web;
 select is(private.load_member_sending_facets(null,null,null,null)->>'outcome',
@@ -63,6 +86,25 @@ select is(private.stop_enrollment(
   '65000000-0000-4000-8000-000000000003',
   '65000000-0000-4000-8000-000000000004')->>'outcome',
   'not_found','an unknown actor pair cannot probe enrollment existence');
+select is(private.resume_enrollment(
+  '65000000-0000-4000-8000-000000000001',
+  '65000000-0000-4000-8000-000000000002',
+  '65000000-0000-4000-8000-000000000003',
+  '65000000-0000-4000-8000-000000000004')->>'outcome',
+  'not_found','an unknown actor pair cannot probe Resume eligibility');
+select is(private.reassign_enrollment(
+  '65000000-0000-4000-8000-000000000001',
+  '65000000-0000-4000-8000-000000000002',
+  '65000000-0000-4000-8000-000000000003',
+  '65000000-0000-4000-8000-000000000004',true,
+  '65000000-0000-4000-8000-000000000005')->>'outcome',
+  'not_found','an unknown actor pair cannot probe Reassign eligibility');
+select is(private.resume_mailbox_sends(
+  '65000000-0000-4000-8000-000000000001',
+  '65000000-0000-4000-8000-000000000002',
+  '65000000-0000-4000-8000-000000000003',
+  '65000000-0000-4000-8000-000000000004')->>'outcome',
+  'not_found','an unknown actor pair cannot probe a mailbox halt');
 
 set local role provena_migrator;
 select is((select minimum_runtime_revision from app.schema_revisions

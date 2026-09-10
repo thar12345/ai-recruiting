@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  parseReassignEnrollmentCommand,
+  parseReassignEnrollmentResult,
+  parseResumeEnrollmentResult,
+  parseResumeMailboxSendsCommand,
+  parseResumeMailboxSendsResult,
   parseStopEnrollmentCommand,
   parseStopEnrollmentResult,
 } from "../src/sending-member-controls.ts";
@@ -40,5 +45,54 @@ describe("protected Stop enrollment contract", () => {
       }),
     ).toMatchObject({ outcome: "stop_requested", transitionId: id(5) });
     expect(parseStopEnrollmentResult({ outcome: "stopped" })).toBeNull();
+  });
+
+  it("keeps Resume and Reassign refusal vocabularies exact", () => {
+    expect(parseResumeEnrollmentResult({ outcome: "held" })).toEqual({
+      outcome: "held",
+    });
+    expect(parseResumeEnrollmentResult({ outcome: "resumed" })).toBeNull();
+    expect(
+      parseReassignEnrollmentCommand({
+        ...command,
+        targetInboxId: id(6),
+        acknowledged: true,
+      }),
+    ).toMatchObject({ targetInboxId: id(6), acknowledged: true });
+    expect(
+      parseReassignEnrollmentResult({ outcome: "capability_unavailable" }),
+    ).toEqual({ outcome: "capability_unavailable" });
+    expect(
+      parseReassignEnrollmentResult({
+        outcome: "reassigned",
+        successorId: id(7),
+      }),
+    ).toBeNull();
+  });
+
+  it("parses campaign-live and paused-campaign mailbox Resume truth", () => {
+    const mailbox = {
+      actorMemberId: id(1),
+      actorAuthUserId: id(2),
+      sendingInboxId: id(8),
+      correlationId: id(4),
+    };
+    expect(parseResumeMailboxSendsCommand(mailbox)).toEqual(mailbox);
+    expect(
+      parseResumeMailboxSendsResult({
+        outcome: "resume_requested",
+        sendingInboxId: id(8),
+        transitionId: null,
+        waitingCandidateCount: 4,
+      }),
+    ).toMatchObject({ outcome: "resume_requested", transitionId: null });
+    expect(
+      parseResumeMailboxSendsResult({
+        outcome: "resume_requested",
+        sendingInboxId: id(8),
+        transitionId: null,
+        waitingCandidateCount: -1,
+      }),
+    ).toBeNull();
   });
 });

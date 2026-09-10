@@ -54,6 +54,10 @@ import type {
   SendingHistoryCursorStore,
   SendingMailHistoryStore,
   SendingProviderStateRecoveryStore,
+  StopEnrollmentPort,
+  ResumeEnrollmentPort,
+  ReassignEnrollmentPort,
+  ResumeMailboxSendsPort,
   SendingSyncStore,
   SendingWebhookDeliveryHealthStore,
   SendingWebhookRecoveryStore,
@@ -94,6 +98,12 @@ import { createContactInvalidationRepository } from "./contact-invalidation-repo
 import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
 import { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
 import { createSendingMemberFacetsRepository } from "./sending-member-facets-repository.ts";
+import {
+  createStopEnrollmentRepository,
+  createResumeEnrollmentRepository,
+  createReassignEnrollmentRepository,
+  createResumeMailboxSendsRepository,
+} from "./sending-member-controls-repository.ts";
 import {
   createCampaignCopyDraftRepository,
   createCampaignCopyDraftStateRepository,
@@ -264,6 +274,10 @@ export interface Database
     SendingMailHistoryStore,
     InboundObservationStorePort,
     SendingProviderStateRecoveryStore,
+    StopEnrollmentPort,
+    ResumeEnrollmentPort,
+    ReassignEnrollmentPort,
+    ResumeMailboxSendsPort,
     ProvisionalSendPort,
     Partial<SendingWebhookRecoveryStore>,
     SendingWebhookDeliveryHealthStore,
@@ -637,6 +651,18 @@ export function createDatabase(
   const enrollmentControls = createEnrollmentControlRepository(
     executeMemberAccessQuery,
   );
+  const stopEnrollment = createStopEnrollmentRepository(
+    executeMemberAccessQuery,
+  );
+  const resumeEnrollment = createResumeEnrollmentRepository(
+    executeMemberAccessQuery,
+  );
+  const reassignEnrollment = createReassignEnrollmentRepository(
+    executeMemberAccessQuery,
+  );
+  const resumeMailboxSends = createResumeMailboxSendsRepository(
+    executeMemberAccessQuery,
+  );
 
   const companyOverview =
     suppressionActor === undefined
@@ -662,6 +688,30 @@ export function createDatabase(
   }
   const database = Object.freeze({
     bindsPreparedRequestHash: true as const,
+    stopEnrollment: async (
+      ...arguments_: Parameters<StopEnrollmentPort["stopEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return stopEnrollment.stopEnrollment(...arguments_);
+    },
+    resumeEnrollment: async (
+      ...arguments_: Parameters<ResumeEnrollmentPort["resumeEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return resumeEnrollment.resumeEnrollment(...arguments_);
+    },
+    reassignEnrollment: async (
+      ...arguments_: Parameters<ReassignEnrollmentPort["reassignEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return reassignEnrollment.reassignEnrollment(...arguments_);
+    },
+    resumeMailboxSends: async (
+      ...arguments_: Parameters<ResumeMailboxSendsPort["resumeMailboxSends"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return resumeMailboxSends.resumeMailboxSends(...arguments_);
+    },
     claimEnrollmentControl: async (
       ...arguments_: Parameters<
         EnrollmentControlStore["claimEnrollmentControl"]
