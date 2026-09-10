@@ -133,9 +133,12 @@ evidence hash durably so the same window cannot immediately halt again. The
 bounded evaluator uses a durable fair cursor and excludes halted mailboxes. If
 health evaluation races a dispatched Resume, it records that a compensating Stop
 is owed and appends that Stop when the exact Resume settles; an undispatched
-Resume is superseded before the health Stop is appended. Evaluator and worker
-settlement use provider-campaign-before-enrollment locking, so the overlap waits
-instead of forming a deadlock cycle. Permanent Resume
+Resume is superseded before the health Stop is appended. Evaluator and every
+worker claim, dispatch, retryable release, failure and settlement path use
+provider-campaign-before-enrollment locking, so those overlaps wait instead of
+forming a deadlock cycle. Enrollment Resume locks and rechecks the global
+connection between provider and inbox locks before clearing the causal hold.
+Permanent Resume
 failure restores the exact causal hold, and a later health generation may create
 a new Resume after an earlier generation completed.
 Complaint counts and

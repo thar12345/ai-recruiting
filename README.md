@@ -237,8 +237,11 @@ evaluated normally. A durable cursor rotates the bounded scan beyond its first
 page and omits already halted mailboxes. If evaluation races a dispatched
 Resume, it durably owes and appends a compensating Stop after that exact Resume
 settles; it supersedes an undispatched Resume before appending the health Stop.
-Evaluator and worker settlement both lock the provider campaign before an
-enrollment, so this overlap waits instead of forming a deadlock cycle.
+Evaluator and every worker claim, dispatch, retryable release, failure and
+settlement path lock the provider campaign before an enrollment, so these
+overlaps wait instead of forming a deadlock cycle. Enrollment Resume locks and
+rechecks the global connection between provider and inbox locks before it clears
+the causal hold, so concurrent revocation wins honestly.
 Permanent Resume failure restores the exact causal hold, and a later health
 generation can create a new Resume after an earlier generation completed.
 Complaint measurements remain

@@ -43,6 +43,106 @@ begin
 end
 $function$;
 
+-- M11's ordinal queue originally took the enrollment child before reaching
+-- its provider-campaign owner. M13 makes every queue operation that can later
+-- touch that owner take the provider parent first, matching health evaluation.
+alter function private.claim_enrollment_control_request(uuid,text,uuid,uuid,integer)
+  rename to claim_enrollment_control_request_pre_m13;
+create function private.claim_enrollment_control_request(
+  p_transition_id uuid,p_worker_id text,p_owner_token uuid,
+  p_effect_token uuid,p_lease_seconds integer)
+returns table(outcome text,transition_id uuid,kind text,cause text,
+  control_generation bigint,control_request_id uuid,owner_generation bigint,
+  effect_claim_token uuid,effect_generation bigint,claim_mode text,
+  provider_connection_id uuid,provider_campaign_id uuid,
+  provider_campaign_external_id text,lead_email text,correlation_id uuid)
+language plpgsql volatile security definer set search_path = '' as $function$
+declare transition_row app.enrollment_control_transitions%rowtype;
+begin
+  select * into transition_row from app.enrollment_control_transitions
+    where id=p_transition_id;
+  if transition_row.id is not null then
+    perform 1 from app.provider_campaigns
+      where id=transition_row.provider_campaign_id for no key update;
+  end if;
+  return query select * from private.claim_enrollment_control_request_pre_m13(
+    p_transition_id,p_worker_id,p_owner_token,p_effect_token,p_lease_seconds);
+end
+$function$;
+
+alter function private.mark_enrollment_control_request_dispatched(uuid,uuid)
+  rename to mark_enrollment_control_request_dispatched_pre_m13;
+create function private.mark_enrollment_control_request_dispatched(
+  p_transition_id uuid,p_claim_token uuid)
+returns text language plpgsql volatile security definer set search_path = '' as $function$
+declare transition_row app.enrollment_control_transitions%rowtype;
+begin
+  select * into transition_row from app.enrollment_control_transitions
+    where id=p_transition_id;
+  if transition_row.id is not null then
+    perform 1 from app.provider_campaigns
+      where id=transition_row.provider_campaign_id for no key update;
+  end if;
+  return private.mark_enrollment_control_request_dispatched_pre_m13(
+    p_transition_id,p_claim_token);
+end
+$function$;
+
+alter function private.release_enrollment_control_request(uuid,uuid)
+  rename to release_enrollment_control_request_pre_m13;
+create function private.release_enrollment_control_request(
+  p_transition_id uuid,p_claim_token uuid)
+returns text language plpgsql volatile security definer set search_path = '' as $function$
+declare transition_row app.enrollment_control_transitions%rowtype;
+  enrollment_row app.sequence_enrollments%rowtype; result_value text;
+  next_generation bigint; compensating_id uuid;
+begin
+  select * into transition_row from app.enrollment_control_transitions
+    where id=p_transition_id;
+  if transition_row.id is not null then
+    perform 1 from app.provider_campaigns
+      where id=transition_row.provider_campaign_id for no key update;
+  end if;
+  result_value:=private.release_enrollment_control_request_pre_m13(
+    p_transition_id,p_claim_token);
+  if result_value='released' then
+    select * into transition_row from app.enrollment_control_transitions
+      where id=p_transition_id;
+    select * into enrollment_row from app.sequence_enrollments
+      where id=transition_row.sequence_enrollment_id for update;
+    if transition_row.kind='resume'
+      and enrollment_row.mailbox_health_stop_owed_at is not null then
+      update app.enrollment_control_transitions set state='superseded',
+        resolution='unconfirmed',settled_at=pg_catalog.transaction_timestamp(),
+        claimed_by=null,claim_token=null,lease_expires_at=null,
+        owner_claim_generation=null,effect_claim_token=null,
+        effect_claim_generation=null,claim_mode=null
+      where id=transition_row.id;
+      select coalesce(pg_catalog.max(control_generation),0)+1 into next_generation
+      from app.enrollment_control_transitions
+      where sequence_enrollment_id=enrollment_row.id;
+      insert into app.enrollment_control_transitions(sequence_enrollment_id,
+        provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
+        person_id,contact_method_id,kind,cause,control_generation,desired_target,
+        request_hash,actor_kind)
+      values(enrollment_row.id,transition_row.provider_campaign_id,
+        transition_row.campaign_id,transition_row.role_id,transition_row.company_id,
+        transition_row.campaign_membership_id,transition_row.person_id,
+        transition_row.contact_method_id,'stop','mailbox_health',next_generation,
+        'stopped',pg_catalog.encode(extensions.digest(enrollment_row.id::text||':'||
+          next_generation::text||':stop:mailbox_health','sha256'),'hex'),'system')
+      returning id into compensating_id;
+      update app.sequence_enrollments set status='stopping',
+        mailbox_health_stop_owed_at=null,updated_at=pg_catalog.transaction_timestamp()
+      where id=enrollment_row.id;
+      perform private.append_enrollment_control_event(
+        compensating_id,pg_catalog.gen_random_uuid());
+    end if;
+  end if;
+  return result_value;
+end
+$function$;
+
 -- A health breach can race a Resume that has already crossed the provider
 -- dispatch boundary. The evaluator cannot supersede that effect, so it stores
 -- an owed Stop on the locked enrollment. Readback is allowed to settle that
@@ -1055,6 +1155,7 @@ create function private.resume_enrollment(
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare enrollment_row record; inbox_row app.sending_inboxes%rowtype;
   campaign_row app.campaigns%rowtype; provider_row app.provider_campaigns%rowtype;
+  connection_row app.provider_connections%rowtype;
   campaign_id_value uuid; inbox_id_value uuid; provider_id_value uuid;
   policy_row record; hold_row app.enrollment_holds%rowtype;
   transition_id_value uuid; generation_value bigint;
@@ -1077,6 +1178,10 @@ begin
     if provider_id_value is not null then
       select * into provider_row from app.provider_campaigns where id=provider_id_value for update;
       if provider_row.retired_at is not null then provider_row:=null; end if;
+      if provider_row.id is not null then
+        select * into connection_row from app.provider_connections
+          where id=provider_row.provider_connection_id for update;
+      end if;
     end if;
   end if;
   if inbox_id_value is not null then
@@ -1109,13 +1214,11 @@ begin
       policy_row.minimum_health_score,pg_catalog.transaction_timestamp())
     or provider_row.id is null or provider_row.launch_state<>'live'
     or provider_row.desired_state<>'active' or provider_row.observed_state<>'active'
-    or not exists(select 1 from app.provider_connections connection
-      where connection.id=provider_row.provider_connection_id
-        and connection.provider='instantly' and connection.scope_type='global'
-        and connection.scope_key='global' and connection.company_id is null
-        and connection.status='connected' and connection.connected_at is not null
-        and connection.last_health_check_at is not null
-        and connection.last_error_code is null and connection.revoked_at is null) then
+    or connection_row.id is null or connection_row.provider<>'instantly'
+    or connection_row.scope_type<>'global' or connection_row.scope_key<>'global'
+    or connection_row.company_id is not null or connection_row.status<>'connected'
+    or connection_row.connected_at is null or connection_row.last_health_check_at is null
+    or connection_row.last_error_code is not null or connection_row.revoked_at is not null then
     return pg_catalog.jsonb_build_object('outcome','mailbox_not_releasable');
   end if;
   if exists(select 1 from app.enrollment_control_transitions where
@@ -1545,6 +1648,12 @@ revoke all privileges on function
   private.record_enrollment_control_readback_pre_m13(uuid,uuid,bigint,jsonb,text),
   private.record_enrollment_control_failure(uuid,uuid,text,boolean),
   private.record_enrollment_control_failure_pre_m13(uuid,uuid,text,boolean),
+  private.claim_enrollment_control_request(uuid,text,uuid,uuid,integer),
+  private.claim_enrollment_control_request_pre_m13(uuid,text,uuid,uuid,integer),
+  private.mark_enrollment_control_request_dispatched(uuid,uuid),
+  private.mark_enrollment_control_request_dispatched_pre_m13(uuid,uuid),
+  private.release_enrollment_control_request(uuid,uuid),
+  private.release_enrollment_control_request_pre_m13(uuid,uuid),
   private.load_sending_connection_summary(uuid,uuid,text),
   private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz),
   private.evaluate_mailbox_health(uuid,timestamptz),
@@ -1580,7 +1689,10 @@ grant execute on function
 to provena_worker;
 grant execute on function
   private.record_enrollment_control_readback(uuid,uuid,bigint,jsonb,text),
-  private.record_enrollment_control_failure(uuid,uuid,text,boolean)
+  private.record_enrollment_control_failure(uuid,uuid,text,boolean),
+  private.claim_enrollment_control_request(uuid,text,uuid,uuid,integer),
+  private.mark_enrollment_control_request_dispatched(uuid,uuid),
+  private.release_enrollment_control_request(uuid,uuid)
 to provena_worker;
 
 -- M13 raises the web deployment floor through the checked WEB_MIN constant.
