@@ -80,6 +80,14 @@ for each row execute function private.enqueue_sending_day_command_event_trigger(
 -- M10 originally finalized a confirmed provider create while leaving durable
 -- intent inactive. Replace that function here as well as backfilling old rows so
 -- an upgrade install and a fresh install have identical post-create behavior.
+-- M10 did not wrap its `set local role` in an explicit transaction. Recovery
+-- intentionally replays parsed statements one at a time, so that legacy
+-- function can be owned by the bootstrap `postgres` role there. Normalize its
+-- owner before replacing it so fresh recovery and upgrade installs converge.
+reset role;
+alter function private.finalize_sending_launch(uuid,uuid,bigint)
+  owner to provena_migrator;
+set role provena_migrator;
 create or replace function private.finalize_sending_launch(
   p_transition_id uuid,p_request_id uuid,p_expected_generation bigint)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
