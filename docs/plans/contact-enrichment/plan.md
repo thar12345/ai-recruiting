@@ -2,7 +2,7 @@
 
 | Field                          | Value                                                                                                                                                          |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                         | `Active` — implementation is tracked in the shared ledger; M9.C1 is allocated but not merged or live                                                           |
+| Status                         | `Functional implementation complete / verification and external gates open` — CE-10 concurrency proof and CE-GATE remain                                       |
 | Owner                          | Tharsihan (Engineer B); the integration owner assigns individual ticket assignees                                                                              |
 | Tracking                       | [Outreach — Contact Enrichment](https://linear.app/provena-os/project/outreach-contact-enrichment-8956c804177b); [ticket map](../outreach/linear-map.json)     |
 | Target branch                  | `main`, after the accepted planning change is merged                                                                                                           |
@@ -10,7 +10,7 @@
 | Verified repository base       | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                                                        |
 | Last verified                  | 2026-09-08; correction ownership, serial frontier and compatibility floors reconciled                                                                          |
 | Review cadence                 | At integrated review, every branch cut or rebase, and any contract, migration-frontier or external-gate change                                                 |
-| Execution status               | M4–M7 and the provider-free worker/recovery/Retry path are on main; M9.C1 and CE-10/11 acceptance remain pending                                               |
+| Execution status               | M4–M9.C1, CE-01–09 and CE-11 are implemented; CE-10 cross-project concurrency proof and CE-GATE remain                                                         |
 
 ## Outcome and acceptance boundary
 
@@ -49,15 +49,15 @@ converts a provider error to LinkedIn-only, and buys no contact lookup.
 
 ## Checked starting point and required changes
 
-| Checked evidence                                                                           | Location / revision                                                                                                             | Consequence for delivery                                                                                  |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| M4/M5/M7 persist admission, settlement, health, bounce invalidation and Members facets     | Migrations `20260907053807`, `20260907085155`, `20260907221500`; suites 40, 41 and 43                                           | M9.C1 corrects these merged contracts and preserves M9's later effect fencing.                            |
-| Strict Crust-shaped contracts and an injected HTTP adapter exist                           | `packages/application/src/contact-enrichment-port.ts` and `packages/integrations/src/outreach/crust/`                           | Synthetic provider-shaped tests do not establish entitlement or a successful live lookup.                 |
-| Registered parent/child delivery and bounded recovery run in provider-free composition     | `enrichment-delivery.ts`, `enrichment-recovery.ts`, route registration tests and `apps/workflows/src/lib/contact-enrichment.ts` | Preserve generation, lease and retry semantics; missing configuration remains controlled.                 |
-| M9 extends the shared effect store with claim-token/generation fencing                     | `20260908020000_provider_campaigns_and_launch_intents.sql` and provider-effect repository/tests                                 | M9.C1 follows M9 rather than replacing an obsolete pre-M9 function body.                                  |
-| Reconciliation contains independently bounded Crust probe/recovery work beside Instantly   | `reconcile-provider.ts`, `enrichment-connection-probe.ts`, `enrichment-recovery.ts` and tests                                   | A failure in one step must not replay or suppress unrelated provider work.                                |
-| Settings and Outreach consume persisted health, figures, facets and exact-generation Retry | Settings connection components plus `enrichment-facet.ts`, `enrichment-retry.tsx`, and actions                                  | Keep unavailable, failed and held truth distinct from a verified miss.                                    |
-| Provider-free integration and browser acceptance exist on main                             | `scripts/local/verify-workflow-runtime.ts`, registered workflow tests, and the browser coverage merged in PR #350               | This proves synthetic execution, not Crust entitlement, hosted deployment or CE-11's complete CPL matrix. |
+| Checked evidence                                                                           | Location / revision                                                                                                             | Consequence for delivery                                                                               |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| M4/M5/M7 persist admission, settlement, health, bounce invalidation and Members facets     | Migrations `20260907053807`, `20260907085155`, `20260907221500`; suites 40, 41 and 43                                           | M9.C1 corrects these merged contracts and preserves M9's later effect fencing.                         |
+| Strict Crust-shaped contracts and an injected HTTP adapter exist                           | `packages/application/src/contact-enrichment-port.ts` and `packages/integrations/src/outreach/crust/`                           | Synthetic provider-shaped tests do not establish entitlement or a successful live lookup.              |
+| Registered parent/child delivery and bounded recovery run in provider-free composition     | `enrichment-delivery.ts`, `enrichment-recovery.ts`, route registration tests and `apps/workflows/src/lib/contact-enrichment.ts` | Preserve generation, lease and retry semantics; missing configuration remains controlled.              |
+| M9 extends the shared effect store with claim-token/generation fencing                     | `20260908020000_provider_campaigns_and_launch_intents.sql` and provider-effect repository/tests                                 | M9.C1 follows M9 rather than replacing an obsolete pre-M9 function body.                               |
+| Reconciliation contains independently bounded Crust probe/recovery work beside Instantly   | `reconcile-provider.ts`, `enrichment-connection-probe.ts`, `enrichment-recovery.ts` and tests                                   | A failure in one step must not replay or suppress unrelated provider work.                             |
+| Settings and Outreach consume persisted health, figures, facets and exact-generation Retry | Settings connection components plus `enrichment-facet.ts`, `enrichment-retry.tsx`, and actions                                  | Keep unavailable, failed and held truth distinct from a verified miss.                                 |
+| Provider-free integration and browser acceptance exist on main                             | `scripts/local/verify-workflow-runtime.ts`, registered workflow tests, and the browser coverage merged in PRs #350/#361         | This completes CE-11 locally; it does not prove Crust entitlement, hosted deployment or a live result. |
 
 The baseline relational tables alone do not make enrichment operational, but
 the checked paths above are implemented. At branch cut, re-read the root and
@@ -66,13 +66,12 @@ either app. Check current code again when the recorded base changes.
 
 ### Reviewed post-M9 correctness position
 
-Alignment 3.3 reserves M9.C1 / `20260908021000` for the pending Contact
-Enrichment correctness migration. It follows M9 because M9 replaced the shared
-provider-effect fencing used by Enrichment, and it must preserve M4/M7 behavior
-while extending suites 40 and 43. M9.C1 raises MAX, the database runtime floor,
-WEB_MIN and WORKER_MIN to its own revision. This is a forward correction to
-existing CE ownership, not a new CE phase or M14, and its allocation is not
-evidence that the branch has merged, been deployed or contacted Crust.
+Alignment 3.3 reserved M9.C1 / `20260908021000` for the Contact Enrichment
+correctness migration now merged through PR #361. It follows M9 because M9
+replaced the shared provider-effect fencing used by Enrichment, preserves M4/M7
+behavior, extends suites 40 and 43, and raises MAX plus both runtime floors to
+its own revision. This forward correction is checked implementation evidence;
+it is not evidence that a hosted migration ran or that Provena contacted Crust.
 
 ## Dependency graph and merge protocol
 
@@ -641,13 +640,15 @@ settled product decisions merely because context was compacted.
 
 ## Planning validation and progress
 
-This plan is Active for delivery. At `6e52836c`, M4–M7, the provider-free
-worker/recovery composition, persisted Settings/Outreach reads and Retry path are
-checked into main. M9.C1 remains an allocated, unmerged correction; CE-10 and the
-complete CE-11 acceptance matrix remain incomplete, and CE-GATE remains external.
-No checked code or synthetic test establishes Crust entitlement or deployment.
-The integration owner records current branch and validation details in execution
-state; finalized Linear identities are indexed below.
+Functional provider-free delivery is complete through M9.C1 and CE-11,
+including the worker/recovery composition, persisted Settings/Outreach reads,
+Retry path, workflow integration and browser acceptance. CE-10 remains open for
+its exact concurrent reuse, suppression, settlement, Retry, takeover and
+composed bounce-invalidation proofs. CE-GATE remains external: no checked code
+or synthetic test establishes current Crust entitlement, the paid request
+ceiling, hosted credential activation or a live provider result. The integration
+owner records current branch and validation details in execution state;
+finalized Linear identities are indexed below.
 
 ## Linear ticket index
 

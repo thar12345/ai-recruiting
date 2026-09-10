@@ -4,7 +4,7 @@
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status                   | `Accepted baseline — revision 4; owner approved 2026-09-06`                                                                                   |
 | Owner                    | Tharsihan (Engineer B)                                                                                                                        |
-| Target                   | V1 — Publishing & sending, the enrichment slice; nothing here is implemented                                                                  |
+| Target                   | V1 — Publishing & sending; provider-free implementation is merged, while live provider proof and hosted activation remain external gates      |
 | Product authority        | [`requirements.md`](./requirements.md) and [`screens.md`](./screens.md), signed off 2026-09-06; technical clarifications preserve those rules |
 | Binding alignment        | [`../outreach/arch-alignment.md`](../outreach/arch-alignment.md): migration owners 4/5/7, pgTAP 40/41/43, shared objects and four build waves |
 | Settled decisions        | [`../outreach/decisions.md`](../outreach/decisions.md), authoritative over stale PRD text                                                     |
@@ -13,11 +13,12 @@
 
 **Delivery-planning update — 2026-09-06.** The owner approved the reviewed architecture baseline and requested implementation plans and Linear tickets. Planning now uses merged HEAD `917a6a458f573ace43e35ff43d5eb74c598b0e62` (main `9bd06cefa8b7f7d51907e24c0560e63782d31cc5`). The historical evidence base above is retained; current-code deltas and checks are recorded in [the delivery plan](./plan.md). Alignment revision 3.2 preserves all thirteen logical migrations and moves the planned suites to 37–50 because main now owns suite 36. Provider proof, hosted activation and first-send authority remain separate gates.
 
-This is the accepted target architecture; [plan.md](./plan.md) owns delivery. Revision 4
-repairs call pacing, durable recovery, transactional safety, wire contracts and
-metric definitions. Prior review verdicts describe prior revisions; this revision
-has completed an independent consistency review; execution and provider proof
-remain outstanding. Requirements and screens retain their product sign-off.
+This is the accepted target architecture; [plan.md](./plan.md) owns delivery.
+Revision 4 repairs call pacing, durable recovery, transactional safety, wire
+contracts and metric definitions. The provider-free implementation and its
+synthetic acceptance are merged. Provider proof, hosted activation and live
+acceptance remain outstanding. Requirements and screens retain their product
+sign-off.
 
 Only the dated [Phase A probe](../outreach/crust-probe-findings.md) is live Crust
 evidence: contact enrichment was disabled on 2026-09-06, the personal-email
@@ -52,36 +53,25 @@ and no hosted gate was changed by this architecture review.
 
 ### 1.2 Current implementation and planned work
 
-The baseline contains contact methods, attempts, memberships and provider
-connections. It does not implement enrichment. There is no production Crust
-adapter, enrichment worker, claim/completion command or live Settings Crust card.
-`ContactEnrichmentPort` in `packages/application/src/outreach-ports.ts` is unused
-by a workflow. A generic `FakeContactEnrichmentProvider` already exists in
-`packages/testkit/src/provider-fakes.ts`; it is not a verified Crust wire fixture.
-The operator spike script `scripts/providers/outreach-spikes/crust-probe.mjs`
-already exists; the production-config-aware probe described in §3.8 is planned.
-No statement here infers hosted rows, credentials or live activity from files.
+The relational ledger, strict Crust adapter, discovery and paid-enrichment
+composition, parent/child workflows, recovery, protected admission and
+settlement commands, Settings health card, Outreach progress and Retry action
+are implemented. Local and CI acceptance exercise them through PostgreSQL and
+injected Crust-shaped responses. The generic fake remains test-only and does not
+establish the live provider's response, entitlement or billing behavior.
 
-The implementation must address these checked boundaries:
+The remaining work is release evidence rather than product implementation:
 
-- `private.record_provider_connection_probe` is currently Instantly-only
-  (`20260903045345_instantly_warmup_sync.sql:516`); #5 parametrises it while
-  preserving Instantly behavior and the revoked-row refusal.
-- `OutreachProvider` currently omits `crust`; its additive union change is needed
-  even though the SQL effect-scope regex already accepts `provider_effect:crust`.
-- Attempts have no credits, request-id, identity-match, work-generation or
-  per-person guard fields. Their non-null connection FK means admitted calls
-  require a persisted Crust connection first. No-call failures need no attempt.
-- The generic effect executor returns only an external id and completes its
-  effect itself. Enrichment needs a completion-delegating sibling; the existing
-  Sending executor stays behaviorally unchanged.
-- Generic provider failures lose retry/cost metadata, and
-  `callProviderWithDeadline` labels an expired pre-dispatch deadline ambiguous.
-  Enrichment must distinguish known no-dispatch timeout from a lost answer in
-  its own adapter boundary; it must not assume the shared helper does so.
-- Publish #1 adds blocked reasons and the `publish` safety-check phase; Publish
-  #2 owns normalizers, matching, the initial batch/outbox event and the Members
-  read contracts. #4 follows them. No candidate writer is introduced here.
+- Repeat the free account discovery after the operator enables the endpoint and
+  both required personal-email leaves.
+- Establish and review a request-side total ceiling of at most two credits
+  before enabling the paid Phase B probe.
+- Configure the workflows-only hosted secret through an approved environment
+  release, then run bounded staging acceptance with synthetic-safe inputs.
+- Record data reuse, retention, regional, billing and operational evidence.
+
+No statement here infers hosted rows, credentials, entitlement or live activity
+from the presence of code or deployment wiring.
 
 ### 1.3 Repository rules
 
@@ -107,7 +97,7 @@ pgTAP; generated-column total unique indexes avoid PRO-92's partial-unique issue
 | S5 Connection and Settings  | Parametrized probe, Crust health summary, second shipped ConnectionCard                | Migration #5, pgTAP 41; separate probe step in existing reconciliation |
 | S6 Bounce invalidation      | Global contact fact plus membership-scoped bounce application                          | Migration #7, pgTAP 43; application use case called by Sending         |
 | S7 Member facet and figures | Enrichment facet implementing Publish's port; full-scope aggregates                    | Migration #7; Publish owns rendering and read coordinator              |
-| S8 Operator probe           | Free discovery and explicitly approved single paid lookup                              | Planned `scripts/providers/crustdata-probe.ts`; never scheduled        |
+| S8 Operator probe           | Free discovery and explicitly approved single paid lookup                              | `scripts/providers/crustdata-probe.ts`; never scheduled                |
 
 ## 3. The systems
 
@@ -700,14 +690,15 @@ All figures are derived at read time; no percentage/threshold is stored:
 
 ### 3.8 S8 — operator probe
 
-The existing spike remains dated evidence. The planned config-aware
+The existing spike remains dated evidence. The implemented config-aware
 `scripts/providers/crustdata-probe.ts` uses public package exports and Phase A's
-free account discovery/credits. It reports endpoint **and required-field** status,
-safe numeric credits, and header names without secrets or identifying values.
-Phase B is at most one operator-chosen synthetic-safe public URL, behind explicit
-interactive authorization acknowledging the bounded credit charge. It writes only
-a sanitized shape fixture with replacement addresses. It is never CI, a cron,
-a web action, a candidate lookup or an implicit architecture-validation step.
+free account discovery/credits. It reports endpoint **and required-field**
+status, safe numeric credits, and header names without secrets or identifying
+values. The Phase B path accepts at most one operator-chosen synthetic-safe
+public URL, but remains hard-disabled until reviewed evidence establishes the
+bounded total credit charge. It writes only a sanitized shape fixture with
+replacement addresses. It is never CI, a cron, a web action, a candidate lookup
+or an implicit architecture-validation step.
 Crust entitlement, URL correspondence/canonicalization, actual response/status
 shape, billing headers and licence scope remain live-provider verification gates.
 
@@ -815,10 +806,10 @@ sibling or an admitted completion. A terminalized ambiguous effect must not
 permanently block Member Retry; a truly active owner must. Assert that replayed
 registration cannot enlarge a Retry's pinned subset.
 
-Run repository-required schema compatibility/Prisma/classification/drift checks
-when implementation lands, plus appropriate unit/integration/browser checks.
-This documentation repair runs formatting, local-link and whitespace checks only;
-it does not claim the future SQL or provider behavior has been tested.
+Run the repository-required schema compatibility, Prisma, classification and
+drift checks on every implementation change, plus the appropriate unit,
+integration and browser suites. Provider-free implementation has passed those
+checked gates; that evidence does not establish live provider behavior.
 
 ## 7. Build order and residual gates
 
