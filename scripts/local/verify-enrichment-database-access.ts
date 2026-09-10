@@ -679,10 +679,26 @@ async function blocked(
     "Enrichment concurrency fixture did not reach its expected lock.",
   );
 }
+async function transactionId(connection: Client): Promise<string> {
+  const result = await connection.query<{ transaction_id: string }>(
+    "select pg_catalog.pg_current_xact_id()::text as transaction_id",
+  );
+  const value = result.rows[0]?.transaction_id;
+  if (value === undefined || !/^\d+$/u.test(value))
+    throw new Error("PostgreSQL did not assign the fixture transaction an ID.");
+  return value;
+}
+
+// PostgreSQL exposes a row wait as a transactionid lock rather than exposing
+// the target tuple. Capture the fixture transaction's XID before its protected
+// command, then require the observed edge to wait on that exact XID. Relation
+// locks corroborate the same edge's command footprint; they are not treated as
+// the causal lock on their own.
 async function tracedBlockedOnFixture(
   inspector: Client,
   waiter: number,
   rootBlocker: number,
+  blockerTransactionId: string,
   relations: readonly string[],
   waiterQueryFragment: string,
   blockerQueryFragment: string,
@@ -718,16 +734,22 @@ async function tracedBlockedOnFixture(
              on held.pid=edge.blocker_pid and held.granted
                and held.locktype=waiting.locktype
                and held.transactionid=waiting.transactionid
+           join pg_catalog.pg_stat_activity as blocker_activity
+             on blocker_activity.pid=edge.blocker_pid
+               and blocker_activity.backend_xid::text=$6::text
            where edge.blocker_pid=$2::integer
+             and waiting.transactionid::text=$6::text
          ) as transaction_wait_trace,
          exists(
            select 1
-           from pg_catalog.pg_locks as waiting_relation
+           from edges as edge
+           join pg_catalog.pg_locks as waiting_relation
+             on waiting_relation.pid=edge.waiter_pid
            join pg_catalog.pg_locks as blocker_relation
              on blocker_relation.relation=waiting_relation.relation
-               and blocker_relation.pid=$2::integer
+               and blocker_relation.pid=edge.blocker_pid
                and blocker_relation.granted
-           where waiting_relation.pid=$1::integer
+           where edge.blocker_pid=$2::integer
              and waiting_relation.granted
              and waiting_relation.relation=any(
                select pg_catalog.to_regclass(name)
@@ -744,6 +766,7 @@ async function tracedBlockedOnFixture(
         relations,
         waiterQueryFragment,
         blockerQueryFragment,
+        blockerTransactionId,
       ],
     );
     const trace = result.rows[0];
@@ -1005,6 +1028,7 @@ export async function verifyEnrichmentDatabaseAccess(
     scenario = "verified reuse serializes with contact invalidation";
     const reuseEvidence = bounceEvidence[0]!;
     await first.query("begin");
+    const reuseTransactionId = await transactionId(first);
     const reused = await firstRepo.claimEnrichmentAttempt(
       command(reuseTargetFixture),
     );
@@ -1031,6 +1055,7 @@ export async function verifyEnrichmentDatabaseAccess(
       inspector,
       secondPid,
       firstPid,
+      reuseTransactionId,
       ["app.people", "app.contact_methods"],
       "invalidate_contact_method_for_bounce",
       "claim_enrichment_attempt",
@@ -1091,6 +1116,7 @@ export async function verifyEnrichmentDatabaseAccess(
       [`v1|enrich_personal_email|${staleAdmission.fence.attemptId}`],
     );
     await second.query("begin");
+    const takeoverTransactionId = await transactionId(second);
     const recovery = await createEnrichmentRecoveryRepository(
       executor(second),
     ).recoverEnrichmentWork({
@@ -1109,6 +1135,7 @@ export async function verifyEnrichmentDatabaseAccess(
       inspector,
       firstPid,
       secondPid,
+      takeoverTransactionId,
       ["app.enrichment_work_items", "app.enrichment_attempts"],
       "complete_enrichment_attempt",
       "recover_enrichment_work",
@@ -1142,6 +1169,7 @@ export async function verifyEnrichmentDatabaseAccess(
 
     scenario = "suppression transaction blocks enrichment admission";
     await web.query("begin");
+    const admissionSuppressionTransactionId = await transactionId(web);
     const admissionSuppression = await web.query<{ outcome: string }>(
       "select outcome from private.apply_company_suppression($1::uuid,$2::uuid,$3::uuid,'Synthetic admission race Person','manual','manual',$4::jsonb,now(),$5::uuid)",
       [
@@ -1167,6 +1195,7 @@ export async function verifyEnrichmentDatabaseAccess(
       inspector,
       firstPid,
       webPid,
+      admissionSuppressionTransactionId,
       ["app.companies"],
       "claim_enrichment_attempt",
       "apply_company_suppression",
@@ -1213,6 +1242,7 @@ export async function verifyEnrichmentDatabaseAccess(
     if (settlementAdmission.outcome !== "admitted")
       throw new Error("Missing suppression-settlement admission.");
     await web.query("begin");
+    const settlementSuppressionTransactionId = await transactionId(web);
     const settlementSuppression = await web.query<{ outcome: string }>(
       "select outcome from private.apply_company_suppression($1::uuid,$2::uuid,$3::uuid,'Synthetic settlement race Person','manual','manual',$4::jsonb,now(),$5::uuid)",
       [
@@ -1241,6 +1271,7 @@ export async function verifyEnrichmentDatabaseAccess(
       inspector,
       firstPid,
       webPid,
+      settlementSuppressionTransactionId,
       ["app.companies"],
       "complete_enrichment_attempt",
       "apply_company_suppression",
@@ -1298,6 +1329,7 @@ export async function verifyEnrichmentDatabaseAccess(
     if (completionAdmission.outcome !== "admitted")
       throw new Error("Missing Retry-completion admission.");
     await first.query("begin");
+    const completionTransactionId = await transactionId(first);
     const completedBeforeRetry = await firstRepo.completeEnrichmentAttempt({
       fence: completionAdmission.fence,
       result: emptyResult,
@@ -1319,6 +1351,7 @@ export async function verifyEnrichmentDatabaseAccess(
       inspector,
       webPid,
       firstPid,
+      completionTransactionId,
       ["app.campaigns", "app.campaign_publication_batches"],
       "retry_enrichment_batch",
       "complete_enrichment_attempt",

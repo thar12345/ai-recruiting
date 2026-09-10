@@ -17,6 +17,7 @@ import {
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
+import { cleanUpWithoutOutranking } from "../../../scripts/local/cleanup-diagnostics.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createInstantlyWebhookHandler } from "../src/app/api/webhooks/instantly/[connectionPublicId]/handler.js";
 import {
@@ -61,10 +62,23 @@ async function backendPid(client: Client): Promise<number> {
   return value;
 }
 
+async function transactionId(client: Client): Promise<string> {
+  const result = await client.query<{ transaction_id: string }>(
+    "select pg_catalog.pg_current_xact_id()::text as transaction_id",
+  );
+  const value = result.rows[0]?.transaction_id;
+  if (value === undefined || !/^\d+$/u.test(value)) fail();
+  return value;
+}
+
+// Direct row waits appear in pg_locks as transactionid waits, without a tuple
+// identity. Tie the real edge to the XID captured inside this fixture's blocker
+// transaction, and limit relation-footprint evidence to that same edge.
 async function requireTransitivelyBlockedBy(
   observer: Client,
   blockedPid: number,
   rootBlockerPid: number,
+  blockerTransactionId: string,
   relations: readonly string[],
   waiterQueryFragment: string,
   blockerQueryFragment: string,
@@ -100,16 +114,22 @@ async function requireTransitivelyBlockedBy(
              on held.pid=edge.blocker_pid and held.granted
                and held.locktype=waiting.locktype
                and held.transactionid=waiting.transactionid
+           join pg_catalog.pg_stat_activity as blocker_activity
+             on blocker_activity.pid=edge.blocker_pid
+               and blocker_activity.backend_xid::text=$6::text
            where edge.blocker_pid=$2::integer
+             and waiting.transactionid::text=$6::text
          ) as transaction_wait_trace,
          exists(
            select 1
-           from pg_catalog.pg_locks as waiting_relation
+           from edges as edge
+           join pg_catalog.pg_locks as waiting_relation
+             on waiting_relation.pid=edge.waiter_pid
            join pg_catalog.pg_locks as blocker_relation
              on blocker_relation.relation=waiting_relation.relation
-               and blocker_relation.pid=$2::integer
+               and blocker_relation.pid=edge.blocker_pid
                and blocker_relation.granted
-           where waiting_relation.pid=$1::integer
+           where edge.blocker_pid=$2::integer
              and waiting_relation.granted
              and waiting_relation.relation=any(
                select pg_catalog.to_regclass(name)
@@ -126,6 +146,7 @@ async function requireTransitivelyBlockedBy(
         relations,
         waiterQueryFragment,
         blockerQueryFragment,
+        blockerTransactionId,
       ],
     );
     const trace = result.rows[0];
@@ -566,6 +587,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
   let racingWorkerConnected = false;
   let inspectorConnected = false;
   let transactionOpen = false;
+  let failureInFlight = false;
   try {
     const topology = await verifyLocalSupabaseTopology(
       prepared.session.runtime,
@@ -1184,6 +1206,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     await owner.query("begin");
     transactionOpen = true;
     await owner.query("set local role provena_migrator");
+    const invalidationOwnerTransactionId = await transactionId(owner);
     await owner.query(
       "select 1 from app.people where id=$1::uuid for no key update",
       [invalidationRace.personId],
@@ -1205,6 +1228,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         inspector,
         workerPid,
         ownerPid,
+        invalidationOwnerTransactionId,
         ["app.people", "app.contact_methods"],
         "invalidate_contact_method_for_bounce",
         "app.contact_methods",
@@ -1213,6 +1237,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         inspector,
         racingWorkerPid,
         ownerPid,
+        invalidationOwnerTransactionId,
         ["app.people", "app.contact_methods"],
         "invalidate_contact_method_for_bounce",
         "app.contact_methods",
@@ -1275,6 +1300,9 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     );
 
     await verifyConcurrentConversationBinding(connectionId);
+  } catch (error) {
+    failureInFlight = true;
+    throw error;
   } finally {
     let cleanupFailure: unknown;
     if (connected && transactionOpen)
@@ -1643,7 +1671,22 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       workerConnected ? worker.end() : undefined,
       connected ? owner.end() : undefined,
     ]);
-    prepared.session.dispose();
-    if (cleanupFailure !== undefined) throw cleanupFailure;
+    try {
+      prepared.session.dispose();
+    } catch (error) {
+      cleanupFailure ??= error;
+    }
+    await cleanUpWithoutOutranking(
+      async () => {
+        if (cleanupFailure !== undefined) throw cleanupFailure;
+      },
+      {
+        failureInFlight,
+        report: (described) =>
+          console.error(
+            `Sending webhook integration cleanup failed: ${described}.`,
+          ),
+      },
+    );
   }
 }
