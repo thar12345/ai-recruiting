@@ -641,16 +641,20 @@ uncomposed. The source-neutral observation command retains a reply-content
 digest but not the
 reconciled body; a protected body owner plus reduction is still required before
 inbound history may be composed.
-The partial workflows composition returns null without both a provider key and
-that store, exposes only inbound/outbound mail reads plus webhook list/read, and
-is not consumed by the production route. Subscription inspection exhausts a
-bounded workspace list before adopting one exact all-events URL; duplicates,
-missing stored IDs, disabled/unknown status and first creation are explicit
-operator/effect-required results. Fresh identified reads classify normalized
-provider lifecycle and require an exact stored-identity lifecycle merge before a
-changed state is reported. It never creates, recreates, resumes or updates
-a subscription because those mutations do not yet have their durable effect
-repository.
+The complete-history mail processors remain uncomposed, but webhook subscription
+recovery is separately consumed by the production reconcile route. It stays
+default-off unless `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, and the
+canonical `WORKFLOWS_ORIGIN` are all configured. When configured, the scheduled
+reconciler exhausts a bounded workspace list before adopting one exact all-events
+URL and may create the first registration through the durable provider-effect
+store keyed by provider connection. Once identity is stored, a missing/deleted,
+duplicate, ambiguous, or unknown registration raises durable operator work and is
+never automatically recreated. A disabled registration resumes only from an
+exact completed operator task, reconciles before retry, verifies active readback,
+and consumes that immutable transition. Configuration absence makes no provider
+call. Secret rotation remains unavailable: there is no reviewed durable
+secret-version identity or update command, so operations must contain delivery
+with polling and follow the runbook rather than changing the secret out of band.
 The partial read runtime also projects `listWebhookDeliveries`. The checked lag
 inspector exhausts bounded opaque pages and merges only lag metadata after a
 complete scan; an unresolved retry group becomes lagging at sixty minutes and a

@@ -15,6 +15,7 @@
  */
 export type OperatorAlertSubjectType =
   | "outbox_event"
+  | "provider_connection"
   | "provider_effect"
   | "sending_domain"
   | "sending_inbox"

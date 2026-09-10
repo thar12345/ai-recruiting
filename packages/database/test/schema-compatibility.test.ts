@@ -13,12 +13,12 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("PS27 owns MAX/web while SND-15 owns the worker minimum", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260908070000");
+  it("PS27 and SND-15 raise their runtime floors at the composed head", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260908071000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908070000");
     // The sending worker requires the durable day-control runtime doors.
     // The database's own floor is the opposite direction and does not move.
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908064000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260908071000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

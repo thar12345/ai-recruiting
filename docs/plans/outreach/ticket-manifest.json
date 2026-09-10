@@ -36,6 +36,8 @@
     "SND-10",
     "SND-11",
     "M12.C1",
+    "PUB08.PS27",
+    "SND15.WEBHOOK",
     "SND-16"
   ],
   "migrationCorrections": [
@@ -86,6 +88,26 @@
       "purpose": "Fair history candidate discovery and fenced webhook subscription health persistence",
       "dependsOn": ["SND-11", "SND-07"],
       "extendsSuites": [64],
+      "raises": ["MAX", "WORKER_MIN"],
+      "state": "allocated_not_merged"
+    },
+    {
+      "key": "PUB08.PS27",
+      "timestamp": "20260908070000",
+      "owner": "PUB-08",
+      "purpose": "Publish PS27 exact export download authorization and lineage",
+      "dependsOn": ["M12.C1"],
+      "extendsSuites": [42],
+      "raises": ["MAX"],
+      "state": "allocated_parallel"
+    },
+    {
+      "key": "SND15.WEBHOOK",
+      "timestamp": "20260908071000",
+      "owner": "SND-15",
+      "purpose": "Durable Instantly webhook create and operator-authorized resume recovery",
+      "dependsOn": ["PUB08.PS27"],
+      "extendsSuites": [66],
       "raises": ["MAX", "WORKER_MIN"],
       "state": "allocated_not_merged"
     }

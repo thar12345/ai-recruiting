@@ -108,6 +108,12 @@ export interface ProviderIdempotencyPort {
 
 export type ProviderEffectAttempt = Readonly<{
   fingerprint: ProviderEffectFingerprint;
+  /**
+   * Optional immutable, non-secret UUID binding for effect inputs that are not
+   * the business subject. It changes only the stored request fingerprint; the
+   * idempotency key and reconciliation subject remain the business UUID.
+   */
+  requestFingerprintToken?: string;
   /** The provider resource kind recorded against a completed effect. */
   resourceType: string;
   /** Performs the provider call. Never invoked inside a database transaction. */
@@ -235,12 +241,28 @@ export async function executeProviderEffect(
     });
   }
   const identity = derived.value;
+  if (
+    attempt.requestFingerprintToken !== undefined &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+      attempt.requestFingerprintToken,
+    )
+  ) {
+    return Object.freeze({
+      outcome: "blocked",
+      reason: "invalid_fingerprint",
+      state: "pending",
+    });
+  }
+  const requestFingerprint =
+    attempt.requestFingerprintToken === undefined
+      ? identity.requestFingerprint
+      : `${identity.requestFingerprint}|${attempt.requestFingerprintToken}`;
 
   const claim = await ports.idempotency.claim({
     idempotencyKey: identity.idempotencyKey,
     leaseSeconds: options.leaseSeconds,
     now: options.now,
-    requestFingerprint: identity.requestFingerprint,
+    requestFingerprint,
     scope: identity.scope,
   });
 

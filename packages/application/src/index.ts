@@ -511,11 +511,18 @@ export {
 } from "./sending/reconcile-history.ts";
 export {
   createSendingMailHistoryPageProcessor,
+  ensureSendingWebhookSubscription,
   inspectSendingWebhookSubscription,
+  instantlyWebhookCreateEffectName,
+  instantlyWebhookResumeEffectName,
+  type EnsureSendingWebhookSubscriptionResult,
   type SendingInboundHistoryReducer,
   type SendingMailHistoryProvider,
   type SendingMailHistoryStore,
   type SendingWebhookSubscriptionInspection,
+  type SendingWebhookConnectionCandidate,
+  type SendingWebhookMutationProvider,
+  type SendingWebhookRecoveryStore,
   type SendingWebhookSubscriptionProvider,
   type SendingWebhookSubscriptionRecord,
   type SendingWebhookSubscriptionStore,

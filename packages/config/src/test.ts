@@ -30,6 +30,7 @@ const WEB_TEST_ENV = {
 
 const WORKFLOWS_TEST_ENV = {
   ...SHARED_TEST_ENV,
+  WORKFLOWS_ORIGIN: "http://127.0.0.1:3001",
   OTEL_SERVICE_NAME: "provena-workflows",
   WORKER_DATABASE_URL:
     "postgresql://provena_worker_login:fake-local-only@localhost:54322/postgres?sslmode=disable",

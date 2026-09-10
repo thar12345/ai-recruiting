@@ -30,6 +30,7 @@ const workflowsConfigKeys = [
   "snd06InactiveCampaignEnabled",
   "sendingReleaseEnabled",
   "workerDatabaseUrl",
+  "workflowsOrigin",
 ].sort();
 
 describe("workflows environment", () => {
@@ -57,6 +58,7 @@ describe("workflows environment", () => {
       snd06InactiveCampaignEnabled: false,
       sendingReleaseEnabled: false,
       workerDatabaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
+      workflowsOrigin: "https://workflows-staging.provena.example",
     });
     expect(Object.isFrozen(config)).toBe(true);
   });
@@ -236,6 +238,20 @@ describe("workflows environment", () => {
         INSTANTLY_WEBHOOK_SECRET: "test-only-instantly-webhook-secret",
       }),
     ).toThrow(/INSTANTLY_WEBHOOK_SECRET/);
+  });
+
+  it("requires one exact worker callback origin with webhook configuration", () => {
+    expect(() =>
+      parseWorkflowsEnv(
+        omitEnvironmentKey(hostedWorkflowsEnv, "WORKFLOWS_ORIGIN"),
+      ),
+    ).toThrow(/WORKFLOWS_ORIGIN/);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        WORKFLOWS_ORIGIN: "https://workflows.example.invalid/path",
+      }),
+    ).toThrow(/WORKFLOWS_ORIGIN/);
   });
 
   it("rejects malformed or hosted-placeholder webhook bearers", () => {

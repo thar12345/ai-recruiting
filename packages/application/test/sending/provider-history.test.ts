@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createSendingMailHistoryPageProcessor,
+  ensureSendingWebhookSubscription,
   inspectSendingWebhookSubscription,
   type SendingHistoryResourceClaim,
   type SendingInboundHistoryReducer,
@@ -11,6 +12,8 @@ import {
   type SendingWebhookSubscriptionProvider,
   type SendingWebhookSubscriptionRecord,
   type SendingWebhookSubscriptionStore,
+  type SendingWebhookRecoveryStore,
+  type ProviderIdempotencyPort,
 } from "../../src/index.ts";
 
 const NOW = new Date("2026-09-09T12:00:00.000Z");
@@ -726,5 +729,420 @@ describe("Sending webhook subscription inspection", () => {
     ).rejects.toThrow("sending_subscription_invalid_scope");
     expect(h.store.load).not.toHaveBeenCalled();
     expect(h.provider.listWebhooks).not.toHaveBeenCalled();
+  });
+});
+
+function recoveryHarness(
+  stored: SendingWebhookSubscriptionRecord | null = null,
+  resumeTransitionId: string | null = null,
+) {
+  const subscription = subscriptionHarness(stored);
+  const provider = {
+    ...subscription.provider,
+    createWebhook: vi.fn(async () => ({
+      outcome: "accepted" as const,
+      value: webhook(),
+    })),
+    resumeWebhook: vi.fn(async () => ({
+      outcome: "accepted" as const,
+      value: webhook(),
+    })),
+  };
+  const store: SendingWebhookRecoveryStore = {
+    ...subscription.store,
+    completeResume: vi.fn(async () => "completed" as const),
+    listConnections: vi.fn(async () => []),
+  };
+  const alerts = { raise: vi.fn(async () => undefined) };
+  const idempotency: ProviderIdempotencyPort = {
+    claim: vi.fn(async () => ({ outcome: "claimed" as const })),
+    complete: vi.fn(async () => undefined),
+    fail: vi.fn(async () => undefined),
+    markAmbiguous: vi.fn(async () => undefined),
+    release: vi.fn(async () => undefined),
+  };
+  const request = {
+    bearerSecret: "synthetic-webhook-secret",
+    candidate: {
+      providerConnectionId: CONNECTION,
+      publicId: CAMPAIGN,
+      resumeTransitionId,
+    },
+    correlationId: CAMPAIGN,
+    maxPages: 3,
+    now: NOW,
+    pageSize: 100,
+    targetUrl: TARGET,
+  };
+  return { alerts, idempotency, provider, request, store };
+}
+
+describe("Sending webhook subscription recovery", () => {
+  it("creates initial registration once on the provider-connection effect", async () => {
+    const h = recoveryHarness();
+    vi.mocked(h.provider.listWebhooks).mockResolvedValue({
+      outcome: "accepted",
+      value: { items: [], nextCursor: null, pagination: "exhausted" },
+    });
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook(),
+    });
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "mutated", reasonCode: null });
+    expect(h.idempotency.claim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `v1|instantly_webhook_create|${CONNECTION}`,
+      }),
+    );
+    expect(h.provider.createWebhook).toHaveBeenCalledWith(
+      {
+        bearerSecret: "synthetic-webhook-secret",
+        campaignId: null,
+        targetUrl: TARGET,
+      },
+      expect.objectContaining({ providerConnectionId: CONNECTION }),
+    );
+    expect(h.store.adopt).toHaveBeenCalledWith({
+      providerConnectionId: CONNECTION,
+      subscription: expect.objectContaining({ providerWebhookId: WEBHOOK }),
+    });
+  });
+
+  it("reconciles an expired create claim before any retry", async () => {
+    const h = recoveryHarness();
+    vi.mocked(h.idempotency.claim).mockResolvedValue({
+      outcome: "expired_claim",
+    });
+    vi.mocked(h.provider.listWebhooks)
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: { items: [], nextCursor: null, pagination: "exhausted" },
+      })
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: {
+          items: [webhook()],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      });
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook(),
+    });
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "mutated", reasonCode: null });
+    expect(h.provider.createWebhook).not.toHaveBeenCalled();
+    expect(h.idempotency.complete).toHaveBeenCalledWith(
+      expect.objectContaining({ externalId: WEBHOOK }),
+    );
+  });
+
+  it("never recreates a stored registration the provider deleted", async () => {
+    const h = recoveryHarness(subscription());
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      errorCode: "provider_http_404",
+      kind: "invalid_request",
+      outcome: "rejected",
+      retryable: false,
+    });
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "action_required", reasonCode: "missing" });
+    expect(h.provider.createWebhook).not.toHaveBeenCalled();
+    expect(h.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subjectId: CONNECTION,
+        subjectType: "provider_connection",
+      }),
+    );
+  });
+
+  it("requires a completed durable transition before resuming", async () => {
+    const h = recoveryHarness(subscription({ lifecycle: "disabled" }));
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook({ lifecycle: "disabled" }),
+    });
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({
+      outcome: "action_required",
+      reasonCode: "resume_required",
+    });
+    expect(h.provider.resumeWebhook).not.toHaveBeenCalled();
+  });
+
+  it("keys resume by the completed task and consumes it after active readback", async () => {
+    const h = recoveryHarness(
+      subscription({ lifecycle: "disabled" }),
+      CAMPAIGN,
+    );
+    vi.mocked(h.provider.readWebhook)
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: webhook({ lifecycle: "disabled" }),
+      })
+      .mockResolvedValueOnce({ outcome: "accepted", value: webhook() });
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "mutated", reasonCode: null });
+    expect(h.idempotency.claim).toHaveBeenCalledWith(
+      expect.objectContaining({
+        idempotencyKey: `v1|instantly_webhook_resume|${CAMPAIGN}`,
+      }),
+    );
+    expect(h.provider.resumeWebhook).toHaveBeenCalledWith(
+      WEBHOOK,
+      expect.objectContaining({ providerConnectionId: CONNECTION }),
+    );
+    expect(h.store.completeResume).toHaveBeenCalledWith({
+      expected: subscription({ lifecycle: "disabled" }),
+      providerConnectionId: CONNECTION,
+      resumeTransitionId: CAMPAIGN,
+    });
+  });
+
+  it("consumes a completed task when the operator already resumed externally", async () => {
+    const disabled = subscription({ lifecycle: "disabled" });
+    const active = subscription();
+    const h = recoveryHarness(disabled, CAMPAIGN);
+    vi.mocked(h.store.load)
+      .mockResolvedValueOnce(disabled)
+      .mockResolvedValueOnce(active);
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook(),
+    });
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "active", reasonCode: null });
+    expect(h.provider.resumeWebhook).not.toHaveBeenCalled();
+    expect(h.store.completeResume).toHaveBeenCalledWith({
+      expected: active,
+      providerConnectionId: CONNECTION,
+      resumeTransitionId: CAMPAIGN,
+    });
+  });
+
+  it("consumes an offered transition after a crash left the stored subscription active", async () => {
+    const active = subscription();
+    const h = recoveryHarness(active, CAMPAIGN);
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook(),
+    });
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "active", reasonCode: null });
+    expect(h.provider.resumeWebhook).not.toHaveBeenCalled();
+    expect(h.store.completeResume).toHaveBeenCalledWith({
+      expected: active,
+      providerConnectionId: CONNECTION,
+      resumeTransitionId: CAMPAIGN,
+    });
+  });
+
+  it("raises durable work when initial create is confirmed but adoption conflicts", async () => {
+    const h = recoveryHarness();
+    vi.mocked(h.provider.listWebhooks).mockResolvedValue({
+      outcome: "accepted",
+      value: { items: [], nextCursor: null, pagination: "exhausted" },
+    });
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook(),
+    });
+    vi.mocked(h.store.adopt).mockResolvedValue("conflict");
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({
+      outcome: "action_required",
+      reasonCode: "subscription_conflict",
+    });
+    expect(h.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: CONNECTION }),
+    );
+  });
+
+  it("raises durable work when resume is confirmed but transition consumption conflicts", async () => {
+    const h = recoveryHarness(
+      subscription({ lifecycle: "disabled" }),
+      CAMPAIGN,
+    );
+    vi.mocked(h.provider.readWebhook)
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: webhook({ lifecycle: "disabled" }),
+      })
+      .mockResolvedValueOnce({ outcome: "accepted", value: webhook() });
+    vi.mocked(h.store.completeResume).mockResolvedValue("conflict");
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({
+      outcome: "action_required",
+      reasonCode: "subscription_conflict",
+    });
+    expect(h.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: CONNECTION }),
+    );
+  });
+
+  it("fails closed when callback-origin drift conflicts with durable create intent", async () => {
+    const original = recoveryHarness();
+    const drifted = recoveryHarness();
+    for (const h of [original, drifted]) {
+      vi.mocked(h.provider.listWebhooks).mockResolvedValue({
+        outcome: "accepted",
+        value: { items: [], nextCursor: null, pagination: "exhausted" },
+      });
+      vi.mocked(h.idempotency.claim).mockResolvedValue({
+        outcome: "fingerprint_conflict",
+      });
+    }
+
+    const originalResult = await ensureSendingWebhookSubscription(
+      {
+        alerts: original.alerts,
+        idempotency: original.idempotency,
+        provider: original.provider,
+        store: original.store,
+      },
+      original.request,
+    );
+    const driftedResult = await ensureSendingWebhookSubscription(
+      {
+        alerts: drifted.alerts,
+        idempotency: drifted.idempotency,
+        provider: drifted.provider,
+        store: drifted.store,
+      },
+      {
+        ...drifted.request,
+        targetUrl:
+          "https://replacement.example.invalid/api/webhooks/instantly/public-id",
+      },
+    );
+
+    expect(originalResult).toEqual({
+      outcome: "action_required",
+      reasonCode: "fingerprint_conflict",
+    });
+    expect(driftedResult).toEqual(originalResult);
+    const originalClaim = vi.mocked(original.idempotency.claim).mock
+      .calls[0]?.[0];
+    const driftedClaim = vi.mocked(drifted.idempotency.claim).mock
+      .calls[0]?.[0];
+    expect(originalClaim?.idempotencyKey).toBe(
+      `v1|instantly_webhook_create|${CONNECTION}`,
+    );
+    expect(driftedClaim?.idempotencyKey).toBe(originalClaim?.idempotencyKey);
+    expect(driftedClaim?.requestFingerprint).not.toBe(
+      originalClaim?.requestFingerprint,
+    );
+    expect(original.provider.createWebhook).not.toHaveBeenCalled();
+    expect(drifted.provider.createWebhook).not.toHaveBeenCalled();
+    expect(drifted.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: CONNECTION }),
+    );
+  });
+
+  it("composes no provider call when credentials are unavailable", async () => {
+    const h = recoveryHarness();
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: null,
+          store: h.store,
+        },
+        { ...h.request, bearerSecret: null },
+      ),
+    ).resolves.toEqual({
+      outcome: "incomplete",
+      reasonCode: "provider_not_configured",
+    });
+    expect(h.store.load).not.toHaveBeenCalled();
   });
 });

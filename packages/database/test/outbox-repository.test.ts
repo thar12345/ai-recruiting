@@ -279,6 +279,7 @@ describe("operator alert repository", () => {
 
   it.each([
     "outbox_event",
+    "provider_connection",
     "provider_effect",
     "sending_domain",
     "sending_inbox",

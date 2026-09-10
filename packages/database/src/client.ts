@@ -54,6 +54,7 @@ import type {
   SendingMailHistoryStore,
   SendingSyncStore,
   SendingWebhookDeliveryHealthStore,
+  SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionStore,
   StrategyAgentCommandStore,
   StrategyAgentProposalCommandStore,
@@ -258,7 +259,7 @@ export interface Database
     SendingHistoryCursorStore,
     SendingMailHistoryStore,
     ProvisionalSendPort,
-    SendingWebhookSubscriptionStore,
+    Partial<SendingWebhookRecoveryStore>,
     SendingWebhookDeliveryHealthStore,
     OutboundEvidenceAcknowledgementPort,
     SendingOutboundEvidenceMaintenanceStore,
@@ -1258,6 +1259,20 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingHistory.commitPage(...arguments_);
+    },
+    listConnections: async (
+      ...arguments_: Parameters<SendingWebhookRecoveryStore["listConnections"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhookState.listConnections(...arguments_);
+    },
+    completeResume: async (
+      ...arguments_: Parameters<SendingWebhookRecoveryStore["completeResume"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhookState.completeResume(...arguments_);
     },
     adopt: async (
       ...arguments_: Parameters<SendingWebhookSubscriptionStore["adopt"]>

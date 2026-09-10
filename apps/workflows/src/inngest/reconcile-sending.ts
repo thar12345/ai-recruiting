@@ -4,6 +4,9 @@ import { cron, type Inngest } from "inngest";
 
 import {
   recoverReplyHandoffs,
+  ensureSendingWebhookSubscription,
+  type OperatorAlertPort,
+  type ProviderIdempotencyPort,
   reconcileSendingHistory,
   type ReconcileSendingHistorySummary,
   type RecoverReplyHandoffsResult,
@@ -11,9 +14,11 @@ import {
   type SendingHistoryCursorStore,
   type SendingHistoryPageProcessor,
   type SendingHistoryResourceKind,
+  type SendingWebhookRecoveryStore,
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
+import type { SendingWebhookRecoveryRuntime } from "../lib/sending-history";
 
 const reconcileRequestedTrigger = Object.freeze({
   event: "provena/sending.reconcile.requested.v1",
@@ -26,6 +31,11 @@ const overlapMilliseconds = 15 * 60_000;
 const pageSize = 100;
 
 export type ReconcileSendingDatabase = SendingHistoryCursorStore;
+export type ReconcileSendingWebhookPorts = Readonly<{
+  alerts: OperatorAlertPort;
+  idempotency: ProviderIdempotencyPort;
+  store: SendingWebhookRecoveryStore;
+}>;
 export type ReconcileSendingRecoveryDatabase = ReplyHandoffRecoveryStorePort;
 
 export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
@@ -58,6 +68,8 @@ export function createReconcileSending(
   > | null,
   recoveryDatabase: ReconcileSendingRecoveryDatabase | null,
   dependencies: ReconcileSendingDependencies = productionDependencies,
+  webhookRuntime: SendingWebhookRecoveryRuntime | null = null,
+  webhookPorts: ReconcileSendingWebhookPorts | null = null,
 ) {
   return inngest.createFunction(
     {
@@ -68,6 +80,39 @@ export function createReconcileSending(
       triggers: [reconcileRequestedTrigger, cron("*/5 * * * *")],
     },
     async ({ step }) => {
+      const webhookSummary = await step.run(
+        "ensure-instantly-webhooks",
+        async () => {
+          if (webhookRuntime === null || webhookPorts === null) {
+            return Object.freeze({ examined: 0, incomplete: true });
+          }
+          const candidates = await webhookPorts.store.listConnections(100);
+          let incomplete = false;
+          for (const candidate of candidates) {
+            const result = await ensureSendingWebhookSubscription(
+              {
+                alerts: webhookPorts.alerts,
+                idempotency: webhookPorts.idempotency,
+                provider: webhookRuntime.provider,
+                store: webhookPorts.store,
+              },
+              {
+                bearerSecret: webhookRuntime.bearerSecret,
+                candidate,
+                correlationId: dependencies.token(),
+                maxPages: 10,
+                now: dependencies.now(),
+                pageSize: 100,
+                targetUrl: `${webhookRuntime.workflowsOrigin}/api/webhooks/instantly/${candidate.publicId}`,
+              },
+            );
+            if (result.outcome === "incomplete" || result.outcome === "retry") {
+              incomplete = true;
+            }
+          }
+          return Object.freeze({ examined: candidates.length, incomplete });
+        },
+      );
       const replyHandoffs = await step.run(
         "recover-pending-reply-handoffs",
         async (): Promise<RecoverReplyHandoffsResult> =>
@@ -108,6 +153,8 @@ export function createReconcileSending(
             reply_handoffs_queued_count: replyHandoffs.queued,
             reply_handoffs_scanned_count: replyHandoffs.scanned,
             resources_claimed_count: summary.resourcesClaimed,
+            webhook_connection_count: webhookSummary.examined,
+            webhook_incomplete: webhookSummary.incomplete,
           },
           "reconcile_sending_completed",
         );

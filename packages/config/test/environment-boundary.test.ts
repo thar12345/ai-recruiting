@@ -82,7 +82,7 @@ describe("deployment environment boundaries", () => {
     expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
   });
 
-  it.each(["DATABASE_URL", "WORKFLOWS_ORIGIN", "WORKFLOWS_INTERNAL_BASE_URL"])(
+  it.each(["DATABASE_URL", "WORKFLOWS_INTERNAL_BASE_URL"])(
     "rejects web-only %s from hosted workflows",
     (name) => {
       expect(() =>
@@ -90,6 +90,15 @@ describe("deployment environment boundaries", () => {
       ).toThrow(name);
     },
   );
+
+  it("allows the public workflows origin on both server boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["WORKFLOWS_ORIGIN"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", ["WORKFLOWS_ORIGIN"]),
+    ).not.toThrow();
+  });
 
   it("allows the shared internal service token on both hosted sides", () => {
     expect(() =>
