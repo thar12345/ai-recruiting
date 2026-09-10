@@ -335,6 +335,12 @@ select is(
     select pg_catalog.array_agg(claim_row.event_type order by claim_row.event_type)
     from claims as claim_row
     where claim_row.token = '00000000-0000-4000-8000-000000002101'
+      and claim_row.id in (
+        '00000000-0000-4000-8000-000000002051'::uuid,
+        '00000000-0000-4000-8000-000000002061'::uuid,
+        '00000000-0000-4000-8000-000000002081'::uuid,
+        (select setup_row.outbox_event_id from sending_setup as setup_row)
+      )
   ),
   array[
     'provena/company-brain.generate.requested.v1',
@@ -342,20 +348,25 @@ select is(
     'provena/role-brain.generate.requested.v1',
     'provena/role-sending.setup.requested.v1'
   ]::text[],
-  'one claim against the registry returns role-sending, Company Brain, Role Brain, and reclaimed rows together'
+  'one claim against the registry returns the four exact fixture rows together even when migration backfill also queued work'
 );
 
 select is(
   (
     select pg_catalog.count(*)::integer
+      = (
+        select pg_catalog.count(*)::integer
+        from claims as all_claims
+        where all_claims.token = '00000000-0000-4000-8000-000000002101'
+      )
     from claims as claim_row
     where claim_row.token = '00000000-0000-4000-8000-000000002101'
       and claim_row.returned_claim_token = '00000000-0000-4000-8000-000000002101'
       and claim_row.lease_expires_at
         = pg_catalog.transaction_timestamp() + interval '300 seconds'
   ),
-  4,
-  'every claimed row returns the caller token and a five-minute lease'
+  true,
+  'every claimed row, including migration-backfilled work, returns the caller token and a five-minute lease'
 );
 
 select is(
