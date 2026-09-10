@@ -12,6 +12,12 @@ The product composition and copy decisions remain signed off. Technical
 clarifications on 2026-09-06 below align retry eligibility, replay and incomplete
 cost evidence with the accepted [revision-4 architecture](./architecture.md).
 
+**Truthfulness correction — 2026-09-10.** A disconnected Crust probe records
+connection and audit evidence but creates no durable operator-notification task.
+SE5 therefore names the automatic connection retry instead of claiming that
+Provena has notified somebody. This changes no connection state or recovery
+behavior.
+
 **No new routes, one new card, no dialogs.** Enrichment is plumbing (PRD §3.4:
 "the CPL never touches any of this"), so almost everything it shows is a string
 another card renders. This document is short on purpose.
@@ -55,8 +61,9 @@ Instantly one, with the same anatomy and nothing added to it:
 - `CardContent` = the shipped `ConnectionHealth` body in the shipped order:
   `notConfigured` paragraph when `pending`; `Alert variant="warning"` with the
   reason when `degraded`; `Alert variant="destructive"` with the reason plus
-  `notified` when `disconnected`; then the `lastChecked {date}` / `neverChecked`
-  line. Reasons come from `reasonKeys` → `reasons.{notConfigured|rateLimited|transient|unauthorized|unknown}`;
+  an actionable connection-retry instruction when `disconnected`; then the
+  `lastChecked {date}` / `neverChecked` line. Reasons come from `reasonKeys` →
+  `reasons.{notConfigured|rateLimited|transient|unauthorized|unknown}`;
   this slice adds two keys, `reasons.notEntitled` and `reasons.creditsExhausted`,
   and maps its codes onto the five.
 - Where Instantly renders its _Mailboxes_ `h2` (`type-section-title`) and
@@ -67,14 +74,14 @@ disconnected red, unavailable muted. No state overrides them (audit E1). The
 card reads `provider_connections` for `crust` through a protected read
 (requirements K5) and never shows an address, a URL, a name or the key.
 
-| Id  | State                       | Badge (`statuses.*`) | Body, in the shipped order                                                                                                                                                                                                                                                                                       |
-| --- | --------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SE1 | Not configured (no row)     | Not configured       | `notConfigured`: _Provena has not connected this provider yet._ No action; the key is an environment setting, not a form.                                                                                                                                                                                        |
-| SE2 | Connected                   | Connected            | `lastChecked`: _Last checked {date}._ Then the figures block (§B) with its credits line: _{n} credits remaining_ when the provider reports one, otherwise _Credits not reported_.                                                                                                                                |
-| SE3 | Endpoint disabled           | Degraded             | Warning alert, `reasons.notEntitled`: _Contact enrichment isn't enabled on the account. Ask Crust Data to enable it for `/person/contact/enrich`; publishing still works, and each published member shows "Enrichment failed · Contact enrichment isn't enabled on the account" until then._ Then `lastChecked`. |
-| SE4 | Account issue during a run  | Degraded             | Warning alert with one reason line from the closed list below, then _Retry the batch from the Role's Outreach tab once this is fixed._ Then `lastChecked`. Appears the moment the failure is observed (E13), not on the next probe.                                                                              |
-| SE5 | Disconnected (probe failed) | Disconnected         | Destructive alert: one of `reasons.unauthorized` / `reasons.transient` / `reasons.rateLimited` / `reasons.notConfigured`, followed by `notified`: _Provena has been notified._ Then `lastChecked`.                                                                                                               |
-| SE6 | Status unavailable          | Status unavailable   | `unavailable`: _Connection status is temporarily unavailable. Try again._ The read failed; nothing is inferred.                                                                                                                                                                                                  |
+| Id  | State                       | Badge (`statuses.*`) | Body, in the shipped order                                                                                                                                                                                                                                                                                                                      |
+| --- | --------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SE1 | Not configured (no row)     | Not configured       | `notConfigured`: _Provena has not connected this provider yet._ No action; the key is an environment setting, not a form.                                                                                                                                                                                                                       |
+| SE2 | Connected                   | Connected            | `lastChecked`: _Last checked {date}._ Then the figures block (§B) with its credits line: _{n} credits remaining_ when the provider reports one, otherwise _Credits not reported_.                                                                                                                                                               |
+| SE3 | Endpoint disabled           | Degraded             | Warning alert, `reasons.notEntitled`: _Contact enrichment isn't enabled on the account. Ask Crust Data to enable it for `/person/contact/enrich`; publishing still works, and each published member shows "Enrichment failed · Contact enrichment isn't enabled on the account" until then._ Then `lastChecked`.                                |
+| SE4 | Account issue during a run  | Degraded             | Warning alert with one reason line from the closed list below, then _Retry the batch from the Role's Outreach tab once this is fixed._ Then `lastChecked`. Appears the moment the failure is observed (E13), not on the next probe.                                                                                                             |
+| SE5 | Disconnected (probe failed) | Disconnected         | Destructive alert: one of `reasons.unauthorized` / `reasons.transient` / `reasons.rateLimited` / `reasons.notConfigured`, followed by: _Check the provider configuration. Provena will retry this connection automatically._ Then `lastChecked`. This does not claim a durable operator notification that the connection probe does not create. |
+| SE6 | Status unavailable          | Status unavailable   | `unavailable`: _Connection status is temporarily unavailable. Try again._ The read failed; nothing is inferred.                                                                                                                                                                                                                                 |
 
 **The closed reason lines for SE3/SE4**, one per account-level code in
 requirements V1-OUT-58/66, verbatim intent, each mapped in `reasonKeys`:
