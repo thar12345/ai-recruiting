@@ -577,6 +577,9 @@ immutable metadata; the transaction rechecks the full eligible membership and
 normalized LinkedIn URL set. A repeated key returns the original result, and an
 unknown commit keeps the same request identity. Members export history shares the
 read snapshot; awaiting/exported LinkedIn ordering happens before pagination.
+Each exported member row carries the exact latest valid export selected by
+creation time and stable ID, so its Download export action reaches the same
+authenticated, Role-scoped immutable artifact route as export history.
 Campaign, batch and one-member export sheets use the guarded export action. The authenticated
 `/roles/[roleId]/outreach/exports/[exportId]` attachment route returns verified
 original bytes with private/no-store headers. The private bucket rejects overwrite,

@@ -58,6 +58,7 @@ const row = {
   linkedinOnlyAt: null,
   batchId: id(40),
   batchConfirmedAt: "2026-09-06T12:00:00Z",
+  exportId: null,
   exportedAt: null,
   otherRoleTitle: null,
 };
@@ -321,6 +322,22 @@ describe("one-handle publication snapshot", () => {
           summary: { ...summary, unexportedLinkedinOnlyCount: value },
         },
         base[1],
+      ]);
+
+      await expect(port.loadCampaignMembersSnapshot(query)).resolves.toEqual({
+        outcome: "unavailable",
+      });
+    },
+  );
+  it.each([
+    { exportId: id(50), exportedAt: null },
+    { exportId: null, exportedAt: "2026-09-07T12:00:00Z" },
+  ])(
+    "fails closed for incoherent exact export lineage: %j",
+    async (lineage) => {
+      const { port } = setup([
+        base[0],
+        { outcome: "loaded", row: { ...row, ...lineage }, summary: null },
       ]);
 
       await expect(port.loadCampaignMembersSnapshot(query)).resolves.toEqual({

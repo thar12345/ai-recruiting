@@ -67,6 +67,7 @@ export type MemberView = Readonly<{
   failureReason: EnrichmentFailureReason | null;
   failureAttempts: number;
   missReason: EnrichmentMissReason | null;
+  exportId: string | null;
   exportedAt: string | null;
 }>;
 export type MembersBatchView = Readonly<{
@@ -218,6 +219,7 @@ export function toMembersView(
         projection.bucket === "linkedin_only"
           ? (member?.missReason ?? null)
           : null,
+      exportId: row.exportId,
       exportedAt: row.exportedAt?.toISOString() ?? null,
     };
   });

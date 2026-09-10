@@ -819,6 +819,7 @@ describe("Enrichment's words on the row", () => {
       failureReason: null,
       failureAttempts: 0,
       missReason: null,
+      exportId: null,
       exportedAt: null,
       ...overrides,
     };

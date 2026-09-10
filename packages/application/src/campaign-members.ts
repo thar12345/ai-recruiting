@@ -25,6 +25,8 @@ export type CampaignMemberRow = CampaignMembershipState &
     linkedinOnlyAt: Date | null;
     batchId: string;
     batchConfirmedAt: Date;
+    /** Latest exact committed HeyReach export by created time and stable ID. */
+    exportId: string | null;
     exportedAt: Date | null;
     otherRoleTitle: string | null;
   }>;
