@@ -31,12 +31,15 @@ print or test provider credentials during provider-free work.
   The ordinary repository checkout contains unrelated/stale work and must not be
   reset or used as a merge source.
 - Branch: `feat/live-local-outreach-acceptance`, based on the merge of #386.
+- Pull request: [#387](https://github.com/provena-eng/provena-os/pull/387),
+  `Add guarded live outreach activation foundation`.
 - PR [#386](https://github.com/provena-eng/provena-os/pull/386) merged at
   `0bc3ebe7de8fd592ee60be74749d8a86b92566c5` after exact-head Verify and
   Database both passed on `698b656e5f2a1348b1a3eeb6b337cbc89d5dad58`.
 - The `main` push CI and Database runs for `0bc3ebe7` were still in progress at
   this update with no failing step; refresh them before relying on that state.
-- The current branch contains uncommitted live-local safety work. Always inspect
+- The first live-local safety slice was committed at
+  `3fd5b0e6c6c012e9188c37d3500c78e504cf1977` and pushed as #387. Always inspect
   `git status`, the diff and GitHub rather than trusting a recorded local SHA.
 - PRs #369 and #379–#386 were merged under the exact-head gate.
 - GitHub CLI authentication was verified as the intended repository owner.
@@ -78,7 +81,7 @@ sequence/campaign setup and sends only to controlled test inboxes. Shivam owns
 production Sourcing/Review Queue and will provide the real Ready Pool contract;
 do not absorb that lane.
 
-The current uncommitted slice adds exact-`1`, default-off
+PR #387 adds exact-`1`, default-off
 `CONTACT_ENRICHMENT_ENABLED`. The Crust key alone may perform bounded account
 discovery but cannot select the paid member adapter. Hosted workflows forward
 and report the nonsecret gate without activating it. It also adds provider-inert
@@ -141,13 +144,14 @@ is also not durable evidence until it is committed.
    diff on `feat/live-local-outreach-acceptance`.
 2. Refresh the `main` push checks for merge `0bc3ebe7`; investigate only a real
    terminal failure.
-3. Obtain an independent no-findings review of the exact current diff. Address
-   findings, then rerun the affected tests and full `pnpm check` if bytes change.
+3. Refresh #387. Independent review findings were addressed before push; resolve
+   any new PR comments and require exact-head Verify and Database checks.
 4. Confirm the local preview/snapshot grants zero provider authority and that
    hosted CE forwarding remains default-off. Do not claim it enables the live
    run.
-5. Fetch `origin/main`; integrate it without force if it moved. Commit, push and
-   open a focused PR. Merge only after exact-head Verify and Database pass.
+5. Fetch `origin/main`; integrate it without force if it moved. Merge #387 only
+   after exact-head Verify and Database pass, then verify the resulting `main`
+   push gates.
 6. Next, implement a signed, short-lived, server-configured live-local permit and
    exact one-shot workers. Required claims include run/database/Company/Role/
    Campaign/mailbox identity, the three-person and recipient allowlists, expiry,
