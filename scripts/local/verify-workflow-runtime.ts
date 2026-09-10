@@ -1000,8 +1000,14 @@ async function openProviderReconcileFixture() {
             and discovery_token_limit_rpm is null and cooldown_until is null
             and (last_endpoint is null or last_endpoint='discovery')
             and next_allowed_at<=clock_timestamp()
-            and not exists(select 1 from app.sourcing_provider_attempts)
-            and not exists(select 1 from app.enrichment_attempts)`);
+            and not exists(
+              select 1 from app.sourcing_endpoint_call_gates
+              where permit_id is not null
+            )
+            and not exists(
+              select 1 from app.enrichment_call_gate
+              where permit_id is not null
+            )`);
           // Health evaluation owns a fair cursor even with no candidates. It
           // belongs to this fixture's newly created connection; remove only
           // that cursor after the workers are quiescent, before its FK parent.

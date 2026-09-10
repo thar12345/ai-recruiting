@@ -52,6 +52,56 @@ function createFixture(): RetryFixture {
   });
 }
 
+async function dispatchUntilPublished(
+  worker: Database,
+  publisher: OutboxEventPublisherPort,
+  publications: Parameters<OutboxEventPublisherPort["publish"]>[0][],
+  eventId: string,
+  workerLabel: string,
+): Promise<Parameters<OutboxEventPublisherPort["publish"]>[0]> {
+  // Browser acceptance retains its product history, including valid A3 work.
+  // Drain that singleton lane through the real dispatcher until this verifier's
+  // exact event is reached instead of assuming it owns the global queue.
+  for (let batch = 0; batch < 100; batch += 1) {
+    const publicationOffset = publications.length;
+    const dispatched = await dispatchCompanyBrainOutboxBatch(
+      { alerts: worker, dispatch: worker, publisher },
+      {
+        batchSize: 50,
+        claimToken: randomUUID(),
+        leaseSeconds: 300,
+        now: new Date(),
+        workerId: `${workerLabel}-${randomUUID()}`,
+      },
+    );
+    const outcome = dispatched.outcomes.find(
+      (candidate) => candidate.eventId === eventId,
+    );
+    const batchPublications = publications.slice(publicationOffset);
+    if (
+      dispatched.outcomes.length === 0 ||
+      batchPublications.length !== dispatched.outcomes.length ||
+      dispatched.outcomes.some(
+        (candidate) =>
+          candidate.outcome !== "published" ||
+          !batchPublications.some(
+            (publication) => publication.externalEventId === candidate.eventId,
+          ),
+      )
+    ) {
+      fail();
+    }
+    if (outcome !== undefined) {
+      const publication = batchPublications.find(
+        (candidate) => candidate.externalEventId === eventId,
+      );
+      if (outcome.outcome !== "published" || publication === undefined) fail();
+      return publication;
+    }
+  }
+  fail();
+}
+
 async function requireReadyTopology(
   runtime: Parameters<typeof verifyLocalSupabaseTopology>[0],
 ): Promise<void> {
@@ -287,20 +337,14 @@ async function exerciseRetryDispatch(
       });
     },
   });
-  const dispatched = await dispatchCompanyBrainOutboxBatch(
-    { alerts: worker, dispatch: worker, publisher },
-    {
-      batchSize: 1,
-      claimToken: randomUUID(),
-      leaseSeconds: 300,
-      now: new Date(),
-      workerId: `local-a3-retry-${randomUUID()}`,
-    },
+  const publication = await dispatchUntilPublished(
+    worker,
+    publisher,
+    publications,
+    requested.recovery.outboxEventId,
+    "local-a3-retry",
   );
-  const publication = publications[0];
   if (
-    dispatched.outcomes.length !== 1 ||
-    dispatched.outcomes[0]?.outcome !== "published" ||
     publication?.externalEventId !== requested.recovery.outboxEventId ||
     publication.envelope.causationId !== fixture.priorOutboxId ||
     publication.envelope.recordId !== requested.recovery.jobId ||
@@ -353,17 +397,13 @@ async function exerciseRetryDispatch(
     idempotencyKey: randomUUID(),
   });
   if (!firstRefresh.ok) fail();
-  const firstRefreshDispatch = await dispatchCompanyBrainOutboxBatch(
-    { alerts: worker, dispatch: worker, publisher },
-    {
-      batchSize: 1,
-      claimToken: randomUUID(),
-      leaseSeconds: 300,
-      now: new Date(),
-      workerId: `local-a3-refresh-${randomUUID()}`,
-    },
+  await dispatchUntilPublished(
+    worker,
+    publisher,
+    publications,
+    firstRefresh.refresh.outboxEventId,
+    "local-a3-refresh",
   );
-  if (firstRefreshDispatch.outcomes[0]?.outcome !== "published") fail();
   const failedRunId = randomUUID();
   await worker.registerCompanyBrainWorkflowRun({
     jobId: firstRefresh.refresh.jobId,
@@ -397,21 +437,16 @@ async function exerciseRetryDispatch(
     idempotencyKey: randomUUID(),
   });
   if (!retriedRefresh.ok) fail();
-  const retryDispatch = await dispatchCompanyBrainOutboxBatch(
-    { alerts: worker, dispatch: worker, publisher },
-    {
-      batchSize: 1,
-      claimToken: randomUUID(),
-      leaseSeconds: 300,
-      now: new Date(),
-      workerId: `local-a3-refresh-retry-${randomUUID()}`,
-    },
+  const retryPublication = await dispatchUntilPublished(
+    worker,
+    publisher,
+    publications,
+    retriedRefresh.refresh.outboxEventId,
+    "local-a3-refresh-retry",
   );
-  const retryPublication = publications.at(-1);
   if (
-    retryDispatch.outcomes[0]?.outcome !== "published" ||
     retryPublication?.envelope.causationId !==
-      firstRefresh.refresh.outboxEventId
+    firstRefresh.refresh.outboxEventId
   ) {
     fail();
   }

@@ -997,6 +997,7 @@ async function clean(
   f: Fixture,
   policy: PolicySnapshot,
   ownsEnrichmentGate: boolean,
+  ownsCrustTokenGate: boolean,
 ) {
   try {
     await owner.query("reset role");
@@ -1144,6 +1145,11 @@ async function clean(
          returning singleton`,
       );
     }
+    if (ownsCrustTokenGate) {
+      await owner.query(
+        "delete from app.crust_token_rate_gate where singleton",
+      );
+    }
     await owner.query("reset role");
     await owner.query("delete from auth.users where id=$1", [f.authId]);
     await owner.query("commit");
@@ -1163,6 +1169,7 @@ async function assertNoResidue(
   const residue = await owner.query<{
     audits: number;
     attempts: number;
+    crustTokenGates: number;
     enrichmentGates: number;
     memberships: number;
     publications: number;
@@ -1175,6 +1182,7 @@ async function assertNoResidue(
            and correlation_id=$5) as audits,
        (select count(*)::integer from app.enrichment_attempts
          where person_id=$2) as attempts,
+       (select count(*)::integer from app.crust_token_rate_gate) as "crustTokenGates",
        (select count(*)::integer from app.enrichment_call_gate) as "enrichmentGates",
        (select count(*)::integer from app.enrichment_work_items
          where person_id=$2) as "workItems",
@@ -1193,6 +1201,7 @@ async function assertNoResidue(
   assert.deepEqual(residue.rows[0], {
     audits: 0,
     attempts: 0,
+    crustTokenGates: 0,
     enrichmentGates: 0,
     workItems: 0,
     memberships: 0,
@@ -1218,6 +1227,7 @@ export async function verifyOutreachProductionJourney() {
   const provider = new FakeSendingProvider();
   let ownerStarted = false;
   let connected = false;
+  let ownsCrustTokenGate = false;
   let ownsEnrichmentGate = false;
   let time: HarnessTime | null = null;
   let web: Database | null = null;
@@ -1233,10 +1243,21 @@ export async function verifyOutreachProductionJourney() {
     await owner.connect();
     connected = true;
     time = await seed(owner, f);
-    const initialGate = await owner.query<{ count: number }>(
-      "select count(*)::integer as count from app.enrichment_call_gate",
+    const initialGates = await owner.query<{
+      crustTokenGates: number;
+      enrichmentGates: number;
+    }>(
+      `select
+         (select count(*)::integer from app.crust_token_rate_gate)
+           as "crustTokenGates",
+         (select count(*)::integer from app.enrichment_call_gate)
+           as "enrichmentGates"`,
     );
-    assert.equal(initialGate.rows[0]?.count, 0);
+    assert.deepEqual(initialGates.rows[0], {
+      crustTokenGates: 0,
+      enrichmentGates: 0,
+    });
+    ownsCrustTokenGate = true;
     ownsEnrichmentGate = true;
     await publicationAndEnrichment(owner, web, worker, f, time.now);
     await launchAndRelease(owner, web, worker, f, provider, time.now);
@@ -1245,7 +1266,13 @@ export async function verifyOutreachProductionJourney() {
     try {
       await Promise.allSettled([web?.close(), worker?.close()]);
       if (connected && time !== null) {
-        await clean(owner, f, time.policy, ownsEnrichmentGate);
+        await clean(
+          owner,
+          f,
+          time.policy,
+          ownsEnrichmentGate,
+          ownsCrustTokenGate,
+        );
         await assertNoResidue(owner, f, time.policy);
       }
     } finally {

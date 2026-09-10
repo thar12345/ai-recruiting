@@ -62,6 +62,8 @@ export async function withSourcingRunCapabilityFixture<T>(
     query_timeout: 10_000,
   });
   let connected = false;
+  let ownsCrustTokenGate = false;
+  let ownsEndpointGates = false;
   let promptLifecycles: {
     id: string;
     activated_at: Date | null;
@@ -71,10 +73,29 @@ export async function withSourcingRunCapabilityFixture<T>(
     await owner.connect();
     connected = true;
     await owner.query("set role provena_migrator");
-    const existing = await owner.query(
-      "select id from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global'",
+    const existing = await owner.query<{
+      connectionCount: number;
+      crustTokenGateCount: number;
+      endpointGateCount: number;
+    }>(
+      `select
+         (select count(*)::integer from app.provider_connections
+          where provider='crust' and scope_type='global' and scope_key='global')
+           as "connectionCount",
+         (select count(*)::integer from app.crust_token_rate_gate)
+           as "crustTokenGateCount",
+         (select count(*)::integer from app.sourcing_endpoint_call_gates)
+           as "endpointGateCount"`,
     );
-    if (existing.rows.length !== 0) failFixture();
+    if (
+      existing.rows[0]?.connectionCount !== 0 ||
+      existing.rows[0].crustTokenGateCount !== 0 ||
+      existing.rows[0].endpointGateCount !== 0
+    ) {
+      failFixture();
+    }
+    ownsCrustTokenGate = true;
+    ownsEndpointGates = true;
     const promptIds = options.scoring
       ? [
           "a5080000-0000-4000-8000-000000000001",
@@ -213,10 +234,30 @@ export async function withSourcingRunCapabilityFixture<T>(
           "delete from app.strategy_indexed_value_checks where provider_connection_id=$1::uuid",
           [connectionId],
         );
+        if (ownsCrustTokenGate) {
+          await owner.query(
+            "delete from app.crust_token_rate_gate where singleton",
+          );
+        }
+        if (ownsEndpointGates) {
+          await owner.query(
+            `delete from app.sourcing_endpoint_call_gates
+             where permit_id is null`,
+          );
+        }
         await owner.query(
           "delete from app.provider_connections where id=$1::uuid",
           [connectionId],
         );
+        const residue = await owner.query<{ count: string }>(
+          `select (
+             (select count(*) from app.provider_connections where id=$1::uuid) +
+             (select count(*) from app.crust_token_rate_gate) +
+             (select count(*) from app.sourcing_endpoint_call_gates)
+           )::text as count`,
+          [connectionId],
+        );
+        if (residue.rows[0]?.count !== "0") failFixture();
         await owner.query("commit");
       } finally {
         await owner.end().catch(() => undefined);

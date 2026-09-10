@@ -4,6 +4,7 @@ import { waitForLandmark } from "./landmarks";
 import {
   createStrategyFixture,
   readStrategyFixtureEvidence,
+  retireStrategyFixturePrompt,
 } from "./strategy-fixture";
 import { settleLatestStrategyJob } from "./strategy-harness-client";
 import {
@@ -22,6 +23,8 @@ const strategy = englishMessages.Product.Role.sourcing.strategy;
 const feedbackReview = englishMessages.Product.Role.sourcing.feedbackReview;
 const sourcing = englishMessages.Product.Role.sourcing.live;
 const surface = englishMessages.Product.Role.sourcing.surface;
+
+test.afterAll(async () => retireStrategyFixturePrompt());
 
 test("activates a prepared Draft, refuses unavailable execution, and reloads a persisted pending Run", async ({
   page,
