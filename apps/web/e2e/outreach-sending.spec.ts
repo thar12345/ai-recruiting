@@ -359,8 +359,13 @@ test.describe("outreach sending setup", () => {
         await page.goto(`/roles/${fixture.roleId}/outreach`);
         await expandSendingSetup(page);
 
+        const campaignMailbox = page
+          .getByRole("listitem")
+          .filter({ hasText: sending.inbox.campaignInbox });
         await expect(
-          page.getByText(fixture.warmedInboxEmail ?? "", { exact: true }),
+          campaignMailbox.getByText(fixture.warmedInboxEmail ?? "", {
+            exact: true,
+          }),
         ).toBeVisible();
         await expect(
           launchGate(page, sending.launch.gates.warmedInbox),

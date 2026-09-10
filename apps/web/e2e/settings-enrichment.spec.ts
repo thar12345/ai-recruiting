@@ -396,8 +396,8 @@ test("keeps Crust account failure readable across widths, themes and enlarged te
             ),
             `${width}px ${theme} text ${scale}: document`,
           ).toBe(true);
-          const controls = await page
-            .locator('[data-slot="card"] button')
+          const controls = await card
+            .locator("button")
             .evaluateAll((elements) =>
               elements
                 .filter((element) => element.getClientRects().length > 0)
