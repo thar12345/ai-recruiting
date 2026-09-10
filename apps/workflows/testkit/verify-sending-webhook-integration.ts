@@ -1072,7 +1072,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         delivery_count: "1",
         execution_status: "cancelled",
         inbox_status: "succeeded",
-        invalid_reason: "hard_bounce",
+        invalid_reason: "bounce",
         membership_status: "blocked",
         selected_contact_method_id: null,
       },
