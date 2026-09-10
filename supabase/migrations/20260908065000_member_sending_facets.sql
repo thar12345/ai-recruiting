@@ -698,9 +698,9 @@ revoke all privileges on function
   private.stop_enrollment(uuid,uuid,uuid,uuid),
   private.resume_enrollment(uuid,uuid,uuid,uuid),
   private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
-  private.resume_mailbox_sends(uuid,uuid,uuid,uuid)
-  ,private.load_sending_connection_summary(uuid,uuid,text)
-  ,private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz)
+  private.resume_mailbox_sends(uuid,uuid,uuid,uuid),
+  private.load_sending_connection_summary(uuid,uuid,text),
+  private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz)
 from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,
   provena_web,provena_worker,provena_backup;
 grant execute on function
@@ -709,11 +709,15 @@ grant execute on function
   private.stop_enrollment(uuid,uuid,uuid,uuid),
   private.resume_enrollment(uuid,uuid,uuid,uuid),
   private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
-  private.resume_mailbox_sends(uuid,uuid,uuid,uuid)
-  ,private.load_sending_connection_summary(uuid,uuid,text)
-  ,private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz)
+  private.resume_mailbox_sends(uuid,uuid,uuid,uuid),
+  private.load_sending_connection_summary(uuid,uuid,text),
+  private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz)
 to provena_web;
 
+-- M13 raises the web deployment floor through the checked WEB_MIN constant.
+-- The database compatibility floor records the oldest still-supported runtime,
+-- so it deliberately stays at M9's 022000 value; M12's worker floor is tracked
+-- independently by WORKER_MIN and must not leak into this global row.
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
 values('20260908065000','20260908022000',null);
 
