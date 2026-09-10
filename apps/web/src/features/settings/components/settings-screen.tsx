@@ -305,7 +305,7 @@ function EnrichmentConnectionCard({
               >
                 <CircleAlertIcon />
                 <AlertDescription>
-                  {reason} {t("notified")}
+                  {reason} {t("crust.retryConnection")}
                 </AlertDescription>
               </Alert>
             ) : null}

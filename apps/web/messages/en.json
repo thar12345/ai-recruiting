@@ -1868,6 +1868,7 @@
         "crust": {
           "name": "Crust Data",
           "description": "Personal-email lookup for published candidates.",
+          "retryConnection": "Check the provider configuration. Provena will retry this connection automatically.",
           "retryBatch": "Retry the batch from the Role's Outreach tab once this is fixed.",
           "figuresTitle": "Verified personal email rate",
           "figuresUnavailable": "Enrichment figures are temporarily unavailable.",
