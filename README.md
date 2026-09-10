@@ -807,9 +807,9 @@ A14 canaries and the A15 live-workflow acceptance run performed paid Company
 Brain requests with synthetic public-grounding and honest-unknown inputs; both
 final cases passed the production application schema, grounding and semantic
 checks. No hosted A3 rollout, provider-account activation, persisted product
-data or Crunchbase integration was performed by these runs. `/companies`
-remains a deterministic, clearly labelled preview; its sample rows do not
-navigate into the persisted detail route.
+data or Crunchbase integration was performed by these runs. `/companies` loads
+active persisted Companies through the protected Company search read, and each
+row links to its persisted detail route.
 The activity column reads Sending's protected `private.load_role_contact_counts`
 projection and fails independently from the rest of the dashboard. The live
 Overview reads persisted intake setup facts rather than treating fixture values
@@ -918,7 +918,7 @@ that this blocked Campaign crossed the SND-20 release gate.
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                          |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression        |
 | `/triage`                          | grouped reply list and thread workspace                    |
-| `/companies`                       | non-navigable deterministic Company preview                |
+| `/companies`                       | live persisted Company listing and detail links            |
 | `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations       |
 | `/settings`                        | live member allowlist + stored provider health evidence    |
 | `/dev/design-system` (development) | colour, typography, and component reference                |

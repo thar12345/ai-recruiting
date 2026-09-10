@@ -8,6 +8,10 @@
 
 **Scope:** provider-free local implementation evidence only
 
+**Integrated candidate:** `integrate/sending-production-final`, submitted as
+PR #386. This record does not claim the candidate is merged or that its current
+exact-head CI and Database checks are green.
+
 The exact PUB-12 delta was subsequently composed without code conflicts onto
 SND-17/SND-19 base `19dfd6a8`. That composition retains SND-17's `073000`
 migration head and web runtime floor. The database results below remain
@@ -46,13 +50,16 @@ component.
 
 ## Evidence still owned outside this local slice
 
-- No CI/PR run link exists because this branch is intentionally unpushed.
-- A fresh independent computer-use walkthrough and sanitized screenshot bundle
-  remains an operator/reviewer task. Playwright keyboard, viewport,
-  reduced-motion and axe assertions passed; this record does not relabel them as
-  computer-use evidence.
+- PR #386 is open. Its required exact-head CI and Database checks must be green
+  before merge; this local record does not claim that result.
+- A fresh provider-free computer-use walkthrough completed against the integrated
+  candidate with synthetic persisted fixtures. It exercised keyboard Stop
+  confirmation and focus return, durable Stop/Resume state after reload, a reply
+  with no invented Triage link, and truthful mailbox-health/default-off Resume
+  presentation. No hosted service or provider was contacted, and no sanitized
+  screenshot bundle is claimed here.
 - Hosted exposure, rollback ownership, real candidate supply, Crust entitlement,
   any HeyReach import and Triage destination remain separately authorized gates.
-- The repository was exercised with Node 25.8.0, which emits the checked engine
-  warning because the repository pins Node 24.19.0. Final CI must use the pinned
-  runtime.
+- The final integrated local matrix used the repository's pinned Node 24.19.0.
+  PR #386's required exact-head checks still must rerun after this documentation
+  reconciliation.

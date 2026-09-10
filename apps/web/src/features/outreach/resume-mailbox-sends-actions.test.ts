@@ -3,11 +3,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  campaignReleaseRuntimeAvailable: true,
   close: vi.fn(),
   createDatabase: vi.fn(),
   revalidatePath: vi.fn(),
   requireActiveMember: vi.fn(),
   resumeMailboxSends: vi.fn(),
+}));
+vi.mock("./campaign-runtime-availability", () => ({
+  get campaignReleaseRuntimeAvailable() {
+    return mocks.campaignReleaseRuntimeAvailable;
+  },
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/config/web-server", () => ({
@@ -38,6 +44,7 @@ function form() {
 describe("resumeMailboxSendsAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.campaignReleaseRuntimeAvailable = true;
     mocks.requireActiveMember.mockResolvedValue(actor);
     mocks.createDatabase.mockReturnValue(mocks);
     mocks.close.mockResolvedValue(undefined);
@@ -85,6 +92,16 @@ describe("resumeMailboxSendsAction", () => {
       resumeMailboxSendsAction(idleResumeMailboxSendsActionState, data),
     ).resolves.toEqual({ status: "error", code: "invalid_request" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("fails closed before opening a database while campaign release is unavailable", async () => {
+    mocks.campaignReleaseRuntimeAvailable = false;
+    await expect(
+      resumeMailboxSendsAction(idleResumeMailboxSendsActionState, form()),
+    ).resolves.toEqual({ status: "error", code: "unavailable" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+    expect(mocks.resumeMailboxSends).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("lets authentication refusal escape without database work", async () => {
