@@ -11,6 +11,7 @@ import {
 } from "@provena/application";
 import {
   campaignMemberEnrichmentRequestedSchema,
+  outboxEventEnvelopeSchema,
   providerCampaignLaunchRequestedEnvelopeSchema,
 } from "@provena/contracts";
 import {
@@ -68,7 +69,7 @@ type PolicySnapshot = Readonly<{
   sendWeekdays: number[];
   windowStartMinute: number;
   windowEndMinute: number;
-  updatedAt: Date;
+  updatedAtMicros: string;
 }>;
 
 type HarnessTime = Readonly<{
@@ -353,13 +354,13 @@ async function seed(owner: Client, f: Fixture): Promise<HarnessTime> {
       sendWeekdays: number[];
       windowStartMinute: number;
       windowEndMinute: number;
-      updatedAt: Date;
+      updatedAtMicros: string;
     }>(
       `select send_time_zone as "sendTimeZone",
         send_weekdays as "sendWeekdays",
         window_start_minute as "windowStartMinute",
         window_end_minute as "windowEndMinute",
-        updated_at as "updatedAt"
+        (extract(epoch from updated_at)*1000000)::bigint::text as "updatedAtMicros"
        from app.sending_policy where id`,
     );
     assert.equal(policies.rows.length, 1);
@@ -650,16 +651,53 @@ async function launchAndRelease(
     expectedLockVersion: null,
   });
   assert.equal(requested.outcome, "launched");
-  const event = await owner.query<{ payload_json: unknown }>(
-    `select payload_json from app.outbox_events
+  const events = await owner.query<{
+    aggregate_id: string;
+    desired_generation: string;
+    outbox_id: string;
+    payload_json: unknown;
+    provider_campaign_id: string;
+    transition_id: string;
+  }>(
+    `select outbox.id::text as outbox_id,outbox.aggregate_id::text as aggregate_id,
+       outbox.payload_json,transition.id::text as transition_id,
+       transition.provider_campaign_id::text as provider_campaign_id,
+       transition.desired_generation::text as desired_generation
+     from app.outbox_events as outbox
+     join app.provider_campaign_transitions as transition
+       on transition.id=outbox.aggregate_id
      where aggregate_type='provider_campaign_transition'
        and event_type='provena/provider-campaign.launch.requested.v1'
-       and payload_json->>'roleId'=$1
-     order by created_at desc limit 1`,
+       and outbox.payload_json->>'roleId'=$1
+     order by outbox.created_at,outbox.id`,
     [f.roleId],
   );
+  assert.equal(events.rows.length, 1);
+  const event = events.rows[0]!;
   const envelope = providerCampaignLaunchRequestedEnvelopeSchema.parse(
-    event.rows[0]?.payload_json,
+    event.payload_json,
+  );
+  assert.deepEqual(
+    {
+      aggregateId: event.aggregate_id,
+      companyId: envelope.companyId,
+      generation: event.desired_generation,
+      outboxEventId: envelope.outboxEventId,
+      providerCampaignId: event.provider_campaign_id,
+      recordId: envelope.recordId,
+      roleId: envelope.roleId,
+      transitionId: event.transition_id,
+    },
+    {
+      aggregateId: event.transition_id,
+      companyId: f.companyId,
+      generation: "1",
+      outboxEventId: event.outbox_id,
+      providerCampaignId: event.provider_campaign_id,
+      recordId: event.transition_id,
+      roleId: f.roleId,
+      transitionId: event.transition_id,
+    },
   );
   const inngest = new (await import("inngest")).Inngest({
     id: "snd19-journey",
@@ -689,32 +727,95 @@ async function launchAndRelease(
   assert.equal(prepared.error, undefined);
   assert.deepEqual(prepared.result, { outcome: "prepared" });
 
-  const controlEvent = await owner.query<{
-    payload_json: unknown;
-    kind: "launch";
+  const providerCampaigns = await owner.query<{
+    campaign_id: string;
+    desired_generation: string;
+    id: string;
+    role_id: string;
+    sending_inbox_id: string;
   }>(
-    `select outbox.payload_json,transition.kind::text as kind
-     from app.outbox_events outbox
-     join app.provider_campaign_transitions transition on transition.id=outbox.aggregate_id
-     where outbox.event_type='provena/provider-command.execute.requested.v1'
-       and transition.role_id=$1 and transition.kind='launch'
-     order by outbox.created_at limit 1`,
+    `select id::text,campaign_id::text,role_id::text,sending_inbox_id::text,
+       desired_generation::text
+     from app.provider_campaigns where role_id=$1 order by id`,
     [f.roleId],
   );
-  assert.equal(controlEvent.rows.length, 1);
-  const row = controlEvent.rows[0]!;
-  const controlEnvelope = row.payload_json as {
-    correlationId: string;
-    outboxEventId: string;
-  };
-  const providerInternal = await owner.query<{ id: string }>(
-    "select id::text from app.provider_campaigns where role_id=$1",
+  assert.deepEqual(providerCampaigns.rows, [
+    {
+      campaign_id: f.campaignId,
+      desired_generation: "1",
+      id: event.provider_campaign_id,
+      role_id: f.roleId,
+      sending_inbox_id: f.sendingInboxId,
+    },
+  ]);
+
+  const controlEvents = await owner.query<{
+    campaign_id: string;
+    desired_generation: string;
+    payload_json: unknown;
+    provider_campaign_id: string;
+    provider_campaign_role_id: string;
+    provider_desired_generation: string;
+    provider_inbox_id: string;
+    kind: "launch";
+    outbox_aggregate_id: string;
+    outbox_id: string;
+    role_id: string;
+    transition_id: string;
+  }>(
+    `select outbox.id::text as outbox_id,
+       outbox.aggregate_id::text as outbox_aggregate_id,outbox.payload_json,
+       transition.id::text as transition_id,transition.kind::text as kind,
+       transition.provider_campaign_id::text as provider_campaign_id,
+       transition.campaign_id::text as campaign_id,
+       transition.role_id::text as role_id,
+       transition.desired_generation::text as desired_generation,
+       provider.role_id::text as provider_campaign_role_id,
+       provider.sending_inbox_id::text as provider_inbox_id,
+       provider.desired_generation::text as provider_desired_generation
+     from app.outbox_events outbox
+     join app.provider_campaign_transitions transition on transition.id=outbox.aggregate_id
+     join app.provider_campaigns provider on provider.id=transition.provider_campaign_id
+     where outbox.event_type='provena/provider-command.execute.requested.v1'
+       and transition.role_id=$1 and transition.kind='launch'
+     order by outbox.created_at,outbox.id`,
     [f.roleId],
+  );
+  assert.equal(controlEvents.rows.length, 1);
+  const row = controlEvents.rows[0]!;
+  const controlEnvelope = outboxEventEnvelopeSchema.parse(row.payload_json);
+  assert.deepEqual(
+    {
+      campaignId: row.campaign_id,
+      desiredGeneration: row.desired_generation,
+      outboxAggregateId: row.outbox_aggregate_id,
+      outboxEventId: controlEnvelope.outboxEventId,
+      providerCampaignId: row.provider_campaign_id,
+      providerCampaignRoleId: row.provider_campaign_role_id,
+      providerDesiredGeneration: row.provider_desired_generation,
+      providerInboxId: row.provider_inbox_id,
+      recordId: controlEnvelope.recordId,
+      roleId: row.role_id,
+      transitionId: row.transition_id,
+    },
+    {
+      campaignId: f.campaignId,
+      desiredGeneration: "1",
+      outboxAggregateId: row.transition_id,
+      outboxEventId: row.outbox_id,
+      providerCampaignId: event.provider_campaign_id,
+      providerCampaignRoleId: f.roleId,
+      providerDesiredGeneration: "1",
+      providerInboxId: f.sendingInboxId,
+      recordId: row.transition_id,
+      roleId: f.roleId,
+      transitionId: event.transition_id,
+    },
   );
   const dayStore = sendingDayAuthorizationStoreFor(worker);
   const request = {
-    providerCampaignId: providerInternal.rows[0]!.id,
-    requestOutboxId: controlEnvelope.outboxEventId,
+    providerCampaignId: row.provider_campaign_id,
+    requestOutboxId: controlEnvelope.outboxEventId!,
     caller: "launch" as const,
     correlationId: controlEnvelope.correlationId,
   };
@@ -885,14 +986,15 @@ async function restorePolicy(owner: Client, policy: PolicySnapshot) {
     await owner.query(
       `update app.sending_policy
           set send_time_zone=$1,send_weekdays=$2::smallint[],
-              window_start_minute=$3,window_end_minute=$4,updated_at=$5
+              window_start_minute=$3,window_end_minute=$4,
+              updated_at=to_timestamp($5::numeric/1000000)
         where id`,
       [
         policy.sendTimeZone,
         policy.sendWeekdays,
         policy.windowStartMinute,
         policy.windowEndMinute,
-        policy.updatedAt,
+        policy.updatedAtMicros,
       ],
     );
     await owner.query("commit");
@@ -903,9 +1005,9 @@ async function restorePolicy(owner: Client, policy: PolicySnapshot) {
 }
 
 async function clean(owner: Client, f: Fixture, policy: PolicySnapshot) {
-  await owner.query("reset role");
-  await owner.query("begin");
   try {
+    await owner.query("reset role");
+    await owner.query("begin");
     await owner.query("set local session_replication_role=replica");
     await owner.query("set local role provena_migrator");
     await owner.query(
@@ -1052,7 +1154,7 @@ async function assertNoResidue(
       send_weekdays as "sendWeekdays",
       window_start_minute as "windowStartMinute",
       window_end_minute as "windowEndMinute",
-      updated_at as "updatedAt"
+      (extract(epoch from updated_at)*1000000)::bigint::text as "updatedAtMicros"
      from app.sending_policy where id`,
   );
   assert.deepEqual(restored.rows[0], policy);
