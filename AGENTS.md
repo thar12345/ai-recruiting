@@ -451,6 +451,10 @@ but never replace the warm-up probe-owned connection status.
 Secret rotation is still inactive: the signed architecture requires a separately
 identified immutable update, while the checked model has no durable secret-version
 identity or rotation command. Do not invent a secret hash as that identity.
+Its database-only steps recover due pending Triage handoffs and, before history,
+at most five durable enrollment Stop/Resume
+liabilities. Candidate failures are isolated and remain recoverable; the older
+standalone recovery cron is not registered.
 The exact outbound evidence acknowledgement port is now durable and
 security-definer-only. Its table is private personal content with backup-only
 direct reads; the hourly bounded redaction worker removes addresses, subject,

@@ -318,6 +318,10 @@ history composition is deliberately inert: provisional attribution discovery
 and inbound content persistence are not yet complete enough to compose, so it claims no
 history work and calls no provider. Its database-only step does recover due
 pending Triage handoffs through the existing durable retry-generation command.
+The same reconciler now owns the bounded enrollment-control recovery sweep
+before history: it processes at most five durable Stop/Resume liabilities per
+run and retains per-candidate failures for a later run. The older one-minute
+recovery function is no longer registered, so there is one scheduled owner.
 The checked database adapter now leases exact
 resource cursors, durably freezes a scan before provider access, checkpoints
 opaque page history, advances a watermark only on exhaustion, and records a

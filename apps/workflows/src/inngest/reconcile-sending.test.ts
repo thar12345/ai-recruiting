@@ -9,6 +9,7 @@ vi.mock("../observability", () => ({
 }));
 
 import type {
+  EnrollmentControlStore,
   OperatorAlertPort,
   ProviderIdempotencyPort,
   SendingHistoryPageProcessor,
@@ -48,6 +49,8 @@ function reconciler() {
     database,
     processors,
     null,
+    null,
+    null,
     { now: () => now, token: () => "token-1" },
   );
 }
@@ -56,6 +59,8 @@ function unavailableReconciler(database: ReconcileSendingDatabase) {
   return createReconcileSending(
     new Inngest({ id: "reconcile-sending-test", isDev: true }),
     database,
+    null,
+    null,
     null,
     null,
     { now: () => now, token: () => "token-1" },
@@ -89,6 +94,10 @@ describe("reconcile-sending-v1", () => {
       pagesCommitted: 0,
       pagesIncomplete: 0,
       rateLimited: false,
+      controlCandidates: 0,
+      controlOperatorRequired: 0,
+      controlProcessed: 0,
+      controlRetries: 0,
       replyHandoffsExhausted: 0,
       replyHandoffsQueued: 0,
       replyHandoffsScanned: 0,
@@ -120,6 +129,8 @@ describe("reconcile-sending-v1", () => {
       database,
       null,
       recovery,
+      null,
+      null,
       { now: () => now, token: () => "token-1" },
     );
 
@@ -143,6 +154,75 @@ describe("reconcile-sending-v1", () => {
       now,
     });
     expect(database.claimNext).not.toHaveBeenCalled();
+  });
+
+  it("recovers bounded controls before history and isolates a failed control", async () => {
+    const order: string[] = [];
+    const database: ReconcileSendingDatabase = {
+      claimNext: vi.fn(async () => {
+        order.push("history");
+        return null;
+      }),
+      settle: vi.fn(),
+    };
+    const controlDatabase = {
+      claimEnrollmentControl: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("synthetic outage"))
+        .mockResolvedValueOnce({ outcome: "already_settled" }),
+      listEnrollmentControlOperatorAttention: vi
+        .fn()
+        .mockResolvedValue([{ transitionId: "operator-transition" }]),
+      listEnrollmentControlRecovery: vi.fn(async () => {
+        order.push("controls");
+        return [
+          { recoveryKind: "process", transitionId: "transition-1" },
+          { recoveryKind: "process", transitionId: "transition-2" },
+        ] as const;
+      }),
+      markEnrollmentControlDispatched: vi.fn(),
+      recordEnrollmentControlFailure: vi.fn(),
+      releaseEnrollmentControlClaim: vi.fn(),
+      settleEnrollmentControl: vi.fn(),
+    } satisfies EnrollmentControlStore;
+    const processor: SendingHistoryPageProcessor = {
+      processPage: vi.fn(),
+    };
+    const function_ = createReconcileSending(
+      new Inngest({ id: "reconcile-sending-test", isDev: true }),
+      database,
+      { attribution: processor, inbound: processor, outbound: processor },
+      null,
+      controlDatabase,
+      {
+        listLeads: vi.fn(),
+        resumeLead: vi.fn(),
+        stopLead: vi.fn(),
+      },
+      { now: () => now, token: () => "token-1" },
+    );
+
+    const result = await inngestCheckpoints({
+      function: function_,
+      events: [
+        { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    }).run();
+
+    expect(result.error).toBeUndefined();
+    expect(order).toEqual(["controls", "history"]);
+    expect(result.result).toMatchObject({
+      controlCandidates: 2,
+      controlOperatorRequired: 1,
+      controlProcessed: 0,
+      controlRetries: 1,
+      endpointCalls: 0,
+    });
+    expect(controlDatabase.listEnrollmentControlRecovery).toHaveBeenCalledWith(
+      5,
+    );
+    expect(controlDatabase.claimEnrollmentControl).toHaveBeenCalledTimes(2);
+    expect(database.claimNext).toHaveBeenCalledTimes(1);
   });
 
   it("claims no cursor when runtime composition is unavailable", async () => {

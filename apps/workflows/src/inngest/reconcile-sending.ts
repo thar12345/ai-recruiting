@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
 import {
+  processEnrollmentControl,
   recoverReplyHandoffs,
   ensureSendingWebhookSubscription,
+  type EnrollmentControlProvider,
+  type EnrollmentControlStore,
   type OperatorAlertPort,
   type ProviderIdempotencyPort,
   reconcileSendingHistory,
@@ -37,12 +40,17 @@ export type ReconcileSendingWebhookPorts = Readonly<{
   store: SendingWebhookRecoveryStore;
 }>;
 export type ReconcileSendingRecoveryDatabase = ReplyHandoffRecoveryStorePort;
+export type ReconcileSendingControlDatabase = EnrollmentControlStore;
 
 export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
   Readonly<{
     replyHandoffsExhausted: number;
     replyHandoffsQueued: number;
     replyHandoffsScanned: number;
+    controlCandidates: number;
+    controlOperatorRequired: number;
+    controlProcessed: number;
+    controlRetries: number;
   }>;
 
 export interface ReconcileSendingDependencies {
@@ -67,6 +75,8 @@ export function createReconcileSending(
     Record<SendingHistoryResourceKind, SendingHistoryPageProcessor>
   > | null,
   recoveryDatabase: ReconcileSendingRecoveryDatabase | null,
+  controlDatabase: ReconcileSendingControlDatabase | null,
+  controlProvider: EnrollmentControlProvider | null,
   dependencies: ReconcileSendingDependencies = productionDependencies,
   webhookRuntime: SendingWebhookRecoveryRuntime | null = null,
   webhookPorts: ReconcileSendingWebhookPorts | null = null,
@@ -113,6 +123,69 @@ export function createReconcileSending(
           return Object.freeze({ examined: candidates.length, incomplete });
         },
       );
+      const runStartedAt = dependencies.now().valueOf();
+      // M11's transition is the durable safety intent. Recover it before any
+      // history work, but isolate every bounded candidate so one unavailable
+      // provider read cannot starve the oldest history resource indefinitely.
+      const controls = await step.run(
+        "recover-enrollment-controls",
+        async () => {
+          let candidates = 0;
+          let operatorRequired = 0;
+          let processed = 0;
+          let retries = 0;
+          if (controlDatabase === null)
+            return { candidates, operatorRequired, processed, retries };
+
+          try {
+            operatorRequired = (
+              await controlDatabase.listEnrollmentControlOperatorAttention(25)
+            ).length;
+          } catch {
+            retries += 1;
+          }
+
+          let recovery: Awaited<
+            ReturnType<EnrollmentControlStore["listEnrollmentControlRecovery"]>
+          > = [];
+          try {
+            // Five controls fit inside the reconciler's 200-second budget even
+            // when each provider read spends its complete thirty-second bound.
+            recovery = await controlDatabase.listEnrollmentControlRecovery(5);
+            candidates = recovery.length;
+          } catch {
+            retries += 1;
+          }
+
+          for (const candidate of recovery) {
+            try {
+              const result = await processEnrollmentControl(
+                {
+                  clock: { now: dependencies.now },
+                  provider: controlProvider,
+                  store: controlDatabase,
+                },
+                {
+                  claimToken: dependencies.token(),
+                  effectToken: dependencies.token(),
+                  now: dependencies.now(),
+                  transitionId: candidate.transitionId,
+                  workerId: "reconcile-sending-v1",
+                },
+              );
+              if (result.outcome === "settled") processed += 1;
+              else if (
+                result.outcome === "retry" ||
+                result.outcome === "unavailable"
+              )
+                retries += 1;
+            } catch {
+              retries += 1;
+            }
+          }
+          return { candidates, operatorRequired, processed, retries };
+        },
+      );
       const replyHandoffs = await step.run(
         "recover-pending-reply-handoffs",
         async (): Promise<RecoverReplyHandoffsResult> =>
@@ -122,13 +195,24 @@ export function createReconcileSending(
                 now: dependencies.now(),
               }),
       );
+      const elapsedMilliseconds = Math.max(
+        0,
+        dependencies.now().valueOf() - runStartedAt,
+      );
+      const remainingBudgetMilliseconds = Math.max(
+        0,
+        runBudgetMilliseconds - elapsedMilliseconds,
+      );
       const summary = await step.run(
         "reconcile-complete-history",
         async (): Promise<ReconcileSendingHistorySummary> =>
           reconcileSendingHistory(
-            { processors, store: database },
             {
-              deadlineMs: runBudgetMilliseconds,
+              processors: remainingBudgetMilliseconds === 0 ? null : processors,
+              store: database,
+            },
+            {
+              deadlineMs: Math.max(1, remainingBudgetMilliseconds),
               emailEndpointBudget,
               leaseSeconds,
               now: dependencies.now,
@@ -152,6 +236,10 @@ export function createReconcileSending(
             reply_handoffs_exhausted_count: replyHandoffs.exhausted,
             reply_handoffs_queued_count: replyHandoffs.queued,
             reply_handoffs_scanned_count: replyHandoffs.scanned,
+            control_candidates_count: controls.candidates,
+            control_operator_required_count: controls.operatorRequired,
+            control_processed_count: controls.processed,
+            control_retry_count: controls.retries,
             resources_claimed_count: summary.resourcesClaimed,
             webhook_connection_count: webhookSummary.examined,
             webhook_incomplete: webhookSummary.incomplete,
@@ -165,6 +253,10 @@ export function createReconcileSending(
         replyHandoffsExhausted: replyHandoffs.exhausted,
         replyHandoffsQueued: replyHandoffs.queued,
         replyHandoffsScanned: replyHandoffs.scanned,
+        controlCandidates: controls.candidates,
+        controlOperatorRequired: controls.operatorRequired,
+        controlProcessed: controls.processed,
+        controlRetries: controls.retries,
       }) satisfies ReconcileSendingSummary;
     },
   );

@@ -54,7 +54,6 @@ import {
   createRenewSendingDays,
 } from "../../../inngest/provider-campaign-control";
 import { createStopEnrollment } from "../../../inngest/stop-enrollment";
-import { createRecoverEnrollmentControls } from "../../../inngest/recover-enrollment-controls";
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
@@ -165,6 +164,8 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           null,
           database,
+          database,
+          sendingEnrollmentControl,
           undefined,
           sendingWebhookRecovery,
           {
@@ -187,11 +188,6 @@ function createHandlers(config: WorkflowsConfig) {
           sendingReleaseCampaign,
         ),
         createStopEnrollment(client, database, sendingEnrollmentControl),
-        createRecoverEnrollmentControls(
-          client,
-          database,
-          sendingEnrollmentControl,
-        ),
         createProcessWebhookInbox(client, database),
         createRedactWebhookPayloads(client, database),
         createProviderCampaignControl(client, sendingDayControl),

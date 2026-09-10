@@ -99,7 +99,6 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
-    ["recover-enrollment-controls-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],

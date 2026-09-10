@@ -5,13 +5,17 @@
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 `reconcile-sending-v1` is registered on its five-minute/event schedule but is
-deliberately composed with an unavailable cursor store and no provider
-processors until SND-15's protected candidate and attribution repositories land.
+deliberately composed with its durable cursor store but no provider processors
+until SND-15's complete candidate and attribution composition lands.
 Concrete bounded mail-page and outbound-attribution processors plus read-only
 subscription inspection are checked but not wired into the route. Its separate
 database-only step recovers due pending Triage handoffs through SND-14's durable
-generation contract; it otherwise claims no history work and makes no provider
-call.
+generation contract. Before that step it processes at most five durable
+enrollment Stop/Resume liabilities, isolating a failed candidate so history can
+still run. `recover-enrollment-controls-v1` remains testable source but is no
+longer separately registered; the five-minute reconciler is the sole scheduled
+owner. With no history processors it claims no history work, and with no
+Instantly key its control provider remains unavailable.
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
@@ -152,7 +156,7 @@ The exact registered function IDs are:
   `respond-to-strategy-message-v1-failure`
 - `enqueue-due-company-brain-refreshes-v1`
 - `reconcile-provider-v1`
-- `reconcile-sending-v1` (registered fail-closed; no cursor repository or provider processors)
+- `reconcile-sending-v1` (registered; controls recover, history provider processors remain fail-closed)
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
@@ -161,7 +165,6 @@ The exact registered function IDs are:
 - `join-ready-sending-mailboxes-v1`
 - `release-sends-v1`
 - `stop-enrollment-v1`
-- `recover-enrollment-controls-v1`
 - `process-webhook-inbox-v1`
 - `redact-webhook-payloads-v1`
 - `execute-provider-command-v1`
