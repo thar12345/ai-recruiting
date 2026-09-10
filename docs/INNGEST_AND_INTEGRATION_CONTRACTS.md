@@ -674,6 +674,21 @@ Enrich keeps its independent permission mapping. The normalizer accepts current
 Search photos from `basic_profile`, retains older receipt support, and preserves
 the stable snapshot evidence ID. Stored requests and receipts are not rewritten.
 
+The Search normalizer also handles the wire formats observed in the selected
+account on September 10, 2026: positive numeric position IDs become canonical
+strings (zero means unavailable), employment timestamps retain their calendar date, and numeric education
+years retain year precision. Blank optional text and URLs become absent evidence;
+line breaks and tabs in professional text become spaces. An employer ID of zero
+is unknown, while a Person ID of zero still fails identity validation. Returned
+employer `professional_network_id` maps to the existing employer evidence field.
+Blank industry entries are omitted. Bare company domains become HTTPS links;
+company websites otherwise preserve HTTP or HTTPS without credentials. Profile and
+image URLs retain their HTTPS requirement. Other protocols, malformed dates,
+unsafe numeric IDs and unexpected value types still quarantine the affected row.
+A retained 100-profile real Search response passed normalization after these
+changes; regression fixtures use synthetic identities and content with those
+observed shapes. Rejected raw profiles are not retained by the product, and an
+already-completed all-quarantined receipt cannot be repaired by event replay.
 Strategy capability contexts preserve finite, nonnegative fractional credit
 balances exactly, matching account discovery and the existing SQL validator.
 Rate limits remain integers. A fractional balance after a per-profile charge
