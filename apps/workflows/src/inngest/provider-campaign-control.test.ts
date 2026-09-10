@@ -36,6 +36,10 @@ const transitionId = testUuid(0x5703);
 const outboxEventId = testUuid(0x5704);
 const correlationId = testUuid(0x5705);
 const now = new Date("2026-09-14T15:00:00.000Z");
+const continuation = {
+  fence: { effectToken: testUuid(0x5710) },
+  intent: { requestId: testUuid(0x5711) },
+} as never;
 const event = {
   data: {
     candidacyId: null,
@@ -56,7 +60,10 @@ const renewalEvent = {
 
 function summary(
   command: ProviderCampaignCommand,
-  outcome: ProviderCampaignControlSummary["outcome"] = "complete",
+  outcome: Exclude<
+    ProviderCampaignControlSummary["outcome"],
+    "settlement_unknown"
+  > = "complete",
 ): ProviderCampaignControlSummary {
   return {
     command,
@@ -79,9 +86,12 @@ function runner(
         summary(providerCampaignCommandForTransition(transitionKind)),
       ),
     renew: vi.fn().mockResolvedValue(summary("daily_opening")),
-    recordExhausted: vi
-      .fn()
-      .mockImplementation(async (input) => summary(input.command, "failed")),
+    recordExhausted: vi.fn().mockImplementation(async (input) => ({
+      command: input.command,
+      controlsVisited: 2,
+      failureCode: "provider_unavailable" as const,
+      outcome: "failed" as const,
+    })),
   };
 }
 
@@ -132,6 +142,14 @@ type InteractiveHandler = (
     step: CheckpointStep;
   }>,
 ) => Promise<ProviderCampaignControlSummary>;
+type FailureHandler = (
+  context: Readonly<{
+    event: Readonly<{
+      data: Readonly<{ event: Readonly<{ data: unknown }> }>;
+    }>;
+    step: CheckpointStep;
+  }>,
+) => Promise<ProviderCampaignControlSummary>;
 type CheckpointStep = Readonly<{
   run: <T>(id: string, handler: () => Promise<T> | T) => Promise<T>;
 }>;
@@ -165,6 +183,16 @@ function runInteractiveAttempt(
 ) {
   const handler = (fn as unknown as { readonly fn: InteractiveHandler }).fn;
   return handler({ attempt, event, step: checkpointStep(completed) });
+}
+
+function runInteractiveFailure(
+  fn: ReturnType<typeof createProviderCampaignControl>,
+) {
+  const handler = fn.opts.onFailure as unknown as FailureHandler;
+  return handler({
+    event: { data: { event: { data: event.data } } },
+    step: checkpointStep(new Map()),
+  });
 }
 
 describe("provider campaign controls", () => {
@@ -205,6 +233,7 @@ describe("provider campaign controls", () => {
         attempt: 0,
         command,
         envelope: event.data,
+        priorUnknownSettlement: null,
         transitionKind,
       });
       expect(target.renew).not.toHaveBeenCalled();
@@ -323,6 +352,112 @@ describe("provider campaign controls", () => {
     ]);
   });
 
+  it("checkpoints an unknown settlement and recovers only through its exact continuation", async () => {
+    const target = runner("resume");
+    vi.mocked(target.execute)
+      .mockResolvedValueOnce({
+        command: "resume",
+        continuation,
+        controlsVisited: 1,
+        failureCode: null,
+        outcome: "settlement_unknown",
+      })
+      .mockResolvedValueOnce({
+        command: "resume",
+        continuation,
+        controlsVisited: 1,
+        failureCode: null,
+        outcome: "settlement_unknown",
+      })
+      .mockResolvedValueOnce(summary("resume"));
+    const fn = createProviderCampaignControl(
+      new Inngest({ id: "sending-interactive-recovery-test", isDev: true }),
+      target,
+    );
+    const completed = new Map<string, unknown>();
+
+    await expect(runInteractiveAttempt(fn, 0, completed)).rejects.toMatchObject(
+      {
+        message: "provider_campaign_control_retry:settlement_unknown",
+        name: "RetryAfterError",
+      },
+    );
+    expect(completed.get("execute-provider-command")).toMatchObject({
+      continuation,
+      outcome: "settlement_unknown",
+    });
+    await expect(runInteractiveAttempt(fn, 1, completed)).resolves.toEqual(
+      summary("resume"),
+    );
+
+    expect(target.execute).toHaveBeenCalledTimes(3);
+    expect(
+      vi
+        .mocked(target.execute)
+        .mock.calls.map(([input]) => input.priorUnknownSettlement),
+    ).toEqual([null, continuation, continuation]);
+  });
+
+  it("does not acknowledge unavailable loads or thrown execution failures", async () => {
+    const unavailable = runner("launch");
+    vi.mocked(unavailable.loadTransition).mockResolvedValue({
+      outcome: "unavailable",
+    });
+    const unavailableFn = createProviderCampaignControl(
+      new Inngest({ id: "sending-load-unavailable-test", isDev: true }),
+      unavailable,
+    );
+    await expect(
+      runInteractiveAttempt(unavailableFn, 0, new Map()),
+    ).rejects.toMatchObject({
+      message: "provider_campaign_control_load_retry",
+      name: "RetryAfterError",
+    });
+
+    const throwing = runner("launch");
+    vi.mocked(throwing.execute).mockRejectedValue(new Error("transport_down"));
+    const throwingFn = createProviderCampaignControl(
+      new Inngest({ id: "sending-execution-error-test", isDev: true }),
+      throwing,
+    );
+    await expect(
+      runInteractiveAttempt(throwingFn, 0, new Map()),
+    ).rejects.toThrow("transport_down");
+    expect(typeof throwingFn.opts.onFailure).toBe("function");
+  });
+
+  it("records exact interactive exhaustion even when transition reload fails", async () => {
+    const target = runner("launch");
+    vi.mocked(target.loadTransition).mockRejectedValue(
+      new Error("database_temporarily_unavailable"),
+    );
+    vi.mocked(target.recordExhausted).mockResolvedValue({
+      command: null,
+      controlsVisited: 0,
+      failureCode: "provider_unavailable",
+      outcome: "failed",
+    });
+
+    const fn = createProviderCampaignControl(
+      new Inngest({ id: "sending-on-failure-test", isDev: true }),
+      target,
+    );
+    await expect(runInteractiveFailure(fn)).resolves.toEqual({
+      command: null,
+      controlsVisited: 0,
+      failureCode: "provider_unavailable",
+      outcome: "failed",
+    });
+    expect(target.recordExhausted).toHaveBeenCalledExactlyOnceWith({
+      attempt: providerCampaignControlRetries,
+      command: null,
+      envelope: event.data,
+      failureCode: "provider_unavailable",
+      trigger: "interactive",
+      transitionKind: null,
+    });
+  });
+
   it("does not acknowledge exhaustion until the durable terminal write is confirmed", async () => {
     const target = runner("launch");
     vi.mocked(target.execute).mockResolvedValue(summary("launch", "retry"));
@@ -361,6 +496,7 @@ describe("provider campaign controls", () => {
       batchSize: sendingDayRenewalBatchSize,
       correlationId,
       now,
+      priorUnknownSettlement: null,
     });
     expect(correlationFactory).toHaveBeenCalledOnce();
     expect(nowFactory).toHaveBeenCalledOnce();
@@ -415,18 +551,21 @@ describe("provider campaign controls", () => {
         batchSize: sendingDayRenewalBatchSize,
         correlationId,
         now: firstNow,
+        priorUnknownSettlement: null,
       },
       {
         attempt: providerCampaignControlRetries - 1,
         batchSize: sendingDayRenewalBatchSize,
         correlationId,
         now: secondNow,
+        priorUnknownSettlement: null,
       },
       {
         attempt: providerCampaignControlRetries,
         batchSize: sendingDayRenewalBatchSize,
         correlationId,
         now: exhaustedNow,
+        priorUnknownSettlement: null,
       },
     ]);
     expect(target.recordExhausted).toHaveBeenCalledWith({
@@ -438,19 +577,69 @@ describe("provider campaign controls", () => {
     });
   });
 
-  it("keeps checked composition unavailable without SND-06", async () => {
+  it("checkpoints renewal ambiguity and reuses its continuation and correlation", async () => {
+    const target = runner("authorize_day");
+    vi.mocked(target.renew)
+      .mockResolvedValueOnce({
+        command: "daily_opening",
+        continuation,
+        controlsVisited: 1,
+        failureCode: null,
+        outcome: "settlement_unknown",
+      })
+      .mockResolvedValueOnce({
+        command: "daily_opening",
+        continuation,
+        controlsVisited: 1,
+        failureCode: null,
+        outcome: "settlement_unknown",
+      })
+      .mockResolvedValueOnce(summary("daily_opening"));
+    const correlationFactory = vi.fn<() => string>(() => correlationId);
+    const nowFactory = vi.fn<() => Date>(() => now);
+    const fn = createRenewSendingDays(
+      new Inngest({ id: "sending-renewal-recovery-test", isDev: true }),
+      target,
+      { correlationId: correlationFactory, now: nowFactory },
+    );
+    const completed = new Map<string, unknown>();
+
+    await expect(runRenewalAttempt(fn, 0, completed)).rejects.toMatchObject({
+      message: "provider_campaign_control_retry:settlement_unknown",
+      name: "RetryAfterError",
+    });
+    expect(completed.get("renew-current-sending-days")).toMatchObject({
+      continuation,
+      outcome: "settlement_unknown",
+    });
+    await expect(runRenewalAttempt(fn, 1, completed)).resolves.toEqual(
+      summary("daily_opening"),
+    );
+
+    expect(correlationFactory).toHaveBeenCalledOnce();
+    expect(
+      vi.mocked(target.renew).mock.calls.map(([input]) => ({
+        correlationId: input.correlationId,
+        priorUnknownSettlement: input.priorUnknownSettlement,
+      })),
+    ).toEqual([
+      { correlationId, priorUnknownSettlement: null },
+      { correlationId, priorUnknownSettlement: continuation },
+      { correlationId, priorUnknownSettlement: continuation },
+    ]);
+  });
+
+  it("retries checked composition while its runner remains unavailable", async () => {
     const fn = createProviderCampaignControl(
       new Inngest({ id: "sending-unavailable-test", isDev: true }),
       unavailableProviderCampaignControlRunner,
     );
     const result = await run(fn, event);
 
-    expect(result.error).toBeUndefined();
-    expect(result.result).toEqual({
-      command: null,
-      controlsVisited: 0,
-      failureCode: null,
-      outcome: "unavailable",
+    expect(result.result).toBeUndefined();
+    expect(result.error).toMatchObject({
+      message: "provider_campaign_control_load_retry",
+      name: "RetryAfterError",
     });
   });
 

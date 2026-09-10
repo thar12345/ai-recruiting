@@ -7,6 +7,7 @@ import {
   type Inngest,
 } from "inngest";
 
+import { type SendingDaySettlementContinuation } from "@provena/application";
 import {
   outboxEventEnvelopeSchema,
   type OutboxEventEnvelope,
@@ -44,23 +45,32 @@ export const providerCampaignTransitionKinds = Object.freeze([
 export type ProviderCampaignTransitionKind =
   (typeof providerCampaignTransitionKinds)[number];
 
-export type ProviderCampaignControlSummary = Readonly<{
-  command: ProviderCampaignCommand | null;
-  controlsVisited: number;
-  failureCode: "provider_unavailable" | null;
-  outcome:
-    | "complete"
-    | "waiting_window"
-    | "blocked"
-    | "retry"
-    | "failed"
-    | "unavailable";
-}>;
+export type ProviderCampaignControlSummary =
+  | Readonly<{
+      command: ProviderCampaignCommand | null;
+      controlsVisited: number;
+      failureCode: "provider_unavailable" | null;
+      outcome:
+        | "complete"
+        | "waiting_window"
+        | "blocked"
+        | "retry"
+        | "failed"
+        | "unavailable";
+    }>
+  | Readonly<{
+      command: ProviderCampaignCommand;
+      continuation: SendingDaySettlementContinuation;
+      controlsVisited: number;
+      failureCode: null;
+      outcome: "settlement_unknown";
+    }>;
 
 export type ProviderCampaignControlExecution = Readonly<{
   attempt: number;
   command: ProviderCampaignCommand;
   envelope: OutboxEventEnvelope;
+  priorUnknownSettlement: SendingDaySettlementContinuation | null;
   transitionKind: ProviderCampaignTransitionKind;
 }>;
 export type ProviderCampaignControlRenewal = Readonly<{
@@ -68,15 +78,16 @@ export type ProviderCampaignControlRenewal = Readonly<{
   batchSize: number;
   correlationId: string;
   now: Date;
+  priorUnknownSettlement: SendingDaySettlementContinuation | null;
 }>;
 export type ProviderCampaignControlExhaustion =
   | Readonly<{
       attempt: number;
-      command: ProviderCampaignCommand;
+      command: ProviderCampaignCommand | null;
       envelope: OutboxEventEnvelope;
       failureCode: typeof exhaustedFailureCode;
       trigger: "interactive";
-      transitionKind: ProviderCampaignTransitionKind;
+      transitionKind: ProviderCampaignTransitionKind | null;
     }>
   | Readonly<{
       attempt: number;
@@ -175,13 +186,20 @@ function retryUnlessExhausted(
   attempt: number,
   summary: ProviderCampaignControlSummary,
 ): ProviderCampaignControlSummary {
-  if (summary.outcome === "retry" && attempt < providerCampaignControlRetries) {
+  if (
+    (summary.outcome === "retry" || summary.outcome === "unavailable") &&
+    attempt < providerCampaignControlRetries
+  ) {
     throw new RetryAfterError(
       `provider_campaign_control_retry:${exhaustedFailureCode}`,
       providerCampaignControlRetryBackoff,
     );
   }
   return summary;
+}
+
+function requiresExhaustion(summary: ProviderCampaignControlSummary): boolean {
+  return summary.outcome === "retry" || summary.outcome === "unavailable";
 }
 
 function requireRecordedExhaustion(
@@ -210,6 +228,13 @@ function recordSummary(summary: ProviderCampaignControlSummary): void {
   );
 }
 
+function retryUnknownSettlement(): never {
+  throw new RetryAfterError(
+    "provider_campaign_control_retry:settlement_unknown",
+    providerCampaignControlRetryBackoff,
+  );
+}
+
 function parseEnvelope(value: unknown): OutboxEventEnvelope {
   const parsed = outboxEventEnvelopeSchema.safeParse(value);
   if (
@@ -222,6 +247,39 @@ function parseEnvelope(value: unknown): OutboxEventEnvelope {
     throw new NonRetriableError("provider_command_event_invalid");
   }
   return parsed.data;
+}
+
+export async function deadLetterProviderCampaignControl(
+  runner: ProviderCampaignControlRunner,
+  value: unknown,
+): Promise<ProviderCampaignControlSummary> {
+  const envelope = parseEnvelope(value);
+  let transitionKind: ProviderCampaignTransitionKind | null = null;
+  try {
+    const loaded = await runner.loadTransition(envelope);
+    if (loaded.outcome === "ready") transitionKind = loaded.transitionKind;
+  } catch {
+    // The immutable envelope remains sufficient for an exact terminal write.
+  }
+  const command =
+    transitionKind === null
+      ? null
+      : providerCampaignCommandForTransition(transitionKind);
+  const recorded = await runner.recordExhausted({
+    attempt: providerCampaignControlRetries,
+    command,
+    envelope,
+    failureCode: exhaustedFailureCode,
+    trigger: "interactive",
+    transitionKind,
+  });
+  if (command !== null) return requireRecordedExhaustion(command, recorded);
+  if (
+    recorded.outcome !== "failed" ||
+    recorded.failureCode !== exhaustedFailureCode
+  )
+    throw new Error("provider_campaign_exhaustion_not_recorded");
+  return recorded;
 }
 
 /**
@@ -240,6 +298,10 @@ export function createProviderCampaignControl(
       name: "Execute provider campaign command",
       retries: providerCampaignControlRetries,
       triggers: [providerCommandTrigger],
+      onFailure: ({ event, step }) =>
+        step.run("record-provider-command-dead-letter", () =>
+          deadLetterProviderCampaignControl(runner, event.data.event.data),
+        ),
     },
     async ({ attempt, event, step }) => {
       const envelope = parseEnvelope(event.data);
@@ -247,46 +309,64 @@ export function createProviderCampaignControl(
         runner.loadTransition(envelope),
       );
       if (loaded.outcome === "unavailable") {
-        const unavailable = {
-          command: null,
-          controlsVisited: 0,
-          failureCode: null,
-          outcome: "unavailable" as const,
-        };
-        recordSummary(unavailable);
-        return unavailable;
+        throw new RetryAfterError(
+          "provider_campaign_control_load_retry",
+          providerCampaignControlRetryBackoff,
+        );
       }
       const command = providerCampaignCommandForTransition(
         loaded.transitionKind,
       );
-      const summary = await step.run("execute-provider-command", () =>
+      const initial = await step.run("execute-provider-command", () =>
         runner
           .execute({
             attempt,
             command,
             envelope,
+            priorUnknownSettlement: null,
             transitionKind: loaded.transitionKind,
           })
           .then((result) => requireMatchingCommand(command, result))
-          .then((result) => retryUnlessExhausted(attempt, result)),
+          .then((result) =>
+            result.outcome === "settlement_unknown"
+              ? result
+              : retryUnlessExhausted(attempt, result),
+          ),
       );
-      const settled =
-        summary.outcome === "retry"
-          ? await step.run("record-retries-exhausted", () =>
-              runner.recordExhausted({
-                attempt,
-                command,
-                envelope,
-                failureCode: exhaustedFailureCode,
-                trigger: "interactive",
-                transitionKind: loaded.transitionKind,
-              }),
+      const summary =
+        initial.outcome === "settlement_unknown"
+          ? await step.run("recover-unknown-provider-command-settlement", () =>
+              runner
+                .execute({
+                  attempt,
+                  command,
+                  envelope,
+                  priorUnknownSettlement: initial.continuation,
+                  transitionKind: loaded.transitionKind,
+                })
+                .then((result) => requireMatchingCommand(command, result))
+                .then((result) =>
+                  result.outcome === "settlement_unknown"
+                    ? retryUnknownSettlement()
+                    : retryUnlessExhausted(attempt, result),
+                ),
             )
-          : summary;
-      const checked =
-        summary.outcome === "retry"
-          ? requireRecordedExhaustion(command, settled)
-          : requireMatchingCommand(command, settled);
+          : initial;
+      const settled = requiresExhaustion(summary)
+        ? await step.run("record-retries-exhausted", () =>
+            runner.recordExhausted({
+              attempt,
+              command,
+              envelope,
+              failureCode: exhaustedFailureCode,
+              trigger: "interactive",
+              transitionKind: loaded.transitionKind,
+            }),
+          )
+        : summary;
+      const checked = requiresExhaustion(summary)
+        ? requireRecordedExhaustion(command, settled)
+        : requireMatchingCommand(command, settled);
       recordSummary(checked);
       return checked;
     },
@@ -318,33 +398,57 @@ export function createRenewSendingDays(
         "allocate-renewal-correlation",
         dependencies.correlationId,
       );
-      const summary = await step.run("renew-current-sending-days", () =>
+      const initial = await step.run("renew-current-sending-days", () =>
         runner
           .renew({
             attempt,
             batchSize: sendingDayRenewalBatchSize,
             correlationId,
             now: dependencies.now(),
+            priorUnknownSettlement: null,
           })
           .then((result) => requireMatchingCommand("daily_opening", result))
-          .then((result) => retryUnlessExhausted(attempt, result)),
+          .then((result) =>
+            result.outcome === "settlement_unknown"
+              ? result
+              : retryUnlessExhausted(attempt, result),
+          ),
       );
-      const settled =
-        summary.outcome === "retry"
-          ? await step.run("record-retries-exhausted", () =>
-              runner.recordExhausted({
-                attempt,
-                command: "daily_opening",
-                correlationId,
-                failureCode: exhaustedFailureCode,
-                trigger: "renewal",
-              }),
+      const summary =
+        initial.outcome === "settlement_unknown"
+          ? await step.run("recover-unknown-renewal-settlement", () =>
+              runner
+                .renew({
+                  attempt,
+                  batchSize: sendingDayRenewalBatchSize,
+                  correlationId,
+                  now: dependencies.now(),
+                  priorUnknownSettlement: initial.continuation,
+                })
+                .then((result) =>
+                  requireMatchingCommand("daily_opening", result),
+                )
+                .then((result) =>
+                  result.outcome === "settlement_unknown"
+                    ? retryUnknownSettlement()
+                    : retryUnlessExhausted(attempt, result),
+                ),
             )
-          : summary;
-      const checked =
-        summary.outcome === "retry"
-          ? requireRecordedExhaustion("daily_opening", settled)
-          : requireMatchingCommand("daily_opening", settled);
+          : initial;
+      const settled = requiresExhaustion(summary)
+        ? await step.run("record-retries-exhausted", () =>
+            runner.recordExhausted({
+              attempt,
+              command: "daily_opening",
+              correlationId,
+              failureCode: exhaustedFailureCode,
+              trigger: "renewal",
+            }),
+          )
+        : summary;
+      const checked = requiresExhaustion(summary)
+        ? requireRecordedExhaustion("daily_opening", settled)
+        : requireMatchingCommand("daily_opening", settled);
       recordSummary(checked);
       return checked;
     },
