@@ -447,6 +447,56 @@ async function blocked(
     "Enrichment concurrency fixture did not reach its expected lock.",
   );
 }
+async function blockedOnAnyRelation(
+  owner: Client,
+  waiter: number,
+  blocker: number,
+  relations: readonly string[],
+): Promise<void> {
+  for (let n = 0; n < 200; n++) {
+    const result = await owner.query<{
+      blocked: boolean;
+      blocker_holds_expected_relation: boolean;
+      waiter_has_ungranted_lock: boolean;
+    }>(
+      `select
+         $1::integer=any(pg_catalog.pg_blocking_pids($2::integer)) as blocked,
+         exists(
+           select 1 from pg_catalog.pg_locks as held
+           where held.pid=$1::integer and held.granted
+             and held.relation=any(
+               select pg_catalog.to_regclass(name)
+               from pg_catalog.unnest($3::text[]) as expected(name)
+             )
+         ) as blocker_holds_expected_relation,
+         exists(
+           select 1 from pg_catalog.pg_locks as waiting
+           where waiting.pid=$2::integer and not waiting.granted
+         ) as waiter_has_ungranted_lock`,
+      [blocker, waiter, relations],
+    );
+    const trace = result.rows[0];
+    if (
+      trace?.blocked &&
+      trace.blocker_holds_expected_relation &&
+      trace.waiter_has_ungranted_lock
+    )
+      return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(
+    `Enrichment concurrency fixture did not trace ${relations.join(" or ")} from blocker to waiter.`,
+  );
+}
+async function resetCallGate(owner: Client): Promise<void> {
+  await owner.query(
+    `update app.enrichment_call_gate set
+       permit_id=null,work_item_id=null,claim_token=null,acquired_at=null,
+       expires_at=null,last_released_at=now()-interval '2 minutes',
+       next_allowed_at=now()-interval '1 minute',cooldown_until=null
+     where singleton`,
+  );
+}
 const emptyResult = {
   outcome: "accepted",
   dispatched: true,
@@ -463,6 +513,31 @@ const emptyResult = {
     unrecognizedStatusCount: 0,
   },
 } as const;
+function deliverableResult(emailAddress: string) {
+  return {
+    outcome: "accepted",
+    dispatched: true,
+    metadata: {
+      creditsUsed: 3,
+      requestId: `ce10-${randomUUID()}`,
+      retryAfterMs: null,
+      rateRemaining: 17,
+    },
+    value: {
+      identityMatch: "matched",
+      personalObservations: [
+        {
+          emailAddress,
+          normalizedValue: emailAddress,
+          providerStatus: "deliverable",
+          verification: "verified",
+        },
+      ],
+      discardedBusinessCount: 0,
+      unrecognizedStatusCount: 0,
+    },
+  } as const;
+}
 
 /** Called only by the existing loopback-only foundation runner; never a CLI or provider probe. */
 export async function verifyEnrichmentDatabaseAccess(
@@ -525,6 +600,9 @@ export async function verifyEnrichmentDatabaseAccess(
     const e = await seed(owner, fixtures);
     const retryReplayFixture = await seed(owner, fixtures);
     const retryConflictFixture = await seed(owner, fixtures);
+    const suppressionAdmissionFixture = await seed(owner, fixtures);
+    const suppressionSettlementFixture = await seed(owner, fixtures);
+    const retryCompletionFixture = await seed(owner, fixtures);
     const connectionBillingFixture = await seed(owner, fixtures);
     const connectionRevokedFixture = await seed(owner, fixtures);
     const connectionExpiryFixture = await seed(owner, fixtures);
@@ -641,6 +719,207 @@ export async function verifyEnrichmentDatabaseAccess(
         },
       ]);
     }
+    scenario = "suppression transaction blocks enrichment admission";
+    await web.query("begin");
+    const admissionSuppression = await web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1::uuid,$2::uuid,$3::uuid,'Synthetic admission race Person','manual','manual',$4::jsonb,now(),$5::uuid)",
+      [
+        suppressionAdmissionFixture.memberId,
+        suppressionAdmissionFixture.authId,
+        suppressionAdmissionFixture.companyId,
+        JSON.stringify([
+          {
+            kind: "linkedin_url",
+            rawValue: `https://www.linkedin.com/in/${suppressionAdmissionFixture.personId}`,
+            normalizedValue: `linkedin.com/in/${suppressionAdmissionFixture.personId}`,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    assert.equal(admissionSuppression.rows[0]?.outcome, "created");
+    const admissionBehindSuppression = firstRepo.claimEnrichmentAttempt(
+      command(suppressionAdmissionFixture),
+    );
+    void admissionBehindSuppression.catch(() => undefined);
+    await blockedOnAnyRelation(inspector, firstPid, webPid, ["app.companies"]);
+    await web.query("commit");
+    const blockedAdmission = await admissionBehindSuppression;
+    assert.equal(blockedAdmission.outcome, "resolved");
+    if (blockedAdmission.outcome === "resolved") {
+      assert.equal(blockedAdmission.workState.state, "blocked");
+      if (blockedAdmission.workState.state === "blocked")
+        assert.equal(blockedAdmission.workState.reasonCode, "suppressed");
+    }
+    assert.deepEqual(
+      (
+        await owner.query<{
+          attempts: number;
+          member_status: string;
+          selected_contact_method_id: string | null;
+        }>(
+          `select
+             (select count(*)::integer from app.enrichment_attempts
+              where campaign_membership_id=member.id) as attempts,
+             member.status::text as member_status,
+             member.selected_contact_method_id::text
+           from app.campaign_memberships as member where member.id=$1::uuid`,
+          [suppressionAdmissionFixture.membershipId],
+        )
+      ).rows,
+      [
+        {
+          attempts: 0,
+          member_status: "blocked",
+          selected_contact_method_id: null,
+        },
+      ],
+    );
+
+    scenario = "suppression transaction blocks enrichment settlement";
+    await resetCallGate(owner);
+    const settlementAdmission = await firstRepo.claimEnrichmentAttempt(
+      command(suppressionSettlementFixture),
+    );
+    assert.equal(settlementAdmission.outcome, "admitted");
+    if (settlementAdmission.outcome !== "admitted")
+      throw new Error("Missing suppression-settlement admission.");
+    await web.query("begin");
+    const settlementSuppression = await web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1::uuid,$2::uuid,$3::uuid,'Synthetic settlement race Person','manual','manual',$4::jsonb,now(),$5::uuid)",
+      [
+        suppressionSettlementFixture.memberId,
+        suppressionSettlementFixture.authId,
+        suppressionSettlementFixture.companyId,
+        JSON.stringify([
+          {
+            kind: "linkedin_url",
+            rawValue: `https://www.linkedin.com/in/${suppressionSettlementFixture.personId}`,
+            normalizedValue: `linkedin.com/in/${suppressionSettlementFixture.personId}`,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    assert.equal(settlementSuppression.rows[0]?.outcome, "created");
+    const retainedEmail = `ce10-retained-${randomUUID()}@example.test`;
+    const settlementBehindSuppression = firstRepo.completeEnrichmentAttempt({
+      fence: settlementAdmission.fence,
+      result: deliverableResult(retainedEmail),
+      correlationId: randomUUID(),
+    });
+    void settlementBehindSuppression.catch(() => undefined);
+    await blockedOnAnyRelation(inspector, firstPid, webPid, ["app.companies"]);
+    await web.query("commit");
+    const blockedSettlement = await settlementBehindSuppression;
+    assert.equal(blockedSettlement.outcome, "settled");
+    if (blockedSettlement.outcome === "settled") {
+      assert.equal(blockedSettlement.workState.state, "blocked");
+      if (blockedSettlement.workState.state === "blocked")
+        assert.equal(blockedSettlement.workState.reasonCode, "suppressed");
+    }
+    assert.deepEqual(
+      (
+        await owner.query<{
+          attempt_status: string;
+          contact_count: number;
+          credits_used: string;
+          member_status: string;
+          selected_contact_method_id: string | null;
+        }>(
+          `select attempt.status::text as attempt_status,
+             attempt.provider_credits_used::text as credits_used,
+             member.status::text as member_status,
+             member.selected_contact_method_id::text,
+             (select count(*)::integer from app.contact_methods as contact
+              where contact.person_id=member.person_id
+                and contact.normalized_value=$2::extensions.citext
+                and contact.verification_status='verified'
+                and contact.invalidated_at is null) as contact_count
+           from app.enrichment_attempts as attempt
+           join app.campaign_memberships as member
+             on member.id=attempt.campaign_membership_id
+           where attempt.id=$1::uuid`,
+          [settlementAdmission.fence.attemptId, retainedEmail],
+        )
+      ).rows,
+      [
+        {
+          attempt_status: "succeeded",
+          contact_count: 1,
+          credits_used: "3",
+          member_status: "blocked",
+          selected_contact_method_id: null,
+        },
+      ],
+    );
+
+    scenario = "completion transaction blocks Member Retry";
+    await resetCallGate(owner);
+    const completionAdmission = await firstRepo.claimEnrichmentAttempt(
+      command(retryCompletionFixture),
+    );
+    assert.equal(completionAdmission.outcome, "admitted");
+    if (completionAdmission.outcome !== "admitted")
+      throw new Error("Missing Retry-completion admission.");
+    await first.query("begin");
+    const completedBeforeRetry = await firstRepo.completeEnrichmentAttempt({
+      fence: completionAdmission.fence,
+      result: emptyResult,
+      correlationId: randomUUID(),
+    });
+    assert.equal(completedBeforeRetry.outcome, "settled");
+    const retryBehindCompletion = createRetryEnrichmentBatchRepository(
+      executor(web),
+    ).retryEnrichmentBatch({
+      actorMemberId: retryCompletionFixture.memberId,
+      actorAuthUserId: retryCompletionFixture.authId,
+      batchId: retryCompletionFixture.batchId,
+      expectedGeneration: 0,
+      idempotencyKey: randomUUID(),
+      correlationId: randomUUID(),
+    });
+    void retryBehindCompletion.catch(() => undefined);
+    await blockedOnAnyRelation(inspector, webPid, firstPid, [
+      "app.campaigns",
+      "app.campaign_publication_batches",
+    ]);
+    await first.query("commit");
+    assert.deepEqual(await retryBehindCompletion, {
+      outcome: "nothing_to_retry",
+    });
+    assert.deepEqual(
+      (
+        await owner.query<{
+          events: number;
+          generation: string;
+          member_status: string;
+          retries: number;
+        }>(
+          `select batch.enrichment_generation::text as generation,
+             member.status::text as member_status,
+             (select count(*)::integer from app.idempotency_records
+              where scope='enrichment_batch_retry:'||batch.id::text) as retries,
+             (select count(*)::integer from app.outbox_events
+              where aggregate_type='campaign_publication_batch'
+                and aggregate_id=batch.id) as events
+           from app.campaign_publication_batches as batch
+           join app.campaign_memberships as member
+             on member.publication_batch_id=batch.id
+           where batch.id=$1::uuid`,
+          [retryCompletionFixture.batchId],
+        )
+      ).rows,
+      [
+        {
+          events: 1,
+          generation: "0",
+          member_status: "linkedin_only",
+          retries: 0,
+        },
+      ],
+    );
+
     scenario = "duplicate same-work admission";
     await first.query("begin");
     const admitted = await firstRepo.claimEnrichmentAttempt(command(a));
