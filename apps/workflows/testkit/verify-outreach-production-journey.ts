@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { pathToFileURL } from "node:url";
 
 import {
   runEnrichmentMember,
@@ -1238,12 +1237,4 @@ export async function verifyOutreachProductionJourney() {
       }
     }
   }
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  void verifyOutreachProductionJourney().then(() => {
-    process.stdout.write(
-      "Provider-free Outreach production-port journey passed.\n",
-    );
-  });
 }
