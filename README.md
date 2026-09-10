@@ -345,6 +345,11 @@ lifecycle merge before a changed status is reported. Reconciled inbound content 
 be hashed by the observation command, but has no protected durable payload owner
 equivalent to webhook inbox storage yet; the inert route therefore cannot lose a
 reply body by pretending metadata persistence is complete recovery.
+The checked delivery-log inspector exhausts bounded opaque pages before merging
+lag metadata, tracks unresolved retry groups across later success, and marks lag
+only after sixty minutes. It never treats delivery metadata as content or writes
+the probe-owned connection status. Its health path-merge store remains unimplemented,
+so the route does not invoke it.
 The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or

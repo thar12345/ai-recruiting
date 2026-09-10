@@ -434,8 +434,9 @@ unavailable sentinel and its provider processors are null until the remaining
 SND-15 candidate and attribution repositories land, so it claims no history work
 and calls no provider. Its database-only step does recover due pending Triage
 handoffs. The checked partial composition projects bounded mail reads, exact
-outbound-attribution processing and webhook list/read; it exposes no subscription
-mutation.
+outbound-attribution processing, webhook list/read and delivery-log reads; it
+exposes no subscription mutation. Delivery-log inspection is checked as bounded
+lag metadata only, but its health path-merge store is not implemented or composed.
 
 ### Roles home and the Role overview
 

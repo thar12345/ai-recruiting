@@ -4,6 +4,7 @@ import {
   createSendingMailHistoryPageProcessor,
   type SendingHistoryPageProcessor,
   type SendingMailHistoryStore,
+  type SendingWebhookDeliveryProvider,
   type SendingWebhookSubscriptionProvider,
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
@@ -15,6 +16,7 @@ import {
 import { workflowsLogger } from "../observability";
 
 export type SendingHistoryReadRuntime = Readonly<{
+  deliveryProvider: SendingWebhookDeliveryProvider;
   mailProcessors: Readonly<{
     inbound: SendingHistoryPageProcessor;
     outbound: SendingHistoryPageProcessor;
@@ -49,6 +51,9 @@ export function createSendingHistoryReadRuntime(
     fetchOutboundPage: adapter.fetchOutboundPage,
   });
   return Object.freeze({
+    deliveryProvider: Object.freeze({
+      listWebhookDeliveries: adapter.listWebhookDeliveries,
+    }),
     mailProcessors: Object.freeze({
       inbound: createSendingMailHistoryPageProcessor(
         historyProvider,

@@ -643,6 +643,12 @@ provider lifecycle and require an exact stored-identity lifecycle merge before a
 changed state is reported. It never creates, recreates, resumes or updates
 a subscription because those mutations do not yet have their durable effect
 repository.
+The partial read runtime also projects `listWebhookDeliveries`. The checked lag
+inspector exhausts bounded opaque pages and merges only lag metadata after a
+complete scan; an unresolved retry group becomes lagging at sixty minutes and a
+later successful delivery clears that group's open failure. It never recovers
+content or writes provider connection status. No durable health path-merge adapter
+is checked, so production does not invoke this read.
 
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |

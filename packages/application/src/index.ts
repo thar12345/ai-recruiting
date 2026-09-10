@@ -520,6 +520,13 @@ export {
   type SendingWebhookSubscriptionStore,
 } from "./sending/provider-history.ts";
 export {
+  inspectSendingWebhookDeliveryLag,
+  sendingWebhookLagThresholdMs,
+  type SendingWebhookDeliveryHealthStore,
+  type SendingWebhookDeliveryLagInspection,
+  type SendingWebhookDeliveryProvider,
+} from "./sending/webhook-delivery-lag.ts";
+export {
   describeSendingInfrastructureCall,
   sendingInfrastructureCallNames,
   type BackgroundJobLookup,

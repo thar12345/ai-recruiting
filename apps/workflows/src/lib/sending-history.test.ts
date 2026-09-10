@@ -22,7 +22,7 @@ describe("SND-15 provider history composition", () => {
     },
   );
 
-  it("projects the real adapter to read-only mail and subscription capabilities", () => {
+  it("projects the real adapter to read-only mail, delivery, and subscription capabilities", () => {
     const fetchApi = vi.fn();
     const runtime = createSendingHistoryReadRuntime(
       { instantlyApiKey: "synthetic-key" },
@@ -34,6 +34,9 @@ describe("SND-15 provider history composition", () => {
       "inbound",
       "outbound",
     ]);
+    expect(Object.keys(runtime?.deliveryProvider ?? {})).toEqual([
+      "listWebhookDeliveries",
+    ]);
     expect(Object.keys(runtime?.subscriptionProvider ?? {}).sort()).toEqual([
       "listWebhooks",
       "readWebhook",
@@ -43,6 +46,7 @@ describe("SND-15 provider history composition", () => {
     expect(runtime?.subscriptionProvider).not.toHaveProperty("updateWebhook");
     expect(Object.isFrozen(runtime)).toBe(true);
     expect(Object.isFrozen(runtime?.mailProcessors)).toBe(true);
+    expect(Object.isFrozen(runtime?.deliveryProvider)).toBe(true);
     expect(Object.isFrozen(runtime?.subscriptionProvider)).toBe(true);
     expect(fetchApi).not.toHaveBeenCalled();
   });
