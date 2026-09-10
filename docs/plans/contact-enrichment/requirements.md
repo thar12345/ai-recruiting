@@ -23,14 +23,15 @@ The product rules remain signed off as above. Technical clarifications on
 implementable. The owner subsequently accepted the [revision-4 architecture](./architecture.md)
 as the delivery-planning baseline; provider proof remains a separate gate.
 
-Nothing described here is built. The default-deny baseline has the relational
-objects but no enrichment workflow. There is an unused generic enrichment port
-and test fake, and the existing operator spike script; no production Crust
-contact adapter or enrichment writer is wired. The dated
-[Phase A probe](../outreach/crust-probe-findings.md) observed disabled contact
-entitlement and the presence of a per-address `status` field on 2026-09-06.
-Phase B has not run. Other provider claims are Documented, not observed; §7
-keeps the remaining checks explicit.
+The provider-free vertical slice described here is implemented: Publish creates
+durable enrichment work, the workflows runtime composes the strict Crust adapter
+when its workflows-only key is present, and persisted progress is visible in the
+product. Local and CI acceptance use injected synthetic responses. The dated
+[Phase A probe](../outreach/crust-probe-findings.md) still records the last live
+evidence: disabled contact entitlement and the presence of a per-address
+`status` field on 2026-09-06. Phase B has not run, no hosted credential is set by
+the repository, and provider entitlement, billing bounds, hosted activation and
+live acceptance remain explicit release gates in §7.
 
 Vocabulary follows the shared table in the round-1 review: a row in
 `campaign_memberships` is a **member**; a Crust `deliverable` address is
