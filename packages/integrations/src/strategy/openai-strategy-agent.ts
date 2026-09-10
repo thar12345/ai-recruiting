@@ -104,6 +104,7 @@ export function createOpenAIStrategyAgentFromSender(
         maxOutputTokens: strategyAgentOpenAIMaxOutputTokens,
         model: input.prompt.model,
         outputSchema,
+        timeoutMilliseconds: 30_000,
         schemaName:
           outputSchema === strategyAgentOpenAIJsonSchemaV2
             ? "strategy_agent_response_filters_v2"

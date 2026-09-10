@@ -115,6 +115,8 @@ export function createOpenAIStrategyGeneratorFromSender(
         maxOutputTokens: strategyGenerationOpenAIMaxOutputTokens,
         model: input.prompt.model,
         outputSchema,
+        // Leave thirty seconds of the two-minute claim for validation and settlement.
+        timeoutMilliseconds: 90_000,
         schemaName:
           outputSchema === strategyGenerationOpenAIJsonSchemaV2
             ? "strategy_generation_filters_v2"
