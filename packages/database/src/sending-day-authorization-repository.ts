@@ -232,8 +232,6 @@ export function createSendingDayAuthorizationRepository(
         // first call may retain its replay-safe authorize_day intent in SQL;
         // every later delivery must still converge on the same public block.
         if (
-          request.caller !== "pause" &&
-          request.caller !== "halt" &&
           loaded.operation !== "pause" &&
           safety !== null &&
           typeof safety === "object" &&
