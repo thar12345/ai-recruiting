@@ -877,6 +877,31 @@ async function launchAndRelease(
   });
 }
 
+async function restorePolicy(owner: Client, policy: PolicySnapshot) {
+  await owner.query("reset role");
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `update app.sending_policy
+          set send_time_zone=$1,send_weekdays=$2::smallint[],
+              window_start_minute=$3,window_end_minute=$4,updated_at=$5
+        where id`,
+      [
+        policy.sendTimeZone,
+        policy.sendWeekdays,
+        policy.windowStartMinute,
+        policy.windowEndMinute,
+        policy.updatedAt,
+      ],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+}
+
 async function clean(owner: Client, f: Fixture, policy: PolicySnapshot) {
   await owner.query("reset role");
   await owner.query("begin");
@@ -971,25 +996,14 @@ async function clean(owner: Client, f: Fixture, policy: PolicySnapshot) {
       "delete from app.provider_connections where id=$1::uuid",
       [f.crustConnectionId],
     );
-    await owner.query(
-      `update app.sending_policy
-          set send_time_zone=$1,send_weekdays=$2::smallint[],
-              window_start_minute=$3,window_end_minute=$4,updated_at=$5
-        where id`,
-      [
-        policy.sendTimeZone,
-        policy.sendWeekdays,
-        policy.windowStartMinute,
-        policy.windowEndMinute,
-        policy.updatedAt,
-      ],
-    );
     await owner.query("reset role");
     await owner.query("delete from auth.users where id=$1", [f.authId]);
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback");
     throw error;
+  } finally {
+    await restorePolicy(owner, policy);
   }
 }
 
