@@ -1,6 +1,7 @@
 import type { OutboxEventEnvelope } from "@provena/contracts";
 import type {
   CampaignBodySanitizerPort,
+  SendingCampaignSnapshot,
   SendingCampaignPort,
   SendingDayAuthorizationRequest,
 } from "@provena/application";
@@ -35,6 +36,22 @@ type DayProvider = Pick<
   | "activateCampaign"
   | "readCampaign"
 >;
+
+function isOwnedPausedCampaign(
+  snapshot: SendingCampaignSnapshot,
+  intent: Readonly<{ campaignId: string; sendingInboxId: string }>,
+  source: Readonly<{ externalId: string; mailboxEmail: string }>,
+): boolean {
+  return (
+    snapshot.id === source.externalId &&
+    snapshot.name === `provena:${intent.campaignId}:${intent.sendingInboxId}` &&
+    snapshot.mailboxEmails?.length === 1 &&
+    snapshot.mailboxEmails[0]?.toLowerCase() ===
+      source.mailboxEmail.toLowerCase() &&
+    snapshot.status === "paused" &&
+    snapshot.rawStatus === 2
+  );
+}
 
 export function createSendingDayProvider(
   config: Pick<WorkflowsConfig, "instantlyApiKey">,
@@ -260,7 +277,7 @@ export function createProviderCampaignControlRunner(
               context,
             );
             return response.outcome === "accepted" &&
-              response.value.status === "paused"
+              isOwnedPausedCampaign(response.value, intent, source)
               ? {
                   state: "confirmed",
                   externalId: response.value.id,
