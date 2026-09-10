@@ -10,6 +10,7 @@ select ok((select not public and file_size_limit=5242880 and allowed_mime_types=
 set local role provena_migrator;
 select ok(exists(select 1 from app.schema_revisions where revision='20260907103253' and minimum_runtime_revision='20260907053807'),'M6 records its additive revision and retains worker/database runtime floor');
 select ok(exists(select 1 from app.schema_revisions where revision='20260908024000' and minimum_runtime_revision='20260908022000'),'PUB-08 records the exact Members summary contract and retains the Campaign runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20260908070000' and minimum_runtime_revision='20260908022000'),'PS27 records exact member export lineage and retains the Campaign runtime floor');
 select ok((select relrowsecurity from pg_catalog.pg_class where oid='app.exports'::regclass) and (select relrowsecurity from pg_catalog.pg_class where oid='app.export_rows'::regclass),'both immutable export tables retain RLS');
 select ok(pg_catalog.has_table_privilege('provena_backup','app.exports','SELECT') and pg_catalog.has_table_privilege('provena_backup','app.export_rows','SELECT'),'backup retains immutable metadata');
 select ok(not pg_catalog.has_table_privilege('provena_web','app.exports','INSERT') and not pg_catalog.has_table_privilege('authenticated','app.export_rows','SELECT'),'product callers receive no direct export table access');
@@ -119,17 +120,22 @@ select ok(not exists(select 1 from app.candidacies where id in(select candidacy_
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',1),45001,46002,'[]')),'replayed','same-key replay precedes malformed current selection');
 select is((select receipt_json->'artifact'->>'artifactId' from pg_temp.exp_commit(pg_temp.exp_scope('member',1),45001,46002,'[]')),pg_temp.exp_id(46001)::text,'replay retains original artifact rather than the new upload identity');
 select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('campaign'),45001,46003,pg_temp.exp_members(pg_temp.exp_scope('campaign')))),'idempotency_conflict','same key different scope conflicts');
-select is((select outcome from pg_temp.exp_commit(pg_temp.exp_scope('member',1),45002,46002,pg_temp.exp_members(pg_temp.exp_scope('member',1)))),'created','explicit single-member re-export is allowed');
+select outcome,receipt_json->>'exportId' as second_export from pg_temp.exp_commit(pg_temp.exp_scope('member',1),45002,46002,pg_temp.exp_members(pg_temp.exp_scope('member',1))) \gset
+select is(:'outcome'::text,'created','explicit single-member re-export is allowed');
+select is((select created_at from app.exports where id=:'original_export'::uuid),(select created_at from app.exports where id=:'second_export'::uuid),'repeat exports share a transaction timestamp so the stable-ID tie-break is exercised');
 select is((select count(*)::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where row_json is not null),50,'repeat exports never duplicate a Members page row');
 select ok(not exists(select 1 from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where row_json->>'membershipId'=pg_temp.exp_id(44001)::text),'exported alphabetic-first member ranks after all awaiting members before pagination');
 select is((select count(*)::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),50,50) where row_json->>'membershipId'=pg_temp.exp_id(44001)::text and row_json->'exportedAt'<>'null'::jsonb),1,'later page has one factual exported timestamp');
--- exportedAt is the one fact M6 adds to this reader, replacing a hardcoded
--- null, so assert both halves: nobody unexported gains a timestamp, and the
--- exported member's value is its own export row rather than any current time.
-select is((select count(*)::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where row_json is not null and row_json->'exportedAt'<>'null'::jsonb),0,'no member awaiting export reports an export timestamp');
+-- M6 added the timestamp and PS27 binds it to the exact export identity. Assert
+-- both halves: nobody unexported gains lineage, and a repeat export selects one
+-- immutable row deterministically rather than combining independent maxima.
+select is((select count(*)::integer from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),0,50) where row_json is not null and (row_json->'exportedAt'<>'null'::jsonb or row_json->'exportId'<>'null'::jsonb)),0,'no member awaiting export reports export time or artifact lineage');
 select is((select (row_json->>'exportedAt')::timestamptz from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),50,50) where row_json->>'membershipId'=pg_temp.exp_id(44001)::text),
- (select pg_catalog.max(export.created_at) from app.exports as export join app.export_rows as row on row.export_id=export.id where row.campaign_membership_id=pg_temp.exp_id(44001)),
- 'the exported member reports its own committed export timestamp');
+ (select export.created_at from app.exports as export join app.export_rows as row on row.export_id=export.id where row.campaign_membership_id=pg_temp.exp_id(44001) order by export.created_at desc,export.id desc limit 1),
+ 'the exported member reports the timestamp from its deterministic latest export');
+select is((select row_json->>'exportId' from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),50,50) where row_json->>'membershipId'=pg_temp.exp_id(44001)::text),
+ (case when :'original_export'::uuid > :'second_export'::uuid then :'original_export' else :'second_export' end)::text,
+ 'the exported member reports the exact export selected by created time and stable ID');
 select is((select summary_json->>'totalMembers' from private.load_campaign_members(pg_temp.exp_id(42011),pg_temp.exp_id(42001),pg_temp.exp_id(42101),100,50) where summary_json is not null),'54','empty page still carries whole Role totals');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('campaign'))),53,'automatic campaign scope excludes previously exported member once');
 select is((select count(*)::integer from private.heyreach_export_population(pg_temp.exp_id(42401),pg_temp.exp_scope('batch',1))),53,'automatic batch scope excludes prior exports too');

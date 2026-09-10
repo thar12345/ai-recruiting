@@ -88,6 +88,20 @@ describe("guarded committed original export attachment", () => {
     });
     expect((await get()).status).toBe(200);
   });
+  it("re-downloads the exact immutable artifact without creating new state", async () => {
+    expect((await get()).status).toBe(200);
+    expect((await get()).status).toBe(200);
+    expect(mocks.downloadExportObject).toHaveBeenCalledTimes(2);
+    expect(mocks.downloadExportObject).toHaveBeenNthCalledWith(
+      2,
+      {
+        actor: { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
+        roleId,
+        exportId,
+      },
+      mocks.loadCommittedExport,
+    );
+  });
   it("guard rejection precedes params, database and Storage", async () => {
     mocks.requireActiveMember.mockRejectedValue(
       new Error("synthetic auth redirect"),
