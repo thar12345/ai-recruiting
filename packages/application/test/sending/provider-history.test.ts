@@ -186,12 +186,12 @@ describe("Sending mail history page processor", () => {
     expect(result).toEqual({
       errorCode: "email_endpoint_rate_limited",
       outcome: "rate_limited",
-      retryAt: null,
+      retryAfterMs: null,
     });
     expect(h.store.commitPage).not.toHaveBeenCalled();
   });
 
-  it("converts a safe provider retry delay to a durable absolute time", async () => {
+  it("preserves a safe provider retry delay for post-call scheduling", async () => {
     const h = mailHarness({
       errorCode: "provider_http_429",
       kind: "rate_limited",
@@ -209,7 +209,7 @@ describe("Sending mail history page processor", () => {
     ).resolves.toEqual({
       errorCode: "email_endpoint_rate_limited",
       outcome: "rate_limited",
-      retryAt: new Date(NOW.valueOf() + 30_000),
+      retryAfterMs: 30_000,
     });
     expect(h.store.commitPage).not.toHaveBeenCalled();
   });
@@ -444,6 +444,35 @@ describe("Sending webhook subscription inspection", () => {
       },
     });
   });
+
+  it.each([
+    ["disabled", "resume_required"],
+    ["unknown", "subscription_status_unknown"],
+  ] as const)(
+    "persists a discovered %s hook but reports the required action",
+    async (lifecycle, reason) => {
+      const h = subscriptionHarness();
+      vi.mocked(h.provider.listWebhooks).mockResolvedValue({
+        outcome: "accepted",
+        value: {
+          items: [webhook({ lifecycle })],
+          nextCursor: null,
+          pagination: "exhausted",
+        },
+      });
+
+      await expect(
+        inspectSendingWebhookSubscription(
+          { provider: h.provider, store: h.store },
+          h.request,
+        ),
+      ).resolves.toEqual({ outcome: "action_required", reason });
+      expect(h.store.adopt).toHaveBeenCalledWith({
+        providerConnectionId: CONNECTION,
+        subscription: expect.objectContaining({ lifecycle }),
+      });
+    },
+  );
 
   it("keeps duplicate exact URLs ambiguous and adopts neither", async () => {
     const h = subscriptionHarness();

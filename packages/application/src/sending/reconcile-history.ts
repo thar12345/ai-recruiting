@@ -37,7 +37,8 @@ export type SendingHistoryPageResult =
   | Readonly<{
       errorCode: "email_endpoint_rate_limited";
       outcome: "rate_limited";
-      retryAt: Date | null;
+      /** Relative provider guidance, applied to the post-call settlement time. */
+      retryAfterMs: number | null;
     }>;
 
 export interface SendingHistoryCursorStore {
@@ -225,7 +226,14 @@ export async function reconcileSendingHistory(
                 page.pagination === "exhausted" ? page.watermarkAt : null,
             }
           : null,
-      retryAt: page.outcome === "rate_limited" ? page.retryAt : null,
+      retryAt:
+        page.outcome === "rate_limited" &&
+        page.retryAfterMs !== null &&
+        Number.isSafeInteger(page.retryAfterMs) &&
+        page.retryAfterMs > 0 &&
+        page.retryAfterMs <= 86_400_000
+          ? new Date(settledAt.valueOf() + page.retryAfterMs)
+          : null,
     });
 
     if (settlement === "lease_lost") {

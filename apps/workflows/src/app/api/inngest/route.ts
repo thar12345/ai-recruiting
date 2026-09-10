@@ -158,6 +158,7 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           unavailableSendingHistoryCursorStore,
           null,
+          database,
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(

@@ -168,8 +168,10 @@ export {
   type LoadApprovedStrategyForSourcingResult,
 } from "./strategy-readiness.ts";
 export {
+  createOutboundAttributionHistoryPageProcessor,
   maxAttributionCandidatesPerObservation,
   outboundOccurrenceToleranceMs,
+  OutboundHistoryRateLimitError,
   settleOutboundAttribution,
   maxProvisionalCandidatesPerEvidence,
   type OutboundEvidenceAcknowledgementPort,
@@ -177,6 +179,7 @@ export {
   type OutboundAttributionSettlement,
   type OutboundEvidenceIdentity,
   type OutboundHistoryPort,
+  type OutboundAttributionHistoryFactory,
   type ProvisionalSendObservation,
   type ProvisionalEvidenceLookup,
   type ProvisionalSendPort,

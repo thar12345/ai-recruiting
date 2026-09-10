@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -149,7 +151,7 @@ describe("reconcileSendingHistory", () => {
       async () => ({
         errorCode: "email_endpoint_rate_limited",
         outcome: "rate_limited",
-        retryAt: new Date("2026-09-09T12:01:00.000Z"),
+        retryAfterMs: 60_000,
       }),
     );
 
@@ -166,6 +168,59 @@ describe("reconcileSendingHistory", () => {
       expect.objectContaining({
         progress: null,
         retryAt: new Date("2026-09-09T12:01:00.000Z"),
+      }),
+    );
+  });
+
+  it("anchors Retry-After to the post-call settlement time", async () => {
+    const times = [
+      new Date("2026-09-09T12:00:00.000Z"),
+      new Date("2026-09-09T12:00:00.000Z"),
+      new Date("2026-09-09T12:00:01.000Z"),
+      new Date("2026-09-09T12:00:45.000Z"),
+    ];
+    let timeIndex = 0;
+    const store: SendingHistoryCursorStore = {
+      claimNext: vi
+        .fn()
+        .mockResolvedValueOnce(claim("cursor-slow-429", "inbound")),
+      settle: vi.fn(async () => "settled" as const),
+    };
+    const processPage = vi.fn(async () => ({
+      errorCode: "email_endpoint_rate_limited" as const,
+      outcome: "rate_limited" as const,
+      retryAfterMs: 30_000,
+    }));
+
+    await reconcileSendingHistory(
+      {
+        processors: {
+          attribution: { processPage },
+          inbound: { processPage },
+          outbound: { processPage },
+        },
+        store,
+      },
+      {
+        deadlineMs: 200_000,
+        emailEndpointBudget: 20,
+        leaseSeconds: 120,
+        now: () => times[timeIndex++] ?? times.at(-1)!,
+        overlapMs: 15 * 60_000,
+        pageSize: 100,
+        token: () => "token-1",
+        workerId: "reconcile-sending-v1",
+      },
+    );
+
+    expect(processPage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ now: new Date("2026-09-09T12:00:01.000Z") }),
+    );
+    expect(store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        now: new Date("2026-09-09T12:00:45.000Z"),
+        retryAt: new Date("2026-09-09T12:01:15.000Z"),
       }),
     );
   });
@@ -271,5 +326,67 @@ describe("reconcileSendingHistory", () => {
       resourcesClaimed: 0,
     });
     expect(store.claimNext).not.toHaveBeenCalled();
+  });
+
+  it("allows only one concurrent owner and remains complete after settlement", async () => {
+    let leased = false;
+    let completed = false;
+    let releasePage!: () => void;
+    const pageGate = new Promise<void>((resolve) => {
+      releasePage = resolve;
+    });
+    const store: SendingHistoryCursorStore = {
+      claimNext: vi.fn(async () => {
+        if (completed || leased) return null;
+        leased = true;
+        return claim("cursor-concurrent", "attribution");
+      }),
+      settle: vi.fn(async () => {
+        completed = true;
+        leased = false;
+        return "settled" as const;
+      }),
+    };
+    const processPage = vi.fn(async () => {
+      await pageGate;
+      return {
+        nextCursor: null,
+        observationsPersisted: 0,
+        outcome: "committed" as const,
+        pagination: "exhausted" as const,
+        watermarkAt: new Date("2026-09-09T12:00:00.000Z"),
+      };
+    });
+    const run = () =>
+      reconcileSendingHistory(
+        {
+          processors: {
+            attribution: { processPage },
+            inbound: { processPage },
+            outbound: { processPage },
+          },
+          store,
+        },
+        {
+          deadlineMs: 200_000,
+          emailEndpointBudget: 20,
+          leaseSeconds: 120,
+          now: () => new Date("2026-09-09T12:00:00.000Z"),
+          overlapMs: 15 * 60_000,
+          pageSize: 100,
+          token: randomUUID,
+          workerId: "reconcile-sending-v1",
+        },
+      );
+
+    const first = run();
+    await vi.waitFor(() => expect(processPage).toHaveBeenCalledOnce());
+    await expect(run()).resolves.toMatchObject({ resourcesClaimed: 0 });
+    releasePage();
+    await expect(first).resolves.toMatchObject({
+      pagesCommitted: 1,
+      resourcesClaimed: 1,
+    });
+    await expect(run()).resolves.toMatchObject({ resourcesClaimed: 0 });
   });
 });

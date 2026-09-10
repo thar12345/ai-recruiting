@@ -1,15 +1,17 @@
 # Provena OS Inngest and Integration Contracts
 
 **Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. The publication parent, member-enrichment child and child failure handler are also registered against M4 admission, and the existing reconciler consumes bounded enrichment recovery. The parent and reconciler share the M5 persisted discovery lease, proof writer and billing stop; Settings reads the protected Crust summary. Actual combined runtime fault acceptance is still pending. This registration claims no hosted/provider activation or end-to-end publication acceptance. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
-**Last updated:** September 9, 2026<br>
+**Last updated:** September 10, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
 `reconcile-sending-v1` is registered on its five-minute/event schedule but is
 deliberately composed with an unavailable cursor store and no provider
-processors until SND-15's protected repository and attribution persistence land.
-Concrete bounded mail-page processors and read-only subscription inspection are
-checked but not wired into the route. It currently claims no work and makes no
-provider call.
+processors until SND-15's protected candidate and attribution repositories land.
+Concrete bounded mail-page and outbound-attribution processors plus read-only
+subscription inspection are checked but not wired into the route. Its separate
+database-only step recovers due pending Triage handoffs through SND-14's durable
+generation contract; it otherwise claims no history work and makes no provider
+call.
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
@@ -618,12 +620,17 @@ through `private.record_sending_observation` with source `reconcile`. Failed pag
 preserve the frozen scan and optional provider retry time in versioned cursor JSON;
 not-yet-due claims are released without returning provider work. The reviewed
 Instantly campaign runner carries a bounded numeric `Retry-After` on rejected
-reads, and the page processor converts it to the absolute repository time. It is not
-production-composed: no worker-granted read currently supplies all eligible mail
-resources in durable oldest-incomplete order, and no worker-granted function reads
-or path-merges the
-subscription identity under `provider_connections.config_json.webhook`. The
-source-neutral observation command retains a reply-content digest but not the
+reads, and the orchestrator anchors it to the post-call settlement time before
+the repository stores it. It is not production-composed: no worker-granted read
+currently supplies all eligible mail resources in durable oldest-incomplete order,
+and no worker-granted function reads or path-merges the subscription identity under
+`provider_connections.config_json.webhook`. The outbound-attribution processor
+uses the same durable cursor allowance, advances only after every exact provider
+row is attributed or durably acknowledged unresolved, and retains typed rate-limit
+timing. It is also uncomposed because the checked schema exposes neither the
+bounded provisional-candidate read nor exact evidence acknowledgement required by
+that contract. The source-neutral observation command retains a reply-content
+digest but not the
 reconciled body; a protected body owner plus reduction is still required before
 inbound history may be composed.
 The partial workflows composition returns null without both a provider key and

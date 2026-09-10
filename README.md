@@ -314,9 +314,11 @@ unsent mailbox's edited identity to the provider; without a key the connection
 row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
 The separately registered `reconcile-sending-v1` wakes every five minutes and
 on `provena/sending.reconcile.requested.v1`, but its current production
-composition is deliberately inert: the cursor repository and inbound/outbound
+history composition is deliberately inert: candidate discovery and outbound
 attribution persistence are not yet complete enough to compose, so it claims no
-work and calls no provider. The checked database adapter now leases exact
+history work and calls no provider. Its database-only step does recover due
+pending Triage handoffs through the existing durable retry-generation command.
+The checked database adapter now leases exact
 resource cursors, durably freezes a scan before provider access, checkpoints
 opaque page history, advances a watermark only on exhaustion, and records a
 mail page through one source-neutral atomic statement. Its candidate source is
@@ -325,11 +327,17 @@ mail-history resources in durable oldest-incomplete order. Failed pages retain
 their frozen bounds and cursor; a provider retry time is stored with that cursor,
 and a claim releases without returning provider work until the retry is due. The
 Instantly read adapter carries a bounded numeric `Retry-After` through the mail
-processor as that absolute retry time; absent or unsafe timing is not invented.
+processor, and the orchestrator anchors it to the post-call settlement time;
+absent or unsafe timing is not invented.
 Concrete bounded inbound/outbound page processors and a read-only
-subscription inspector are checked but not wired into that production route;
-subscription creation, recreation and resume remain unavailable without their
-durable effect ownership. The current worker-granted schema also has no function
+subscription inspector are checked but not wired into that production route. A
+bounded outbound-attribution processor shares the cursor allowance, preserves
+provider retry timing, and refuses to checkpoint until each provider row is
+durably attributed or acknowledged unresolved; the schema does not yet expose
+its provisional-candidate read and exact evidence-acknowledgement ports, so that
+processor remains uncomposed. Subscription creation, recreation and resume remain
+unavailable without their durable effect ownership. The current worker-granted
+schema also has no function
 that reads or path-merges `config_json.webhook`, so subscription state is not
 silently read or written through table privileges. The inspector classifies a
 fresh identified provider read, and its store contract requires an exact-identity
@@ -507,9 +515,9 @@ latches the connection's non-secret workspace identity, and
 `redact-webhook-payloads-v1` removes retained raw payload content in bounded
 hourly batches after thirty days. The generic outbox dispatcher is the sole
 publisher of identifiers-only Triage handoffs. SND-14 exposes bounded durable
-handoff recovery and explicit backfill, but registers no scheduler; SND-15's
-single reconcile scheduler owns invoking recovery and its reconcile-specific
-operator alerts. Triage acknowledgement accepts any exact generation with
+handoff recovery and explicit backfill; SND-15's single reconcile scheduler now
+invokes due recovery every five minutes. Reconcile-specific operator alerting is
+still pending. Triage acknowledgement accepts any exact generation with
 durable publication evidence, including a prior generation delivered before a
 recovery successor was queued. This creates no provider subscription, calls no
 provider and sends no email.

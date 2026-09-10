@@ -387,11 +387,11 @@ event type, attempt, outcome and safe reason only. A bounce writes no
 suppression through this path, V1 has no unsubscribe signal, and no webhook
 subscription is created. The generic outbox dispatcher is the sole publisher of
 identifiers-only reply handoff generations; publication never accepts Triage
-work. SND-14 exposes worker-only, bounded durable recovery and explicit backfill
-without registering a scheduler. SND-15's sole reconcile schedule owns invoking
-recovery and its reconcile-specific operator alerts. A legitimately published
-prior generation remains acknowledgeable after recovery advances the current
-pointer. Webhook provenance is nullable so later polled replies need not
+work. SND-14 exposes worker-only, bounded durable recovery and explicit backfill.
+SND-15's sole reconcile schedule invokes due handoff recovery every five minutes;
+its reconcile-specific operator alerts remain unavailable. A legitimately
+published prior generation remains acknowledgeable after recovery advances the
+current pointer. Webhook provenance is nullable so later polled replies need not
 fabricate a delivery, mailbox evidence is required for matching, and thread
 evidence remains separately composable for SND-15. Nothing here sends email or
 calls a provider.
@@ -429,11 +429,13 @@ separate default-off gate; no worker in this boundary directly sends email. The 
 worker/recovery boundary is in
 [the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
 `reconcile-sending-v1` is separately registered on its five-minute/event
-schedule, but remains deliberately inert: its cursor store is the unavailable
-sentinel and its provider processors are null until the remaining SND-15
-repository and attribution slices land, so it claims no work and calls no
-provider. The checked partial composition projects only bounded mail reads and
-webhook list/read; it exposes no subscription mutation.
+schedule. Its history path remains deliberately inert: its cursor store is the
+unavailable sentinel and its provider processors are null until the remaining
+SND-15 candidate and attribution repositories land, so it claims no history work
+and calls no provider. Its database-only step does recover due pending Triage
+handoffs. The checked partial composition projects bounded mail reads, exact
+outbound-attribution processing and webhook list/read; it exposes no subscription
+mutation.
 
 ### Roles home and the Role overview
 

@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
 import {
+  recoverReplyHandoffs,
   reconcileSendingHistory,
   type ReconcileSendingHistorySummary,
+  type RecoverReplyHandoffsResult,
+  type ReplyHandoffRecoveryStorePort,
   type SendingHistoryCursorStore,
   type SendingHistoryPageProcessor,
   type SendingHistoryResourceKind,
@@ -23,6 +26,14 @@ const overlapMilliseconds = 15 * 60_000;
 const pageSize = 100;
 
 export type ReconcileSendingDatabase = SendingHistoryCursorStore;
+export type ReconcileSendingRecoveryDatabase = ReplyHandoffRecoveryStorePort;
+
+export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
+  Readonly<{
+    replyHandoffsExhausted: number;
+    replyHandoffsQueued: number;
+    replyHandoffsScanned: number;
+  }>;
 
 export interface ReconcileSendingDependencies {
   readonly now: () => Date;
@@ -45,6 +56,7 @@ export function createReconcileSending(
   processors: Readonly<
     Record<SendingHistoryResourceKind, SendingHistoryPageProcessor>
   > | null,
+  recoveryDatabase: ReconcileSendingRecoveryDatabase | null,
   dependencies: ReconcileSendingDependencies = productionDependencies,
 ) {
   return inngest.createFunction(
@@ -56,6 +68,15 @@ export function createReconcileSending(
       triggers: [reconcileRequestedTrigger, cron("*/5 * * * *")],
     },
     async ({ step }) => {
+      const replyHandoffs = await step.run(
+        "recover-pending-reply-handoffs",
+        async (): Promise<RecoverReplyHandoffsResult> =>
+          recoveryDatabase === null
+            ? Object.freeze({ exhausted: 0, queued: 0, scanned: 0 })
+            : recoverReplyHandoffs(recoveryDatabase, {
+                now: dependencies.now(),
+              }),
+      );
       const summary = await step.run(
         "reconcile-complete-history",
         async (): Promise<ReconcileSendingHistorySummary> =>
@@ -83,13 +104,21 @@ export function createReconcileSending(
             pages_committed_count: summary.pagesCommitted,
             pages_incomplete_count: summary.pagesIncomplete,
             rate_limited: summary.rateLimited,
+            reply_handoffs_exhausted_count: replyHandoffs.exhausted,
+            reply_handoffs_queued_count: replyHandoffs.queued,
+            reply_handoffs_scanned_count: replyHandoffs.scanned,
             resources_claimed_count: summary.resourcesClaimed,
           },
           "reconcile_sending_completed",
         );
         return null;
       });
-      return summary;
+      return Object.freeze({
+        ...summary,
+        replyHandoffsExhausted: replyHandoffs.exhausted,
+        replyHandoffsQueued: replyHandoffs.queued,
+        replyHandoffsScanned: replyHandoffs.scanned,
+      }) satisfies ReconcileSendingSummary;
     },
   );
 }

@@ -44,19 +44,18 @@ function incomplete(errorCode: string): SendingHistoryPageResult {
 
 function providerFailure<T>(
   result: Exclude<SendingCampaignResult<T>, { outcome: "accepted" }>,
-  now: Date,
 ): SendingHistoryPageResult {
   if (result.outcome === "rejected" && result.kind === "rate_limited") {
     const retryAfterMs = result.retryAfterMs;
     return Object.freeze({
       errorCode: "email_endpoint_rate_limited",
       outcome: "rate_limited",
-      retryAt:
+      retryAfterMs:
         typeof retryAfterMs === "number" &&
         Number.isSafeInteger(retryAfterMs) &&
         retryAfterMs > 0 &&
         retryAfterMs <= 86_400_000
-          ? new Date(now.valueOf() + retryAfterMs)
+          ? retryAfterMs
           : null,
     });
   }
@@ -136,7 +135,7 @@ export function createSendingMailHistoryPageProcessor(
         context,
       );
       if (result.outcome !== "accepted") {
-        return providerFailure(result, request.now);
+        return providerFailure(result);
       }
       const page = result.value;
       if (
@@ -456,11 +455,20 @@ export async function inspectSendingWebhookSubscription(
           targetUrl: candidate.targetUrl,
         }),
       });
-      return adopted === "adopted"
+      if (adopted !== "adopted") {
+        return Object.freeze({
+          outcome: "action_required",
+          reason: "subscription_conflict",
+        });
+      }
+      return candidate.lifecycle === "active"
         ? Object.freeze({ outcome: "adopted" })
         : Object.freeze({
             outcome: "action_required",
-            reason: "subscription_conflict",
+            reason:
+              candidate.lifecycle === "disabled"
+                ? "resume_required"
+                : "subscription_status_unknown",
           });
     }
     if (cursor !== null) previousCursors.push(cursor);
