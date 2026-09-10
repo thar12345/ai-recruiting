@@ -323,7 +323,9 @@ mail page through one source-neutral atomic statement. Its candidate source is
 deliberately unwired because the existing protected database API cannot list
 mail-history resources in durable oldest-incomplete order. Failed pages retain
 their frozen bounds and cursor; a provider retry time is stored with that cursor,
-and a claim releases without returning provider work until the retry is due.
+and a claim releases without returning provider work until the retry is due. The
+Instantly read adapter carries a bounded numeric `Retry-After` through the mail
+processor as that absolute retry time; absent or unsafe timing is not invented.
 Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are checked but not wired into that production route;
 subscription creation, recreation and resume remain unavailable without their

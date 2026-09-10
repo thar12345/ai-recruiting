@@ -44,12 +44,20 @@ function incomplete(errorCode: string): SendingHistoryPageResult {
 
 function providerFailure<T>(
   result: Exclude<SendingCampaignResult<T>, { outcome: "accepted" }>,
+  now: Date,
 ): SendingHistoryPageResult {
   if (result.outcome === "rejected" && result.kind === "rate_limited") {
+    const retryAfterMs = result.retryAfterMs;
     return Object.freeze({
       errorCode: "email_endpoint_rate_limited",
       outcome: "rate_limited",
-      retryAt: null,
+      retryAt:
+        typeof retryAfterMs === "number" &&
+        Number.isSafeInteger(retryAfterMs) &&
+        retryAfterMs > 0 &&
+        retryAfterMs <= 86_400_000
+          ? new Date(now.valueOf() + retryAfterMs)
+          : null,
     });
   }
   return incomplete(
@@ -128,7 +136,7 @@ export function createSendingMailHistoryPageProcessor(
         context,
       );
       if (result.outcome !== "accepted") {
-        return providerFailure(result);
+        return providerFailure(result, request.now);
       }
       const page = result.value;
       if (

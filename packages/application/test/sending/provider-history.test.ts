@@ -191,6 +191,29 @@ describe("Sending mail history page processor", () => {
     expect(h.store.commitPage).not.toHaveBeenCalled();
   });
 
+  it("converts a safe provider retry delay to a durable absolute time", async () => {
+    const h = mailHarness({
+      errorCode: "provider_http_429",
+      kind: "rate_limited",
+      outcome: "rejected",
+      retryAfterMs: 30_000,
+      retryable: true,
+    });
+
+    await expect(
+      createSendingMailHistoryPageProcessor(
+        h.provider,
+        h.store,
+        "inbound",
+      ).processPage(claim(), pageRequest()),
+    ).resolves.toEqual({
+      errorCode: "email_endpoint_rate_limited",
+      outcome: "rate_limited",
+      retryAt: new Date(NOW.valueOf() + 30_000),
+    });
+    expect(h.store.commitPage).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["wrong direction", observation({ direction: "outbound" })],
     ["wrong mailbox", observation({ mailboxEmail: "other@example.invalid" })],

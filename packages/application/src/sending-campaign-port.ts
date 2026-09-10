@@ -7,7 +7,9 @@ import type { ProviderCampaignSerialization } from "./sending/serialize-campaign
 /** An accepted wire response is evidence, never permission to send or retry. */
 export type SendingCampaignResult<T> =
   | Readonly<{ outcome: "accepted"; value: T }>
-  | Exclude<ProviderCallOutcome, { outcome: "accepted" }>
+  | (Extract<ProviderCallOutcome, { outcome: "rejected" }> &
+      Readonly<{ retryAfterMs?: number | null }>)
+  | Exclude<ProviderCallOutcome, { outcome: "accepted" | "rejected" }>
   | Readonly<{
       /** The adapter proved that it did not enter the provider transport. */
       outcome: "not_dispatched";

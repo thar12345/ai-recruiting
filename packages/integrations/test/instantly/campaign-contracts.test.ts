@@ -1184,6 +1184,41 @@ describe("webhook metadata operations", () => {
 });
 
 describe("operation-aware deadlines, refusal and telemetry", () => {
+  it("carries a bounded Retry-After delay on a rate-limited mail read", async () => {
+    const h = harness(() =>
+      jsonResponse({ message: "synthetic rate limit" }, 429, {
+        "retry-after": "30",
+      }),
+    );
+
+    await expect(
+      h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+    ).resolves.toMatchObject({
+      kind: "rate_limited",
+      outcome: "rejected",
+      retryAfterMs: 30_000,
+      retryable: true,
+    });
+  });
+
+  it.each(["-1", "1.5", "999999", "not-a-delay"])(
+    "drops unsafe Retry-After value %s",
+    async (retryAfter) => {
+      const h = harness(() =>
+        jsonResponse({ message: "synthetic rate limit" }, 429, {
+          "retry-after": retryAfter,
+        }),
+      );
+
+      await expect(
+        h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+      ).resolves.toMatchObject({
+        outcome: "rejected",
+        retryAfterMs: null,
+      });
+    },
+  );
+
   it.each([
     [401, "unauthorized", false],
     [403, "unauthorized", false],

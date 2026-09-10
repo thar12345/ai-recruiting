@@ -616,7 +616,9 @@ returning the claim, persists continuation tokens and exhausted watermarks throu
 the fenced settlement function, and records each full mail page in one statement
 through `private.record_sending_observation` with source `reconcile`. Failed pages
 preserve the frozen scan and optional provider retry time in versioned cursor JSON;
-not-yet-due claims are released without returning provider work. It is not
+not-yet-due claims are released without returning provider work. The reviewed
+Instantly campaign runner carries a bounded numeric `Retry-After` on rejected
+reads, and the page processor converts it to the absolute repository time. It is not
 production-composed: no worker-granted read currently supplies all eligible mail
 resources in durable oldest-incomplete order, and no worker-granted function reads
 or path-merges the
