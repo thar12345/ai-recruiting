@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { executeEnrichmentWork } from "../../packages/application/src/enrichment-work-executor.ts";
 import { createDatabase } from "../../packages/database/src/client.ts";
+import { createContactInvalidationRepository } from "../../packages/database/src/contact-invalidation-repository.ts";
+import { createEnrichmentRecoveryRepository } from "../../packages/database/src/enrichment-recovery-repository.ts";
 import {
   createEnrichmentWorkRepository,
   createRetryEnrichmentBatchRepository,
@@ -22,6 +24,19 @@ type Fixture = Readonly<{
   personId: string;
   candidacyId: string;
   membershipId: string;
+}>;
+type BounceEvidenceFixture = Readonly<{
+  connectionId: string;
+  contactMethodId: string;
+  conversationId: string;
+  deliveryEventId: string;
+  domainId: string;
+  enrollmentId: string;
+  executionId: string;
+  inboxId: string;
+  messageId: string;
+  membershipId: string;
+  observedAt: string;
 }>;
 
 // Shared only by the loopback-only workflow verifier. These helpers create and
@@ -196,11 +211,168 @@ async function seed(
     throw error;
   }
 }
+async function seedBounceEvidence(
+  owner: Client,
+  source: Fixture,
+): Promise<BounceEvidenceFixture> {
+  const evidence: BounceEvidenceFixture = {
+    connectionId: randomUUID(),
+    contactMethodId: randomUUID(),
+    conversationId: randomUUID(),
+    deliveryEventId: randomUUID(),
+    domainId: randomUUID(),
+    enrollmentId: randomUUID(),
+    executionId: randomUUID(),
+    inboxId: randomUUID(),
+    messageId: randomUUID(),
+    membershipId: source.membershipId,
+    observedAt: new Date().toISOString(),
+  };
+  const email = `ce10-reuse-${randomUUID()}@example.test`;
+  await owner.query("reset role");
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query("set constraints all deferred");
+    await owner.query(
+      `insert into app.contact_methods(id,person_id,kind,classification,value,
+         normalized_value,verification_status,verified_at,first_seen_at,last_seen_at)
+       values($1::uuid,$2::uuid,'email','personal',$3,$3,'verified',now(),now(),now())`,
+      [evidence.contactMethodId, source.personId, email],
+    );
+    await owner.query(
+      `update app.campaign_memberships set status='email_eligible',
+         selected_contact_method_id=$2::uuid,enrichment_completed_at=now()
+       where id=$1::uuid`,
+      [source.membershipId, evidence.contactMethodId],
+    );
+    await owner.query(
+      `insert into app.provider_connections(id,provider,scope_type,scope_key,
+         company_id,display_name,status,connected_at,config_json,capabilities_json,
+         created_by_member_id)
+       values($1::uuid,'instantly','company',$2::text,$2::uuid,
+         'Synthetic CE-10 bounce evidence','connected',now(),'{}','{}',$3::uuid)`,
+      [evidence.connectionId, source.companyId, source.memberId],
+    );
+    await owner.query(
+      `insert into app.sending_domains(id,company_id,role_id,domain_name,
+         created_by_member_id,provider_connection_id)
+       values($1::uuid,$2::uuid,$3::uuid,$4,$5::uuid,$6::uuid)`,
+      [
+        evidence.domainId,
+        source.companyId,
+        source.roleId,
+        `ce10-${evidence.domainId}.example.invalid`,
+        source.memberId,
+        evidence.connectionId,
+      ],
+    );
+    await owner.query(
+      `insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,
+         email,first_name,last_name,title,provider_connection_id)
+       values($1::uuid,$2::uuid,$3::uuid,'sender',$4,'Synthetic','Sender',
+         'Recruiter',$5::uuid)`,
+      [
+        evidence.inboxId,
+        evidence.domainId,
+        source.companyId,
+        `sender-${evidence.inboxId}@example.invalid`,
+        evidence.connectionId,
+      ],
+    );
+    await owner.query(
+      `insert into app.sequence_enrollments(id,campaign_membership_id,
+         campaign_version_id,candidacy_id,person_id,channel,contact_method_id,
+         status,provider_connection_id,idempotency_key,company_id,sending_inbox_id)
+       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,'email',$6::uuid,
+         'active',$7::uuid,$8,$9::uuid,$10::uuid)`,
+      [
+        evidence.enrollmentId,
+        source.membershipId,
+        source.versionId,
+        source.candidacyId,
+        source.personId,
+        evidence.contactMethodId,
+        evidence.connectionId,
+        `ce10-reuse-race:${evidence.enrollmentId}`,
+        source.companyId,
+        evidence.inboxId,
+      ],
+    );
+    await owner.query(
+      `insert into app.conversations(id,company_id,role_id,candidacy_id,
+         campaign_id,channel,provider_connection_id,status)
+       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,'email',$6::uuid,'open')`,
+      [
+        evidence.conversationId,
+        source.companyId,
+        source.roleId,
+        source.candidacyId,
+        source.campaignId,
+        evidence.connectionId,
+      ],
+    );
+    await owner.query(
+      `insert into app.messages(id,conversation_id,company_id,role_id,candidacy_id,
+         person_id,channel,direction,sender_actor_kind,sender_sending_inbox_id,
+         sender_provider_connection_id,body_text,provider_connection_id,
+         delivery_status,sent_at,occurred_at)
+       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,'email',
+         'outbound','provider',$7::uuid,$8::uuid,'Synthetic CE-10 sent message',
+         $8::uuid,'sent',now(),now())`,
+      [
+        evidence.messageId,
+        evidence.conversationId,
+        source.companyId,
+        source.roleId,
+        source.candidacyId,
+        source.personId,
+        evidence.inboxId,
+        evidence.connectionId,
+      ],
+    );
+    await owner.query(
+      `insert into app.sequence_step_executions(id,sequence_enrollment_id,
+         campaign_version_id,provider_connection_id,channel,candidacy_id,
+         campaign_step_id,message_id,status,scheduled_for,sent_at,attempt_number)
+       select $1::uuid,$2::uuid,$3::uuid,$4::uuid,'email',$5::uuid,step.id,
+         $6::uuid,'sent',now(),now(),1
+       from app.campaign_steps as step
+       where step.campaign_version_id=$3::uuid order by step.position limit 1`,
+      [
+        evidence.executionId,
+        evidence.enrollmentId,
+        source.versionId,
+        evidence.connectionId,
+        source.candidacyId,
+        evidence.messageId,
+      ],
+    );
+    await owner.query(
+      `insert into app.message_delivery_events(id,message_id,status,
+         provider_connection_id,failure_code,occurred_at)
+       values($1::uuid,$2::uuid,'bounced',$3::uuid,'hard_bounce',$4::timestamptz)`,
+      [
+        evidence.deliveryEventId,
+        evidence.messageId,
+        evidence.connectionId,
+        evidence.observedAt,
+      ],
+    );
+    await owner.query("commit");
+    await owner.query("set role provena_migrator");
+    return evidence;
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+}
 async function clean(
   owner: Client,
   fixtures: readonly Fixture[],
   providerId: string,
   ownsGate: boolean,
+  bounceEvidence: readonly BounceEvidenceFixture[] = [],
 ) {
   await owner.query("reset role");
   await owner.query("begin");
@@ -209,6 +381,44 @@ async function clean(
     // removed by either runtime login, so only this owner cleanup disables FKs.
     await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
+    for (const evidence of bounceEvidence) {
+      await owner.query(
+        "delete from app.audit_events where resource_type='contact_method' and resource_id=$1::uuid",
+        [evidence.contactMethodId],
+      );
+      await owner.query(
+        "delete from app.contact_bounce_applications where delivery_event_id=$1::uuid",
+        [evidence.deliveryEventId],
+      );
+      await owner.query(
+        "delete from app.message_delivery_events where id=$1::uuid",
+        [evidence.deliveryEventId],
+      );
+      await owner.query(
+        "delete from app.sequence_step_executions where id=$1::uuid",
+        [evidence.executionId],
+      );
+      await owner.query("delete from app.messages where id=$1::uuid", [
+        evidence.messageId,
+      ]);
+      await owner.query("delete from app.conversations where id=$1::uuid", [
+        evidence.conversationId,
+      ]);
+      await owner.query(
+        "delete from app.sequence_enrollments where id=$1::uuid",
+        [evidence.enrollmentId],
+      );
+      await owner.query("delete from app.sending_inboxes where id=$1::uuid", [
+        evidence.inboxId,
+      ]);
+      await owner.query("delete from app.sending_domains where id=$1::uuid", [
+        evidence.domainId,
+      ]);
+      await owner.query(
+        "delete from app.provider_connections where id=$1::uuid",
+        [evidence.connectionId],
+      );
+    }
     const ownedTransitionIds = (
       await owner.query<{ id: string }>(
         `select transition.id::text as id
@@ -397,7 +607,17 @@ async function clean(
         (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=$7::uuid) +
         (select count(*) from app.people where id=any($8::uuid[])) +
         (select count(*) from app.contact_methods where person_id=any($8::uuid[])) +
-        (select count(*) from app.person_identifiers where person_id=any($8::uuid[]))
+        (select count(*) from app.person_identifiers where person_id=any($8::uuid[])) +
+        (select count(*) from app.provider_connections where id=any($12::uuid[])) +
+        (select count(*) from app.sending_domains where id=any($13::uuid[])) +
+        (select count(*) from app.sending_inboxes where id=any($14::uuid[])) +
+        (select count(*) from app.sequence_enrollments where id=any($15::uuid[])) +
+        (select count(*) from app.conversations where id=any($16::uuid[])) +
+        (select count(*) from app.messages where id=any($17::uuid[])) +
+        (select count(*) from app.sequence_step_executions where id=any($18::uuid[])) +
+        (select count(*) from app.message_delivery_events where id=any($19::uuid[])) +
+        (select count(*) from app.contact_bounce_applications where delivery_event_id=any($19::uuid[])) +
+        (select count(*) from app.audit_events where resource_type='contact_method' and resource_id=any($20::uuid[]))
       )::text as count`,
       [
         fixtures.map((f) => f.roleId),
@@ -411,6 +631,15 @@ async function clean(
         fixtures.map((f) => f.membershipId),
         ownedTransitionIds,
         ownedOperatorTaskKeys,
+        bounceEvidence.map((evidence) => evidence.connectionId),
+        bounceEvidence.map((evidence) => evidence.domainId),
+        bounceEvidence.map((evidence) => evidence.inboxId),
+        bounceEvidence.map((evidence) => evidence.enrollmentId),
+        bounceEvidence.map((evidence) => evidence.conversationId),
+        bounceEvidence.map((evidence) => evidence.messageId),
+        bounceEvidence.map((evidence) => evidence.executionId),
+        bounceEvidence.map((evidence) => evidence.deliveryEventId),
+        bounceEvidence.map((evidence) => evidence.contactMethodId),
       ],
     );
     assert.equal(
@@ -435,16 +664,134 @@ async function blocked(
   waiter: number,
   blocker: number,
 ): Promise<void> {
-  for (let n = 0; n < 200; n++) {
+  const deadline = Date.now() + 10_000;
+  let delay = 10;
+  while (Date.now() < deadline) {
     const result = await owner.query<{ blocked: boolean }>(
       "select $1::integer=any(pg_blocking_pids($2::integer)) as blocked",
       [blocker, waiter],
     );
     if (result.rows[0]?.blocked) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    delay = Math.min(delay * 2, 100);
   }
   throw new Error(
     "Enrichment concurrency fixture did not reach its expected lock.",
+  );
+}
+async function transactionId(connection: Client): Promise<string> {
+  const result = await connection.query<{ transaction_id: string }>(
+    "select pg_catalog.pg_current_xact_id()::text as transaction_id",
+  );
+  const value = result.rows[0]?.transaction_id;
+  if (value === undefined || !/^\d+$/u.test(value))
+    throw new Error("PostgreSQL did not assign the fixture transaction an ID.");
+  return value;
+}
+
+// PostgreSQL exposes a row wait as a transactionid lock rather than exposing
+// the target tuple. Capture the fixture transaction's XID before its protected
+// command, then require the observed edge to wait on that exact XID. Relation
+// locks corroborate the same edge's command footprint; they are not treated as
+// the causal lock on their own.
+async function tracedBlockedOnFixture(
+  inspector: Client,
+  waiter: number,
+  rootBlocker: number,
+  blockerTransactionId: string,
+  relations: readonly string[],
+  waiterQueryFragment: string,
+  blockerQueryFragment: string,
+): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  let delay = 10;
+  while (Date.now() < deadline) {
+    const result = await inspector.query<{
+      blocked: boolean;
+      blocker_query_matches: boolean;
+      relation_trace: boolean;
+      transaction_wait_trace: boolean;
+      waiter_query_matches: boolean;
+    }>(
+      `with recursive edges(waiter_pid,blocker_pid) as (
+         select $1::integer,blocker
+         from pg_catalog.unnest(pg_catalog.pg_blocking_pids($1::integer)) as direct(blocker)
+         union
+         select edge.blocker_pid,blocker
+         from edges as edge
+         cross join lateral pg_catalog.unnest(
+           pg_catalog.pg_blocking_pids(edge.blocker_pid)
+         ) as next(blocker)
+       )
+       select
+         exists(select 1 from edges where blocker_pid=$2::integer) as blocked,
+         exists(
+           select 1 from edges as edge
+           join pg_catalog.pg_locks as waiting
+             on waiting.pid=edge.waiter_pid and not waiting.granted
+               and waiting.locktype='transactionid'
+           join pg_catalog.pg_locks as held
+             on held.pid=edge.blocker_pid and held.granted
+               and held.locktype=waiting.locktype
+               and held.transactionid=waiting.transactionid
+           join pg_catalog.pg_stat_activity as blocker_activity
+             on blocker_activity.pid=edge.blocker_pid
+               and blocker_activity.backend_xid::text=$6::text
+           where edge.blocker_pid=$2::integer
+             and waiting.transactionid::text=$6::text
+         ) as transaction_wait_trace,
+         exists(
+           select 1
+           from edges as edge
+           join pg_catalog.pg_locks as waiting_relation
+             on waiting_relation.pid=edge.waiter_pid
+           join pg_catalog.pg_locks as blocker_relation
+             on blocker_relation.relation=waiting_relation.relation
+               and blocker_relation.pid=edge.blocker_pid
+               and blocker_relation.granted
+           where edge.blocker_pid=$2::integer
+             and waiting_relation.granted
+             and waiting_relation.relation=any(
+               select pg_catalog.to_regclass(name)
+               from pg_catalog.unnest($3::text[]) as expected(name)
+             )
+         ) as relation_trace,
+         coalesce((select query like '%'||$4::text||'%' from pg_catalog.pg_stat_activity where pid=$1::integer),false)
+           as waiter_query_matches,
+         coalesce((select query like '%'||$5::text||'%' from pg_catalog.pg_stat_activity where pid=$2::integer),false)
+           as blocker_query_matches`,
+      [
+        waiter,
+        rootBlocker,
+        relations,
+        waiterQueryFragment,
+        blockerQueryFragment,
+        blockerTransactionId,
+      ],
+    );
+    const trace = result.rows[0];
+    if (
+      trace?.blocked &&
+      trace.transaction_wait_trace &&
+      trace.relation_trace &&
+      trace.waiter_query_matches &&
+      trace.blocker_query_matches
+    )
+      return;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    delay = Math.min(delay * 2, 100);
+  }
+  throw new Error(
+    `Enrichment concurrency fixture did not trace ${relations.join(" or ")} from blocker to waiter.`,
+  );
+}
+async function resetCallGate(owner: Client): Promise<void> {
+  await owner.query(
+    `update app.enrichment_call_gate set
+       permit_id=null,work_item_id=null,claim_token=null,acquired_at=null,
+       expires_at=null,last_released_at=now()-interval '2 minutes',
+       next_allowed_at=now()-interval '1 minute',cooldown_until=null
+     where singleton`,
   );
 }
 const emptyResult = {
@@ -463,6 +810,31 @@ const emptyResult = {
     unrecognizedStatusCount: 0,
   },
 } as const;
+function deliverableResult(emailAddress: string) {
+  return {
+    outcome: "accepted",
+    dispatched: true,
+    metadata: {
+      creditsUsed: 3,
+      requestId: `ce10-${randomUUID()}`,
+      retryAfterMs: null,
+      rateRemaining: 17,
+    },
+    value: {
+      identityMatch: "matched",
+      personalObservations: [
+        {
+          emailAddress,
+          normalizedValue: emailAddress,
+          providerStatus: "deliverable",
+          verification: "verified",
+        },
+      ],
+      discardedBusinessCount: 0,
+      unrecognizedStatusCount: 0,
+    },
+  } as const;
+}
 
 /** Called only by the existing loopback-only foundation runner; never a CLI or provider probe. */
 export async function verifyEnrichmentDatabaseAccess(
@@ -475,6 +847,7 @@ export async function verifyEnrichmentDatabaseAccess(
   const second = connection(workerUrl, "provena_enrichment_verify_second");
   const inspector = connection(ownerUrl, "provena_enrichment_verify_inspector");
   const fixtures: Fixture[] = [];
+  const bounceEvidence: BounceEvidenceFixture[] = [];
   const providerId = randomUUID();
   let ownsGate = false;
   const database = createDatabase(workerUrl, { runtime: "worker" });
@@ -525,6 +898,16 @@ export async function verifyEnrichmentDatabaseAccess(
     const e = await seed(owner, fixtures);
     const retryReplayFixture = await seed(owner, fixtures);
     const retryConflictFixture = await seed(owner, fixtures);
+    const suppressionAdmissionFixture = await seed(owner, fixtures);
+    const suppressionSettlementFixture = await seed(owner, fixtures);
+    const retryCompletionFixture = await seed(owner, fixtures);
+    const reuseTargetFixture = await seed(owner, fixtures);
+    const reuseSourceFixture = await seed(
+      owner,
+      fixtures,
+      reuseTargetFixture.personId,
+    );
+    const staleTakeoverFixture = await seed(owner, fixtures);
     const connectionBillingFixture = await seed(owner, fixtures);
     const connectionRevokedFixture = await seed(owner, fixtures);
     const connectionExpiryFixture = await seed(owner, fixtures);
@@ -561,6 +944,7 @@ export async function verifyEnrichmentDatabaseAccess(
       assert.ok(work);
       works.set(f.batchId, work.workItemId);
     }
+    bounceEvidence.push(await seedBounceEvidence(owner, reuseSourceFixture));
     const command = (f: Fixture) => ({
       workItemId: works.get(f.batchId)!,
       expectedGeneration: 0,
@@ -641,7 +1025,375 @@ export async function verifyEnrichmentDatabaseAccess(
         },
       ]);
     }
+    scenario = "verified reuse serializes with contact invalidation";
+    const reuseEvidence = bounceEvidence[0]!;
+    await first.query("begin");
+    const reuseTransactionId = await transactionId(first);
+    const reused = await firstRepo.claimEnrichmentAttempt(
+      command(reuseTargetFixture),
+    );
+    assert.equal(reused.outcome, "resolved");
+    if (reused.outcome === "resolved") {
+      assert.equal(reused.workState.state, "completed");
+      if (reused.workState.state === "completed")
+        assert.equal(
+          reused.workState.contactMethodId,
+          reuseEvidence.contactMethodId,
+        );
+    }
+    const invalidationBehindReuse = createContactInvalidationRepository(
+      executor(second),
+    ).invalidateContactMethodForBounce({
+      campaignMembershipId: reuseEvidence.membershipId,
+      contactMethodId: reuseEvidence.contactMethodId,
+      correlationId: randomUUID(),
+      deliveryEventId: reuseEvidence.deliveryEventId,
+      observedAt: reuseEvidence.observedAt,
+    });
+    void invalidationBehindReuse.catch(() => undefined);
+    await tracedBlockedOnFixture(
+      inspector,
+      secondPid,
+      firstPid,
+      reuseTransactionId,
+      ["app.people", "app.contact_methods"],
+      "invalidate_contact_method_for_bounce",
+      "claim_enrichment_attempt",
+    );
+    await first.query("commit");
+    assert.equal((await invalidationBehindReuse).outcome, "invalidated");
+    assert.deepEqual(
+      (
+        await owner.query<{
+          contact_status: string;
+          source_status: string;
+          target_selection: string | null;
+          target_status: string;
+        }>(
+          `select contact.verification_status::text as contact_status,
+             source.status::text as source_status,
+             target.status::text as target_status,
+             target.selected_contact_method_id::text as target_selection
+           from app.contact_methods as contact
+           join app.campaign_memberships as source on source.id=$2::uuid
+           join app.campaign_memberships as target on target.id=$3::uuid
+           where contact.id=$1::uuid`,
+          [
+            reuseEvidence.contactMethodId,
+            reuseSourceFixture.membershipId,
+            reuseTargetFixture.membershipId,
+          ],
+        )
+      ).rows,
+      [
+        {
+          contact_status: "invalid",
+          source_status: "blocked",
+          target_selection: null,
+          target_status: "blocked",
+        },
+      ],
+    );
+
+    scenario = "expired attempt takeover fences stale completion";
+    await resetCallGate(owner);
+    const staleAdmission = await firstRepo.claimEnrichmentAttempt(
+      command(staleTakeoverFixture),
+    );
+    assert.equal(staleAdmission.outcome, "admitted");
+    if (staleAdmission.outcome !== "admitted")
+      throw new Error("Missing stale-takeover admission.");
+    await owner.query(
+      `update app.enrichment_work_items set
+         lease_expires_at=now()-interval '2 minutes',
+         recovery_at=now()-interval '2 minutes'
+       where id=$1::uuid`,
+      [works.get(staleTakeoverFixture.batchId)!],
+    );
+    await owner.query(
+      `update app.idempotency_records set started_at=now()-interval '3 minutes'
+       where scope='provider_effect:crust' and idempotency_key=$1`,
+      [`v1|enrich_personal_email|${staleAdmission.fence.attemptId}`],
+    );
+    await second.query("begin");
+    const takeoverTransactionId = await transactionId(second);
+    const recovery = await createEnrichmentRecoveryRepository(
+      executor(second),
+    ).recoverEnrichmentWork({
+      batchLimit: 100,
+      workItemLimit: 100,
+      correlationId: randomUUID(),
+    });
+    assert.ok(recovery.workItemsExamined >= 1);
+    const staleCompletion = firstRepo.completeEnrichmentAttempt({
+      fence: staleAdmission.fence,
+      result: deliverableResult(`ce10-stale-${randomUUID()}@example.test`),
+      correlationId: randomUUID(),
+    });
+    void staleCompletion.catch(() => undefined);
+    await tracedBlockedOnFixture(
+      inspector,
+      firstPid,
+      secondPid,
+      takeoverTransactionId,
+      ["app.enrichment_work_items", "app.enrichment_attempts"],
+      "complete_enrichment_attempt",
+      "recover_enrichment_work",
+    );
+    await second.query("commit");
+    assert.equal((await staleCompletion).outcome, "stale");
+    assert.deepEqual(
+      (
+        await owner.query<{
+          attempt_status: string;
+          contact_method_id: string | null;
+          work_state: string;
+        }>(
+          `select attempt.status::text as attempt_status,
+             attempt.contact_method_id::text,
+             work.state::text as work_state
+           from app.enrichment_attempts as attempt
+           join app.enrichment_work_items as work on work.id=attempt.work_item_id
+           where attempt.id=$1::uuid`,
+          [staleAdmission.fence.attemptId],
+        )
+      ).rows,
+      [
+        {
+          attempt_status: "failed",
+          contact_method_id: null,
+          work_state: "waiting",
+        },
+      ],
+    );
+
+    scenario = "suppression transaction blocks enrichment admission";
+    await web.query("begin");
+    const admissionSuppressionTransactionId = await transactionId(web);
+    const admissionSuppression = await web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1::uuid,$2::uuid,$3::uuid,'Synthetic admission race Person','manual','manual',$4::jsonb,now(),$5::uuid)",
+      [
+        suppressionAdmissionFixture.memberId,
+        suppressionAdmissionFixture.authId,
+        suppressionAdmissionFixture.companyId,
+        JSON.stringify([
+          {
+            kind: "linkedin_url",
+            rawValue: `https://www.linkedin.com/in/${suppressionAdmissionFixture.personId}`,
+            normalizedValue: `linkedin.com/in/${suppressionAdmissionFixture.personId}`,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    assert.equal(admissionSuppression.rows[0]?.outcome, "created");
+    const admissionBehindSuppression = firstRepo.claimEnrichmentAttempt(
+      command(suppressionAdmissionFixture),
+    );
+    void admissionBehindSuppression.catch(() => undefined);
+    await tracedBlockedOnFixture(
+      inspector,
+      firstPid,
+      webPid,
+      admissionSuppressionTransactionId,
+      ["app.companies"],
+      "claim_enrichment_attempt",
+      "apply_company_suppression",
+    );
+    await web.query("commit");
+    const blockedAdmission = await admissionBehindSuppression;
+    assert.equal(blockedAdmission.outcome, "resolved");
+    if (blockedAdmission.outcome === "resolved") {
+      assert.equal(blockedAdmission.workState.state, "blocked");
+      if (blockedAdmission.workState.state === "blocked")
+        assert.equal(blockedAdmission.workState.reasonCode, "suppressed");
+    }
+    assert.deepEqual(
+      (
+        await owner.query<{
+          attempts: number;
+          member_status: string;
+          selected_contact_method_id: string | null;
+        }>(
+          `select
+             (select count(*)::integer from app.enrichment_attempts
+              where campaign_membership_id=member.id) as attempts,
+             member.status::text as member_status,
+             member.selected_contact_method_id::text
+           from app.campaign_memberships as member where member.id=$1::uuid`,
+          [suppressionAdmissionFixture.membershipId],
+        )
+      ).rows,
+      [
+        {
+          attempts: 0,
+          member_status: "blocked",
+          selected_contact_method_id: null,
+        },
+      ],
+    );
+
+    scenario = "suppression transaction blocks enrichment settlement";
+    await resetCallGate(owner);
+    const settlementAdmission = await firstRepo.claimEnrichmentAttempt(
+      command(suppressionSettlementFixture),
+    );
+    assert.equal(settlementAdmission.outcome, "admitted");
+    if (settlementAdmission.outcome !== "admitted")
+      throw new Error("Missing suppression-settlement admission.");
+    await web.query("begin");
+    const settlementSuppressionTransactionId = await transactionId(web);
+    const settlementSuppression = await web.query<{ outcome: string }>(
+      "select outcome from private.apply_company_suppression($1::uuid,$2::uuid,$3::uuid,'Synthetic settlement race Person','manual','manual',$4::jsonb,now(),$5::uuid)",
+      [
+        suppressionSettlementFixture.memberId,
+        suppressionSettlementFixture.authId,
+        suppressionSettlementFixture.companyId,
+        JSON.stringify([
+          {
+            kind: "linkedin_url",
+            rawValue: `https://www.linkedin.com/in/${suppressionSettlementFixture.personId}`,
+            normalizedValue: `linkedin.com/in/${suppressionSettlementFixture.personId}`,
+          },
+        ]),
+        randomUUID(),
+      ],
+    );
+    assert.equal(settlementSuppression.rows[0]?.outcome, "created");
+    const retainedEmail = `ce10-retained-${randomUUID()}@example.test`;
+    const settlementBehindSuppression = firstRepo.completeEnrichmentAttempt({
+      fence: settlementAdmission.fence,
+      result: deliverableResult(retainedEmail),
+      correlationId: randomUUID(),
+    });
+    void settlementBehindSuppression.catch(() => undefined);
+    await tracedBlockedOnFixture(
+      inspector,
+      firstPid,
+      webPid,
+      settlementSuppressionTransactionId,
+      ["app.companies"],
+      "complete_enrichment_attempt",
+      "apply_company_suppression",
+    );
+    await web.query("commit");
+    const blockedSettlement = await settlementBehindSuppression;
+    assert.equal(blockedSettlement.outcome, "settled");
+    if (blockedSettlement.outcome === "settled") {
+      assert.equal(blockedSettlement.workState.state, "blocked");
+      if (blockedSettlement.workState.state === "blocked")
+        assert.equal(blockedSettlement.workState.reasonCode, "suppressed");
+    }
+    assert.deepEqual(
+      (
+        await owner.query<{
+          attempt_status: string;
+          contact_count: number;
+          credits_used: string;
+          member_status: string;
+          selected_contact_method_id: string | null;
+        }>(
+          `select attempt.status::text as attempt_status,
+             attempt.provider_credits_used::text as credits_used,
+             member.status::text as member_status,
+             member.selected_contact_method_id::text,
+             (select count(*)::integer from app.contact_methods as contact
+              where contact.person_id=member.person_id
+                and contact.normalized_value=$2::extensions.citext
+                and contact.verification_status='verified'
+                and contact.invalidated_at is null) as contact_count
+           from app.enrichment_attempts as attempt
+           join app.campaign_memberships as member
+             on member.id=attempt.campaign_membership_id
+           where attempt.id=$1::uuid`,
+          [settlementAdmission.fence.attemptId, retainedEmail],
+        )
+      ).rows,
+      [
+        {
+          attempt_status: "succeeded",
+          contact_count: 1,
+          credits_used: "3",
+          member_status: "blocked",
+          selected_contact_method_id: null,
+        },
+      ],
+    );
+
+    scenario = "completion transaction blocks Member Retry";
+    await resetCallGate(owner);
+    const completionAdmission = await firstRepo.claimEnrichmentAttempt(
+      command(retryCompletionFixture),
+    );
+    assert.equal(completionAdmission.outcome, "admitted");
+    if (completionAdmission.outcome !== "admitted")
+      throw new Error("Missing Retry-completion admission.");
+    await first.query("begin");
+    const completionTransactionId = await transactionId(first);
+    const completedBeforeRetry = await firstRepo.completeEnrichmentAttempt({
+      fence: completionAdmission.fence,
+      result: emptyResult,
+      correlationId: randomUUID(),
+    });
+    assert.equal(completedBeforeRetry.outcome, "settled");
+    const retryBehindCompletion = createRetryEnrichmentBatchRepository(
+      executor(web),
+    ).retryEnrichmentBatch({
+      actorMemberId: retryCompletionFixture.memberId,
+      actorAuthUserId: retryCompletionFixture.authId,
+      batchId: retryCompletionFixture.batchId,
+      expectedGeneration: 0,
+      idempotencyKey: randomUUID(),
+      correlationId: randomUUID(),
+    });
+    void retryBehindCompletion.catch(() => undefined);
+    await tracedBlockedOnFixture(
+      inspector,
+      webPid,
+      firstPid,
+      completionTransactionId,
+      ["app.campaigns", "app.campaign_publication_batches"],
+      "retry_enrichment_batch",
+      "complete_enrichment_attempt",
+    );
+    await first.query("commit");
+    assert.deepEqual(await retryBehindCompletion, {
+      outcome: "nothing_to_retry",
+    });
+    assert.deepEqual(
+      (
+        await owner.query<{
+          events: number;
+          generation: string;
+          member_status: string;
+          retries: number;
+        }>(
+          `select batch.enrichment_generation::text as generation,
+             member.status::text as member_status,
+             (select count(*)::integer from app.idempotency_records
+              where scope='enrichment_batch_retry:'||batch.id::text) as retries,
+             (select count(*)::integer from app.outbox_events
+              where aggregate_type='campaign_publication_batch'
+                and aggregate_id=batch.id) as events
+           from app.campaign_publication_batches as batch
+           join app.campaign_memberships as member
+             on member.publication_batch_id=batch.id
+           where batch.id=$1::uuid`,
+          [retryCompletionFixture.batchId],
+        )
+      ).rows,
+      [
+        {
+          events: 1,
+          generation: "0",
+          member_status: "linkedin_only",
+          retries: 0,
+        },
+      ],
+    );
+
     scenario = "duplicate same-work admission";
+    await resetCallGate(owner);
     await first.query("begin");
     const admitted = await firstRepo.claimEnrichmentAttempt(command(a));
     assert.equal(admitted.outcome, "admitted");
@@ -941,7 +1693,7 @@ export async function verifyEnrichmentDatabaseAccess(
       async () => {
         try {
           if (fixtures.length > 0 || ownsGate)
-            await clean(owner, fixtures, providerId, ownsGate);
+            await clean(owner, fixtures, providerId, ownsGate, bounceEvidence);
         } finally {
           await Promise.allSettled([
             owner.end(),

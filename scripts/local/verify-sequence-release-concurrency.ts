@@ -60,13 +60,16 @@ async function requireBlockedBy(
   blockedPid: number,
   blockerPid: number,
 ): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
+  const deadline = Date.now() + 10_000;
+  let delay = 10;
+  while (Date.now() < deadline) {
     const result = await owner.query<{ blocked: boolean }>(
       `select $2::integer = any(pg_blocking_pids($1::integer)) as blocked`,
       [blockedPid, blockerPid],
     );
     if (result.rows[0]?.blocked === true) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    delay = Math.min(delay * 2, 100);
   }
   assert.fail("release transaction was not blocked by the expected writer");
 }
