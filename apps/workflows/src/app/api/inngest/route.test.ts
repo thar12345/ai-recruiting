@@ -4,6 +4,8 @@ import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { loadWorkflowsConfig } from "@provena/config/workflows";
+import { createDatabase } from "@provena/database";
+import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
@@ -48,6 +50,7 @@ vi.mock("@provena/config/workflows", () => ({
 vi.mock("@provena/database", () => ({
   providerIdempotencyFor: vi.fn(),
   provisioningStoreFor: vi.fn(),
+  sendingDayAuthorizationStoreFor: vi.fn((store) => store),
   sendingSyncStoreFor: vi.fn(),
   sendingReleaseStoreFor: vi.fn(() => ({})),
   createDatabase: vi.fn(() => ({
@@ -162,6 +165,10 @@ describe("Inngest serve route", () => {
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
+    });
+    expect(createDatabase).toHaveBeenCalledWith(expect.any(String), {
+      campaignBodySanitizer,
+      runtime: "worker",
     });
     expect(createOpenAICompanyBrainResearch).not.toHaveBeenCalled();
   });

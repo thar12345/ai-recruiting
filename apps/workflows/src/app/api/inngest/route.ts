@@ -4,7 +4,11 @@ import {
 } from "@provena/config/workflows";
 import type { NextRequest } from "next/server";
 import { serve } from "inngest/next";
-import { createDatabase, sendingReleaseStoreFor } from "@provena/database";
+import {
+  createDatabase,
+  sendingDayAuthorizationStoreFor,
+  sendingReleaseStoreFor,
+} from "@provena/database";
 import {
   createOpenAIRoleBrainExtractor,
   unavailableRoleBrainExtractor,
@@ -46,7 +50,6 @@ import { createProvisionRoleSending } from "../../../inngest/provision-role-send
 import {
   createProviderCampaignControl,
   createRenewSendingDays,
-  unavailableProviderCampaignControlRunner,
 } from "../../../inngest/provider-campaign-control";
 import { createStopEnrollment } from "../../../inngest/stop-enrollment";
 import { createRecoverEnrollmentControls } from "../../../inngest/recover-enrollment-controls";
@@ -64,6 +67,7 @@ import {
 } from "../../../lib/sending-infrastructure";
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
+import { createSendingDayControlRunner } from "../../../lib/sending-day-control";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -80,6 +84,7 @@ function unavailableResponse(): Response {
 function createHandlers(config: WorkflowsConfig) {
   const client = createInngestClient(config);
   const database = createDatabase(config.workerDatabaseUrl, {
+    campaignBodySanitizer,
     runtime: "worker",
   });
   const extractor =
@@ -115,6 +120,12 @@ function createHandlers(config: WorkflowsConfig) {
   const strategyAi = createStrategyAiPorts(config);
   const enrichment = createEnrichmentMemberProvider(config, {
     fetchApi: fetch,
+  });
+  const sendingDayControl = createSendingDayControlRunner({
+    config,
+    fetchApi: fetch,
+    sanitizer: campaignBodySanitizer,
+    store: sendingDayAuthorizationStoreFor(database),
   });
   return {
     database,
@@ -162,14 +173,8 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createProcessWebhookInbox(client, database),
         createRedactWebhookPayloads(client, database),
-        createProviderCampaignControl(
-          client,
-          unavailableProviderCampaignControlRunner,
-        ),
-        createRenewSendingDays(
-          client,
-          unavailableProviderCampaignControlRunner,
-        ),
+        createProviderCampaignControl(client, sendingDayControl),
+        createRenewSendingDays(client, sendingDayControl),
         createDraftCampaignCopy(
           client,
           database,

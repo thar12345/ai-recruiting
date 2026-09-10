@@ -125,6 +125,7 @@ export {
 export {
   createSendingDayAuthorizationRepository,
   sendingDayAuthorizationPortsFor,
+  sendingDayAuthorizationStoreFor,
   type SendingDayAuthorizationDatabaseStore,
   type SendingDayAuthorizationQueryExecutor,
   type PauseSendingDayControlLoad,

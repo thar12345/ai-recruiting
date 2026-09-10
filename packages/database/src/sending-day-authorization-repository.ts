@@ -81,6 +81,41 @@ export interface SendingDayAuthorizationDatabaseStore {
   ): Promise<"failed" | "replayed" | "missing">;
 }
 
+/** Presents the worker-only members on the shared runtime database as the
+ * complete store required by sending-day orchestration. */
+export function sendingDayAuthorizationStoreFor(
+  store: Partial<SendingDayAuthorizationDatabaseStore>,
+): SendingDayAuthorizationDatabaseStore {
+  const required = [
+    "loadNextSendingDayControl",
+    "settleSendingDayControl",
+    "claimSendingDayControl",
+    "recheckSendingDayControl",
+    "readSendingDayControlSettlement",
+    "loadPauseSendingDayControl",
+    "loadSendingDayCommand",
+    "listSendingDayRenewals",
+    "failSendingDayCommand",
+  ] as const;
+
+  for (const key of required) {
+    if (typeof store[key] !== "function")
+      throw new Error("sending_day_authorization_store_unavailable");
+  }
+
+  return Object.freeze({
+    loadNextSendingDayControl: store.loadNextSendingDayControl!,
+    settleSendingDayControl: store.settleSendingDayControl!,
+    claimSendingDayControl: store.claimSendingDayControl!,
+    recheckSendingDayControl: store.recheckSendingDayControl!,
+    readSendingDayControlSettlement: store.readSendingDayControlSettlement!,
+    loadPauseSendingDayControl: store.loadPauseSendingDayControl!,
+    loadSendingDayCommand: store.loadSendingDayCommand!,
+    listSendingDayRenewals: store.listSendingDayRenewals!,
+    failSendingDayCommand: store.failSendingDayCommand!,
+  });
+}
+
 export function sendingDayAuthorizationPortsFor(
   store: SendingDayAuthorizationDatabaseStore,
 ) {

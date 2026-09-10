@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createSendingDayAuthorizationRepository } from "../src/sending-day-authorization-repository.ts";
+import {
+  createSendingDayAuthorizationRepository,
+  sendingDayAuthorizationStoreFor,
+} from "../src/sending-day-authorization-repository.ts";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -9,6 +12,20 @@ const sanitizer = {
 };
 
 describe("sending day authorization repository", () => {
+  it("exposes the complete worker store and refuses an incomplete handle", () => {
+    const repository = createSendingDayAuthorizationRepository(
+      vi.fn(),
+      sanitizer,
+    );
+
+    expect(
+      sendingDayAuthorizationStoreFor(repository).loadNextSendingDayControl,
+    ).toBe(repository.loadNextSendingDayControl);
+    expect(() => sendingDayAuthorizationStoreFor({})).toThrow(
+      "sending_day_authorization_store_unavailable",
+    );
+  });
+
   it("loads terminal outcomes without allocating a provider control", async () => {
     const execute = vi.fn(async () => [
       { value: { outcome: "waiting_window" } },
