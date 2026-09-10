@@ -174,13 +174,6 @@ async function seedFixture(owner: Client, ordinal: number): Promise<Fixture> {
        ($1,2,3,null,'<p>Synthetic follow-up.</p>','[]')`,
     [versionId],
   );
-  verificationStage = `launch_campaign_${ordinal}`;
-  await owner.query(
-    `update app.campaigns set status='launched',current_version_id=$2,launched_version_id=$2,
-       launched_at=now(),client_reviewed_version_id=$2,client_reviewed_by_member_id=$3,
-       client_reviewed_at=now() where id=$1`,
-    [campaignId, versionId, actor.memberId],
-  );
   verificationStage = `seed_provider_campaign_${ordinal}`;
   await owner.query(
     `insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
@@ -194,6 +187,13 @@ async function seedFixture(owner: Client, ordinal: number): Promise<Fixture> {
       inboxId,
       actor.connectionId,
     ],
+  );
+  verificationStage = `launch_campaign_${ordinal}`;
+  await owner.query(
+    `update app.campaigns set status='launched',current_version_id=$2,launched_version_id=$2,
+       launched_at=now(),client_reviewed_version_id=$2,client_reviewed_by_member_id=$3,
+       client_reviewed_at=now() where id=$1`,
+    [campaignId, versionId, actor.memberId],
   );
   verificationStage = `seed_transition_${ordinal}`;
   await owner.query(
@@ -914,6 +914,132 @@ async function verifySendingLaunchRecovery() {
     });
     if ((prepared as { outcome?: string }).outcome !== "prepared")
       throw new Error("composed_finalization_failed");
+    const armed = await owner.query<{
+      command_count: string;
+      desired_state: string;
+      launch_state: string;
+      observed_state: string | null;
+    }>(
+      `select p.desired_state,p.launch_state,p.observed_state,
+         count(o.id)::text as command_count
+       from app.provider_campaigns p
+       join app.provider_campaign_transitions t on t.provider_campaign_id=p.id
+       left join app.outbox_events o on o.aggregate_id=t.id
+         and o.event_type='provena/provider-command.execute.requested.v1'
+       where p.id=$1 and t.id=$2
+       group by p.id`,
+      [success.providerCampaignId, success.transitionId],
+    );
+    if (
+      armed.rows[0]?.desired_state !== "active" ||
+      armed.rows[0]?.launch_state !== "created" ||
+      armed.rows[0]?.observed_state !== "inactive" ||
+      armed.rows[0]?.command_count !== "1"
+    )
+      throw new Error("composed_finalization_not_armed_once");
+
+    verificationStage = "simultaneous_day_ledger";
+    const ledgerNow = new Date();
+    const [openedByFirst, openedBySecond] = await Promise.all([
+      workerOne.query<{
+        value: { ledgerId?: string; outcome?: string; policyDay?: string };
+      }>("select private.ensure_mailbox_send_ledger($1,$2) as value", [
+        success.providerCampaignId,
+        ledgerNow,
+      ]),
+      workerTwo.query<{
+        value: { ledgerId?: string; outcome?: string; policyDay?: string };
+      }>("select private.ensure_mailbox_send_ledger($1,$2) as value", [
+        success.providerCampaignId,
+        ledgerNow,
+      ]),
+    ]);
+    const firstLedger = openedByFirst.rows[0]?.value,
+      secondLedger = openedBySecond.rows[0]?.value;
+    const ledgerCount = await owner.query<{ count: string }>(
+      "select count(*)::text from app.mailbox_send_ledger where sending_inbox_id=$1",
+      [success.inboxId],
+    );
+    if (
+      firstLedger?.outcome !== "ready" ||
+      secondLedger?.outcome !== "ready" ||
+      firstLedger.ledgerId !== secondLedger.ledgerId ||
+      firstLedger.policyDay === undefined ||
+      ledgerCount.rows[0]?.count !== "1"
+    )
+      throw new Error("simultaneous_day_ledger_not_converged");
+
+    verificationStage = "day_control_claim_settlement_race";
+    const authorization = await workerOne.query<{ transition_id: string }>(
+      `select transition_id from private.request_provider_campaign_day_authorization(
+         $1,$2::date,1)`,
+      [success.providerCampaignId, firstLedger.policyDay],
+    );
+    const authorizationId = authorization.rows[0]?.transition_id,
+      dayRequestId = randomUUID();
+    if (authorizationId === undefined)
+      throw new Error("day_authorization_missing");
+    await workerOne.query(
+      `select * from private.enqueue_provider_campaign_control(
+         $1,$2,'provider_campaign_transition',$3,'configure_day',repeat('f',64),1)`,
+      [dayRequestId, success.providerCampaignId, authorizationId],
+    );
+    const [firstClaim, secondClaim] = await Promise.all([
+      workerOne.query<{
+        outcome: string;
+        owner_token: string;
+        owner_generation: string;
+        effect_token: string;
+        effect_generation: string;
+      }>(
+        "select * from private.claim_provider_campaign_control($1,$2,$3,120)",
+        [dayRequestId, randomUUID(), randomUUID()],
+      ),
+      workerTwo.query<{
+        outcome: string;
+        owner_token: string;
+        owner_generation: string;
+        effect_token: string;
+        effect_generation: string;
+      }>(
+        "select * from private.claim_provider_campaign_control($1,$2,$3,120)",
+        [dayRequestId, randomUUID(), randomUUID()],
+      ),
+    ]);
+    const firstClaimRow = firstClaim.rows[0],
+      secondClaimRow = secondClaim.rows[0],
+      winner =
+        firstClaimRow?.outcome === "claimed" ? firstClaimRow : secondClaimRow,
+      loser =
+        firstClaimRow?.outcome === "claimed" ? secondClaimRow : firstClaimRow;
+    if (winner?.outcome !== "claimed" || loser?.outcome !== "in_flight")
+      throw new Error("day_control_claim_not_exclusive");
+    const settlementParameters = [
+      dayRequestId,
+      winner.owner_token,
+      winner.owner_generation,
+      winner.effect_token,
+      winner.effect_generation,
+    ];
+    const [settledByFirst, settledBySecond] = await Promise.all([
+      workerOne.query<{ value: { outcome: string } }>(
+        "select private.settle_sending_day_control($1,$2,$3,$4,$5,'not_dispatched','not_dispatched',null,null) as value",
+        settlementParameters,
+      ),
+      workerTwo.query<{ value: { outcome: string } }>(
+        "select private.settle_sending_day_control($1,$2,$3,$4,$5,'not_dispatched','not_dispatched',null,null) as value",
+        settlementParameters,
+      ),
+    ]);
+    if (
+      [
+        settledByFirst.rows[0]?.value.outcome,
+        settledBySecond.rows[0]?.value.outcome,
+      ]
+        .sort()
+        .join(",") !== "settled,stale"
+    )
+      throw new Error("day_control_settlement_not_exclusive");
 
     verificationStage = "race_run";
     const racedRequest = await runDuplicateDelivery(

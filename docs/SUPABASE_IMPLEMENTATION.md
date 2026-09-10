@@ -111,7 +111,8 @@ supabase/
 │   ├── 20260908040000_suppression_cascade_and_triggered_suppression.sql
 │   ├── 20260908050000_webhook_intake_and_observations.sql
 │   ├── 20260908060000_release_worker_recovery.sql
-│   └── 20260908061000_release_worker_settlement.sql
+│   ├── 20260908061000_release_worker_settlement.sql
+│   └── 20260908062000_sending_day_authorization_runtime.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -445,11 +446,10 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and worker minimum are `20260908061000`, adding the
-release worker's recovery and atomic settlement contracts after M12's durable
-webhook intake, fenced observations, provisional enrollment conversation, and
-reply handoff. A worker carrying these processors against an older database
-would fail on missing relations rather than refuse to start. The database runtime floor
+The checked maximum and worker minimum are `20260908062000`, adding the durable
+sending-day authorization runner after the release worker's recovery and atomic
+settlement contracts. A worker carrying these processors against an older database
+would fail on missing functions rather than refuse to start. The database runtime floor
 stays at `20260908022000`, the campaign-sequence audit revision: that floor is the
 opposite direction — the oldest application this schema tolerates — and M12 is
 additive, so an older worker is not broken by it, it simply does not drain the
@@ -1338,6 +1338,20 @@ Create the reusable infrastructure foundation in this order:
     Both retain the conservative debit and create one deduplicated operator
     task in the same transaction. These migrations do not activate the
     default-off runtime gate, call a provider, or send email.
+
+43. the sending-day authorization runtime revision `20260908062000`, adding the
+    worker-only load, enqueue, recheck, fenced settlement, readback, renewal and
+    failure doors used by the durable provider campaign-control runner, plus one
+    idempotent event for each authorized Launch, Join, Pause, Resume and
+    Resume-sends transition. Renewal and interactive paths open the inbox-owned
+    ledger from one timestamp, serialize on the inbox, inspect only the bounded
+    restart horizon and trust confirmed sends rather than released intent.
+    Settlement repeats generation, lifecycle, review, hold, connection and
+    day/window checks after the provider response and preserves stale or
+    ambiguous observations as evidence-only. Provider capability proof remains
+    a separate SND-20 gate: a prior-day active readback returns a named expiry/
+    reopening proof block before another provider effect is allocated. This
+    migration cannot activate by itself, calls no provider and sends no email.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
