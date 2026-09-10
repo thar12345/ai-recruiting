@@ -133,6 +133,14 @@ function parseObservation(value: unknown): ProvisionalSendObservation | null {
 function parseLookup(value: unknown): ProvisionalEvidenceLookup | null {
   if (!record(value) || !bounded(value.providerResourceId, 500)) return null;
   if (
+    value.state === "evidence_conflict" &&
+    exact(value, ["providerResourceId", "state"])
+  )
+    return Object.freeze({
+      providerResourceId: value.providerResourceId,
+      state: "evidence_conflict",
+    });
+  if (
     value.state === "unobserved" &&
     exact(value, ["providerResourceId", "state"])
   )
@@ -222,18 +230,29 @@ export function createSendingProvisionalSendRepository(
               !bounded(item.providerCampaignId, 200)) ||
             normalizedEmail(item.mailboxAddress) === null ||
             normalizedEmail(item.recipientAddress) === null ||
+            (item.providerStep !== null && !bounded(item.providerStep, 100)) ||
+            typeof item.subject !== "string" ||
+            item.subject.length > 1_000 ||
+            (item.bodyText !== null &&
+              (typeof item.bodyText !== "string" ||
+                item.bodyText.length > 100_000)) ||
+            date(item.createdAt) === null ||
             date(item.occurredAt) === null,
         )
       )
         throw new SendingProvisionalSendRepositoryError();
       const evidence = request.evidence.map((item) => ({
+        bodyText: item.bodyText,
+        createdAt: item.createdAt.toISOString(),
         externalMessageId: item.externalMessageId,
         mailboxAddress: normalizedEmail(item.mailboxAddress),
         occurredAt: item.occurredAt.toISOString(),
         providerCampaignId:
           item.providerCampaignId?.trim().toLowerCase() ?? null,
         providerResourceId: item.providerResourceId,
+        providerStep: item.providerStep,
         recipientAddress: normalizedEmail(item.recipientAddress),
+        subject: item.subject,
       }));
       let rows: unknown;
       try {

@@ -89,17 +89,8 @@ export type OutboundAttributionHistoryFactory = (
   request: Readonly<{ deadlineAt: Date }>,
 ) => OutboundHistoryPort;
 
-export type OutboundEvidenceIdentity = Readonly<
-  Pick<
-    OutboundEvidenceRecord,
-    | "externalMessageId"
-    | "mailboxAddress"
-    | "occurredAt"
-    | "providerCampaignId"
-    | "providerResourceId"
-    | "recipientAddress"
-  >
->;
+/** The complete immutable provider row is required to prove consumed replay. */
+export type OutboundEvidenceIdentity = OutboundEvidenceRecord;
 
 export const maxProvisionalCandidatesPerEvidence = 8;
 export const maxAttributionCandidatesPerObservation = 50;
@@ -130,6 +121,10 @@ export type ProvisionalEvidenceLookup =
   | Readonly<{
       providerResourceId: string;
       state: "unobserved";
+    }>
+  | Readonly<{
+      providerResourceId: string;
+      state: "evidence_conflict";
     }>;
 
 export interface ProvisionalSendPort {
@@ -262,16 +257,7 @@ export async function settleOutboundAttribution(
     throw new Error("outbound_history_duplicate_resource_id");
   }
 
-  const evidenceIdentities = page.items.map((evidence) =>
-    Object.freeze({
-      externalMessageId: evidence.externalMessageId,
-      mailboxAddress: evidence.mailboxAddress,
-      occurredAt: evidence.occurredAt,
-      providerCampaignId: evidence.providerCampaignId,
-      providerResourceId: evidence.providerResourceId,
-      recipientAddress: evidence.recipientAddress,
-    }),
-  );
+  const evidenceIdentities = page.items;
   const lookups = await ports.provisional.listRelevant({
     evidence: evidenceIdentities,
     maxAttributionCandidatesPerObservation,
@@ -406,7 +392,9 @@ export async function settleOutboundAttribution(
             ? "provisional_lookup_ambiguous"
             : lookup.state === "overflow"
               ? "provisional_lookup_overflow"
-              : "send_callback_unobserved",
+              : lookup.state === "evidence_conflict"
+                ? "consumed_evidence_conflict"
+                : "send_callback_unobserved",
       });
       continue;
     }

@@ -186,7 +186,7 @@ describe("outbound attribution recovery contract", () => {
     });
   });
 
-  it("supports poll-first acknowledgement followed by callback-safe consumed replay", async () => {
+  it("supports poll-first acknowledgement followed by callback attribution promotion", async () => {
     const row = evidence();
     const first = run(
       [row],
@@ -197,22 +197,49 @@ describe("outbound attribution recovery contract", () => {
       pageReadyToCommit: true,
     });
 
+    const promotion = run(
+      [row],
+      [
+        {
+          observation: observation(),
+          providerResourceId: row.providerResourceId,
+          state: "candidate",
+        },
+      ],
+    );
+    await expect(promotion.result).resolves.toMatchObject({
+      pageReadyToCommit: true,
+    });
+    expect(promotion.settleAttribution).toHaveBeenCalledOnce();
+    expect(promotion.acknowledgeEvidence).toHaveBeenCalledWith(
+      expect.objectContaining({ disposition: "attributed", evidence: row }),
+    );
+  });
+
+  it("fails a consumed replay closed when SQL reports immutable evidence conflict", async () => {
+    const row = evidence();
     const replay = run(
       [row],
       [
         {
-          externalMessageId: row.externalMessageId,
-          observationId: "reconcile-observation-1",
           providerResourceId: row.providerResourceId,
-          state: "already_consumed",
+          state: "evidence_conflict",
         },
       ],
+      { acknowledge: async () => ({ outcome: "conflict" }) },
     );
+
     await expect(replay.result).resolves.toMatchObject({
-      pageReadyToCommit: true,
+      pageReadyToCommit: false,
+      unobservedEvidence: [row],
     });
     expect(replay.settleAttribution).not.toHaveBeenCalled();
-    expect(replay.acknowledgeEvidence).not.toHaveBeenCalled();
+    expect(replay.acknowledgeEvidence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        disposition: "unresolved",
+        reasonCode: "consumed_evidence_conflict",
+      }),
+    );
   });
 
   it.each(["ambiguous", "overflow"] as const)(

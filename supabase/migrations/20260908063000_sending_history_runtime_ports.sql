@@ -98,6 +98,8 @@ comment on column app.sending_outbound_evidence_acknowledgements.body_unavailabl
   'Non-content evidence marker distinguishing a provider-omitted body from a real empty body; retained after private content redaction.';
 comment on column app.sending_outbound_evidence_acknowledgements.retention_expires_at is
   'Ninety-day evidence-content boundary owned by private.redact_sending_outbound_evidence; identity and SHA-256 remain for replay after redaction.';
+comment on column app.sending_outbound_evidence_acknowledgements.evidence_sha256 is
+  'Immutable digest of the complete canonical provider row only. Disposition, reason and observation references remain separately comparable state so unresolved evidence can promote exactly once.';
 
 alter table app.sending_outbound_evidence_acknowledgements enable row level security;
 revoke all privileges on table app.sending_outbound_evidence_acknowledgements
@@ -385,10 +387,7 @@ create function private.sending_outbound_evidence_sha256(
   p_subject text,
   p_body_text text,
   p_occurred_at timestamptz,
-  p_resource_created_at timestamptz,
-  p_disposition text,
-  p_observation_ids uuid[],
-  p_reason_code text)
+  p_resource_created_at timestamptz)
 returns text
 language sql immutable security definer set search_path = '' as $function$
   select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
@@ -402,10 +401,8 @@ language sql immutable security definer set search_path = '' as $function$
       'subject', p_subject,
       'bodyText', p_body_text,
       'occurredAtEpoch', extract(epoch from p_occurred_at),
-      'resourceCreatedAtEpoch', extract(epoch from p_resource_created_at),
-      'disposition', p_disposition,
-      'observationIds', pg_catalog.to_jsonb(p_observation_ids),
-      'reasonCode', p_reason_code)::text, 'UTF8'), 'sha256'), 'hex');
+      'resourceCreatedAtEpoch', extract(epoch from p_resource_created_at))::text,
+    'UTF8'), 'sha256'), 'hex');
 $function$;
 
 create function private.acknowledge_sending_outbound_evidence(
@@ -433,6 +430,7 @@ declare
   normalized_recipient text;
   normalized_observation_ids uuid[];
   evidence_digest text;
+  promote_unresolved boolean := false;
 begin
   normalized_campaign := case when p_provider_campaign_external_id is null
     then null else pg_catalog.lower(pg_catalog.btrim(p_provider_campaign_external_id)) end;
@@ -484,8 +482,7 @@ begin
   evidence_digest := private.sending_outbound_evidence_sha256(
     p_provider_resource_id, p_external_message_id, normalized_campaign,
     normalized_mailbox, normalized_recipient, p_provider_step, p_subject,
-    p_body_text, p_occurred_at, p_resource_created_at, p_disposition,
-    normalized_observation_ids, p_reason_code);
+    p_body_text, p_occurred_at, p_resource_created_at);
 
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
     'sending-outbound-evidence:' || p_provider_connection_id::text || ':' ||
@@ -496,9 +493,25 @@ begin
   where acknowledgement.provider_connection_id = p_provider_connection_id
     and acknowledgement.provider_resource_id = p_provider_resource_id;
   if found then
-    return query select case when existing.evidence_sha256 = evidence_digest
-      then 'already_acknowledged' else 'conflict' end;
-    return;
+    if existing.evidence_sha256 <> evidence_digest then
+      return query select 'conflict'::text;
+      return;
+    end if;
+    if existing.disposition = 'attributed' then
+      return query select case when p_disposition = 'attributed'
+          and existing.observation_ids = pg_catalog.to_jsonb(normalized_observation_ids)
+          and existing.reason_code is null
+        then 'already_acknowledged' else 'conflict' end;
+      return;
+    end if;
+    if p_disposition = 'unresolved' then
+      return query select case when
+          existing.observation_ids = pg_catalog.to_jsonb(normalized_observation_ids)
+          and existing.reason_code = p_reason_code
+        then 'already_acknowledged' else 'conflict' end;
+      return;
+    end if;
+    promote_unresolved := true;
   end if;
 
   if not exists (
@@ -613,6 +626,22 @@ begin
     return;
   end if;
 
+  if promote_unresolved then
+    update app.sending_outbound_evidence_acknowledgements as acknowledgement
+    set disposition = 'attributed',
+        observation_ids = pg_catalog.to_jsonb(normalized_observation_ids),
+        reason_code = null
+    where acknowledgement.id = existing.id
+      and acknowledgement.disposition = 'unresolved'
+      and acknowledgement.evidence_sha256 = evidence_digest;
+    if found then
+      return query select 'acknowledged'::text;
+    else
+      return query select 'conflict'::text;
+    end if;
+    return;
+  end if;
+
   insert into app.sending_outbound_evidence_acknowledgements(
     provider_connection_id, provider_resource_id, external_message_id,
     provider_campaign_external_id, mailbox_address, recipient_address,
@@ -624,7 +653,8 @@ begin
     p_provider_step, p_subject, coalesce(p_body_text, ''), p_body_text is null,
     p_occurred_at, p_resource_created_at,
     p_disposition, pg_catalog.to_jsonb(normalized_observation_ids), p_reason_code,
-    evidence_digest, p_acknowledged_at, p_acknowledged_at + interval '90 days');
+    evidence_digest, p_acknowledged_at,
+    p_acknowledged_at + interval '90 days');
   return query select 'acknowledged'::text;
 end
 $function$;
@@ -648,7 +678,12 @@ declare
   campaign_external_id text;
   mailbox_address text;
   recipient_address text;
+  provider_step_value text;
+  subject_value text;
+  body_text_value text;
   occurred_at_value timestamptz;
+  resource_created_at_value timestamptz;
+  evidence_digest text;
   matched_ids uuid[];
   matched_count integer;
   observation_row jsonb;
@@ -684,14 +719,18 @@ begin
     order by ordinal
   loop
     if pg_catalog.jsonb_typeof(evidence_item) is distinct from 'object'
-      or (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(evidence_item)) <> 6
+      or (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(evidence_item)) <> 10
       or exists (select 1 from pg_catalog.jsonb_object_keys(evidence_item) as key
         where key not in ('providerResourceId','externalMessageId','providerCampaignId',
-          'mailboxAddress','recipientAddress','occurredAt'))
+          'mailboxAddress','recipientAddress','providerStep','subject','bodyText',
+          'occurredAt','createdAt'))
       or evidence_item ->> 'providerResourceId' is null
       or evidence_item ->> 'externalMessageId' is null
       or evidence_item ->> 'mailboxAddress' is null
       or evidence_item ->> 'recipientAddress' is null
+      or not (evidence_item ? 'providerStep')
+      or evidence_item ->> 'subject' is null
+      or not (evidence_item ? 'bodyText')
       or evidence_item ->> 'occurredAt' is null then
       raise exception using errcode = '22023',
         message = 'Provisional send lookup input is invalid.';
@@ -704,8 +743,12 @@ begin
         evidence_item ->> 'providerCampaignId')) end;
     mailbox_address := private.normalize_email(evidence_item ->> 'mailboxAddress');
     recipient_address := private.normalize_email(evidence_item ->> 'recipientAddress');
+    provider_step_value := evidence_item ->> 'providerStep';
+    subject_value := evidence_item ->> 'subject';
+    body_text_value := evidence_item ->> 'bodyText';
     begin
       occurred_at_value := (evidence_item ->> 'occurredAt')::timestamptz;
+      resource_created_at_value := (evidence_item ->> 'createdAt')::timestamptz;
     exception when others then
       raise exception using errcode = '22023',
         message = 'Provisional send lookup input is invalid.';
@@ -718,14 +761,25 @@ begin
         campaign_external_id = '' or pg_catalog.length(campaign_external_id) > 200))
       or mailbox_address is null or pg_catalog.length(mailbox_address) not between 3 and 320
       or recipient_address is null or pg_catalog.length(recipient_address) not between 3 and 320
-      or occurred_at_value is null then
+      or (provider_step_value is not null and (
+        provider_step_value <> pg_catalog.btrim(provider_step_value)
+        or pg_catalog.length(provider_step_value) not between 1 and 100))
+      or pg_catalog.length(subject_value) > 1000
+      or (body_text_value is not null and pg_catalog.length(body_text_value) > 100000)
+      or occurred_at_value is null or resource_created_at_value is null then
       raise exception using errcode = '22023',
         message = 'Provisional send lookup input is invalid.';
     end if;
 
     -- An attributed acknowledgement is the strongest replay proof. Unresolved
     -- acknowledgements intentionally remain eligible for later repair.
+    evidence_digest := private.sending_outbound_evidence_sha256(
+      resource_id, external_message_id, campaign_external_id, mailbox_address,
+      recipient_address, provider_step_value, subject_value, body_text_value,
+      occurred_at_value, resource_created_at_value);
+
     select acknowledgement.external_message_id,
+      acknowledgement.evidence_sha256,
       acknowledgement.observation_ids ->> 0 as observation_id
       into consumed_row
     from app.sending_outbound_evidence_acknowledgements as acknowledgement
@@ -733,6 +787,11 @@ begin
       and acknowledgement.provider_resource_id = resource_id
       and acknowledgement.disposition = 'attributed';
     if found then
+      if consumed_row.evidence_sha256 <> evidence_digest then
+        return query select pg_catalog.jsonb_build_object(
+          'state','evidence_conflict','providerResourceId',resource_id);
+        continue;
+      end if;
       return query select pg_catalog.jsonb_build_object(
         'state','already_consumed','providerResourceId',resource_id,
         'externalMessageId',consumed_row.external_message_id,
@@ -818,9 +877,9 @@ begin
         and observation.observed_lead_email = recipient_address
         and private.normalize_email(inbox.email::text) = mailbox_address
         and pg_catalog.lower(campaign_mapping.external_id) = campaign_external_id
-        and pg_catalog.abs(extract(epoch from
-          (observation.occurred_at - occurred_at_value)) * 1000)
-            <= p_occurrence_tolerance_ms
+        and observation.occurred_at between
+          occurred_at_value - p_occurrence_tolerance_ms * interval '1 millisecond'
+          and occurred_at_value + p_occurrence_tolerance_ms * interval '1 millisecond'
       order by observation.occurred_at, observation.id
       limit p_max_candidates_per_evidence + 1
     )
@@ -937,7 +996,7 @@ $function$;
 
 revoke all privileges on function private.sending_history_resource_key(uuid,text,text,text) from public, anon, authenticated, provena_web, provena_worker;
 revoke all privileges on function private.parse_sending_history_retry_at(text) from public, anon, authenticated, provena_web, provena_worker;
-revoke all privileges on function private.sending_outbound_evidence_sha256(text,text,text,text,text,text,text,text,timestamptz,timestamptz,text,uuid[],text) from public, anon, authenticated, provena_web, provena_worker;
+revoke all privileges on function private.sending_outbound_evidence_sha256(text,text,text,text,text,text,text,text,timestamptz,timestamptz) from public, anon, authenticated, provena_web, provena_worker;
 revoke all privileges on function private.list_sending_history_resources(text[],integer,timestamptz) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.load_sending_webhook_subscription(uuid) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.adopt_sending_webhook_subscription(uuid,text,text,text,timestamptz) from public, anon, authenticated, provena_web;

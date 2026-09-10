@@ -1,6 +1,6 @@
 -- SND-15/M12.C1: provider-free history discovery and webhook state fencing.
 begin;
-select plan(56);
+select plan(61);
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.s15(n integer) returns uuid language sql immutable as $fn$
@@ -366,6 +366,15 @@ select ok((select body_text = '' and body_unavailable and content_redacted_at is
   where provider_resource_id='email-resource-without-body'),
   'the explicit unavailable marker distinguishes omitted content before redaction');
 set local role provena_worker;
+insert into s15_results select 'provisional-unresolved',pg_catalog.jsonb_build_object('outcome',outcome)
+from private.acknowledge_sending_outbound_evidence(
+  pg_temp.s15(51),'provider-row-attributed','message-attributed',pg_temp.s15(91)::text,
+  'sender@example.test','ada@example.test','0_0_0','Hello Ada','<p>Hello Ada</p>',
+  '2026-09-10T12:00:00Z','2026-09-10T12:00:05Z','unresolved','{}'::uuid[],
+  'send_callback_unobserved','2026-09-11T12:01:00Z');
+select is((select value->>'outcome' from s15_results where name='provisional-unresolved'),
+  'acknowledged','poll-first evidence is durable before its callback can be attributed');
+
 insert into s15_results
 select 'provisional',value from private.list_relevant_provisional_sends(
   pg_temp.s15(51),jsonb_build_array(jsonb_build_object(
@@ -374,7 +383,8 @@ select 'provisional',value from private.list_relevant_provisional_sends(
     'providerCampaignId',pg_temp.s15(91)::text,
     'mailboxAddress','SENDER@example.test',
     'recipientAddress','ADA@example.test',
-    'occurredAt','2026-09-10T12:00:00Z')),
+    'providerStep','0_0_0','subject','Hello Ada','bodyText','<p>Hello Ada</p>',
+    'occurredAt','2026-09-10T12:00:00Z','createdAt','2026-09-10T12:00:05Z')),
   8,50,60000);
 select is((select value #>> '{observation,attributionCandidates,0,bodyText}'
   from s15_results where name='provisional'),'<p>Hello Ada</p>',
@@ -384,7 +394,34 @@ select is((select outcome from private.acknowledge_sending_outbound_evidence(
   'sender@example.test','ada@example.test','0_0_0','Hello Ada','<p>Hello Ada</p>',
   '2026-09-10T12:00:00Z','2026-09-10T12:00:05Z','attributed',
   array[pg_temp.s15(124)],null,'2026-09-11T12:02:00Z')),'acknowledged',
-  'attributed acknowledgement requires the complete settled outbound scope and content');
+  'exact settled evidence promotes an unresolved acknowledgement to attributed');
+set local role provena_migrator;
+select is((select disposition from app.sending_outbound_evidence_acknowledgements
+  where provider_resource_id='provider-row-attributed'),'attributed',
+  'unresolved-to-attributed promotion persists one-way disposition state');
+set local role provena_worker;
+select is((select value->>'state' from private.list_relevant_provisional_sends(
+  pg_temp.s15(51),jsonb_build_array(jsonb_build_object(
+    'providerResourceId','provider-row-attributed','externalMessageId','message-attributed',
+    'providerCampaignId',pg_temp.s15(91)::text,'mailboxAddress','sender@example.test',
+    'recipientAddress','ada@example.test','providerStep','0_0_0','subject','Hello Ada',
+    'bodyText','<p>Hello Ada</p>','occurredAt','2026-09-10T12:00:00Z',
+    'createdAt','2026-09-10T12:00:05Z')),8,50,60000)),'already_consumed',
+  'an exact attributed provider row is consumed without repeating settlement');
+select is((select value->>'state' from private.list_relevant_provisional_sends(
+  pg_temp.s15(51),jsonb_build_array(jsonb_build_object(
+    'providerResourceId','provider-row-attributed','externalMessageId','message-attributed',
+    'providerCampaignId',pg_temp.s15(91)::text,'mailboxAddress','sender@example.test',
+    'recipientAddress','ada@example.test','providerStep','0_0_0','subject','Hello Ada',
+    'bodyText','changed body','occurredAt','2026-09-10T12:00:00Z',
+    'createdAt','2026-09-10T12:00:05Z')),8,50,60000)),'evidence_conflict',
+  'same provider ids with changed immutable content fail closed on consumed replay');
+select is((select outcome from private.acknowledge_sending_outbound_evidence(
+  pg_temp.s15(51),'provider-row-attributed','message-attributed',pg_temp.s15(91)::text,
+  'sender@example.test','ada@example.test','0_0_0','Hello Ada','<p>Hello Ada</p>',
+  '2026-09-10T12:00:00Z','2026-09-10T12:00:05Z','unresolved','{}'::uuid[],
+  'send_callback_unobserved','2026-09-11T12:03:00Z')),'conflict',
+  'an attributed acknowledgement cannot regress to unresolved');
 select is((select outcome from private.acknowledge_sending_outbound_evidence(
   pg_temp.s15(51),'provider-row-wrong-body','message-attributed',pg_temp.s15(91)::text,
   'sender@example.test','ada@example.test','0_0_0','Hello Ada','changed body',

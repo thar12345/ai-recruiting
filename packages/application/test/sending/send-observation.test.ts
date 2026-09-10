@@ -982,16 +982,7 @@ describe("settling a provisional send from outbound history", () => {
     ]);
     const result = await settle({ relevant: listRelevant }).run();
     expect(listRelevant).toHaveBeenCalledWith({
-      evidence: [
-        {
-          externalMessageId: historyRecord.externalMessageId,
-          mailboxAddress: historyRecord.mailboxAddress,
-          occurredAt: historyRecord.occurredAt,
-          providerCampaignId: historyRecord.providerCampaignId,
-          providerResourceId: historyRecord.providerResourceId,
-          recipientAddress: historyRecord.recipientAddress,
-        },
-      ],
+      evidence: [historyRecord],
       maxAttributionCandidatesPerObservation,
       maxCandidatesPerEvidence: maxProvisionalCandidatesPerEvidence,
       occurrenceToleranceMs: outboundOccurrenceToleranceMs,

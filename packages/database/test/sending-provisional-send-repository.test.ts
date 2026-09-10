@@ -17,12 +17,16 @@ function request() {
   return {
     evidence: [
       {
+        bodyText: "<p>Hello Ada</p>",
+        createdAt: new Date("2026-09-10T12:00:05.000Z"),
         externalMessageId: "message-1",
         mailboxAddress: "Sender@Example.test",
         occurredAt,
         providerCampaignId: "Campaign-1",
         providerResourceId: "resource-1",
+        providerStep: "0_0_0",
         recipientAddress: "Lead@Example.test",
+        subject: "A role",
       },
     ],
     maxAttributionCandidatesPerObservation: 50,
@@ -74,12 +78,16 @@ describe("sending provisional-send repository", () => {
     const serialized = JSON.parse(String(execute.mock.calls[0]?.[2]));
     expect(serialized).toEqual([
       {
+        bodyText: "<p>Hello Ada</p>",
+        createdAt: "2026-09-10T12:00:05.000Z",
         externalMessageId: "message-1",
         mailboxAddress: "sender@example.test",
         occurredAt: occurredAt.toISOString(),
         providerCampaignId: "campaign-1",
         providerResourceId: "resource-1",
+        providerStep: "0_0_0",
         recipientAddress: "lead@example.test",
+        subject: "A role",
       },
     ]);
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
@@ -109,6 +117,12 @@ describe("sending provisional-send repository", () => {
             state: "unobserved",
           },
         },
+        {
+          value: {
+            providerResourceId: "resource-3",
+            state: "evidence_conflict",
+          },
+        },
       ]);
     const input = request();
     await expect(
@@ -117,11 +131,13 @@ describe("sending provisional-send repository", () => {
         evidence: [
           ...input.evidence,
           { ...input.evidence[0]!, providerResourceId: "resource-2" },
+          { ...input.evidence[0]!, providerResourceId: "resource-3" },
         ],
       }),
     ).resolves.toEqual([
       expect.objectContaining({ state: "already_consumed" }),
       expect.objectContaining({ state: "unobserved" }),
+      expect.objectContaining({ state: "evidence_conflict" }),
     ]);
   });
 
