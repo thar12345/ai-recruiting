@@ -462,7 +462,9 @@ campaign. A drift readback already proving Paused advances the desired
 generation and records terminal ordered Pause truth, fencing any older Activate
 or Resume. Unavailable reads advance fair observation checkpoints and are never
 treated as absence.
-Suppressed-lead record enters the provider-campaign lock before the enrollment,
+Suppression enters Company and the scoped provider-campaign lanes before its
+Person/safety/descendant cascade. Suppressed-lead record enters the same
+provider-campaign lock before the enrollment,
 then revalidates the exact email membership/campaign/mailbox, suppression hold,
 eligible state and lack of a newer successor. A reply, completion, reassignment,
 retired campaign or other scan-to-record gap is stale and creates no work.
