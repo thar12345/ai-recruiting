@@ -20,4 +20,6 @@ grant execute on function private.load_sending_observation_route(uuid)
 insert into app.schema_revisions(revision, minimum_runtime_revision, release_sha)
 values ('20260908064000', '20260908063000', null);
 
+reset search_path;
+reset role;
 commit;

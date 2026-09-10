@@ -1017,4 +1017,6 @@ grant execute on function private.redact_sending_outbound_evidence(integer,times
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
 values('20260908063000','20260908022000',null);
 
+reset search_path;
+reset role;
 commit;
