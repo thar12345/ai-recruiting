@@ -367,6 +367,47 @@ const professional = {
 };
 
 describe("professional Search normalization", () => {
+  it.each([
+    {
+      basicPhoto: "https://images.example.test/current.jpg",
+      legacyPhoto: undefined,
+      expected: "https://images.example.test/current.jpg",
+    },
+    {
+      basicPhoto: undefined,
+      legacyPhoto: "https://images.example.test/legacy.jpg",
+      expected: "https://images.example.test/legacy.jpg",
+    },
+    {
+      basicPhoto: "https://images.example.test/current.jpg",
+      legacyPhoto: "https://images.example.test/legacy.jpg",
+      expected: "https://images.example.test/current.jpg",
+    },
+    { basicPhoto: undefined, legacyPhoto: undefined, expected: null },
+  ])(
+    "reads the Search photo alias and preserves older receipts %#",
+    async ({ basicPhoto, legacyPhoto, expected }) => {
+      const result = await normalizeProfessionalSearchProfile(
+        {
+          ...professional,
+          basic_profile: {
+            ...professional.basic_profile,
+            profile_picture_permalink: basicPhoto,
+          },
+          professional_network: { profile_picture_permalink: legacyPhoto },
+        },
+        { inputOrdinal: 0, observedAt: "2026-09-08T14:00:00.000Z" },
+      );
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.value.record.snapshot.photoUrl).toMatchObject({
+        value: expected,
+        sourceFieldId: "professional_network.profile_picture_permalink",
+        availability: expected === null ? "absent" : "present",
+      });
+    },
+  );
+
   it("preserves rich professional evidence and full name without fabricating parts or contacts", async () => {
     const result = await normalizeProfessionalSearchProfile(professional, {
       inputOrdinal: 0,
