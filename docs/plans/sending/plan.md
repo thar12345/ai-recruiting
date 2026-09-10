@@ -780,6 +780,15 @@ nearby repository test is labelled as a mock-only projection seam; it is not
 full-stack SND-19 evidence. The remaining integrated journey, launch-recovery
 execution, external OWNER-A-ARCHIVE evidence, browser/accessibility proof and
 release gates stay open.
+
+**Production-route browser increment (2026-09-10):** Provider-free Chromium now
+drives the persisted Outreach route through real protected per-Member Stop and
+Resume Server Actions and verifies the resulting durable control intent. The
+same narrow, reduced-motion case proves a persisted reply has no invented Triage
+link, and a real mailbox-health halt renders Sending progress with its polite
+live status while the default-off Resume-sends control remains focusable and
+truthfully unavailable. Axe passes at 320px. This is bounded route/action proof,
+not the still-open complete SND-19 journey or authority to activate sending.
 **Owned paths:** Shared QA scenario contributions under lead lease, cross-project
 synthetic fixtures and regression tests, current-behavior documentation updates.
 
