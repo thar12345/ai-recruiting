@@ -432,6 +432,7 @@ function databaseHandle(
     ensureConversation: vi.fn(),
     recordReply: vi.fn(),
     recordUnattributedInbound: vi.fn(),
+    recordInboundObservation: vi.fn(),
     recoverDue: vi.fn().mockResolvedValue([]),
     backfill: vi.fn(),
     loadSendSnapshot: vi.fn().mockResolvedValue(null),
@@ -440,6 +441,10 @@ function databaseHandle(
     recordSendConfirmed: vi.fn(),
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
+    listProviderCampaignRecoveryCandidates: vi.fn().mockResolvedValue([]),
+    recordProviderCampaignRecovery: vi.fn(),
+    listSuppressedLeadRecoveryCandidates: vi.fn().mockResolvedValue([]),
+    recordSuppressedLeadRecovery: vi.fn(),
   } satisfies Database;
 }
 
