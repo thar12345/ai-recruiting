@@ -1,9 +1,10 @@
 import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
-import type {
-  ContactEnrichmentDiscoveryOutcome,
-  EnrichmentDiscoveryProbePort,
+import {
+  crustKnownResponseFields,
+  type CrustCapabilityDiscoveryOutcome,
+  type CrustCapabilityDiscoveryProbePort,
 } from "@provena/application";
 import {
   probeEnrichmentConnection,
@@ -20,6 +21,7 @@ const lease = {
   probeToken,
   startedAt: at,
   expiresAt: "2026-09-07T12:00:30.000Z",
+  tokenLimitRpm: null,
 };
 const metadata = {
   creditsUsed: null,
@@ -27,13 +29,42 @@ const metadata = {
   retryAfterMs: null,
   rateRemaining: null,
 };
-const available: ContactEnrichmentDiscoveryOutcome = {
+const enabledFields = Object.freeze(
+  crustKnownResponseFields.map((field) =>
+    Object.freeze({ field, availability: "enabled" as const }),
+  ),
+);
+const inventory = Object.freeze({
+  apiVersion: "2025-11-01" as const,
+  tokenLimitRpm: null,
+  endpoints: Object.freeze({
+    search: Object.freeze({
+      capability: "search" as const,
+      path: "/person/search" as const,
+      access: "granted" as const,
+      effectiveRateLimitRpm: 30,
+      fields: enabledFields,
+    }),
+    profileEnrich: Object.freeze({
+      capability: "profile_enrich" as const,
+      path: "/person/enrich" as const,
+      access: "granted" as const,
+      effectiveRateLimitRpm: 15,
+      fields: enabledFields,
+    }),
+    contactEnrichment: Object.freeze({
+      capability: "contact_enrichment" as const,
+      path: "/person/contact/enrich" as const,
+      access: "granted" as const,
+      effectiveRateLimitRpm: 15,
+      fields: enabledFields,
+    }),
+  }),
+});
+const available: CrustCapabilityDiscoveryOutcome = {
   outcome: "available",
   value: {
-    personalEmailGranted: true,
-    personalEmailStatusGranted: true,
-    effectiveRateLimitRpm: null,
-    tokenLimitRpm: null,
+    inventory,
     creditsRemaining: null,
   },
   receipts: [
@@ -44,16 +75,18 @@ const available: ContactEnrichmentDiscoveryOutcome = {
 
 function fixture() {
   const store = {
-    reserveEnrichmentDiscoveryProbe: vi
-      .fn<EnrichmentDiscoveryProbePort["reserveEnrichmentDiscoveryProbe"]>()
+    reserveCrustCapabilityProbe: vi
+      .fn<CrustCapabilityDiscoveryProbePort["reserveCrustCapabilityProbe"]>()
       .mockResolvedValue({ outcome: "admitted", lease }),
-    settleEnrichmentDiscoveryProbe: vi
-      .fn<EnrichmentDiscoveryProbePort["settleEnrichmentDiscoveryProbe"]>()
+    settleCrustCapabilityProbe: vi
+      .fn<CrustCapabilityDiscoveryProbePort["settleCrustCapabilityProbe"]>()
       .mockResolvedValue({ outcome: "recorded" }),
     latchEnrichmentDiscoveryBilling: vi
-      .fn<EnrichmentDiscoveryProbePort["latchEnrichmentDiscoveryBilling"]>()
+      .fn<
+        CrustCapabilityDiscoveryProbePort["latchEnrichmentDiscoveryBilling"]
+      >()
       .mockResolvedValue({ outcome: "latched" }),
-  } satisfies EnrichmentDiscoveryProbePort;
+  } satisfies CrustCapabilityDiscoveryProbePort;
   const discovery = {
     provider: "crust" as const,
     discover: vi.fn().mockResolvedValue(available),
@@ -87,15 +120,25 @@ function billed(stage: "permissions" | "credits" = "permissions") {
   return {
     outcome: "failed",
     errorCode: "provider_discovery_billed",
-    observedAccess: null,
+    observedInventory: stage === "credits" ? inventory : null,
     creditsRemaining: null,
-    receipts: [
-      {
-        endpoint: stage,
-        httpStatus: 200,
-        metadata: { ...metadata, creditsUsed: 1.25 },
-      },
-    ],
+    receipts:
+      stage === "permissions"
+        ? [
+            {
+              endpoint: "permissions",
+              httpStatus: 200,
+              metadata: { ...metadata, creditsUsed: 1.25 },
+            },
+          ]
+        : [
+            { endpoint: "permissions", httpStatus: 200, metadata },
+            {
+              endpoint: "credits",
+              httpStatus: 200,
+              metadata: { ...metadata, creditsUsed: 1.25 },
+            },
+          ],
   };
 }
 
@@ -104,10 +147,15 @@ describe("shared Crust probe coordinator", () => {
     const f = fixture();
     expect(await f.run()).toMatchObject({
       outcome: "recorded",
-      observation: { status: "connected", observedAt: at },
+      observation: {
+        accountObservation: {
+          globalStatus: "connected",
+          observedAt: at,
+        },
+      },
     });
     expect(f.dependencies.createProbeToken).toHaveBeenCalledTimes(1);
-    expect(f.store.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledWith({
+    expect(f.store.reserveCrustCapabilityProbe).toHaveBeenCalledWith({
       probeToken,
       correlationId,
       requestedAt: at,
@@ -115,19 +163,26 @@ describe("shared Crust probe coordinator", () => {
     expect(f.discovery.discover).toHaveBeenCalledWith({
       correlationId,
       deadline: new Date("2026-09-07T12:00:10.000Z"),
+      tokenLimitRpm: null,
     });
     expect(
-      f.store.reserveEnrichmentDiscoveryProbe.mock.invocationCallOrder[0],
+      f.store.reserveCrustCapabilityProbe.mock.invocationCallOrder[0],
     ).toBeLessThan(f.discovery.discover.mock.invocationCallOrder[0] ?? 0);
     expect(f.checkpoints.has("reserve-and-observe-crust")).toBe(true);
-    expect(
-      f.store.settleEnrichmentDiscoveryProbe.mock.calls[0]?.[0],
-    ).toMatchObject({
-      connectionId,
-      probeToken,
-      correlationId,
-      observation: { admissionProof: { observedAt: at, expiresAt: later } },
-    });
+    expect(f.store.settleCrustCapabilityProbe.mock.calls[0]?.[0]).toMatchObject(
+      {
+        connectionId,
+        probeToken,
+        correlationId,
+        observation: {
+          searchAdmissionProof: { observedAt: at, expiresAt: later },
+          profileAdmissionProof: { observedAt: at, expiresAt: later },
+          contactObservation: {
+            admissionProof: { observedAt: at, expiresAt: later },
+          },
+        },
+      },
+    );
     expect(JSON.stringify([...f.checkpoints.values()])).not.toMatch(
       /synthetic-private|requestId|httpStatus|receipts|Authorization|profileUrl/,
     );
@@ -150,26 +205,26 @@ describe("shared Crust probe coordinator", () => {
     "%j permits no discovery, health write or billing write",
     async (decision) => {
       const f = fixture();
-      f.store.reserveEnrichmentDiscoveryProbe.mockResolvedValue(decision);
+      f.store.reserveCrustCapabilityProbe.mockResolvedValue(decision);
       expect(await f.run()).toEqual(decision);
       expect(f.discovery.discover).not.toHaveBeenCalled();
-      expect(f.store.settleEnrichmentDiscoveryProbe).not.toHaveBeenCalled();
+      expect(f.store.settleCrustCapabilityProbe).not.toHaveBeenCalled();
       expect(f.store.latchEnrichmentDiscoveryBilling).not.toHaveBeenCalled();
     },
   );
   it("a lost reserve response cannot become another request", async () => {
     const f = fixture();
-    f.store.reserveEnrichmentDiscoveryProbe.mockRejectedValue(
+    f.store.reserveCrustCapabilityProbe.mockRejectedValue(
       new Error("synthetic-private-db"),
     );
     expect(await f.run()).toEqual({ outcome: "unavailable" });
     expect(await f.run()).toEqual({ outcome: "unavailable" });
-    expect(f.store.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+    expect(f.store.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
     expect(f.discovery.discover).not.toHaveBeenCalled();
   });
   it("a lease expiring while reserve waits is refused immediately before HTTP", async () => {
     const f = fixture();
-    f.store.reserveEnrichmentDiscoveryProbe.mockImplementation(async () => {
+    f.store.reserveCrustCapabilityProbe.mockImplementation(async () => {
       f.dependencies.now.mockReturnValue(new Date(lease.expiresAt));
       return { outcome: "admitted", lease };
     });
@@ -186,7 +241,7 @@ describe("shared Crust probe coordinator", () => {
     f.dependencies.now.mockReturnValue(new Date("2026-09-07T12:16:00.000Z"));
     expect(await f.run()).toEqual({ outcome: "stale" });
     expect(f.dependencies.createProbeToken).not.toHaveBeenCalled();
-    expect(f.store.reserveEnrichmentDiscoveryProbe).not.toHaveBeenCalled();
+    expect(f.store.reserveCrustCapabilityProbe).not.toHaveBeenCalled();
     expect(f.discovery.discover).not.toHaveBeenCalled();
   });
   it("a lost observation checkpoint retries the same token and accepts only SQL's non-admitting replay", async () => {
@@ -201,7 +256,7 @@ describe("shared Crust probe coordinator", () => {
       }
       return realRun(id, operation);
     };
-    f.store.reserveEnrichmentDiscoveryProbe
+    f.store.reserveCrustCapabilityProbe
       .mockResolvedValueOnce({ outcome: "admitted", lease })
       .mockResolvedValue({ outcome: "waiting", nextEligibleAt: later });
     await expect(f.run()).rejects.toThrow("synthetic-checkpoint-loss");
@@ -211,7 +266,7 @@ describe("shared Crust probe coordinator", () => {
     });
     expect(f.dependencies.createProbeToken).toHaveBeenCalledTimes(1);
     expect(
-      f.store.reserveEnrichmentDiscoveryProbe.mock.calls.map(
+      f.store.reserveCrustCapabilityProbe.mock.calls.map(
         ([request]) => request,
       ),
     ).toEqual([
@@ -219,11 +274,11 @@ describe("shared Crust probe coordinator", () => {
       { probeToken, correlationId, requestedAt: at },
     ]);
     expect(f.discovery.discover).toHaveBeenCalledTimes(1);
-    expect(f.store.settleEnrichmentDiscoveryProbe).not.toHaveBeenCalled();
+    expect(f.store.settleCrustCapabilityProbe).not.toHaveBeenCalled();
   });
   it("lost settlement response retries the retained observation without extending time or calling HTTP", async () => {
     const f = fixture();
-    f.store.settleEnrichmentDiscoveryProbe.mockRejectedValueOnce(
+    f.store.settleCrustCapabilityProbe.mockRejectedValueOnce(
       new Error("synthetic-private-db"),
     );
     await expect(f.run()).rejects.toThrow(
@@ -235,15 +290,15 @@ describe("shared Crust probe coordinator", () => {
     f.dependencies.now.mockReturnValue(new Date("2026-09-07T12:00:20.000Z"));
     expect(await f.run()).toMatchObject({
       outcome: "recorded",
-      observation: { observedAt: at },
+      observation: { accountObservation: { observedAt: at } },
     });
     expect(f.checkpoints.get("reserve-and-observe-crust")).toEqual(retained);
-    expect(f.store.settleEnrichmentDiscoveryProbe.mock.calls[1]?.[0]).toEqual(
-      f.store.settleEnrichmentDiscoveryProbe.mock.calls[0]?.[0],
+    expect(f.store.settleCrustCapabilityProbe.mock.calls[1]?.[0]).toEqual(
+      f.store.settleCrustCapabilityProbe.mock.calls[0]?.[0],
     );
     expect(f.dependencies.createProbeToken).toHaveBeenCalledTimes(1);
     expect(f.discovery.discover).toHaveBeenCalledTimes(1);
-    expect(f.store.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+    expect(f.store.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
   });
   it("expired or superseded healthy settlement remains stale rather than creating new proof", async () => {
     const f = fixture();
@@ -251,13 +306,13 @@ describe("shared Crust probe coordinator", () => {
       f.dependencies.now.mockReturnValue(new Date("2026-09-07T12:01:00.000Z"));
       return available;
     });
-    f.store.settleEnrichmentDiscoveryProbe.mockResolvedValue({
+    f.store.settleCrustCapabilityProbe.mockResolvedValue({
       outcome: "stale",
     });
     expect(await f.run()).toEqual({ outcome: "stale" });
     expect(
-      f.store.settleEnrichmentDiscoveryProbe.mock.calls[0]?.[0].observation
-        .admissionProof?.observedAt,
+      f.store.settleCrustCapabilityProbe.mock.calls[0]?.[0].observation
+        .contactObservation.admissionProof?.observedAt,
     ).toBe(at);
     expect(f.discovery.discover).toHaveBeenCalledTimes(1);
   });
@@ -275,7 +330,13 @@ describe("shared Crust probe coordinator", () => {
     );
     expect(await f.run()).toMatchObject({
       outcome: "recorded",
-      observation: { errorCode: "provider_unavailable", admissionProof: null },
+      observation: {
+        accountObservation: { globalErrorCode: "provider_unavailable" },
+        contactObservation: {
+          errorCode: "provider_unavailable",
+          admissionProof: null,
+        },
+      },
     });
     expect(JSON.stringify([...f.checkpoints.values()])).not.toContain(
       "synthetic-private-response",
@@ -294,7 +355,7 @@ describe("shared Crust probe coordinator", () => {
       discoveryStage: "permissions",
       creditsUsed: 1.25,
     });
-    expect(f.store.settleEnrichmentDiscoveryProbe).not.toHaveBeenCalled();
+    expect(f.store.settleCrustCapabilityProbe).not.toHaveBeenCalled();
   });
   it("lost billing-latch response retries only safe retained billing evidence", async () => {
     const f = fixture();
@@ -311,8 +372,8 @@ describe("shared Crust probe coordinator", () => {
       f.store.latchEnrichmentDiscoveryBilling.mock.calls[0]?.[0],
     );
     expect(f.discovery.discover).toHaveBeenCalledTimes(1);
-    expect(f.store.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
-    expect(f.store.settleEnrichmentDiscoveryProbe).not.toHaveBeenCalled();
+    expect(f.store.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
+    expect(f.store.settleCrustCapabilityProbe).not.toHaveBeenCalled();
   });
   it("late billing against revoked connection delegates audit-only latch and never submits a health/config mutation", async () => {
     const f = fixture();
@@ -321,13 +382,13 @@ describe("shared Crust probe coordinator", () => {
       outcome: "revoked",
     });
     expect(await f.run()).toEqual({ outcome: "revoked" });
-    expect(f.store.settleEnrichmentDiscoveryProbe).not.toHaveBeenCalled();
+    expect(f.store.settleCrustCapabilityProbe).not.toHaveBeenCalled();
   });
   it("parent and cron use the same durable reserve seam and only its first admitted request probes", async () => {
     const parent = fixture();
     const cron = fixture();
     cron.dependencies.createProbeToken.mockReturnValue(correlationId);
-    parent.store.reserveEnrichmentDiscoveryProbe
+    parent.store.reserveCrustCapabilityProbe
       .mockResolvedValueOnce({ outcome: "admitted", lease })
       .mockResolvedValue({ outcome: "waiting", nextEligibleAt: later });
     const results = await Promise.all([
@@ -342,16 +403,14 @@ describe("shared Crust probe coordinator", () => {
     ]);
     expect(results[0]).toMatchObject({ outcome: "recorded" });
     expect(results[1]).toEqual({ outcome: "waiting", nextEligibleAt: later });
-    expect(
-      parent.store.reserveEnrichmentDiscoveryProbe.mock.calls,
-    ).toHaveLength(2);
-    expect(
-      parent.store.reserveEnrichmentDiscoveryProbe.mock.calls[1]?.[0],
-    ).toEqual({
-      probeToken: correlationId,
-      correlationId: connectionId,
-      requestedAt: at,
-    });
+    expect(parent.store.reserveCrustCapabilityProbe.mock.calls).toHaveLength(2);
+    expect(parent.store.reserveCrustCapabilityProbe.mock.calls[1]?.[0]).toEqual(
+      {
+        probeToken: correlationId,
+        correlationId: connectionId,
+        requestedAt: at,
+      },
+    );
     expect(parent.discovery.discover).toHaveBeenCalledTimes(1);
   });
   it("a later caller cannot bypass the persisted billed stop through the parent path", async () => {
@@ -359,7 +418,7 @@ describe("shared Crust probe coordinator", () => {
     const parent = fixture();
     scheduled.discovery.discover.mockResolvedValue(billed());
     expect(await scheduled.run()).toEqual({ outcome: "billing_stopped" });
-    scheduled.store.reserveEnrichmentDiscoveryProbe.mockResolvedValue({
+    scheduled.store.reserveCrustCapabilityProbe.mockResolvedValue({
       outcome: "refused",
       errorCode: "provider_discovery_billed",
     });
@@ -381,7 +440,7 @@ describe("shared Crust probe coordinator", () => {
       outcome: "recorded" as const,
       diagnostic: "synthetic-private-db",
     };
-    f.store.settleEnrichmentDiscoveryProbe.mockResolvedValueOnce(expanded);
+    f.store.settleCrustCapabilityProbe.mockResolvedValueOnce(expanded);
     await expect(f.run()).rejects.toThrow(
       "enrichment_discovery_settlement_unavailable",
     );
@@ -406,7 +465,7 @@ describe("shared Crust probe coordinator", () => {
       settlement: { connectionId: correlationId },
     });
     expect(await f.run()).toEqual({ outcome: "unavailable" });
-    expect(f.store.settleEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+    expect(f.store.settleCrustCapabilityProbe).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -434,12 +493,15 @@ it("runs through real Inngest step execution with a private test-only function a
   expect(result.error).toBeUndefined();
   expect(result.result).toMatchObject({
     outcome: "recorded",
-    observation: { status: "connected", observedAt: at },
+    observation: {
+      accountObservation: { globalStatus: "connected", observedAt: at },
+      contactObservation: { status: "connected", observedAt: at },
+    },
   });
   expect(f.dependencies.createProbeToken).toHaveBeenCalledTimes(1);
   expect(f.discovery.discover).toHaveBeenCalledTimes(1);
-  expect(f.store.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
-  expect(f.store.settleEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
+  expect(f.store.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
+  expect(f.store.settleCrustCapabilityProbe).toHaveBeenCalledTimes(1);
 });
 
 it("replays actual SDK checkpoints after a failed settlement without re-executing observation", async () => {
@@ -488,7 +550,7 @@ it("replays actual SDK checkpoints after a failed settlement without re-executin
       handler: () => observed.step.data,
     },
   ];
-  f.store.settleEnrichmentDiscoveryProbe.mockRejectedValueOnce(
+  f.store.settleCrustCapabilityProbe.mockRejectedValueOnce(
     new Error("synthetic-private-database-error"),
   );
   const failed = await new InngestTestEngine({
@@ -513,9 +575,9 @@ it("replays actual SDK checkpoints after a failed settlement without re-executin
   expect(recovered.result).toMatchObject({ outcome: "recorded" });
   expect(f.dependencies.createProbeToken).toHaveBeenCalledTimes(1);
   expect(f.discovery.discover).toHaveBeenCalledTimes(1);
-  expect(f.store.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(1);
-  expect(f.store.settleEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(2);
-  expect(f.store.settleEnrichmentDiscoveryProbe.mock.calls[1]?.[0]).toEqual(
-    f.store.settleEnrichmentDiscoveryProbe.mock.calls[0]?.[0],
+  expect(f.store.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
+  expect(f.store.settleCrustCapabilityProbe).toHaveBeenCalledTimes(2);
+  expect(f.store.settleCrustCapabilityProbe.mock.calls[1]?.[0]).toEqual(
+    f.store.settleCrustCapabilityProbe.mock.calls[0]?.[0],
   );
 });

@@ -10,6 +10,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 
 import { SettingsScreen } from "./settings-screen";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
+import type { SettingsCrustCapabilityView } from "@/features/settings/settings-crust-capability-data";
 
 const currentMemberId = "00000000-0000-4000-8000-000000000101";
 
@@ -237,6 +238,7 @@ describe("prepared Crust connection card", () => {
     enrichment: import("@/features/settings/settings-enrichment-data").SettingsEnrichmentView,
     sending: SettingsConnectionView | null = connection(),
     members: null | readonly [] = [],
+    crustCapabilities?: SettingsCrustCapabilityView,
   ) {
     renderWithIntl(
       <SettingsScreen
@@ -244,6 +246,7 @@ describe("prepared Crust connection card", () => {
         enrichment={enrichment}
         currentMemberId={currentMemberId}
         members={members}
+        {...(crustCapabilities === undefined ? {} : { crustCapabilities })}
       />,
     );
     return within(crustCard());
@@ -398,5 +401,108 @@ describe("prepared Crust connection card", () => {
     expect(
       within(instantlyCard()).getByText("Status unavailable"),
     ).toBeInTheDocument();
+  });
+
+  it("renders Search, profile and contact capability independently", () => {
+    const card = renderCrust(
+      { health, credits: { outcome: "available", remaining: 350 }, figures },
+      connection(),
+      [],
+      {
+        provider: "crust",
+        global: {
+          status: "available",
+          observedAt: "2026-09-07T12:00:00.000Z",
+          creditsRemaining: 350,
+          tokenLimitRpm: null,
+        },
+        capabilities: {
+          search: { status: "available", effectiveRateLimitRpm: 30 },
+          profileEnrich: { status: "denied", effectiveRateLimitRpm: null },
+          contactEnrichment: {
+            status: "available",
+            effectiveRateLimitRpm: 15,
+          },
+        },
+      },
+    );
+
+    expect(card.getByText("Account capabilities")).toBeInTheDocument();
+    expect(card.getByText("Candidate search")).toBeInTheDocument();
+    expect(card.getByText("Professional-profile lookup")).toBeInTheDocument();
+    expect(card.getByText("Contact enrichment")).toBeInTheDocument();
+    expect(card.getByText("Up to 30 requests per minute.")).toBeInTheDocument();
+    expect(card.getByText("Up to 15 requests per minute.")).toBeInTheDocument();
+    expect(
+      card.getByText("This capability is not enabled on the account."),
+    ).toBeInTheDocument();
+    expect(card.getAllByText("Available")).toHaveLength(2);
+    expect(card.getByText("Not enabled")).toHaveAttribute(
+      "data-variant",
+      "destructive",
+    );
+  });
+
+  it("keeps legacy contact health when the independent capability read fails", () => {
+    const unavailable = {
+      status: "unavailable" as const,
+      effectiveRateLimitRpm: null,
+    };
+    const card = renderCrust(
+      { health, credits: { outcome: "available", remaining: 7 }, figures },
+      connection(),
+      [],
+      {
+        provider: "crust",
+        global: {
+          status: "unavailable",
+          observedAt: null,
+          creditsRemaining: null,
+          tokenLimitRpm: null,
+        },
+        capabilities: {
+          search: unavailable,
+          profileEnrich: unavailable,
+          contactEnrichment: unavailable,
+        },
+      },
+    );
+
+    expect(card.getByText("Connected")).toBeInTheDocument();
+    expect(card.getByText("7 credits remaining.")).toBeInTheDocument();
+    expect(card.getByRole("alert")).toHaveTextContent(
+      "Capability status is temporarily unavailable. Contact enrichment health is unaffected.",
+    );
+    expect(card.getAllByText("Unavailable")).toHaveLength(3);
+  });
+
+  it("reports stale capability evidence without changing connection health", () => {
+    const staleCard = renderCrust(
+      { health, credits: { outcome: "unavailable" }, figures },
+      connection(),
+      [],
+      {
+        provider: "crust",
+        global: {
+          status: "stale",
+          observedAt: "2026-09-07T11:45:00.000Z",
+          creditsRemaining: null,
+          tokenLimitRpm: null,
+        },
+        capabilities: {
+          search: { status: "stale", effectiveRateLimitRpm: 30 },
+          profileEnrich: { status: "denied", effectiveRateLimitRpm: null },
+          contactEnrichment: {
+            status: "available",
+            effectiveRateLimitRpm: null,
+          },
+        },
+      },
+    );
+    expect(staleCard.getByRole("alert")).toHaveTextContent(
+      "The last capability check is stale.",
+    );
+    expect(staleCard.getByText("Check stale")).toBeInTheDocument();
+    expect(staleCard.getByText("Rate limit not reported.")).toBeInTheDocument();
   });
 });

@@ -76,11 +76,17 @@ jobs:
       - name: Verify Strategy review concurrency
         run: pnpm test:strategy-review-foundation
 
+      - name: Verify Sourcing Run concurrency
+        run: pnpm test:sourcing-run-foundation
+
+      - name: Verify Sourcing surface concurrency
+        run: pnpm test:sourcing-surface-foundation
+
       - name: Verify database drift
         run: pnpm db:drift
 
-      - name: Smoke-test the local workflow runtime
-        run: pnpm test:integration
+      - name: Prepare a clean recovery source
+        run: pnpm local:setup
 
       - name: Verify Sending observation concurrency
         run: pnpm test:sending-observation-concurrency
@@ -88,8 +94,35 @@ jobs:
       - name: Smoke-test isolated backup recovery
         run: pnpm backup:recovery:smoke
 
+      - name: Reprovision runtime logins after recovery
+        run: pnpm local:setup
+
+      - name: Install the acceptance browser
+        run: pnpm --filter @provena/web exec playwright install --with-deps chromium
+
+      - name: Smoke-test the local workflow runtime
+        run: pnpm test:integration
+
       - name: Verify enrollment-control concurrency
         run: pnpm test:enrollment-control-concurrency
+
+      - name: Upload acceptance Playwright HTML report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: database-playwright-report-${{ github.run_attempt }}
+          path: apps/web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload acceptance Playwright raw results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: database-playwright-test-results-${{ github.run_attempt }}
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Verify repository stayed clean
         run: |

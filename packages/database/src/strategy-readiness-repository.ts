@@ -4,7 +4,9 @@ import type {
 } from "@provena/application";
 import {
   normalizeStrategyContentV1,
+  normalizeStrategyContentV2,
   normalizeStrategyGroundingManifestV1,
+  normalizeStrategyGroundingManifestV2,
   strategyReadinessFailureReasons,
 } from "@provena/domain";
 
@@ -18,8 +20,10 @@ type ErrorFactory = () => Error;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const checksumPattern = /^[0-9a-f]{64}$/u;
-const mappingContractId =
+const strategyCrustdataMappingContractId =
   "crust-person-search-2025-11-01.strategy-filters-v1" as const;
+const strategyCrustdataMappingContractIdV2 =
+  "crust-person-search-2025-11-01.strategy-filters-v2" as const;
 const resultKeys = Object.freeze([
   "approvalId",
   "approvedAt",
@@ -112,26 +116,20 @@ function mapReadiness(value: unknown) {
     row.approvedAt instanceof Date && !Number.isNaN(row.approvedAt.getTime())
       ? row.approvedAt.toISOString()
       : null;
-  const content = normalizeStrategyContentV1({
-    criteria: row.criteriaJson,
-    filters: row.filtersJson,
-  });
-  if (!content.ok) throw new Error("Invalid approved Strategy projection.");
-  const grounding = normalizeStrategyGroundingManifestV1(
-    row.groundingJson,
-    content.value,
-  );
+  const isV1Pair =
+    row.filtersSchemaVersion === 1 &&
+    row.mappingContractId === strategyCrustdataMappingContractId;
+  const isV2Pair =
+    row.filtersSchemaVersion === 2 &&
+    row.mappingContractId === strategyCrustdataMappingContractIdV2;
   if (
-    !grounding.ok ||
     approvalId === null ||
     approvedAt === null ||
     companyBrainVersionId === null ||
     companyId === null ||
     contentChecksum === null ||
     row.criteriaSchemaVersion !== 1 ||
-    row.filtersSchemaVersion !== 1 ||
     groundingChecksum === null ||
-    row.mappingContractId !== mappingContractId ||
     roleBrainVersionId === null ||
     roleId === null ||
     strategyId === null ||
@@ -140,25 +138,64 @@ function mapReadiness(value: unknown) {
   ) {
     throw new Error("Invalid approved Strategy projection.");
   }
-  return Object.freeze({
+  const common = {
     approvalId,
     approvedAt,
     companyBrainVersionId,
     companyId,
-    content: content.value,
     contentChecksum,
     criteriaSchemaVersion: 1 as const,
-    filtersSchemaVersion: 1 as const,
-    grounding: grounding.value,
     groundingChecksum,
-    mappingContractId,
     outcome: "ready" as const,
     roleBrainVersionId,
     roleId,
     strategyId,
     strategyRootLockVersion,
     strategyVersionId,
-  });
+  };
+  if (isV2Pair) {
+    const content = normalizeStrategyContentV2({
+      criteria: row.criteriaJson,
+      filters: row.filtersJson,
+    });
+    if (!content.ok) throw new Error("Invalid approved Strategy projection.");
+    const grounding = normalizeStrategyGroundingManifestV2(
+      row.groundingJson,
+      content.value,
+    );
+    if (!grounding.ok) {
+      throw new Error("Invalid approved Strategy projection.");
+    }
+    return Object.freeze({
+      ...common,
+      content: content.value,
+      filtersSchemaVersion: 2 as const,
+      grounding: grounding.value,
+      mappingContractId: strategyCrustdataMappingContractIdV2,
+    });
+  }
+  if (isV1Pair) {
+    const content = normalizeStrategyContentV1({
+      criteria: row.criteriaJson,
+      filters: row.filtersJson,
+    });
+    if (!content.ok) throw new Error("Invalid approved Strategy projection.");
+    const grounding = normalizeStrategyGroundingManifestV1(
+      row.groundingJson,
+      content.value,
+    );
+    if (!grounding.ok) {
+      throw new Error("Invalid approved Strategy projection.");
+    }
+    return Object.freeze({
+      ...common,
+      content: content.value,
+      filtersSchemaVersion: 1 as const,
+      grounding: grounding.value,
+      mappingContractId: strategyCrustdataMappingContractId,
+    });
+  }
+  throw new Error("Invalid approved Strategy projection.");
 }
 
 export function createStrategyReadinessRepository(

@@ -1,6 +1,6 @@
 import type {
-  ContactEnrichmentCallContext,
   ContactEnrichmentAccountAccess,
+  ContactEnrichmentDiscoveryContext,
   ContactEnrichmentDiscoveryEndpoint,
   ContactEnrichmentDiscoveryErrorCode,
   ContactEnrichmentDiscoveryOutcome,
@@ -64,7 +64,7 @@ export class FakeContactEnrichmentDiscovery implements ContactEnrichmentDiscover
   }
 
   discover = async (
-    context: ContactEnrichmentCallContext,
+    context: ContactEnrichmentDiscoveryContext,
   ): Promise<ContactEnrichmentDiscoveryOutcome> => {
     const receipts: ContactEnrichmentDiscoveryReceipt[] = [];
     let observedAccess: ContactEnrichmentAccountAccess | null = null;

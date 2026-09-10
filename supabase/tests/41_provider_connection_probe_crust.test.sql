@@ -29,6 +29,7 @@ returns jsonb language sql immutable as $fn$
 $fn$;
 
 select ok(exists(select 1 from app.schema_revisions where revision='20260907085155' and minimum_runtime_revision='20260907053807'),'M5 changes only the compatible MAX head');
+select ok(exists(select 1 from app.schema_revisions where revision='20260908020500' and minimum_runtime_revision='20260907221500'),'A5-02 preserves the newer M7 runtime floor while sharing the M5 lease');
 select ok(pg_catalog.has_function_privilege('provena_worker','private.record_provider_connection_probe(text,text,text)','EXECUTE'),'existing Instantly probe worker grant remains');
 select ok(not pg_catalog.has_function_privilege('provena_web','private.record_provider_connection_probe(text,uuid,uuid,uuid,jsonb)','EXECUTE'),'web cannot settle Crust observations');
 select ok(not pg_catalog.has_function_privilege('provena_worker','private.load_enrichment_connection_summary(uuid,uuid)','EXECUTE'),'worker cannot use the Member read');
@@ -52,10 +53,12 @@ insert into cr_results values('first',private.reserve_enrichment_discovery_probe
 set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='invalid'),'unavailable','null probe identity refuses');
 select is((select value->>'outcome' from cr_results where name='first'),'admitted','first valid request owns one lease');
+select is((select last_endpoint from app.crust_token_rate_gate where singleton),'discovery','legacy reserve enters the shared aggregate token gate');
 set local role provena_migrator;
 insert into cr_results select 'connection',pg_catalog.to_jsonb(c) from app.provider_connections c where provider='crust';
 insert into cr_results select 'observation',pg_temp.cr_observation(value->'lease') from cr_results where name='first';
-update app.provider_connections set config_json=config_json||'{"webhookSubscriptions":{"keep":"synthetic"},"futureSibling":{"keep":true}}',capabilities_json='{"keep":"capability"}' where provider='crust';
+update app.provider_connections set config_json=config_json||'{"webhookSubscriptions":{"keep":"synthetic"},"futureSibling":{"keep":true},"crustAccountObservationV1":{"synthetic":true},"sourcingSearchAdmissionV1":{"synthetic":true},"sourcingProfileAdmissionV1":{"synthetic":true}}',
+  capabilities_json='{"keep":"capability"}' where provider='crust';
 set local role provena_worker;
 insert into cr_results values('duplicate',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(21),pg_temp.cr_id(20),pg_temp.cr_now()));
 insert into cr_results select 'equal-time',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(22),pg_temp.cr_id(20),value->'config_json'->'contactEnrichmentDiscoveryV1'->>'requestedAt') from cr_results where name='connection';
@@ -69,6 +72,11 @@ select is((select value->>'outcome' from cr_results where name='replayed-settle'
 select is((select count(*)::integer from app.audit_events where action='enrichment.discovery_observed' and resource_id=(select (value->>'id')::uuid from cr_results where name='connection')),1,'settlement replay appends no second audit');
 select is((select config_json->'webhookSubscriptions' from app.provider_connections where provider='crust'),'{"keep":"synthetic"}'::jsonb,'unowned webhook keys survive');
 select is((select capabilities_json from app.provider_connections where provider='crust'),'{"keep":"capability"}'::jsonb,'capabilities are untouched');
+select ok((select not config_json ?| array['crustAccountObservationV1','sourcingSearchAdmissionV1','sourcingProfileAdmissionV1']
+  from app.provider_connections where provider='crust'),'legacy Contact settlement clears A account/proof keys instead of retaining contradictory capability evidence');
+select ok((select discovery_probe_token is null and discovery_permit_expires_at is null
+    and discovery_token_limit_rpm is null from app.crust_token_rate_gate where singleton),
+  'legacy Contact settlement finalizes its exact shared discovery permit');
 select ok((select private.enrichment_admission_proof(config_json->'contactEnrichmentAdmissionV1',clock_timestamp()) is not null from app.provider_connections where provider='crust'),'M4 can consume the exact persisted proof');
 set local role provena_web;
 insert into cr_results values('healthy',private.load_enrichment_connection_summary(pg_temp.cr_id(11),pg_temp.cr_id(1)));
@@ -133,6 +141,8 @@ with instant as materialized (select date_trunc('milliseconds',clock_timestamp()
  jsonb_build_object('schemaVersion',1,'probeToken',pg_temp.cr_id(31),'requestedAt',private.enrichment_timestamp(instant.at-interval '1 minute'),
  'startedAt',private.enrichment_timestamp(instant.at-interval '1 minute'),'expiresAt',private.enrichment_timestamp(instant.at-interval '30 seconds'),
  'nextEligibleAt',private.enrichment_timestamp(instant.at+interval '14 minutes'),'phase','leased')) from instant where provider='crust';
+update app.crust_token_rate_gate set discovery_probe_token=null,discovery_permit_expires_at=null,
+  discovery_token_limit_rpm=null where singleton;
 set local role provena_worker;
 insert into cr_results values('expired',private.reserve_enrichment_discovery_probe(pg_temp.cr_id(32),pg_temp.cr_id(30),pg_temp.cr_now()));
 set local role provena_migrator;
@@ -174,13 +184,24 @@ update app.provider_connections set config_json=config_json||jsonb_build_object(
  'schemaVersion',1,'probeToken',pg_temp.cr_id(33),'requestedAt',private.enrichment_timestamp(instant.at-interval '10 seconds'),
  'startedAt',private.enrichment_timestamp(instant.at-interval '10 seconds'),'expiresAt',private.enrichment_timestamp(instant.at+interval '20 seconds'),
  'nextEligibleAt',private.enrichment_timestamp(instant.at+interval '14 minutes 50 seconds'),'phase','leased')) from instant where provider='crust';
-insert into cr_results select 'rate-observation',pg_temp.cr_observation(config_json->'contactEnrichmentDiscoveryV1','degraded','provider_rate_limited',null)||'{"retryAfterMs":1200000}' from app.provider_connections where provider='crust';
+insert into cr_results select 'rate-observation',pg_catalog.jsonb_set(
+  pg_temp.cr_observation(config_json->'contactEnrichmentDiscoveryV1','degraded','provider_rate_limited',null),
+  '{observedAccess,tokenLimitRpm}','120')||'{"retryAfterMs":1200000}'
+  from app.provider_connections where provider='crust';
 insert into cr_results values('before-rate',to_jsonb(pg_temp.cr_now()));
 set local role provena_worker;
 insert into cr_results select 'rate-settlement',private.record_provider_connection_probe('crust',(select (value->>'id')::uuid from cr_results where name='connection'),pg_temp.cr_id(33),pg_temp.cr_id(30),value) from cr_results where name='rate-observation';
 set local role provena_migrator;
 select is((select value->>'outcome' from cr_results where name='rate-settlement'),'recorded','rate-limit evidence settles under its exact lease');
 select ok((select (config_json#>>'{contactEnrichmentDiscoveryV1,nextEligibleAt}')::timestamptz from app.provider_connections where provider='crust') >= (select (value#>>'{}')::timestamptz+interval '20 minutes' from cr_results where name='before-rate'),'response-relative reset cannot reopen ten seconds early');
+select ok((select next_allowed_at>=(select (value#>>'{}')::timestamptz+interval '500 milliseconds'
+    from cr_results where name='before-rate') and cooldown_until>=(select (value#>>'{}')::timestamptz+interval '20 minutes'
+    from cr_results where name='before-rate') from app.crust_token_rate_gate where singleton),
+  'legacy settlement propagates its observed cap and Retry-After to the shared token gate');
+select ok(private.admit_crust_token_rate(pg_temp.cr_id(34),'search',120,true)->>'outcome'='waiting'
+    and private.admit_crust_token_rate(pg_temp.cr_id(35),'profile',120,true)->>'outcome'='waiting'
+    and private.admit_crust_token_rate(pg_temp.cr_id(36),'contact',120,true)->>'outcome'='waiting',
+  'legacy Retry-After holds Search, Profile and Contact at the shared gate');
 select ok((select not(config_json ? 'contactEnrichmentAdmissionV1') from app.provider_connections where provider='crust'),'rate-limited discovery clears previous proof');
 
 select * from finish();

@@ -3,6 +3,9 @@ import createNextIntlPlugin from "next-intl/plugin";
 import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    serverActions: { bodySizeLimit: "2mb" },
+  },
   logging: {
     incomingRequests: {
       // OAuth callback query values include one-time credentials and never belong in dev logs.

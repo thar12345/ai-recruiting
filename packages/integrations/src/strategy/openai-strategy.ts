@@ -1,9 +1,12 @@
 import "server-only";
 
-import type {
-  ExactStrategyGenerationInput,
-  StrategyGenerator,
+import {
+  checksumStrategyCrustCapabilityContextV1,
+  parseStrategyCrustCapabilityContextV1,
+  type ExactStrategyGenerationInput,
+  type StrategyGenerator,
 } from "@provena/application";
+import { strategyCrustdataMappingContractIdV2 } from "@provena/contracts";
 
 import {
   createOpenAIStrategyResponseSender,
@@ -12,18 +15,44 @@ import {
   strategyProviderFailure,
   type OpenAIStrategyResponseSender,
 } from "./openai-strategy-shared.ts";
-import { strategyGenerationOpenAIJsonSchema } from "./openai-strategy-schemas.ts";
+import {
+  strategyGenerationOpenAIJsonSchema,
+  strategyGenerationOpenAIJsonSchemaV1,
+  strategyGenerationOpenAIJsonSchemaV2,
+} from "./openai-strategy-schemas.ts";
 
-export { strategyGenerationOpenAIJsonSchema };
+export {
+  strategyGenerationOpenAIJsonSchema,
+  strategyGenerationOpenAIJsonSchemaV1,
+  strategyGenerationOpenAIJsonSchemaV2,
+};
 
 export const strategyGenerationOpenAIMaxOutputTokens = 65_536 as const;
 
-function promptFreeGenerationInput(
+async function promptFreeGenerationInput(
   input: ExactStrategyGenerationInput,
-): string | null {
+  outputSchema: Record<string, unknown>,
+): Promise<string | null> {
+  const capabilityContext =
+    outputSchema === strategyGenerationOpenAIJsonSchemaV2
+      ? parseStrategyCrustCapabilityContextV1(input.capabilityContext)
+      : null;
+  if (
+    outputSchema === strategyGenerationOpenAIJsonSchemaV2 &&
+    (capabilityContext === null ||
+      input.capabilityContextChecksum !==
+        (await checksumStrategyCrustCapabilityContextV1(capabilityContext)))
+  )
+    return null;
   try {
     return JSON.stringify({
       asOfDate: input.asOfDate,
+      ...(capabilityContext === null
+        ? {}
+        : {
+            capabilityContext,
+            capabilityContextChecksum: input.capabilityContextChecksum,
+          }),
       company: input.company,
       companyBrain: input.companyBrain,
       role: input.role,
@@ -43,14 +72,16 @@ function reviewedOutputSchema(
     input.prompt.model.trim() === input.prompt.model &&
     input.prompt.model.length > 0 &&
     input.prompt.template.trim() === input.prompt.template &&
-    input.prompt.template.length > 0 &&
-    openAIJsonSchemasEqual(
-      input.prompt.outputSchema,
-      strategyGenerationOpenAIJsonSchema,
-    )
-  ) {
-    return strategyGenerationOpenAIJsonSchema;
-  }
+    input.prompt.template.length > 0
+  )
+    return (
+      [
+        strategyGenerationOpenAIJsonSchemaV2,
+        strategyGenerationOpenAIJsonSchemaV1,
+      ].find((schema) =>
+        openAIJsonSchemasEqual(input.prompt.outputSchema, schema),
+      ) ?? null
+    );
   return null;
 }
 
@@ -64,7 +95,17 @@ export function createOpenAIStrategyGeneratorFromSender(
       if (outputSchema === null) {
         return strategyProviderFailure("provider_not_configured");
       }
-      const providerInput = promptFreeGenerationInput(input);
+      if (
+        (outputSchema === strategyGenerationOpenAIJsonSchemaV2) !==
+        (input.strategy.mappingContractId ===
+          strategyCrustdataMappingContractIdV2)
+      ) {
+        return strategyProviderFailure("strategy_output_invalid");
+      }
+      const providerInput = await promptFreeGenerationInput(
+        input,
+        outputSchema,
+      );
       if (providerInput === null) {
         return strategyProviderFailure("strategy_output_invalid");
       }
@@ -74,7 +115,10 @@ export function createOpenAIStrategyGeneratorFromSender(
         maxOutputTokens: strategyGenerationOpenAIMaxOutputTokens,
         model: input.prompt.model,
         outputSchema,
-        schemaName: `strategy_generation_v${input.prompt.schemaVersion}`,
+        schemaName:
+          outputSchema === strategyGenerationOpenAIJsonSchemaV2
+            ? "strategy_generation_filters_v2"
+            : `strategy_generation_v${input.prompt.schemaVersion}`,
       });
     },
   });

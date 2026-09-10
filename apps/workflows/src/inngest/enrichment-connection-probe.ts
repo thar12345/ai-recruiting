@@ -6,15 +6,15 @@ import {
   parseLatchEnrichmentDiscoveryBillingResult,
   parseReserveEnrichmentDiscoveryProbe,
   parseReserveEnrichmentDiscoveryProbeResult,
-  parseSettleEnrichmentDiscoveryProbe,
+  parseSettleCrustCapabilityProbe,
   parseSettleEnrichmentDiscoveryProbeResult,
-  projectEnrichmentDiscoveryObservation,
-  type ContactEnrichmentDiscoveryPort,
-  type EnrichmentDiscoveryProbePort,
+  projectCrustCapabilityDiscoveryObservation,
+  type CrustCapabilityDiscoveryPort,
+  type CrustCapabilityDiscoveryProbePort,
   type EnrichmentDiscoveryProbeLease,
   type ReserveEnrichmentDiscoveryProbe,
   type ReserveEnrichmentDiscoveryProbeResult,
-  type SettleEnrichmentDiscoveryProbe,
+  type SettleCrustCapabilityProbe,
 } from "@provena/application";
 
 export interface EnrichmentConnectionProbeSteps {
@@ -25,14 +25,16 @@ export type EnrichmentConnectionProbeResult =
   | Exclude<ReserveEnrichmentDiscoveryProbeResult, { outcome: "admitted" }>
   | Readonly<{
       outcome: "recorded";
-      observation: SettleEnrichmentDiscoveryProbe["observation"];
+      observation: CrustSettlement["observation"];
     }>
   | Readonly<{ outcome: "billing_stopped" }>;
+
+type CrustSettlement = SettleCrustCapabilityProbe;
 
 type Evidence = Readonly<{
   outcome: "observed";
   lease: EnrichmentDiscoveryProbeLease;
-  settlement: SettleEnrichmentDiscoveryProbe;
+  settlement: CrustSettlement;
 }>;
 
 type ObservationStep =
@@ -62,21 +64,21 @@ function parseEvidence(
   )
     return null;
   const lease = parseEnrichmentDiscoveryProbeLease(input.lease);
-  const settlement = parseSettleEnrichmentDiscoveryProbe(input.settlement);
+  const settlement = parseSettleCrustCapabilityProbe(input.settlement);
   return lease !== null &&
     settlement !== null &&
     lease.probeToken === command.probeToken &&
     settlement.probeToken === command.probeToken &&
     settlement.correlationId === command.correlationId &&
     settlement.connectionId === lease.connectionId &&
-    settlement.observation.observedAt === lease.startedAt
+    settlement.observation.accountObservation.observedAt === lease.startedAt
     ? { outcome: "observed", lease, settlement }
     : null;
 }
 
 async function observe(
-  store: EnrichmentDiscoveryProbePort,
-  discovery: ContactEnrichmentDiscoveryPort,
+  store: CrustCapabilityDiscoveryProbePort,
+  discovery: CrustCapabilityDiscoveryPort,
   command: ReserveEnrichmentDiscoveryProbe,
   now: () => Date,
 ): Promise<ObservationStep> {
@@ -89,7 +91,7 @@ async function observe(
   let reserved: ReserveEnrichmentDiscoveryProbeResult | null;
   try {
     reserved = parseReserveEnrichmentDiscoveryProbeResult(
-      await store.reserveEnrichmentDiscoveryProbe(command),
+      await store.reserveCrustCapabilityProbe(command),
       command,
       now(),
     );
@@ -120,21 +122,23 @@ async function observe(
     raw = await discovery.discover({
       correlationId: command.correlationId,
       deadline,
+      tokenLimitRpm: lease.tokenLimitRpm,
     });
   } catch {
     raw = {
       outcome: "failed",
       errorCode: "provider_unavailable",
-      observedAccess: null,
+      observedInventory: null,
       creditsRemaining: null,
       receipts: [],
     };
   }
-  const observation = projectEnrichmentDiscoveryObservation(
+  const observation = projectCrustCapabilityDiscoveryObservation(
     raw,
     lease.startedAt,
   );
-  const settlement = parseSettleEnrichmentDiscoveryProbe({
+  if (observation === null) return { outcome: "unavailable" };
+  const settlement = parseSettleCrustCapabilityProbe({
     connectionId: lease.connectionId,
     probeToken: command.probeToken,
     correlationId: command.correlationId,
@@ -151,8 +155,8 @@ async function observe(
  * its result, its stable token cannot reserve again and the lease becomes unknown.
  */
 export async function probeEnrichmentConnection(
-  store: EnrichmentDiscoveryProbePort,
-  discovery: ContactEnrichmentDiscoveryPort,
+  store: CrustCapabilityDiscoveryProbePort,
+  discovery: CrustCapabilityDiscoveryPort,
   steps: EnrichmentConnectionProbeSteps,
   correlationId: string,
   dependencies: Readonly<{ createProbeToken: () => string; now: () => Date }>,
@@ -185,7 +189,8 @@ export async function probeEnrichmentConnection(
       ? decision
       : { outcome: "unavailable" };
   }
-  const billing = evidence.settlement.observation.billingEvidence;
+  const billing =
+    evidence.settlement.observation.accountObservation.billingEvidence;
   if (billing !== null) {
     const latch = parseLatchEnrichmentDiscoveryBilling({
       ...billing,
@@ -218,7 +223,7 @@ export async function probeEnrichmentConnection(
     await steps.run("settle-crust-discovery-observation", async () => {
       try {
         const result = parseSettleEnrichmentDiscoveryProbeResult(
-          await store.settleEnrichmentDiscoveryProbe(evidence.settlement),
+          await store.settleCrustCapabilityProbe(evidence.settlement),
         );
         if (result !== null && result.outcome !== "unavailable") return result;
       } catch {
@@ -231,9 +236,10 @@ export async function probeEnrichmentConnection(
     throw new Error("enrichment_discovery_settlement_unavailable");
   if (
     settled.outcome === "recorded" &&
-    evidence.settlement.observation.admissionProof !== null &&
+    evidence.settlement.observation.contactObservation.admissionProof !==
+      null &&
     !isEnrichmentAdmissionProofCurrent(
-      evidence.settlement.observation.admissionProof,
+      evidence.settlement.observation.contactObservation.admissionProof,
       dependencies.now(),
     )
   )

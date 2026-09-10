@@ -510,10 +510,11 @@ async function createFixture(
          id, capability, version_number, provider, model_default,
          prompt_template, output_schema_json, schema_hash, activated_at
        ) values (
-         $1::uuid, 'strategy_generation', 900000001, 'local-fixture',
-         'local-strategy-concurrency-model',
-         'Use only the supplied synthetic Brain facts.',
-         '{"type":"object"}'::jsonb, pg_catalog.repeat('c', 64),
+         $1::uuid, 'strategy_generation', 900000001, 'testkit',
+         'strategy-generator-fake',
+         'Synthetic local-only Strategy prompt.',
+         '{"additionalProperties":false,"properties":{"schemaVersion":{"const":1}},"required":["schemaVersion"],"type":"object"}'::jsonb,
+         'becd8db71aa9cecebeb388ec285cd8f8e3ff3758a9bfc5d027d29e8720d3dc9d',
          pg_catalog.transaction_timestamp()
        )`,
       [ids.generationPromptId],

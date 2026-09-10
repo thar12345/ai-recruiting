@@ -49,7 +49,8 @@ async function fingerprint(
     `
     select encode(extensions.digest(jsonb_build_object(
       'batch',to_jsonb(batch),'work',to_jsonb(work),'attempt',to_jsonb(attempt),
-      'gate',to_jsonb(gate),'effect',to_jsonb(effect),'member',to_jsonb(member),
+      'gate',to_jsonb(gate),'tokenGate',to_jsonb(token_gate),
+      'effect',to_jsonb(effect),'member',to_jsonb(member),
       'request',to_jsonb(request)
     )::text,'sha256'),'hex') as fingerprint,
       work.state='waiting' and work.reason_code='provider_unavailable'
@@ -59,6 +60,8 @@ async function fingerprint(
       and attempt.currency is null and attempt.provider_dispatched
       and effect.status='processing' and effect.response_json->>'state'='ambiguous' and gate.permit_id is null
       and gate.cooldown_until>clock_timestamp() and gate.next_allowed_at>clock_timestamp()
+      and token_gate.last_admission_id=attempt.id and token_gate.last_endpoint='contact'
+      and token_gate.last_admitted_at is not null and token_gate.discovery_probe_token is null
       and member.status='pending_enrichment' as coherent
     from app.campaign_publication_batches as batch
     join app.enrichment_work_items as work on work.publication_batch_id=batch.id
@@ -67,6 +70,7 @@ async function fingerprint(
     join app.campaign_memberships as member on member.id=work.campaign_membership_id
     join app.outbox_events as request on request.id=work.request_outbox_id
     cross join app.enrichment_call_gate as gate
+    cross join app.crust_token_rate_gate as token_gate
     where batch.id=$1::uuid`,
     [fixture.batchId],
   );
@@ -87,7 +91,7 @@ export async function seedEnrichmentRecoveryFixture(
   fixture: EnrichmentRecoveryFixture,
 ): Promise<EnrichmentRecoveryExpectation> {
   const existing = await client.query<{ empty: boolean }>(
-    "select not exists(select 1 from app.enrichment_call_gate) and not exists(select 1 from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global') as empty",
+    "select not exists(select 1 from app.enrichment_call_gate) and not exists(select 1 from app.crust_token_rate_gate) and not exists(select 1 from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global') as empty",
   );
   requireProof(existing.rows[0]?.empty === true);
   await client.query(
@@ -185,7 +189,46 @@ export async function seedEnrichmentRecoveryFixture(
   );
 
   await client.query(
-    "insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,connected_at,capabilities_json,config_json) values($1::uuid,'crust','global','global','Synthetic recovery Crust','connected',now(),'{}',jsonb_build_object('contactEnrichmentAdmissionV1',jsonb_build_object('schemaVersion',1,'observedAt',private.enrichment_timestamp(now()),'expiresAt',private.enrichment_timestamp(now()+interval '15 minutes'),'endpointGranted',true,'personalEmailGranted',true,'personalEmailStatusGranted',true,'creditsRemaining',null,'effectiveRateLimitRpm',null,'tokenLimitRpm',null)))",
+    `with observed as materialized(
+       select clock_timestamp() as at
+     ), proof as materialized(
+       select jsonb_build_object(
+         'schemaVersion',1,
+         'observedAt',private.enrichment_timestamp(observed.at),
+         'expiresAt',private.enrichment_timestamp(observed.at+interval '15 minutes'),
+         'endpointGranted',true,
+         'personalEmailGranted',true,
+         'personalEmailStatusGranted',true,
+         'creditsRemaining',null,
+         'effectiveRateLimitRpm',null,
+         'tokenLimitRpm',null
+       ) as value from observed
+     )
+     insert into app.provider_connections(
+       id,provider,scope_type,scope_key,display_name,status,connected_at,
+       capabilities_json,config_json
+     )
+     select $1::uuid,'crust','global','global','Synthetic recovery Crust',
+       'connected',clock_timestamp(),'{}',jsonb_build_object(
+         'contactEnrichmentAdmissionV1',proof.value,
+         'contactEnrichmentObservationV1',jsonb_build_object(
+           'schemaVersion',1,
+           'observedAt',proof.value->'observedAt',
+           'status','connected',
+           'errorCode',null,
+           'admissionProof',proof.value,
+           'observedAccess',jsonb_build_object(
+             'personalEmailGranted',true,
+             'personalEmailStatusGranted',true,
+             'effectiveRateLimitRpm',null,
+             'tokenLimitRpm',null
+           ),
+           'creditsRemaining',null,
+           'retryAfterMs',null,
+           'billingEvidence',null
+         )
+       )
+     from proof`,
     [fixture.providerId],
   );
   await client.query("set local role provena_worker");
@@ -211,7 +254,11 @@ export async function seedEnrichmentRecoveryFixture(
     [work.rows[0]?.id, randomUUID()],
   );
   const claim = claimed.rows[0]?.result;
-  requireProof(claim?.outcome === "admitted");
+  if (claim?.outcome !== "admitted") {
+    throw new Error(
+      `Synthetic enrichment recovery claim was ${claim?.outcome ?? "missing"}: ${JSON.stringify(claim)}.`,
+    );
+  }
   if (claim === undefined)
     throw new Error("Synthetic enrichment claim missing.");
   const settled = await client.query<{ result: { outcome: string } }>(
@@ -274,6 +321,10 @@ export async function cleanEnrichmentRecoveryFixture(
     [fixture.membershipId],
   );
   await client.query(
+    "delete from app.crust_token_rate_gate where singleton and last_admission_id in(select id from app.enrichment_attempts where campaign_membership_id=$1::uuid)",
+    [fixture.membershipId],
+  );
+  await client.query(
     "delete from app.enrichment_attempts where campaign_membership_id=$1::uuid",
     [fixture.membershipId],
   );
@@ -321,6 +372,7 @@ export async function cleanEnrichmentRecoveryFixture(
   const residue = await client.query<{ empty: boolean }>(
     `
     select not exists(select 1 from app.enrichment_call_gate)
+      and not exists(select 1 from app.crust_token_rate_gate)
       and not exists(select 1 from app.enrichment_work_items where publication_batch_id=$1::uuid)
       and not exists(select 1 from app.enrichment_attempts where campaign_membership_id=$2::uuid)
       and not exists(select 1 from app.campaign_memberships where id=$2::uuid)

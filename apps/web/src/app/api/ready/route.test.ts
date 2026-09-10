@@ -63,6 +63,7 @@ function databaseHandle(
     finalizeSendingLaunch: vi.fn(),
     queueReadySendingMailboxJoins: vi.fn(),
     failSendingLaunch: vi.fn(),
+    activateRoleForSourcing: vi.fn(),
     addAllowlistMember: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -221,6 +222,29 @@ function databaseHandle(
     loadConversation: vi.fn(),
     loadStrategyAgentInput: vi.fn(),
     loadWorkspace: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingRunPreparation: vi.fn(),
+    loadSourcingRunSummary: vi.fn(),
+    loadSourcingRunProgress: vi.fn(),
+    loadSourcingRunRetryQuote: vi.fn(),
+    retrySourcingRunMissing: vi.fn(),
+    closeSourcingRunWithFailures: vi.fn(),
+    cancelSourcingRun: vi.fn(),
+    loadSourcingEvaluationDeliveryPage: vi.fn(),
+    reserveSourcingEvaluationDelivery: vi.fn(),
+    acknowledgeSourcingEvaluationDelivery: vi.fn(),
+    markSourcingEvaluationDeliveryFailed: vi.fn(),
+    recoverSourcingWork: vi.fn(),
+    reconcileSourcingRun: vi.fn(),
+    authorizeSourcingSearchReplacement: vi.fn(),
+    registerSourcingRunWorkflow: vi.fn(),
+    reserveSourcingSearchAttempt: vi.fn(),
+    markSourcingSearchAttemptCalling: vi.fn(),
+    settleSourcingSearchAttempt: vi.fn(),
+    loadSourcingSearchReceipt: vi.fn(),
+    ingestSourcingSearchReceiptChunk: vi.fn(),
+    confirmRecentContactOverride: vi.fn(),
+    loadSourcingSurfaceSnapshot: vi.fn(),
+    surfaceSourcingRunResults: vi.fn(),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
     markPublished: vi.fn().mockResolvedValue("not_found"),
     markCompanyBrainOutboxPublished: vi.fn(),
@@ -277,6 +301,7 @@ function databaseHandle(
       lockVersion: null,
       outcome: "actor_forbidden",
     }),
+    startSourcingRun: vi.fn(),
     setupRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -367,8 +392,11 @@ function databaseHandle(
     loadEnrichmentIntent: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
     listEnrichmentWork: vi.fn().mockResolvedValue({ outcome: "unavailable" }),
     loadEnrichmentConnectionSummary: async () => null,
+    loadCrustCapabilitySummary: async () => null,
     reserveEnrichmentDiscoveryProbe: async () => ({ outcome: "unavailable" }),
     settleEnrichmentDiscoveryProbe: async () => ({ outcome: "unavailable" }),
+    reserveCrustCapabilityProbe: async () => ({ outcome: "unavailable" }),
+    settleCrustCapabilityProbe: async () => ({ outcome: "unavailable" }),
     latchEnrichmentDiscoveryBilling: async () => ({ outcome: "unavailable" }),
     loadExportReplay: vi.fn(),
     loadExportCandidates: vi.fn(),
@@ -456,6 +484,61 @@ function databaseHandle(
     resumeEnrollment: vi.fn(),
     reassignEnrollment: vi.fn(),
     resumeMailboxSends: vi.fn(),
+    loadCompatibilityReviewBase: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    confirmCompatibilityReview: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadStrategyExecutionReadiness: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingCandidateEvaluation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingEvaluationInput: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    claimSourcingEvaluation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    markSourcingEvaluationCalling: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    settleSourcingEvaluation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    loadSourcingEvaluationAttemptState: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
+    loadSourcingRunHistory: vi.fn().mockResolvedValue({ outcome: "not_found" }),
+    loadSourcingRunResultsPage: vi
+      .fn()
+      .mockResolvedValue({ outcome: "no_runs" }),
+    commitCandidateImport: vi.fn(),
+    repairCandidateImportRow: vi.fn(),
+    loadCandidateImports: vi.fn(),
+    registerCandidateImportWorkflow: vi.fn(),
+    admitCandidateImportLookup: vi.fn(),
+    admitStrategyIndexedPreflight: vi.fn(),
+    settleStrategyIndexedPreflight: vi.fn(),
+    loadCandidateImportWorkPage: vi.fn(),
+    settleCandidateImportRow: vi.fn(),
+    surfaceCandidateImportResults: vi.fn(),
+    claimStrategyExpansion: vi.fn(),
+    deadLetterStrategyExpansion: vi.fn(),
+    confirmStrategyExpansion: vi.fn(),
+    loadStrategyExpansion: vi.fn(),
+    rejectStrategyExpansion: vi.fn(),
+    requestStrategyExpansion: vi.fn(),
+    settleStrategyExpansion: vi.fn(),
+    acceptStrategyFeedbackReview: vi.fn(),
+    claimStrategyFeedbackReview: vi.fn(),
+    deadLetterStrategyFeedbackReview: vi.fn(),
+    loadStrategyFeedbackReview: vi.fn(),
+    rejectStrategyFeedbackReview: vi.fn(),
+    requestStrategyFeedbackReview: vi.fn(),
+    settleStrategyFeedbackReview: vi.fn(),
   } satisfies Database;
 }
 

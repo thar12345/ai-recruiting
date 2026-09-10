@@ -237,7 +237,11 @@ select throws_ok(
 select lives_ok(pg_catalog.format(
   'insert into app.contact_safety_checks (company_id, role_id, person_id, candidacy_id, phase, outcome, checked_identifier_hashes_json, checked_at, correlation_id) select company_id, role_id, ''00000000-0000-4000-8000-000000003731'', candidacy_id, %L, ''allowed'', ''[]''::jsonb, now(), pg_catalog.gen_random_uuid() from m1_members where slot = 1',
   phase), 'a safety record admits phase ' || phase)
-from pg_catalog.unnest(array['surface', 'publish', 'send']) as phases(phase);
+from pg_catalog.unnest(array['publish', 'send']) as phases(phase);
+select throws_ok(
+  'insert into app.contact_safety_checks (company_id, role_id, person_id, candidacy_id, phase, outcome, checked_identifier_hashes_json, checked_at, correlation_id) select company_id, role_id, ''00000000-0000-4000-8000-000000003731'', candidacy_id, ''surface'', ''allowed'', ''[]''::jsonb, now(), pg_catalog.gen_random_uuid() from m1_members where slot = 1',
+  '23514', null,
+  'a surface safety proof requires exact sourcing-result provenance');
 select throws_ok(
   'update app.contact_safety_checks set phase = ''unknown_gate'' where role_id = (select role_id from m1_members where slot = 1)',
   '23514', null, 'an unknown safety phase remains refused');

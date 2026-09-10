@@ -2,17 +2,25 @@ import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  loadExecution: vi.fn(),
   load: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error("not-found-marker");
   }),
   panel: vi.fn(
     ({
+      executionState,
       workspace,
     }: {
+      compatibilityIdempotencyKey: string;
+      executionState: { status: string };
       initialIdempotencyKey: string;
       workspace: { marker: string };
-    }) => <p>{workspace.marker}</p>,
+    }) => (
+      <p>
+        {workspace.marker} {executionState.status}
+      </p>
+    ),
   ),
 }));
 
@@ -20,6 +28,10 @@ vi.mock("next/navigation", () => ({ notFound: mocks.notFound }));
 
 vi.mock("@/features/roles/strategy/strategy-workspace-data", () => ({
   loadStrategyWorkspaceData: mocks.load,
+}));
+
+vi.mock("@/features/roles/strategy/strategy-execution-data", () => ({
+  loadStrategyExecutionPanelData: mocks.loadExecution,
 }));
 
 vi.mock("@/features/roles/strategy/strategy-panel", () => ({
@@ -39,6 +51,9 @@ import { StrategySlot } from "./strategy-slot";
 describe("StrategySlot", () => {
   beforeEach(() => {
     mocks.load.mockReset();
+    mocks.loadExecution
+      .mockReset()
+      .mockResolvedValue({ status: "unavailable" });
     mocks.notFound.mockClear();
     mocks.panel.mockClear();
   });
@@ -52,10 +67,15 @@ describe("StrategySlot", () => {
     renderWithIntl(await StrategySlot({ roleId: "role-marker" }));
 
     expect(mocks.load).toHaveBeenCalledWith("role-marker");
-    expect(screen.getByText("persisted-strategy-marker")).toBeInTheDocument();
+    expect(mocks.loadExecution).toHaveBeenCalledWith("role-marker");
+    expect(
+      screen.getByText("persisted-strategy-marker unavailable"),
+    ).toBeInTheDocument();
     expect(mocks.panel).toHaveBeenCalledWith(
       expect.objectContaining({
         initialIdempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        compatibilityIdempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        executionState: { status: "unavailable" },
         workspace: { marker: "persisted-strategy-marker" },
       }),
       undefined,
@@ -69,6 +89,7 @@ describe("StrategySlot", () => {
       "not-found-marker",
     );
     expect(mocks.notFound).toHaveBeenCalledOnce();
+    expect(mocks.loadExecution).not.toHaveBeenCalled();
   });
 
   it("renders a controlled, correlated local Strategy failure", async () => {
@@ -81,6 +102,21 @@ describe("StrategySlot", () => {
 
     expect(
       screen.getByText("load failure aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+    ).toBeInTheDocument();
+    expect(mocks.loadExecution).not.toHaveBeenCalled();
+  });
+
+  it("keeps Strategy rendering when its independent execution read is unavailable", async () => {
+    mocks.load.mockResolvedValue({
+      status: "ready",
+      workspace: { marker: "persisted-strategy-marker" },
+    });
+    mocks.loadExecution.mockResolvedValue({ status: "unavailable" });
+
+    renderWithIntl(await StrategySlot({ roleId: "role-marker" }));
+
+    expect(
+      screen.getByText("persisted-strategy-marker unavailable"),
     ).toBeInTheDocument();
   });
 });

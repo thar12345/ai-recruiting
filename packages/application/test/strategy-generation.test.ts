@@ -1,4 +1,7 @@
-import { strategyCrustdataMappingContractId } from "@provena/contracts";
+import {
+  strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
+} from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -97,6 +100,17 @@ const generationOutput = Object.freeze({
     schemaVersion: 1 as const,
   }),
   schemaVersion: 1 as const,
+});
+
+const generationOutputV2 = Object.freeze({
+  ...generationOutput,
+  content: Object.freeze({
+    ...generationOutput.content,
+    filters: Object.freeze({
+      ...generationOutput.content.filters,
+      schemaVersion: 2 as const,
+    }),
+  }),
 });
 
 const sensitiveInput: ExactStrategyGenerationInput = Object.freeze({
@@ -330,6 +344,24 @@ describe("Strategy generation commands", () => {
 });
 
 describe("Strategy generation worker", () => {
+  it("normalizes the immutable V2 generation output only for the V2 mapping", () => {
+    expect(
+      normalizeStrategyGenerationProviderOutput(
+        generationOutputV2,
+        strategyCrustdataMappingContractIdV2,
+      ),
+    ).toMatchObject({
+      ok: true,
+      value: { content: { filters: { schemaVersion: 2 } } },
+    });
+    expect(
+      normalizeStrategyGenerationProviderOutput(generationOutputV2),
+    ).toEqual({
+      errorCode: "strategy_filters_invalid",
+      ok: false,
+    });
+  });
+
   it("classifies rejected output without retaining provider content", () => {
     const wrongOrdinal = {
       ...generationOutput,

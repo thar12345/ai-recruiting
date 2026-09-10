@@ -1,7 +1,7 @@
 # Provena OS TypeScript Architecture
 
-**Status:** Accepted target contract; both deployables, workspace/config boundaries, generic runtime database access, Google-only Supabase SSR and guarded Member access, audited Settings membership administration, the live Roles register and Draft intake through safe JD extraction, the neutral workflow runtime, runtime logging/tracing/error instrumentation, and the otherwise fixture-backed V1 frontend skeleton are implemented; the remaining business slices remain target contracts<br>
-**Last updated:** September 1, 2026<br>
+**Status:** Accepted target contract; both deployables and the workspace/config/import boundaries are implemented across the live feature-owned slices through A5 Strategy expansion. Remaining target behavior and fixture/live route status are owned by the README and feature contracts.<br>
+**Last updated:** September 9, 2026<br>
 **Authority:** [MVP PRD](./PRD.md), then accepted [ADRs](./adr/README.md)
 
 This document makes the TypeScript modular-monolith boundary executable. A new engineer should be able to scaffold packages, place code, and review imports without inventing another architecture.
@@ -12,8 +12,11 @@ that owns that capability. The checked Auth and Member-administration slices
 provide normalized Member identity types, application authorization, binding and
 allowlist operations, protected database adapters, SSR session handling,
 callback/actions, continuing page guards, and the authoritative Settings member
-surface. A remaining target file or route shown below should not be created
-early merely to satisfy this document.
+surface. Later A2–A5 slices follow the same domain/contract/application port,
+database/integration adapter and thin-app composition boundaries; their current
+behavior belongs in the feature contract rather than this package map. A
+remaining target file or route shown below should not be created early merely
+to satisfy this document.
 
 ## Target repository tree
 
@@ -42,7 +45,8 @@ provena-os/
 │       ├── src/instrumentation.ts   # Node OTel + server Sentry composition
 │       └── src/inngest/
 │           ├── client.ts
-│           └── infrastructure-canary.ts
+│           ├── infrastructure-canary.ts
+│           └── ...                   # registered feature workers and dispatchers
 ├── packages/
 │   ├── application/                 # use cases, commands, ports, unit-of-work contract
 │   ├── config/                      # runtime-specific Zod environment schemas
@@ -158,10 +162,9 @@ The application layer declares repository, clock, ID, object-storage, provider, 
 - `packages/database/src/client.ts` constructs Prisma with `@prisma/adapter-pg` and a deliberately small `pg.Pool` from the deployable's runtime URL.
 - Export `createDatabase(connectionString, options)` rather than a process-global client. The Next.js composition root may memoize one client per warm instance; tests always own and close their client.
 - The server-only entry point exposes schema compatibility, lifecycle operations,
-  and the current web-only Member lookup/binding and administration repositories,
-  not the raw Prisma client. Later full-stack features add only their typed
-  repositories and transaction boundaries with the first queryable model that
-  needs them.
+  and feature-owned typed repositories for the checked live slices, not the raw
+  Prisma client. Later full-stack features add only their typed repositories and
+  transaction boundaries with the first queryable model that needs them.
 - Map Prisma rows to domain entities/DTOs at the repository boundary. Generated Prisma enums and provider JSON never become public API contracts.
 - Set transaction, statement, lock, and idle-in-transaction timeouts. Provider network calls are forbidden inside feature-owned transaction callbacks.
 - SQL migrations under `supabase/migrations/` are the sole DDL authority. `schema.prisma` mirrors queryable `app` relations and never manages `auth`, `storage`, `vault`, roles, grants, or protected functions.
@@ -246,7 +249,11 @@ The existing frontend policies remain mandatory:
 - User-visible interface copy comes from the sole English message catalogue according to [Interface copy](./LOCALIZATION.md). Database/provider values are data, but their surrounding labels and state display names remain catalogue-backed.
 - Colours come from the semantic tokens and page/component registry described in [Colour System](./COLOUR_SYSTEM.md). No arbitrary colour strings enter product code.
 - shadcn/ui primitives remain in `apps/web/src/components/ui`; shared shell/header/brand composition lives in `apps/web/src/components/product`; screen composition lives with its feature under `apps/web/src/features`.
-- Thin App Router pages select a feature screen. Most recruiting surfaces use deterministic fixture data to expose layout, empty/loading/status states, and interaction affordances. Settings membership and the checked Roles register/Draft-intake slices replace those fixtures with authorized Server Component data and Server Actions rather than embedding business logic in the screen.
+- Thin App Router pages select a feature screen. The live slices listed in the
+  README, including the A5 Sourcing workspace, replace their fixtures with
+  authorized Server Component data and Server Actions without embedding
+  business logic in the screen. Remaining fixture surfaces still expose only
+  layout, empty/loading/status states and interaction affordances.
 - Forms use React Hook Form plus the same Zod schema used by the Server Action when safe to share once feature logic lands. Static skeleton controls do not invent a client-side data contract; server validation remains authoritative.
 - TanStack Table owns dense client-side table behavior when sorting/filtering/selection logic is introduced. The static skeleton may compose shadcn table primitives directly; data access and authorization remain server-side.
 - English is the only runtime language. Do not add locale-prefixed routes, translated catalogues, language cookies, or a switcher without a new product decision.
@@ -309,8 +316,8 @@ TypeScript infrastructure is ready for product code only when:
 - current English-copy catalogue, colour, unit, browser, and accessibility checks still pass;
 - `pnpm check:foundation` runs all static, database, integration, and build gates documented in [Local Development and Testing](./LOCAL_DEVELOPMENT_AND_TESTING.md).
 
-The checked Auth/Member-access and Settings-administration slices have local unit,
-database, synthetic-session, browser, concurrency, and accessibility coverage.
-Other business commands, outbox delivery, and their end-to-end product smoke
-paths become acceptance criteria for the full-stack feature that introduces each
-of them, not for the neutral infrastructure foundation.
+Checked feature-owned slices have local unit, database, browser, concurrency and
+accessibility coverage appropriate to their boundary. Each new business command,
+outbox consumer and end-to-end product path remains an acceptance obligation of
+the full-stack feature that introduces it, not of the neutral infrastructure
+foundation alone.

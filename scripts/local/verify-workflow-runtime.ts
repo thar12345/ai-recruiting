@@ -47,7 +47,7 @@ const strategyCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 34;
+export const workflowRuntimeFunctionCount = 45;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -76,6 +76,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-a4-strategy-outbox-v1", 2],
+    ["dispatch-a5-sourcing-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],
     ["draft-campaign-copy-v1", 1],
     ["draft-campaign-copy-v1-failure", 1],
@@ -83,14 +84,23 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
+    ["evaluate-sourcing-result-v1", 1],
+    ["evaluate-sourcing-result-v1-failure", 1],
+    ["execute-candidate-import-v1", 1],
     ["execute-provider-command-v1", 1],
     ["execute-provider-command-v1-failure", 1],
+    ["execute-sourcing-run-v1", 1],
+    ["execute-sourcing-run-v1-failure", 1],
     ["generate-company-brain-v1", 1],
     ["generate-company-brain-v1-failure", 1],
     ["generate-role-brain-diff-v1", 1],
     ["generate-role-brain-diff-v1-failure", 1],
     ["generate-role-brain-v1", 1],
     ["generate-role-brain-v1-failure", 1],
+    ["generate-strategy-expansion-v1", 1],
+    ["generate-strategy-expansion-v1-failure", 1],
+    ["generate-strategy-feedback-review-v1", 1],
+    ["generate-strategy-feedback-review-v1-failure", 1],
     ["generate-strategy-v1", 1],
     ["generate-strategy-v1-failure", 1],
     ["infrastructure-canary", 0],
@@ -101,6 +111,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
+    ["recover-a5-sourcing-v1", 2],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],
@@ -407,16 +418,52 @@ async function verifyRegisteredFunctions(): Promise<void> {
   throw new Error(failureMessage);
 }
 
-async function invokeFunction(functionId: string): Promise<string> {
-  const deadline = Date.now() + startupTimeoutMilliseconds;
-  while (Date.now() < deadline) {
-    const response = await runInngestApi(
-      `/apps/${encodeURIComponent(workflowsAppId)}/functions/${encodeURIComponent(functionId)}/invoke`,
-      { body: JSON.stringify({ data: {} }), method: "POST" },
-    );
-    const runId = asRecord(response?.data)?.runId;
-    if (typeof runId === "string" && runId.length > 0) return runId;
-    await delay(pollIntervalMilliseconds);
+interface InvokeFunctionDependencies {
+  readonly now: () => number;
+  readonly fetchApi: typeof fetch;
+  readonly wait: (milliseconds: number) => Promise<void>;
+}
+
+const invokeFunctionDependencies: InvokeFunctionDependencies = {
+  now: Date.now,
+  fetchApi: fetch,
+  wait: delay,
+};
+
+export async function invokeFunction(
+  functionId: string,
+  dependencies: InvokeFunctionDependencies = invokeFunctionDependencies,
+): Promise<string> {
+  const deadline = dependencies.now() + startupTimeoutMilliseconds;
+  const body = JSON.stringify({ data: {}, idempotencyKey: randomUUID() });
+  while (dependencies.now() < deadline) {
+    try {
+      const response = await dependencies.fetchApi(
+        `http://127.0.0.1:8288/v2/apps/${encodeURIComponent(workflowsAppId)}/functions/${encodeURIComponent(functionId)}/invoke`,
+        {
+          body,
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: AbortSignal.timeout(5_000),
+        },
+      );
+      // Pinned Inngest 1.44.0 returns the original runId with 409 when the
+      // invoke event already scheduled it. Recover that same invocation;
+      // neither an uncertain response nor a retry may create another run.
+      if (response.ok || response.status === 409) {
+        const envelope = parseJson(await response.text());
+        const runId = asRecord(envelope?.data)?.runId;
+        if (
+          typeof runId === "string" &&
+          /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/u.test(runId) &&
+          runId !== "00000000000000000000000000"
+        )
+          return runId;
+      }
+    } catch {
+      // Reuse the same key after an ambiguous transport response.
+    }
+    await dependencies.wait(pollIntervalMilliseconds);
   }
   throw new Error(failureMessage);
 }
@@ -861,7 +908,8 @@ async function openProviderReconcileFixture() {
     try {
       await owner.query("set local role provena_migrator");
       const gate = await owner.query<{ count: string }>(
-        "select count(*)::text as count from app.enrichment_call_gate",
+        `select ((select count(*) from app.enrichment_call_gate) +
+          (select count(*) from app.crust_token_rate_gate))::text as count`,
       );
       if (gate.rows[0]?.count !== "0") throw new Error(failureMessage);
       await owner.query("commit");
@@ -882,6 +930,10 @@ async function openProviderReconcileFixture() {
   }
   return {
     async verify(): Promise<void> {
+      await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
+      // The first sync creates the no-key connections concurrently with health
+      // evaluation. Repeat after they exist so the health cursor and its scoped
+      // cleanup are exercised regardless of which first step won that race.
       await verifyReconcileRun(await invokeFunction(reconcilerFunctionId));
       const rows = await readGlobalConnections(owner);
       for (const row of rows) observedIds.set(row.provider, row.id);
@@ -940,12 +992,31 @@ async function openProviderReconcileFixture() {
           await owner.query("reset role");
           await owner.query("set local session_replication_role = origin");
           await owner.query("set local role provena_migrator");
+          // The empty-state preflight established ownership of both lazily
+          // created gates. Servers are quiescent; remove only a settled no-key
+          // discovery row with no pacing, permit, attempt, or work liability.
+          await owner.query(`delete from app.crust_token_rate_gate where singleton
+            and discovery_probe_token is null and discovery_permit_expires_at is null
+            and discovery_token_limit_rpm is null and cooldown_until is null
+            and (last_endpoint is null or last_endpoint='discovery')
+            and next_allowed_at<=clock_timestamp()
+            and not exists(select 1 from app.sourcing_provider_attempts)
+            and not exists(select 1 from app.enrichment_attempts)`);
+          // Health evaluation owns a fair cursor even with no candidates. It
+          // belongs to this fixture's newly created connection; remove only
+          // that cursor after the workers are quiescent, before its FK parent.
+          await owner.query(
+            `delete from app.integration_sync_cursors
+             where provider_connection_id=any($1::uuid[])
+               and resource_type='mailbox_health_evaluation_v1'
+               and lease_owner is null and lease_expires_at is null`,
+            [ids],
+          );
           await owner.query(
             "delete from app.provider_connections where id=any($1::uuid[])",
             [ids],
           );
-          // The empty-state preflight established ownership of a lazily created
-          // no-key recovery gate. Never erase a permit, cooldown, or work liability.
+          // Never erase a contact permit, cooldown, or work liability.
           await owner.query(`delete from app.enrichment_call_gate where singleton
             and permit_id is null and work_item_id is null and claim_token is null
             and acquired_at is null and expires_at is null and last_released_at is null
@@ -955,7 +1026,9 @@ async function openProviderReconcileFixture() {
           const residue = await owner.query<{ count: string }>(
             `select ((select count(*) from app.provider_connections where id=any($1::uuid[])) +
               (select count(*) from app.audit_events where resource_type='provider_connection' and resource_id=any($1::uuid[])) +
-              (select count(*) from app.enrichment_call_gate))::text as count`,
+              (select count(*) from app.integration_sync_cursors where provider_connection_id=any($1::uuid[])) +
+              (select count(*) from app.enrichment_call_gate) +
+              (select count(*) from app.crust_token_rate_gate))::text as count`,
             [ids],
           );
           if (residue.rows[0]?.count !== "0") throw new Error(failureMessage);
@@ -966,7 +1039,10 @@ async function openProviderReconcileFixture() {
         }
         if ((await readGlobalConnections(owner)).length !== 0)
           throw new Error(failureMessage);
-      } catch {
+      } catch (caught) {
+        console.error(
+          `Provider reconcile cleanup failed: ${describeCaughtDiagnostic(caught)}.`,
+        );
         failed = true;
       } finally {
         await owner.end().catch(() => {
@@ -1411,6 +1487,31 @@ export async function runLocalWorkflowRuntimeCli(
   }
   try {
     await verifyLocalWorkflowRuntime();
+    // The A5 journey creates its Role through the browser, then executes the
+    // registered workers against PostgreSQL in an isolated provider-free child.
+    // Run after the dev server shuts down so its cron cannot claim that intent.
+    await requireAvailableLocalPorts([3_100]);
+    const sourcingJourney = startPnpm([
+      "--filter",
+      "@provena/web",
+      "exec",
+      "playwright",
+      "test",
+      "sourcing-workflow.spec.ts",
+    ]);
+    try {
+      // The single-attempt journey allows an eight-minute test after the
+      // browser suite's two-minute build/startup. Leave separate time for
+      // fixture cleanup and the failure report before terminating the child.
+      const exit = await waitForChildExit(sourcingJourney, 720_000);
+      if (exit === null)
+        console.error(
+          "Sourcing browser acceptance exceeded its outer deadline.",
+        );
+      if (exit?.[0] !== 0) throw new Error(failureMessage);
+    } finally {
+      await stopChild(sourcingJourney);
+    }
     console.log("Local workflow runtime smoke test passed.");
     return 0;
   } catch {

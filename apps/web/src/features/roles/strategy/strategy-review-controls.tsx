@@ -8,28 +8,34 @@ import type {
 } from "@provena/application";
 import {
   strategyBooleanGroupV1Schema,
+  strategyBooleanGroupV2Schema,
   strategyCriterionV1Schema,
   strategyDirectEditV1Schema,
+  strategyDirectEditV2Schema,
   strategyEmploymentFields,
+  strategyEmploymentFieldsV2,
   strategyEmploymentPredicateGroupV1Schema,
+  strategyEmploymentPredicateGroupV2Schema,
   strategyFilterLeafV1Schema,
   strategyFiltersV1Schema,
+  strategyFiltersV2Schema,
   strategySetFields,
   strategyTextFields,
-  type StrategyBooleanGroupV1,
+  type StrategyBooleanGroupV2,
+  type StrategyContentV1,
+  type StrategyContentV2,
   type StrategyCriteriaV1,
   type StrategyCriterionV1,
-  type StrategyDirectEditV1,
-  type StrategyEmploymentFilterLeafV1,
-  type StrategyEmploymentPredicateGroupV1,
+  type StrategyEmploymentFilterLeafV2,
+  type StrategyEmploymentPredicateGroupV2,
   type StrategyEmploymentScopeV1,
   type StrategyFilterLeafV1,
-  type StrategyFiltersV1,
-  type StrategyHardConstraintV1,
-  type StrategySameEmploymentGroupV1,
-  type StrategySameEmploymentHardConstraintV1,
+  type StrategyHardConstraintV2,
+  type StrategySameEmploymentGroupV2,
+  type StrategySameEmploymentHardConstraintV2,
 } from "@provena/contracts/browser";
 import {
+  compareStrategyContentV2,
   evaluateStrategyDirectEditV1,
   normalizeStrategyReason,
 } from "@provena/domain";
@@ -71,10 +77,24 @@ import {
 } from "@/features/roles/strategy/strategy-review-actions";
 
 type EditorMode = "criteria" | "filters" | "hard_exclusion_bundle";
+type StrategyEditableVersion = StrategyWorkspaceVersionSnapshot &
+  (
+    | Readonly<{ content: StrategyContentV1; filtersSchemaVersion: 1 }>
+    | Readonly<{ content: StrategyContentV2; filtersSchemaVersion: 2 }>
+  );
+type StrategyEditableFilters = Readonly<{
+  hardConstraints: readonly StrategyHardConstraintV2[];
+  root: StrategyBooleanGroupV2;
+  schemaVersion: 1 | 2;
+}>;
+type StrategyEditableContent = Readonly<{
+  criteria: StrategyCriteriaV1;
+  filters: StrategyEditableFilters;
+}>;
 type StrategyEditSession = Readonly<{
   idempotencyKey: string;
   mode: EditorMode;
-  version: StrategyWorkspaceVersionSnapshot;
+  version: StrategyEditableVersion;
   workspace: StrategyWorkspaceSnapshot;
 }>;
 type StrategyApprovalSession = Readonly<{
@@ -82,8 +102,8 @@ type StrategyApprovalSession = Readonly<{
   version: StrategyWorkspaceVersionSnapshot;
   workspace: StrategyWorkspaceSnapshot;
 }>;
-type DocumentChild = StrategyBooleanGroupV1["children"][number];
-type PredicateChild = StrategyEmploymentPredicateGroupV1["children"][number];
+type DocumentChild = StrategyBooleanGroupV2["children"][number];
+type PredicateChild = StrategyEmploymentPredicateGroupV2["children"][number];
 type LeafKind = StrategyFilterLeafV1["kind"];
 
 const leafKinds = [
@@ -150,6 +170,24 @@ function normalizedReason(value: string): string | null {
   return normalizeStrategyReason(value);
 }
 
+function editableVersion(
+  version: StrategyWorkspaceVersionSnapshot,
+): StrategyEditableVersion | null {
+  if (
+    version.filtersSchemaVersion === 1 &&
+    version.content?.filters.schemaVersion === 1
+  ) {
+    return version as StrategyEditableVersion;
+  }
+  if (
+    version.filtersSchemaVersion === 2 &&
+    version.content?.filters.schemaVersion === 2
+  ) {
+    return version as StrategyEditableVersion;
+  }
+  return null;
+}
+
 function isLeafKind(value: string): value is LeafKind {
   return leafKinds.some((kind) => kind === value);
 }
@@ -160,17 +198,17 @@ function isComparison(
   return comparisonValues.some((comparison) => comparison === value);
 }
 
-function isDocumentGroup(node: DocumentChild): node is StrategyBooleanGroupV1 {
+function isDocumentGroup(node: DocumentChild): node is StrategyBooleanGroupV2 {
   return (node.kind === "all" || node.kind === "any") && "children" in node;
 }
 
 function isPredicateGroup(
   node: PredicateChild,
-): node is StrategyEmploymentPredicateGroupV1 {
+): node is StrategyEmploymentPredicateGroupV2 {
   return (node.kind === "all" || node.kind === "any") && "children" in node;
 }
 
-function predicateLeafCount(group: StrategyEmploymentPredicateGroupV1): number {
+function predicateLeafCount(group: StrategyEmploymentPredicateGroupV2): number {
   return group.children.reduce(
     (count, child) =>
       count + (isPredicateGroup(child) ? predicateLeafCount(child) : 1),
@@ -178,7 +216,7 @@ function predicateLeafCount(group: StrategyEmploymentPredicateGroupV1): number {
   );
 }
 
-function documentLeafCount(group: StrategyBooleanGroupV1): number {
+function documentLeafCount(group: StrategyBooleanGroupV2): number {
   return group.children.reduce((count, child) => {
     if (isDocumentGroup(child)) return count + documentLeafCount(child);
     if (child.kind === "same_employment") {
@@ -188,7 +226,7 @@ function documentLeafCount(group: StrategyBooleanGroupV1): number {
   }, 0);
 }
 
-function filtersLeafCount(filters: StrategyFiltersV1): number {
+function filtersLeafCount(filters: StrategyEditableFilters): number {
   return (
     documentLeafCount(filters.root) +
     filters.hardConstraints.reduce(
@@ -280,8 +318,8 @@ function defaultLeaf(
 
 function defaultEmploymentLeaf(
   scope: StrategyEmploymentScopeV1,
-): StrategyEmploymentFilterLeafV1 {
-  return defaultLeaf("text", "root", scope) as StrategyEmploymentFilterLeafV1;
+): StrategyEmploymentFilterLeafV2 {
+  return defaultLeaf("text", "root", scope) as StrategyEmploymentFilterLeafV2;
 }
 
 function moveItem<T>(values: readonly T[], index: number, offset: -1 | 1) {
@@ -319,14 +357,19 @@ function scoredEffect(effect: StrategyCriterionV1["effect"]) {
   return effect === "penalty" ? ("penalty" as const) : ("positive" as const);
 }
 
-function filterFields(kind: "set" | "text", scope?: StrategyEmploymentScopeV1) {
+function filterFields(
+  kind: "set" | "text",
+  filtersSchemaVersion: 1 | 2,
+  scope?: StrategyEmploymentScopeV1,
+) {
   const fields = kind === "text" ? strategyTextFields : strategySetFields;
   if (scope === undefined) return fields;
   return fields.filter(
     (field) =>
-      strategyEmploymentFields.some(
-        (employmentField) => employmentField === field,
-      ) &&
+      (filtersSchemaVersion === 2
+        ? strategyEmploymentFieldsV2
+        : strategyEmploymentFields
+      ).some((employmentField) => employmentField === field) &&
       (scope === "current"
         ? field.startsWith("current_")
         : scope === "past"
@@ -337,11 +380,13 @@ function filterFields(kind: "set" | "text", scope?: StrategyEmploymentScopeV1) {
 
 function LeafEditor({
   context,
+  filtersSchemaVersion,
   leaf,
   onChange,
   scope,
 }: Readonly<{
   context: "hard" | "root";
+  filtersSchemaVersion: 1 | 2;
   leaf: StrategyFilterLeafV1;
   onChange: (leaf: StrategyFilterLeafV1) => void;
   scope?: StrategyEmploymentScopeV1;
@@ -434,11 +479,13 @@ function LeafEditor({
             }}
             value={leaf.field}
           >
-            {filterFields(leaf.kind, scope).map((field) => (
-              <option key={field} value={field}>
-                {t(`fields.${fieldMessageKeys[field]}`)}
-              </option>
-            ))}
+            {filterFields(leaf.kind, filtersSchemaVersion, scope).map(
+              (field) => (
+                <option key={field} value={field}>
+                  {t(`fields.${fieldMessageKeys[field]}`)}
+                </option>
+              ),
+            )}
           </select>
         </div>
       )}
@@ -925,6 +972,7 @@ function RowActions({
 
 function PredicateGroupEditor({
   depth,
+  filtersSchemaVersion,
   group,
   onChange,
   predicateTotalLeafCount,
@@ -932,8 +980,9 @@ function PredicateGroupEditor({
   totalLeafCount,
 }: Readonly<{
   depth: number;
-  group: StrategyEmploymentPredicateGroupV1;
-  onChange: (group: StrategyEmploymentPredicateGroupV1) => void;
+  filtersSchemaVersion: 1 | 2;
+  group: StrategyEmploymentPredicateGroupV2;
+  onChange: (group: StrategyEmploymentPredicateGroupV2) => void;
   predicateTotalLeafCount: number;
   scope: StrategyEmploymentScopeV1;
   totalLeafCount: number;
@@ -941,8 +990,11 @@ function PredicateGroupEditor({
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   const labelId = useId();
   const groupErrorId = `${labelId}-error`;
-  const groupIsValid =
-    strategyEmploymentPredicateGroupV1Schema.safeParse(group).success;
+  const groupIsValid = (
+    filtersSchemaVersion === 2
+      ? strategyEmploymentPredicateGroupV2Schema
+      : strategyEmploymentPredicateGroupV1Schema
+  ).safeParse(group).success;
   const children = group.children;
   const updateChild = (index: number, child: PredicateChild) =>
     onChange(
@@ -1087,6 +1139,7 @@ function PredicateGroupEditor({
             {isPredicateGroup(child) ? (
               <PredicateGroupEditor
                 depth={depth + 1}
+                filtersSchemaVersion={filtersSchemaVersion}
                 group={child}
                 onChange={(changed) => updateChild(index, changed)}
                 predicateTotalLeafCount={predicateTotalLeafCount}
@@ -1096,9 +1149,10 @@ function PredicateGroupEditor({
             ) : (
               <LeafEditor
                 context="root"
+                filtersSchemaVersion={filtersSchemaVersion}
                 leaf={child}
                 onChange={(changed) =>
-                  updateChild(index, changed as StrategyEmploymentFilterLeafV1)
+                  updateChild(index, changed as StrategyEmploymentFilterLeafV2)
                 }
                 scope={scope}
               />
@@ -1117,13 +1171,15 @@ function PredicateGroupEditor({
 
 function SameEmploymentEditor({
   depth,
+  filtersSchemaVersion,
   group,
   onChange,
   totalLeafCount,
 }: Readonly<{
   depth: number;
-  group: StrategySameEmploymentGroupV1;
-  onChange: (group: StrategySameEmploymentGroupV1) => void;
+  filtersSchemaVersion: 1 | 2;
+  group: StrategySameEmploymentGroupV2;
+  onChange: (group: StrategySameEmploymentGroupV2) => void;
   totalLeafCount: number;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
@@ -1146,6 +1202,7 @@ function SameEmploymentEditor({
       </div>
       <PredicateGroupEditor
         depth={depth + 1}
+        filtersSchemaVersion={filtersSchemaVersion}
         group={group.predicate}
         onChange={(predicate) =>
           onChange(Object.freeze({ ...group, predicate }))
@@ -1160,13 +1217,15 @@ function SameEmploymentEditor({
 
 function DocumentGroupEditor({
   depth,
+  filtersSchemaVersion,
   group,
   onChange,
   totalLeafCount,
 }: Readonly<{
   depth: number;
-  group: StrategyBooleanGroupV1;
-  onChange: (group: StrategyBooleanGroupV1) => void;
+  filtersSchemaVersion: 1 | 2;
+  group: StrategyBooleanGroupV2;
+  onChange: (group: StrategyBooleanGroupV2) => void;
   totalLeafCount: number;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
@@ -1174,7 +1233,11 @@ function DocumentGroupEditor({
   const [newEmploymentScope, setNewEmploymentScope] =
     useState<StrategyEmploymentScopeV1>("current");
   const groupErrorId = `${id}-error`;
-  const groupIsValid = strategyBooleanGroupV1Schema.safeParse(group).success;
+  const groupIsValid = (
+    filtersSchemaVersion === 2
+      ? strategyBooleanGroupV2Schema
+      : strategyBooleanGroupV1Schema
+  ).safeParse(group).success;
   const children = group.children;
   const updateChild = (index: number, child: DocumentChild) =>
     onChange(
@@ -1363,6 +1426,7 @@ function DocumentGroupEditor({
             {isDocumentGroup(child) ? (
               <DocumentGroupEditor
                 depth={depth + 1}
+                filtersSchemaVersion={filtersSchemaVersion}
                 group={child}
                 onChange={(changed) => updateChild(index, changed)}
                 totalLeafCount={totalLeafCount}
@@ -1370,6 +1434,7 @@ function DocumentGroupEditor({
             ) : child.kind === "same_employment" ? (
               <SameEmploymentEditor
                 depth={depth}
+                filtersSchemaVersion={filtersSchemaVersion}
                 group={child}
                 onChange={(changed) => updateChild(index, changed)}
                 totalLeafCount={totalLeafCount}
@@ -1377,6 +1442,7 @@ function DocumentGroupEditor({
             ) : (
               <LeafEditor
                 context="root"
+                filtersSchemaVersion={filtersSchemaVersion}
                 leaf={child}
                 onChange={(changed) => updateChild(index, changed)}
               />
@@ -1627,8 +1693,8 @@ function CriteriaEditor({
 }
 
 function collectSameEmployment(
-  group: StrategyBooleanGroupV1,
-): readonly StrategySameEmploymentGroupV1[] {
+  group: StrategyBooleanGroupV2,
+): readonly StrategySameEmploymentGroupV2[] {
   return group.children.flatMap((child) =>
     isDocumentGroup(child)
       ? collectSameEmployment(child)
@@ -1639,9 +1705,9 @@ function collectSameEmployment(
 }
 
 function removeSameEmployment(
-  group: StrategyBooleanGroupV1,
+  group: StrategyBooleanGroupV2,
   id: string,
-): StrategyBooleanGroupV1 {
+): StrategyBooleanGroupV2 {
   return Object.freeze({
     ...group,
     children: Object.freeze(
@@ -1656,7 +1722,7 @@ function removeSameEmployment(
 }
 
 function allAncestorLeafIds(
-  group: StrategyEmploymentPredicateGroupV1,
+  group: StrategyEmploymentPredicateGroupV2,
   allAncestors = true,
 ): readonly string[] {
   const pathIsAll = allAncestors && group.kind === "all";
@@ -1669,7 +1735,7 @@ function allAncestorLeafIds(
   );
 }
 
-function logicalHardIds(constraint: StrategyHardConstraintV1) {
+function logicalHardIds(constraint: StrategyHardConstraintV2) {
   return constraint.kind === "same_employment_hard"
     ? constraint.hardLeafIds
     : [constraint.id];
@@ -1746,7 +1812,7 @@ function FilterLeafSummary({ leaf }: Readonly<{ leaf: StrategyFilterLeafV1 }>) {
 
 function PredicateStructure({
   group,
-}: Readonly<{ group: StrategyEmploymentPredicateGroupV1 }>) {
+}: Readonly<{ group: StrategyEmploymentPredicateGroupV2 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   return (
     <div className="flex flex-col gap-1 rounded-md border p-2">
@@ -1770,7 +1836,7 @@ function PredicateStructure({
 
 function DocumentStructure({
   group,
-}: Readonly<{ group: StrategyBooleanGroupV1 }>) {
+}: Readonly<{ group: StrategyBooleanGroupV2 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   return (
     <div className="flex flex-col gap-1 rounded-md border p-2">
@@ -1804,7 +1870,7 @@ function DocumentStructure({
 
 function FilterStructurePreview({
   filters,
-}: Readonly<{ filters: StrategyFiltersV1 }>) {
+}: Readonly<{ filters: StrategyEditableFilters }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   return (
     <div className="mt-2 flex flex-col gap-2 type-caption">
@@ -1940,7 +2006,7 @@ function CorrelatedLeafSelection({
 }: Readonly<{
   canToggle: boolean;
   eligible: boolean;
-  leaf: StrategyEmploymentFilterLeafV1;
+  leaf: StrategyEmploymentFilterLeafV2;
   onToggle: (id: string) => void;
   selected: boolean;
 }>) {
@@ -1985,7 +2051,7 @@ function CorrelatedPredicateSelection({
 }: Readonly<{
   canToggle?: (id: string) => boolean;
   eligibleIds: ReadonlySet<string>;
-  group: StrategyEmploymentPredicateGroupV1;
+  group: StrategyEmploymentPredicateGroupV2;
   onToggle: (id: string) => void;
   selectedIds: ReadonlySet<string>;
 }>) {
@@ -2023,12 +2089,12 @@ function CorrelatedPredicateSelection({
 }
 
 function correlatedPromotionPreservesValidFilters(
-  filters: StrategyFiltersV1,
-  candidate: StrategySameEmploymentGroupV1,
+  filters: StrategyEditableFilters,
+  candidate: StrategySameEmploymentGroupV2,
 ): boolean {
   const firstEligibleId = allAncestorLeafIds(candidate.predicate)[0];
   if (firstEligibleId === undefined) return false;
-  return strategyFiltersV1Schema.safeParse({
+  const proposed = {
     ...filters,
     hardConstraints: [
       ...filters.hardConstraints,
@@ -2041,7 +2107,12 @@ function correlatedPromotionPreservesValidFilters(
       },
     ],
     root: removeSameEmployment(filters.root, candidate.id),
-  }).success;
+  };
+  return (
+    filters.schemaVersion === 2
+      ? strategyFiltersV2Schema
+      : strategyFiltersV1Schema
+  ).safeParse(proposed).success;
 }
 
 function CorrelatedPromotionCard({
@@ -2051,11 +2122,11 @@ function CorrelatedPromotionCard({
   maximumSelection,
   onPromote,
 }: Readonly<{
-  candidate: StrategySameEmploymentGroupV1;
+  candidate: StrategySameEmploymentGroupV2;
   canPromote: boolean;
-  filters: StrategyFiltersV1;
+  filters: StrategyEditableFilters;
   maximumSelection: number;
-  onPromote: (constraint: StrategySameEmploymentHardConstraintV1) => void;
+  onPromote: (constraint: StrategySameEmploymentHardConstraintV2) => void;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   const eligibleIds = new Set(allAncestorLeafIds(candidate.predicate));
@@ -2132,17 +2203,9 @@ function HardExclusionBundleEditor({
   content,
   onChange,
 }: Readonly<{
-  baseFilters: StrategyFiltersV1;
-  content: Readonly<{
-    criteria: StrategyCriteriaV1;
-    filters: StrategyFiltersV1;
-  }>;
-  onChange: (
-    content: Readonly<{
-      criteria: StrategyCriteriaV1;
-      filters: StrategyFiltersV1;
-    }>,
-  ) => void;
+  baseFilters: StrategyEditableFilters;
+  content: StrategyEditableContent;
+  onChange: (content: StrategyEditableContent) => void;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review.editor");
   const candidates = collectSameEmployment(content.filters.root);
@@ -2315,7 +2378,10 @@ function HardExclusionBundleEditor({
                   : null;
               const canDemote =
                 demotedFilters !== null &&
-                strategyFiltersV1Schema.safeParse(demotedFilters).success;
+                (content.filters.schemaVersion === 2
+                  ? strategyFiltersV2Schema
+                  : strategyFiltersV1Schema
+                ).safeParse(demotedFilters).success;
               const demotionErrorId = `hard-demote-${constraint.id}`;
               return (
                 <li className="rounded-md border p-3" key={constraint.id}>
@@ -2473,6 +2539,7 @@ function HardExclusionBundleEditor({
                     <div className="mt-3">
                       <LeafEditor
                         context="hard"
+                        filtersSchemaVersion={content.filters.schemaVersion}
                         leaf={constraint}
                         onChange={(changed) =>
                           onChange(
@@ -2550,7 +2617,7 @@ function StrategyEditDialog({
   mode: EditorMode | null;
   onOpenChange: (open: boolean) => void;
   open: boolean;
-  version: StrategyWorkspaceVersionSnapshot;
+  version: StrategyEditableVersion;
   workspace: StrategyWorkspaceSnapshot;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.review");
@@ -2565,16 +2632,16 @@ function StrategyEditDialog({
     idleStrategyEditActionState,
   );
   const [reason, setReason] = useState("");
-  const [filters, setFilters] = useState(() =>
-    structuredClone(version.content?.filters),
+  const [filters, setFilters] = useState<StrategyEditableFilters>(() =>
+    structuredClone(version.content.filters),
   );
-  const [criteria, setCriteria] = useState(() =>
-    structuredClone(version.content?.criteria),
+  const [criteria, setCriteria] = useState<StrategyCriteriaV1>(() =>
+    structuredClone(version.content.criteria),
   );
 
   const resetDraft = () => {
-    setFilters(structuredClone(version.content?.filters));
-    setCriteria(structuredClone(version.content?.criteria));
+    setFilters(structuredClone(version.content.filters));
+    setCriteria(structuredClone(version.content.criteria));
     setReason("");
   };
   const handleOpenChange = (nextOpen: boolean) => {
@@ -2594,25 +2661,29 @@ function StrategyEditDialog({
   }, [onOpenChange, router, state]);
 
   const baseContent = version.content;
-  if (
-    mode === null ||
-    filters === undefined ||
-    criteria === undefined ||
-    baseContent === null
-  ) {
-    return null;
-  }
-  const edit: StrategyDirectEditV1 =
-    mode === "filters"
-      ? Object.freeze({ changeKind: mode, filters, schemaVersion: 1 })
+  if (mode === null) return null;
+  const edit =
+    filters.schemaVersion === 1
+      ? mode === "criteria"
+        ? Object.freeze({ changeKind: mode, criteria, schemaVersion: 1 })
+        : mode === "filters"
+          ? Object.freeze({ changeKind: mode, filters, schemaVersion: 1 })
+          : Object.freeze({
+              changeKind: mode,
+              criteria,
+              filters,
+              schemaVersion: 1,
+            })
       : mode === "criteria"
         ? Object.freeze({ changeKind: mode, criteria, schemaVersion: 1 })
-        : Object.freeze({
-            changeKind: mode,
-            criteria,
-            filters,
-            schemaVersion: 1,
-          });
+        : mode === "filters"
+          ? Object.freeze({ changeKind: mode, filters, schemaVersion: 1 })
+          : Object.freeze({
+              changeKind: mode,
+              criteria,
+              filters,
+              schemaVersion: 1,
+            });
   const original =
     mode === "filters"
       ? version.content?.filters
@@ -2626,15 +2697,43 @@ function StrategyEditDialog({
         ? criteria
         : { criteria, filters };
   const changed = JSON.stringify(original) !== JSON.stringify(current);
-  const editEvaluation = evaluateStrategyDirectEditV1(
-    baseContent,
-    edit,
-    "Validate this browser draft",
-  );
-  const snapshotValid =
-    strategyDirectEditV1Schema.safeParse(edit).success &&
-    editEvaluation?.ok === true &&
-    editEvaluation.value.kind === "changed";
+  let snapshotValid = false;
+  if (baseContent.filters.schemaVersion === 1) {
+    const parsed = strategyDirectEditV1Schema.safeParse(edit);
+    const evaluated = parsed.success
+      ? evaluateStrategyDirectEditV1(
+          baseContent as StrategyContentV1,
+          parsed.data,
+          "Validate this browser draft",
+        )
+      : null;
+    snapshotValid =
+      evaluated?.ok === true && evaluated.value.kind === "changed";
+  } else {
+    const parsed = strategyDirectEditV2Schema.safeParse(edit);
+    if (parsed.success) {
+      const proposed =
+        parsed.data.changeKind === "filters"
+          ? { criteria: baseContent.criteria, filters: parsed.data.filters }
+          : parsed.data.changeKind === "criteria"
+            ? { criteria: parsed.data.criteria, filters: baseContent.filters }
+            : {
+                criteria: parsed.data.criteria,
+                filters: parsed.data.filters,
+              };
+      const compared = compareStrategyContentV2(
+        baseContent as StrategyContentV2,
+        proposed,
+      );
+      snapshotValid =
+        compared.ok &&
+        compared.value.kind === "changed" &&
+        (mode === "hard_exclusion_bundle"
+          ? compared.value.changedBlocks.length === 2
+          : compared.value.changedBlocks.length === 1 &&
+            compared.value.changedBlocks[0] === mode);
+    }
+  }
   const reasonIsValid = normalizedReason(reason) !== null;
   const reasonDescriptionIds = reasonIsValid
     ? reasonHelpId
@@ -2686,6 +2785,7 @@ function StrategyEditDialog({
           {mode === "filters" ? (
             <DocumentGroupEditor
               depth={1}
+              filtersSchemaVersion={filters.schemaVersion}
               group={filters.root}
               onChange={(root) =>
                 setFilters(Object.freeze({ ...filters, root }))
@@ -2906,6 +3006,7 @@ export function StrategyReviewControls({
     useState<StrategyApprovalSession | null>(null);
   const version = workspace.currentVersion;
   if (version === null) return null;
+  const currentEditableVersion = editableVersion(version);
   const exactApproved =
     workspace.latestApproval?.versionId === version.id &&
     workspace.latestApproval.contentChecksum === version.contentChecksum;
@@ -2919,10 +3020,7 @@ export function StrategyReviewControls({
     (workspace.state === "generated_unreviewed" ||
       workspace.state === "changed_unreviewed" ||
       workspace.state === "approved");
-  const a5Ready =
-    exactApproved &&
-    workspace.state === "approved" &&
-    workspace.role.status === "active";
+  const canEdit = canReview && currentEditableVersion !== null;
   const reviewDescription =
     version.schemaVersion !== 2
       ? t("review.legacyDescription")
@@ -2935,21 +3033,6 @@ export function StrategyReviewControls({
               version: version.versionNumber,
             })
           : t("review.unavailable");
-  const a5Description = a5Ready
-    ? t("review.a5.readyDescription")
-    : version.schemaVersion !== 2
-      ? t("review.a5.legacyDescription")
-      : workspace.state === "stale"
-        ? t("review.a5.staleDescription")
-        : workspace.unavailableReason === "role_or_company_inactive"
-          ? exactApproved
-            ? t("review.a5.lifecycleDescription")
-            : t("review.a5.inactiveUnapprovedDescription")
-          : exactApproved && workspace.role.status !== "active"
-            ? t("review.a5.activationRequired")
-            : exactApproved
-              ? t("review.a5.blockedDescription")
-              : t("review.a5.notReadyDescription");
   const blocks = [
     {
       description: t("blocks.filters.description"),
@@ -2986,7 +3069,7 @@ export function StrategyReviewControls({
                 </h3>
                 <p className="text-muted-foreground">{block.description}</p>
               </div>
-              {canReview ? (
+              {canEdit ? (
                 <Button
                   aria-label={t("review.edit.buttonFor", {
                     block: block.title,
@@ -2997,7 +3080,7 @@ export function StrategyReviewControls({
                       Object.freeze({
                         idempotencyKey: editIdempotencyKey,
                         mode: block.mode,
-                        version,
+                        version: currentEditableVersion,
                         workspace,
                       }),
                     );
@@ -3014,7 +3097,7 @@ export function StrategyReviewControls({
             <p className="font-sans break-words whitespace-pre-wrap">
               {block.text.length === 0 ? t("blocks.unavailable") : block.text}
             </p>
-            {block.mode === "filters" && canReview ? (
+            {block.mode === "filters" && canEdit ? (
               <Button
                 className="self-start"
                 onClick={(event) => {
@@ -3023,7 +3106,7 @@ export function StrategyReviewControls({
                     Object.freeze({
                       idempotencyKey: editIdempotencyKey,
                       mode: "hard_exclusion_bundle",
-                      version,
+                      version: currentEditableVersion,
                       workspace,
                     }),
                   );
@@ -3044,21 +3127,15 @@ export function StrategyReviewControls({
         aria-labelledby="strategy-review-title"
         className="flex flex-col gap-3 rounded-lg border p-4"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <h3
-              className="font-heading type-card-title font-semibold"
-              id="strategy-review-title"
-            >
-              {t("review.title")}
-            </h3>
-            <p className="text-muted-foreground">{reviewDescription}</p>
-          </div>
-          <Badge variant={a5Ready ? "success" : "secondary"}>
-            {a5Ready ? t("review.a5.readyLabel") : t("review.a5.notReadyLabel")}
-          </Badge>
+        <div className="flex flex-col gap-1">
+          <h3
+            className="font-heading type-card-title font-semibold"
+            id="strategy-review-title"
+          >
+            {t("review.title")}
+          </h3>
+          <p className="text-muted-foreground">{reviewDescription}</p>
         </div>
-        <p className="type-caption text-muted-foreground">{a5Description}</p>
         {!exactApproved && canReview ? (
           <Button
             className="self-start"

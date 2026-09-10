@@ -94,6 +94,12 @@ const inferredManyRelationFixture = `model campaign_versions {
   @@schema("app")
 }
 
+model candidate_import_row_revisions {
+  candidate_import_profile_references candidate_import_profile_references?
+
+  @@schema("app")
+}
+
 model roles {
   campaigns     campaigns?
   sourcing_runs sourcing_runs?
@@ -108,7 +114,8 @@ model candidate_state_events {
 }
 
 model candidate_evaluations {
-  candidacies candidacies?
+  candidacies                      candidacies?
+  sourcing_evaluation_work_items sourcing_evaluation_work_items?
 
   @@schema("app")
 }
@@ -125,8 +132,18 @@ model person_profile_snapshots {
   @@schema("app")
 }
 
+model contact_safety_checks {
+  other_contact_safety_checks contact_safety_checks?
+
+  @@schema("app")
+}
+
 model sourcing_run_results {
-  review_actions review_actions?
+  id                                                                                                                                                String @id
+  sourcing_evaluation_work_items                                                                                                                     sourcing_evaluation_work_items?
+  review_actions                                                                                                                                     review_actions?
+  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              candidate_evaluations?
+  candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations?
 
   @@schema("app")
 }
@@ -261,10 +278,14 @@ test("normalizes every reviewed many-side relation including historical sourcing
     sanitized,
     /strategy_agent_turns_strategy_agent_turns_member_message_id_conversation_id_strategy_id_role_id_company_idTostrategy_messages\s+strategy_agent_turns\[\]/u,
   );
+  assert.match(
+    sanitized,
+    /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
+  );
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    19,
+    25,
   );
 });
 

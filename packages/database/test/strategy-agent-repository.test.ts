@@ -87,6 +87,10 @@ const content = Object.freeze({
     schemaVersion: 1 as const,
   }),
 });
+const proposalFiltersV2 = Object.freeze({
+  ...content.filters,
+  schemaVersion: 2 as const,
+});
 
 const grounding = Object.freeze({
   entries: Object.freeze([
@@ -501,6 +505,78 @@ describe("Strategy agent database repository", () => {
     if (persistedProposal === null || persistedProposal === undefined) {
       throw new Error("invalid fixture");
     }
+    const v2ProposalConversation = {
+      ...conversationJson,
+      messages: [
+        conversationJson.messages[0]!,
+        {
+          ...conversationJson.messages[1]!,
+          proposal: {
+            ...persistedProposal,
+            baseFilters: proposalFiltersV2,
+            filters: proposalFiltersV2,
+          },
+        },
+      ],
+    };
+    await expect(
+      createStrategyAgentRepository(
+        vi
+          .fn()
+          .mockResolvedValue([
+            { conversationJson: v2ProposalConversation, outcome: "ready" },
+          ]),
+      ).loadConversation({
+        actorAuthUserId: ids.actorAuth,
+        actorMemberId: ids.actorMember,
+        beforeMessageId: null,
+        beforeSequenceNumber: null,
+        roleId: ids.role,
+      }),
+    ).resolves.toMatchObject({
+      conversation: {
+        messages: [
+          {},
+          {
+            proposal: {
+              baseFilters: { schemaVersion: 2 },
+              filters: { schemaVersion: 2 },
+            },
+          },
+        ],
+      },
+      outcome: "ready",
+    });
+
+    await expect(
+      createStrategyAgentRepository(
+        vi.fn().mockResolvedValue([
+          {
+            conversationJson: {
+              ...v2ProposalConversation,
+              messages: [
+                v2ProposalConversation.messages[0]!,
+                {
+                  ...v2ProposalConversation.messages[1]!,
+                  proposal: {
+                    ...v2ProposalConversation.messages[1]!.proposal,
+                    baseFilters: content.filters,
+                  },
+                },
+              ],
+            },
+            outcome: "ready",
+          },
+        ]),
+      ).loadConversation({
+        actorAuthUserId: ids.actorAuth,
+        actorMemberId: ids.actorMember,
+        beforeMessageId: null,
+        beforeSequenceNumber: null,
+        roleId: ids.role,
+      }),
+    ).rejects.toThrow("Strategy agent database unavailable.");
+
     const derivedStaleConversation = {
       ...conversationJson,
       messages: [
@@ -763,11 +839,15 @@ describe("Strategy agent database repository", () => {
       canonicalStrategyJson(strategyAgentBusinessDataEnvelope(input)),
     );
     const loaded = await createStrategyAgentRepository(
-      vi
-        .fn()
-        .mockResolvedValue([
-          { inputEnvelopeChecksum, inputJson: input, outcome: "loaded" },
-        ]),
+      vi.fn().mockResolvedValue([
+        {
+          capabilityContext: null,
+          capabilityContextChecksum: null,
+          inputEnvelopeChecksum,
+          inputJson: input,
+          outcome: "loaded",
+        },
+      ]),
     ).loadStrategyAgentInput({ claimToken: ids.claim, jobId: ids.job });
     expect(loaded).toMatchObject({
       input: {
@@ -781,6 +861,8 @@ describe("Strategy agent database repository", () => {
       createStrategyAgentRepository(
         vi.fn().mockResolvedValue([
           {
+            capabilityContext: null,
+            capabilityContextChecksum: null,
             inputJson: {
               ...input,
               history: {
@@ -801,6 +883,8 @@ describe("Strategy agent database repository", () => {
       createStrategyAgentRepository(
         vi.fn().mockResolvedValue([
           {
+            capabilityContext: null,
+            capabilityContextChecksum: null,
             inputEnvelopeChecksum: "f".repeat(64),
             inputJson: input,
             outcome: "loaded",

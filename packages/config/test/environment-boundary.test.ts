@@ -78,6 +78,10 @@ describe("deployment environment boundaries", () => {
     "A4_STRATEGY_AGENT_AI_ENABLED",
     "SENDING_RELEASE_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
+    "A5_SOURCING_SEARCH_ENABLED",
+    "A5_CANDIDATE_SCORING_AI_ENABLED",
+    "A5_STRATEGY_EXPANSION_AI_ENABLED",
+    "A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {
     expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
   });

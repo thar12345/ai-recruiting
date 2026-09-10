@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("node:crypto", () => ({ randomUUID: mocks.randomUUID }));
-vi.mock("@provena/application", () => ({
+vi.mock("@provena/application", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@provena/application")>()),
   approveStrategy: mocks.approve,
   editStrategy: mocks.edit,
 }));
@@ -90,6 +91,39 @@ function editForm(): FormData {
   form.set("reason", "Clarifies the ranking signal");
   form.set("roleId", ids.role);
   return form;
+}
+
+function v2Filters() {
+  return Object.freeze({
+    ...syntheticStrategyContent.filters,
+    root: Object.freeze({
+      ...syntheticStrategyContent.filters.root,
+      children: Object.freeze(
+        syntheticStrategyContent.filters.root.children.map((child) =>
+          child.kind === "same_employment" && child.scope === "current"
+            ? Object.freeze({
+                ...child,
+                predicate: Object.freeze({
+                  ...child.predicate,
+                  children: Object.freeze([
+                    ...child.predicate.children,
+                    Object.freeze({
+                      field: "current_role_description" as const,
+                      id: "current_description_signal",
+                      kind: "text" as const,
+                      match: "all_words" as const,
+                      polarity: "include" as const,
+                      value: "distributed systems",
+                    }),
+                  ]),
+                }),
+              })
+            : child,
+        ),
+      ),
+    }),
+    schemaVersion: 2 as const,
+  });
 }
 
 function approvalForm(): FormData {
@@ -242,6 +276,25 @@ describe("Strategy review Server Actions", () => {
       editStrategyAction(idleStrategyEditActionState, form),
     ).resolves.toMatchObject({ status: "success" });
     expect(mocks.edit).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a Filters V2 direct edit with correlated current-role description", async () => {
+    const form = editForm();
+    const edit = Object.freeze({
+      changeKind: "filters" as const,
+      filters: v2Filters(),
+      schemaVersion: 1 as const,
+    });
+    form.set("editSnapshot", JSON.stringify(edit));
+
+    await expect(
+      editStrategyAction(idleStrategyEditActionState, form),
+    ).resolves.toMatchObject({ status: "success" });
+
+    expect(mocks.edit).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({ edit }),
+    );
   });
 
   it("submits explicit exact-version approval", async () => {

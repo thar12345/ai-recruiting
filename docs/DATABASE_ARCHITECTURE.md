@@ -1,7 +1,7 @@
 # Provena OS Database Architecture
 
-**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, and A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive provider prompts. Four mutually exclusive dispatchers partition generic, A2, singleton A3, and A4 Strategy events; sourcing execution and production A4 provider activation remain inactive.<br>
-**Last updated:** September 7, 2026<br>
+**Status:** Accepted V1 logical/physical contract. The default-deny baseline and checked feature-owned slices now include A2 Role Brain generation/review/diffs, A3 Company Brain generation/read/recovery/edit/refresh, A4 Strategy generation/review/agent work, and A5 Run request/Search/surfacing, batch scoring/recovery, results, Candidate imports, and human-confirmed Strategy expansion. Five mutually exclusive dispatchers partition generic, A2, singleton A3, A4 Strategy, and A5 sourcing events; production Crust and A5 OpenAI capabilities remain inactive behind their release gates.<br>
+**Last updated:** September 9, 2026<br>
 **Source of truth:** [MVP PRD](./PRD.md), then [Technology Stack](./TECH_STACK.md) and [Infrastructure Architecture](./INFRASTRUCTURE_ARCHITECTURE.md)
 
 This document defines the canonical Supabase/PostgreSQL model for Provena OS. It covers the full V1 product even when an individual feature is temporarily descoped, so a shortcut in the first pilot does not force a destructive remodel later.
@@ -22,9 +22,17 @@ provenance; durable generation and agent intent; replay-safe Member commands;
 stable workspace/conversation/readiness reads; and fenced worker registration,
 claim, completion, failure, dead-letter, and recovery. Private conversation,
 message, turn, source, and full-after-state proposal records are retained with
-the Role, including while archived. The internal readiness lock is present for
-a future A5 start transaction, but no Sourcing Run command uses it. A4 stores
-fixed reviewed production prompt provenance but activates no prompt or provider.
+the Role, including while archived. The internal readiness lock is consumed only
+inside protected A5 transactions and has no direct runtime grant. A4 stores fixed
+reviewed production prompt provenance but activates no prompt or provider.
+A5-02 owns a neutral, leased Crust account observation; independent Search,
+Profile and legacy Contact proof projections; A-only attempt/endpoint permit
+ledgers; and one aggregate token-rate row shared with B's existing Contact
+permit. Later A5 migrations bind those controls to exact Run/import owners,
+budgets, generations, receipts and durable completion state; production
+provider selection remains separately gated. A5-12 adds exact-completion
+Strategy expansion proposals and an independently gated OpenAI worker, while
+keeping the prompt inactive and all Strategy changes behind Member confirmation.
 These checked contracts do not prove hosted Auth or provider activation; other
 slices continue to make forward-only schema changes when implementation reveals
 a correction.
@@ -141,17 +149,17 @@ All tables below live in `app` unless explicitly marked otherwise. `PK` means pr
 
 The catalog is intentionally normalized and represents the full PRD-capable V1. ADR 0006 precreates its dormant relational skeleton in one reviewed baseline migration so feature developers share the same table and enum vocabulary. Owning features activate behavior through protected commands, narrow grants, repositories, provider/workflow adapters, and focused forward migrations while preserving these boundaries. The inventory is:
 
-| Domain                         | Tables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access and operations          | `members`, `external_actors`, `audit_events`, `operator_activity_intervals`, `operator_tasks`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Companies and intake           | `role_requests`, `companies`, `company_profile_facts`, `roles`, `role_target_events`, `job_description_versions`, `intake_transcripts`, `transcript_lines`, `file_artifacts`, `imports`, `import_rows`, `exports`, `export_rows`                                                                                                                                                                                                                                                                                                                                                              |
-| Brains and AI                  | `company_brains`, `company_brain_versions`, `company_brain_items`, `company_brain_sources`, `role_brains`, `role_brain_versions`, `role_brain_items`, `role_brain_item_evidence`, `role_brain_approvals`, `ai_prompt_versions`, `ai_runs`, `ai_run_sources`                                                                                                                                                                                                                                                                                                                                   |
-| Sourcing and review            | `strategies`, `strategy_versions`, `strategy_criteria`, `strategy_content_sources`, `strategy_approvals`, `strategy_ai_submission_policies`, `strategy_ai_submission_buckets`, `strategy_generation_jobs`, `strategy_expansion_proposals`, `strategy_feedback_reviews`, `strategy_feedback_review_inputs`, `sourcing_runs`, `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights`, `candidacies`, `sourcing_run_results`, `candidate_evaluations`, `criterion_evaluations`, `review_actions`, `review_bulk_operations`, `candidate_state_events`, `feedback_events` |
-| Contact safety                 | `contact_methods`, `enrichment_attempts`, `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_batch_dismissals`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`, `sending_outbound_evidence_acknowledgements`                                                                                                                                                                                                                                                                     |
-| Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                                                                                                                                                                                                                                                                                        |
-| Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Domain                         | Tables                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Access and operations          | `members`, `external_actors`, `audit_events`, `operator_activity_intervals`, `operator_tasks`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Companies and intake           | `role_requests`, `companies`, `company_profile_facts`, `roles`, `role_target_events`, `job_description_versions`, `intake_transcripts`, `transcript_lines`, `file_artifacts`, `imports`, `import_rows`, `exports`, `export_rows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Brains and AI                  | `company_brains`, `company_brain_versions`, `company_brain_items`, `company_brain_sources`, `role_brains`, `role_brain_versions`, `role_brain_items`, `role_brain_item_evidence`, `role_brain_approvals`, `ai_prompt_versions`, `ai_runs`, `ai_run_sources`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Sourcing and review            | `strategies`, `strategy_versions`, `strategy_criteria`, `strategy_content_sources`, `strategy_approvals`, `strategy_ai_submission_policies`, `strategy_ai_submission_buckets`, `strategy_generation_jobs`, `strategy_expansion_proposals`, `strategy_feedback_reviews`, `strategy_feedback_review_inputs`, `sourcing_runs`, `sourcing_run_jobs`, `sourcing_run_continuations`, `sourcing_run_completion_revisions`, `sourcing_run_retry_authorizations`, `sourcing_run_retry_items`, `sourcing_run_terminal_actions`, `sourcing_batch_runtime_policy`, `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights`, `candidacies`, `sourcing_run_results`, `sourcing_evaluation_work_items`, `sourcing_scoring_cost_policies`, `sourcing_evaluation_attempts`, `sourcing_evaluation_call_permits`, `sourcing_evaluation_replacement_authorizations`, `candidate_evaluations`, `criterion_evaluations`, `review_actions`, `review_bulk_operations`, `candidate_state_events`, `feedback_events` |
+| Contact safety                 | `contact_methods`, `enrichment_attempts`, `company_suppressions`, `company_suppression_identifiers`, `suppression_events`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Outreach                       | `sending_policy`, `sending_domains`, `sending_inboxes`, `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_batch_dismissals`, `campaign_memberships`, `sequence_enrollments`, `sequence_step_executions`, `sending_outbound_evidence_acknowledgements`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Messaging and client decisions | `conversations`, `messages`, `message_participants`, `message_delivery_events`, `replies`, `reply_label_events`, `triage_edge_cases`, `message_drafts`, `message_draft_sources`, `submissions`, `submission_decisions`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Integrations                   | `provider_connections`, `slack_installations`, `slack_channels`, `provider_object_mappings`, `integration_sync_cursors`, `oauth_states`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Reliability                    | `webhook_dedupe_keys`, `webhook_inbox`, `outbox_events`, `idempotency_records`, `job_runs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ### 1. Identity, access, activity, and audit
 
@@ -571,7 +579,7 @@ and has no runtime default: `private.approve_strategy` explicitly writes version
 same transaction advances the latest-approved pointer and root lock; an exact
 repeat replays the existing approval rather than appending another. Only an
 approved Strategy whose exact Brain inputs and supported schema/mapping remain
-current can become ready for a future Sourcing Run.
+current can become ready for the protected Sourcing Run command.
 
 `private.edit_strategy` requires the active Member/Auth pair and exact current
 version, checksum, and root lock. An ordinary command replaces either Filters or
@@ -672,7 +680,46 @@ uniqueness rule permits at most one active generation-or-agent job per Strategy.
 
 #### `strategy_expansion_proposals`
 
-The explicit “Expand?” workflow. Columns: `id`, `role_id`, `triggering_run_id`, `base_strategy_version_id`, `ai_run_id`, `proposed_diff_json`, `explanation`, `status` (`pending`, `approved`, `edited`, `rejected`), nullable `result_strategy_version_id`, nullable `acted_by_member_id`, `created_at`, `acted_at`. Index `(role_id, status, created_at DESC)`. Approval or edit creates a new Strategy version; this table never silently mutates a Strategy.
+The explicit A5-12 “Expand?” workflow. It retains the Role, triggering Crust Run,
+exact completion revision and count checksum, base Strategy version and root
+lock, Role/Company Brain versions, prompt/policy, aggregate qualified/evidence
+figures, AI run, claim fence, proposal/checksum/warnings, requester/action
+idempotency and Member decision. One partial UQ binds a Run/completion/base;
+separate requester and actor keys make request and decision replay exact. Index
+`(role_id, status, created_at DESC)` serves the bounded history read.
+
+Status distinguishes `generating`, actionable `pending`, `confirmed`, Member-
+`edited`, `rejected`, `stale`, `no_change`, `failed`, and evidence-limited
+history. Outcome independently records pending generation, sparse evidence,
+proposed change, no change, or generation failure. Completion-derived policy is
+closed: only a completed Crust Run with settled scoring and fewer than twenty
+historically qualified Tier 1/2 results can qualify. No eligible result, null
+coverage, or median positive-criterion coverage below `0.5` is evidence-limited
+and must not spend an AI call; imports and unsuccessful Runs are ineligible.
+
+The request locks and verifies the latest completion, exact current approved
+schema-v2 Strategy and Role Brain, and the Strategy's supported current Company
+Brain pin. An eligible request writes the AI run,
+ordered source manifest, proposal, and one IDs-only outbox row atomically; an
+evidence-limited request writes only its diagnostic proposal. Claim rechecks the
+complete basis before loading the private Strategy and Brain content. An active
+claim cannot be replaced, an expired processing claim fails closed as
+`provider_call_ambiguous`, and the exact run-fenced dead-letter command records
+`workflow_retries_exhausted`. Settlement
+accepts only a complete supported after-state whose named changed blocks match
+the actual Filters/Criteria diff, with 1–20 unique references to exact base
+Strategy items, pinned Brain stable keys, or supplied aggregate names and at most
+ten warnings. A firm hard-constraint change requires a visible
+acknowledgement warning.
+
+Confirmation rechecks the completion, proposal checksum, Strategy pointer/lock,
+Brain lineage and warning acknowledgement. A material confirmation appends one
+immutable, unapproved schema-v2 Strategy with source `expansion`, creation
+channel `expansion_confirmed`, exact proposal/AI provenance, preserved sources
+for byte-stable items, human-reason sources for changed items, and one
+`strategy_expansion_confirmation` Feedback Event. Member-edited after-state is
+distinguished from exact confirmation. Reject, replay, stale and no-change paths
+append no Strategy version or Feedback Event, and no action starts a Run.
 
 #### `strategy_feedback_reviews` and `strategy_feedback_review_inputs`
 
@@ -707,6 +754,182 @@ One immutable-input batch, including manual imports.
 
 Indexes: `(role_id, run_number DESC)`, `(status, created_at)`. A partial UQ on `role_id WHERE source = 'crust_search' AND status IN ('queued', 'running', 'evaluating', 'partially_completed')` prevents more than one active Crust run per Role. A protected start command requires an accepted feedback review after the preceding Crust run, including an explicit no-op; verifies no newer eligible Feedback Event exists beyond its cutoff; and verifies that the Run uses its approved result/base Strategy. Counts are reconciliation aids, not analytics sources. A `partially_completed` run preserves every successful result/evaluation, records failed work, and retries only missing items; a retry never deletes or silently rescales completed results.
 
+A5 contract version 1 freezes one indexed Crust Search response per ordinary Run, with `limit = requested_batch_size`, no automatic cursor request and no refill after local exclusions. The Run stores separate canonical Filter and complete request hashes, one UTC as-of date, the exact projection/sort/exclusion snapshot, API/mapping/compiler/capability versions and scoring/cost-policy pins. Historical identity exclusions are bounded by the lower of fresh provider evidence and 5,000 entries, with a 256 KiB serialized-request ceiling; overflow refuses as `exclusion_capacity_reached` rather than truncating. Search is priced in integer milli-credits: 30 per requested result reserved before the call and actual/unknown usage retained afterward. An ordinary Run has no automatic replacement; a Member may authorize at most one separately priced replacement without releasing an earlier unknown reservation. `qualified_count` always means distinct eligible net-new Tier 1/2 evaluations; only a fully successful Crust completion may use `<20` to trigger expansion.
+
+Revision `20260908235500_activate_sourcing_safe_surface` adds durable absent-
+identity lock subjects, exact surface proofs, one evaluation work intent per
+eligible result, and immutable completed-Run continuation evidence. Search and
+future import writers lock canonical LinkedIn and connection-scoped provider
+subjects in sorted order before lookup, so names never become merge keys.
+Surface composition locks Company, Role, Run, sorted People and their
+Company-scoped contact-safety subjects; same-Role Candidacies remain duplicate
+history, and otherwise suppression and successful other-Role outbound
+email/LinkedIn contact in `(checked_at - 90 days, checked_at]` decide whether
+`private.open_candidacy` may run. Candidacy, initial state event, result, proof
+and evaluation intent commit together. Exclusions keep exact provenance but no
+Candidacy and are not reviewable. Identity conflicts that cannot safely select
+a Person remain immutable receipt/quarantine evidence and are projected by the
+protected snapshot as non-reviewable exclusions instead of fabricating an
+identity. A recent-contact override is bound to the
+exact result/proof/message/state token, rechecks current safety, and can reopen
+only the latest completed Run under its unspent pinned scoring allowance while
+retaining the prior completion counters and invalidating pending expansion or
+feedback decisions. The worker admission read rechecks suppression.
+
+Revision `20260909010000_activate_candidate_scoring` implements the single-item
+A5-08 scoring boundary. `sourcing_scoring_cost_policies` pins prompt/schema
+hashes, model, request settings, dated rate-card evidence and the exact
+176-milli-USD maximum reservation; the selected policy is immutable while its
+prompt remains inactive. `sourcing_evaluation_attempts` gives each work
+generation one immutable provider-effect identity and retains claim, possible
+dispatch, measured-or-unknown usage and micro-/milli-USD cost evidence.
+`sourcing_evaluation_replacement_authorizations` permits at most one
+active-Member-authorized, server-priced second attempt while retaining the
+first attempt and reservation.
+
+Worker-only load, claim, calling, settle and exact-attempt-read functions fence
+one OpenAI request. Claim rechecks lifecycle and suppression, verifies the
+canonical professional-only manifest against the pinned snapshot and Criteria,
+and reserves the complete prompt envelope before dispatch. Settlement validates
+criterion coverage and evidence references again, computes score/tier and
+evidence coverage independently of model arithmetic, and atomically writes the
+evaluation, criterion rows, AI/effect usage, work completion and a
+newest-Run-only Candidate projection. Unknown token usage remains null rather
+than zero. The protected Member read returns immutable rubric outcomes and
+source-field references while refusing a newly suppressed result.
+
+Revision `20260909120000_finish_sourcing_batches` completes the A5-09 database
+boundary. Evaluation delivery is paged at exactly fifty IDs-only targets and is
+fenced by immutable Run completion revision, work generation, delivery ordinal
+and correlation. Reservations, acknowledgements and bounded recovery mutate
+only delivery state; recovery cannot invent business intent. Four durable
+evaluator slots enforce a global limit of four and a per-Role limit of two,
+while the aggregate Run scoring ceiling prevents individually valid claims from
+overspending the pinned batch allowance. A possibly dispatched call remains
+unknown evidence and is never silently reclaimed.
+
+Reconciliation records append-only completion snapshots. Their historical
+counts and checksums do not change when later suppression changes the protected
+current-reviewable count. Search remains integer milli-credits and scoring
+remains integer milli-USD throughout progress and server-priced retry quotes.
+One aggregate Retry-missing command selects the exact failed work under locks
+and retains every prior attempt; Close-with-failures and Cancel append immutable
+idempotency evidence. Terminal Runs accept late attempt settlement as historical
+usage/evaluation evidence but a trigger prevents that result from reopening the
+current Candidacy projection. At this revision expansion was recorded as
+`unavailable/worker_not_implemented`; A5-09 registered no expansion event and
+made no provider call. A5-12 replaces that completion projection prospectively
+and backfills the immutable historical rows from their stored aggregates.
+
+Revision `20260909130000_show_sourcing_run_results` adds the A5-10 read boundary:
+active-Member-scoped, fifty-Run history and exact fifty-row result pages with
+stored evaluation evidence. Each read independently verifies the Role, Company
+and selected Run. The server repository parses the strict normalized snapshot
+and projects only browser-safe professional facts; provider identities, contact
+data and external URLs never enter the DTO. Durable completion, tier, exclusion,
+current-reviewability and cost totals remain supplied by the exact protected
+Run-progress read, so unavailable aggregates are never presented as zero. These
+reads are provider-free and grant no worker or external effect capability.
+
+Revision `20260909140000_candidate_imports` adds the A5-11 import boundary.
+`candidate_import_row_revisions`, `candidate_import_lookup_receipts`,
+`candidate_import_profile_references`, and `candidate_import_jobs` retain the
+selected normalized rows, every resolution attempt, the exact accepted
+snapshot, and Run/job/outbox lineage. These tables force RLS, expose no direct
+runtime access, and are backup-readable through explicit read-only policies.
+The existing `imports`, `import_rows`, `file_artifacts`, `sourcing_runs`,
+`people`, and `person_profile_snapshots` remain the canonical roots.
+
+`private.commit_candidate_import` authorizes the active Member and Role,
+rechecks exact approved Strategy/Brain pins, and atomically writes immutable
+rows, one import-sourced Run, the worker job, and an identifiers-only A5 outbox
+event. CSV objects live in the private `candidate-imports` bucket at an exact
+Company/Role/artifact path; both product validation and bucket metadata cap
+them at 1 MiB, while an import is capped at fifty explicitly selected rows.
+Uncommitted objects are not made public and remain eligible for the reviewed
+orphan cleanup policy.
+
+Name-and-Company resolution is shaped as exact Search with `limit: 2` and a
+60-milli-credit ceiling. Only `total_count = 1`, provider exhaustion, and exact
+identity agreement can auto-select. Its snapshot stays `evidence_scope =
+'search'`. A substantive not-found fallback stays visibly sparse with
+`evidence_scope = 'import'`; a URL alone becomes `needs_information`.
+`/person/enrich` has no proven total-cardinality/cost ceiling, so URL lookup is
+an explicit zero-dispatch receipt with `maximum_credits_milli = 0` until A5-15
+can produce reviewed evidence. Provider failure, ambiguity, redaction, identity
+conflict, and not-found remain distinct durable outcomes.
+
+Accepted references enter `private.surface_candidate_import_results`, which
+uses the same ordered Person/suppression/recent-contact locks, Candidacy command,
+contact-safety proof, result table, scoring allowance, and evaluation work as a
+Search Run. A successful row is immutable; one Member-authorized repair can
+append a successor revision for an eligible failure without replacing a
+snapshot already surfaced or evaluated. Rolling application code back stops
+new commit/lookup admission but preserves successful Candidates and private
+recovery evidence.
+
+Revision `20260909150000_strategy_expansion` adds the A5-12 boundary. A before-
+insert trigger classifies each immutable completion revision without rereading
+People: `<20` historically qualified Tier 1/2 results is thin only for a
+successful, fully scored Crust Run, while no/low evidence records a manual-review
+reason and import Runs never qualify. `private.request_strategy_expansion`
+requires the latest exact completion and current approved schema-v2 Strategy;
+it creates at most one exact proposal and, only when evidence is sufficient and
+the seeded prompt is active, one AI run and IDs-only A5 event.
+
+Worker-only claim/settle/dead-letter functions enforce a 30–300-second database
+lease, recheck the exact basis, load private Strategy/Brain inputs inside the
+claim, and persist strict output or a controlled failure. A live claim is not
+re-entered; an expired processing claim fails closed as
+`provider_call_ambiguous`, and the exact run-fenced dead-letter command records
+`workflow_retries_exhausted`. The web-only workspace read returns the latest
+completion and at most twenty historical proposals.
+`private.confirm_strategy_expansion` and `private.reject_strategy_expansion`
+are active-Member-pair checked, exact-payload/idempotency fenced and preserve all
+history. A later completion, Strategy/Brain change, or root-lock movement makes
+the old proposal stale. The migration seeds prompt
+`a5120000-0000-4000-8000-000000000001` version 1 for capability
+`strategy_expansion`, provider `openai`, model `gpt-5-mini`, but leaves it
+inactive. Applying the migration makes no provider request.
+
+Revision `20260909160000_strategy_feedback_review` activates the precreated
+review/input ledger for A5-13. `private.request_strategy_feedback_review` locks
+the latest completed Crust Run, exact immutable completion revision/checksum,
+current approved schema-v2 Strategy/lock and pinned Brain versions. It persists
+one cutoff and the latest at most fifty eligible Feedback Event IDs ordered by
+`(recorded_at desc, id desc)`. Unsupported feedback categories never enter the
+input table. Zero inputs become a pending no-change review without AI work;
+nonempty input creates one dedicated prompt/job/AI/outbox lineage. At most two
+review attempts are allowed for the same preceding Run.
+
+Worker-only claim/settle/dead-letter functions reload private feedback text and
+the exact Strategy inside one leased operation. Settlement requires a complete
+supported after-state, exact persisted source IDs, exact changed blocks and an
+acknowledgement warning for any firm-constraint change. Web-only acceptance is
+exact-checksum/idempotency fenced. A changed acceptance appends one immutable
+unapproved `feedback_confirmed` Strategy and one schema-v2 Strategy Feedback
+Event; the review records both IDs before the event insert, so the freshness
+trigger exempts only that causal event. Newer eligible feedback or completion
+revision marks the review stale. The repeat-Run insert trigger rechecks the
+accepted review, preceding Crust Run/completion and exact result/base Strategy;
+imports return before this gate and cannot satisfy it. Direct table access stays
+default-deny, and the seeded prompt remains inactive.
+
+Revision `20260908020500_share_crust_capability_controls` materializes only the
+shared capability/control foundation. `sourcing_provider_attempts` is immutable,
+owner- and generation-fenced evidence for future Search/Profile calls;
+`sourcing_endpoint_call_gates` holds independent `search` and `profile`
+physical permits; and singleton `crust_token_rate_gate` applies a reported
+account token cap across those A endpoints, free discovery and B Contact calls.
+An observed null cap still takes the row lock but adds no aggregate spacing.
+The paid lock order is business ancestors, endpoint-specific permit, aggregate
+token row, canonical Crust connection, then attempt/effect. A release requires
+the exact endpoint, attempt, owner, generation, claim and permit identities.
+These internal A helpers have no runtime grant in A5-02, so no Search/Profile
+provider call is reachable yet.
+
+Draft-to-Active activation for sourcing is an explicit protected Member command. It checks the exact approved current Role Brain, supported Company Brain and reviewed Strategy in the transition transaction, changes only the Role lifecycle state, and appends an audit. It does not require Slack or sending readiness, start a campaign, request copy, or call a provider. Ordinary edits after a Run starts do not reinterpret that Run's immutable inputs; later starts must use the new exact approvals. A first Crust Run needs no feedback review. Every later Crust Run requires an accepted review of the preceding Crust completion, including an explicitly accepted no-change result; imports neither satisfy nor consume that prerequisite.
+
 #### `people`
 
 Global person identity, independent of a Role.
@@ -720,6 +943,8 @@ Canonical identity keys. Columns: `id`, `person_id`, `kind` (`linkedin_url`, `pr
 #### `person_profile_snapshots`
 
 Immutable professional-profile evidence. Columns: `id`, `person_id`, `provider_connection_id`, `external_profile_id`, `profile_schema_version`, normalized `first_name`, `last_name`, `full_name`, `current_headline`, `current_company_name`, `current_title`, and `country_code`, nullable `photo_url`, `evidence_scope` (`search`, `profile_enrich`, `import`), `profile_json`, `content_checksum`, `observed_at`, `created_at`, nullable `source_import_row_id`. UQ `(provider_connection_id, external_profile_id, content_checksum)`. Index `(person_id, observed_at DESC)`. A Sourcing Run always references the snapshot it scored; refreshing the Person never rewrites old evaluation evidence. `evidence_scope` records which Crustdata call produced the snapshot, because V1 makes two paid per-person calls at different moments and only one of them is expected to carry honors or summary text: profile enrichment runs at review on Tier 1 only (V1-REV-13), and contact enrichment runs at publish (V1-OUT-17). A search-scoped snapshot missing those fields is complete, not defective.
+
+Profile schema version 1 stores provider/API and evidence scope; nullable provider ID, canonical LinkedIn URL, full and component names, headline, photo and location; ordered current/past employment with actual company/title/description/date/primary-role fields; partial education; and per-field availability (`present`, `absent`, `not_entitled`, `not_requested`, `unsupported`) plus scalar and collection truncation metadata. Dates retain day/month/year precision rather than inventing a day. Full display names are not split heuristically. Stable snapshot field IDs are the only evidence references accepted from scoring. `content_checksum` is lowercase SHA-256 over the canonical normalized snapshot alone: trim-stable NFC strings, object keys in UTF-8 byte order and schema-defined array order; observation/record metadata is outside the hash. Search normalization strips contact addresses, phones and unrelated payload data even if the provider sends them, and a conflicting canonical identifier becomes `identity_conflict` rather than a name-based merge. Successful normalized snapshots are standard operational history; bounded raw provider receipts are restricted payloads retained for 30 days after successful processing and up to 90 days while an unresolved failure or ambiguous charge remains, then removed by controlled cleanup rather than cascade.
 
 #### `person_highlights`
 
@@ -763,7 +988,7 @@ An eligible result creates or attaches a Candidacy and receives the initial `sur
 
 #### `candidate_evaluations`
 
-One AI evaluation of a Run result. Columns: `id`, `sourcing_run_result_id`, copied `role_id` and `person_id`, nullable `candidacy_id`, `strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score`, `tier`, `ranking_reason`, `thresholds_version`, `created_at`. UQ `(sourcing_run_result_id, ai_run_id)`. One composite FK requires the result, Role, Person, Profile Snapshot, and Strategy provenance to match; a second preserves the result's nullable Candidacy identity when present. Checks constrain score and tier. The application computes tier from a versioned code threshold after receiving the AI score.
+One AI evaluation of a Run result. Columns: `id`, `sourcing_run_result_id`, copied `role_id` and `person_id`, nullable `candidacy_id`, `strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score`, `tier`, `ranking_reason`, `scoring_policy_version`, `thresholds_version`, `evidence_coverage`, `has_limited_evidence`, `created_at`. UQ `(sourcing_run_result_id, ai_run_id)`. One composite FK requires the result, Role, Person, Profile Snapshot, and Strategy provenance to match; a second preserves the result's nullable Candidacy identity when present. Checks constrain score and tier. The agent returns one grounded outcome and bounded fulfillment/severity for every exact Criterion; it cannot set score or tier. Policy version 1 uses all positive magnitude weights in one fixed denominator, maximum penalty deductions 10/25/50, one four-decimal rounding after clamping to `0..100`, and code-owned thresholds Tier 1 `>=80`, Tier 2 `>=50` and `<80`, Tier 3 `<50`. Unknown positives earn no evidence point without shrinking the denominator; unknown penalties deduct zero. Evidence coverage is stored separately, and any all-unknown evaluation is exposed for manual review rather than treated as a confident Tier 3 rejection.
 
 #### `criterion_evaluations`
 
@@ -884,7 +1109,7 @@ Proof that suppression and the 90-day contact rule were evaluated at each requir
 
 #### Ninety-day cross-role dedupe
 
-Do not model the 90-day rule as suppression. It is a reversible contact-window rule evaluated from successful outbound Messages, using `company_id`, `person_id`, and `sent_at`. Index `messages(company_id, person_id, sent_at DESC)` for successful outbound contact. A permitted override is captured on `contact_safety_checks` and in an Audit Event. The exact definition of “contacted” must be resolved before implementation: published, enrolled, attempted send, or successfully sent.
+Do not model the 90-day rule as suppression. It is a reversible contact-window rule evaluated from provider-confirmed successful outbound email or LinkedIn Messages for the same Company and Person on another Role, using `company_id`, `person_id`, `role_id`, channel, direction and `sent_at`. The interval is `(checked_at - interval '90 days', checked_at]`: a send exactly 90 days old does not block. Published, enrolled, attempted, failed, inbound and Slack activity are not contact for this rule. Index `messages(company_id, person_id, sent_at DESC)` supports the lookup. A permitted override is bound to the exact Run/result/Person/recent-message evidence and active Member reason on `contact_safety_checks` and an Audit Event; it can never override suppression.
 
 An AI `not_interested` label routes the Reply but does not suppress on its own because the CPL may correct it. V1 activates suppression only from a provider-native unsubscribe, the CPL's explicit Not Interested action, or another deterministic confirmed command. Re-labeling a Reply never silently revokes a suppression; reversal requires the explicit audited suppression-revocation command.
 
@@ -1190,6 +1415,32 @@ probe replay neither renews proof nor clears a billing stop.
 read of health and known/unknown credits, with cohort figures unavailable until
 their own projection lands. No new table, Prisma model or backup classification
 is introduced; the connection and its bounded state remain exported.
+
+Revision `20260908020500_share_crust_capability_controls` keeps that same lease,
+cadence, billing latch, credential and connection row while replacing the live
+probe with one bounded account endpoint inventory plus credits read. Owned keys
+`crustAccountObservationV1`, `sourcingSearchAdmissionV1` and
+`sourcingProfileAdmissionV1` sit beside the unchanged
+`contactEnrichmentObservationV1` and `contactEnrichmentAdmissionV1` wire.
+Global authentication, balance, billing and revocation evidence clears every
+usable proof; an endpoint or required-field denial clears only that endpoint's
+proof. The protected capability summary reports Search, Profile and Contact
+independently from current usable proof and returns no credential, raw provider
+payload or claim identity. Legacy Contact admission and Settings health derive
+from the nested Contact observation, while the connection's status/error
+columns remain account-global. Shared settlement can tighten a newly observed
+aggregate token boundary only by taking the token row before the connection;
+reservation stages an exact expiring discovery permit on that row so every
+other credentialed A/B admission waits across both account reads. The transport
+paces its second read from the first dispatch using the stricter durable or
+newly observed cap. Normal settlement clears the permit and advances the
+boundary from settlement; missing or terminal settlement lets the permit
+expire. A successful Retry-After also extends the shared A/B cooldown. The
+legacy Contact-only compatibility settlement takes the same token-before-
+connection prefix, finalizes only its exact staged permit and clears rather than
+manufactures A proof keys; both discovery transports honor a successful first
+read's Retry-After before their second dispatch. A billing latch keeps a disconnected configuration
+disconnected while still exposing `provider_discovery_billed` as its reason.
 
 Dynamic provider credentials use protected Supabase Vault access under [ADR 0003](./adr/0003-provider-credential-storage.md); `credential_secret_ref` is opaque `text` at this table boundary. The current Vault adapter may store a UUID-form reference, but consumers must not assume that format because AWS Secrets Manager remains the port-compatible contingency. The Vault Public Alpha restore/root-key gate must pass before live tokens. Static boot secrets remain in platform environment stores.
 
@@ -1836,3 +2087,25 @@ The database can retain the facts for each option, but these semantics cannot be
 - [Prisma: Database connections](https://docs.prisma.io/docs/orm/prisma-client/setup-and-configuration/databases-connections)
 - [Prisma: Multi-schema databases](https://docs.prisma.io/docs/orm/prisma-schema/data-model/multi-schema)
 - [Prisma: Unsupported database features and custom migrations](https://docs.prisma.io/docs/orm/prisma-migrate/workflows/unsupported-database-features)
+
+### Sourcing preparation cost policy (A5-14)
+
+Revision `20260909170000` preserves the runtime floor `20260907221500` and the
+existing protected preparation signature. It projects a per-candidate scoring
+reservation only when the stored cost policy and its exact schema/provider/model
+prompt are both active. The application multiplies it by the requested batch
+size using safe integer arithmetic; the dialog displays the same USD reservation.
+Missing/retired prompts remain unavailable. No prompt or provider is activated by
+this migration. The worker still rechecks the pinned policy before admission.
+
+The revision also corrects `private.sourcing_snapshot_field_rows`: a JSON `null`
+truncation marker becomes SQL NULL, while an actual truncation object is retained.
+This keeps the database scoring-manifest backstop consistent with the typed
+snapshot and domain input builder; no provenance check is relaxed.
+
+The A5-14 deferred import link check reads the final stored import and reciprocal
+Run under a security-definer function. This permits the protected command's
+atomic insert-then-link sequence while continuing to refuse a missing or wrong
+link at commit. It does not trust the insert trigger's earlier `NEW` snapshot.
+The scoring manifest accepts long text only as the exact first 2,000 Unicode
+code points produced by the domain; no arbitrary truncated prefix is accepted.

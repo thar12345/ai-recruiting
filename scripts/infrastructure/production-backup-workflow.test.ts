@@ -154,9 +154,12 @@ test("runs Strategy review concurrency between database contracts and drift", ()
     "- name: Run database contract tests",
     "- name: Verify Strategy review concurrency",
     "- name: Verify database drift",
-    "- name: Smoke-test the local workflow runtime",
+    "- name: Prepare a clean recovery source",
     "- name: Verify Sending observation concurrency",
     "- name: Smoke-test isolated backup recovery",
+    "- name: Reprovision runtime logins after recovery",
+    "- name: Install the acceptance browser",
+    "- name: Smoke-test the local workflow runtime",
     "- name: Verify enrollment-control concurrency",
     "- name: Verify repository stayed clean",
   ].map((step) => databaseWorkflow.indexOf(step));

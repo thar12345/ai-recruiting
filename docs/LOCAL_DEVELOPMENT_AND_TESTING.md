@@ -1,7 +1,7 @@
 # Provena OS Local Development and Testing
 
-**Status:** Current local database/application/workflow runbook; checked Auth/Member procedures and the private three-operator development sync are identified below, while unimplemented feature-owned sections remain target contracts<br>
-**Last updated:** September 6, 2026
+**Status:** Current local database/application/workflow runbook; checked Auth/Member procedures, private three-operator development sync, provider-free feature tests, and default-off AI gates through A5 Strategy expansion are identified below<br>
+**Last updated:** September 9, 2026
 
 The completed foundation must be runnable from a clean clone without Supabase, Inngest, Slack, Crust, Instantly, HeyReach, Clay, OpenAI, Vercel, Railway, Sentry, or AWS accounts. Docker-hosted Supabase and local service emulators provide the generic foundation path.
 
@@ -117,8 +117,10 @@ Configure a separately approved OpenAI development credential only from a TTY:
 3. Run `pnpm local:ai:configure`. It reads without terminal echo, writes only
    `apps/workflows/.env.local`, preserves comments and unrelated settings, and
    refuses unsafe files. It does not restart a process or test the provider.
-4. Keep both A4 switches blank until their separate prompt/switch approval.
-   Restart only the owned workflows process, then rerun `pnpm local:ai:status`.
+4. Keep both A4 switches and the independent A5 Candidate-scoring and
+   Strategy-expansion switches blank until their separate prompt/switch
+   approvals. Restart only the owned workflows process, then rerun
+   `pnpm local:ai:status`.
 
 The command returns `0` after an atomic private-file update, `1` without a
 change for invalid input or an unsafe/interrupted write, and `2` for arguments.
@@ -506,6 +508,12 @@ validation error naming the missing variable. Each app's config schema rejects
 a variable that belongs exclusively to the other deployment when `APP_ENV` is
 hosted; local files may contain shared fake values only when the test harness
 needs them.
+
+The workflows projection recognizes independent exact-`1` gates for A4
+generation, A4 agent response, A5 Candidate scoring, and A5 Strategy expansion.
+Local setup and provider-free checks leave all four blank; adding a shared
+OpenAI key alone does not enable any of them or activate their separately stored
+prompt rows.
 
 ## Feature-owned local authentication contract
 

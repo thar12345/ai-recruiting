@@ -1,0 +1,180 @@
+import type { SourcingRunProgress } from "@provena/application";
+import type {
+  SourcingRunResultsCandidate,
+  SourcingRunResultsPage,
+} from "@provena/contracts/browser";
+
+import type {
+  SourcingResultsPanelState,
+  SourcingResultsProgressView,
+  SourcingSurfaceResultView,
+} from "@/features/roles/sourcing-results/sourcing-results-state";
+
+export function parseSourcingResultsPage(
+  value: string | string[] | undefined,
+): number {
+  if (Array.isArray(value) || !/^[1-9]\d{0,5}$/u.test(value ?? "")) return 1;
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page <= 1_000_000 ? page : 1;
+}
+
+export function parseExplicitRunId(
+  value: string | string[] | undefined,
+): Readonly<{ explicit: boolean; runId: string | null }> {
+  if (value === undefined)
+    return Object.freeze({ explicit: false, runId: null });
+  if (
+    Array.isArray(value) ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+      value,
+    )
+  ) {
+    return Object.freeze({ explicit: true, runId: null });
+  }
+  return Object.freeze({ explicit: true, runId: value });
+}
+
+function projectResult(
+  page: SourcingRunResultsPage,
+  result: SourcingRunResultsCandidate,
+): SourcingSurfaceResultView {
+  const contact = result.recentContact;
+  const runAcceptsOverride =
+    page.run.status === "evaluating" || page.run.status === "completed";
+  const mayRequestOverride =
+    page.run.isLatest &&
+    runAcceptsOverride &&
+    result.eligibility === "recent_contact" &&
+    result.exclusionReason === "recent_contact_other_role" &&
+    result.currentSuppression === null &&
+    contact !== null;
+  return Object.freeze({
+    candidacyId: result.candidacyId,
+    companyId: page.company.id,
+    currentCompany: result.display.currentCompanyName,
+    currentReviewability: result.currentReviewability,
+    currentSuppressed: result.currentSuppression !== null,
+    currentTitle: result.display.currentTitle,
+    displayName: result.display.fullName,
+    evaluation: result.evaluation,
+    exclusionReason: result.exclusionReason,
+    headline: result.display.headline,
+    immutableEligibility: result.eligibility,
+    location: result.display.location,
+    override:
+      contact !== null && mayRequestOverride
+        ? Object.freeze({
+            contactSafetyCheckId: contact.contactSafetyCheckId,
+            expectedStateToken: contact.expectedStateToken,
+            recentMessageId: contact.messageId,
+          })
+        : null,
+    personId: result.personId,
+    profile: result.profile,
+    providerRank: result.providerRank,
+    recentContact:
+      contact === null
+        ? null
+        : Object.freeze({
+            channel: contact.channel,
+            checkedAt: contact.checkedAt,
+            contactSafetyCheckId: contact.contactSafetyCheckId,
+            messageId: contact.messageId,
+            otherRoleId: contact.otherRoleId,
+            sentAt: contact.sentAt,
+            windowDays: contact.windowDays,
+          }),
+    resultId: result.id,
+    reviewDisposition: result.reviewDisposition,
+    roleId: page.role.id,
+    runId: page.run.id,
+  });
+}
+
+function projectProgress(
+  progress: SourcingRunProgress | null,
+): SourcingResultsProgressView | null {
+  if (progress === null) return null;
+  return Object.freeze({
+    completion:
+      progress.historicalCompletion === null
+        ? null
+        : Object.freeze({
+            completedAt: progress.historicalCompletion.completedAt,
+            kind: progress.historicalCompletion.kind,
+            revision: progress.historicalCompletion.completionRevision,
+          }),
+    cost: progress.costs,
+    counts: progress.counts,
+    countsProvisional: progress.countsProvisional,
+    currentReviewability: progress.currentReviewable,
+  });
+}
+
+/** Project only browser-safe display, evidence and exact confirmation bindings. */
+export function projectSourcingResultsPanel(
+  page: SourcingRunResultsPage,
+  progress: SourcingRunProgress | null,
+): SourcingResultsPanelState {
+  const identityConflicts = Object.freeze(
+    page.rows
+      .filter((row) => row.kind === "identity_conflict")
+      .map((conflict) =>
+        Object.freeze({
+          displayName: conflict.displayName,
+          id: conflict.id,
+          providerOrdinal: conflict.providerOrdinal,
+        }),
+      ),
+  );
+  const results = Object.freeze(
+    page.rows
+      .filter((row) => row.kind === "candidate")
+      .map((result) => projectResult(page, result)),
+  );
+  return Object.freeze({
+    companyName: page.company.name,
+    identityConflicts,
+    page: Object.freeze({
+      number: page.page.number,
+      totalPages: page.page.totalPages,
+      totalRows: page.page.totalRows,
+    }),
+    progress: projectProgress(progress),
+    results,
+    roleId: page.role.id,
+    roleTitle: page.role.title,
+    run: Object.freeze({
+      companyBrainVersionId: page.run.companyBrainVersionId,
+      completedAt: page.run.completedAt,
+      completionRevision: page.run.completionRevision,
+      createdAt: page.run.createdAt,
+      failureCode: page.run.failureCode,
+      id: page.run.id,
+      isLatest: page.run.isLatest,
+      number: page.run.runNumber,
+      provenance: page.run.provenance,
+      requestedBatchSize: page.run.requestedBatchSize,
+      roleBrainVersionId: page.run.roleBrainVersionId,
+      source: page.run.source,
+      startedAt: page.run.startedAt,
+      status: page.run.status,
+      strategyVersionId: page.run.strategyVersionId,
+    }),
+  });
+}
+
+export function emptySourcingResultsPanel(
+  roleId: string,
+): SourcingResultsPanelState {
+  return Object.freeze({
+    companyName: null,
+    identityConflicts: Object.freeze([]),
+    page: Object.freeze({ number: 1, totalPages: 0, totalRows: 0 }),
+    progress: null,
+    results: Object.freeze([]),
+    roleId,
+    roleTitle: null,
+    run: null,
+  });
+}

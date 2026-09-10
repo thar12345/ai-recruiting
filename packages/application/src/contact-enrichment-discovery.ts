@@ -4,6 +4,12 @@ import type {
   ContactEnrichmentMetadata,
 } from "./contact-enrichment-port.ts";
 
+export type ContactEnrichmentDiscoveryContext = ContactEnrichmentCallContext &
+  Readonly<{
+    /** Last durable aggregate cap used for the staged discovery permit. */
+    tokenLimitRpm: number | null;
+  }>;
+
 export type ContactEnrichmentDiscoveryEndpoint = "permissions" | "credits";
 
 export type ContactEnrichmentDiscoveryReceipt = Readonly<{
@@ -45,7 +51,7 @@ export type ContactEnrichmentDiscoveryOutcome =
 export interface ContactEnrichmentDiscoveryPort {
   readonly provider: "crust";
   discover(
-    context: ContactEnrichmentCallContext,
+    context: ContactEnrichmentDiscoveryContext,
   ): Promise<ContactEnrichmentDiscoveryOutcome>;
 }
 

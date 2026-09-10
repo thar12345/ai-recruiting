@@ -15,7 +15,9 @@ vi.mock("next/error", () => ({
   catchError:
     (
       fallback: (
-        props: Readonly<{ kind: "agent" | "preview" | "strategy" }>,
+        props: Readonly<{
+          kind: "agent" | "import" | "preview" | "run" | "strategy";
+        }>,
         errorInfo: Readonly<{
           error: unknown;
           reset: () => void;
@@ -26,7 +28,7 @@ vi.mock("next/error", () => ({
     (
       props: Readonly<{
         children?: ReactNode;
-        kind: "agent" | "preview" | "strategy";
+        kind: "agent" | "import" | "preview" | "run" | "strategy";
       }>,
     ) =>
       fallback(props, {
@@ -56,10 +58,24 @@ describe("SourcingBoundary", () => {
   it.each([
     {
       description:
+        "The Strategy workspace and other sourcing runs remain available.",
+      kind: "import" as const,
+      retry: "Try again",
+      title: "Candidate imports couldn't be loaded",
+    },
+    {
+      description:
         "The persisted Strategy workspace and sourcing preview remain available.",
       kind: "agent" as const,
       retry: "Try again",
       title: "Strategy conversation couldn't be loaded",
+    },
+    {
+      description:
+        "The Strategy workspace and sourcing results load independently.",
+      kind: "run" as const,
+      retry: "Try again",
+      title: "Sourcing runs couldn't be loaded",
     },
     {
       description: "The sourcing preview below is unaffected.",

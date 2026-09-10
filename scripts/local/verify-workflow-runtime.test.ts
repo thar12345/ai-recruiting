@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   formatEnrollmentControlIntegrationDiagnostic,
+  invokeFunction,
   parseEnrichmentIntegrationFailureStage,
   requireAvailableLocalPorts,
   waitForAvailableLocalPorts,
@@ -12,8 +13,8 @@ import {
   workflowRuntimeExpectedFunctions,
 } from "./verify-workflow-runtime.js";
 
-test("local workflow smoke expects the current 34-function registry", () => {
-  assert.equal(workflowRuntimeFunctionCount, 34);
+test("local workflow smoke expects the current function registry", () => {
+  assert.equal(workflowRuntimeFunctionCount, 45);
   assert.equal(
     workflowRuntimeExpectedFunctions.length,
     workflowRuntimeFunctionCount,
@@ -268,4 +269,111 @@ test("terminal failures and wrong run identity refuse before another poll", asyn
     assert.equal(reads, 1);
     assert.equal(waits, 0);
   }
+});
+
+const invocationRunId = "01M25W2Q3GD00E5WPXX89RVX0N";
+
+test("an accepted invoke conflict recovers its exact run without invoking again", async () => {
+  let calls = 0;
+  assert.equal(
+    await invokeFunction("dispatch-outbox-v1", {
+      now: () => 0,
+      fetchApi: async (url, init) => {
+        calls++;
+        assert.equal(
+          url,
+          "http://127.0.0.1:8288/v2/apps/provena-workflows/functions/dispatch-outbox-v1/invoke",
+        );
+        assert.equal(init?.method, "POST");
+        return Response.json(
+          { data: { runId: invocationRunId } },
+          { status: 409 },
+        );
+      },
+      wait: async () => assert.fail("a proven invocation must not be retried"),
+    }),
+    invocationRunId,
+  );
+  assert.equal(calls, 1);
+});
+
+test("an ambiguous invoke response retries the same key and recovers the accepted run", async () => {
+  let clock = 0;
+  const requests: string[] = [];
+  const accepted = new Map<string, string>();
+  let scheduled = 0;
+  const runId = await invokeFunction("dispatch-outbox-v1", {
+    now: () => clock,
+    fetchApi: async (_url, init) => {
+      assert.equal(typeof init?.body, "string");
+      const body = String(init?.body);
+      requests.push(body);
+      const request = JSON.parse(body) as { idempotencyKey: string };
+      const previous = accepted.get(request.idempotencyKey);
+      if (previous !== undefined)
+        return Response.json({ data: { runId: previous } }, { status: 409 });
+      scheduled++;
+      accepted.set(request.idempotencyKey, invocationRunId);
+      throw new Error("synthetic accepted response lost");
+    },
+    wait: async (milliseconds) => {
+      clock += milliseconds;
+    },
+  });
+  assert.equal(runId, invocationRunId);
+  assert.equal(scheduled, 1);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0], requests[1]);
+  assert.equal(clock, 250);
+});
+
+test("an invoke conflict without valid run identity and other errors cannot pass", async () => {
+  for (const [status, data] of [
+    [409, {}],
+    [409, { runId: "" }],
+    [409, { runId: "not-a-run" }],
+    [409, { runId: "00000000000000000000000000" }],
+    [409, { runId: 42 }],
+    [500, { runId: invocationRunId }],
+    [404, { runId: invocationRunId }],
+  ] as const) {
+    let clock = 0;
+    let calls = 0;
+    await assert.rejects(
+      invokeFunction("dispatch-outbox-v1", {
+        now: () => clock,
+        fetchApi: async () => {
+          calls++;
+          return Response.json({ data }, { status });
+        },
+        wait: async () => {
+          clock = 30_000;
+        },
+      }),
+      /The local workflow runtime smoke test failed\./u,
+    );
+    assert.equal(calls, 1);
+  }
+});
+
+test("independent logical invocations use different keys", async () => {
+  const keys: string[] = [];
+  const dependencies = {
+    now: () => 0,
+    fetchApi: (async (_url, init) => {
+      const request = JSON.parse(String(init?.body)) as {
+        idempotencyKey: string;
+        data: unknown;
+      };
+      assert.deepEqual(request.data, {});
+      assert.match(request.idempotencyKey, /^[0-9a-f-]{36}$/u);
+      keys.push(request.idempotencyKey);
+      return Response.json({ data: { runId: invocationRunId } });
+    }) satisfies typeof fetch,
+    wait: async () => assert.fail("a proven invocation must not be retried"),
+  };
+  await invokeFunction("dispatch-outbox-v1", dependencies);
+  await invokeFunction("dispatch-outbox-v1", dependencies);
+  assert.equal(keys.length, 2);
+  assert.notEqual(keys[0], keys[1]);
 });

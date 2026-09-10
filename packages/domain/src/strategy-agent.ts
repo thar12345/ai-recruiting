@@ -10,6 +10,7 @@ import {
   type StrategyContentSourceKindV1,
   type StrategyCriteriaV1,
   type StrategyFiltersV1,
+  type StrategyFiltersV2,
   type StrategyValidationResult,
 } from "./strategy.ts";
 
@@ -122,7 +123,7 @@ export type StrategyChangeProposalChecksumInputV1 = Readonly<{
   changedBlocks: readonly StrategyContentBlock[];
   criteria: StrategyCriteriaV1 | null;
   diffChecksum: string;
-  filters: StrategyFiltersV1 | null;
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | null;
   memberMessageId: string;
   requiresWarningAcknowledgement: boolean;
   schemaVersion: 1;

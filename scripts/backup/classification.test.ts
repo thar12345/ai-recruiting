@@ -30,6 +30,7 @@ test("loads the checked production classification", () => {
 
   assert.equal(classification.formatVersion, 1);
   assert.deepEqual(classification.storageBuckets, [
+    { disposition: "exported", name: "candidate-imports" },
     { disposition: "exported", name: "heyreach-exports" },
     {
       disposition: "exported",
@@ -59,12 +60,29 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.sourcing_batch_runtime_policy",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.sourcing_evaluation_call_permits",
+    },
+    {
+      disposition: "migration-recreated",
+      name: "app.sourcing_scoring_cost_policies",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 121);
+  assert.equal(exported.length, 146);
   for (const name of [
+    "app.candidate_import_jobs",
+    "app.candidate_import_lookup_receipts",
+    "app.candidate_import_profile_references",
+    "app.candidate_import_row_revisions",
     "app.contact_bounce_applications",
+    "app.crust_token_rate_gate",
     "app.enrichment_attempts",
     "app.enrichment_call_gate",
     "app.enrichment_work_items",
@@ -77,6 +95,27 @@ test("loads the checked production classification", () => {
     "app.enrollment_control_transitions",
     "app.enrollment_holds",
     "app.triggered_suppression_applications",
+    "app.mailbox_send_ledger",
+    "app.person_identity_subjects",
+    "app.sourcing_endpoint_call_gates",
+    "app.sourcing_evaluation_attempts",
+    "app.sourcing_evaluation_replacement_authorizations",
+    "app.sourcing_evaluation_work_items",
+    "app.sourcing_provider_attempts",
+    "app.sourcing_run_completion_revisions",
+    "app.sourcing_run_continuations",
+    "app.sourcing_run_jobs",
+    "app.sourcing_run_retry_authorizations",
+    "app.sourcing_run_retry_items",
+    "app.sourcing_run_terminal_actions",
+    "app.sourcing_search_profile_references",
+    "app.sourcing_search_quarantines",
+    "app.sourcing_search_receipt_rows",
+    "app.sourcing_search_receipts",
+    "app.sourcing_search_replacement_authorizations",
+    "app.sourcing_search_settlements",
+    "app.strategy_indexed_value_attempts",
+    "app.strategy_indexed_value_checks",
   ]) {
     assert.deepEqual(
       exported.find((entry) => entry.name === name),

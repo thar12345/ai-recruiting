@@ -54,6 +54,22 @@
       "disposition": "exported"
     },
     {
+      "name": "app.candidate_import_jobs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_import_lookup_receipts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_import_profile_references",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_import_row_revisions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.candidate_state_events",
       "disposition": "exported"
     },
@@ -111,6 +127,10 @@
     },
     {
       "name": "app.criterion_evaluations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.crust_token_rate_gate",
       "disposition": "exported"
     },
     {
@@ -243,6 +263,10 @@
     },
     {
       "name": "app.person_identifiers",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.person_identity_subjects",
       "disposition": "exported"
     },
     {
@@ -402,11 +426,91 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_batch_runtime_policy",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.sourcing_endpoint_call_gates",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_evaluation_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_evaluation_call_permits",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.sourcing_evaluation_replacement_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_evaluation_work_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_provider_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_completion_revisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_continuations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_jobs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_results",
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_run_retry_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_retry_items",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_run_terminal_actions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_scoring_cost_policies",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.sourcing_search_profile_references",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_quarantines",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_receipt_rows",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_receipts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_replacement_authorizations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_search_settlements",
       "disposition": "exported"
     },
     {
@@ -462,6 +566,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.strategy_indexed_value_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_indexed_value_checks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategy_message_sources",
       "disposition": "exported"
     },
@@ -507,6 +619,10 @@
     }
   ],
   "storageBuckets": [
+    {
+      "name": "candidate-imports",
+      "disposition": "exported"
+    },
     {
       "name": "heyreach-exports",
       "disposition": "exported"

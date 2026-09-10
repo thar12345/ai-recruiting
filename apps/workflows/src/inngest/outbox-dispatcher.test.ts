@@ -96,10 +96,12 @@ describe("outbox dispatcher", () => {
     });
   }
 
-  it("publishes its owned row while leaving A2 and A3 rows to their dispatchers", async () => {
+  it("publishes its owned row while leaving A2 through A5 rows to their dispatchers", async () => {
     const setup = append("provena/role-sending.setup.requested.v1", 11);
     const brain = append("provena/role-brain.generate.requested.v1", 12);
     const company = append("provena/company-brain.generate.requested.v1", 13);
+    const strategy = append("provena/strategy.generate.requested.v1", 17);
+    const sourcing = append("provena/sourcing-run.execute.requested.v1", 18);
 
     const result = await run(dispatcher(database));
 
@@ -114,6 +116,8 @@ describe("outbox dispatcher", () => {
     expect(setup.status).toBe("succeeded");
     expect(brain.status).toBe("pending");
     expect(company.status).toBe("pending");
+    expect(strategy.status).toBe("pending");
+    expect(sourcing.status).toBe("pending");
     expect(publisher.published.map(({ eventName }) => eventName)).toEqual([
       "provena/role-sending.setup.requested.v1",
     ]);

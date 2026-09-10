@@ -1,0 +1,830 @@
+import {
+  sourcingCrustSearchRequestSchema,
+  sourcingProfessionalSearchProjectionV1,
+  strategyCrustdataApiVersion,
+  strategyCrustdataContractPairSchema,
+  strategyCrustdataFilterCapabilityMatrix,
+  strategyCrustdataFilterCapabilityMatrixV2,
+  strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingManifest,
+  strategyCrustdataMappingManifestV2,
+  strategyCrustdataWireFilterSchema,
+  type SourcingCrustSearchRequest,
+  type StrategyCrustdataWireFilter,
+} from "@provena/contracts";
+import {
+  canonicalStrategyJson,
+  normalizeStrategyFiltersV1,
+  normalizeStrategyFiltersV2,
+  normalizeSuppressionLinkedInUrl,
+  type StrategyBooleanGroupV1,
+  type StrategyEmploymentPredicateGroupV1,
+  type StrategyFilterLeafV1,
+  type StrategyFiltersV1,
+  type StrategyFiltersV2,
+  type StrategyHardConstraintV1,
+} from "@provena/domain";
+
+export const strategyCrustdataCompilerId =
+  "strategy-crustdata-compiler-v1" as const;
+export const strategyCrustdataCompilerIdV2 =
+  "strategy-crustdata-compiler-v2" as const;
+
+type StrategyCrustdataCompilerId =
+  typeof strategyCrustdataCompilerId | typeof strategyCrustdataCompilerIdV2;
+type StrategyCrustdataMappingContractId =
+  | typeof strategyCrustdataMappingContractId
+  | typeof strategyCrustdataMappingContractIdV2;
+
+const checksumPattern = /^[0-9a-f]{64}$/u;
+const isoDatePattern = /^\d{4}-\d{2}-\d{2}$/u;
+const canonicalLinkedInPathPattern = /^\/in\/[^/]+\/?$/u;
+const requestBytesMaximum = 256 * 1024;
+const provenaExclusionMaximum = 5_000;
+
+type StrategyCrustdataCompilerErrorCode =
+  | "compiled_filter_invalid"
+  | "invalid_as_of_date"
+  | "invalid_filters"
+  | "strategy_requires_compatibility_review"
+  | "unsupported_filters_schema_version"
+  | "unsupported_mapping_contract";
+
+export type StrategyCrustdataCompilerError = Readonly<{
+  code: StrategyCrustdataCompilerErrorCode;
+  field: string | null;
+  filterId: string | null;
+  path: string | null;
+}>;
+
+export type CompileStrategyCrustdataFiltersCommand = Readonly<{
+  asOfDateUtc: string;
+  filters: StrategyFiltersV1 | StrategyFiltersV2;
+  mappingContractId: string;
+}>;
+
+export type StrategyCrustdataFilterExplanation = Readonly<{
+  boundaryDateUtc: string | null;
+  sourceField: StrategyFilterLeafV1["field"];
+  sourceKind: StrategyFilterLeafV1["kind"];
+  wireField: string;
+  wireOperator: string;
+}>;
+
+export type CompiledStrategyCrustdataFilters = Readonly<{
+  apiVersion: typeof strategyCrustdataApiVersion;
+  asOfDateUtc: string;
+  compilerId: StrategyCrustdataCompilerId;
+  explanationsByFilterId: Readonly<
+    Record<string, StrategyCrustdataFilterExplanation>
+  >;
+  filterHash: string;
+  mappingContractId: StrategyCrustdataMappingContractId;
+  wireFilter: StrategyCrustdataWireFilter;
+}>;
+
+export type CompileStrategyCrustdataFiltersResult =
+  | Readonly<{ ok: true; value: CompiledStrategyCrustdataFilters }>
+  | Readonly<{ error: StrategyCrustdataCompilerError; ok: false }>;
+
+export type BuildStrategyCrustdataSearchRequestCommand = Readonly<{
+  compiled: unknown;
+  excludedLinkedInProfileUrls: readonly string[];
+  maximumExclusions: number;
+  requestedBatchSize: number;
+}>;
+
+export type PreparedStrategyCrustdataSearchRequest = Readonly<{
+  apiVersion: typeof strategyCrustdataApiVersion;
+  asOfDateUtc: string;
+  compilerId: StrategyCrustdataCompilerId;
+  exclusionHash: string;
+  filterHash: string;
+  mappingContractId: StrategyCrustdataMappingContractId;
+  projectionHash: string;
+  request: SourcingCrustSearchRequest;
+  requestHash: string;
+  serializedRequestBytes: number;
+}>;
+
+export type BuildStrategyCrustdataSearchRequestErrorCode =
+  | "duplicate_exclusion"
+  | "exclusion_capacity_reached"
+  | "invalid_compiled_filter"
+  | "invalid_exclusion"
+  | "invalid_exclusion_limit"
+  | "invalid_requested_batch_size"
+  | "request_too_large";
+
+export type BuildStrategyCrustdataSearchRequestResult =
+  | Readonly<{ ok: true; value: PreparedStrategyCrustdataSearchRequest }>
+  | Readonly<{
+      error: Readonly<{ code: BuildStrategyCrustdataSearchRequestErrorCode }>;
+      ok: false;
+    }>;
+
+type CompiledWireLeaf = Readonly<{
+  field: string;
+  type: string;
+  value: unknown;
+}>;
+
+type CompiledWireNode =
+  | CompiledWireLeaf
+  | Readonly<{
+      conditions: readonly CompiledWireNode[];
+      op: "and" | "or";
+    }>;
+
+type CompiledPart = Readonly<{
+  explanations: readonly (readonly [
+    string,
+    StrategyCrustdataFilterExplanation,
+  ])[];
+  node: CompiledWireNode;
+}>;
+
+type CompilePartResult =
+  | Readonly<{ ok: true; value: CompiledPart }>
+  | Readonly<{ error: StrategyCrustdataCompilerError; ok: false }>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(
+  value: Record<string, unknown>,
+  expected: readonly string[],
+): boolean {
+  const keys = Object.keys(value).sort();
+  return (
+    keys.length === expected.length &&
+    [...expected]
+      .sort()
+      .every((expectedKey, index) => expectedKey === keys[index])
+  );
+}
+
+function freezeDeep<T>(value: T): T {
+  if (typeof value !== "object" || value === null || Object.isFrozen(value)) {
+    return value;
+  }
+  for (const child of Object.values(value as Record<string, unknown>)) {
+    freezeDeep(child);
+  }
+  return Object.freeze(value);
+}
+
+function compilerError(
+  code: StrategyCrustdataCompilerErrorCode,
+  details: Partial<Omit<StrategyCrustdataCompilerError, "code">> = {},
+): CompileStrategyCrustdataFiltersResult & { ok: false } {
+  return Object.freeze({
+    error: Object.freeze({
+      code,
+      field: details.field ?? null,
+      filterId: details.filterId ?? null,
+      path: details.path ?? null,
+    }),
+    ok: false as const,
+  });
+}
+
+function partError(
+  code: StrategyCrustdataCompilerErrorCode,
+  details: Partial<Omit<StrategyCrustdataCompilerError, "code">> = {},
+): CompilePartResult & { ok: false } {
+  return compilerError(code, details);
+}
+
+function buildError(
+  code: BuildStrategyCrustdataSearchRequestErrorCode,
+): BuildStrategyCrustdataSearchRequestResult & { ok: false } {
+  return Object.freeze({ error: Object.freeze({ code }), ok: false as const });
+}
+
+function isUtcCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !isoDatePattern.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return (
+    !Number.isNaN(parsed.valueOf()) &&
+    parsed.toISOString().slice(0, 10) === value
+  );
+}
+
+function daysInMonthUtc(year: number, month: number): number {
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  return (
+    [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1] ?? 0
+  );
+}
+
+function subtractClampedUtcMonths(asOfDateUtc: string, months: number): string {
+  const year = Number(asOfDateUtc.slice(0, 4));
+  const month = Number(asOfDateUtc.slice(5, 7));
+  const day = Number(asOfDateUtc.slice(8, 10));
+  const targetMonthIndex = year * 12 + month - 1 - months;
+  const targetYear = Math.floor(targetMonthIndex / 12);
+  const zeroBasedTargetMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const targetMonth = zeroBasedTargetMonth + 1;
+  const targetDay = Math.min(day, daysInMonthUtc(targetYear, targetMonth));
+  return `${String(targetYear).padStart(4, "0")}-${String(targetMonth).padStart(
+    2,
+    "0",
+  )}-${String(targetDay).padStart(2, "0")}`;
+}
+
+function explanation(
+  leaf: StrategyFilterLeafV1,
+  wireField: string,
+  wireOperator: string,
+  boundaryDateUtc: string | null = null,
+): StrategyCrustdataFilterExplanation {
+  return Object.freeze({
+    boundaryDateUtc,
+    sourceField: leaf.field,
+    sourceKind: leaf.kind,
+    wireField,
+    wireOperator,
+  });
+}
+
+function compileLeaf(
+  leaf: StrategyFilterLeafV1,
+  asOfDateUtc: string,
+  path: string,
+  supportsCurrentRoleDescription: boolean,
+): CompilePartResult {
+  let node: CompiledWireLeaf;
+  let detail: StrategyCrustdataFilterExplanation;
+  const capabilityMatrix = supportsCurrentRoleDescription
+    ? strategyCrustdataFilterCapabilityMatrixV2
+    : strategyCrustdataFilterCapabilityMatrix;
+  const mappingManifest = supportsCurrentRoleDescription
+    ? strategyCrustdataMappingManifestV2
+    : strategyCrustdataMappingManifest;
+
+  switch (leaf.kind) {
+    case "text": {
+      const capability = capabilityMatrix.text[leaf.field];
+      if (capability.execution !== "supported_by_published_registry") {
+        return partError("strategy_requires_compatibility_review", {
+          field: leaf.field,
+          filterId: leaf.id,
+          path,
+        });
+      }
+      const wireField = mappingManifest.text.fields[leaf.field];
+      const wireOperator =
+        leaf.polarity === "exclude"
+          ? mappingManifest.text.operators.exclude.phrase
+          : mappingManifest.text.operators.include[leaf.match];
+      node = Object.freeze({
+        field: wireField,
+        type: wireOperator,
+        value: leaf.value,
+      });
+      detail = explanation(leaf, wireField, wireOperator);
+      break;
+    }
+    case "set": {
+      const capability = capabilityMatrix.set[leaf.field];
+      if (capability.execution !== "supported_by_published_registry") {
+        return partError("strategy_requires_compatibility_review", {
+          field: leaf.field,
+          filterId: leaf.id,
+          path,
+        });
+      }
+      const wireField = mappingManifest.set.fields[leaf.field];
+      const wireOperator = mappingManifest.set.operators[leaf.polarity];
+      node = Object.freeze({
+        field: wireField,
+        type: wireOperator,
+        value: Object.freeze([...leaf.values]),
+      });
+      detail = explanation(leaf, wireField, wireOperator);
+      break;
+    }
+    case "integer_bound": {
+      const { path: wireField, operators } = mappingManifest.headcount;
+      const wireOperator = operators[leaf.comparison];
+      node = Object.freeze({
+        field: wireField,
+        type: wireOperator,
+        value: leaf.value,
+      });
+      detail = explanation(leaf, wireField, wireOperator);
+      break;
+    }
+    case "tenure_months": {
+      const { path: wireField, operators } = mappingManifest.tenureMonths;
+      const wireOperator = operators[leaf.comparison];
+      const boundaryDateUtc = subtractClampedUtcMonths(
+        asOfDateUtc,
+        leaf.months,
+      );
+      node = Object.freeze({
+        field: wireField,
+        type: wireOperator,
+        value: boundaryDateUtc,
+      });
+      detail = explanation(leaf, wireField, wireOperator, boundaryDateUtc);
+      break;
+    }
+    case "radius": {
+      const { path: wireField, operators, unit } = mappingManifest.radius;
+      const wireOperator = operators[leaf.relation];
+      const value =
+        leaf.center.kind === "label"
+          ? Object.freeze({
+              distance: leaf.radiusKm,
+              location: leaf.center.value,
+              unit,
+            })
+          : Object.freeze({
+              distance: leaf.radiusKm,
+              lat_lng: Object.freeze([
+                leaf.center.latitude,
+                leaf.center.longitude,
+              ] as const),
+              unit,
+            });
+      node = Object.freeze({ field: wireField, type: wireOperator, value });
+      detail = explanation(leaf, wireField, wireOperator);
+      break;
+    }
+    case "boolean": {
+      const {
+        path: wireField,
+        operator: wireOperator,
+        value,
+      } = mappingManifest.boolean;
+      node = Object.freeze({ field: wireField, type: wireOperator, value });
+      detail = explanation(leaf, wireField, wireOperator);
+      break;
+    }
+  }
+
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      explanations: Object.freeze([Object.freeze([leaf.id, detail] as const)]),
+      node,
+    }),
+  });
+}
+
+function compilePredicateGroup(
+  group: StrategyEmploymentPredicateGroupV1,
+  asOfDateUtc: string,
+  path: string,
+  supportsCurrentRoleDescription: boolean,
+): CompilePartResult {
+  const nodes: CompiledWireNode[] = [];
+  const explanations: (readonly [
+    string,
+    StrategyCrustdataFilterExplanation,
+  ])[] = [];
+  for (const [index, child] of group.children.entries()) {
+    const childPath = `${path}.children.${index}`;
+    const compiled =
+      "children" in child
+        ? compilePredicateGroup(
+            child,
+            asOfDateUtc,
+            childPath,
+            supportsCurrentRoleDescription,
+          )
+        : compileLeaf(
+            child,
+            asOfDateUtc,
+            childPath,
+            supportsCurrentRoleDescription,
+          );
+    if (!compiled.ok) return compiled;
+    nodes.push(compiled.value.node);
+    explanations.push(...compiled.value.explanations);
+  }
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      explanations: Object.freeze(explanations),
+      node: Object.freeze({
+        conditions: Object.freeze(nodes),
+        op: strategyCrustdataMappingManifest.groups[group.kind],
+      }),
+    }),
+  });
+}
+
+function compileDocumentGroup(
+  group: StrategyBooleanGroupV1,
+  asOfDateUtc: string,
+  path: string,
+  supportsCurrentRoleDescription: boolean,
+): CompilePartResult {
+  const nodes: CompiledWireNode[] = [];
+  const explanations: (readonly [
+    string,
+    StrategyCrustdataFilterExplanation,
+  ])[] = [];
+  for (const [index, child] of group.children.entries()) {
+    const childPath = `${path}.children.${index}`;
+    const compiled =
+      "children" in child
+        ? compileDocumentGroup(
+            child,
+            asOfDateUtc,
+            childPath,
+            supportsCurrentRoleDescription,
+          )
+        : child.kind === "same_employment"
+          ? compilePredicateGroup(
+              child.predicate,
+              asOfDateUtc,
+              `${childPath}.predicate`,
+              supportsCurrentRoleDescription,
+            )
+          : compileLeaf(
+              child,
+              asOfDateUtc,
+              childPath,
+              supportsCurrentRoleDescription,
+            );
+    if (!compiled.ok) return compiled;
+    nodes.push(compiled.value.node);
+    explanations.push(...compiled.value.explanations);
+  }
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      explanations: Object.freeze(explanations),
+      node: Object.freeze({
+        conditions: Object.freeze(nodes),
+        op: strategyCrustdataMappingManifest.groups[group.kind],
+      }),
+    }),
+  });
+}
+
+function compileHardConstraint(
+  constraint: StrategyHardConstraintV1,
+  asOfDateUtc: string,
+  path: string,
+  supportsCurrentRoleDescription: boolean,
+): CompilePartResult {
+  return constraint.kind === "same_employment_hard"
+    ? compilePredicateGroup(
+        constraint.predicate,
+        asOfDateUtc,
+        `${path}.predicate`,
+        supportsCurrentRoleDescription,
+      )
+    : compileLeaf(
+        constraint,
+        asOfDateUtc,
+        path,
+        supportsCurrentRoleDescription,
+      );
+}
+
+function canonicalFilterHashInput(
+  asOfDateUtc: string,
+  wireFilter: StrategyCrustdataWireFilter,
+  compilerId: StrategyCrustdataCompilerId,
+  mappingContractId: StrategyCrustdataMappingContractId,
+): string {
+  return canonicalStrategyJson({
+    apiVersion: strategyCrustdataApiVersion,
+    asOfDateUtc,
+    compilerId,
+    mappingContractId,
+    wireFilter,
+  });
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/** Compile one reviewed, exactly paired Strategy Filters document without effects or clocks. */
+export async function compileStrategyCrustdataFilters(
+  command: CompileStrategyCrustdataFiltersCommand,
+): Promise<CompileStrategyCrustdataFiltersResult> {
+  if (
+    !isRecord(command) ||
+    !hasExactKeys(command, ["asOfDateUtc", "filters", "mappingContractId"])
+  ) {
+    return compilerError("invalid_filters", { path: "command" });
+  }
+  if (!isUtcCalendarDate(command.asOfDateUtc)) {
+    return compilerError("invalid_as_of_date", { path: "asOfDateUtc" });
+  }
+  if (
+    !isRecord(command.filters) ||
+    (command.filters.schemaVersion !== 1 && command.filters.schemaVersion !== 2)
+  ) {
+    return compilerError("unsupported_filters_schema_version", {
+      path: "filters.schemaVersion",
+    });
+  }
+  const pair = strategyCrustdataContractPairSchema.safeParse({
+    filtersSchemaVersion: command.filters.schemaVersion,
+    mappingContractId: command.mappingContractId,
+  });
+  if (!pair.success) {
+    return compilerError("unsupported_mapping_contract", {
+      path: "mappingContractId",
+    });
+  }
+  const isV2 = pair.data.filtersSchemaVersion === 2;
+  const compilerId = isV2
+    ? strategyCrustdataCompilerIdV2
+    : strategyCrustdataCompilerId;
+  const normalized = isV2
+    ? normalizeStrategyFiltersV2(command.filters)
+    : normalizeStrategyFiltersV1(command.filters);
+  if (!normalized.ok) {
+    return compilerError("invalid_filters", { path: normalized.error.path });
+  }
+
+  const root = compileDocumentGroup(
+    normalized.value.root as unknown as StrategyBooleanGroupV1,
+    command.asOfDateUtc,
+    "filters.root",
+    isV2,
+  );
+  if (!root.ok) return root;
+  const nodes: CompiledWireNode[] = [root.value.node];
+  const explanationEntries = [...root.value.explanations];
+  for (const [
+    index,
+    constraint,
+  ] of normalized.value.hardConstraints.entries()) {
+    const compiled = compileHardConstraint(
+      constraint as unknown as StrategyHardConstraintV1,
+      command.asOfDateUtc,
+      `filters.hardConstraints.${index}`,
+      isV2,
+    );
+    if (!compiled.ok) return compiled;
+    nodes.push(compiled.value.node);
+    explanationEntries.push(...compiled.value.explanations);
+  }
+
+  const parsedWire = strategyCrustdataWireFilterSchema.safeParse({
+    conditions: nodes,
+    op: "and",
+  });
+  if (!parsedWire.success) {
+    return compilerError("compiled_filter_invalid", { path: "wireFilter" });
+  }
+  const wireFilter = freezeDeep(parsedWire.data);
+  const explanationsByFilterId = freezeDeep(
+    Object.fromEntries(explanationEntries),
+  );
+  const asOfDateUtc = command.asOfDateUtc;
+  const mappingContractId = pair.data.mappingContractId;
+  const filterHashInput = canonicalFilterHashInput(
+    asOfDateUtc,
+    wireFilter,
+    compilerId,
+    mappingContractId,
+  );
+  const filterHash = await sha256(filterHashInput);
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      apiVersion: strategyCrustdataApiVersion,
+      asOfDateUtc,
+      compilerId,
+      explanationsByFilterId,
+      filterHash,
+      mappingContractId,
+      wireFilter,
+    }),
+  });
+}
+
+function compareUtf8(left: string, right: string): number {
+  const encoder = new TextEncoder();
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  const sharedLength = Math.min(leftBytes.length, rightBytes.length);
+  for (let index = 0; index < sharedLength; index += 1) {
+    const difference = (leftBytes[index] ?? 0) - (rightBytes[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return leftBytes.length - rightBytes.length;
+}
+
+function canonicalizeLinkedInProfileUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2_048) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    (parsed.hostname !== "linkedin.com" &&
+      parsed.hostname !== "www.linkedin.com") ||
+    parsed.port !== "" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== "" ||
+    !canonicalLinkedInPathPattern.test(parsed.pathname)
+  ) {
+    return null;
+  }
+  const normalized = normalizeSuppressionLinkedInUrl(value);
+  if (!normalized.ok) return null;
+  const slug = normalized.value.normalizedValue.slice(
+    "linkedin.com/in/".length,
+  );
+  const canonical = `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
+  return canonical.length <= 2_048 ? canonical : null;
+}
+
+function parseCompiled(
+  value: unknown,
+): CompiledStrategyCrustdataFilters | null {
+  if (
+    !isRecord(value) ||
+    !hasExactKeys(value, [
+      "apiVersion",
+      "asOfDateUtc",
+      "compilerId",
+      "explanationsByFilterId",
+      "filterHash",
+      "mappingContractId",
+      "wireFilter",
+    ]) ||
+    value.apiVersion !== strategyCrustdataApiVersion ||
+    !isUtcCalendarDate(value.asOfDateUtc) ||
+    typeof value.filterHash !== "string" ||
+    !checksumPattern.test(value.filterHash) ||
+    !isRecord(value.explanationsByFilterId)
+  ) {
+    return null;
+  }
+  const pair =
+    value.compilerId === strategyCrustdataCompilerId &&
+    value.mappingContractId === strategyCrustdataMappingContractId
+      ? Object.freeze({
+          compilerId: strategyCrustdataCompilerId,
+          mappingContractId: strategyCrustdataMappingContractId,
+        })
+      : value.compilerId === strategyCrustdataCompilerIdV2 &&
+          value.mappingContractId === strategyCrustdataMappingContractIdV2
+        ? Object.freeze({
+            compilerId: strategyCrustdataCompilerIdV2,
+            mappingContractId: strategyCrustdataMappingContractIdV2,
+          })
+        : null;
+  if (pair === null) return null;
+  const parsedWire = strategyCrustdataWireFilterSchema.safeParse(
+    value.wireFilter,
+  );
+  if (!parsedWire.success) return null;
+  return freezeDeep({
+    apiVersion: strategyCrustdataApiVersion,
+    asOfDateUtc: value.asOfDateUtc,
+    compilerId: pair.compilerId,
+    explanationsByFilterId: { ...value.explanationsByFilterId } as Readonly<
+      Record<string, StrategyCrustdataFilterExplanation>
+    >,
+    filterHash: value.filterHash,
+    mappingContractId: pair.mappingContractId,
+    wireFilter: parsedWire.data,
+  });
+}
+
+/** Add only the bounded, deterministic run-specific Search request fields. */
+export async function buildStrategyCrustdataSearchRequest(
+  command: BuildStrategyCrustdataSearchRequestCommand,
+): Promise<BuildStrategyCrustdataSearchRequestResult> {
+  if (
+    !isRecord(command) ||
+    !hasExactKeys(command, [
+      "compiled",
+      "excludedLinkedInProfileUrls",
+      "maximumExclusions",
+      "requestedBatchSize",
+    ])
+  ) {
+    return buildError("invalid_compiled_filter");
+  }
+  const compiled = parseCompiled(command.compiled);
+  if (compiled === null) return buildError("invalid_compiled_filter");
+  if (
+    !Number.isSafeInteger(command.requestedBatchSize) ||
+    command.requestedBatchSize < 100 ||
+    command.requestedBatchSize > 500
+  ) {
+    return buildError("invalid_requested_batch_size");
+  }
+  if (
+    !Number.isSafeInteger(command.maximumExclusions) ||
+    command.maximumExclusions < 0 ||
+    command.maximumExclusions > provenaExclusionMaximum
+  ) {
+    return buildError("invalid_exclusion_limit");
+  }
+  if (!Array.isArray(command.excludedLinkedInProfileUrls)) {
+    return buildError("invalid_exclusion");
+  }
+
+  const exclusions: string[] = [];
+  const seen = new Set<string>();
+  for (const candidate of command.excludedLinkedInProfileUrls) {
+    const canonical = canonicalizeLinkedInProfileUrl(candidate);
+    if (canonical === null) return buildError("invalid_exclusion");
+    if (seen.has(canonical)) return buildError("duplicate_exclusion");
+    seen.add(canonical);
+    exclusions.push(canonical);
+  }
+  if (exclusions.length > command.maximumExclusions) {
+    return buildError("exclusion_capacity_reached");
+  }
+  exclusions.sort(compareUtf8);
+
+  const requestCandidate = {
+    fields: [...sourcingProfessionalSearchProjectionV1],
+    filters: compiled.wireFilter,
+    limit: command.requestedBatchSize,
+    ...(exclusions.length === 0
+      ? {}
+      : { post_processing: { exclude_profiles: exclusions } }),
+    sorts: [{ field: "crustdata_person_id", order: "asc" }],
+  };
+  const parsedRequest =
+    sourcingCrustSearchRequestSchema.safeParse(requestCandidate);
+  if (!parsedRequest.success) return buildError("invalid_exclusion");
+  const request = freezeDeep(parsedRequest.data);
+  const serializedRequest = canonicalStrategyJson(request);
+  const serializedRequestBytes = new TextEncoder().encode(
+    serializedRequest,
+  ).byteLength;
+  if (serializedRequestBytes > requestBytesMaximum) {
+    return buildError("request_too_large");
+  }
+
+  // Both canonical payloads are captured before the first await so caller
+  // mutation cannot change either identity while WebCrypto yields.
+  const expectedFilterHashInput = canonicalFilterHashInput(
+    compiled.asOfDateUtc,
+    compiled.wireFilter,
+    compiled.compilerId,
+    compiled.mappingContractId,
+  );
+  const requestHashInput = canonicalStrategyJson({
+    apiVersion: strategyCrustdataApiVersion,
+    compilerId: compiled.compilerId,
+    mappingContractId: compiled.mappingContractId,
+    request,
+  });
+  const projectionHashInput = canonicalStrategyJson({
+    apiVersion: strategyCrustdataApiVersion,
+    fields: request.fields,
+  });
+  const exclusionHashInput = canonicalStrategyJson({
+    excludedLinkedInProfileUrls: exclusions,
+    schemaVersion: 1,
+  });
+  const [expectedFilterHash, requestHash, projectionHash, exclusionHash] =
+    await Promise.all([
+      sha256(expectedFilterHashInput),
+      sha256(requestHashInput),
+      sha256(projectionHashInput),
+      sha256(exclusionHashInput),
+    ]);
+  if (expectedFilterHash !== compiled.filterHash) {
+    return buildError("invalid_compiled_filter");
+  }
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      apiVersion: strategyCrustdataApiVersion,
+      asOfDateUtc: compiled.asOfDateUtc,
+      compilerId: compiled.compilerId,
+      exclusionHash,
+      filterHash: compiled.filterHash,
+      mappingContractId: compiled.mappingContractId,
+      projectionHash,
+      request,
+      requestHash,
+      serializedRequestBytes,
+    }),
+  });
+}

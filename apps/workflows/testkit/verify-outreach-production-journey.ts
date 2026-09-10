@@ -20,10 +20,8 @@ import {
   sendingReleaseStoreFor,
   type Database,
 } from "@provena/database";
-import {
-  FakeContactEnrichmentDiscovery,
-  FakeContactEnrichmentProvider,
-} from "@provena/testkit";
+import { FakeContactEnrichmentProvider } from "@provena/testkit";
+import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
@@ -497,31 +495,9 @@ async function seed(owner: Client, f: Fixture): Promise<HarnessTime> {
 }
 
 function enrichmentDiscovery() {
-  const provider = new FakeContactEnrichmentDiscovery();
-  provider.respondWith("permissions", {
-    kind: "response",
-    status: 200,
-    body: {
-      api_version: "2025-11-01",
-      token_limit_rpm: null,
-      endpoints: [
-        {
-          path: "/person/contact/enrich",
-          category: "Person",
-          status: "enabled",
-          effective_rate_limit_rpm: null,
-          fields: {
-            enabled: [
-              "contact.personal_emails.email",
-              "contact.personal_emails.status",
-            ],
-            disabled: [],
-          },
-        },
-      ],
-    },
-  });
-  return provider;
+  // The shared account fake carries Search, Profile and Contact capability
+  // truth through the current production parser without making a request.
+  return new FakeCrustCapabilityDiscovery();
 }
 
 function enrichmentProvider(f: Fixture) {

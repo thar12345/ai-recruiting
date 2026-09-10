@@ -2,6 +2,7 @@ import type { RoleLifecycleStatus } from "./role-dashboard.ts";
 
 export const strategyContentSchemaVersion = 2 as const;
 export const strategyFiltersSchemaVersion = 1 as const;
+export const strategyFiltersSchemaVersionV2 = 2 as const;
 export const strategyCriteriaSchemaVersion = 1 as const;
 export const strategyGroundingSchemaVersion = 1 as const;
 export const strategyProposalSchemaVersion = 1 as const;
@@ -15,6 +16,8 @@ export const strategyDirectEditKinds = Object.freeze([
 
 export const strategyDirectEditReasonSourceKey =
   "strategy_direct_edit_reason" as const;
+export const strategyExpansionReasonSourceKey =
+  "strategy_expansion_confirmation_reason" as const;
 
 export const strategyAgentInputMaximumUtf8Bytes = 900_000 as const;
 export const strategyAgentInputMaximumCodePoints = 250_000 as const;
@@ -88,7 +91,15 @@ export const strategyEmploymentFields = Object.freeze([
 
 export type StrategyEmploymentFieldV1 =
   (typeof strategyEmploymentFields)[number];
+export const strategyEmploymentFieldsV2 = Object.freeze([
+  ...strategyEmploymentFields,
+  "current_role_description",
+] as const);
+
+export type StrategyEmploymentFieldV2 =
+  (typeof strategyEmploymentFieldsV2)[number];
 export type StrategyEmploymentScopeV1 = "any" | "current" | "past";
+export type StrategyEmploymentScopeV2 = StrategyEmploymentScopeV1;
 
 export type StrategyTextFilterLeafV1 = Readonly<{
   field: StrategyTextFieldV1;
@@ -209,6 +220,68 @@ export type StrategyFiltersV1 = Readonly<{
   schemaVersion: 1;
 }>;
 
+export type StrategyFilterLeafV2 = StrategyFilterLeafV1;
+
+type EmploymentTextFieldV2 = Extract<
+  StrategyTextFieldV1,
+  "any_title" | "current_role_description" | "current_title" | "past_title"
+>;
+type EmploymentSetFieldV2 = Extract<
+  StrategySetFieldV1,
+  StrategyEmploymentFieldV2
+>;
+
+export type StrategyEmploymentFilterLeafV2 =
+  | (Omit<StrategyTextFilterLeafV1, "field"> &
+      Readonly<{ field: EmploymentTextFieldV2 }>)
+  | (Omit<StrategySetFilterLeafV1, "field"> &
+      Readonly<{ field: EmploymentSetFieldV2 }>)
+  | StrategyBooleanFilterLeafV1
+  | StrategyIntegerBoundFilterLeafV1
+  | StrategyTenureFilterLeafV1;
+
+export type StrategyEmploymentPredicateGroupV2 = Readonly<{
+  children: readonly (
+    StrategyEmploymentFilterLeafV2 | StrategyEmploymentPredicateGroupV2
+  )[];
+  id: FilterKey;
+  kind: "all" | "any";
+}>;
+
+export type StrategySameEmploymentGroupV2 = Readonly<{
+  id: FilterKey;
+  kind: "same_employment";
+  predicate: StrategyEmploymentPredicateGroupV2;
+  scope: StrategyEmploymentScopeV2;
+}>;
+
+export type StrategyBooleanGroupV2 = Readonly<{
+  children: readonly (
+    | StrategyBooleanGroupV2
+    | StrategyFilterLeafV2
+    | StrategySameEmploymentGroupV2
+  )[];
+  id: FilterKey;
+  kind: "all" | "any";
+}>;
+
+export type StrategySameEmploymentHardConstraintV2 = Readonly<{
+  hardLeafIds: readonly FilterKey[];
+  id: FilterKey;
+  kind: "same_employment_hard";
+  predicate: StrategyEmploymentPredicateGroupV2;
+  scope: StrategyEmploymentScopeV2;
+}>;
+
+export type StrategyHardConstraintV2 =
+  StrategyFilterLeafV2 | StrategySameEmploymentHardConstraintV2;
+
+export type StrategyFiltersV2 = Readonly<{
+  hardConstraints: readonly StrategyHardConstraintV2[];
+  root: StrategyBooleanGroupV2;
+  schemaVersion: 2;
+}>;
+
 export type StrategyCriterionEffectV1 = "hard_exclude" | "penalty" | "positive";
 export type StrategyCriterionMagnitudeV1 = 1 | 2 | 3;
 export type StrategyCriterionWeightLabelV1 =
@@ -235,6 +308,11 @@ export type StrategyContentV1 = Readonly<{
   filters: StrategyFiltersV1;
 }>;
 
+export type StrategyContentV2 = Readonly<{
+  criteria: StrategyCriteriaV1;
+  filters: StrategyFiltersV2;
+}>;
+
 export type StrategyDirectEditV1 =
   | Readonly<{
       changeKind: "filters";
@@ -250,6 +328,25 @@ export type StrategyDirectEditV1 =
       changeKind: "hard_exclusion_bundle";
       criteria: StrategyCriteriaV1;
       filters: StrategyFiltersV1;
+      schemaVersion: 1;
+    }>;
+
+/** The edit envelope stays at V1; only its nested Filters contract advances. */
+export type StrategyDirectEditV2 =
+  | Readonly<{
+      changeKind: "filters";
+      filters: StrategyFiltersV2;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      changeKind: "criteria";
+      criteria: StrategyCriteriaV1;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      changeKind: "hard_exclusion_bundle";
+      criteria: StrategyCriteriaV1;
+      filters: StrategyFiltersV2;
       schemaVersion: 1;
     }>;
 
@@ -274,7 +371,12 @@ export type StrategyGroundingManifestV1 = Readonly<{
 }>;
 
 export type StrategyCreationChannel =
-  "agent_confirmed" | "brain_generation" | "direct_edit";
+  | "agent_confirmed"
+  | "brain_generation"
+  | "compatibility_review"
+  | "direct_edit"
+  | "expansion_confirmed"
+  | "feedback_confirmed";
 
 export type StrategyValidationErrorCode =
   | "strategy_agent_history_invalid"
@@ -1050,7 +1152,143 @@ export function normalizeStrategyFiltersV1(
   );
 }
 
-function logicalHardLeafIds(filters: StrategyFiltersV1): readonly FilterKey[] {
+function translateDescriptionEmploymentForV1(
+  input: unknown,
+  descriptionLeafIds: Set<string>,
+): unknown {
+  if (Array.isArray(input)) {
+    return input.map((child) =>
+      translateDescriptionEmploymentForV1(child, descriptionLeafIds),
+    );
+  }
+  if (!isRecord(input)) return input;
+  const translated = Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [
+      key,
+      translateDescriptionEmploymentForV1(value, descriptionLeafIds),
+    ]),
+  );
+  if (
+    input.kind === "text" &&
+    input.field === "current_role_description" &&
+    typeof input.id === "string"
+  ) {
+    descriptionLeafIds.add(input.id);
+    translated.field = "current_title";
+  }
+  return translated;
+}
+
+function restoreDescriptionLeafV2(
+  leaf: StrategyFilterLeafV1,
+  descriptionLeafIds: ReadonlySet<string>,
+): StrategyFilterLeafV2 {
+  return leaf.kind === "text" && descriptionLeafIds.has(leaf.id)
+    ? Object.freeze({ ...leaf, field: "current_role_description" as const })
+    : leaf;
+}
+
+function restoreDescriptionPredicateV2(
+  group: StrategyEmploymentPredicateGroupV1,
+  descriptionLeafIds: ReadonlySet<string>,
+): StrategyEmploymentPredicateGroupV2 {
+  return Object.freeze({
+    children: Object.freeze(
+      group.children.map((child) =>
+        "children" in child
+          ? restoreDescriptionPredicateV2(child, descriptionLeafIds)
+          : (restoreDescriptionLeafV2(
+              child,
+              descriptionLeafIds,
+            ) as StrategyEmploymentFilterLeafV2),
+      ),
+    ),
+    id: group.id,
+    kind: group.kind,
+  });
+}
+
+function restoreDescriptionDocumentV2(
+  group: StrategyBooleanGroupV1,
+  descriptionLeafIds: ReadonlySet<string>,
+): StrategyBooleanGroupV2 {
+  return Object.freeze({
+    children: Object.freeze(
+      group.children.map((child) => {
+        if ("children" in child) {
+          return restoreDescriptionDocumentV2(child, descriptionLeafIds);
+        }
+        if (child.kind === "same_employment") {
+          return Object.freeze({
+            id: child.id,
+            kind: child.kind,
+            predicate: restoreDescriptionPredicateV2(
+              child.predicate,
+              descriptionLeafIds,
+            ),
+            scope: child.scope,
+          });
+        }
+        return restoreDescriptionLeafV2(child, descriptionLeafIds);
+      }),
+    ),
+    id: group.id,
+    kind: group.kind,
+  });
+}
+
+/**
+ * Normalize Filters V2. Its sole semantic delta is that current-role
+ * description participates in the same current-employment correlation rules
+ * as title, company, headcount, tenure and primary-role predicates.
+ */
+export function normalizeStrategyFiltersV2(
+  input: unknown,
+): StrategyValidationResult<StrategyFiltersV2> {
+  if (
+    !isRecord(input) ||
+    !hasExactKeys(input, ["schemaVersion", "root", "hardConstraints"]) ||
+    input.schemaVersion !== strategyFiltersSchemaVersionV2
+  ) {
+    return invalid("strategy_filters_invalid", "filters");
+  }
+  const descriptionLeafIds = new Set<string>();
+  const translated = translateDescriptionEmploymentForV1(
+    { ...input, schemaVersion: strategyFiltersSchemaVersion },
+    descriptionLeafIds,
+  );
+  const normalized = normalizeStrategyFiltersV1(translated);
+  if (!normalized.ok) return normalized;
+  return valid(
+    Object.freeze({
+      hardConstraints: Object.freeze(
+        normalized.value.hardConstraints.map((constraint) =>
+          constraint.kind === "same_employment_hard"
+            ? Object.freeze({
+                hardLeafIds: constraint.hardLeafIds,
+                id: constraint.id,
+                kind: constraint.kind,
+                predicate: restoreDescriptionPredicateV2(
+                  constraint.predicate,
+                  descriptionLeafIds,
+                ),
+                scope: constraint.scope,
+              })
+            : restoreDescriptionLeafV2(constraint, descriptionLeafIds),
+        ),
+      ),
+      root: restoreDescriptionDocumentV2(
+        normalized.value.root,
+        descriptionLeafIds,
+      ),
+      schemaVersion: strategyFiltersSchemaVersionV2,
+    }),
+  );
+}
+
+function logicalHardLeafIds(
+  filters: StrategyFiltersV1 | StrategyFiltersV2,
+): readonly FilterKey[] {
   return filters.hardConstraints.flatMap((clause) =>
     clause.kind === "same_employment_hard" ? clause.hardLeafIds : [clause.id],
   );
@@ -1068,7 +1306,7 @@ export function deriveStrategyWeightLabel(
 /** Normalize Criteria and prove its hard-exclusion partition against Filters. */
 export function normalizeStrategyCriteriaV1(
   input: unknown,
-  filters: StrategyFiltersV1,
+  filters: StrategyFiltersV1 | StrategyFiltersV2,
 ): StrategyValidationResult<StrategyCriteriaV1> {
   if (
     !isRecord(input) ||
@@ -1225,23 +1463,51 @@ export function normalizeStrategyContentV1(
   );
 }
 
-function strategyItemOrder(content: StrategyContentV1): readonly Readonly<{
+/** Normalize complete Strategy content carrying the Filters V2 contract. */
+export function normalizeStrategyContentV2(
+  input: unknown,
+): StrategyValidationResult<StrategyContentV2> {
+  if (!isRecord(input) || !hasExactKeys(input, ["filters", "criteria"])) {
+    return invalid("strategy_content_invalid", "content");
+  }
+  const filters = normalizeStrategyFiltersV2(input.filters);
+  if (!filters.ok) return filters;
+  const criteria = normalizeStrategyCriteriaV1(input.criteria, filters.value);
+  if (!criteria.ok) return criteria;
+  return valid(
+    Object.freeze({ criteria: criteria.value, filters: filters.value }),
+  );
+}
+
+function strategyItemOrder(
+  content: StrategyContentV1 | StrategyContentV2,
+): readonly Readonly<{
   block: StrategyContentBlock;
   itemKey: string;
 }>[] {
-  const filterLeaves: StrategyFilterLeafV1[] = [
-    ...collectLeavesFromDocument(content.filters.root),
-  ];
-  for (const clause of content.filters.hardConstraints) {
-    if (clause.kind === "same_employment_hard") {
-      filterLeaves.push(...collectLeavesFromPredicate(clause.predicate));
-    } else {
-      filterLeaves.push(clause);
+  const filterKeys: Readonly<{
+    block: "filters";
+    itemKey: string;
+  }>[] = [];
+  const visit = (value: unknown): void => {
+    if (!isRecord(value)) return;
+    if (
+      typeof value.kind === "string" &&
+      !["all", "any", "same_employment", "same_employment_hard"].includes(
+        value.kind,
+      ) &&
+      typeof value.id === "string"
+    ) {
+      filterKeys.push(
+        Object.freeze({ block: "filters" as const, itemKey: value.id }),
+      );
+      return;
     }
-  }
-  const filterKeys = filterLeaves.map((leaf) =>
-    Object.freeze({ block: "filters" as const, itemKey: leaf.id }),
-  );
+    if (Array.isArray(value.children)) value.children.forEach(visit);
+    if (isRecord(value.predicate)) visit(value.predicate);
+  };
+  visit(content.filters.root);
+  content.filters.hardConstraints.forEach(visit);
   const criterionKeys = content.criteria.items.map((item) =>
     Object.freeze({ block: "criteria" as const, itemKey: item.id }),
   );
@@ -1259,9 +1525,9 @@ function strategyItemOrder(content: StrategyContentV1): readonly Readonly<{
  * Validate complete, ordered lineage. Generation may cite only either Brain;
  * human channels can additionally cite their exact normalized reason/message.
  */
-export function normalizeStrategyGroundingManifestV1(
+function normalizeStrategyGroundingManifest(
   input: unknown,
-  content: StrategyContentV1,
+  content: StrategyContentV1 | StrategyContentV2,
   creationChannel?: StrategyCreationChannel,
 ): StrategyValidationResult<StrategyGroundingManifestV1> {
   if (
@@ -1365,6 +1631,22 @@ export function normalizeStrategyGroundingManifestV1(
   );
 }
 
+export function normalizeStrategyGroundingManifestV1(
+  input: unknown,
+  content: StrategyContentV1,
+  creationChannel?: StrategyCreationChannel,
+): StrategyValidationResult<StrategyGroundingManifestV1> {
+  return normalizeStrategyGroundingManifest(input, content, creationChannel);
+}
+
+export function normalizeStrategyGroundingManifestV2(
+  input: unknown,
+  content: StrategyContentV2,
+  creationChannel?: StrategyCreationChannel,
+): StrategyValidationResult<StrategyGroundingManifestV1> {
+  return normalizeStrategyGroundingManifest(input, content, creationChannel);
+}
+
 function canonicalJsonValue(value: unknown): string {
   if (value === null || typeof value === "boolean")
     return JSON.stringify(value);
@@ -1413,6 +1695,20 @@ export function canonicalStrategyContentJson(
   });
 }
 
+/** Stable JSON for Strategy content carrying Filters V2. */
+export function canonicalStrategyContentJsonV2(
+  content: StrategyContentV2,
+  mappingContractId: string,
+): string {
+  const normalized = normalizeStrategyContentV2(content);
+  if (!normalized.ok) throw new TypeError(normalized.error.code);
+  return canonicalJsonValue({
+    content: normalized.value,
+    mappingContractId: normalizeMappingContractId(mappingContractId),
+    schemaVersion: strategyContentSchemaVersion,
+  });
+}
+
 /** Stable JSON for the ordered leaf/item lineage manifest. */
 export function canonicalStrategyGroundingJson(
   grounding: StrategyGroundingManifestV1,
@@ -1439,6 +1735,13 @@ export async function checksumStrategyContentV1(
   mappingContractId: string,
 ): Promise<string> {
   return sha256Hex(canonicalStrategyContentJson(content, mappingContractId));
+}
+
+export async function checksumStrategyContentV2(
+  content: StrategyContentV2,
+  mappingContractId: string,
+): Promise<string> {
+  return sha256Hex(canonicalStrategyContentJsonV2(content, mappingContractId));
 }
 
 export async function checksumStrategyGroundingV1(
@@ -1570,6 +1873,25 @@ export function renderStrategyFiltersV1(filters: StrategyFiltersV1): string {
   return lines.join("\n");
 }
 
+export function renderStrategyFiltersV2(filters: StrategyFiltersV2): string {
+  const normalized = normalizeStrategyFiltersV2(filters);
+  if (!normalized.ok) throw new TypeError(normalized.error.code);
+  const root = normalized.value.root as unknown as StrategyBooleanGroupV1;
+  const lines = [`Targeting: ${renderDocumentGroup(root)}`];
+  for (const clause of normalized.value.hardConstraints) {
+    lines.push(
+      `Hard constraint: ${
+        clause.kind === "same_employment_hard"
+          ? `same ${clause.scope} employment ${renderPredicate(
+              clause.predicate as unknown as StrategyEmploymentPredicateGroupV1,
+            )} [hard: ${clause.hardLeafIds.join(", ")}]`
+          : renderLeaf(clause)
+      }`,
+    );
+  }
+  return lines.join("\n");
+}
+
 export function renderStrategyCriteriaV1(criteria: StrategyCriteriaV1): string {
   return criteria.items
     .map((item) => {
@@ -1601,12 +1923,66 @@ export type StrategyContentComparison =
       normalizedContent: StrategyContentV1;
     }>;
 
+export type StrategyContentComparisonV2 =
+  | Readonly<{
+      changedBlocks: readonly [];
+      kind: "no_change";
+      normalizedContent: StrategyContentV2;
+    }>
+  | Readonly<{
+      changedBlocks: readonly StrategyContentBlock[];
+      diffs: readonly StrategyBlockDiffV1[];
+      kind: "changed";
+      normalizedContent: StrategyContentV2;
+    }>;
+
 export function compareStrategyContentV1(
   current: StrategyContentV1,
   proposed: unknown,
 ): StrategyValidationResult<StrategyContentComparison> {
   const normalizedCurrent = normalizeStrategyContentV1(current);
   const normalizedProposed = normalizeStrategyContentV1(proposed);
+  if (!normalizedCurrent.ok) return normalizedCurrent;
+  if (!normalizedProposed.ok) return normalizedProposed;
+  const diffs: StrategyBlockDiffV1[] = [];
+  for (const block of strategyContentBlocks) {
+    const beforeCanonicalJson = canonicalJsonValue(
+      normalizedCurrent.value[block],
+    );
+    const afterCanonicalJson = canonicalJsonValue(
+      normalizedProposed.value[block],
+    );
+    if (beforeCanonicalJson !== afterCanonicalJson) {
+      diffs.push(
+        Object.freeze({ afterCanonicalJson, beforeCanonicalJson, block }),
+      );
+    }
+  }
+  if (diffs.length === 0) {
+    return valid(
+      Object.freeze({
+        changedBlocks: Object.freeze([] as const),
+        kind: "no_change" as const,
+        normalizedContent: normalizedProposed.value,
+      }),
+    );
+  }
+  return valid(
+    Object.freeze({
+      changedBlocks: Object.freeze(diffs.map((diff) => diff.block)),
+      diffs: Object.freeze(diffs),
+      kind: "changed" as const,
+      normalizedContent: normalizedProposed.value,
+    }),
+  );
+}
+
+export function compareStrategyContentV2(
+  current: StrategyContentV2,
+  proposed: unknown,
+): StrategyValidationResult<StrategyContentComparisonV2> {
+  const normalizedCurrent = normalizeStrategyContentV2(current);
+  const normalizedProposed = normalizeStrategyContentV2(proposed);
   if (!normalizedCurrent.ok) return normalizedCurrent;
   if (!normalizedProposed.ok) return normalizedProposed;
   const diffs: StrategyBlockDiffV1[] = [];
@@ -1980,13 +2356,14 @@ export function evaluateStrategyDirectEditV1(
 }
 
 function strategyContentItems(
-  content: StrategyContentV1,
+  content: StrategyContentV1 | StrategyContentV2,
 ): ReadonlyMap<string, unknown> {
   const items = new Map<string, unknown>();
-  for (const leaf of collectLeavesFromDocument(content.filters.root)) {
+  const filters = content.filters as StrategyFiltersV1;
+  for (const leaf of collectLeavesFromDocument(filters.root)) {
     items.set(`filters\u0000${leaf.id}`, leaf);
   }
-  for (const constraint of content.filters.hardConstraints) {
+  for (const constraint of filters.hardConstraints) {
     if (constraint.kind === "same_employment_hard") {
       for (const leaf of collectLeavesFromPredicate(constraint.predicate)) {
         items.set(`filters\u0000${leaf.id}`, leaf);
@@ -2019,25 +2396,35 @@ export async function checksumStrategyAgentMemberMessage(
 
 async function deriveStrategyHumanGroundingV1(
   input: Readonly<{
-    baseContent: StrategyContentV1;
+    baseContent: StrategyContentV1 | StrategyContentV2;
     baseGrounding: StrategyGroundingManifestV1;
-    editedContent: StrategyContentV1;
+    editedContent: StrategyContentV1 | StrategyContentV2;
     reason: unknown;
   }>,
   source: Readonly<{
-    creationChannel: "agent_confirmed" | "direct_edit";
+    creationChannel: "agent_confirmed" | "direct_edit" | "expansion_confirmed";
     sourceKey: string;
     sourceKind: "human_reason" | "member_message";
   }>,
 ): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
-  const base = normalizeStrategyContentV1(input.baseContent);
+  const usesV2 = input.baseContent.filters.schemaVersion === 2;
+  const base = usesV2
+    ? normalizeStrategyContentV2(input.baseContent)
+    : normalizeStrategyContentV1(input.baseContent);
   if (!base.ok) return base;
-  const edited = normalizeStrategyContentV1(input.editedContent);
+  const edited = usesV2
+    ? normalizeStrategyContentV2(input.editedContent)
+    : normalizeStrategyContentV1(input.editedContent);
   if (!edited.ok) return edited;
-  const grounding = normalizeStrategyGroundingManifestV1(
-    input.baseGrounding,
-    base.value,
-  );
+  const grounding = usesV2
+    ? normalizeStrategyGroundingManifestV2(
+        input.baseGrounding,
+        base.value as StrategyContentV2,
+      )
+    : normalizeStrategyGroundingManifestV1(
+        input.baseGrounding,
+        base.value as StrategyContentV1,
+      );
   if (!grounding.ok) return grounding;
   const reason = normalizeStrategyReason(input.reason);
   if (reason === null) return invalid("strategy_reason_invalid", "reason");
@@ -2074,14 +2461,21 @@ async function deriveStrategyHumanGroundingV1(
         ]),
     });
   });
-  return normalizeStrategyGroundingManifestV1(
-    Object.freeze({
-      entries: Object.freeze(entries),
-      schemaVersion: strategyGroundingSchemaVersion,
-    }),
-    edited.value,
-    source.creationChannel,
-  );
+  const manifest = Object.freeze({
+    entries: Object.freeze(entries),
+    schemaVersion: strategyGroundingSchemaVersion,
+  });
+  return usesV2
+    ? normalizeStrategyGroundingManifestV2(
+        manifest,
+        edited.value as StrategyContentV2,
+        source.creationChannel,
+      )
+    : normalizeStrategyGroundingManifestV1(
+        manifest,
+        edited.value as StrategyContentV1,
+        source.creationChannel,
+      );
 }
 
 /** Copy byte-stable item lineage and attribute every changed/new item to reason. */
@@ -2124,6 +2518,22 @@ export async function deriveStrategyAgentConfirmedGroundingV1(
   );
 }
 
+/** Preserve unchanged lineage and attribute only accepted expansion changes. */
+export async function deriveStrategyExpansionConfirmedGroundingV2(
+  input: Readonly<{
+    baseContent: StrategyContentV2;
+    baseGrounding: StrategyGroundingManifestV1;
+    editedContent: StrategyContentV2;
+    reason: unknown;
+  }>,
+): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
+  return deriveStrategyHumanGroundingV1(input, {
+    creationChannel: "expansion_confirmed",
+    sourceKey: strategyExpansionReasonSourceKey,
+    sourceKind: "human_reason",
+  });
+}
+
 export type StrategyBlockProposalV1 = Readonly<{
   changedBlocks: readonly StrategyContentBlock[];
   criteria: StrategyCriteriaV1 | null;
@@ -2142,6 +2552,26 @@ export type StrategyProposalEvaluation =
       diffs: readonly StrategyBlockDiffV1[];
       kind: "proposed_change";
       proposedContent: StrategyContentV1;
+    }>;
+
+export type StrategyBlockProposalV2 = Readonly<{
+  changedBlocks: readonly StrategyContentBlock[];
+  criteria: StrategyCriteriaV1 | null;
+  filters: StrategyFiltersV2 | null;
+  schemaVersion: 1;
+}>;
+
+export type StrategyProposalEvaluationV2 =
+  | Readonly<{
+      changedBlocks: readonly [];
+      kind: "no_change";
+      proposedContent: StrategyContentV2;
+    }>
+  | Readonly<{
+      changedBlocks: readonly StrategyContentBlock[];
+      diffs: readonly StrategyBlockDiffV1[];
+      kind: "proposed_change";
+      proposedContent: StrategyContentV2;
     }>;
 
 /** Rebuild and compare a full after-state; a proposal never applies itself. */
@@ -2184,6 +2614,74 @@ export function evaluateStrategyProposalV1(
     filters: declared.includes("filters") ? proposal.filters : base.filters,
   };
   const comparison = compareStrategyContentV1(base, proposed);
+  if (!comparison.ok) return comparison;
+  if (comparison.value.kind === "no_change") {
+    return valid(
+      Object.freeze({
+        changedBlocks: Object.freeze([] as const),
+        kind: "no_change" as const,
+        proposedContent: comparison.value.normalizedContent,
+      }),
+    );
+  }
+  if (
+    comparison.value.changedBlocks.length !== declared.length ||
+    comparison.value.changedBlocks.some(
+      (block, index) => block !== declared[index],
+    )
+  ) {
+    return invalid("strategy_proposal_invalid", "proposal.changedBlocks");
+  }
+  return valid(
+    Object.freeze({
+      changedBlocks: comparison.value.changedBlocks,
+      diffs: comparison.value.diffs,
+      kind: "proposed_change" as const,
+      proposedContent: comparison.value.normalizedContent,
+    }),
+  );
+}
+
+/** V1 proposal envelope carrying a complete Filters V2 after-state. */
+export function evaluateStrategyProposalV2(
+  base: StrategyContentV2,
+  proposal: unknown,
+): StrategyValidationResult<StrategyProposalEvaluationV2> {
+  if (
+    !isRecord(proposal) ||
+    !hasExactKeys(proposal, [
+      "schemaVersion",
+      "changedBlocks",
+      "filters",
+      "criteria",
+    ]) ||
+    proposal.schemaVersion !== strategyProposalSchemaVersion ||
+    !Array.isArray(proposal.changedBlocks) ||
+    proposal.changedBlocks.length < 1 ||
+    proposal.changedBlocks.length > 2 ||
+    proposal.changedBlocks.some(
+      (block) => typeof block !== "string" || !contentBlockSet.has(block),
+    ) ||
+    new Set(proposal.changedBlocks).size !== proposal.changedBlocks.length
+  ) {
+    return invalid("strategy_proposal_invalid", "proposal");
+  }
+  const submittedBlocks = proposal.changedBlocks as StrategyContentBlock[];
+  const declared = strategyContentBlocks.filter((block) =>
+    submittedBlocks.includes(block),
+  );
+  if (
+    declared.some((block, index) => submittedBlocks[index] !== block) ||
+    declared.includes("filters") !== (proposal.filters !== null) ||
+    declared.includes("criteria") !== (proposal.criteria !== null)
+  ) {
+    return invalid("strategy_proposal_invalid", "proposal.changedBlocks");
+  }
+  const proposed = {
+    criteria: declared.includes("criteria") ? proposal.criteria : base.criteria,
+    filters: declared.includes("filters") ? proposal.filters : base.filters,
+  };
+  const comparison = compareStrategyContentV2(base, proposed);
   if (!comparison.ok) return comparison;
   if (comparison.value.kind === "no_change") {
     return valid(

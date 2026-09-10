@@ -1,0 +1,285 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  preflight: vi.fn(),
+  refresh: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: mocks.refresh }),
+}));
+vi.mock("@/features/roles/strategy/strategy-compatibility-actions", () => ({
+  confirmStrategyCompatibilityAction: mocks.confirm,
+}));
+
+vi.mock("@/features/roles/strategy/strategy-indexed-preflight-actions", () => ({
+  checkStrategyIndexedValuesAction: mocks.preflight,
+}));
+
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import type { StrategyExecutionPanelState } from "./strategy-execution-state";
+import { StrategyExecutionPanel } from "./strategy-execution-panel";
+
+const ids = Object.freeze({
+  role: "11111111-1111-4111-8111-111111111111",
+  idempotency: "22222222-2222-4222-8222-222222222222",
+  version: "33333333-3333-4333-8333-333333333333",
+});
+
+describe("StrategyExecutionPanel", () => {
+  beforeEach(() => {
+    mocks.confirm.mockReset();
+    mocks.refresh.mockReset();
+  });
+
+  it("renders supported exact-version readiness without a candidate estimate", () => {
+    const state: StrategyExecutionPanelState = Object.freeze({
+      compatibility: Object.freeze({ outcome: "not_required" }),
+      readiness: Object.freeze({
+        exactVersionId: ids.version,
+        expectedMissingCandidateEvidence: Object.freeze([]),
+        outcome: "supported",
+      }),
+      status: "ready",
+    });
+    renderWithIntl(
+      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+    );
+
+    const region = screen.getByRole("region", {
+      name: "Crust execution readiness",
+    });
+    expect(region).toHaveTextContent("Supported");
+    expect(region).toHaveTextContent(ids.version);
+    expect(region).toHaveTextContent("does not estimate a candidate count");
+    expect(region).not.toHaveTextContent(/estimated candidates/iu);
+  });
+
+  it("shows exact indexed values without issuing a request while typing", () => {
+    const state: StrategyExecutionPanelState = Object.freeze({
+      compatibility: Object.freeze({ outcome: "not_required" }),
+      readiness: Object.freeze({
+        checks: Object.freeze([
+          Object.freeze({
+            field: "current_title",
+            filterId: "current_titles",
+            requestedValue: "Revenue leader",
+            status: "unverified",
+            suggestions: Object.freeze([]),
+          }),
+        ]),
+        exactVersionId: ids.version,
+        expectedMissingCandidateEvidence: Object.freeze([]),
+        outcome: "value_check_required",
+      }),
+      status: "ready",
+    });
+    renderWithIntl(
+      <StrategyExecutionPanel
+        roleId={ids.role}
+        idempotencyKey={ids.idempotency}
+        state={state}
+      />,
+    );
+
+    expect(screen.getByText("Value check needed")).toBeInTheDocument();
+    const preflight = screen.getByRole("button", {
+      name: "Check indexed values",
+    });
+    const preflightForm = preflight.closest("form");
+    expect(
+      Array.from(
+        preflightForm?.querySelectorAll("input") ?? [],
+        (item) => item.name,
+      ).sort(),
+    ).toEqual(["roleId", "strategyVersionId"]);
+    expect(
+      preflightForm?.querySelector('[name="strategyVersionId"]'),
+    ).toHaveValue(ids.version);
+    expect(mocks.preflight).not.toHaveBeenCalled();
+
+    expect(screen.getByText(/current_title · current_titles/u)).toBeVisible();
+    expect(screen.getByText(/Revenue leader/u)).toBeVisible();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it("renders account blockers and missing-evidence fields separately", () => {
+    const state: StrategyExecutionPanelState = Object.freeze({
+      compatibility: Object.freeze({ outcome: "not_required" }),
+      readiness: Object.freeze({
+        blockers: Object.freeze([
+          Object.freeze({
+            code: "account_stale",
+            field: null,
+            filterId: null,
+            path: null,
+            requestedValue: null,
+            suggestions: Object.freeze([]),
+          }),
+        ]),
+        exactVersionId: ids.version,
+        expectedMissingCandidateEvidence: Object.freeze([
+          "experience.employment_details.current",
+        ]),
+        outcome: "account_unavailable",
+      }),
+      status: "ready",
+    });
+    renderWithIntl(
+      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+    );
+
+    expect(screen.getByText("Account unavailable")).toBeInTheDocument();
+    expect(
+      screen.getByText("Crust Search capability evidence is stale."),
+    ).toBeVisible();
+    expect(screen.getByText("Candidate evidence may be missing")).toBeVisible();
+    expect(
+      screen.getByText("experience.employment_details.current"),
+    ).toBeVisible();
+  });
+
+  it("reviews a visible repair while the form remains identifier-only", () => {
+    const state: StrategyExecutionPanelState = Object.freeze({
+      compatibility: Object.freeze({
+        base: Object.freeze({
+          expectedContentChecksum: "a".repeat(64),
+          expectedCurrentVersionId: ids.version,
+          expectedFiltersSchemaVersion: 1,
+          expectedMappingContractId:
+            "crust-person-search-2025-11-01.strategy-filters-v1",
+          expectedRootLockVersion: 7,
+          roleId: ids.role,
+        }),
+        changes: Object.freeze([
+          Object.freeze({
+            after:
+              "same current employment: title is VP Sales and description includes enterprise",
+            before:
+              "current title is VP Sales; current description includes enterprise",
+            block: "filters",
+          }),
+        ]),
+        outcome: "proposed",
+        proposalChecksum: "b".repeat(64),
+        warnings: Object.freeze([
+          Object.freeze({
+            code: "current_role_description_correlation_changed",
+            filterIds: Object.freeze(["current_description"]),
+          }),
+        ]),
+      }),
+      readiness: Object.freeze({
+        blockers: Object.freeze([
+          Object.freeze({
+            code: "strategy_requires_compatibility_review",
+            field: "filters",
+            filterId: null,
+            path: "content.filters",
+            requestedValue: null,
+            suggestions: Object.freeze([]),
+          }),
+        ]),
+        exactVersionId: ids.version,
+        expectedMissingCandidateEvidence: Object.freeze([]),
+        outcome: "repair_required",
+      }),
+      status: "ready",
+    });
+    renderWithIntl(
+      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review compatibility repair" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Review Filters V2 compatibility repair",
+    });
+    expect(dialog).toHaveTextContent("current title is VP Sales");
+    expect(dialog).toHaveTextContent("same current employment");
+    expect(dialog).toHaveTextContent("current_description");
+    expect(dialog).toHaveTextContent("Current version · Filters V1");
+    expect(dialog).toHaveTextContent("Proposed version · Filters V2");
+
+    const form = dialog.querySelector("form");
+    expect(form).not.toBeNull();
+    const names = Array.from(
+      form?.querySelectorAll<HTMLInputElement>("input") ?? [],
+      (input) => input.name,
+    ).filter(Boolean);
+    expect(names.sort()).toEqual(
+      [
+        "expectedContentChecksum",
+        "expectedCurrentVersionId",
+        "expectedFiltersSchemaVersion",
+        "expectedMappingContractId",
+        "expectedRootLockVersion",
+        "idempotencyKey",
+        "proposalChecksum",
+        "reason",
+        "roleId",
+      ].sort(),
+    );
+    expect(names).not.toContain("afterState");
+    expect(names).not.toContain("content");
+    expect(names).not.toContain("editSnapshot");
+
+    const submit = within(dialog).getByRole("button", {
+      name: "Append repaired version",
+    });
+    expect(submit).toBeDisabled();
+    fireEvent.change(
+      within(dialog).getByLabelText("Reason for this compatibility repair"),
+      { target: { value: "Correlate current-role evidence" } },
+    );
+    fireEvent.click(
+      within(dialog).getByLabelText(
+        "I reviewed the correlation warning and acknowledge the changed meaning.",
+      ),
+    );
+    expect(submit).toBeEnabled();
+    expect(form?.querySelector('[name="warningAcknowledged"]')).toHaveValue(
+      "true",
+    );
+  });
+
+  it("names manual-repair blockers and their exact paths", () => {
+    const state: StrategyExecutionPanelState = Object.freeze({
+      compatibility: Object.freeze({
+        blockers: Object.freeze([
+          Object.freeze({
+            code: "manual_correlation_repair_required",
+            path: "content.filters.root.children.2",
+          }),
+        ]),
+        outcome: "manual_repair_required",
+      }),
+      readiness: Object.freeze({
+        blockers: Object.freeze([]),
+        exactVersionId: ids.version,
+        expectedMissingCandidateEvidence: Object.freeze([]),
+        outcome: "repair_required",
+      }),
+      status: "ready",
+    });
+    renderWithIntl(
+      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+    );
+
+    expect(
+      screen.getByText(
+        /Current-employment correlation needs a Member decision/iu,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/content\.filters\.root\.children\.2/u),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Review compatibility repair" }),
+    ).not.toBeInTheDocument();
+  });
+});

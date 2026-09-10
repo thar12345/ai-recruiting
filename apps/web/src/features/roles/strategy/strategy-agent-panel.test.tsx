@@ -1,4 +1,11 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { Suspense, startTransition, use, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
@@ -162,6 +169,106 @@ function renderPanel(
 describe("StrategyAgentPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.refresh.mockReset();
+  });
+
+  it("waits for a pending route refresh before scheduling another poll", async () => {
+    vi.useFakeTimers();
+    const releases: Array<() => void> = [];
+    const active = conversation({
+      latestTurn: Object.freeze({
+        attemptNumber: 1,
+        errorCode: null,
+        executionAttemptCount: 0,
+        jobId: ids.job,
+        retryEligible: false,
+        status: "pending",
+      }),
+      messages: Object.freeze([]),
+      submitEligible: false,
+      unavailableReason: "active_work",
+    });
+
+    function RoutePayload({ pending }: { pending: Promise<void> | null }) {
+      if (pending !== null) use(pending);
+      return <span>Route payload ready</span>;
+    }
+
+    function RouterHarness() {
+      const [pending, setPending] = useState<Promise<void> | null>(null);
+      mocks.refresh.mockImplementation(() => {
+        const nextPayload = new Promise<void>((resolve) => {
+          releases.push(resolve);
+        });
+        // Next's refresh dispatches a transition whose route payload can suspend.
+        startTransition(() => setPending(nextPayload));
+      });
+      return (
+        <>
+          <Suspense fallback={<span>Route payload loading</span>}>
+            <RoutePayload pending={pending} />
+          </Suspense>
+          <StrategyAgentPanel
+            actionKeys={actionKeys}
+            confirmAction={noAction}
+            conversation={active}
+            loadOlderAction={noOlder}
+            rejectAction={noAction}
+            retryAction={noAction}
+            submitAction={noAction}
+          />
+        </>
+      );
+    }
+
+    const view = renderWithIntl(<RouterHarness />);
+    try {
+      await act(async () => vi.advanceTimersByTime(2_000));
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      for (let interval = 0; interval < 4; interval += 1) {
+        await act(async () => vi.advanceTimersByTime(2_000));
+      }
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(screen.getByText("Route payload ready")).toBeVisible();
+
+      await act(async () => releases[0]?.());
+      await act(async () => vi.advanceTimersByTime(1_999));
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(mocks.refresh).toHaveBeenCalledTimes(2);
+      await act(async () => releases[1]?.());
+
+      for (let poll = 2; poll < 60; poll += 1) {
+        await act(async () => vi.advanceTimersByTime(2_000));
+        expect(mocks.refresh).toHaveBeenCalledTimes(poll + 1);
+        await act(async () => releases[poll]?.());
+      }
+      expect(
+        screen.getByText("Automatic conversation updates paused"),
+      ).toBeVisible();
+      await act(async () => vi.advanceTimersByTime(10_000));
+      expect(mocks.refresh).toHaveBeenCalledTimes(60);
+
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Refresh conversation" }),
+        );
+      });
+      expect(mocks.refresh).toHaveBeenCalledTimes(61);
+      await act(async () => vi.advanceTimersByTime(4_000));
+      expect(mocks.refresh).toHaveBeenCalledTimes(61);
+      await act(async () => releases[60]?.());
+      await act(async () => vi.advanceTimersByTime(2_000));
+      expect(mocks.refresh).toHaveBeenCalledTimes(62);
+      await act(async () => releases[61]?.());
+
+      view.unmount();
+      await act(async () => vi.advanceTimersByTime(10_000));
+      expect(mocks.refresh).toHaveBeenCalledTimes(62);
+    } finally {
+      view.unmount();
+      vi.useRealTimers();
+    }
   });
 
   it("renders a named live log, grounded source, exact diff, and saved reason", () => {

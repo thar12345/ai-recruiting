@@ -265,11 +265,15 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          A5_SOURCING_SEARCH_ENABLED: ${{ vars.A5_SOURCING_SEARCH_ENABLED }}
+          A5_CANDIDATE_SCORING_AI_ENABLED: ${{ vars.A5_CANDIDATE_SCORING_AI_ENABLED }}
+          A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
+          A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
+          CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -846,11 +850,15 @@ jobs:
           INNGEST_SIGNING_KEY: ${{ secrets.INNGEST_SIGNING_KEY }}
           INNGEST_SIGNING_KEY_FALLBACK: ${{ secrets.INNGEST_SIGNING_KEY_FALLBACK }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          A5_SOURCING_SEARCH_ENABLED: ${{ vars.A5_SOURCING_SEARCH_ENABLED }}
+          A5_CANDIDATE_SCORING_AI_ENABLED: ${{ vars.A5_CANDIDATE_SCORING_AI_ENABLED }}
+          A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
+          A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
+          CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -881,11 +889,15 @@ jobs:
             --env="INNGEST_SIGNING_KEY=${INNGEST_SIGNING_KEY}" \
             --env="INNGEST_SIGNING_KEY_FALLBACK=${INNGEST_SIGNING_KEY_FALLBACK}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
-            --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="A4_STRATEGY_GENERATION_AI_ENABLED=${A4_STRATEGY_GENERATION_AI_ENABLED}" \
             --env="A4_STRATEGY_AGENT_AI_ENABLED=${A4_STRATEGY_AGENT_AI_ENABLED}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
+            --env="A5_SOURCING_SEARCH_ENABLED=${A5_SOURCING_SEARCH_ENABLED}" \
+            --env="A5_CANDIDATE_SCORING_AI_ENABLED=${A5_CANDIDATE_SCORING_AI_ENABLED}" \
+            --env="A5_STRATEGY_EXPANSION_AI_ENABLED=${A5_STRATEGY_EXPANSION_AI_ENABLED}" \
+            --env="A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=${A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED}" \
+            --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
@@ -998,7 +1010,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 34 and
+            .function_count == 45 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1164,7 +1176,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 34 and
+            .function_count == 45 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1218,7 +1230,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 34 and
+            .data.functionCount == 45 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1237,9 +1249,9 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=34"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=45"
           jq --exit-status '
-            (.data | length) == 34 and
+            (.data | length) == 45 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1248,6 +1260,7 @@ jobs:
               "dispatch-a2-outbox-v1",
               "dispatch-a3-company-brain-outbox-v1",
               "dispatch-a4-strategy-outbox-v1",
+              "dispatch-a5-sourcing-outbox-v1",
               "dispatch-outbox-v1",
               "draft-campaign-copy-v1",
               "draft-campaign-copy-v1-failure",
@@ -1255,14 +1268,23 @@ jobs:
               "enrich-campaign-member-v1",
               "enrich-campaign-member-v1-failure",
               "enrich-publication-v1",
+              "evaluate-sourcing-result-v1",
+              "evaluate-sourcing-result-v1-failure",
+              "execute-candidate-import-v1",
               "execute-provider-command-v1",
               "execute-provider-command-v1-failure",
+              "execute-sourcing-run-v1",
+              "execute-sourcing-run-v1-failure",
               "generate-company-brain-v1",
               "generate-company-brain-v1-failure",
               "generate-role-brain-diff-v1",
               "generate-role-brain-diff-v1-failure",
               "generate-role-brain-v1",
               "generate-role-brain-v1-failure",
+              "generate-strategy-expansion-v1",
+              "generate-strategy-expansion-v1-failure",
+              "generate-strategy-feedback-review-v1",
+              "generate-strategy-feedback-review-v1-failure",
               "generate-strategy-v1",
               "generate-strategy-v1-failure",
               "infrastructure-canary",
@@ -1273,6 +1295,7 @@ jobs:
               "provision-role-sending-v1",
               "reconcile-provider-v1",
               "reconcile-sending-v1",
+              "recover-a5-sourcing-v1",
               "redact-webhook-payloads-v1",
               "release-sends-v1",
               "renew-sending-days-v1",
@@ -1284,6 +1307,7 @@ jobs:
               ["dispatch-a2-outbox-v1", 2],
               ["dispatch-a3-company-brain-outbox-v1", 2],
               ["dispatch-a4-strategy-outbox-v1", 2],
+              ["dispatch-a5-sourcing-outbox-v1", 2],
               ["dispatch-outbox-v1", 2],
               ["draft-campaign-copy-v1", 1],
               ["draft-campaign-copy-v1-failure", 1],
@@ -1291,14 +1315,23 @@ jobs:
               ["enrich-campaign-member-v1", 1],
               ["enrich-campaign-member-v1-failure", 1],
               ["enrich-publication-v1", 1],
+              ["evaluate-sourcing-result-v1", 1],
+              ["evaluate-sourcing-result-v1-failure", 1],
+              ["execute-candidate-import-v1", 1],
               ["execute-provider-command-v1", 1],
               ["execute-provider-command-v1-failure", 1],
+              ["execute-sourcing-run-v1", 1],
+              ["execute-sourcing-run-v1-failure", 1],
               ["generate-company-brain-v1", 1],
               ["generate-company-brain-v1-failure", 1],
               ["generate-role-brain-diff-v1", 1],
               ["generate-role-brain-diff-v1-failure", 1],
               ["generate-role-brain-v1", 1],
               ["generate-role-brain-v1-failure", 1],
+              ["generate-strategy-expansion-v1", 1],
+              ["generate-strategy-expansion-v1-failure", 1],
+              ["generate-strategy-feedback-review-v1", 1],
+              ["generate-strategy-feedback-review-v1-failure", 1],
               ["generate-strategy-v1", 1],
               ["generate-strategy-v1-failure", 1],
               ["infrastructure-canary", 0],
@@ -1309,6 +1342,7 @@ jobs:
               ["provision-role-sending-v1", 2],
               ["reconcile-provider-v1", 2],
               ["reconcile-sending-v1", 2],
+              ["recover-a5-sourcing-v1", 2],
               ["redact-webhook-payloads-v1", 1],
               ["release-sends-v1", 1],
               ["renew-sending-days-v1", 1],

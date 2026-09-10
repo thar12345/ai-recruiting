@@ -1,0 +1,520 @@
+import { describe, expect, it, vi } from "vitest";
+import { sourcingProfessionalSearchProjectionV1 } from "@provena/contracts";
+
+import {
+  executeSourcingSearch,
+  authorizeSourcingSearchReplacement,
+  normalizeProfessionalSearchProfile,
+  normalizeProfessionalSearchReceiptRows,
+  type ProfessionalSearchOutcome,
+  type ProfessionalSearchPort,
+  type ProfessionalSearchRequest,
+  type SourcingSearchStore,
+  type SourcingSearchReplacementStore,
+} from "../src/sourcing-search.ts";
+
+const ids = {
+  run: "00000000-0000-4000-8000-000000000001",
+  job: "00000000-0000-4000-8000-000000000002",
+  attempt: "00000000-0000-4000-8000-000000000003",
+  permit: "00000000-0000-4000-8000-000000000004",
+};
+const command = {
+  sourcingRunId: ids.run,
+  expectedGeneration: 1,
+  correlationId: "synthetic-correlation",
+};
+const request: ProfessionalSearchRequest = {
+  filters: {
+    op: "and" as const,
+    conditions: [
+      {
+        op: "and" as const,
+        conditions: [
+          {
+            field: "basic_profile.headline" as const,
+            type: "(.)" as const,
+            value: "engineer",
+          },
+        ],
+      },
+    ],
+  },
+  fields: [...sourcingProfessionalSearchProjectionV1],
+  limit: 300,
+  sorts: [{ field: "crustdata_person_id" as const, order: "asc" as const }],
+};
+const fence = {
+  runId: ids.run,
+  jobRunId: ids.job,
+  attemptId: ids.attempt,
+  permitId: ids.permit,
+  expectedGeneration: 1,
+  claimToken: "synthetic_claim_token_1234",
+};
+const reserved = {
+  outcome: "reserved" as const,
+  attemptNumber: 1,
+  fence,
+  leaseExpiresAt: "2026-09-08T14:01:00.000Z",
+  maxCreditsMilli: 9_000,
+  request,
+  requestHash: "a".repeat(64),
+};
+const accepted: ProfessionalSearchOutcome = {
+  outcome: "accepted",
+  dispatched: true,
+  value: {
+    profiles: [{ crustdata_person_id: 42 }],
+    totalCount: 1,
+    nextCursor: "private-next-cursor",
+    cursorState: "more_available",
+    responseBytes: 412,
+    responseChecksum: "b".repeat(64),
+  },
+  metadata: {
+    creditsUsedMilli: 3_000,
+    privateRequestId: "private-provider-request",
+    rateRemaining: 9,
+    retryAfterMs: null,
+  },
+};
+
+function fixture() {
+  const reserve = vi
+    .fn<SourcingSearchStore["reserveSourcingSearchAttempt"]>()
+    .mockResolvedValue(reserved);
+  const mark = vi
+    .fn<SourcingSearchStore["markSourcingSearchAttemptCalling"]>()
+    .mockResolvedValue({ outcome: "calling" });
+  const settle = vi
+    .fn<SourcingSearchStore["settleSourcingSearchAttempt"]>()
+    .mockResolvedValue({
+      outcome: "receipt_stored",
+      acceptedCount: 1,
+      quarantinedCount: 0,
+    });
+  const search = vi
+    .fn<ProfessionalSearchPort["search"]>()
+    .mockResolvedValue(accepted);
+  const store: SourcingSearchStore = {
+    reserveSourcingSearchAttempt: reserve,
+    markSourcingSearchAttemptCalling: mark,
+    settleSourcingSearchAttempt: settle,
+  };
+  const provider: ProfessionalSearchPort = { provider: "crust", search };
+  return {
+    reserve,
+    mark,
+    settle,
+    search,
+    run: () =>
+      executeSourcingSearch({ store, provider }, command, {
+        now: () => new Date("2026-09-08T14:00:00.000Z"),
+      }),
+  };
+}
+
+describe("executeSourcingSearch", () => {
+  it("fences one call and sends the private receipt only to atomic settlement", async () => {
+    const f = fixture();
+    const result = await f.run();
+    expect(f.reserve).toHaveBeenCalledExactlyOnceWith(command);
+    expect(f.mark).toHaveBeenCalledExactlyOnceWith({
+      fence,
+      correlationId: command.correlationId,
+    });
+    expect(f.search).toHaveBeenCalledExactlyOnceWith(request, {
+      correlationId: command.correlationId,
+      deadline: new Date("2026-09-08T14:00:30.000Z"),
+    });
+    expect(f.settle).toHaveBeenCalledTimes(1);
+    expect(f.settle.mock.calls[0]?.[0]).toMatchObject({
+      fence,
+      correlationId: command.correlationId,
+      result: {
+        outcome: "accepted",
+        dispatched: true,
+        metadata: accepted.metadata,
+        value: {
+          schemaVersion: 1,
+          apiVersion: "2025-11-01",
+          responseBytes: 412,
+          returnedCount: 1,
+          quarantines: [],
+        },
+      },
+    });
+    expect(f.settle.mock.calls[0]?.[0].result).not.toHaveProperty(
+      "value.profiles.0.crustdata_person_id",
+    );
+    expect(result).toEqual({
+      outcome: "receipt_stored",
+      acceptedCount: 1,
+      quarantinedCount: 0,
+    });
+    expect(JSON.stringify(result)).not.toMatch(
+      /private-provider-request|private-next-cursor|profiles|requestHash|responseChecksum/,
+    );
+  });
+
+  it("never re-dispatches an already-calling attempt after a crash window", async () => {
+    const f = fixture();
+    f.mark.mockResolvedValue({ outcome: "already_calling" });
+    expect(await f.run()).toEqual({ outcome: "reconciliation_required" });
+    expect(f.search).not.toHaveBeenCalled();
+    expect(f.settle).not.toHaveBeenCalled();
+  });
+
+  it("settles a pre-dispatch deadline failure without marking or fetching", async () => {
+    const f = fixture();
+    f.reserve.mockResolvedValue({
+      ...reserved,
+      leaseExpiresAt: "2026-09-08T14:00:30.000Z",
+    });
+    await f.run();
+    expect(f.mark).not.toHaveBeenCalled();
+    expect(f.search).not.toHaveBeenCalled();
+    expect(f.settle.mock.calls[0]?.[0].result).toEqual({
+      outcome: "failed",
+      errorCode: "provider_timeout",
+      dispatched: false,
+      metadata: {
+        creditsUsedMilli: null,
+        privateRequestId: null,
+        rateRemaining: null,
+        retryAfterMs: null,
+      },
+    });
+  });
+
+  it("turns a thrown possible call into one ambiguous settlement and never retries", async () => {
+    const f = fixture();
+    f.search.mockRejectedValue(new Error("raw provider secret"));
+    const result = await f.run();
+    expect(f.search).toHaveBeenCalledTimes(1);
+    expect(f.settle).toHaveBeenCalledTimes(1);
+    expect(f.settle.mock.calls[0]?.[0].result).toMatchObject({
+      outcome: "ambiguous",
+      errorCode: "provider_unavailable",
+      dispatched: true,
+    });
+    expect(JSON.stringify(result)).not.toContain("secret");
+  });
+
+  it("settles a provider-declared pre-dispatch failure after the calling fence", async () => {
+    const f = fixture();
+    f.search.mockResolvedValue({
+      outcome: "failed",
+      errorCode: "provider_not_configured",
+      dispatched: false,
+      metadata: {
+        creditsUsedMilli: null,
+        privateRequestId: null,
+        rateRemaining: null,
+        retryAfterMs: null,
+      },
+    });
+    f.settle.mockResolvedValue({ outcome: "failed_before_dispatch" });
+
+    await expect(f.run()).resolves.toEqual({
+      outcome: "failed_before_dispatch",
+    });
+    expect(f.mark).toHaveBeenCalledTimes(1);
+    expect(f.search).toHaveBeenCalledTimes(1);
+    expect(f.settle).toHaveBeenCalledExactlyOnceWith({
+      fence,
+      correlationId: command.correlationId,
+      result: {
+        outcome: "failed",
+        errorCode: "provider_not_configured",
+        dispatched: false,
+        metadata: {
+          creditsUsedMilli: null,
+          privateRequestId: null,
+          rateRemaining: null,
+          retryAfterMs: null,
+        },
+      },
+    });
+  });
+
+  it("rejects malformed commands and misassociated reservations before dispatch", async () => {
+    const f = fixture();
+    expect(
+      await executeSourcingSearch(
+        {
+          store: {
+            reserveSourcingSearchAttempt: f.reserve,
+            markSourcingSearchAttemptCalling: f.mark,
+            settleSourcingSearchAttempt: f.settle,
+          },
+          provider: { provider: "crust", search: f.search },
+        },
+        { ...command, expectedGeneration: Number.NaN },
+        { now: () => new Date("2026-09-08T14:00:00.000Z") },
+      ),
+    ).toEqual({ outcome: "unavailable" });
+    expect(f.reserve).not.toHaveBeenCalled();
+  });
+});
+
+describe("authorizeSourcingSearchReplacement", () => {
+  it("normalizes a bounded Member reason and never accepts caller-priced replacement fields", async () => {
+    const authorize = vi
+      .fn<
+        SourcingSearchReplacementStore["authorizeSourcingSearchReplacement"]
+      >()
+      .mockResolvedValue({
+        outcome: "authorized",
+        sourcingRunId: ids.run,
+        authorizationId: "00000000-0000-4000-8000-000000000009",
+        maximumCreditsMilli: 9_000,
+      });
+    const input = {
+      actorAuthUserId: "00000000-0000-4000-8000-000000000005",
+      actorMemberId: "00000000-0000-4000-8000-000000000006",
+      sourcingRunId: ids.run,
+      expectedGeneration: 1,
+      predecessorAttemptId: ids.attempt,
+      reason: "  Provider timed out; approve one\n replacement.  ",
+      idempotencyKey: "00000000-0000-4000-8000-000000000007",
+      correlationId: "00000000-0000-4000-8000-000000000008",
+    };
+    await expect(
+      authorizeSourcingSearchReplacement(
+        { authorizeSourcingSearchReplacement: authorize },
+        input,
+      ),
+    ).resolves.toMatchObject({ outcome: "authorized" });
+    expect(authorize).toHaveBeenCalledExactlyOnceWith({
+      ...input,
+      reason: "Provider timed out; approve one replacement.",
+    });
+    expect(authorize.mock.calls[0]?.[0]).not.toHaveProperty(
+      "maximumCreditsMilli",
+    );
+  });
+
+  it("rejects malformed identity, reason and unexpected browser price before the store", async () => {
+    const authorize =
+      vi.fn<
+        SourcingSearchReplacementStore["authorizeSourcingSearchReplacement"]
+      >();
+    const base = {
+      actorAuthUserId: "00000000-0000-4000-8000-000000000005",
+      actorMemberId: "00000000-0000-4000-8000-000000000006",
+      sourcingRunId: ids.run,
+      expectedGeneration: 1,
+      predecessorAttemptId: ids.attempt,
+      reason: "Approve one replacement",
+      idempotencyKey: "00000000-0000-4000-8000-000000000007",
+      correlationId: "00000000-0000-4000-8000-000000000008",
+    };
+    await expect(
+      authorizeSourcingSearchReplacement(
+        { authorizeSourcingSearchReplacement: authorize },
+        { ...base, maximumCreditsMilli: 1 } as never,
+      ),
+    ).resolves.toEqual({ outcome: "invalid_input" });
+    await expect(
+      authorizeSourcingSearchReplacement(
+        { authorizeSourcingSearchReplacement: authorize },
+        { ...base, reason: "\u0000" },
+      ),
+    ).resolves.toEqual({ outcome: "invalid_input" });
+    expect(authorize).not.toHaveBeenCalled();
+  });
+});
+
+const professional = {
+  crustdata_person_id: 42,
+  basic_profile: {
+    name: "  Dr. Ada Lovelace  ",
+    headline: "Computing pioneer",
+    location: { raw: "London, UK", city: "London", country: "United Kingdom" },
+  },
+  professional_network: {
+    profile_picture_permalink: "https://images.example.test/ada.jpg",
+  },
+  social_handles: {
+    professional_network_identifier: {
+      profile_url: "https://uk.linkedin.com/in/Ada-Lovelace/?trk=private",
+    },
+  },
+  experience: {
+    employment_details: {
+      current: [
+        {
+          position_id: "position-1",
+          crustdata_company_id: 7,
+          name: "Analytical Engines",
+          title: "Principal Engineer",
+          start_date: "2024-01",
+          is_primary: true,
+          company_industries: ["Research"],
+        },
+      ],
+      past: [
+        { name: "Royal Society", title: "Researcher", start_date: "1842" },
+      ],
+    },
+  },
+  education: { schools: [{ school: "Self-taught", degree: "Mathematics" }] },
+  email: "must-not-survive@example.test",
+  phone_numbers: ["+15555550123"],
+  contact_data: { personal_email: "also-private@example.test" },
+};
+
+describe("professional Search normalization", () => {
+  it("preserves rich professional evidence and full name without fabricating parts or contacts", async () => {
+    const result = await normalizeProfessionalSearchProfile(professional, {
+      inputOrdinal: 0,
+      observedAt: "2026-09-08T14:00:00.000Z",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.record.snapshot.fullName).toMatchObject({
+      availability: "present",
+      value: "Dr. Ada Lovelace",
+    });
+    expect(result.value.record.snapshot.firstName.availability).toBe(
+      "not_requested",
+    );
+    expect(result.value.record.snapshot.lastName.availability).toBe(
+      "not_requested",
+    );
+    expect(
+      result.value.record.snapshot.currentEmployment[0]?.companyName.value,
+    ).toBe("Analytical Engines");
+    expect(result.value.record.snapshot.pastEmployment[0]?.title.value).toBe(
+      "Researcher",
+    );
+    expect(result.value.record.snapshot.education[0]?.school.value).toBe(
+      "Self-taught",
+    );
+    expect(result.value.identity.professionalNetworkProfileUrl).toBe(
+      "https://www.linkedin.com/in/ada-lovelace",
+    );
+    expect(result.value.record.contentChecksum).toMatch(/^[0-9a-f]{64}$/u);
+    expect(JSON.stringify(result.value)).not.toMatch(
+      /must-not-survive|also-private|phone_numbers|contact_data|personal_email/,
+    );
+  });
+
+  it("retains the projected top-level current title when employment detail omits it", async () => {
+    const profile = {
+      ...structuredClone(professional),
+      basic_profile: {
+        ...structuredClone(professional.basic_profile),
+        current_title: "  Staff Engineer  ",
+      },
+      experience: {
+        employment_details: {
+          ...structuredClone(professional.experience.employment_details),
+          current: [
+            {
+              ...structuredClone(
+                professional.experience.employment_details.current[0],
+              ),
+              title: undefined,
+            },
+          ],
+        },
+      },
+    };
+    const result = await normalizeProfessionalSearchProfile(profile, {
+      inputOrdinal: 0,
+      observedAt: "2026-09-08T14:00:00.000Z",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.record.snapshot.currentEmployment[0]?.title).toEqual({
+      availability: "present",
+      sourceFieldId: "basic_profile.current_title",
+      truncation: null,
+      value: "Staff Engineer",
+    });
+  });
+
+  it("creates one evidence row when only the projected current title is present", async () => {
+    const profile = {
+      ...structuredClone(professional),
+      basic_profile: {
+        ...structuredClone(professional.basic_profile),
+        current_title: "Engineering Manager",
+      },
+      experience: {
+        employment_details: {
+          ...structuredClone(professional.experience.employment_details),
+          current: [],
+        },
+      },
+    };
+    const result = await normalizeProfessionalSearchProfile(profile, {
+      inputOrdinal: 0,
+      observedAt: "2026-09-08T14:00:00.000Z",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.record.snapshot.currentEmployment).toHaveLength(1);
+    expect(
+      result.value.record.snapshot.currentEmployment[0]?.title,
+    ).toMatchObject({
+      availability: "present",
+      sourceFieldId: "basic_profile.current_title",
+      value: "Engineering Manager",
+    });
+    expect(
+      result.value.record.snapshot.collectionEvidence.currentEmployment,
+    ).toEqual({ originalCount: 1, retainedCount: 1, truncated: false });
+  });
+
+  it("is deterministic and lets valid rows survive malformed, duplicate and conflicting rows", async () => {
+    const duplicate = structuredClone(professional);
+    const conflict = structuredClone(professional);
+    conflict.crustdata_person_id = 99;
+    const mixed = await normalizeProfessionalSearchReceiptRows(
+      [null, professional, duplicate, { crustdata_person_id: 77 }, conflict],
+      { observedAt: "2026-09-08T14:00:00.000Z", startingOrdinal: 10 },
+    );
+    expect(mixed.accepted.map((row) => row.inputOrdinal)).toEqual([13]);
+    expect(
+      mixed.quarantined.map((row) => [row.inputOrdinal, row.reason]),
+    ).toEqual([
+      [10, "invalid_row_shape"],
+      [11, "identity_conflict"],
+      [12, "identity_conflict"],
+      [14, "identity_conflict"],
+    ]);
+    expect(JSON.stringify(mixed.quarantined)).not.toMatch(
+      /Ada|linkedin|email|phone/,
+    );
+    const again = await normalizeProfessionalSearchProfile(professional, {
+      inputOrdinal: 0,
+      observedAt: "2026-09-08T14:00:00.000Z",
+    });
+    const first = await normalizeProfessionalSearchProfile(professional, {
+      inputOrdinal: 0,
+      observedAt: "2026-09-08T14:00:00.000Z",
+    });
+    expect(again.ok && first.ok && again.value.record.contentChecksum).toBe(
+      first.ok ? first.value.record.contentChecksum : "",
+    );
+  });
+
+  it("retains one deterministic row and quarantines an exact duplicate", async () => {
+    const result = await normalizeProfessionalSearchReceiptRows(
+      [professional, structuredClone(professional)],
+      { observedAt: "2026-09-08T14:00:00.000Z" },
+    );
+    expect(result.accepted.map((row) => row.inputOrdinal)).toEqual([0]);
+    expect(result.quarantined).toEqual([
+      {
+        inputOrdinal: 1,
+        reason: "duplicate_identity",
+        evidence: expect.objectContaining({ valueKind: "object" }),
+      },
+    ]);
+  });
+});

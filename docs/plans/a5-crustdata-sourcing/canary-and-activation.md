@@ -1,0 +1,111 @@
+# A5 account acceptance and activation packet
+
+**Release status: blocked; hosted activation has not occurred.** A5-15 source is reviewable independently of the remaining actual-account acceptance. The [dated free observation](account-acceptance.md) proves Search and Profile endpoint grants for the workflows-selected credential. It does not prove account isolation, paid Search semantics, scoring usefulness, URL lookup cost bounds, or hosted Inngest allowance. Only two free metadata requests have been performed; paid Search, import, model and outreach calls remain zero.
+
+## Reviewed bounded canaries
+
+Run from the reviewed, clean `codex/a5-15-account-acceptance` checkout using Node 24.19.0 and pnpm 11.24.0. These commands have been executed in preview mode and read no credential or network. The scorer preview reads the checked M8 prompt source; the other previews construct literal request shapes.
+
+```sh
+node --conditions=react-server --import tsx scripts/providers/a5-search-canary.ts --preview
+node --conditions=react-server --import tsx scripts/providers/a5-scoring-canary.ts --preview
+node --conditions=react-server --import tsx scripts/providers/a5-import-canary.ts --preview
+```
+
+| Case                        | Maximum provider operations                       | Bound and expected assessment                                                                                                                                                                                                                              | Exact preview checksum                                             |
+| --------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Search semantics            | Two free metadata GETs; one `/person/search` POST | `limit: 5`, 150 milli-Crust credits; no continuation or replacement. Inspect same-current-employment size/tenure/title correlation, OR titles, headline negation and Toronto 50 km radius.                                                                 | `c568d139e685fa559edb7368df5a06da670c09274f8afb7dc11c17b5efdf9107` |
+| Synthetic sparse scoring    | One OpenAI Responses request                      | `gpt-5.6-terra`; at most 64,000 input and 4,000 output tokens; 176 milli-USD. Fixed Platform Engineer headline; missing summary, skills and descriptions stay unknown. Expected score 50, coverage 0.5; schema/grounding and operator assessment required. | `09ff3ddc232d257046f6e5532dd3d0825d5fcfe614395b23abd9ce259988724e` |
+| Name/company import example | Two free metadata GETs; one Search POST           | `limit: 2`, 60 milli-Crust credits. The default synthetic identity can prove a bounded transport response but cannot prove actual ambiguity.                                                                                                               | `ce514c6f209b5840f1557966c5353b9905bdf4136bba24419eb3815eb0959808` |
+| URL import                  | **Zero calls**                                    | Blocked until a provider-enforced maximum total-match/cost contract or a documented free preview exists. A limit of 25 input URLs is not a bound on total matches.                                                                                         | No execution command                                               |
+
+Full redacted request shapes are committed in [Search preview](evidence/a5-15/search-preview.json), [scoring preview](evidence/a5-15/scoring-preview.json) and [import preview](evidence/a5-15/import-preview.json). Search validates the reviewed production transport contract and calls the production adapter; compiler behavior is covered separately by golden tests. Its request is: current title is Software Engineer OR Platform Engineer, company headcount is at most 500, the same current employment began on or before 2024-09-10, headline excludes Intern, and location is within 50 km of Toronto. Missing coordinates produce unverified radius evidence. Empty or sparse results cannot pass usefulness merely because HTTP succeeded. The normal 100–500 product request sizes remain covered by documented Search bounds and synthetic production-adapter tests, without a live 300-person purchase.
+
+Provider shapes follow the [Crust Search reference](https://docs.crustdata.com/person-docs/search/reference) and [autocomplete reference](https://docs.crustdata.com/api-reference/person-apis/get-autocomplete-suggestions-for-person-search-fields). Model reservations use the reviewed [Terra](https://developers.openai.com/api/docs/models/gpt-5.6-terra) and [mini](https://developers.openai.com/api/docs/models/gpt-5-mini) standard input/output rates; reserved ceilings are arithmetic bounds, not measured spend.
+
+The execution form requires the reviewed bounded packet, applicable task authorization, clean pinned source and proven account isolation. Authorization already provided remains valid. **Account isolation is not established:** aggregate token-wide RPM is unreported and other consumers have not been excluded. Do not supply the isolation assertion until that prerequisite is supported. The command is:
+
+```sh
+node --conditions=react-server --import tsx scripts/providers/a5-search-canary.ts \
+  --execute --source-sha <reviewed-40-character-head> \
+  --request-checksum c568d139e685fa559edb7368df5a06da670c09274f8afb7dc11c17b5efdf9107 \
+  --isolated-account-confirmed
+```
+
+Use the corresponding script and checksum for the reviewed synthetic scoring case within its applicable authorization. For an actual name/company ambiguity case, first supply the operator's approved identity to `a5-import-canary.ts --full-name <name> --company <company> --preview`, review the resulting checksum, and then use the same arguments before the execution flags. Keep that identity in the restricted operator environment; do not put it in Git, shell history, CI, tickets or this packet. Each changed identity is another separately priced request. A synthetic not-found response does not close ambiguity acceptance.
+
+The credential loader uses only the named workflows key. Explicit process configuration, including an empty value, wins over file fallback. Fallback accepts an owned regular 0600 single-link file, checks identity while reading, rejects executable/interpolated syntax and ambiguous precedence, and never prints the key. The Search/import canaries repeat production free discovery and refuse missing/zero endpoint RPM, unknown or insufficient balance, positive discovery billing, and provider cooldown. A known token-wide rate adds spacing. The actual account's aggregate rate was unreported; execution therefore requires an isolated account with no other consumers. This harness does not take the production PostgreSQL call gate.
+
+Before configuration or HTTP, execution requires exact clean tracked source and creates an exclusive durable journal entry under `<git-common-dir>/provena-a5-canaries/`. Worktrees share this journal. Separate clones and other machines do not: the operator must ensure no parallel executions elsewhere. Do not delete a journal to retry an uncertain call. It retains possible-dispatch evidence even if configuration subsequently fails. A source mismatch, untracked runtime helper, changed request checksum or retained attempt refuses execution. The execution SHA must equal the clean checkout's actual HEAD. An implementation SHA recorded by a later evidence-only commit must be executed from a clean checkout of that implementation commit; passing it from the later branch head is correctly refused. There is no HTTP retry, pagination or replacement. Every executed canary exits nonzero pending operator assessment; exit status alone is not a product acceptance verdict.
+
+Search and import profile responses remain in memory for redacted aggregate checks; no product database/Storage write occurs. The scorer uses only synthetic evidence, so no actual retrieved Person data reaches OpenAI in this packet. All model requests use strict Structured Outputs, no tools, `store: false`, zero SDK retry and a 30-second deadline. Journals retain only source/request hashes, aggregate outcomes and measured-or-unknown usage. Keep them in restricted operator storage until spend reconciliation and incident retention requirements are met. Do not treat `store: false` as proof of account-level zero retention.
+
+Actual billing must equal returned profile count × 30 milli-credits and remain within the request ceiling. Missing or unexpected billing blocks acceptance. Actual model tokens/cost are reported separately from reserved maximums. No larger pilot is authorized here: 300 profiles would add an estimated 9 Crust credits and a separately approved 52.80 USD initial scoring reservation, plus any explicitly authorized replacements.
+
+## Remaining evidence required to close A5-15
+
+1. Evidence of account isolation while aggregate token-wide RPM is unknown, followed by bounded actual Search and synthetic scoring executions once their respective source/account prerequisites hold. Preserve exact execution SHA, request checksum, model/prompt/cost-policy identities, measured usage and semantic assessment. Missing isolation must not be presented as missing user authorization.
+2. A bounded actual name/company ambiguity case, with distinct not-found, multiple-match, withheld-field and provider-failure outcomes. Member selection must reuse the original stored receipt; provider-free database/browser evidence proves this source behavior separately.
+3. Provider evidence for a URL endpoint total-result/cost ceiling. The existing `url_lookup_release_blocked` behavior remains intentional and visible.
+4. An operator-reviewed sparse professional cohort. Descriptions/summary/skills were not granted on the observed Search account. Ranking reasons must cite available evidence; the limited-evidence group stays visible and missing fields must not trigger automatic expansion. Evaluating actual profiles with OpenAI requires a separate reviewed data/spend packet; this synthetic canary grants none.
+5. The target Inngest environment's actual allowance for the checked 34-function registry, including derived failure handlers, plus its deployment/registration acceptance. Local registry tests do not prove hosted plan capacity.
+
+## Activation order and rollback
+
+The environment owner performs these steps only after the missing evidence is accepted. No command here was run against hosted state.
+
+1. Release compatible database migrations through `20260909180000`, schema/readers 18, and both deployables. Preserve the runtime floor `20260907221500`. Run M14 canonical LinkedIn collision preflight before migration; never merge Persons to force it through. M15 preserves earlier immutable prompts and adds inactive expansion/feedback version 2 with compact strict output schemas sharing the reviewed Filters V2 grammar. Their schema hashes are `0f0ac62a7b22279619cf24c6aa0c29e50bbcb3510cb355351591ac43be2e6dec` and `b63fc1624ca4374b9e9b12b136b736b0ad356aa144173981679fdc8089aceedd`. Raw Zod JSON Schema is retained as a logical contract; the actual OpenAI wire schema avoids unsupported `oneOf`/string-length keywords and is validated again against the full domain contract after the response. New private autocomplete tables are included in default-deny access and backup recovery.
+2. Verify protected runtime readiness and the target Inngest registry/plan. Keep all A5 capability gates off while registering the existing A5 dispatcher, Search/import/evaluator/proposal workers and bounded recovery. The internal preflight is an authenticated route, not a 35th Inngest function.
+3. Refresh the selected account proof through the existing shared discovery lease and persisted token gate. Read only grant, age, rate, balance-known and billing-stop metadata. A dated canary report is not a live admission proof. Resolve any billing stop with the provider; recovery never clears it automatically.
+4. Review and activate the exact prompt rows through the existing prompt lifecycle release mechanism, under migration-owner authority: scoring `a5080000-0000-4000-8000-000000000001`; expansion `a5120000-0000-4000-8000-000000000002`; feedback `a5130000-0000-4000-8000-000000000002`. Compare template/schema hashes and model identities to the checked rows, retire a superseded active prompt within the same reviewed transaction, and retain all history. The local A4-only `local:ai:prompts` allowlist does not activate these A5 rows. Do not edit template/model/schema in place or activate the earlier incomplete expansion/feedback V1 schemas.
+5. Set workflows-only exact-`1` gates in the environment's protected release: `A5_CANDIDATE_SCORING_AI_ENABLED`, `A5_STRATEGY_EXPANSION_AI_ENABLED`, `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED`, then `A5_SOURCING_SEARCH_ENABLED`, with the corresponding workflows-only OpenAI/Crust credentials. No gate selects a provider without its key; default, blank and non-`1` values remain off. Deploy using the existing environment release process, then enable dispatch and observe recovery before allowing a Member to request new work.
+6. In the UI, approve the exact Strategy, activate the prepared Role, explicitly check categorical indexed values when needed, inspect the account/readiness operands and the separate Search/scoring reservations, and authorize one bounded Run. Import confirmation is separate. No step publishes campaign members or sends outreach.
+
+Stop new intent through the protected web release/maintenance path and pause `dispatch-a5-sourcing-outbox-v1` if publication must stop. Stop new paid admission by disabling the specific workflows capability gates and releasing workflows; already in-flight requests may still settle. Retire the active exact prompt to close fresh database AI admission, and pause the corresponding worker when operationally required. Clearing only a gate does not erase queued intent or cancel a request already dispatched. Use the visible server-priced **Retry missing**, **Close with failures**, **Cancel**, or **Authorize one replacement proposal** actions against the exact current Run/proposal; do not edit budget, attempt, approval or claim rows to mimic them. Expansion allows one replacement, generation 2, retaining the original 40 milli-USD mini reservation (or the pinned 304 milli-USD Terra reservation). Candidate scoring uses its separate 176 milli-USD policy.
+
+Receipt recovery runs through `recover-a5-sourcing-v1`, its stored intent and exact generation/delivery fences. A committed Search receipt resumes ingestion, not another Search. An import's lost final row acknowledgement reloads durable totals and stored selected evidence. Unknown potentially dispatched attempts retain liability; a transport retry cannot grant a paid replacement. Prompt rollback retires current prompt rows and releases reviewed successor/previous-compatible source; retired immutable rows are not silently resurrected.
+
+Autocomplete is at most five calls per explicit Member action, one 5-second HTTP deadline each, 45 RPM endpoint pacing plus the shared token gate, no per-keystroke request and no Strategy rewrite. Exact case-sensitive suggestions have a 24-hour vocabulary cache; each use separately requires fresh account proof and no billing stop. Account observation time is provenance, so routine discovery does not starve a large Strategy. Durable attempt rows retain delayed billing/cooldown even after cache replacement. On credential/account replacement, quiesce preflight and invalidate `app.strategy_indexed_value_checks.expires_at` under the reviewed operator change before enabling it again; retain `strategy_indexed_value_attempts`. The REST metadata lacks a stable account identity, so automatic cross-account cache attribution is not claimed.
+
+## Operational checks and alerts
+
+These are operator runbook checks and proposed alert thresholds, not deployed dashboards or alarms. Use restricted migration-owner read access; export aggregates only. Existing protected Run/import/proposal reads remain the product interface.
+
+| Signal                    | Investigate / stop condition                                                                        | Implemented recovery                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Unknown provider attempts | Any unknown/expired potentially dispatched attempt; any billing ceiling violation                   | Preserve attempt/effect/receipt; reconcile exact work; Member-priced replacement only if eligible              |
+| Admission budgets         | Any `scoring_policy_unavailable`, `retry_exhausted`, unavailable prompt or global billing stop      | Check exact active policy/prompt and account proof; never zero liability or clear a stop automatically         |
+| Rate waits / pending age  | Sustained waits beyond the provider cooldown, or active work older than 10 minutes without progress | Check shared token and endpoint gates, dispatcher backlog and bounded recovery; no direct HTTP replay          |
+| Partial Runs              | `partially_completed`, failed scoring or missing delivery                                           | Review retained results, then explicit Retry missing / Close with failures / Cancel                            |
+| Spend by purpose          | Actual vs reserved Search milli-credits and separate AI milli-USD; unknown count nonzero            | Retain unknown reservations; inspect source rates and immutable prompt/model; disable only affected capability |
+| Evidence quality          | Limited-evidence cohorts, low coverage, invalid schema/grounding or new refusal patterns            | Manual review and a versioned policy/field-grant decision; no inferred candidate facts or automatic broadening |
+
+Example aggregate diagnostics (never select profiles, literals, raw errors, request IDs or claim tokens):
+
+```sql
+select work_kind, endpoint, state, count(*) as attempts,
+       sum(max_credits_milli) as reserved_milli_credits,
+       count(*) filter (where credits_used_milli is null) as usage_unknown
+from app.sourcing_provider_attempts group by work_kind, endpoint, state;
+
+select capability, status, count(*) as runs,
+       sum((input_manifest_json->>'a5ReservedCostMilliUsd')::bigint) as reserved_milli_usd,
+       sum((input_manifest_json->>'a5ActualCostMilliUsd')::bigint) as measured_milli_usd,
+       count(*) filter (where input_manifest_json->>'a5ActualCostMilliUsd' is null) as usage_unknown
+from app.ai_runs where capability in ('strategy_expansion','strategy_feedback_review')
+group by capability, status;
+
+select status, count(*) as runs, max(clock_timestamp()-created_at) as oldest_age
+from app.sourcing_runs where status in ('queued','running','evaluating','partially_completed')
+group by status;
+
+select count(*) filter (where settled_at is null) as autocomplete_unsettled,
+       count(*) filter (where (observation_json->>'creditsUsedMilli')::bigint>0) as unexpectedly_billed
+from app.strategy_indexed_value_attempts;
+```
+
+See the permanent [sourcing operations guidance](../../OPERATIONS_RUNBOOKS.md#candidate-scoring-and-batch-recovery-safe-state-triage), [integration ownership](../../INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership) and [environment contract](../../ENVIRONMENTS_SECRETS_AND_DEPLOYMENT.md) for release and access boundaries.
+
+## A6 and Engineer B handoff
+
+A5 owns bounded professional retrieval, global identity convergence, immutable snapshots/evaluations, Run lifecycle/results, CSV/name-company imports, thin-Run proposals and exact recent-feedback review. A6 must implement the full candidate review/decision experience on canonical Candidacies, including durable decisions and the existing suppression/readiness rules. A5's read-only candidate view is not that complete workflow. Engineer B retains publication, campaign membership, contact enrichment, export and sending ownership. A5 creates no contact email, campaign enrollment, Publish control, provider sending activation or outreach. Existing B workers consume canonical publication intent only. No cross-lane worker or outbox ownership was widened by A15.

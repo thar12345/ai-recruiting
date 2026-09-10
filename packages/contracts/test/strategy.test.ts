@@ -4,16 +4,26 @@ import { normalizeStrategyGroundingManifestV1 } from "@provena/domain";
 
 import {
   proposedBlockChangeV1Schema,
+  proposedBlockChangeV2Schema,
+  parseStrategyCrustdataContractPair,
   strategyAgentOutcomeV1Schema,
+  strategyAgentOutcomeV2Schema,
   strategyContentV1Schema,
+  strategyContentV2Schema,
   strategyCriteriaV1Schema,
   strategyDirectEditV1Schema,
+  strategyDirectEditV2Schema,
   strategyEmploymentPredicateGroupV1Schema,
   strategyFilterLeafV1Schema,
   strategyFiltersV1Schema,
+  strategyFiltersV2Schema,
   strategyGenerationOutputV1Schema,
+  strategyGenerationOutputV2Schema,
+  strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
   strategyGroundingManifestV1Schema,
   strategyReadinessDtoSchema,
+  strategyReadyDtoSchema,
   strategyWorkspaceStateSchema,
 } from "../src/index.js";
 
@@ -92,6 +102,39 @@ function validGrounding() {
 }
 
 describe("Strategy content contracts", () => {
+  it("parses only exact Filters/mapping pairs and keeps V1 distinct", () => {
+    expect(
+      parseStrategyCrustdataContractPair({
+        filtersSchemaVersion: 1,
+        mappingContractId: strategyCrustdataMappingContractId,
+      }),
+    ).toEqual({
+      filtersSchemaVersion: 1,
+      mappingContractId: strategyCrustdataMappingContractId,
+    });
+    expect(
+      parseStrategyCrustdataContractPair({
+        filtersSchemaVersion: 2,
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      }),
+    ).toEqual({
+      filtersSchemaVersion: 2,
+      mappingContractId: strategyCrustdataMappingContractIdV2,
+    });
+    expect(
+      parseStrategyCrustdataContractPair({
+        filtersSchemaVersion: 2,
+        mappingContractId: strategyCrustdataMappingContractId,
+      }),
+    ).toBeNull();
+    expect(
+      parseStrategyCrustdataContractPair({
+        filtersSchemaVersion: 1,
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      }),
+    ).toBeNull();
+  });
+
   it("accepts strict Filters, Criteria, content, and complete Brain grounding", () => {
     const content = validContent();
     const grounding = validGrounding();
@@ -113,6 +156,150 @@ describe("Strategy content contracts", () => {
         schemaVersion: 1,
       }),
     ).toBeDefined();
+  });
+
+  it("validates V2 description correlation across content, edit and generation envelopes", () => {
+    const filters = {
+      hardConstraints: [],
+      root: {
+        children: [
+          {
+            id: "current_employment",
+            kind: "same_employment",
+            predicate: {
+              children: [
+                {
+                  field: "current_title",
+                  id: "title",
+                  kind: "set",
+                  polarity: "include",
+                  values: ["Sales Director"],
+                },
+                {
+                  field: "current_role_description",
+                  id: "description",
+                  kind: "text",
+                  match: "phrase",
+                  polarity: "include",
+                  value: "enterprise expansion",
+                },
+              ],
+              id: "current_predicate",
+              kind: "all",
+            },
+            scope: "current",
+          },
+        ],
+        id: "root",
+        kind: "all",
+      },
+      schemaVersion: 2,
+    } as const;
+    const content = { criteria: validContent().criteria, filters };
+    const grounding = {
+      entries: [
+        { block: "filters", itemKey: "description", sources: [source] },
+        { block: "filters", itemKey: "title", sources: [source] },
+        { block: "criteria", itemKey: "avoid_ae", sources: [source] },
+        { block: "criteria", itemKey: "outbound_builder", sources: [source] },
+      ],
+      schemaVersion: 1,
+    } as const;
+
+    // This content intentionally has no hard constraint, so remove the V1
+    // criterion that referenced one before validating the cross-block pair.
+    const compatibleContent = {
+      criteria: {
+        items: [validContent().criteria.items[0]],
+        schemaVersion: 1,
+      },
+      filters,
+    } as const;
+    const compatibleGrounding = {
+      entries: grounding.entries.filter(
+        (entry) => entry.itemKey !== "avoid_ae",
+      ),
+      schemaVersion: 1,
+    } as const;
+    expect(strategyFiltersV2Schema.safeParse(filters).success).toBe(true);
+    expect(strategyContentV2Schema.safeParse(compatibleContent).success).toBe(
+      true,
+    );
+    expect(
+      strategyDirectEditV2Schema.safeParse({
+        changeKind: "filters",
+        filters,
+        schemaVersion: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      strategyGenerationOutputV2Schema.safeParse({
+        content: compatibleContent,
+        grounding: compatibleGrounding,
+        schemaVersion: 1,
+      }).success,
+    ).toBe(true);
+    const proposal = {
+      changedBlocks: ["filters"],
+      criteria: null,
+      filters,
+      schemaVersion: 1,
+      sources: [
+        {
+          claimKey: "description",
+          sourceKey: "role_brain.description",
+          sourceKind: "role_brain_item",
+        },
+      ],
+    } as const;
+    expect(proposedBlockChangeV2Schema.safeParse(proposal).success).toBe(true);
+    expect(
+      strategyAgentOutcomeV2Schema.safeParse({
+        kind: "proposed_change",
+        message: "Correlate the description with the exact current role.",
+        proposal,
+        schemaVersion: 1,
+        sources: proposal.sources,
+      }).success,
+    ).toBe(true);
+
+    const ready = {
+      approvalId: "00000000-0000-4000-8000-000000000001",
+      approvedAt: "2026-09-08T00:00:00Z",
+      companyBrainVersionId: "00000000-0000-4000-8000-000000000002",
+      companyId: "00000000-0000-4000-8000-000000000003",
+      content: compatibleContent,
+      contentChecksum: "b".repeat(64),
+      criteriaSchemaVersion: 1,
+      filtersSchemaVersion: 2,
+      grounding: compatibleGrounding,
+      groundingChecksum: "c".repeat(64),
+      mappingContractId: strategyCrustdataMappingContractIdV2,
+      outcome: "ready",
+      roleBrainVersionId: "00000000-0000-4000-8000-000000000004",
+      roleId: "00000000-0000-4000-8000-000000000005",
+      strategyId: "00000000-0000-4000-8000-000000000006",
+      strategyRootLockVersion: 3,
+      strategyVersionId: "00000000-0000-4000-8000-000000000007",
+    } as const;
+    expect(strategyReadyDtoSchema.safeParse(ready).success).toBe(true);
+    expect(strategyReadinessDtoSchema.safeParse(ready).success).toBe(true);
+    expect(
+      strategyReadyDtoSchema.safeParse({
+        ...ready,
+        mappingContractId: strategyCrustdataMappingContractId,
+      }).success,
+    ).toBe(false);
+
+    expect(strategyFiltersV1Schema.safeParse(filters).success).toBe(false);
+    expect(strategyContentV1Schema.safeParse(content).success).toBe(false);
+    expect(
+      strategyDirectEditV1Schema.safeParse({
+        changeKind: "filters",
+        filters,
+        schemaVersion: 1,
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects unknown/provider-shaped fields, beta syntax, and invalid bounds", () => {

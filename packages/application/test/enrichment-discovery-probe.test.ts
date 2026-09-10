@@ -20,6 +20,7 @@ const lease = {
   probeToken,
   startedAt: at,
   expiresAt: "2026-09-07T12:00:30.000Z",
+  tokenLimitRpm: null,
 };
 const access = {
   personalEmailGranted: true,
@@ -85,12 +86,24 @@ describe("bounded, exact probe lease results", () => {
         new Date("2026-09-07T11:59:59.999Z"),
       ),
     ).toBeNull();
+    const cappedLease = {
+      ...lease,
+      tokenLimitRpm: 120,
+    };
+    expect(
+      parseReserveEnrichmentDiscoveryProbeResult(
+        { outcome: "admitted", lease: cappedLease },
+        command,
+        now,
+      ),
+    ).toEqual({ outcome: "admitted", lease: cappedLease });
   });
   it.each([
     { expiresAt: at },
     { expiresAt: "2026-09-07T12:00:30.001Z" },
     { expiresAt: "forever" },
     { connectionId: "crust" },
+    { tokenLimitRpm: -1 },
     { allowedCalls: 2 },
   ])("rejects unbounded or expanded ownership %j", (patch) => {
     expect(

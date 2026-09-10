@@ -14,6 +14,11 @@ const prismaIdentifierContinuation = /^(?:\p{L}|[0-9_])$/u;
 const prismaSpaceSeparator = /^\p{Zs}$/u;
 const inferredManyRelationCorrections = Object.freeze([
   [
+    "candidate_import_row_revisions",
+    "candidate_import_profile_references",
+    "candidate_import_profile_references",
+  ],
+  [
     "campaign_versions",
     "campaigns_campaigns_current_version_id_id_company_idTocampaign_versions",
     "campaigns",
@@ -40,6 +45,31 @@ const inferredManyRelationCorrections = Object.freeze([
     "person_profile_snapshots",
     "people_people_current_profile_snapshot_id_idToperson_profile_snapshots",
     "people",
+  ],
+  [
+    "contact_safety_checks",
+    "other_contact_safety_checks",
+    "contact_safety_checks",
+  ],
+  [
+    "sourcing_run_results",
+    "sourcing_evaluation_work_items",
+    "sourcing_evaluation_work_items",
+  ],
+  [
+    "candidate_evaluations",
+    "sourcing_evaluation_work_items",
+    "sourcing_evaluation_work_items",
+  ],
+  [
+    "sourcing_run_results",
+    "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results",
+    "candidate_evaluations",
+  ],
+  [
+    "sourcing_run_results",
+    "candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results",
+    "candidate_evaluations",
   ],
   ["sourcing_run_results", "review_actions", "review_actions"],
   [
@@ -618,7 +648,23 @@ function correctedInferredManyRelations(block: IntrospectedProjectionBlock): {
 
   const horizontalWhitespace = String.raw`[\t\p{Zs}]`;
   const maskedBody = commentMaskedBody(block.body);
-  const arityReplacements: number[] = [];
+  const alignedField = new RegExp(
+    `^${horizontalWhitespace}*(?<field>\\p{L}[\\p{L}0-9_]*?)${horizontalWhitespace}+(?<type>\\p{L}[\\p{L}0-9_]*)(?<arity>\\?|\\[\\])?(?<spacing>${horizontalWhitespace}*)(?<attributes>@(?!@).*)?$`,
+    "gmu",
+  );
+  const alignedFields = Array.from(maskedBody.matchAll(alignedField));
+  const maximumTypeWidth = alignedFields.reduce((maximum, match) => {
+    const type = match.groups?.type;
+    const arity = match.groups?.arity ?? "";
+    return type === undefined
+      ? maximum
+      : Math.max(maximum, type.length + arity.length);
+  }, 0);
+  const arityReplacements: Array<{
+    readonly index: number;
+    readonly lineStart: number;
+    readonly typeWidth: number;
+  }> = [];
   const spacingRemovals: number[] = [];
   let reviewedCount = 0;
   for (const [, field, type] of corrections) {
@@ -647,14 +693,47 @@ function correctedInferredManyRelations(block: IntrospectedProjectionBlock): {
       spacingRemovals.push(afterArity);
     }
     if (arity === "?") {
-      arityReplacements.push(match.index + arityOffset);
+      arityReplacements.push({
+        index: match.index + arityOffset,
+        lineStart: match.index,
+        typeWidth: type.length + arity.length,
+      });
     }
   }
 
+  // Prisma aligns field attributes after the widest type token. When a
+  // reviewed ? -> [] correction creates a new widest token, retain the exact
+  // formatter projection by shifting every unchanged annotated field once.
+  const alignmentGrows = arityReplacements.some(
+    ({ typeWidth }) => typeWidth === maximumTypeWidth,
+  );
+  const correctedLineStarts = new Set(
+    arityReplacements.map(({ lineStart }) => lineStart),
+  );
+  const spacingInsertions = alignmentGrows
+    ? alignedFields.flatMap((match): readonly number[] => {
+        if (
+          match.index === undefined ||
+          correctedLineStarts.has(match.index) ||
+          match.groups?.attributes === undefined
+        ) {
+          return [];
+        }
+        const annotationOffset = match[0].indexOf("@");
+        return annotationOffset < 1 ? [] : [match.index + annotationOffset];
+      })
+    : [];
+
   let body = block.body;
   const edits = [
-    ...spacingRemovals.map((index) => ({ index, insert: "", remove: 1 })),
-    ...arityReplacements.map((index) => ({ index, insert: "[]", remove: 1 })),
+    ...(alignmentGrows
+      ? spacingInsertions.map((index) => ({ index, insert: " ", remove: 0 }))
+      : spacingRemovals.map((index) => ({ index, insert: "", remove: 1 }))),
+    ...arityReplacements.map(({ index }) => ({
+      index,
+      insert: "[]",
+      remove: 1,
+    })),
   ].sort((left, right) => right.index - left.index);
   for (const { index, insert, remove } of edits) {
     if (remove === 1 && body[index] !== "?" && body[index] !== " ") {

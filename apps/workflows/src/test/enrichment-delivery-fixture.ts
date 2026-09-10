@@ -1,9 +1,11 @@
 import { vi } from "vitest";
 
-import type {
-  ContactEnrichmentDiscoveryPort,
-  EnrichmentDeliveryTarget,
-  EnrichmentPublicationIntent,
+import {
+  crustKnownResponseFields,
+  type CrustCapabilityDiscoveryPort,
+  type CrustCapabilityDiscoveryOutcome,
+  type EnrichmentDeliveryTarget,
+  type EnrichmentPublicationIntent,
 } from "@provena/application";
 
 import type { EnrichPublicationDatabase } from "../inngest/enrich-publication";
@@ -49,8 +51,8 @@ export function enrichmentFixture(count = 1, generation = 0) {
       requestOutboxId,
     }));
   const database = {
-    reserveEnrichmentDiscoveryProbe: vi
-      .fn<EnrichPublicationDatabase["reserveEnrichmentDiscoveryProbe"]>()
+    reserveCrustCapabilityProbe: vi
+      .fn<EnrichPublicationDatabase["reserveCrustCapabilityProbe"]>()
       .mockImplementation(async (command) => ({
         outcome: "admitted",
         lease: {
@@ -60,10 +62,11 @@ export function enrichmentFixture(count = 1, generation = 0) {
           expiresAt: new Date(
             Date.parse(command.requestedAt) + 30_000,
           ).toISOString(),
+          tokenLimitRpm: null,
         },
       })),
-    settleEnrichmentDiscoveryProbe: vi
-      .fn<EnrichPublicationDatabase["settleEnrichmentDiscoveryProbe"]>()
+    settleCrustCapabilityProbe: vi
+      .fn<EnrichPublicationDatabase["settleCrustCapabilityProbe"]>()
       .mockResolvedValue({ outcome: "recorded" }),
     latchEnrichmentDiscoveryBilling: vi
       .fn<EnrichPublicationDatabase["latchEnrichmentDiscoveryBilling"]>()
@@ -128,40 +131,9 @@ export function enrichmentFixture(count = 1, generation = 0) {
   const discovery = {
     provider: "crust" as const,
     discover: vi
-      .fn<ContactEnrichmentDiscoveryPort["discover"]>()
-      .mockResolvedValue({
-        outcome: "available",
-        value: {
-          personalEmailGranted: true,
-          personalEmailStatusGranted: true,
-          effectiveRateLimitRpm: null,
-          tokenLimitRpm: null,
-          creditsRemaining: null,
-        },
-        receipts: [
-          {
-            endpoint: "permissions",
-            httpStatus: 200,
-            metadata: {
-              creditsUsed: null,
-              requestId: null,
-              retryAfterMs: null,
-              rateRemaining: null,
-            },
-          },
-          {
-            endpoint: "credits",
-            httpStatus: 200,
-            metadata: {
-              creditsUsed: null,
-              requestId: null,
-              retryAfterMs: null,
-              rateRemaining: null,
-            },
-          },
-        ],
-      }),
-  } satisfies ContactEnrichmentDiscoveryPort;
+      .fn<CrustCapabilityDiscoveryPort["discover"]>()
+      .mockResolvedValue(crustDiscoveryAvailable()),
+  } satisfies CrustCapabilityDiscoveryPort;
   return {
     database,
     discovery,
@@ -172,6 +144,70 @@ export function enrichmentFixture(count = 1, generation = 0) {
     batchId,
     requestOutboxId,
   };
+}
+
+function capability(
+  capabilityName: "search" | "profile_enrich" | "contact_enrichment",
+  path: "/person/search" | "/person/enrich" | "/person/contact/enrich",
+  effectiveRateLimitRpm: number,
+) {
+  return Object.freeze({
+    capability: capabilityName,
+    path,
+    access: "granted" as const,
+    effectiveRateLimitRpm,
+    fields: Object.freeze(
+      crustKnownResponseFields.map((field) =>
+        Object.freeze({ field, availability: "enabled" as const }),
+      ),
+    ),
+  });
+}
+
+export function crustDiscoveryAvailable(
+  creditsRemaining: number | null = null,
+): Extract<CrustCapabilityDiscoveryOutcome, { outcome: "available" }> {
+  return Object.freeze({
+    outcome: "available",
+    value: Object.freeze({
+      inventory: Object.freeze({
+        apiVersion: "2025-11-01",
+        tokenLimitRpm: null,
+        endpoints: Object.freeze({
+          search: capability("search", "/person/search", 30),
+          profileEnrich: capability("profile_enrich", "/person/enrich", 15),
+          contactEnrichment: capability(
+            "contact_enrichment",
+            "/person/contact/enrich",
+            15,
+          ),
+        }),
+      }),
+      creditsRemaining,
+    }),
+    receipts: Object.freeze([
+      Object.freeze({
+        endpoint: "permissions",
+        httpStatus: 200,
+        metadata: Object.freeze({
+          creditsUsed: null,
+          requestId: null,
+          retryAfterMs: null,
+          rateRemaining: null,
+        }),
+      }),
+      Object.freeze({
+        endpoint: "credits",
+        httpStatus: 200,
+        metadata: Object.freeze({
+          creditsUsed: null,
+          requestId: null,
+          retryAfterMs: null,
+          rateRemaining: null,
+        }),
+      }),
+    ]),
+  });
 }
 
 /** Simulates retained step results only; SQL remains the durable business oracle. */

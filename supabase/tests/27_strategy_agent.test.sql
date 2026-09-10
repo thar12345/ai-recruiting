@@ -1,6 +1,6 @@
 begin;
 
-select plan(63);
+select plan(64);
 
 select ok(
   exists (
@@ -494,8 +494,9 @@ insert into app.ai_prompt_versions(
   output_schema_json,schema_hash
 ) values (
   '00000000-0000-4000-9000-000000002791','strategy_agent_response',12,
-  'pgtap','pgtap-strategy-agent','Use only supplied synthetic history.',
-  '{"type":"object"}'::jsonb,pg_catalog.repeat('c',64)
+  'testkit','strategy-agent-fake','Synthetic local-only Strategy agent prompt.',
+  '{"additionalProperties":false,"properties":{"schemaVersion":{"const":1}},"required":["schemaVersion"],"type":"object"}'::jsonb,
+  'becd8db71aa9cecebeb388ec285cd8f8e3ff3758a9bfc5d027d29e8720d3dc9d'
 );
 update app.ai_prompt_versions
 set activated_at=pg_catalog.transaction_timestamp()
@@ -838,8 +839,10 @@ insert into app.ai_prompt_versions(
   output_schema_json,schema_hash,activated_at
 ) values (
   '00000000-0000-4000-9000-000000002799','strategy_agent_response',13,
-  'pgtap','pgtap-strategy-agent-v2','Synthetic replacement prompt.',
-  '{"type":"object"}'::jsonb,pg_catalog.repeat('d',64),
+  'testkit','strategy-agent-fake',
+  'Synthetic browser-only Strategy agent prompt.',
+  '{"additionalProperties":false,"properties":{"schemaVersion":{"const":1}},"required":["schemaVersion"],"type":"object"}'::jsonb,
+  'becd8db71aa9cecebeb388ec285cd8f8e3ff3758a9bfc5d027d29e8720d3dc9d',
   pg_catalog.transaction_timestamp()
 );
 update app.role_brains
@@ -862,6 +865,16 @@ set local role provena_migrator;
 update app.role_brains
 set lock_version=lock_version-1,updated_at=pg_catalog.transaction_timestamp()
 where id='00000000-0000-4000-9000-000000002741';
+alter table app.ai_prompt_versions
+  disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions
+set retired_at=pg_catalog.transaction_timestamp()
+where id='00000000-0000-4000-9000-000000002799';
+update app.ai_prompt_versions
+set retired_at=null
+where id='00000000-0000-4000-9000-000000002791';
+alter table app.ai_prompt_versions
+  enable trigger ai_prompt_versions_immutable;
 
 create function pg_temp.publish_strategy_agent_job(
   p_job_id uuid,
@@ -1118,6 +1131,10 @@ select ok(
     where turn_row.job_run_id=retry_row.job_id
       and turn_row.predecessor_job_run_id=original.job_id
       and event_row.causation_id=original.outbox_event_id
+      and turn_row.prompt_version_id=predecessor_turn.prompt_version_id
+      and turn_row.prompt_schema_hash=predecessor_turn.prompt_schema_hash
+      and turn_row.prompt_version_id<>
+        '00000000-0000-4000-9000-000000002799'::uuid
       and turn_row.input_as_of_date=predecessor_turn.input_as_of_date
       and turn_row.input_company_name=predecessor_turn.input_company_name
       and turn_row.input_role_title=predecessor_turn.input_role_title
@@ -1142,6 +1159,11 @@ select pg_temp.claim_strategy_agent_job(
   '00000000-0000-4000-9000-000000002804'
 ) as ai_run_id from retried retry_row;
 
+set local role provena_migrator;
+update app.ai_prompt_versions
+set retired_at=pg_catalog.transaction_timestamp()
+where id='00000000-0000-4000-9000-000000002791';
+
 create temporary table first_proposal on commit drop as
 select completed.* from retried retry_row cross join retry_claim claim_row
 cross join lateral pg_temp.complete_strategy_agent_proposal(
@@ -1156,14 +1178,36 @@ select results_eq(
       assistant_message_id is not null and proposal_id is not null
     from first_proposal$$,
   $$values ('created'::text,'pending'::text,1,true)$$,
-  'successful grounded completion persists one pending proposal'
+  'an exact claimed agent turn settles after its pinned prompt retires mid-flight'
 );
+
+set local role provena_migrator;
+alter table app.ai_prompt_versions
+  disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions
+set retired_at=pg_catalog.transaction_timestamp()
+where id='00000000-0000-4000-9000-000000002791';
+update app.ai_prompt_versions
+set retired_at=null
+where id='00000000-0000-4000-9000-000000002799';
+alter table app.ai_prompt_versions
+  enable trigger ai_prompt_versions_immutable;
 
 create temporary table second_submit on commit drop as
 select * from pg_temp.submit_current_strategy_agent_message(
   'Also compare a Lead Engineer title.',
   '00000000-0000-4000-9000-000000002811',
   '00000000-0000-4000-9000-000000002812'
+);
+select is(
+  (
+    select turn_row.prompt_version_id
+    from second_submit submit_row
+    join app.strategy_agent_turns turn_row
+      on turn_row.job_run_id=submit_row.job_id
+  ),
+  '00000000-0000-4000-9000-000000002799'::uuid,
+  'new agent work uses the active replacement rather than the retired predecessor'
 );
 create temporary table second_claim on commit drop as
 select pg_temp.claim_strategy_agent_job(

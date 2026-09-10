@@ -2,7 +2,6 @@ import {
   CheckIcon,
   ChevronRightIcon,
   PencilIcon,
-  PlayIcon,
   SparklesIcon,
   UploadIcon,
 } from "lucide-react";
@@ -33,14 +32,6 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Table,
   TableBody,
   TableCaption,
@@ -50,43 +41,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-
-const SOURCING_RUNS = [
-  {
-    date: "Aug 22",
-    expansionCandidates: 14,
-    id: "run-3",
-    number: 3,
-    pulled: 300,
-    suppressed: 93,
-    tierOne: 18,
-    tierThree: 148,
-    tierTwo: 41,
-  },
-  {
-    date: "Aug 15",
-    expansionCandidates: 9,
-    id: "run-2",
-    number: 2,
-    pulled: 300,
-    suppressed: 82,
-    tierOne: 24,
-    tierThree: 138,
-    tierTwo: 56,
-  },
-  {
-    date: "Aug 8",
-    expansionCandidates: 11,
-    id: "run-1",
-    number: 1,
-    pulled: 200,
-    suppressed: 47,
-    tierOne: 21,
-    tierThree: 88,
-    tierTwo: 44,
-  },
-] as const;
 
 const RANKED_CANDIDATES = [
   {
@@ -159,7 +113,14 @@ const TIER_THREE_CANDIDATES = [
   },
 ] as const;
 
-const SAMPLE_RUN = SOURCING_RUNS[0];
+const SAMPLE_RUN = Object.freeze({
+  expansionCandidates: 14,
+  pulled: 300,
+  suppressed: 93,
+  tierOne: 18,
+  tierThree: 148,
+  tierTwo: 41,
+});
 const PREVIEW_TITLE_ID = "sourcing-preview-title";
 const PREVIEW_DESCRIPTION_ID = "sourcing-preview-description";
 const PREVIEW_DISABLED_REASON_ID = "sourcing-preview-disabled-reason";
@@ -169,12 +130,9 @@ function tierBadgeVariant(tier: number) {
   return tier === 1 ? ("info" as const) : ("secondary" as const);
 }
 
+/** Clearly labelled future result/review/import states; live Run intent is separate. */
 export function SourcingScreen() {
   const t = useTranslations("Product.Role");
-  const batchOptions = [100, 200, 300, 400, 500].map((count) => ({
-    label: t("sourcing.runs.batchOption", { count }),
-    value: String(count),
-  }));
   const reviewBatchCount = SAMPLE_RUN.tierOne + SAMPLE_RUN.tierTwo;
   const totalResults =
     SAMPLE_RUN.tierOne + SAMPLE_RUN.tierTwo + SAMPLE_RUN.tierThree;
@@ -204,242 +162,117 @@ export function SourcingScreen() {
         {t("sourcing.preview.disabledReason")}
       </p>
 
-      <section
-        aria-labelledby="sourcing-runs-title"
-        className="flex min-w-0 flex-col gap-4"
-      >
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <h2
-            id="sourcing-runs-title"
-            className="font-heading type-section-title font-semibold"
-          >
-            {t("sourcing.runs.title")}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <Field orientation="horizontal" className="w-auto" data-disabled>
-              <FieldLabel htmlFor="sourcing-batch-size" className="sr-only">
-                {t("sourcing.runs.batchLabel")}
-              </FieldLabel>
-              <Select items={batchOptions} defaultValue="300" disabled>
-                <SelectTrigger
-                  id="sourcing-batch-size"
-                  disabled
-                  aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="end" alignItemWithTrigger={false}>
-                  <SelectGroup>
-                    {batchOptions.map((option) => (
-                      <SelectItem
-                        key={option.value}
-                        value={option.value}
-                        disabled
-                        aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
-                      >
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
+      <Card className="min-w-0">
+        <CardHeader>
+          <CardTitle>{t("sourcing.results.previewTitle")}</CardTitle>
+          <CardDescription>
+            {t("sourcing.results.summary", {
+              pulled: SAMPLE_RUN.pulled,
+              suppressed: SAMPLE_RUN.suppressed,
+              tierOne: SAMPLE_RUN.tierOne,
+              tierThree: SAMPLE_RUN.tierThree,
+              tierTwo: SAMPLE_RUN.tierTwo,
+            })}
+          </CardDescription>
+          <CardAction>
             <Button
               type="button"
               disabled
               aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
             >
-              <PlayIcon data-icon="inline-start" aria-hidden="true" />
-              {t("sourcing.runs.run")}
+              {t("sourcing.results.reviewBatch", { count: reviewBatchCount })}
+              <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
             </Button>
-          </div>
-        </div>
-
-        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
-          <Card size="sm">
-            <CardHeader>
-              <CardTitle>{t("sourcing.runs.listTitle")}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ToggleGroup
-                aria-label={t("sourcing.runs.listLabel")}
-                aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
-                value={[SAMPLE_RUN.id]}
-                orientation="vertical"
-                spacing={2}
-                variant="outline"
-                className="w-full items-stretch"
-              >
-                {SOURCING_RUNS.map((run) => (
-                  <ToggleGroupItem
-                    key={run.id}
-                    value={run.id}
-                    disabled
-                    aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
-                    className="h-auto w-full justify-start px-3 py-3 text-left"
-                  >
-                    <span className="flex w-full flex-col gap-1">
-                      <span className="flex items-center justify-between gap-3">
-                        <span>
-                          {t("sourcing.runs.runName", { number: run.number })}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {run.date}
-                        </span>
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("sourcing.runs.runSummary", {
-                          pulled: run.pulled,
-                          tierOne: run.tierOne,
-                          tierTwo: run.tierTwo,
-                        })}
-                      </span>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <Table scrollRegionLabel={t("sourcing.results.tableCaption")}>
+            <TableCaption className="sr-only">
+              {t("sourcing.results.tableCaption")}
+            </TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("sourcing.results.columns.candidate")}</TableHead>
+                <TableHead>
+                  {t("sourcing.results.columns.currentRole")}
+                </TableHead>
+                <TableHead>{t("sourcing.results.columns.tier")}</TableHead>
+                <TableHead>{t("sourcing.results.columns.score")}</TableHead>
+                <TableHead>{t("sourcing.results.columns.why")}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {RANKED_CANDIDATES.map((candidate) => (
+                <TableRow key={candidate.name}>
+                  <TableCell className="font-medium">
+                    {candidate.name}
+                  </TableCell>
+                  <TableCell>
+                    <span className="text-muted-foreground">
+                      {t("sourcing.results.currentRole", {
+                        company: candidate.company,
+                        role: candidate.role,
+                      })}
                     </span>
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </CardContent>
-          </Card>
-
-          <Card className="min-w-0">
-            <CardHeader>
-              <CardTitle>
-                {t("sourcing.results.title", {
-                  date: SAMPLE_RUN.date,
-                  number: SAMPLE_RUN.number,
-                })}
-              </CardTitle>
-              <CardDescription>
-                {t("sourcing.results.summary", {
-                  pulled: SAMPLE_RUN.pulled,
-                  suppressed: SAMPLE_RUN.suppressed,
-                  tierOne: SAMPLE_RUN.tierOne,
-                  tierThree: SAMPLE_RUN.tierThree,
-                  tierTwo: SAMPLE_RUN.tierTwo,
-                })}
-              </CardDescription>
-              <CardAction>
-                <Button
-                  type="button"
-                  disabled
-                  aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
-                >
-                  {t("sourcing.results.reviewBatch", {
-                    count: reviewBatchCount,
-                  })}
-                  <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              <Table scrollRegionLabel={t("sourcing.results.tableCaption")}>
-                <TableCaption className="sr-only">
-                  {t("sourcing.results.tableCaption")}
-                </TableCaption>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>
-                      {t("sourcing.results.columns.candidate")}
-                    </TableHead>
-                    <TableHead>
-                      {t("sourcing.results.columns.currentRole")}
-                    </TableHead>
-                    <TableHead>{t("sourcing.results.columns.tier")}</TableHead>
-                    <TableHead>{t("sourcing.results.columns.score")}</TableHead>
-                    <TableHead>{t("sourcing.results.columns.why")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {RANKED_CANDIDATES.map((candidate) => (
-                    <TableRow key={candidate.name}>
-                      <TableCell className="font-medium">
-                        {candidate.name}
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-muted-foreground">
-                          {t("sourcing.results.currentRole", {
-                            company: candidate.company,
-                            role: candidate.role,
-                          })}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={tierBadgeVariant(candidate.tier)}>
-                          {t("sourcing.results.tier", {
-                            tier: candidate.tier,
-                          })}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{candidate.score}</TableCell>
-                      <TableCell className="max-w-72 whitespace-normal text-muted-foreground">
-                        {candidate.reason}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  <TableRow>
-                    <TableCell colSpan={5}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled
-                        aria-controls="sourcing-tier-three-sample"
-                        aria-expanded={false}
-                        aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
-                        className="w-full justify-start"
-                      >
-                        <ChevronRightIcon
-                          data-icon="inline-start"
-                          aria-hidden="true"
-                        />
-                        {t("sourcing.results.showTierThree", {
-                          shown: TIER_THREE_CANDIDATES.length,
-                          total: SAMPLE_RUN.tierThree,
-                        })}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-                <TableBody id="sourcing-tier-three-sample" hidden>
-                  {TIER_THREE_CANDIDATES.map((candidate) => (
-                    <TableRow key={candidate.name}>
-                      <TableCell className="font-medium">
-                        {candidate.name}
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-muted-foreground">
-                          {t("sourcing.results.currentRole", {
-                            company: candidate.company,
-                            role: candidate.role,
-                          })}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={tierBadgeVariant(candidate.tier)}>
-                          {t("sourcing.results.tier", {
-                            tier: candidate.tier,
-                          })}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{candidate.score}</TableCell>
-                      <TableCell className="max-w-72 whitespace-normal text-muted-foreground">
-                        {candidate.reason}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-            <CardFooter>
-              <span className="text-sm text-muted-foreground">
-                {t("sourcing.results.visibleSummary", {
-                  shown: RANKED_CANDIDATES.length,
-                  total: totalResults,
-                })}
-              </span>
-            </CardFooter>
-          </Card>
-        </div>
-      </section>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={tierBadgeVariant(candidate.tier)}>
+                      {t("sourcing.results.tier", { tier: candidate.tier })}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>{candidate.score}</TableCell>
+                  <TableCell className="max-w-72 whitespace-normal text-muted-foreground">
+                    {candidate.reason}
+                  </TableCell>
+                </TableRow>
+              ))}
+              <TableRow>
+                <TableCell colSpan={5}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled
+                    aria-controls="sourcing-tier-three-sample"
+                    aria-expanded={false}
+                    aria-describedby={PREVIEW_CONTROL_DESCRIPTION}
+                    className="w-full justify-start"
+                  >
+                    <ChevronRightIcon
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                    {t("sourcing.results.showTierThree", {
+                      shown: TIER_THREE_CANDIDATES.length,
+                      total: SAMPLE_RUN.tierThree,
+                    })}
+                  </Button>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+            <TableBody id="sourcing-tier-three-sample" hidden>
+              {TIER_THREE_CANDIDATES.map((candidate) => (
+                <TableRow key={candidate.name}>
+                  <TableCell className="font-medium">
+                    {candidate.name}
+                  </TableCell>
+                  <TableCell>{candidate.role}</TableCell>
+                  <TableCell>{candidate.tier}</TableCell>
+                  <TableCell>{candidate.score}</TableCell>
+                  <TableCell>{candidate.reason}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </CardContent>
+        <CardFooter>
+          <span className="text-sm text-muted-foreground">
+            {t("sourcing.results.visibleSummary", {
+              shown: RANKED_CANDIDATES.length,
+              total: totalResults,
+            })}
+          </span>
+        </CardFooter>
+      </Card>
 
       <Alert role="note" variant="warning">
         <SparklesIcon aria-hidden="true" />

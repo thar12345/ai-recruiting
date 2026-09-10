@@ -28,10 +28,14 @@ import {
   MemberAllowlist,
   type SettingsMember,
 } from "@/features/settings/components/member-allowlist";
-import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
-import type { SettingsSendingHealthView } from "@/features/settings/settings-sending-health-data";
 import { SendingHealth } from "@/features/settings/components/sending-health";
+import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
+import type {
+  SettingsCrustCapabilityStatus,
+  SettingsCrustCapabilityView,
+} from "@/features/settings/settings-crust-capability-data";
 import type { SettingsEnrichmentView } from "@/features/settings/settings-enrichment-data";
+import type { SettingsSendingHealthView } from "@/features/settings/settings-sending-health-data";
 import { EnrichmentFigures } from "./enrichment-figures";
 
 const connectChannels = ["#warp-provena", "#nimbus-provena"] as const;
@@ -169,6 +173,7 @@ function ConnectionCard({
         <CardAction className="max-w-full min-w-0">
           <Badge
             variant={badgeVariant(status)}
+            data-connection-status={status}
             className="h-auto min-h-5 max-w-full min-w-0 wrap-anywhere whitespace-normal"
           >
             {t(`statuses.${status}`)}
@@ -255,8 +260,12 @@ function ConnectionHealth({
 }
 
 function EnrichmentConnectionCard({
+  capabilities,
   view,
-}: Readonly<{ view: SettingsEnrichmentView }>) {
+}: Readonly<{
+  capabilities: SettingsCrustCapabilityView | undefined;
+  view: SettingsEnrichmentView;
+}>) {
   const t = useTranslations("Product.Settings.connections");
   const format = useFormatter();
   const health = view.health;
@@ -342,19 +351,116 @@ function EnrichmentConnectionCard({
             </p>
           </div>
         ) : null}
+        {capabilities === undefined ? null : (
+          <CrustCapabilities view={capabilities} />
+        )}
       </div>
     </ConnectionCard>
   );
 }
 
+const crustCapabilityKeys = [
+  "search",
+  "profileEnrich",
+  "contactEnrichment",
+] as const;
+
+function capabilityBadgeVariant(
+  status: SettingsCrustCapabilityStatus,
+): "destructive" | "secondary" | "success" | "warning" {
+  switch (status) {
+    case "available":
+      return "success";
+    case "denied":
+      return "destructive";
+    case "stale":
+      return "warning";
+    default:
+      return "secondary";
+  }
+}
+
+function CrustCapabilities({
+  view,
+}: Readonly<{ view: SettingsCrustCapabilityView }>) {
+  const t = useTranslations("Product.Settings.connections.crust.capabilities");
+  const format = useFormatter();
+  const account = view.global;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <h2 className="font-heading type-section-title font-semibold">
+        {t("title")}
+      </h2>
+      {account.status === "unavailable" ? (
+        <Alert variant="destructive">
+          <CircleAlertIcon />
+          <AlertDescription>{t("unavailable")}</AlertDescription>
+        </Alert>
+      ) : account.status === "stale" ? (
+        <Alert variant="warning">
+          <TriangleAlertIcon />
+          <AlertDescription>{t("stale")}</AlertDescription>
+        </Alert>
+      ) : account.status === "not_configured" ? (
+        <p className="text-sm text-muted-foreground">{t("notConfigured")}</p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {account.observedAt === null
+            ? t("checkedUnknown")
+            : t("checkedAt", {
+                date: format.dateTime(
+                  new Date(account.observedAt),
+                  "shortDateTime",
+                ),
+              })}
+        </p>
+      )}
+      <ul className="flex min-w-0 flex-col divide-y divide-border rounded-lg border">
+        {crustCapabilityKeys.map((key) => {
+          const capability = view.capabilities[key];
+          return (
+            <li
+              key={key}
+              className="flex min-w-0 flex-col gap-2 px-3 py-2 @sm/connection:flex-row @sm/connection:items-center @sm/connection:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium wrap-anywhere">
+                  {t(`rows.${key}.name`)}
+                </p>
+                <p className="text-sm wrap-anywhere text-muted-foreground">
+                  {capability.status === "available" &&
+                  capability.effectiveRateLimitRpm !== null
+                    ? t("rate", {
+                        count: capability.effectiveRateLimitRpm,
+                      })
+                    : t(`details.${capability.status}`)}
+                </p>
+              </div>
+              <Badge
+                variant={capabilityBadgeVariant(capability.status)}
+                className="h-auto min-h-5 max-w-full min-w-0 self-start wrap-anywhere whitespace-normal @sm/connection:self-center"
+              >
+                {t(`statuses.${capability.status}`)}
+              </Badge>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function SettingsScreen({
   connection,
+  crustCapabilities,
   enrichment,
   currentMemberId,
   members,
   sendingHealth,
 }: Readonly<{
   connection: SettingsConnectionView | null;
+  crustCapabilities?: SettingsCrustCapabilityView;
   enrichment?: SettingsEnrichmentView;
   currentMemberId: string;
   members: readonly SettingsMember[] | null;
@@ -412,7 +518,10 @@ export function SettingsScreen({
             )}
           </ConnectionCard>
           {enrichment === undefined ? null : (
-            <EnrichmentConnectionCard view={enrichment} />
+            <EnrichmentConnectionCard
+              capabilities={crustCapabilities}
+              view={enrichment}
+            />
           )}
           <ConnectionCard
             name={t("connections.heyReach.name")}

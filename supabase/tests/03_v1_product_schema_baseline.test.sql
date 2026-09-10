@@ -21,6 +21,10 @@ values
   ('campaigns'),
   ('candidacies'),
   ('candidate_evaluations'),
+  ('candidate_import_jobs'),
+  ('candidate_import_lookup_receipts'),
+  ('candidate_import_profile_references'),
+  ('candidate_import_row_revisions'),
   ('candidate_state_events'),
   ('companies'),
   ('company_brain_items'),
@@ -36,6 +40,7 @@ values
   ('contact_safety_subjects'),
   ('conversations'),
   ('criterion_evaluations'),
+  ('crust_token_rate_gate'),
   ('enrichment_attempts'),
   ('enrichment_call_gate'),
   ('enrichment_policy'),
@@ -70,6 +75,7 @@ values
   ('people'),
   ('person_highlights'),
   ('person_identifiers'),
+  ('person_identity_subjects'),
   ('person_profile_snapshots'),
   ('provider_campaign_control_requests'),
   ('provider_campaign_control_settlement_receipts'),
@@ -108,8 +114,28 @@ values
   ('sequence_step_executions'),
   ('slack_channels'),
   ('slack_installations'),
+  ('sourcing_batch_runtime_policy'),
+  ('sourcing_endpoint_call_gates'),
+  ('sourcing_evaluation_attempts'),
+  ('sourcing_evaluation_call_permits'),
+  ('sourcing_evaluation_replacement_authorizations'),
+  ('sourcing_evaluation_work_items'),
+  ('sourcing_provider_attempts'),
+  ('sourcing_run_completion_revisions'),
+  ('sourcing_run_continuations'),
+  ('sourcing_run_jobs'),
   ('sourcing_run_results'),
+  ('sourcing_run_retry_authorizations'),
+  ('sourcing_run_retry_items'),
+  ('sourcing_run_terminal_actions'),
   ('sourcing_runs'),
+  ('sourcing_scoring_cost_policies'),
+  ('sourcing_search_profile_references'),
+  ('sourcing_search_quarantines'),
+  ('sourcing_search_receipt_rows'),
+  ('sourcing_search_receipts'),
+  ('sourcing_search_replacement_authorizations'),
+  ('sourcing_search_settlements'),
   ('strategies'),
   ('strategy_agent_turns'),
   ('strategy_ai_submission_buckets'),
@@ -123,6 +149,8 @@ values
   ('strategy_feedback_review_inputs'),
   ('strategy_feedback_reviews'),
   ('strategy_generation_jobs'),
+  ('strategy_indexed_value_attempts'),
+  ('strategy_indexed_value_checks'),
   ('strategy_message_sources'),
   ('strategy_messages'),
   ('strategy_versions'),
@@ -194,7 +222,13 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
+    where expected.name not in (
+      'strategy_ai_submission_policies',
+      'enrichment_policy',
+      'sourcing_batch_runtime_policy',
+      'sourcing_evaluation_call_permits',
+      'sourcing_scoring_cost_policies'
+    )
       and not pg_catalog.has_table_privilege(
       'provena_backup',
       relation.oid,
@@ -211,7 +245,13 @@ select is(
     from expected_v1_product_tables as expected
     inner join pg_catalog.pg_class as relation
       on relation.oid = pg_catalog.to_regclass('app.' || expected.name)
-    where expected.name not in ('strategy_ai_submission_policies','enrichment_policy')
+    where expected.name not in (
+      'strategy_ai_submission_policies',
+      'enrichment_policy',
+      'sourcing_batch_runtime_policy',
+      'sourcing_evaluation_call_permits',
+      'sourcing_scoring_cost_policies'
+    )
       and not exists (
       select 1
       from pg_catalog.pg_policy as policy
@@ -1628,6 +1668,12 @@ values
   ('role_brain_items'),
   ('role_brain_versions'),
   ('role_target_events'),
+  ('sourcing_evaluation_replacement_authorizations'),
+  ('sourcing_run_completion_revisions'),
+  ('sourcing_run_retry_authorizations'),
+  ('sourcing_run_retry_items'),
+  ('sourcing_run_terminal_actions'),
+  ('sourcing_scoring_cost_policies'),
   ('strategy_approvals'),
   ('strategy_content_sources'),
   ('strategy_conversations'),
@@ -1772,7 +1818,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 37 generic immutable guards and the ten accepted custom guards are installed'
+  'exactly 43 generic immutable guards and the ten accepted custom guards are installed'
 );
 
 set role provena_migrator;

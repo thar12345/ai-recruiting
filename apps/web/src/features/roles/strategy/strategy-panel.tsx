@@ -33,6 +33,8 @@ import {
   StrategyGenerationControls,
   type StrategyGenerationIntent,
 } from "@/features/roles/strategy/strategy-generation-controls";
+import { StrategyExecutionPanel } from "@/features/roles/strategy/strategy-execution-panel";
+import type { StrategyExecutionPanelState } from "@/features/roles/strategy/strategy-execution-state";
 import { StrategyReviewControls } from "@/features/roles/strategy/strategy-review-controls";
 
 const versionHeadingId = "sourcing-strategy-title";
@@ -106,7 +108,10 @@ const coverageMessageKeys = Object.freeze({
 const creationChannelMessageKeys = Object.freeze({
   agent_confirmed: "agentConfirmed",
   brain_generation: "brainGeneration",
+  compatibility_review: "compatibilityReview",
   direct_edit: "directEdit",
+  expansion_confirmed: "expansionConfirmed",
+  feedback_confirmed: "feedbackConfirmed",
 } as const satisfies Record<
   NonNullable<
     NonNullable<StrategyWorkspaceSnapshot["currentVersion"]>["creationChannel"]
@@ -615,13 +620,17 @@ function generationIntent(
 type StrategyPanelProps = StrategyWorkspaceProps &
   Readonly<{
     approvalIdempotencyKey?: string;
+    compatibilityIdempotencyKey?: string;
     editIdempotencyKey?: string;
+    executionState?: StrategyExecutionPanelState;
     initialIdempotencyKey: string;
   }>;
 
 export function StrategyPanel({
   approvalIdempotencyKey,
+  compatibilityIdempotencyKey,
   editIdempotencyKey,
+  executionState = Object.freeze({ status: "unavailable" }),
   initialIdempotencyKey,
   workspace,
 }: StrategyPanelProps) {
@@ -679,6 +688,13 @@ export function StrategyPanel({
               }
               editIdempotencyKey={editIdempotencyKey ?? initialIdempotencyKey}
               workspace={workspace}
+            />
+            <StrategyExecutionPanel
+              roleId={workspace.role.id}
+              idempotencyKey={
+                compatibilityIdempotencyKey ?? initialIdempotencyKey
+              }
+              state={executionState}
             />
           </>
         )}

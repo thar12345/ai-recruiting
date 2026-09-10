@@ -25,7 +25,6 @@ import {
 
 const strategy = englishMessages.Product.Role.sourcing.strategy;
 const agent = strategy.agent;
-const preview = englishMessages.Product.Role.sourcing.preview;
 
 /**
  * The Strategy panel's own heading, which is what says the route has streamed
@@ -51,33 +50,6 @@ async function expectNoHorizontalOverflow(
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(viewportWidth);
-}
-
-async function expectPreviewIsStatic(page: Page): Promise<void> {
-  const sample = page.locator('[data-slot="sourcing-preview"]');
-  await expect(
-    sample.getByRole("heading", { name: preview.title, exact: true }),
-  ).toBeVisible();
-  await expect(
-    sample.getByText(preview.description, { exact: true }),
-  ).toBeVisible();
-  await expect(
-    sample.getByText(preview.disabledReason, { exact: true }),
-  ).toBeVisible();
-  await expect(sample.locator("form")).toHaveCount(0);
-  await expect(sample.locator("a[href]")).toHaveCount(0);
-
-  const controls = sample.locator(
-    'button, input:not([aria-hidden="true"]), textarea, select',
-  );
-  expect(await controls.count()).toBeGreaterThan(0);
-  const controlDescription = `${preview.description} ${preview.disabledReason}`;
-  for (let index = 0; index < (await controls.count()); index += 1) {
-    await expect(controls.nth(index)).toBeDisabled();
-    await expect(controls.nth(index)).toHaveAccessibleDescription(
-      controlDescription,
-    );
-  }
 }
 
 async function expectBlocksBesideEachOther(
@@ -109,24 +81,6 @@ async function expectBlocksStacked(
   expect(criteriaBox?.y ?? 0).toBeGreaterThan(filtersBox?.y ?? 0);
 }
 
-async function expectNoBoxOverlap(
-  first: Locator,
-  second: Locator,
-): Promise<void> {
-  const [firstBox, secondBox] = await Promise.all([
-    first.boundingBox(),
-    second.boundingBox(),
-  ]);
-  expect(firstBox).not.toBeNull();
-  expect(secondBox).not.toBeNull();
-  const overlaps =
-    (firstBox?.x ?? 0) < (secondBox?.x ?? 0) + (secondBox?.width ?? 0) &&
-    (firstBox?.x ?? 0) + (firstBox?.width ?? 0) > (secondBox?.x ?? 0) &&
-    (firstBox?.y ?? 0) < (secondBox?.y ?? 0) + (secondBox?.height ?? 0) &&
-    (firstBox?.y ?? 0) + (firstBox?.height ?? 0) > (secondBox?.y ?? 0);
-  expect(overlaps).toBe(false);
-}
-
 async function tabTo(page: Page, target: Locator): Promise<void> {
   for (let index = 0; index < 40; index += 1) {
     await page.keyboard.press("Tab");
@@ -144,7 +98,7 @@ async function tabTo(page: Page, target: Locator): Promise<void> {
 test.describe("persisted Strategy workspace", () => {
   test.afterAll(async () => retireStrategyFixturePrompt());
 
-  test("queues and renders exact fake-generated Strategy truth with a static A5 preview", async ({
+  test("queues and renders exact fake-generated Strategy truth beside the live A5 surface", async ({
     page,
     syntheticSession,
   }, testInfo) => {
@@ -167,7 +121,7 @@ test.describe("persisted Strategy workspace", () => {
     ).toBeVisible();
     await expect(page.getByText(fixture.roleBrainVersionId)).toBeVisible();
     await expect(page.getByText(fixture.companyBrainVersionId)).toBeVisible();
-    await expectPreviewIsStatic(page);
+    await expect(page.locator('[data-slot="sourcing-preview"]')).toHaveCount(0);
     await expect(page.getByLabel(/prompt/iu)).toHaveCount(0);
 
     const generate = page.getByRole("button", {
@@ -250,7 +204,7 @@ test.describe("persisted Strategy workspace", () => {
         exact: true,
       }),
     ).toBeVisible();
-    await expectPreviewIsStatic(page);
+    await expect(page.locator('[data-slot="sourcing-preview"]')).toHaveCount(0);
     await expect(readStrategyFixtureEvidence(fixture)).resolves.toEqual({
       agentAssistantMessageCount: 0,
       agentJobCount: 0,
@@ -295,13 +249,6 @@ test.describe("persisted Strategy workspace", () => {
       await page.setViewportSize(viewport);
       await expectBlocksStacked(filters, criteria);
       await expectNoHorizontalOverflow(page, viewport.width);
-      if (viewport.width === 320) {
-        const sample = page.locator('[data-slot="sourcing-preview"]');
-        await expectNoBoxOverlap(
-          sample.getByRole("heading", { name: preview.title, exact: true }),
-          sample.getByText(preview.badge, { exact: true }).first(),
-        );
-      }
       await expectNoAccessibilityViolations({
         attachmentName: `strategy-workspace-${viewport.label}-axe-results`,
         page,
@@ -399,6 +346,105 @@ test.describe("persisted Strategy workspace", () => {
       jobCount: 2,
       outboxCount: 2,
       versionCount: 1,
+    });
+  });
+
+  test("reviews and appends an identifier-only Filters V1 compatibility repair", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.slow();
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+      roleStatus: "active",
+    });
+    await page.setViewportSize({ height: 900, width: 1_280 });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+    await waitForLandmark(strategyHeading(page, 1));
+
+    const execution = page.getByRole("region", {
+      name: strategy.execution.title,
+    });
+    const repair = execution.getByRole("button", {
+      name: strategy.execution.repair.open,
+    });
+    await expect(repair).toBeVisible();
+    await repair.click();
+    const dialog = page.getByRole("dialog", {
+      name: strategy.execution.repair.title,
+    });
+    await expect(dialog).toContainText(
+      strategy.execution.repair.beforeFiltersV1,
+    );
+    await expect(dialog).toContainText(
+      strategy.execution.repair.afterFiltersV2,
+    );
+    const postedNames = await dialog
+      .locator("form input[name]")
+      .evaluateAll((inputs) =>
+        inputs.map((input) => input.getAttribute("name")).sort(),
+      );
+    expect(postedNames).toEqual([
+      "expectedContentChecksum",
+      "expectedCurrentVersionId",
+      "expectedFiltersSchemaVersion",
+      "expectedMappingContractId",
+      "expectedRootLockVersion",
+      "idempotencyKey",
+      "proposalChecksum",
+      "reason",
+      "roleId",
+      "warningAcknowledged",
+    ]);
+    expect(postedNames).not.toContain("afterState");
+    expect(postedNames).not.toContain("content");
+
+    await dialog
+      .getByLabel(strategy.execution.repair.reasonLabel)
+      .fill("Adopt the reviewed executable Filters contract");
+    await dialog
+      .getByRole("button", { name: strategy.execution.repair.confirm })
+      .click();
+    await expect(strategyHeading(page, 2)).toBeVisible();
+    await expect(
+      page.getByText(strategy.states.changedUnreviewed.label, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(strategy.execution.states.unapproved.label, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      approvalCount: 0,
+      feedbackCount: 1,
+      versionCount: 2,
+    });
+
+    await page.reload();
+    await waitForLandmark(strategyHeading(page, 2));
+    await expect(
+      page.getByRole("button", { name: strategy.execution.repair.open }),
+    ).toHaveCount(0);
+    await expectNoAccessibilityViolations({
+      attachmentName: "strategy-compatibility-1280-axe-results",
+      page,
+      testInfo,
+    });
+    await testInfo.attach("strategy-compatibility-1280", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+
+    await page.setViewportSize({ height: 800, width: 320 });
+    await expectNoHorizontalOverflow(page, 320);
+    await testInfo.attach("strategy-compatibility-320", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
     });
   });
 
@@ -500,14 +546,19 @@ test.describe("persisted Strategy workspace", () => {
       .getByRole("button", { name: strategy.review.approval.approve })
       .click();
     await expect(
-      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.repairRequired.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     await page.reload();
     await waitForLandmark(strategyHeading(page, 2));
     await expect(
-      workspaceMain(page).getByText(strategy.review.a5.readyLabel, {
-        exact: true,
-      }),
+      workspaceMain(page).getByText(
+        strategy.execution.states.repairRequired.label,
+        {
+          exact: true,
+        },
+      ),
     ).toBeVisible();
     const approvedEvidence = await readStrategyFixtureEvidence(fixture);
     expect(approvedEvidence).toMatchObject({
@@ -591,7 +642,9 @@ test.describe("persisted Strategy workspace", () => {
     await expect(versionThree).toBeVisible();
     await expect(versionThree).toBeFocused();
     await expect(
-      page.getByText(strategy.review.a5.notReadyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.unapproved.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Approve Strategy v3", exact: true }),
@@ -921,7 +974,9 @@ test.describe("persisted Strategy workspace", () => {
       .getByRole("button", { name: strategy.review.approval.approve })
       .click();
     await expect(
-      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.repairRequired.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     const approvedEvidence = await readStrategyFixtureEvidence(fixture);
     expect(approvedEvidence).toMatchObject({
@@ -1031,7 +1086,9 @@ test.describe("persisted Strategy workspace", () => {
       .getByRole("button", { name: strategy.review.approval.approve })
       .click();
     await expect(
-      page.getByText(strategy.review.a5.readyLabel, { exact: true }),
+      page.getByText(strategy.execution.states.repairRequired.label, {
+        exact: true,
+      }),
     ).toBeVisible();
     const baseline = await readStrategyFixtureEvidence(fixture);
     expect(baseline).toMatchObject({
@@ -1065,6 +1122,9 @@ test.describe("persisted Strategy workspace", () => {
     const log = panel.getByRole("log", { name: agent.log.label });
     await composer.fill("Keep the current Criteria after normalization.");
     await composer.press("Control+Enter");
+    await expect(
+      panel.getByText(agent.turn.status.pending.title, { exact: true }),
+    ).toBeVisible();
     const noChange = await settleLatestStrategyAgentTurn(
       fixture.roleId,
       "normalized_no_change",
@@ -1101,6 +1161,9 @@ test.describe("persisted Strategy workspace", () => {
 
     await composer.fill("Raise early-stage experience for review.");
     await composer.press("Control+Enter");
+    await expect(
+      panel.getByText(agent.turn.status.pending.title, { exact: true }),
+    ).toBeVisible();
     const proposed = await settleLatestStrategyAgentTurn(
       fixture.roleId,
       "proposed_change",
@@ -1146,7 +1209,7 @@ test.describe("persisted Strategy workspace", () => {
       staleWorkspace.getByText(strategy.states.stale.title, { exact: true }),
     ).toBeVisible();
     await expect(
-      staleWorkspace.getByText(strategy.review.a5.notReadyLabel, {
+      staleWorkspace.getByText(strategy.execution.states.upstreamStale.label, {
         exact: true,
       }),
     ).toBeVisible();

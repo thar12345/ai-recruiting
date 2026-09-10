@@ -1,8 +1,16 @@
+import { readFileSync } from "node:fs";
+import { canonicalStrategyJson } from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
 import {
+  strategyExpansionOpenAIJsonSchema,
+  strategyFeedbackReviewOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchema,
+  strategyAgentOpenAIJsonSchemaV1,
+  strategyAgentOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchema,
+  strategyGenerationOpenAIJsonSchemaV1,
+  strategyGenerationOpenAIJsonSchemaV2,
 } from "../../src/strategy/openai-strategy-schemas.js";
 
 function visitJson(
@@ -102,8 +110,12 @@ function maximumObjectDepth(
 
 describe("reviewed OpenAI Strategy schemas", () => {
   it.each([
-    ["generation", strategyGenerationOpenAIJsonSchema],
-    ["agent", strategyAgentOpenAIJsonSchema],
+    ["expansion", strategyExpansionOpenAIJsonSchema],
+    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
+    ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
+    ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
+    ["agent V1", strategyAgentOpenAIJsonSchemaV1],
+    ["agent V2", strategyAgentOpenAIJsonSchemaV2],
   ] as const)(
     "keeps the %s schema strict, provider-supported, and recursively immutable",
     (_name, schema) => {
@@ -115,6 +127,8 @@ describe("reviewed OpenAI Strategy schemas", () => {
 
       visitJson(schema, (node) => {
         expect(node).not.toHaveProperty("uniqueItems");
+        expect(node).not.toHaveProperty("oneOf");
+        expect(node).not.toHaveProperty("allOf");
         expect(node).not.toHaveProperty("minLength");
         expect(node).not.toHaveProperty("maxLength");
         if (node.type === "object" && node.properties !== undefined) {
@@ -128,22 +142,72 @@ describe("reviewed OpenAI Strategy schemas", () => {
     },
   );
 
-  it("wraps the four agent outcomes below a required result property", () => {
-    const properties = strategyAgentOpenAIJsonSchema.properties as Record<
-      string,
-      unknown
-    >;
-    const result = properties.result as Record<string, unknown>;
-    expect(strategyAgentOpenAIJsonSchema.required).toEqual(["result"]);
-    expect(result.anyOf).toHaveLength(4);
+  it.each([
+    ["V1", strategyAgentOpenAIJsonSchemaV1],
+    ["V2", strategyAgentOpenAIJsonSchemaV2],
+  ] as const)(
+    "wraps the four agent %s outcomes below a required result property",
+    (_name, schema) => {
+      const properties = schema.properties as Record<string, unknown>;
+      const result = properties.result as Record<string, unknown>;
+      expect(schema.required).toEqual(["result"]);
+      expect(result.anyOf).toHaveLength(4);
+    },
+  );
+
+  it("retains V1 aliases and changes only Filters V2 correlation structure", () => {
+    expect(strategyGenerationOpenAIJsonSchema).toBe(
+      strategyGenerationOpenAIJsonSchemaV1,
+    );
+    expect(strategyAgentOpenAIJsonSchema).toBe(strategyAgentOpenAIJsonSchemaV1);
+
+    const generationV1Definitions =
+      strategyGenerationOpenAIJsonSchemaV1.$defs as
+        Record<string, Record<string, unknown>> | undefined;
+    const generationV2Definitions =
+      strategyGenerationOpenAIJsonSchemaV2.$defs as
+        Record<string, Record<string, unknown>> | undefined;
+    expect(generationV1Definitions?.filters).toMatchObject({
+      properties: {
+        schemaVersion: { $ref: "#/$defs/schema_version" },
+      },
+    });
+    expect(generationV2Definitions?.filters).toMatchObject({
+      properties: {
+        schemaVersion: { $ref: "#/$defs/filters_schema_version_v2" },
+      },
+    });
+    expect(
+      JSON.stringify(generationV1Definitions?.employment_leaf),
+    ).not.toContain("current_role_description");
+    expect(JSON.stringify(generationV2Definitions?.employment_leaf)).toContain(
+      "current_role_description",
+    );
+    expect(generationV2Definitions?.criteria).toEqual(
+      generationV1Definitions?.criteria,
+    );
   });
 
   it("stays within the provider's ten-level schema depth limit", () => {
+    for (const schema of [
+      strategyExpansionOpenAIJsonSchema,
+      strategyFeedbackReviewOpenAIJsonSchema,
+    ]) {
+      expect(maximumObjectDepth(schema, false)).toBeLessThanOrEqual(10);
+      expect(maximumObjectDepth(schema, true)).toBeLessThanOrEqual(10);
+    }
+
     expect(
       maximumObjectDepth(strategyGenerationOpenAIJsonSchema, false),
     ).toBeLessThanOrEqual(10);
     expect(
+      maximumObjectDepth(strategyGenerationOpenAIJsonSchemaV2, false),
+    ).toBeLessThanOrEqual(10);
+    expect(
       maximumObjectDepth(strategyAgentOpenAIJsonSchema, false),
+    ).toBeLessThanOrEqual(10);
+    expect(
+      maximumObjectDepth(strategyAgentOpenAIJsonSchemaV2, false),
     ).toBeLessThanOrEqual(10);
 
     // The finite definitions also encode the domain's combined document and
@@ -152,13 +216,23 @@ describe("reviewed OpenAI Strategy schemas", () => {
       maximumObjectDepth(strategyGenerationOpenAIJsonSchema, true),
     ).toBeLessThanOrEqual(10);
     expect(
+      maximumObjectDepth(strategyGenerationOpenAIJsonSchemaV2, true),
+    ).toBeLessThanOrEqual(10);
+    expect(
       maximumObjectDepth(strategyAgentOpenAIJsonSchema, true),
+    ).toBeLessThanOrEqual(10);
+    expect(
+      maximumObjectDepth(strategyAgentOpenAIJsonSchemaV2, true),
     ).toBeLessThanOrEqual(10);
   });
 
   it.each([
-    ["generation", strategyGenerationOpenAIJsonSchema],
-    ["agent", strategyAgentOpenAIJsonSchema],
+    ["expansion", strategyExpansionOpenAIJsonSchema],
+    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
+    ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
+    ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
+    ["agent V1", strategyAgentOpenAIJsonSchemaV1],
+    ["agent V2", strategyAgentOpenAIJsonSchemaV2],
   ] as const)(
     "keeps the %s schema below the provider size limits",
     (_name, schema) => {
@@ -171,4 +245,28 @@ describe("reviewed OpenAI Strategy schemas", () => {
       );
     },
   );
+});
+
+it("pins the exact compact A5 wire schemas in inactive M15 prompt versions", () => {
+  const migration = readFileSync(
+    new URL(
+      "../../../../supabase/migrations/20260909180000_sourcing_account_acceptance.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  for (const [prefix, schema] of [
+    ["a512", strategyExpansionOpenAIJsonSchema],
+    ["a513", strategyFeedbackReviewOpenAIJsonSchema],
+  ] as const) {
+    const start = migration.indexOf(
+      `select '${prefix}0000-0000-4000-8000-000000000002'`,
+    );
+    const end = migration.indexOf(";", start);
+    const statement = migration.slice(start, end);
+    expect(statement).toContain(
+      `prompt_template,'${canonicalStrategyJson(schema).replaceAll("'", "''")}'::jsonb`,
+    );
+    expect(statement).toContain("pg_catalog.transaction_timestamp(),null,null");
+  }
 });

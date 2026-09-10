@@ -174,7 +174,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 34,
+      function_count: 45,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -210,7 +210,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the thirty-four function ids the deploy workflows assert", async () => {
+  it("registers exactly the forty-two function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -242,6 +242,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-a4-strategy-outbox-v1", 2],
+        ["provena-workflows-dispatch-a5-sourcing-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
         ["provena-workflows-draft-campaign-copy-v1", 1],
         ["provena-workflows-draft-campaign-copy-v1-failure", 1],
@@ -249,14 +250,23 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
+        ["provena-workflows-evaluate-sourcing-result-v1", 1],
+        ["provena-workflows-evaluate-sourcing-result-v1-failure", 1],
+        ["provena-workflows-execute-candidate-import-v1", 1],
         ["provena-workflows-execute-provider-command-v1", 1],
         ["provena-workflows-execute-provider-command-v1-failure", 1],
+        ["provena-workflows-execute-sourcing-run-v1", 1],
+        ["provena-workflows-execute-sourcing-run-v1-failure", 1],
         ["provena-workflows-generate-company-brain-v1", 1],
         ["provena-workflows-generate-company-brain-v1-failure", 1],
         ["provena-workflows-generate-role-brain-diff-v1", 1],
         ["provena-workflows-generate-role-brain-diff-v1-failure", 1],
         ["provena-workflows-generate-role-brain-v1", 1],
         ["provena-workflows-generate-role-brain-v1-failure", 1],
+        ["provena-workflows-generate-strategy-expansion-v1", 1],
+        ["provena-workflows-generate-strategy-expansion-v1-failure", 1],
+        ["provena-workflows-generate-strategy-feedback-review-v1", 1],
+        ["provena-workflows-generate-strategy-feedback-review-v1-failure", 1],
         ["provena-workflows-generate-strategy-v1", 1],
         ["provena-workflows-generate-strategy-v1-failure", 1],
         ["provena-workflows-infrastructure-canary", 0],
@@ -267,6 +277,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-provision-role-sending-v1", 2],
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
+        ["provena-workflows-recover-a5-sourcing-v1", 2],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
