@@ -975,7 +975,11 @@ sign short-lived, exact-scope permits for separate sending-setup,
 contact-enrichment, and outreach-execution phases. PostgreSQL can store an
 operator-created snapshot for exactly three synthetic subjects, including the
 exact reviewed Campaign version and verified healthy Instantly inbox identity
-when execution requires them. Connection and inbox health observations must be
+when execution requires them. Execution claims bind the signed Campaign version
+to that locked current/reviewed/(when live) launched version. Campaign-mutation
+authority, when present, is a closed set of zero-or-one ceilings for provider
+create, update, configure-day, activate, and pause operations, with the total
+equal to their sum. Connection and inbox health observations must be
 no more than thirty minutes old, and the eventual effect boundary must still
 recheck immediately. The four ledger tables have no web or worker
 grants, and the bind, reserve, call, and settle functions always refuse. No

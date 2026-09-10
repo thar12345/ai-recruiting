@@ -21,6 +21,8 @@ function createInput(
     companyId: id("2"),
     roleId: id("3"),
     campaignId: id("4"),
+    campaignMutationBounds: null,
+    campaignVersionId: null,
     sendingInboxId: null,
     phase: "sending_setup",
     sendingPlanDigest: `sha256:${"b".repeat(64)}`,
@@ -88,6 +90,8 @@ describe("operator-only local Outreach acceptance repository", () => {
       input.phase,
       input.sendingPlanDigest,
       input.issuedAt,
+      null,
+      "null",
     ]);
   });
 
@@ -109,6 +113,41 @@ describe("operator-only local Outreach acceptance repository", () => {
     await expect(
       createLocalOutreachAcceptanceRepository(execute).createRun(input),
     ).resolves.toMatchObject({ outcome: "created" });
+  });
+
+  it("binds an exact outreach version and one-shot campaign operations", async () => {
+    const execute = vi
+      .fn<LocalOutreachAcceptanceQueryExecutor>()
+      .mockResolvedValue([
+        { value: { schemaVersion: 1, outcome: "created", runId: id("1") } },
+      ]);
+    const campaignMutationBounds = {
+      activate: 1,
+      configureDay: 1,
+      create: 1,
+      pause: 1,
+      update: 1,
+    } as const;
+    const input = createInput({
+      campaignMutationBounds,
+      campaignVersionId: id("7"),
+      capabilities: ["campaign_mutation", "email_send", "recipient_release"],
+      maxCampaignMutations: 5,
+      maxOrders: 0,
+      maxRecipients: 3,
+      maxSends: 9,
+      phase: "outreach_execution",
+      sendingInboxId: id("6"),
+      sendingPlanDigest: null,
+    });
+
+    await expect(
+      createLocalOutreachAcceptanceRepository(execute).createRun(input),
+    ).resolves.toMatchObject({ outcome: "created" });
+    expect(execute.mock.calls[0]?.slice(-2)).toEqual([
+      input.campaignVersionId,
+      JSON.stringify(campaignMutationBounds),
+    ]);
   });
 
   it.each([
@@ -133,6 +172,25 @@ describe("operator-only local Outreach acceptance repository", () => {
       },
     ],
     ["oversized order bound", { maxOrders: 2 }],
+    [
+      "repeated campaign operation",
+      {
+        campaignMutationBounds: {
+          activate: 2,
+          configureDay: 0,
+          create: 0,
+          pause: 0,
+          update: 0,
+        },
+        campaignVersionId: id("7"),
+        capabilities: ["campaign_mutation"],
+        maxCampaignMutations: 2,
+        maxOrders: 0,
+        phase: "outreach_execution",
+        sendingInboxId: id("6"),
+        sendingPlanDigest: null,
+      },
+    ],
     [
       "setup capability outside its phase",
       {

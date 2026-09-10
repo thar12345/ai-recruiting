@@ -2082,7 +2082,13 @@ members: it carries only one to three CE calls and at most two whole credits per
 subject. `outreach_execution` excludes order and enrichment authority and
 additionally snapshots, under one Campaign row lock, the exact current
 client-reviewed, sendable Campaign version and a healthy, warmed,
-provider-mapped Role inbox. Draft, ready, launched, and paused Campaigns are
+provider-mapped Role inbox. The caller supplies that signed version and it must
+equal the locked current/client-reviewed/(when live) launched version. Any
+campaign-mutation capability also carries an exact closed JSON object for
+`create`, `update`, `configureDay`, `activate`, and `pause`; each operation is
+bounded to zero or one and the aggregate mutation ceiling equals their sum, so
+repeating any provider-control operation requires a fresh permit. Draft, ready,
+launched, and paused Campaigns are
 accepted only under their proper current/reviewed/launched version invariants,
 and both the global Instantly connection health check and selected inbox health
 sync must be no more than thirty minutes old (or one minute in the future to

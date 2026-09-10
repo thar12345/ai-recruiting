@@ -120,7 +120,10 @@ Migration `20260909190000` adds an exported operator-only database identity,
 run, recipient and future-effect ledger. Setup works before or after Publish;
 CE requires the exact Published/pending-enrichment cohort but no inbox; Outreach
 pins one locked, current client-reviewed/sendable Campaign version and an exact
-healthy, warmed, mapped Instantly inbox. Connection and inbox observations must
+healthy, warmed, mapped Instantly inbox. Execution claims supply that exact
+version, and campaign-mutation authority carries a closed zero-or-one ceiling
+for each provider create/update/configure-day/activate/pause operation, whose
+sum is the aggregate bound. Connection and inbox observations must
 be at most 30 minutes old. Phase capabilities and bounds are coherent,
 recipient ordering is canonical for replay, and halt is monotonic. This remains
 deliberately inert: web, worker, service and public roles have no execution

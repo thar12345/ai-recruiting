@@ -30,6 +30,7 @@ function claims() {
       sends: 1,
     },
     campaignId: "44444444-4444-4444-8444-444444444444",
+    campaignVersionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
     capabilities: ["email_send", "recipient_release"],
     companyId: "22222222-2222-4222-8222-222222222222",
     databaseIdentity: digestLiveLocalDatabaseIdentity(
@@ -124,7 +125,7 @@ describe("signed live-local outreach permits", () => {
     // Fixed vector covers the explicit permit-v1 MAC domain separator and the
     // canonical claims bytes; changing either is a versioned contract change.
     expect(permit.signature).toBe(
-      "fdd6b2f7e94f3a4947db6a5a278fee4a09222bb65f39eaf209ed51b2a1792673",
+      "e3047a6e0f2004a7c94f48d9e5e339558c85695072b7113596d8e6334432dade",
     );
   });
 

@@ -82,7 +82,11 @@ permit claims separate sending setup, contact enrichment, and outreach
 execution into short-lived, exact-scope phases. An operator-only PostgreSQL
 ledger can snapshot the exact synthetic subjects and hard liability bounds; an
 outreach-execution snapshot also pins the exact reviewed Campaign version and
-the selected healthy, connected Instantly inbox and mapping. The connection
+the selected healthy, connected Instantly inbox and mapping. When campaign
+mutation is authorized, the signed and stored scope names the closed provider
+operations (`create`, `update`, `configureDay`, `activate`, and `pause`) and
+gives each a zero-or-one ceiling; the aggregate ceiling is exactly their sum.
+The connection
 health check and inbox health sync must each be no more than thirty minutes old;
 this snapshot gate does not replace an immediate recheck at the eventual effect
 boundary.

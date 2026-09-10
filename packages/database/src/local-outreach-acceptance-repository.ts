@@ -22,6 +22,14 @@ export type LocalOutreachAcceptanceRecipient = Readonly<{
   testRecipientHash: string;
 }>;
 
+export type LocalOutreachAcceptanceCampaignMutationBounds = Readonly<{
+  activate: 0 | 1;
+  configureDay: 0 | 1;
+  create: 0 | 1;
+  pause: 0 | 1;
+  update: 0 | 1;
+}>;
+
 export type CreateLocalOutreachAcceptanceRunInput = Readonly<{
   databaseIdentity: string;
   runId: string;
@@ -29,6 +37,8 @@ export type CreateLocalOutreachAcceptanceRunInput = Readonly<{
   companyId: string;
   roleId: string;
   campaignId: string;
+  campaignMutationBounds: LocalOutreachAcceptanceCampaignMutationBounds | null;
+  campaignVersionId: string | null;
   sendingInboxId: string | null;
   phase: "contact_enrichment" | "outreach_execution" | "sending_setup";
   sendingPlanDigest: string | null;
@@ -134,7 +144,8 @@ const sha256DigestPattern = /^sha256:[0-9a-f]{64}$/u;
 const recipientDigestPattern = /^hmac-sha256:[0-9a-f]{64}$/u;
 const codePattern = /^[a-z][a-z0-9_]{2,63}$/u;
 const identityPattern = /^sha256:[0-9a-f]{64}$/u;
-const idempotencyPattern = /^v1\|[a-z][a-z0-9_]{2,63}\|[0-9a-f-]{36}$/u;
+const idempotencyPattern =
+  /^v1\|[a-z][a-z0-9_]{2,63}\|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const capabilities = new Set<LocalOutreachAcceptanceCapability>([
   "campaign_mutation",
   "contact_enrichment",
@@ -249,6 +260,22 @@ function reservationResult(
 function validCreate(input: CreateLocalOutreachAcceptanceRunInput): boolean {
   const ordinals = input.recipients.map(({ ordinal }) => ordinal);
   const capabilitySet = new Set(input.capabilities);
+  const campaignMutationBounds = input.campaignMutationBounds;
+  const campaignMutationTotal =
+    campaignMutationBounds === null
+      ? 0
+      : campaignMutationBounds.activate +
+        campaignMutationBounds.configureDay +
+        campaignMutationBounds.create +
+        campaignMutationBounds.pause +
+        campaignMutationBounds.update;
+  const campaignMutationBoundsValid =
+    campaignMutationBounds === null ||
+    (Object.keys(campaignMutationBounds).sort().join("|") ===
+      "activate|configureDay|create|pause|update" &&
+      Object.values(campaignMutationBounds).every(
+        (value) => value === 0 || value === 1,
+      ));
   return (
     databaseIdentity(input.databaseIdentity) &&
     [
@@ -258,18 +285,25 @@ function validCreate(input: CreateLocalOutreachAcceptanceRunInput): boolean {
       input.roleId,
       input.campaignId,
     ].every(uuid) &&
+    (input.campaignVersionId === null || uuid(input.campaignVersionId)) &&
+    campaignMutationBoundsValid &&
     (input.sendingInboxId === null || uuid(input.sendingInboxId)) &&
     ["contact_enrichment", "outreach_execution", "sending_setup"].includes(
       input.phase,
     ) &&
     ((input.phase === "sending_setup" &&
+      input.campaignVersionId === null &&
+      input.campaignMutationBounds === null &&
       input.sendingInboxId === null &&
       typeof input.sendingPlanDigest === "string" &&
       sha256DigestPattern.test(input.sendingPlanDigest)) ||
       (input.phase === "contact_enrichment" &&
+        input.campaignVersionId === null &&
+        input.campaignMutationBounds === null &&
         input.sendingInboxId === null &&
         input.sendingPlanDigest === null) ||
       (input.phase === "outreach_execution" &&
+        uuid(input.campaignVersionId) &&
         uuid(input.sendingInboxId) &&
         input.sendingPlanDigest === null)) &&
     input.recipients.length === 3 &&
@@ -318,13 +352,16 @@ function validCreate(input: CreateLocalOutreachAcceptanceRunInput): boolean {
     input.maxContactEnrichmentCreditedLiability >=
       BigInt(input.maxContactEnrichmentCalls) &&
     capabilitySet.has("campaign_mutation") === input.maxCampaignMutations > 0 &&
+    capabilitySet.has("campaign_mutation") ===
+      (input.campaignMutationBounds !== null) &&
+    input.maxCampaignMutations === campaignMutationTotal &&
     capabilitySet.has("email_send") === input.maxSends > 0 &&
     capabilitySet.has("recipient_release") === input.maxRecipients > 0 &&
     boundedInteger(input.maxOrders, 1) &&
     boundedInteger(input.maxContactEnrichmentCalls, 3) &&
     input.maxContactEnrichmentCreditedLiability >= zeroBigInt &&
     input.maxContactEnrichmentCreditedLiability <= sixBigInt &&
-    boundedInteger(input.maxCampaignMutations, 6) &&
+    boundedInteger(input.maxCampaignMutations, 5) &&
     boundedInteger(input.maxRecipients, 3) &&
     boundedInteger(input.maxSends, 9) &&
     input.maxSends <= input.maxRecipients * 3 &&
@@ -369,7 +406,8 @@ export function createLocalOutreachAcceptanceRepository(
           ${input.maxContactEnrichmentCreditedLiability}::bigint,${input.maxCampaignMutations}::integer,
           ${input.maxRecipients}::integer,${input.maxSends}::integer,${input.expiresAt}::timestamptz,
           ${input.actorMemberId}::uuid,${input.phase}::text,${input.sendingPlanDigest}::text,
-          ${input.issuedAt}::timestamptz
+          ${input.issuedAt}::timestamptz,${input.campaignVersionId}::uuid,
+          ${JSON.stringify(input.campaignMutationBounds)}::jsonb
         ) as value`,
         ),
       );

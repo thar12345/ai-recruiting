@@ -1501,6 +1501,7 @@ model local_outreach_acceptance_runs {
   role_id                                        String                                      @db.Uuid
   campaign_id                                    String                                      @db.Uuid
   campaign_version_id                            String?                                     @db.Uuid
+  campaign_mutation_bounds                       Json?
   sending_inbox_id                               String?                                     @db.Uuid
   permit_schema_version                          Int                                         @default(1)
   permit_audience                                String                                      @default("provena-live-local-outreach")

@@ -12,6 +12,7 @@ import {
 
 const ids = {
   campaign: "44444444-4444-4444-8444-444444444444",
+  campaignVersion: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
   candidacy: "55555555-5555-4555-8555-555555555555",
   candidacy2: "99999999-9999-4999-8999-999999999999",
   candidacy3: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -65,6 +66,7 @@ function claims(overrides: Record<string, unknown> = {}) {
       sends: 1,
     },
     campaignId: ids.campaign,
+    campaignVersionId: ids.campaignVersion,
     capabilities: ["email_send", "recipient_release"],
     companyId: ids.company,
     databaseIdentity: `sha256:${"a".repeat(64)}`,
@@ -97,6 +99,8 @@ function enrichmentClaims(overrides: Record<string, unknown> = {}) {
   });
   if (!Object.hasOwn(overrides, "sendingInboxId"))
     Reflect.deleteProperty(value, "sendingInboxId");
+  if (!Object.hasOwn(overrides, "campaignVersionId"))
+    Reflect.deleteProperty(value, "campaignVersionId");
   return value;
 }
 
@@ -232,6 +236,10 @@ describe("live-local outreach permit claims", () => {
     ],
     ["missing execution inbox", () => claims({ sendingInboxId: undefined })],
     [
+      "missing execution campaign version",
+      () => claims({ campaignVersionId: undefined }),
+    ],
+    [
       "setup plan digest on execution",
       () => claims({ sendingPlanDigest: `sha256:${"c".repeat(64)}` }),
     ],
@@ -262,6 +270,7 @@ describe("live-local outreach permit claims", () => {
     });
     const setup = { ...setupWithUndefinedInbox };
     Reflect.deleteProperty(setup, "sendingInboxId");
+    Reflect.deleteProperty(setup, "campaignVersionId");
     expect(parseLiveLocalOutreachPermitClaimsV1(setup)?.phase).toBe(
       "sending_setup",
     );
@@ -400,6 +409,49 @@ describe("live-local outreach permit claims", () => {
             contactEnrichmentCalls: 1,
             contactEnrichmentCredits: 1,
           },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("binds each authorized campaign mutation operation at most once", () => {
+    const parsed = parseLiveLocalOutreachPermitClaimsV1(
+      claims({
+        bounds: { ...claims().bounds, campaignMutations: 5 },
+        campaignMutationBounds: {
+          activate: 1,
+          configureDay: 1,
+          create: 1,
+          pause: 1,
+          update: 1,
+        },
+        capabilities: ["campaign_mutation", "email_send", "recipient_release"],
+      }),
+    );
+    expect(parsed?.campaignVersionId).toBe(ids.campaignVersion);
+    expect(parsed?.campaignMutationBounds).toEqual({
+      activate: 1,
+      configureDay: 1,
+      create: 1,
+      pause: 1,
+      update: 1,
+    });
+    expect(
+      parseLiveLocalOutreachPermitClaimsV1(
+        claims({
+          bounds: { ...claims().bounds, campaignMutations: 2 },
+          campaignMutationBounds: {
+            activate: 2,
+            configureDay: 0,
+            create: 0,
+            pause: 0,
+            update: 0,
+          },
+          capabilities: [
+            "campaign_mutation",
+            "email_send",
+            "recipient_release",
+          ],
         }),
       ),
     ).toBeNull();

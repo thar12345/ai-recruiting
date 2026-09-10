@@ -34,7 +34,7 @@ select ok(not exists(select 1 from pg_catalog.unnest(array[
   'all exported ledger relations have the exact backup read door');
 select ok(not exists(select 1 from pg_catalog.unnest(array[
   'configure_local_outreach_acceptance_database(text,text)',
-  'create_local_outreach_acceptance_run(text,uuid,uuid,uuid,uuid,uuid,jsonb,text[],integer,integer,bigint,integer,integer,integer,timestamptz,uuid,text,text,timestamptz)',
+  'create_local_outreach_acceptance_run(text,uuid,uuid,uuid,uuid,uuid,jsonb,text[],integer,integer,bigint,integer,integer,integer,timestamptz,uuid,text,text,timestamptz,uuid,jsonb)',
   'bind_local_outreach_acceptance_inbox(text,uuid,uuid)',
   'reserve_local_outreach_acceptance_effect(text,uuid,text,text,text,uuid,uuid,text,bigint,uuid,integer)',
   'mark_local_outreach_acceptance_effect_calling(text,uuid,uuid,uuid)',
@@ -89,12 +89,15 @@ create function pg_temp.la_recipients_reversed() returns jsonb language sql stab
   select pg_catalog.jsonb_agg(recipient order by (recipient->>'ordinal')::integer desc)
   from pg_catalog.jsonb_array_elements(pg_temp.la_recipients()) recipient;
 $fn$;
+create function pg_temp.la_mutation_bounds() returns jsonb language sql immutable as $fn$
+  select '{"activate":1,"configureDay":0,"create":1,"pause":0,"update":0}'::jsonb;
+$fn$;
 create function pg_temp.la_create(p_run uuid,p_plan_seed text default 'b',p_expires timestamptz default now()+interval '10 minutes')
 returns jsonb language sql volatile as $fn$
   select private.create_local_outreach_acceptance_run(
     'sha256:'||pg_catalog.repeat('a',64),$1,pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),null,
     pg_temp.la_recipients(),array['instantly_order'],
-    1,0,0,0,0,0,$3,pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat($2,64),now())
+    1,0,0,0,0,0,$3,pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat($2,64),now(),null,null)
 $fn$;
 
 select is(private.configure_local_outreach_acceptance_database(
@@ -111,29 +114,49 @@ select is(pg_temp.la_create(pg_temp.la(30))->>'outcome','replayed','identical ru
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(30),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),null,
   pg_temp.la_recipients_reversed(),array['instantly_order'],1,0,0,0,0,0,
-  now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now())->>'outcome',
+  now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now(),null,null)->>'outcome',
   'replayed','recipient JSON order is canonical and does not create a false conflict');
 select is(pg_temp.la_create(pg_temp.la(30),'c')->>'outcome','conflict','a reused run id with changed plan scope conflicts');
 select is((select pg_catalog.count(*)::integer from app.local_outreach_acceptance_recipients where run_id=pg_temp.la(30)),3,
   'the durable allowlist contains exactly three candidacy/person/hash tuples');
+select throws_ok($sql$
+  insert into app.local_outreach_acceptance_effects(
+    run_id,capability,idempotency_key,request_hash,claim_token
+  ) values(
+    '74000000-0000-4000-8000-000000000030','campaign_mutation',
+    'v1|campaign_mutation|------------------------------------',repeat('a',64),
+    '74000000-0000-4000-8000-000000000040'
+  )
+$sql$,'23514',null,'effect idempotency keys require one canonical UUID segment');
 select is(pg_temp.la_create(pg_temp.la(31),'b',now()-interval '1 second')->>'outcome','refused',
   'expired authority is refused before any row is written');
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(36),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),null,
   pg_catalog.jsonb_set(pg_temp.la_recipients(),'{0,testRecipientHash}',
     pg_catalog.to_jsonb('sha256:'||pg_catalog.repeat('1',64))),array['instantly_order'],1,0,0,0,0,0,
-  now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now())->>'outcome',
+  now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now(),null,null)->>'outcome',
   'refused','an unkeyed recipient-address digest is never accepted');
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(32),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),null,
   pg_temp.la_recipients(),array['instantly_order','recipient_release'],1,0,0,0,0,0,
-  now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now())->>'outcome',
+  now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now(),null,null)->>'outcome',
   'refused','sending setup cannot carry recipient or outreach authority');
+select is(private.create_local_outreach_acceptance_run(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(48),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
+  pg_temp.la_recipients(),array['campaign_mutation'],0,0,0,1,0,0,
+  now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),null)->>'outcome',
+  'refused','campaign mutation authority requires exact per-operation bounds');
+select is(private.create_local_outreach_acceptance_run(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(49),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
+  pg_temp.la_recipients(),array['campaign_mutation'],0,0,0,2,0,0,
+  now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),
+  '{"activate":2,"configureDay":0,"create":0,"pause":0,"update":0}'::jsonb)->>'outcome',
+  'refused','one permit cannot authorize a repeated provider campaign operation');
 
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(33),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','outreach authority is refused without exact reviewed copy and a healthy ready inbox');
 
 insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,
@@ -174,7 +197,7 @@ select is(pg_temp.la_create(pg_temp.la(41))->>'outcome','created',
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),null,
   pg_temp.la_recipients(),array['contact_enrichment'],0,3,6,0,0,0,
-  now()+interval '10 minutes',pg_temp.la(2),'contact_enrichment',null,now())->>'outcome',
+  now()+interval '10 minutes',pg_temp.la(2),'contact_enrichment',null,now(),null,null)->>'outcome',
   'created','contact enrichment receives its own short-lived inbox-independent authority');
 insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,
   verification_status,verified_at,first_seen_at,last_seen_at)
@@ -189,7 +212,7 @@ update app.campaign_memberships set status='linkedin_only',selected_contact_meth
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(42),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','email-send authority cannot include a LinkedIn-only subject');
 update app.campaign_memberships set status='email_eligible',
   selected_contact_method_id=pg_temp.la(61),linkedin_only_at=null
@@ -197,15 +220,17 @@ update app.campaign_memberships set status='email_eligible',
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'created','outreach scope binds exact reviewed copy and a healthy ready inbox');
 select is((select campaign_version_id from app.local_outreach_acceptance_runs where id=pg_temp.la(34)),
   pg_temp.la(17),'the reviewed campaign version is durably pinned');
+select is((select campaign_mutation_bounds from app.local_outreach_acceptance_runs where id=pg_temp.la(34)),
+  pg_temp.la_mutation_bounds(),'the exact signed per-operation mutation ceilings are durably pinned');
 update app.provider_connections set status='disconnected' where id=pg_temp.la(15);
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(43),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','a disconnected global Instantly connection closes outreach authority');
 update app.provider_connections set status='connected' where id=pg_temp.la(15);
 insert into app.provider_object_mappings(id,provider_connection_id,object_type,internal_type,
@@ -216,21 +241,21 @@ update app.sending_inboxes set provider_mapping_id=pg_temp.la(70) where id=pg_te
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(44),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','a provider mapping for another inbox cannot authorize the selected inbox');
 update app.sending_inboxes set provider_mapping_id=pg_temp.la(19) where id=pg_temp.la(18);
 update app.provider_connections set last_health_check_at=now()-interval '31 minutes' where id=pg_temp.la(15);
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(45),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','a stale Instantly connection observation cannot authorize outreach');
 update app.provider_connections set last_health_check_at=now() where id=pg_temp.la(15);
 update app.sending_inboxes set last_health_sync_at=now()-interval '31 minutes' where id=pg_temp.la(18);
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(46),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','a stale inbox health sync cannot authorize outreach');
 update app.sending_inboxes set last_health_sync_at=now() where id=pg_temp.la(18);
 insert into app.campaign_versions(id,campaign_id,company_id,version_number,parent_version_id,
@@ -241,11 +266,16 @@ insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_t
   body_template,template_variables_json) values
   (pg_temp.la(20),1,0,'Unreviewed subject','<p>Unreviewed copy.</p>','[]'),
   (pg_temp.la(20),2,3,null,'<p>Unreviewed follow-up.</p>','[]');
+select is(private.create_local_outreach_acceptance_run(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(47),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
+  pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(20),pg_temp.la_mutation_bounds())->>'outcome',
+  'scope_not_ready','outreach authority cannot bind a signed Campaign version other than the locked current version');
 update app.campaigns set current_version_id=pg_temp.la(20) where id=pg_temp.la(14);
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(39),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(20),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','a newer unreviewed Campaign version cannot be pinned by a fresh run');
 select is((select campaign_version_id from app.local_outreach_acceptance_runs where id=pg_temp.la(34)),
   pg_temp.la(17),'a later Campaign mutation cannot rewrite the version already pinned');
@@ -255,7 +285,7 @@ update app.campaigns set status='paused',launched_version_id=pg_temp.la(17),laun
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(37),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'created','a fresh short-lived permit can resume a paused exact reviewed campaign');
 select is((select campaign_version_id from app.local_outreach_acceptance_runs where id=pg_temp.la(37)),
   pg_temp.la(17),'the paused run still pins the exact launched/current/reviewed version');
@@ -263,7 +293,7 @@ update app.sending_inboxes set health_status='unhealthy' where id=pg_temp.la(18)
 select is(private.create_local_outreach_acceptance_run(
   'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(35),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),pg_temp.la(18),
   pg_temp.la_recipients(),array['campaign_mutation','email_send','recipient_release'],
-  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now())->>'outcome',
+  0,0,0,2,3,9,now()+interval '10 minutes',pg_temp.la(2),'outreach_execution',null,now(),pg_temp.la(17),pg_temp.la_mutation_bounds())->>'outcome',
   'scope_not_ready','a no-longer-healthy inbox closes a fresh outreach scope');
 
 select is((private.reserve_local_outreach_acceptance_effect(

@@ -45,13 +45,28 @@ export type LiveLocalOutreachCapability =
   (typeof liveLocalOutreachCapabilities)[number];
 
 export const liveLocalOutreachAbsoluteBounds = Object.freeze({
-  campaignMutations: 6,
+  campaignMutations: 5,
   contactEnrichmentCalls: 3,
   contactEnrichmentCredits: 6,
   orders: 1,
   recipients: 3,
   sends: 9,
 });
+
+export const liveLocalOutreachCampaignMutationOperations = [
+  "activate",
+  "configureDay",
+  "create",
+  "pause",
+  "update",
+] as const;
+
+export type LiveLocalOutreachCampaignMutationOperation =
+  (typeof liveLocalOutreachCampaignMutationOperations)[number];
+
+export type LiveLocalOutreachCampaignMutationBounds = Readonly<
+  Record<LiveLocalOutreachCampaignMutationOperation, 0 | 1>
+>;
 
 export type LiveLocalOutreachPermitBounds = Readonly<{
   campaignMutations: number;
@@ -79,6 +94,8 @@ type LiveLocalOutreachPermitBaseClaimsV1 = Readonly<{
   audience: typeof liveLocalOutreachPermitAudience;
   bounds: LiveLocalOutreachPermitBounds;
   campaignId: string;
+  campaignMutationBounds?: LiveLocalOutreachCampaignMutationBounds;
+  campaignVersionId?: string;
   capabilities: readonly LiveLocalOutreachCapability[];
   companyId: string;
   databaseIdentity: string;
@@ -99,17 +116,23 @@ export type LiveLocalOutreachPermitClaimsV1 =
   | (LiveLocalOutreachPermitBaseClaimsV1 &
       Readonly<{
         phase: "sending_setup";
+        campaignMutationBounds?: never;
+        campaignVersionId?: never;
         sendingInboxId?: never;
         sendingPlanDigest: string;
       }>)
   | (LiveLocalOutreachPermitBaseClaimsV1 &
       Readonly<{
         phase: "contact_enrichment";
+        campaignMutationBounds?: never;
+        campaignVersionId?: never;
         sendingInboxId?: never;
         sendingPlanDigest?: never;
       }>)
   | (LiveLocalOutreachPermitBaseClaimsV1 &
       Readonly<{
+        campaignMutationBounds?: LiveLocalOutreachCampaignMutationBounds;
+        campaignVersionId: string;
         phase: "outreach_execution";
         sendingInboxId: string;
         sendingPlanDigest?: never;
@@ -140,6 +163,8 @@ const claimKeys = [
   "audience",
   "bounds",
   "campaignId",
+  "campaignMutationBounds",
+  "campaignVersionId",
   "capabilities",
   "companyId",
   "databaseIdentity",
@@ -154,7 +179,11 @@ const claimKeys = [
   "subjects",
 ] as const;
 const requiredClaimKeys = claimKeys.filter(
-  (key) => key !== "sendingInboxId" && key !== "sendingPlanDigest",
+  (key) =>
+    key !== "campaignMutationBounds" &&
+    key !== "campaignVersionId" &&
+    key !== "sendingInboxId" &&
+    key !== "sendingPlanDigest",
 );
 const boundKeys = [
   "campaignMutations",
@@ -164,6 +193,7 @@ const boundKeys = [
   "recipients",
   "sends",
 ] as const;
+const campaignMutationBoundKeys = liveLocalOutreachCampaignMutationOperations;
 const subjectKeys = ["candidacyId", "personId", "testRecipient"] as const;
 const sendingPlanKeys = [
   "domainName",
@@ -291,6 +321,23 @@ function parseBounds(value: unknown): LiveLocalOutreachPermitBounds | null {
   });
 }
 
+function parseCampaignMutationBounds(
+  value: unknown,
+): LiveLocalOutreachCampaignMutationBounds | null {
+  if (!isRecord(value) || !hasExactKeys(value, campaignMutationBoundKeys))
+    return null;
+  for (const key of campaignMutationBoundKeys) {
+    if (value[key] !== 0 && value[key] !== 1) return null;
+  }
+  return Object.freeze({
+    activate: value.activate as 0 | 1,
+    configureDay: value.configureDay as 0 | 1,
+    create: value.create as 0 | 1,
+    pause: value.pause as 0 | 1,
+    update: value.update as 0 | 1,
+  });
+}
+
 function parseRecipient(
   value: unknown,
 ): LiveLocalOutreachPermitSubject["testRecipient"] | null {
@@ -410,6 +457,11 @@ export function parseLiveLocalOutreachPermitClaimsV1(
     return null;
   const hasSendingInboxId = Object.hasOwn(input, "sendingInboxId");
   const hasSendingPlanDigest = Object.hasOwn(input, "sendingPlanDigest");
+  const hasCampaignMutationBounds = Object.hasOwn(
+    input,
+    "campaignMutationBounds",
+  );
+  const hasCampaignVersionId = Object.hasOwn(input, "campaignVersionId");
   if (
     input.schemaVersion !== liveLocalOutreachPermitSchemaVersion ||
     input.audience !== liveLocalOutreachPermitAudience ||
@@ -439,11 +491,23 @@ export function parseLiveLocalOutreachPermitClaimsV1(
   const bounds = parseBounds(input.bounds);
   const capabilities = parseCapabilities(input.capabilities);
   const subjects = parseSubjects(input.subjects);
+  const campaignMutationBounds = hasCampaignMutationBounds
+    ? parseCampaignMutationBounds(input.campaignMutationBounds)
+    : null;
+  const campaignMutationTotal = campaignMutationBounds
+    ? campaignMutationBoundKeys.reduce(
+        (total, key) => total + campaignMutationBounds[key],
+        0,
+      )
+    : 0;
   if (
     bounds === null ||
     capabilities === null ||
     subjects === null ||
     !capabilitiesMatchBounds(capabilities, bounds) ||
+    hasCampaignMutationBounds !== capabilities.includes("campaign_mutation") ||
+    (hasCampaignMutationBounds && campaignMutationBounds === null) ||
+    bounds.campaignMutations !== campaignMutationTotal ||
     bounds.contactEnrichmentCalls > subjects.length ||
     bounds.recipients > subjects.length ||
     bounds.sends > subjects.length * 3 ||
@@ -463,6 +527,8 @@ export function parseLiveLocalOutreachPermitClaimsV1(
 
   if (input.phase === "sending_setup") {
     if (
+      hasCampaignMutationBounds ||
+      hasCampaignVersionId ||
       hasSendingInboxId ||
       !hasSendingPlanDigest ||
       typeof input.sendingPlanDigest !== "string" ||
@@ -473,6 +539,8 @@ export function parseLiveLocalOutreachPermitClaimsV1(
       return null;
   } else if (input.phase === "contact_enrichment") {
     if (
+      hasCampaignMutationBounds ||
+      hasCampaignVersionId ||
       hasSendingInboxId ||
       hasSendingPlanDigest ||
       subjects.length !== 3 ||
@@ -490,6 +558,8 @@ export function parseLiveLocalOutreachPermitClaimsV1(
       return null;
   } else if (
     input.phase !== "outreach_execution" ||
+    !hasCampaignVersionId ||
+    !isCanonicalUuid(input.campaignVersionId) ||
     !hasSendingInboxId ||
     !isCanonicalUuid(input.sendingInboxId) ||
     hasSendingPlanDigest ||
@@ -527,6 +597,8 @@ export function parseLiveLocalOutreachPermitClaimsV1(
   }
   return Object.freeze({
     ...base,
+    ...(campaignMutationBounds === null ? {} : { campaignMutationBounds }),
+    campaignVersionId: input.campaignVersionId as string,
     phase: "outreach_execution",
     sendingInboxId: input.sendingInboxId as string,
   });

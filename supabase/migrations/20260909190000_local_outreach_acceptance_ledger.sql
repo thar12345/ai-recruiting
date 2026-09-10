@@ -25,6 +25,7 @@ create table app.local_outreach_acceptance_runs(
   role_id uuid not null references app.roles(id) on delete restrict,
   campaign_id uuid not null references app.campaigns(id) on delete restrict,
   campaign_version_id uuid references app.campaign_versions(id) on delete restrict,
+  campaign_mutation_bounds jsonb,
   sending_inbox_id uuid references app.sending_inboxes(id) on delete restrict,
   permit_schema_version integer not null default 1 check(permit_schema_version=1),
   permit_audience text not null default 'provena-live-local-outreach' check(permit_audience='provena-live-local-outreach'),
@@ -37,7 +38,7 @@ create table app.local_outreach_acceptance_runs(
   max_orders integer not null check(max_orders between 0 and 1),
   max_contact_enrichment_calls integer not null check(max_contact_enrichment_calls between 0 and 3),
   max_contact_enrichment_credited_liability bigint not null check(max_contact_enrichment_credited_liability between 0 and 6),
-  max_campaign_mutations integer not null check(max_campaign_mutations between 0 and 6),
+  max_campaign_mutations integer not null check(max_campaign_mutations between 0 and 5),
   max_recipients integer not null check(max_recipients between 0 and 3),
   max_sends integer not null check(max_sends between 0 and 9),
   reserved_orders integer not null default 0,
@@ -85,6 +86,34 @@ create table app.local_outreach_acceptance_runs(
     and reserved_recipients between 0 and max_recipients
     and reserved_sends between 0 and max_sends
   ),
+  constraint local_outreach_acceptance_runs_campaign_mutation_bounds_check check(
+    (campaign_mutation_bounds is null and not ('campaign_mutation'=any(capabilities))
+      and max_campaign_mutations=0)
+    or (
+      campaign_mutation_bounds is not null
+      and 'campaign_mutation'=any(capabilities)
+      and case when pg_catalog.jsonb_typeof(campaign_mutation_bounds)='object' then (
+        campaign_mutation_bounds ?& array['activate','configureDay','create','pause','update']
+        and campaign_mutation_bounds-array['activate','configureDay','create','pause','update']='{}'::jsonb
+        and pg_catalog.jsonb_typeof(campaign_mutation_bounds->'activate')='number'
+        and pg_catalog.jsonb_typeof(campaign_mutation_bounds->'configureDay')='number'
+        and pg_catalog.jsonb_typeof(campaign_mutation_bounds->'create')='number'
+        and pg_catalog.jsonb_typeof(campaign_mutation_bounds->'pause')='number'
+        and pg_catalog.jsonb_typeof(campaign_mutation_bounds->'update')='number'
+        and campaign_mutation_bounds->>'activate' in('0','1')
+        and campaign_mutation_bounds->>'configureDay' in('0','1')
+        and campaign_mutation_bounds->>'create' in('0','1')
+        and campaign_mutation_bounds->>'pause' in('0','1')
+        and campaign_mutation_bounds->>'update' in('0','1')
+        and max_campaign_mutations=
+          (campaign_mutation_bounds->>'activate')::integer+
+          (campaign_mutation_bounds->>'configureDay')::integer+
+          (campaign_mutation_bounds->>'create')::integer+
+          (campaign_mutation_bounds->>'pause')::integer+
+          (campaign_mutation_bounds->>'update')::integer
+      ) else false end
+    )
+  ),
   constraint local_outreach_acceptance_runs_lifecycle_check check(
     issued_at<=created_at+interval '1 minute' and expires_at>issued_at
     and expires_at<=issued_at+interval '15 minutes'
@@ -112,7 +141,7 @@ create table app.local_outreach_acceptance_effects(
   id uuid primary key default pg_catalog.gen_random_uuid(),
   run_id uuid not null references app.local_outreach_acceptance_runs(id) on delete restrict,
   capability text not null check(capability in('campaign_mutation','contact_enrichment','email_send','instantly_order','recipient_release')),
-  idempotency_key text not null check(idempotency_key ~ '^v1\|[a-z][a-z0-9_]{2,63}\|[0-9a-f-]{36}$'),
+  idempotency_key text not null check(idempotency_key ~ '^v1\|[a-z][a-z0-9_]{2,63}\|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
   request_hash text not null check(request_hash ~ '^[0-9a-f]{64}$'),
   candidacy_id uuid,
   person_id uuid,
@@ -158,6 +187,9 @@ declare existing text;
 begin
   if $2 is distinct from 'CONFIGURE_DISPOSABLE_LOCAL_ACCEPTANCE_DATABASE'
     or $1 is null or $1 !~ '^sha256:[0-9a-f]{64}$' then return 'refused'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('local_outreach_acceptance_database_identity',0)
+  );
   select database_identity into existing from app.local_outreach_acceptance_database_identity where singleton for update;
   if existing is not null then return case when existing=$1 then 'replayed' else 'refused' end; end if;
   insert into app.local_outreach_acceptance_database_identity(database_identity) values($1);
@@ -166,10 +198,11 @@ end $function$;
 
 create function private.create_local_outreach_acceptance_run(
   text,uuid,uuid,uuid,uuid,uuid,jsonb,text[],integer,integer,bigint,integer,integer,integer,timestamptz,
-  uuid,text,text,timestamptz
+  uuid,text,text,timestamptz,uuid,jsonb
 ) returns jsonb language plpgsql volatile security definer set search_path='' as $function$
 declare now_value timestamptz:=pg_catalog.clock_timestamp(); existing app.local_outreach_acceptance_runs%rowtype;
-  canonical_capabilities text[]; canonical_recipients jsonb; request_hash_value text;
+  canonical_capabilities text[]; canonical_recipients jsonb; canonical_campaign_mutation_bounds jsonb;
+  request_hash_value text;
   campaign_record app.campaigns%rowtype;
 begin
   canonical_capabilities:=array(select distinct capability from pg_catalog.unnest($8) capability order by capability);
@@ -188,8 +221,25 @@ begin
     or (select pg_catalog.count(distinct recipient->>'personId') from pg_catalog.jsonb_array_elements($7) recipient)<>3
     or (select pg_catalog.count(distinct recipient->>'testRecipientHash') from pg_catalog.jsonb_array_elements($7) recipient)<>3
     or $9 not between 0 and 1 or $10 not between 0 and 3 or $11 not between 0 and 6
-    or $12 not between 0 and 6 or $13 not between 0 and 3 or $14 not between 0 and 9
+    or $12 not between 0 and 5 or $13 not between 0 and 3 or $14 not between 0 and 9
     or $16 is null or $17 not in('sending_setup','contact_enrichment','outreach_execution')
+    or ($17='outreach_execution')<>($20 is not null)
+    or ($17<>'outreach_execution' and $21 is not null)
+    or ('campaign_mutation'=any(canonical_capabilities))<>($21 is not null)
+    or ($21 is not null and case when pg_catalog.jsonb_typeof($21)='object' then (
+      not ($21 ?& array['activate','configureDay','create','pause','update'])
+      or $21-array['activate','configureDay','create','pause','update']<>'{}'::jsonb
+      or pg_catalog.jsonb_typeof($21->'activate')<>'number'
+      or pg_catalog.jsonb_typeof($21->'configureDay')<>'number'
+      or pg_catalog.jsonb_typeof($21->'create')<>'number'
+      or pg_catalog.jsonb_typeof($21->'pause')<>'number'
+      or pg_catalog.jsonb_typeof($21->'update')<>'number'
+      or $21->>'activate' not in('0','1') or $21->>'configureDay' not in('0','1')
+      or $21->>'create' not in('0','1') or $21->>'pause' not in('0','1')
+      or $21->>'update' not in('0','1')
+      or $12<>(($21->>'activate')::integer+($21->>'configureDay')::integer+
+        ($21->>'create')::integer+($21->>'pause')::integer+($21->>'update')::integer)
+    ) else true end)
     or ($17='sending_setup' and ($6 is not null or $18 !~ '^sha256:[0-9a-f]{64}$'))
     or ($17='sending_setup' and (canonical_capabilities<>array['instantly_order']::text[]
       or $9<>1 or $10<>0 or $11<>0 or $12<>0 or $13<>0 or $14<>0))
@@ -201,14 +251,22 @@ begin
       or $9<>0 or $10<>0 or $11<>0 or $14>$13*3)) then
     return '{"schemaVersion":1,"outcome":"refused"}'::jsonb;
   end if;
+  canonical_campaign_mutation_bounds:=case when $21 is null then null else pg_catalog.jsonb_build_object(
+    'activate',($21->>'activate')::integer,'configureDay',($21->>'configureDay')::integer,
+    'create',($21->>'create')::integer,'pause',($21->>'pause')::integer,
+    'update',($21->>'update')::integer) end;
   select pg_catalog.jsonb_agg(recipient order by (recipient->>'ordinal')::integer)
     into canonical_recipients from pg_catalog.jsonb_array_elements($7) recipient;
   request_hash_value:=pg_catalog.encode(extensions.digest(pg_catalog.jsonb_build_object(
     'databaseIdentity',$1,'runId',$2,'companyId',$3,'roleId',$4,'campaignId',$5,'sendingInboxId',$6,
+    'campaignVersionId',$20,'campaignMutationBounds',canonical_campaign_mutation_bounds,
     'recipients',canonical_recipients,'capabilities',canonical_capabilities,'maxOrders',$9,'maxContactEnrichmentCalls',$10,
     'maxContactEnrichmentCreditedLiability',$11,'maxCampaignMutations',$12,'maxRecipients',$13,
     'maxSends',$14,'expiresAt',$15,'actorMemberId',$16,'phase',$17,'sendingPlanDigest',$18,'issuedAt',$19
   )::text,'sha256'),'hex');
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('local_outreach_acceptance_run:'||$2::text,0)
+  );
   select * into existing from app.local_outreach_acceptance_runs where id=$2 for update;
   if existing.id is not null then return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome',
     case when existing.request_hash=request_hash_value then 'replayed' else 'conflict' end,'runId',existing.id); end if;
@@ -223,7 +281,7 @@ begin
     or campaign_record.id is null or campaign_record.role_id<>$4 or campaign_record.company_id<>$3
     or ($17='outreach_execution' and (
       campaign_record.status not in('draft','ready','launched','paused')
-      or campaign_record.current_version_id is null
+      or campaign_record.current_version_id is null or campaign_record.current_version_id is distinct from $20
       or campaign_record.client_reviewed_version_id is distinct from campaign_record.current_version_id
       or (campaign_record.status in('launched','paused')
         and campaign_record.launched_version_id is distinct from campaign_record.current_version_id)
@@ -266,10 +324,10 @@ begin
         and kind='linkedin_url' and is_primary and private.normalize_linkedin_url(raw_value) is not null)) then
     return '{"schemaVersion":1,"outcome":"scope_not_ready"}'::jsonb;
   end if;
-  insert into app.local_outreach_acceptance_runs(id,database_identity,actor_member_id,company_id,role_id,campaign_id,campaign_version_id,sending_inbox_id,
+  insert into app.local_outreach_acceptance_runs(id,database_identity,actor_member_id,company_id,role_id,campaign_id,campaign_version_id,campaign_mutation_bounds,sending_inbox_id,
     phase,sending_plan_digest,capabilities,max_orders,max_contact_enrichment_calls,max_contact_enrichment_credited_liability,
     max_campaign_mutations,max_recipients,max_sends,request_hash,issued_at,expires_at)
-  values($2,$1,$16,$3,$4,$5,case when $17='outreach_execution' then campaign_record.current_version_id end,$6,$17,$18,canonical_capabilities,$9,$10,$11,$12,
+  values($2,$1,$16,$3,$4,$5,$20,canonical_campaign_mutation_bounds,$6,$17,$18,canonical_capabilities,$9,$10,$11,$12,
     $13,$14,request_hash_value,$19,$15);
   insert into app.local_outreach_acceptance_recipients(run_id,ordinal,candidacy_id,person_id,test_recipient_hash)
   select $2,(recipient->>'ordinal')::smallint,(recipient->>'candidacyId')::uuid,(recipient->>'personId')::uuid,
@@ -333,7 +391,7 @@ create policy local_outreach_acceptance_recipients_backup_read
 create policy local_outreach_acceptance_effects_backup_read
   on app.local_outreach_acceptance_effects for select to provena_backup using(true);
 revoke all on function private.configure_local_outreach_acceptance_database(text,text),
-  private.create_local_outreach_acceptance_run(text,uuid,uuid,uuid,uuid,uuid,jsonb,text[],integer,integer,bigint,integer,integer,integer,timestamptz,uuid,text,text,timestamptz),
+  private.create_local_outreach_acceptance_run(text,uuid,uuid,uuid,uuid,uuid,jsonb,text[],integer,integer,bigint,integer,integer,integer,timestamptz,uuid,text,text,timestamptz,uuid,jsonb),
   private.bind_local_outreach_acceptance_inbox(text,uuid,uuid),
   private.reserve_local_outreach_acceptance_effect(text,uuid,text,text,text,uuid,uuid,text,bigint,uuid,integer),
   private.mark_local_outreach_acceptance_effect_calling(text,uuid,uuid,uuid),
@@ -351,6 +409,8 @@ comment on column app.local_outreach_acceptance_runs.max_contact_enrichment_cred
   'Whole provider credits, never milli-credits or currency. Actual overage is retained and halts the run.';
 comment on column app.local_outreach_acceptance_runs.max_sends is
   'Maximum physical messages: up to three steps for each of exactly three recipients (hard ceiling nine).';
+comment on column app.local_outreach_acceptance_runs.campaign_mutation_bounds is
+  'Exact signed one-shot ceilings for create, update, configureDay, activate and pause; present iff campaign_mutation is authorized.';
 comment on column app.local_outreach_acceptance_effects.reserved_send_liability is
   'One recipient effect may reserve one to three physical sequence messages before provider work.';
 comment on column app.local_outreach_acceptance_recipients.test_recipient_hash is

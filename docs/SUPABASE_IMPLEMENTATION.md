@@ -1478,8 +1478,12 @@ Create the reusable infrastructure foundation in this order:
     permits carry only one Instantly-order capability; contact-enrichment
     permits are inbox-independent and carry only bounded CE authority for exact
     Published pending members; execution permits carry neither order nor CE
-    authority and require exact current reviewed/sendable copy plus a healthy,
-    warmed, mapped inbox. Its global connection health observation and inbox
+    authority and require a signed Campaign version equal to the locked current,
+    reviewed and (when live) launched version plus a healthy, warmed, mapped
+    inbox. Campaign-mutation authority is present only with an exact stored
+    zero-or-one bound for each of `create`, `update`, `configureDay`, `activate`,
+    and `pause`; the aggregate is their sum. Its global connection health
+    observation and inbox
     health sync must each be no more than thirty minutes old, with one minute of
     future clock-skew tolerance; the eventual provider-effect boundary must
     still recheck immediately. Paused Campaigns can receive a fresh permit only when
