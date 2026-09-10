@@ -64,20 +64,81 @@ async function backendPid(client: Client): Promise<number> {
 async function requireTransitivelyBlockedBy(
   observer: Client,
   blockedPid: number,
-  blockerPid: number,
+  rootBlockerPid: number,
+  relations: readonly string[],
+  waiterQueryFragment: string,
+  blockerQueryFragment: string,
 ): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const result = await observer.query<{ blocked: boolean }>(
-      `with recursive blockers(pid) as (
-         select unnest(pg_blocking_pids($1::integer))
+  const deadline = Date.now() + 10_000;
+  let delay = 10;
+  while (Date.now() < deadline) {
+    const result = await observer.query<{
+      blocked: boolean;
+      blocker_query_matches: boolean;
+      relation_trace: boolean;
+      transaction_wait_trace: boolean;
+      waiter_query_matches: boolean;
+    }>(
+      `with recursive edges(waiter_pid,blocker_pid) as (
+         select $1::integer,blocker
+         from pg_catalog.unnest(pg_catalog.pg_blocking_pids($1::integer)) as direct(blocker)
          union
-         select unnest(pg_blocking_pids(blockers.pid)) from blockers
+         select edge.blocker_pid,blocker
+         from edges as edge
+         cross join lateral pg_catalog.unnest(
+           pg_catalog.pg_blocking_pids(edge.blocker_pid)
+         ) as next(blocker)
        )
-       select coalesce(bool_or(pid=$2::integer),false) as blocked from blockers`,
-      [blockedPid, blockerPid],
+       select
+         exists(select 1 from edges where blocker_pid=$2::integer) as blocked,
+         exists(
+           select 1 from edges as edge
+           join pg_catalog.pg_locks as waiting
+             on waiting.pid=edge.waiter_pid and not waiting.granted
+               and waiting.locktype='transactionid'
+           join pg_catalog.pg_locks as held
+             on held.pid=edge.blocker_pid and held.granted
+               and held.locktype=waiting.locktype
+               and held.transactionid=waiting.transactionid
+           where edge.blocker_pid=$2::integer
+         ) as transaction_wait_trace,
+         exists(
+           select 1
+           from pg_catalog.pg_locks as waiting_relation
+           join pg_catalog.pg_locks as blocker_relation
+             on blocker_relation.relation=waiting_relation.relation
+               and blocker_relation.pid=$2::integer
+               and blocker_relation.granted
+           where waiting_relation.pid=$1::integer
+             and waiting_relation.granted
+             and waiting_relation.relation=any(
+               select pg_catalog.to_regclass(name)
+               from pg_catalog.unnest($3::text[]) as expected(name)
+             )
+         ) as relation_trace,
+         coalesce((select query like '%'||$4::text||'%' from pg_catalog.pg_stat_activity where pid=$1::integer),false)
+           as waiter_query_matches,
+         coalesce((select query like '%'||$5::text||'%' from pg_catalog.pg_stat_activity where pid=$2::integer),false)
+           as blocker_query_matches`,
+      [
+        blockedPid,
+        rootBlockerPid,
+        relations,
+        waiterQueryFragment,
+        blockerQueryFragment,
+      ],
     );
-    if (result.rows[0]?.blocked === true) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const trace = result.rows[0];
+    if (
+      trace?.blocked &&
+      trace.transaction_wait_trace &&
+      trace.relation_trace &&
+      trace.waiter_query_matches &&
+      trace.blocker_query_matches
+    )
+      return;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    delay = Math.min(delay * 2, 100);
   }
   fail();
 }
@@ -462,11 +523,13 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
   const correlationId = randomUUID();
   const matchedCorrelationId = randomUUID();
   const bounceCorrelationId = randomUUID();
+  const invalidationRaceCorrelationId = randomUUID();
   const matchedExternalMessageId = "matched-message-" + randomUUID();
   const externalMessageId = "unmatched-message-" + randomUUID();
   const externalThreadId = "unmatched-thread-" + randomUUID();
   const matched = matchedWebhookFixture();
   const bounced = matchedWebhookFixture();
+  const invalidationRace = matchedWebhookFixture();
   const secret = "local-webhook-" + randomUUID();
   const owner = new Client({
     application_name: "provena_sending_webhook_integration_owner",
@@ -492,9 +555,16 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     connectionTimeoutMillis: 10_000,
     query_timeout: 30_000,
   });
+  const inspector = new Client({
+    application_name: "provena_ce10_invalidation_inspector",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
   let connected = false;
   let workerConnected = false;
   let racingWorkerConnected = false;
+  let inspectorConnected = false;
   let transactionOpen = false;
   try {
     const topology = await verifyLocalSupabaseTopology(
@@ -507,6 +577,8 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     workerConnected = true;
     await racingWorker.connect();
     racingWorkerConnected = true;
+    await inspector.connect();
+    inspectorConnected = true;
     await owner.query("begin");
     transactionOpen = true;
     await owner.query("set constraints all deferred");
@@ -527,6 +599,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     transactionOpen = false;
     await insertMatchedWebhookFixture(owner, connectionId, matched);
     await insertMatchedWebhookFixture(owner, connectionId, bounced);
+    await insertMatchedWebhookFixture(owner, connectionId, invalidationRace);
 
     const query = executor(worker);
     const repository = createSendingWebhookRepository(query);
@@ -919,80 +992,6 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       },
     ]);
 
-    const evidence = parseHardBounceEvidenceResult(
-      await repository.recordHardBounceEvidence({
-        correlationId: bounceCorrelationId,
-        observationId: interruptedState.rows[0]!.observation_id,
-      }),
-    );
-    if (evidence === null || evidence.outcome !== "duplicate") fail();
-    const invalidationCommand = {
-      campaignMembershipId: evidence.campaignMembershipId,
-      contactMethodId: evidence.contactMethodId,
-      correlationId: bounceCorrelationId,
-      deliveryEventId: evidence.deliveryEventId,
-      observedAt: evidence.observedAt,
-    };
-    const racingInvalidationRepository = createContactInvalidationRepository(
-      executor(racingWorker),
-    );
-    const [ownerPid, workerPid, racingWorkerPid] = await Promise.all([
-      backendPid(owner),
-      backendPid(worker),
-      backendPid(racingWorker),
-    ]);
-    await owner.query("begin");
-    transactionOpen = true;
-    await owner.query("set local role provena_migrator");
-    await owner.query(
-      "select 1 from app.people where id=$1::uuid for no key update",
-      [bounced.personId],
-    );
-    await owner.query(
-      "select 1 from app.contact_methods where id=$1::uuid for update",
-      [bounced.contactMethodId],
-    );
-    const firstApplicationPromise =
-      invalidationRepository.invalidateContactMethodForBounce(
-        invalidationCommand,
-      );
-    const secondApplicationPromise =
-      racingInvalidationRepository.invalidateContactMethodForBounce(
-        invalidationCommand,
-      );
-    await Promise.all([
-      requireTransitivelyBlockedBy(owner, workerPid, ownerPid),
-      requireTransitivelyBlockedBy(owner, racingWorkerPid, ownerPid),
-    ]);
-    await owner.query("commit");
-    transactionOpen = false;
-    const racedApplications = await Promise.all([
-      firstApplicationPromise,
-      secondApplicationPromise,
-    ]);
-    assert.deepEqual(
-      racedApplications.map((application) => application.outcome),
-      ["invalidated", "invalidated"],
-    );
-    const [firstApplication, secondApplication] = racedApplications;
-    if (
-      firstApplication === undefined ||
-      secondApplication === undefined ||
-      !("applicationId" in firstApplication) ||
-      !("applicationId" in secondApplication)
-    )
-      fail();
-    assert.equal(
-      firstApplication.applicationId,
-      secondApplication.applicationId,
-    );
-    assert.deepEqual(
-      [firstApplication.replayed, secondApplication.replayed].toSorted(),
-      [false, true],
-    );
-    assert.equal(firstApplication.blockedOtherEligibleCount, 0);
-    assert.equal(firstApplication.untouchedEnrolledCount, 0);
-
     const recoveredResult = await new InngestTestEngine({
       function: createProcessWebhookInbox(
         inngest(),
@@ -1078,30 +1077,223 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       },
     ]);
 
+    const recoveredEvidence = parseHardBounceEvidenceResult(
+      await repository.recordHardBounceEvidence({
+        correlationId: bounceCorrelationId,
+        observationId: interruptedState.rows[0]!.observation_id,
+      }),
+    );
+    if (recoveredEvidence === null || recoveredEvidence.outcome !== "duplicate")
+      fail();
     const replayedApplication =
-      await invalidationRepository.invalidateContactMethodForBounce(
-        invalidationCommand,
-      );
-    assert.deepEqual(replayedApplication, {
-      ...firstApplication,
-      replayed: true,
+      await invalidationRepository.invalidateContactMethodForBounce({
+        campaignMembershipId: recoveredEvidence.campaignMembershipId,
+        contactMethodId: recoveredEvidence.contactMethodId,
+        correlationId: bounceCorrelationId,
+        deliveryEventId: recoveredEvidence.deliveryEventId,
+        observedAt: recoveredEvidence.observedAt,
+      });
+    assert.equal(replayedApplication.outcome, "invalidated");
+    if (replayedApplication.outcome !== "invalidated") fail();
+    assert.equal(replayedApplication.replayed, true);
+    assert.equal(replayedApplication.blockedOtherEligibleCount, 0);
+    assert.equal(replayedApplication.untouchedEnrolledCount, 0);
+
+    requestCorrelationId = invalidationRaceCorrelationId;
+    const raceResponse = await handler(
+      new Request("http://127.0.0.1/webhook", {
+        body: JSON.stringify({
+          campaign_id: invalidationRace.externalCampaignId,
+          email_account: invalidationRace.mailboxAddress,
+          event_type: "email_bounced",
+          lead_email: invalidationRace.leadEmail,
+          provena_enrollment_id: invalidationRace.enrollmentId,
+          step: 1,
+          timestamp: "2026-09-09T12:20:00Z",
+          workspace: "m12-workspace",
+        }),
+        headers: { Authorization: "Bearer " + secret },
+        method: "POST",
+      }),
+      publicId,
+    );
+    assert.equal(raceResponse.status, 202);
+    const raceAccepted = await owner.query<{
+      data: Record<string, unknown>;
+      inbox_id: string;
+    }>(
+      `select inbox.id::text as inbox_id,event.payload_json as data
+       from app.webhook_inbox as inbox
+       join app.outbox_events as event
+         on event.aggregate_type='webhook_inbox' and event.aggregate_id=inbox.id
+       where inbox.provider_connection_id=$1::uuid
+         and inbox.correlation_id=$2::uuid`,
+      [connectionId, invalidationRaceCorrelationId],
+    );
+    assert.equal(raceAccepted.rows.length, 1);
+    const raceInterrupted = await new InngestTestEngine({
+      function: createProcessWebhookInbox(
+        inngest(),
+        interruptedDatabase,
+        {
+          claimToken: () => randomUUID(),
+          now: () => new Date("2026-09-09T12:20:01Z"),
+        },
+        { record: (fields) => telemetry.push(fields) },
+      ),
+    }).execute({
+      events: [
+        {
+          data: raceAccepted.rows[0]!.data,
+          name: "provena/webhook.process.requested.v1",
+        },
+      ],
     });
+    assert.equal(raceInterrupted.error, undefined);
+    assert.equal(interruptedInvalidationCalls, 2);
+    const raceObservation = await owner.query<{ observation_id: string }>(
+      `select observation.id::text as observation_id
+       from app.sending_observations as observation
+       where observation.webhook_inbox_id=$1::uuid
+         and observation.application_state='pending'`,
+      [raceAccepted.rows[0]!.inbox_id],
+    );
+    assert.equal(raceObservation.rows.length, 1);
+    const raceEvidence = parseHardBounceEvidenceResult(
+      await repository.recordHardBounceEvidence({
+        correlationId: invalidationRaceCorrelationId,
+        observationId: raceObservation.rows[0]!.observation_id,
+      }),
+    );
+    if (raceEvidence === null || raceEvidence.outcome !== "duplicate") fail();
+    const raceCommand = {
+      campaignMembershipId: raceEvidence.campaignMembershipId,
+      contactMethodId: raceEvidence.contactMethodId,
+      correlationId: invalidationRaceCorrelationId,
+      deliveryEventId: raceEvidence.deliveryEventId,
+      observedAt: raceEvidence.observedAt,
+    };
+    const racingInvalidationRepository = createContactInvalidationRepository(
+      executor(racingWorker),
+    );
+    const [ownerPid, workerPid, racingWorkerPid] = await Promise.all([
+      backendPid(owner),
+      backendPid(worker),
+      backendPid(racingWorker),
+    ]);
+    await owner.query("begin");
+    transactionOpen = true;
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "select 1 from app.people where id=$1::uuid for no key update",
+      [invalidationRace.personId],
+    );
+    await owner.query(
+      "select 1 from app.contact_methods where id=$1::uuid for update",
+      [invalidationRace.contactMethodId],
+    );
+    const firstApplicationPromise =
+      invalidationRepository.invalidateContactMethodForBounce(raceCommand);
+    const secondApplicationPromise =
+      racingInvalidationRepository.invalidateContactMethodForBounce(
+        raceCommand,
+      );
+    void firstApplicationPromise.catch(() => undefined);
+    void secondApplicationPromise.catch(() => undefined);
+    await Promise.all([
+      requireTransitivelyBlockedBy(
+        inspector,
+        workerPid,
+        ownerPid,
+        ["app.people", "app.contact_methods"],
+        "invalidate_contact_method_for_bounce",
+        "app.contact_methods",
+      ),
+      requireTransitivelyBlockedBy(
+        inspector,
+        racingWorkerPid,
+        ownerPid,
+        ["app.people", "app.contact_methods"],
+        "invalidate_contact_method_for_bounce",
+        "app.contact_methods",
+      ),
+    ]);
+    await owner.query("commit");
+    transactionOpen = false;
+    const racedApplications = await Promise.all([
+      firstApplicationPromise,
+      secondApplicationPromise,
+    ]);
+    assert.deepEqual(
+      racedApplications.map((application) => application.outcome),
+      ["invalidated", "invalidated"],
+    );
+    const [firstApplication, secondApplication] = racedApplications;
+    if (
+      firstApplication === undefined ||
+      secondApplication === undefined ||
+      !("applicationId" in firstApplication) ||
+      !("applicationId" in secondApplication)
+    )
+      fail();
+    assert.equal(
+      firstApplication.applicationId,
+      secondApplication.applicationId,
+    );
+    assert.deepEqual(
+      [firstApplication.replayed, secondApplication.replayed].toSorted(),
+      [false, true],
+    );
+    assert.deepEqual(
+      (
+        await owner.query<{
+          application_count: string;
+          contact_status: string;
+          membership_status: string;
+          selected_contact_method_id: string | null;
+        }>(
+          `select contact.verification_status::text as contact_status,
+             membership.status::text as membership_status,
+             membership.selected_contact_method_id::text,
+             (select count(*)::text
+                from app.contact_bounce_applications as application
+               where application.contact_method_id=contact.id) as application_count
+           from app.contact_methods as contact
+           join app.campaign_memberships as membership on membership.id=$2::uuid
+           where contact.id=$1::uuid`,
+          [invalidationRace.contactMethodId, invalidationRace.membershipId],
+        )
+      ).rows,
+      [
+        {
+          application_count: "1",
+          contact_status: "invalid",
+          membership_status: "blocked",
+          selected_contact_method_id: null,
+        },
+      ],
+    );
 
     await verifyConcurrentConversationBinding(connectionId);
   } finally {
+    let cleanupFailure: unknown;
     if (connected && transactionOpen)
       await owner.query("rollback").catch(() => undefined);
     if (connected) {
-      await owner.query("begin");
       try {
+        await owner.query("begin");
         await owner.query("set local session_replication_role='replica'");
         await owner.query("set local role provena_migrator");
         await owner.query(
           `delete from app.audit_events
            where member_id=any($1::uuid[]) or resource_id=any($2::uuid[])`,
           [
-            [matched.memberId, bounced.memberId],
-            [matched.contactMethodId, bounced.contactMethodId],
+            [matched.memberId, bounced.memberId, invalidationRace.memberId],
+            [
+              matched.contactMethodId,
+              bounced.contactMethodId,
+              invalidationRace.contactMethodId,
+            ],
           ],
         );
         await owner.query(
@@ -1174,7 +1366,13 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         await owner.query(
           `delete from app.contact_bounce_applications
            where contact_method_id=any($1::uuid[])`,
-          [[matched.contactMethodId, bounced.contactMethodId]],
+          [
+            [
+              matched.contactMethodId,
+              bounced.contactMethodId,
+              invalidationRace.contactMethodId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.message_delivery_events where provider_connection_id=$1::uuid",
@@ -1183,7 +1381,13 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         await owner.query(
           `delete from app.sequence_step_executions
            where sequence_enrollment_id=any($1::uuid[])`,
-          [[matched.enrollmentId, bounced.enrollmentId]],
+          [
+            [
+              matched.enrollmentId,
+              bounced.enrollmentId,
+              invalidationRace.enrollmentId,
+            ],
+          ],
         );
         await owner.query(
           `delete from app.message_participants where message_id in (
@@ -1198,7 +1402,13 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         await owner.query(
           `delete from app.enrollment_conversations
            where sequence_enrollment_id=any($1::uuid[])`,
-          [[matched.enrollmentId, bounced.enrollmentId]],
+          [
+            [
+              matched.enrollmentId,
+              bounced.enrollmentId,
+              invalidationRace.enrollmentId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.conversations where provider_connection_id=$1::uuid",
@@ -1226,76 +1436,154 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         await owner.query(
           `delete from app.sending_address_ownership
            where sequence_enrollment_id=any($1::uuid[])`,
-          [[matched.enrollmentId, bounced.enrollmentId]],
+          [
+            [
+              matched.enrollmentId,
+              bounced.enrollmentId,
+              invalidationRace.enrollmentId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.sequence_enrollments where id=any($1::uuid[])",
-          [[matched.enrollmentId, bounced.enrollmentId]],
+          [
+            [
+              matched.enrollmentId,
+              bounced.enrollmentId,
+              invalidationRace.enrollmentId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.campaign_memberships where id=any($1::uuid[])",
-          [[matched.membershipId, bounced.membershipId]],
+          [
+            [
+              matched.membershipId,
+              bounced.membershipId,
+              invalidationRace.membershipId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.campaign_publication_batches where id=any($1::uuid[])",
-          [[matched.publicationId, bounced.publicationId]],
+          [
+            [
+              matched.publicationId,
+              bounced.publicationId,
+              invalidationRace.publicationId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.candidate_state_events where id=any($1::uuid[])",
-          [[matched.candidateEventId, bounced.candidateEventId]],
+          [
+            [
+              matched.candidateEventId,
+              bounced.candidateEventId,
+              invalidationRace.candidateEventId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.candidacies where id=any($1::uuid[])",
-          [[matched.candidacyId, bounced.candidacyId]],
+          [
+            [
+              matched.candidacyId,
+              bounced.candidacyId,
+              invalidationRace.candidacyId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.contact_methods where id=any($1::uuid[])",
-          [[matched.contactMethodId, bounced.contactMethodId]],
+          [
+            [
+              matched.contactMethodId,
+              bounced.contactMethodId,
+              invalidationRace.contactMethodId,
+            ],
+          ],
         );
         await owner.query("delete from app.people where id=any($1::uuid[])", [
-          [matched.personId, bounced.personId],
+          [matched.personId, bounced.personId, invalidationRace.personId],
         ]);
         await owner.query(
           "delete from app.provider_campaigns where id=any($1::uuid[])",
-          [[matched.providerCampaignId, bounced.providerCampaignId]],
+          [
+            [
+              matched.providerCampaignId,
+              bounced.providerCampaignId,
+              invalidationRace.providerCampaignId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.provider_object_mappings where id=any($1::uuid[])",
-          [[matched.providerMappingId, bounced.providerMappingId]],
+          [
+            [
+              matched.providerMappingId,
+              bounced.providerMappingId,
+              invalidationRace.providerMappingId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.campaign_steps where campaign_version_id=any($1::uuid[])",
-          [[matched.campaignVersionId, bounced.campaignVersionId]],
+          [
+            [
+              matched.campaignVersionId,
+              bounced.campaignVersionId,
+              invalidationRace.campaignVersionId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.campaign_versions where id=any($1::uuid[])",
-          [[matched.campaignVersionId, bounced.campaignVersionId]],
+          [
+            [
+              matched.campaignVersionId,
+              bounced.campaignVersionId,
+              invalidationRace.campaignVersionId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.campaigns where id=any($1::uuid[])",
-          [[matched.campaignId, bounced.campaignId]],
+          [
+            [
+              matched.campaignId,
+              bounced.campaignId,
+              invalidationRace.campaignId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.sending_inboxes where id=any($1::uuid[])",
-          [[matched.inboxId, bounced.inboxId]],
+          [[matched.inboxId, bounced.inboxId, invalidationRace.inboxId]],
         );
         await owner.query(
           "delete from app.sending_domains where id=any($1::uuid[])",
-          [[matched.sendingDomainId, bounced.sendingDomainId]],
+          [
+            [
+              matched.sendingDomainId,
+              bounced.sendingDomainId,
+              invalidationRace.sendingDomainId,
+            ],
+          ],
         );
         await owner.query(
           "delete from app.strategies where role_id=any($1::uuid[])",
-          [[matched.roleId, bounced.roleId]],
+          [[matched.roleId, bounced.roleId, invalidationRace.roleId]],
         );
         await owner.query("delete from app.roles where id=any($1::uuid[])", [
-          [matched.roleId, bounced.roleId],
+          [matched.roleId, bounced.roleId, invalidationRace.roleId],
         ]);
         await owner.query(
           "delete from app.companies where id=any($1::uuid[])",
-          [[matched.companyId, bounced.companyId]],
+          [[matched.companyId, bounced.companyId, invalidationRace.companyId]],
         );
         await owner.query("delete from app.members where id=any($1::uuid[])", [
-          [matched.memberId, bounced.memberId],
+          [matched.memberId, bounced.memberId, invalidationRace.memberId],
         ]);
         await owner.query(
           "delete from app.provider_connections where id=$1::uuid",
@@ -1303,17 +1591,59 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         );
         await owner.query("reset role");
         await owner.query("delete from auth.users where id=any($1::uuid[])", [
-          [matched.authUserId, bounced.authUserId],
+          [matched.authUserId, bounced.authUserId, invalidationRace.authUserId],
         ]);
         await owner.query("commit");
+        const residue = await owner.query<{ count: string }>(
+          `select (
+             (select count(*) from app.webhook_inbox where provider_connection_id=$1::uuid) +
+             (select count(*) from app.sending_observations where provider_connection_id=$1::uuid) +
+             (select count(*) from app.message_delivery_events where provider_connection_id=$1::uuid) +
+             (select count(*) from app.messages where provider_connection_id=$1::uuid) +
+             (select count(*) from app.contact_bounce_applications
+                where contact_method_id=any($2::uuid[])) +
+             (select count(*) from app.sequence_enrollments where id=any($3::uuid[])) +
+             (select count(*) from app.campaign_memberships where id=any($4::uuid[])) +
+             (select count(*) from app.provider_connections where id=$1::uuid) +
+             (select count(*) from auth.users where id=any($5::uuid[]))
+           )::text as count`,
+          [
+            connectionId,
+            [
+              matched.contactMethodId,
+              bounced.contactMethodId,
+              invalidationRace.contactMethodId,
+            ],
+            [
+              matched.enrollmentId,
+              bounced.enrollmentId,
+              invalidationRace.enrollmentId,
+            ],
+            [
+              matched.membershipId,
+              bounced.membershipId,
+              invalidationRace.membershipId,
+            ],
+            [
+              matched.authUserId,
+              bounced.authUserId,
+              invalidationRace.authUserId,
+            ],
+          ],
+        );
+        assert.equal(residue.rows[0]?.count, "0");
       } catch (error) {
         await owner.query("rollback").catch(() => undefined);
-        throw error;
+        cleanupFailure = error;
       }
     }
-    if (racingWorkerConnected) await racingWorker.end();
-    if (workerConnected) await worker.end();
-    if (connected) await owner.end();
+    await Promise.allSettled([
+      inspectorConnected ? inspector.end() : undefined,
+      racingWorkerConnected ? racingWorker.end() : undefined,
+      workerConnected ? worker.end() : undefined,
+      connected ? owner.end() : undefined,
+    ]);
     prepared.session.dispose();
+    if (cleanupFailure !== undefined) throw cleanupFailure;
   }
 }
