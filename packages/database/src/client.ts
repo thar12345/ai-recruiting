@@ -34,6 +34,7 @@ import type {
   CompanySuppressionPort,
   OutreachSendingPort,
   OperatorAlertPort,
+  OutboundEvidenceAcknowledgementPort,
   OutboxDispatchPort,
   ProviderIdempotencyPort,
   ProvisioningStore,
@@ -135,6 +136,10 @@ import {
   createSendingHistoryCandidateSource,
   createSendingHistoryRepository,
 } from "./sending-history-repository.ts";
+import {
+  createSendingOutboundEvidenceRepository,
+  type SendingOutboundEvidenceMaintenanceStore,
+} from "./sending-outbound-evidence-repository.ts";
 import { createSendingWebhookStateRepository } from "./sending-webhook-state-repository.ts";
 import {
   createSendingWebhookRepository,
@@ -252,6 +257,8 @@ export interface Database
     SendingMailHistoryStore,
     SendingWebhookSubscriptionStore,
     SendingWebhookDeliveryHealthStore,
+    OutboundEvidenceAcknowledgementPort,
+    SendingOutboundEvidenceMaintenanceStore,
     SendingReplyStore,
     SendingFactStore,
     SendingReleaseDatabaseStore,
@@ -568,6 +575,9 @@ export function createDatabase(
   const sendingWebhookState = createSendingWebhookStateRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+  );
+  const sendingOutboundEvidence = createSendingOutboundEvidenceRepository(
+    executeMemberAccessQuery,
   );
   const sendingReplies = createSendingReplyRepository(executeMemberAccessQuery);
   const provisioning = createProvisioningRepository(
@@ -1274,6 +1284,26 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingWebhookState.mergeDeliveryLag(...arguments_);
+    },
+    acknowledgeEvidence: async (
+      ...arguments_: Parameters<
+        OutboundEvidenceAcknowledgementPort["acknowledgeEvidence"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingOutboundEvidence.acknowledgeEvidence(...arguments_);
+    },
+    redactExpiredSendingOutboundEvidence: async (
+      ...arguments_: Parameters<
+        SendingOutboundEvidenceMaintenanceStore["redactExpiredSendingOutboundEvidence"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingOutboundEvidence.redactExpiredSendingOutboundEvidence(
+        ...arguments_,
+      );
     },
     acceptInstantlyWebhook: async (
       ...arguments_: Parameters<SendingWebhookStore["acceptInstantlyWebhook"]>

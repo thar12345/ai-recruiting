@@ -431,13 +431,18 @@ worker/recovery boundary is in
 `reconcile-sending-v1` is separately registered on its five-minute/event
 schedule. Its history path remains deliberately inert: its real durable cursor
 store is composed, but its provider processors are null until the remaining
-SND-15 attribution and inbound-content repositories land, so it claims no history work
+SND-15 provisional-attribution and inbound-content repositories land, so it claims no history work
 and calls no provider. Its database-only step does recover due pending Triage
 handoffs. The checked partial composition projects bounded mail reads, exact
 outbound-attribution processing, webhook list/read and delivery-log reads; it
 exposes no subscription mutation. Worker-only checked adapters persist exact
 subscription lifecycle and bounded delivery-lag metadata by JSON path merge, but
 those reads are not invoked until all history processors compose together.
+The exact outbound evidence acknowledgement port is now durable and
+security-definer-only. Its table is private personal content with backup-only
+direct reads; the hourly bounded redaction worker removes addresses, subject,
+and body after ninety days while retaining digest-backed replay identity. The
+port returns only its closed acknowledgement outcome and no private content.
 
 ### Roles home and the Role overview
 

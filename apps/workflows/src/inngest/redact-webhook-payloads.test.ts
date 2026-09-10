@@ -19,10 +19,18 @@ describe("redact webhook payloads", () => {
       .mockResolvedValueOnce(250)
       .mockResolvedValueOnce(250)
       .mockResolvedValueOnce(17);
+    const redactExpiredSendingOutboundEvidence = vi
+      .fn()
+      .mockResolvedValueOnce(250)
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(0);
     const telemetry: Readonly<Record<string, unknown>>[] = [];
     const fn = createRedactWebhookPayloads(
       new Inngest({ id: "webhook-redaction-test", isDev: true }),
-      { redactExpiredSendingWebhookPayloads },
+      {
+        redactExpiredSendingOutboundEvidence,
+        redactExpiredSendingWebhookPayloads,
+      },
       () => now,
       { record: (fields) => telemetry.push(fields) },
       () => 0,
@@ -44,9 +52,11 @@ describe("redact webhook payloads", () => {
     expect(result.result).toEqual({
       batches: 3,
       drained: true,
+      evidenceRedacted: 250,
       redacted: 517,
     });
     expect(redactExpiredSendingWebhookPayloads).toHaveBeenCalledTimes(3);
+    expect(redactExpiredSendingOutboundEvidence).toHaveBeenCalledTimes(3);
     expect(redactExpiredSendingWebhookPayloads).toHaveBeenNthCalledWith(1, {
       batchSize: 250,
       now,
@@ -56,6 +66,7 @@ describe("redact webhook payloads", () => {
         batches: 3,
         drained: true,
         event: "sending_webhook_redaction",
+        evidenceRedacted: 250,
         redacted: 517,
         safetyCapReached: false,
       },
@@ -64,11 +75,15 @@ describe("redact webhook payloads", () => {
 
   it("stops at the deadline and reports remaining backlog", async () => {
     const redactExpiredSendingWebhookPayloads = vi.fn().mockResolvedValue(250);
+    const redactExpiredSendingOutboundEvidence = vi.fn().mockResolvedValue(250);
     const telemetry: Readonly<Record<string, unknown>>[] = [];
     let tick = 0;
     const fn = createRedactWebhookPayloads(
       new Inngest({ id: "webhook-redaction-deadline-test", isDev: true }),
-      { redactExpiredSendingWebhookPayloads },
+      {
+        redactExpiredSendingOutboundEvidence,
+        redactExpiredSendingWebhookPayloads,
+      },
       () => new Date("2026-10-10T10:17:00Z"),
       { record: (fields) => telemetry.push(fields) },
       () => (tick++ === 0 ? 0 : 20_001),
@@ -78,7 +93,12 @@ describe("redact webhook payloads", () => {
         { data: { cron: "17 * * * *" }, name: "inngest/scheduled.timer" },
       ],
     });
-    expect(result.result).toEqual({ batches: 0, drained: false, redacted: 0 });
+    expect(result.result).toEqual({
+      batches: 0,
+      drained: false,
+      evidenceRedacted: 0,
+      redacted: 0,
+    });
     expect(telemetry[0]).toMatchObject({
       drained: false,
       safetyCapReached: true,
@@ -87,10 +107,14 @@ describe("redact webhook payloads", () => {
 
   it("bounds a continuously full backlog and reports the safety cap", async () => {
     const redactExpiredSendingWebhookPayloads = vi.fn().mockResolvedValue(250);
+    const redactExpiredSendingOutboundEvidence = vi.fn().mockResolvedValue(250);
     const telemetry: Readonly<Record<string, unknown>>[] = [];
     await expect(
       drainExpiredWebhookPayloads(
-        { redactExpiredSendingWebhookPayloads },
+        {
+          redactExpiredSendingOutboundEvidence,
+          redactExpiredSendingWebhookPayloads,
+        },
         new Date("2026-10-10T10:17:00Z"),
         { record: (fields) => telemetry.push(fields) },
         () => 0,
@@ -98,6 +122,7 @@ describe("redact webhook payloads", () => {
     ).resolves.toEqual({
       batches: 40,
       drained: false,
+      evidenceRedacted: 10_000,
       redacted: 10_000,
     });
     expect(redactExpiredSendingWebhookPayloads).toHaveBeenCalledTimes(40);

@@ -1,7 +1,7 @@
 -- SND-15/M12.C1: provider-free history discovery and webhook state fencing.
 begin;
-select plan(32);
-grant provena_web, provena_worker to postgres with inherit false, set true;
+select plan(51);
+grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.s15(n integer) returns uuid language sql immutable as $fn$
   select ('64000000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -39,6 +39,39 @@ insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inb
     desired_generation,created_at) values
   (pg_temp.s15(81),pg_temp.s15(71),pg_temp.s15(31),pg_temp.s15(21),pg_temp.s15(61),
     pg_temp.s15(51),pg_temp.s15(82),'created','inactive',1,'2026-08-03T00:00:00Z');
+
+select ok((select relrowsecurity from pg_catalog.pg_class
+  where oid='app.sending_outbound_evidence_acknowledgements'::regclass),
+  'private outbound evidence has row-level security enabled');
+select ok(not pg_catalog.has_table_privilege('provena_worker',
+    'app.sending_outbound_evidence_acknowledgements','SELECT,INSERT,UPDATE,DELETE'),
+  'the worker has no direct private-evidence table privileges');
+select ok(not pg_catalog.has_table_privilege('provena_web',
+    'app.sending_outbound_evidence_acknowledgements','SELECT,INSERT,UPDATE,DELETE'),
+  'the web runtime has no direct private-evidence table privileges');
+select ok(not pg_catalog.has_table_privilege('service_role',
+    'app.sending_outbound_evidence_acknowledgements','SELECT,INSERT,UPDATE,DELETE')
+  and not pg_catalog.has_table_privilege('authenticated',
+    'app.sending_outbound_evidence_acknowledgements','SELECT,INSERT,UPDATE,DELETE')
+  and not pg_catalog.has_table_privilege('anon',
+    'app.sending_outbound_evidence_acknowledgements','SELECT,INSERT,UPDATE,DELETE'),
+  'API runtime roles have no direct private-evidence table privileges');
+select ok(pg_catalog.has_table_privilege('provena_backup',
+    'app.sending_outbound_evidence_acknowledgements','SELECT')
+  and not pg_catalog.has_table_privilege('provena_backup',
+    'app.sending_outbound_evidence_acknowledgements','INSERT,UPDATE,DELETE'),
+  'backup has direct SELECT and no write privilege on private evidence');
+select throws_ok($$insert into app.sending_outbound_evidence_acknowledgements(
+  provider_connection_id,provider_resource_id,external_message_id,
+  provider_campaign_external_id,mailbox_address,recipient_address,provider_step,
+  subject,body_text,body_unavailable,occurred_at,resource_created_at,disposition,observation_ids,
+  reason_code,evidence_sha256,acknowledged_at,retention_expires_at)
+values('64000000-0000-4000-8000-000000000051','invalid-null-content','message',null,
+  'sender@example.test','lead@example.test',null,'Subject',null,true,
+  '2026-09-10T12:00:00Z','2026-09-10T12:00:00Z',
+  'unresolved','[]','send_callback_unobserved',repeat('a',64),
+  '2026-09-10T12:05:00Z','2026-12-09T12:05:00Z')$$,'23514',null,
+  'private body content cannot be SQL NULL before content redaction');
 
 select is(private.sending_history_resource_key(pg_temp.s15(51),'outbound',
   pg_temp.s15(91)::text,'SENDER@example.test'),
@@ -177,6 +210,70 @@ select is((select pg_catalog.count(*)::integer from private.list_sending_history
   array['outbound','inbound'],10,'2026-09-10T12:00:00Z')),0,
   'malformed durable retry state fails closed without granting a provider call');
 
+insert into s15_results values ('evidence',pg_catalog.to_jsonb((select outcome from
+  private.acknowledge_sending_outbound_evidence(
+    pg_temp.s15(51),'email-resource-1','message-1',pg_temp.s15(91)::text,
+    'SENDER@example.test','LEAD@example.test','1','Private subject','Private body',
+    '2026-09-10T11:59:00Z','2026-09-10T12:00:00Z','unresolved','{}'::uuid[],
+    'send_callback_unobserved','2026-09-10T12:05:00Z') as outcome)));
+insert into s15_results values ('evidence-replay',pg_catalog.to_jsonb((select outcome from
+  private.acknowledge_sending_outbound_evidence(
+    pg_temp.s15(51),'email-resource-1','message-1',pg_temp.s15(91)::text,
+    'sender@example.test','lead@example.test','1','Private subject','Private body',
+    '2026-09-10T11:59:00Z','2026-09-10T12:00:00Z','unresolved','{}'::uuid[],
+    'send_callback_unobserved','2026-09-10T12:06:00Z') as outcome)));
+insert into s15_results values ('evidence-conflict',pg_catalog.to_jsonb((select outcome from
+  private.acknowledge_sending_outbound_evidence(
+    pg_temp.s15(51),'email-resource-1','message-1',pg_temp.s15(91)::text,
+    'sender@example.test','lead@example.test','1','Changed private subject','Private body',
+    '2026-09-10T11:59:00Z','2026-09-10T12:00:00Z','unresolved','{}'::uuid[],
+    'send_callback_unobserved','2026-09-10T12:06:00Z') as outcome)));
+
+select is((select value->>'outcome' from s15_results where name='evidence'),'acknowledged',
+  'the security-definer write durably acknowledges one exact unresolved provider resource');
+select is((select value->>'outcome' from s15_results where name='evidence-replay'),
+  'already_acknowledged','an exact external-resource replay is idempotent across acknowledgement times');
+select is((select value->>'outcome' from s15_results where name='evidence-conflict'),'conflict',
+  'the same external resource cannot be rebound to different private evidence');
+select is((select outcome from private.acknowledge_sending_outbound_evidence(
+  pg_temp.s15(51),'email-resource-without-body','message-without-body',null,
+  'sender@example.test','lead@example.test',null,'Subject',null,
+  '2026-09-10T12:00:00Z','2026-09-10T12:00:00Z','unresolved','{}'::uuid[],
+  'send_callback_unobserved','2026-09-10T12:05:00Z')),'acknowledged',
+  'provider-omitted body content is durably acknowledged without storing SQL NULL');
+select ok((select body_text = '' and body_unavailable and content_redacted_at is null
+  from app.sending_outbound_evidence_acknowledgements
+  where provider_resource_id='email-resource-without-body'),
+  'the explicit unavailable marker distinguishes omitted content before redaction');
+select throws_ok($$select * from private.acknowledge_sending_outbound_evidence(
+  '64000000-0000-4000-8000-000000000051','email-resource-2','message-2',null,
+  'sender@example.test','lead@example.test',null,'Subject',null,
+  '2026-09-10T12:00:00Z','2026-09-10T12:10:00Z','unresolved','{}'::uuid[],
+  'send_callback_unobserved','2026-09-10T12:05:00Z')$$,'22023',
+  'Sending outbound evidence acknowledgement input is invalid.',
+  'resource creation after acknowledgement is rejected');
+select throws_ok($$select * from app.sending_outbound_evidence_acknowledgements$$,
+  '42501',null,'the worker has no direct read path to private outbound content');
+select is(private.redact_sending_outbound_evidence(10,'2026-12-09T12:04:59Z'),0,
+  'bounded cleanup cannot redact content before its exact retention boundary');
+select is(private.redact_sending_outbound_evidence(10,'2026-12-09T12:05:00Z'),1,
+  'bounded worker cleanup owns redaction at the ninety-day boundary');
+
+set local role provena_migrator;
+select ok((select mailbox_address is null and recipient_address is null
+    and subject is null and body_text is null and content_redacted_at is not null
+    and evidence_sha256 ~ '^[a-f0-9]{64}$'
+  from app.sending_outbound_evidence_acknowledgements
+  where provider_resource_id='email-resource-1'),
+  'cleanup removes every private address/content projection while retaining replay identity');
+set local role provena_worker;
+select is((select outcome from private.acknowledge_sending_outbound_evidence(
+    pg_temp.s15(51),'email-resource-1','message-1',pg_temp.s15(91)::text,
+    'sender@example.test','lead@example.test','1','Private subject','Private body',
+    '2026-09-10T11:59:00Z','2026-09-10T12:00:00Z','unresolved','{}'::uuid[],
+    'send_callback_unobserved','2026-12-10T00:00:00Z')),'already_acknowledged',
+  'digest-backed replay remains exact after private content redaction');
+
 set local role provena_web;
 select throws_ok($$select * from private.list_sending_history_resources(
   array['outbound'],1,'2026-09-10T12:00:00Z')$$,'42501',null,
@@ -187,6 +284,16 @@ select throws_ok($$select private.load_sending_webhook_subscription(
 select throws_ok($$select private.parse_sending_history_retry_at(
   '2026-09-10T12:00:00Z')$$,'42501',null,
   'the worker runtime cannot call the internal retry parser directly');
+select throws_ok($$select * from private.acknowledge_sending_outbound_evidence(
+  '64000000-0000-4000-8000-000000000051','resource','message',null,
+  'sender@example.test','lead@example.test',null,'Subject',null,now(),now(),
+  'unresolved','{}'::uuid[],'send_callback_unobserved',now())$$,'42501',null,
+  'the web runtime cannot invoke the private evidence writer');
+
+set local role provena_backup;
+select is((select pg_catalog.count(*)::integer
+  from app.sending_outbound_evidence_acknowledgements),1,
+  'backup is the sole direct reader and exports the private evidence ledger');
 
 set local role provena_worker;
 select throws_ok($$select * from private.list_sending_history_resources(

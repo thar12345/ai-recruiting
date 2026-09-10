@@ -378,6 +378,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sending_outbound_evidence_acknowledgements",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sending_policy",
       "disposition": "migration-recreated"
     },

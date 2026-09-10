@@ -1811,6 +1811,7 @@ model provider_connections {
   sending_domains                                                                           sending_domains[]
   sending_inboxes                                                                           sending_inboxes[]
   sending_observations                                                                      sending_observations[]
+  sending_outbound_evidence_acknowledgements                                                 sending_outbound_evidence_acknowledgements[]
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
   submission_decisions                                                                      submission_decisions[]
@@ -3003,6 +3004,35 @@ model sending_observations {
   @@index([webhook_inbox_id], map: "sending_observations_inbox_idx", where: raw("(webhook_inbox_id IS NOT NULL)"))
   @@index([application_state, occurred_at, id], map: "sending_observations_pending_idx", where: raw("(application_state <> ALL (ARRAY['applied'::text, 'not_applicable'::text]))"))
   @@index([provider_connection_id, provider_resource_type, provider_resource_id], map: "sending_observations_resource_idx", where: raw("(provider_resource_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model sending_outbound_evidence_acknowledgements {
+  id                                    String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id                String               @db.Uuid
+  provider_resource_id                  String
+  external_message_id                   String
+  provider_campaign_external_id         String?
+  mailbox_address                       String?
+  recipient_address                     String?
+  provider_step                         String?
+  subject                               String?
+  body_text                             String?
+  body_unavailable                      Boolean
+  occurred_at                           DateTime             @db.Timestamptz(6)
+  resource_created_at                   DateTime             @db.Timestamptz(6)
+  disposition                           String
+  observation_ids                       Json
+  reason_code                           String?
+  evidence_sha256                       String
+  acknowledged_at                       DateTime             @db.Timestamptz(6)
+  retention_expires_at                  DateTime             @db.Timestamptz(6)
+  content_redacted_at                   DateTime?            @db.Timestamptz(6)
+  provider_connections                  provider_connections @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sending_outbound_evidence_connection_fkey")
+
+  @@unique([provider_connection_id, provider_resource_id], map: "sending_outbound_evidence_resource_key")
+  @@index([acknowledged_at, provider_connection_id, id], map: "sending_outbound_evidence_unresolved_idx", where: raw("(disposition = 'unresolved'::text)"))
+  @@index([retention_expires_at, id], map: "sending_outbound_evidence_retention_idx", where: raw("(content_redacted_at IS NULL)"))
   @@schema("app")
 }
 

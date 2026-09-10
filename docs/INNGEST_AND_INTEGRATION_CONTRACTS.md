@@ -630,7 +630,14 @@ uses the same durable cursor allowance, advances only after every exact provider
 row is attributed or durably acknowledged unresolved, and retains typed rate-limit
 timing. It is also uncomposed because the checked schema exposes neither the
 bounded provisional-candidate read nor exact evidence acknowledgement required by
-that contract. The source-neutral observation command retains a reply-content
+that contract. M12.C1 now provides the exact outbound evidence acknowledgement
+store as a private-personal-content, security-definer-only port: it returns only
+a closed outcome, grants only backup direct reads, and redacts address,
+subject, and body columns after ninety days through bounded worker cleanup.
+Provider-omitted bodies carry an explicit non-content availability marker; SQL
+NULL private content is reserved for the completed redaction state.
+The bounded provisional-candidate read is still absent, so production remains
+uncomposed. The source-neutral observation command retains a reply-content
 digest but not the
 reconciled body; a protected body owner plus reduction is still required before
 inbound history may be composed.

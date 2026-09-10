@@ -314,8 +314,8 @@ unsent mailbox's edited identity to the provider; without a key the connection
 row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
 The separately registered `reconcile-sending-v1` wakes every five minutes and
 on `provena/sending.reconcile.requested.v1`, but its current production
-history composition is deliberately inert: candidate discovery and outbound
-attribution persistence are not yet complete enough to compose, so it claims no
+history composition is deliberately inert: provisional attribution discovery
+and inbound content persistence are not yet complete enough to compose, so it claims no
 history work and calls no provider. Its database-only step does recover due
 pending Triage handoffs through the existing durable retry-generation command.
 The checked database adapter now leases exact
@@ -334,9 +334,13 @@ Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are checked but not wired into that production route. A
 bounded outbound-attribution processor shares the cursor allowance, preserves
 provider retry timing, and refuses to checkpoint until each provider row is
-durably attributed or acknowledged unresolved; the schema does not yet expose
-its provisional-candidate read and exact evidence-acknowledgement ports, so that
-processor remains uncomposed. Subscription creation, recreation and resume remain
+durably attributed or acknowledged unresolved. A worker-only database port now
+acknowledges exact outbound evidence into a default-deny private-personal-content
+table keyed by connection and provider resource. It returns only a closed outcome;
+backup is the only direct reader, and the hourly redaction worker removes mailbox
+address, recipient address, subject, and body after ninety days while retaining
+the evidence digest and disposition. The provisional-candidate read is still
+absent, so the processor remains uncomposed. Subscription creation, recreation and resume remain
 unavailable without their durable effect ownership. Worker-only functions and
 checked adapters read subscription identity and compare-and-merge lifecycle under
 `config_json.webhook` without granting table access. The inspector classifies a

@@ -8,6 +8,106 @@ set search_path = '';
 -- rewritten. The preceding 062000 position belongs to SND-07/PR #369.
 -- These functions persist no provider effect and contact no provider.
 
+-- Exact outbound provider rows that have been consumed by reconciliation.
+-- This is separate from sending_observations: a provider row can have no
+-- callback observation, or can be ambiguous across several observations, and
+-- its full content still has to survive before the page cursor advances.
+create table app.sending_outbound_evidence_acknowledgements (
+  id uuid primary key default pg_catalog.gen_random_uuid(),
+  provider_connection_id uuid not null,
+  provider_resource_id text not null,
+  external_message_id text not null,
+  provider_campaign_external_id text,
+  mailbox_address text,
+  recipient_address text,
+  provider_step text,
+  subject text,
+  body_text text,
+  body_unavailable boolean not null,
+  occurred_at timestamptz not null,
+  resource_created_at timestamptz not null,
+  disposition text not null,
+  observation_ids jsonb not null,
+  reason_code text,
+  evidence_sha256 text not null,
+  acknowledged_at timestamptz not null,
+  retention_expires_at timestamptz not null,
+  content_redacted_at timestamptz,
+  constraint sending_outbound_evidence_connection_fkey
+    foreign key (provider_connection_id)
+    references app.provider_connections(id) on delete restrict,
+  constraint sending_outbound_evidence_resource_key
+    unique (provider_connection_id, provider_resource_id),
+  constraint sending_outbound_evidence_identity_check check ((
+    provider_resource_id = pg_catalog.btrim(provider_resource_id)
+      and pg_catalog.length(provider_resource_id) between 1 and 500
+    and external_message_id = pg_catalog.btrim(external_message_id)
+      and pg_catalog.length(external_message_id) between 1 and 500
+    and (provider_campaign_external_id is null or (
+      provider_campaign_external_id = pg_catalog.btrim(provider_campaign_external_id)
+      and pg_catalog.length(provider_campaign_external_id) between 1 and 200))
+    and (provider_step is null or (
+      provider_step = pg_catalog.btrim(provider_step)
+      and pg_catalog.length(provider_step) between 1 and 100))) is true),
+  constraint sending_outbound_evidence_content_check check ((
+    case when content_redacted_at is null then
+      mailbox_address = private.normalize_email(mailbox_address)
+        and pg_catalog.length(mailbox_address) between 3 and 320
+        and recipient_address = private.normalize_email(recipient_address)
+        and pg_catalog.length(recipient_address) between 3 and 320
+        and subject is not null and pg_catalog.length(subject) <= 1000
+        and body_text is not null and pg_catalog.length(body_text) <= 100000
+      else mailbox_address is null and recipient_address is null
+        and subject is null and body_text is null
+        and content_redacted_at >= acknowledged_at
+    end) is true),
+  constraint sending_outbound_evidence_observations_check check ((
+    pg_catalog.jsonb_typeof(observation_ids) = 'array'
+      and pg_catalog.jsonb_array_length(observation_ids) <= 8) is true),
+  constraint sending_outbound_evidence_disposition_check check ((
+    case disposition
+      when 'attributed' then pg_catalog.jsonb_array_length(observation_ids) = 1
+        and reason_code is null
+      when 'unresolved' then reason_code ~ '^[a-z][a-z0-9_]{0,119}$'
+      else false
+    end) is true),
+  constraint sending_outbound_evidence_sha_check check (
+    evidence_sha256 ~ '^[a-f0-9]{64}$'),
+  constraint sending_outbound_evidence_retention_check check ((
+    resource_created_at <= acknowledged_at
+      and retention_expires_at = acknowledged_at + interval '90 days') is true)
+);
+
+create index sending_outbound_evidence_unresolved_idx
+  on app.sending_outbound_evidence_acknowledgements (
+    acknowledged_at, provider_connection_id, id)
+  where disposition = 'unresolved';
+create index sending_outbound_evidence_retention_idx
+  on app.sending_outbound_evidence_acknowledgements (retention_expires_at, id)
+  where content_redacted_at is null;
+
+comment on table app.sending_outbound_evidence_acknowledgements is
+  'Private personal-content evidence for one exact outbound provider resource. Runtime roles have no direct table privileges; the worker can only write or redact through security-definer functions, and backup has the sole direct SELECT path.';
+comment on column app.sending_outbound_evidence_acknowledgements.mailbox_address is
+  'Private personal address. Never returned by the acknowledgement function or emitted to logs/events; redacted after the bounded evidence window.';
+comment on column app.sending_outbound_evidence_acknowledgements.recipient_address is
+  'Private candidate address. Never returned by the acknowledgement function or emitted to logs/events; redacted after the bounded evidence window.';
+comment on column app.sending_outbound_evidence_acknowledgements.body_text is
+  'Private message content. SQL NULL is permitted only after content_redacted_at is set. Never returned by the acknowledgement function or emitted to logs/events; redacted after the bounded evidence window.';
+comment on column app.sending_outbound_evidence_acknowledgements.body_unavailable is
+  'Non-content evidence marker distinguishing a provider-omitted body from a real empty body; retained after private content redaction.';
+comment on column app.sending_outbound_evidence_acknowledgements.retention_expires_at is
+  'Ninety-day evidence-content boundary owned by private.redact_sending_outbound_evidence; identity and SHA-256 remain for replay after redaction.';
+
+alter table app.sending_outbound_evidence_acknowledgements enable row level security;
+revoke all privileges on table app.sending_outbound_evidence_acknowledgements
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_backup;
+grant select on table app.sending_outbound_evidence_acknowledgements to provena_backup;
+create policy sending_outbound_evidence_backup_select
+  on app.sending_outbound_evidence_acknowledgements
+  as permissive for select to provena_backup using (true);
+
 create function private.sending_history_resource_key(
   p_provider_connection_id uuid,
   p_kind text,
@@ -275,18 +375,221 @@ begin
 end
 $function$;
 
+create function private.sending_outbound_evidence_sha256(
+  p_provider_resource_id text,
+  p_external_message_id text,
+  p_provider_campaign_external_id text,
+  p_mailbox_address text,
+  p_recipient_address text,
+  p_provider_step text,
+  p_subject text,
+  p_body_text text,
+  p_occurred_at timestamptz,
+  p_resource_created_at timestamptz,
+  p_disposition text,
+  p_observation_ids uuid[],
+  p_reason_code text)
+returns text
+language sql immutable security definer set search_path = '' as $function$
+  select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
+    pg_catalog.jsonb_build_object(
+      'providerResourceId', p_provider_resource_id,
+      'externalMessageId', p_external_message_id,
+      'providerCampaignId', p_provider_campaign_external_id,
+      'mailboxAddress', p_mailbox_address,
+      'recipientAddress', p_recipient_address,
+      'providerStep', p_provider_step,
+      'subject', p_subject,
+      'bodyText', p_body_text,
+      'occurredAtEpoch', extract(epoch from p_occurred_at),
+      'resourceCreatedAtEpoch', extract(epoch from p_resource_created_at),
+      'disposition', p_disposition,
+      'observationIds', pg_catalog.to_jsonb(p_observation_ids),
+      'reasonCode', p_reason_code)::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+create function private.acknowledge_sending_outbound_evidence(
+  p_provider_connection_id uuid,
+  p_provider_resource_id text,
+  p_external_message_id text,
+  p_provider_campaign_external_id text,
+  p_mailbox_address text,
+  p_recipient_address text,
+  p_provider_step text,
+  p_subject text,
+  p_body_text text,
+  p_occurred_at timestamptz,
+  p_resource_created_at timestamptz,
+  p_disposition text,
+  p_observation_ids uuid[],
+  p_reason_code text,
+  p_acknowledged_at timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  existing app.sending_outbound_evidence_acknowledgements;
+  normalized_campaign text;
+  normalized_mailbox text;
+  normalized_recipient text;
+  normalized_observation_ids uuid[];
+  evidence_digest text;
+begin
+  normalized_campaign := case when p_provider_campaign_external_id is null
+    then null else pg_catalog.lower(pg_catalog.btrim(p_provider_campaign_external_id)) end;
+  normalized_mailbox := private.normalize_email(p_mailbox_address);
+  normalized_recipient := private.normalize_email(p_recipient_address);
+  select coalesce(pg_catalog.array_agg(distinct item order by item), '{}'::uuid[])
+    into normalized_observation_ids
+  from pg_catalog.unnest(p_observation_ids) as item;
+
+  if p_provider_connection_id is null
+    or p_provider_resource_id is null
+    or p_provider_resource_id <> pg_catalog.btrim(p_provider_resource_id)
+    or pg_catalog.length(p_provider_resource_id) not between 1 and 500
+    or p_external_message_id is null
+    or p_external_message_id <> pg_catalog.btrim(p_external_message_id)
+    or pg_catalog.length(p_external_message_id) not between 1 and 500
+    or (p_provider_campaign_external_id is not null and (
+      normalized_campaign = '' or pg_catalog.length(normalized_campaign) > 200))
+    or normalized_mailbox is null
+    or pg_catalog.length(normalized_mailbox) not between 3 and 320
+    or normalized_recipient is null
+    or pg_catalog.length(normalized_recipient) not between 3 and 320
+    or (p_provider_step is not null and (
+      p_provider_step <> pg_catalog.btrim(p_provider_step)
+      or pg_catalog.length(p_provider_step) not between 1 and 100))
+    or p_subject is null or pg_catalog.length(p_subject) > 1000
+    or (p_body_text is not null and pg_catalog.length(p_body_text) > 100000)
+    or p_occurred_at is null or p_resource_created_at is null
+    or p_acknowledged_at is null
+    or p_resource_created_at > p_acknowledged_at
+    or p_observation_ids is null
+    or pg_catalog.cardinality(p_observation_ids) > 8
+    or pg_catalog.cardinality(p_observation_ids)
+      <> pg_catalog.cardinality(normalized_observation_ids)
+    or pg_catalog.array_position(p_observation_ids, null) is not null
+    or p_disposition not in ('attributed', 'unresolved')
+    or (p_disposition = 'attributed' and (
+      pg_catalog.cardinality(normalized_observation_ids) <> 1
+      or p_reason_code is not null))
+    or (p_disposition = 'unresolved' and (
+      p_reason_code is null or p_reason_code !~ '^[a-z][a-z0-9_]{0,119}$')) then
+    raise exception using errcode = '22023',
+      message = 'Sending outbound evidence acknowledgement input is invalid.';
+  end if;
+
+  evidence_digest := private.sending_outbound_evidence_sha256(
+    p_provider_resource_id, p_external_message_id, normalized_campaign,
+    normalized_mailbox, normalized_recipient, p_provider_step, p_subject,
+    p_body_text, p_occurred_at, p_resource_created_at, p_disposition,
+    normalized_observation_ids, p_reason_code);
+
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+    'sending-outbound-evidence:' || p_provider_connection_id::text || ':' ||
+      p_provider_resource_id, 0));
+
+  select acknowledgement.* into existing
+  from app.sending_outbound_evidence_acknowledgements as acknowledgement
+  where acknowledgement.provider_connection_id = p_provider_connection_id
+    and acknowledgement.provider_resource_id = p_provider_resource_id;
+  if found then
+    return query select case when existing.evidence_sha256 = evidence_digest
+      then 'already_acknowledged' else 'conflict' end;
+    return;
+  end if;
+
+  if not exists (
+    select 1 from app.provider_connections as connection
+    where connection.id = p_provider_connection_id
+      and connection.provider = 'instantly' and connection.revoked_at is null) then
+    return query select 'failed'::text;
+    return;
+  end if;
+  if (select pg_catalog.count(*) from app.sending_observations as observation
+      where observation.id = any(normalized_observation_ids)
+        and observation.provider_connection_id = p_provider_connection_id)
+      <> pg_catalog.cardinality(normalized_observation_ids) then
+    return query select 'failed'::text;
+    return;
+  end if;
+  if p_disposition = 'attributed' and not exists (
+    select 1
+    from app.sending_observations as observation
+    inner join app.message_delivery_events as delivery
+      on delivery.sending_observation_id = observation.id
+      and delivery.status = 'sent'
+    inner join app.messages as message on message.id = delivery.message_id
+    where observation.id = normalized_observation_ids[1]
+      and observation.provider_connection_id = p_provider_connection_id
+      and observation.campaign_version_id is not null
+      and observation.sequence_step_execution_id is not null
+      and message.external_message_id = p_external_message_id) then
+    return query select 'failed'::text;
+    return;
+  end if;
+
+  insert into app.sending_outbound_evidence_acknowledgements(
+    provider_connection_id, provider_resource_id, external_message_id,
+    provider_campaign_external_id, mailbox_address, recipient_address,
+    provider_step, subject, body_text, body_unavailable, occurred_at, resource_created_at,
+    disposition, observation_ids, reason_code, evidence_sha256, acknowledged_at,
+    retention_expires_at)
+  values(p_provider_connection_id, p_provider_resource_id, p_external_message_id,
+    normalized_campaign, normalized_mailbox, normalized_recipient,
+    p_provider_step, p_subject, coalesce(p_body_text, ''), p_body_text is null,
+    p_occurred_at, p_resource_created_at,
+    p_disposition, pg_catalog.to_jsonb(normalized_observation_ids), p_reason_code,
+    evidence_digest, p_acknowledged_at, p_acknowledged_at + interval '90 days');
+  return query select 'acknowledged'::text;
+end
+$function$;
+
+create function private.redact_sending_outbound_evidence(
+  p_limit integer,
+  p_now timestamptz)
+returns integer
+language plpgsql security definer set search_path = '' as $function$
+declare redacted_count integer;
+begin
+  if p_limit is null or p_limit < 1 or p_limit > 500 or p_now is null then
+    raise exception using errcode = '22023',
+      message = 'Sending outbound evidence redaction input is invalid.';
+  end if;
+  with due as (
+    select acknowledgement.id
+    from app.sending_outbound_evidence_acknowledgements as acknowledgement
+    where acknowledgement.content_redacted_at is null
+      and acknowledgement.retention_expires_at <= p_now
+    order by acknowledgement.retention_expires_at, acknowledgement.id
+    limit p_limit
+    for update skip locked
+  )
+  update app.sending_outbound_evidence_acknowledgements as acknowledgement
+  set mailbox_address = null, recipient_address = null,
+      subject = null, body_text = null, content_redacted_at = p_now
+  from due where acknowledgement.id = due.id;
+  get diagnostics redacted_count = row_count;
+  return redacted_count;
+end
+$function$;
+
 revoke all privileges on function private.sending_history_resource_key(uuid,text,text,text) from public, anon, authenticated, provena_web, provena_worker;
 revoke all privileges on function private.parse_sending_history_retry_at(text) from public, anon, authenticated, provena_web, provena_worker;
+revoke all privileges on function private.sending_outbound_evidence_sha256(text,text,text,text,text,text,text,text,timestamptz,timestamptz,text,uuid[],text) from public, anon, authenticated, provena_web, provena_worker;
 revoke all privileges on function private.list_sending_history_resources(text[],integer,timestamptz) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.load_sending_webhook_subscription(uuid) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.adopt_sending_webhook_subscription(uuid,text,text,text,timestamptz) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.refresh_sending_webhook_lifecycle(uuid,text,text,text,text,timestamptz) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.merge_sending_webhook_delivery_lag(uuid,text,text,text,boolean,integer,timestamptz,timestamptz) from public, anon, authenticated, provena_web;
+revoke all privileges on function private.acknowledge_sending_outbound_evidence(uuid,text,text,text,text,text,text,text,text,timestamptz,timestamptz,text,uuid[],text,timestamptz) from public, anon, authenticated, provena_web;
+revoke all privileges on function private.redact_sending_outbound_evidence(integer,timestamptz) from public, anon, authenticated, provena_web;
 grant execute on function private.list_sending_history_resources(text[],integer,timestamptz) to provena_worker;
 grant execute on function private.load_sending_webhook_subscription(uuid) to provena_worker;
 grant execute on function private.adopt_sending_webhook_subscription(uuid,text,text,text,timestamptz) to provena_worker;
 grant execute on function private.refresh_sending_webhook_lifecycle(uuid,text,text,text,text,timestamptz) to provena_worker;
 grant execute on function private.merge_sending_webhook_delivery_lag(uuid,text,text,text,boolean,integer,timestamptz,timestamptz) to provena_worker;
+grant execute on function private.acknowledge_sending_outbound_evidence(uuid,text,text,text,text,text,text,text,text,timestamptz,timestamptz,text,uuid[],text,timestamptz) to provena_worker;
+grant execute on function private.redact_sending_outbound_evidence(integer,timestamptz) to provena_worker;
 
 insert into private.schema_revisions(revision,minimum_runtime_revision,minimum_web_runtime_revision)
 values('20260908063000','20260908022000',null);

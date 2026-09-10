@@ -102,6 +102,12 @@ export {
   type SendingWebhookStateQueryExecutor,
 } from "./sending-webhook-state-repository.ts";
 export {
+  createSendingOutboundEvidenceRepository,
+  SendingOutboundEvidenceRepositoryError,
+  type SendingOutboundEvidenceMaintenanceStore,
+  type SendingOutboundEvidenceQueryExecutor,
+} from "./sending-outbound-evidence-repository.ts";
+export {
   createSendingReplyRepository,
   type SendingReplyQueryExecutor,
   type SendingReplyStore,
