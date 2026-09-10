@@ -1072,6 +1072,49 @@ async function clean(
           or scope like '%'||$2::text||'%'`,
       [[f.roleId, f.campaignId, f.campaignVersionId, f.candidacyId], f.roleId],
     );
+    // The launch runner allocates one settled provider-control request and its
+    // receipt before current-day authorization reaches the deliberately empty
+    // capability proof. `subject_id` and `provider_campaign_id` are not
+    // fixture UUIDs, so
+    // the generic column sweep below cannot identify these children after it
+    // has removed the parent provider campaign. Remove them through the
+    // still-live, exact Campaign relation first; otherwise replica-mode
+    // cleanup leaves orphans that make the next backup restore fail its
+    // deferred foreign keys.
+    await owner.query(
+      `delete from app.provider_campaign_control_settlement_receipts receipt
+       using app.provider_campaign_control_requests control,
+         app.provider_campaigns provider
+       where receipt.request_id=control.id
+         and control.provider_campaign_id=provider.id
+         and provider.campaign_id=$1::uuid`,
+      [f.campaignId],
+    );
+    await owner.query(
+      `delete from app.provider_campaign_control_requests control
+       using app.provider_campaigns provider
+       where control.provider_campaign_id=provider.id
+         and provider.campaign_id=$1::uuid`,
+      [f.campaignId],
+    );
+    const remainingProviderControls = await owner.query<{ count: string }>(
+      `select (
+         (select count(*)
+          from app.provider_campaign_control_requests control
+          join app.provider_campaigns provider
+            on provider.id=control.provider_campaign_id
+          where provider.campaign_id=$1::uuid) +
+         (select count(*)
+          from app.provider_campaign_control_settlement_receipts receipt
+          join app.provider_campaign_control_requests control
+            on control.id=receipt.request_id
+          join app.provider_campaigns provider
+            on provider.id=control.provider_campaign_id
+          where provider.campaign_id=$1::uuid)
+       )::text as count`,
+      [f.campaignId],
+    );
+    assert.equal(remainingProviderControls.rows[0]?.count, "0");
     const recognized = new Map<string, string>([
       ["company_id", f.companyId],
       ["role_id", f.roleId],
