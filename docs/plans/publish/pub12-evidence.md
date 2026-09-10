@@ -1,8 +1,11 @@
 # PUB-12 local acceptance evidence
 
-**Date:** 2026-09-10  
-**Branch:** `feat/pub12-publish-completion`  
-**Exact integrated base:** `931947c018f27f0d46ed9e5c4a2d18d731db603b`  
+**Date:** 2026-09-10
+
+**Branch:** `feat/pub12-publish-completion`
+
+**Exact integrated base:** `931947c018f27f0d46ed9e5c4a2d18d731db603b`
+
 **Scope:** provider-free local implementation evidence only
 
 The exact PUB-12 delta was subsequently composed without code conflicts onto
