@@ -19,10 +19,8 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
-import {
-  idleResumeMailboxSendsActionState,
-  resumeMailboxSendsAction,
-} from "./resume-mailbox-sends-actions";
+import { idleResumeMailboxSendsActionState } from "./resume-mailbox-sends-action-state";
+import { resumeMailboxSendsAction } from "./resume-mailbox-sends-actions";
 
 const roleId = "10000000-0000-4000-8000-000000000001";
 const inboxId = "20000000-0000-4000-8000-000000000001";

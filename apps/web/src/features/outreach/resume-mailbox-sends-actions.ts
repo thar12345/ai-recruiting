@@ -9,18 +9,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
-
-export type ResumeMailboxSendsActionState =
-  | Readonly<{ status: "idle" }>
-  | Readonly<{ status: "success"; sendingInboxId: string }>
-  | Readonly<{
-      status: "error";
-      code: "invalid_request" | "not_halted" | "not_found" | "unavailable";
-    }>;
-
-export const idleResumeMailboxSendsActionState = Object.freeze({
-  status: "idle",
-} as const satisfies ResumeMailboxSendsActionState);
+import type { ResumeMailboxSendsActionState } from "./resume-mailbox-sends-action-state";
 
 const schema = z
   .object({ roleId: z.uuid(), sendingInboxId: z.uuid() })

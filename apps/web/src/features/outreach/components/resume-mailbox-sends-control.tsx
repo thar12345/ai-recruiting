@@ -17,10 +17,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  idleResumeMailboxSendsActionState,
-  resumeMailboxSendsAction,
-} from "../resume-mailbox-sends-actions";
+import { idleResumeMailboxSendsActionState } from "../resume-mailbox-sends-action-state";
+import { resumeMailboxSendsAction } from "../resume-mailbox-sends-actions";
 
 function Submit() {
   const t = useTranslations("Product.Outreach.sending.resumeSends");
