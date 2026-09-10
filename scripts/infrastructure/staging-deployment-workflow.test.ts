@@ -190,8 +190,8 @@ test("authenticates cloud Inngest registry probes", () => {
   );
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
-  assert.match(candidate, /[.]function_count == 31/u);
-  assert.match(canonical, /[.]function_count == 31/u);
+  assert.match(candidate, /[.]function_count == 33/u);
+  assert.match(canonical, /[.]function_count == 33/u);
   assert.doesNotMatch(
     step(
       "Preflight serving workflow deployment compatibility",

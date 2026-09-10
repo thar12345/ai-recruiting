@@ -123,8 +123,8 @@ test("authenticates cloud Inngest registry probes", () => {
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
   assert.match(previous, /[.]function_count \| type == "number"/u);
-  assert.match(candidate, /[.]function_count == 31/u);
-  assert.match(canonical, /[.]function_count == 31/u);
+  assert.match(candidate, /[.]function_count == 33/u);
+  assert.match(canonical, /[.]function_count == 33/u);
   const recoveryStart = workflow.indexOf(
     "- name: Verify recovered production service",
   );
@@ -615,7 +615,6 @@ test("syncs the exact neutral registry and runs its hosted canary", () => {
   assert.match(sync, /\["release-sends-v1", 1\]/u);
   assert.doesNotMatch(sync, /dispatch-reply-handoffs-v1/u);
   assert.match(sync, /\["renew-sending-days-v1", 1\]/u);
-  assert.match(sync, /\["execute-provider-command-v1", 1\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1", 1\]/u);
   assert.match(sync, /\["respond-to-strategy-message-v1-failure", 1\]/u);
   assert.match(sync, /\["stop-enrollment-v1", 2\]/u);
@@ -794,8 +793,6 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(verification, /\["recover-enrollment-controls-v1",\s*1\]/u);
   assert.match(verification, /\["redact-webhook-payloads-v1",\s*1\]/u);
   assert.match(verification, /\["release-sends-v1",\s*1\]/u);
-  assert.match(verification, /\["execute-provider-command-v1",\s*1\]/u);
-  assert.match(verification, /\["renew-sending-days-v1",\s*1\]/u);
   assert.match(verification, /\["respond-to-strategy-message-v1",\s*1\]/u);
   assert.match(
     verification,

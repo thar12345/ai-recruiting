@@ -205,32 +205,32 @@ Outbox event types map one-to-one to a registry entry in checked-in code. Unknow
 
 Every function has a stable ID, explicit trigger, owner lane, retry count, concurrency policy, and idempotency test. Initial limits are conservative and changed only from provider measurements:
 
-| Function ID                                     | Trigger                                             | Lane        | Retries | Initial concurrency                            |
-| ----------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ---------------------------------------------- |
-| `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `dispatch-a2-outbox-v1` (live)                  | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `dispatch-a4-strategy-outbox-v1` (live)         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                              |
-| `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                              |
-| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection)           |
-| `redact-webhook-payloads-v1`                    | hourly at minute 17                                 | recovery    | 5       | 1 per environment                              |
-| `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company                         |
-| `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                            |
-| `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                            |
-| `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                            |
-| `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                            |
-| `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                            |
-| `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                           |
-| `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item                       |
-| `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                            |
-| `execute-provider-command-v1` (registered, unavailable) | provider command event                       | interactive | 8       | 4 total; 1 per Role                            |
-| `renew-sending-days-v1` (registered, unavailable)       | `*/15 * * * *` cron                          | integration | 8       | 1 per environment                              |
-| `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                                       |
-| `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                                       |
-| `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                            |
-| `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                              |
-| `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                              |
+| Function ID                                             | Trigger                                             | Lane        | Retries | Initial concurrency                  |
+| ------------------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ------------------------------------ |
+| `dispatch-outbox-v1` (live)                             | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a2-outbox-v1` (live)                          | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a3-company-brain-outbox-v1` (live)            | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a4-strategy-outbox-v1` (live)                 | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `enqueue-due-company-brain-refreshes-v1` (live)         | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                    |
+| `process-webhook-inbox-v1`                              | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection) |
+| `redact-webhook-payloads-v1`                            | hourly at minute 17                                 | recovery    | 5       | 1 per environment                    |
+| `generate-company-brain-v1`                             | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company               |
+| `generate-role-brain-v1`                                | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
+| `generate-role-brain-diff-v1`                           | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
+| `draft-campaign-copy-v1` (live)                         | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
+| `generate-strategy-v1`                                  | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                  |
+| `respond-to-strategy-message-v1`                        | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                  |
+| `execute-sourcing-run-v1`                               | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                  |
+| `evaluate-candidates-v1`                                | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                 |
+| `enrich-campaign-member-v1` (registered)                | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
+| `enrich-publication-v1` (registered)                    | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
+| `execute-provider-command-v1` (registered, unavailable) | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
+| `renew-sending-days-v1` (registered, unavailable)       | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
+| `classify-reply-v1`                                     | Reply event                                         | interactive | 5       | 10 total                             |
+| `generate-message-draft-v1`                             | Message Draft event                                 | interactive | 5       | 10 total                             |
+| `provision-role-sending-v1` (live)                      | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
+| `reconcile-provider-v1` (live)                          | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
+| `recover-stale-work-v1`                                 | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
 
 `process-webhook-inbox-v1` is the exception to the keyed pattern above, and
 deliberately so. Its claim is scan-shaped — `claim(batchSize, leaseSeconds)`
