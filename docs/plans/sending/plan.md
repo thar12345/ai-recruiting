@@ -281,7 +281,7 @@ stack is explicitly assigned, its PR targets the recorded immediate predecessor.
 | SND-16 | `member-controls-and-facets` — M13 persisted row actions/reads       | I after SND-11   | SND-10/12/13/14, Publish base coordinator; final table binding belongs to PUB-11                      | Sending member/UI author / Planned            |
 | SND-17 | `outreach-sending-controls` — Launch and mailbox progress            | I after SND-16   | SND-06/07/09/15; PUB-11; SEQ-DIFF                                                                     | Sending Outreach UI author / Planned          |
 | SND-18 | `settings-sending-health` — trustworthy Settings/health              | I after SND-16   | SND-15; leased Settings/translation paths                                                             | Implemented on pending branch; not merged     |
-| SND-19 | `outreach-integration-qa` — cross-system synthetic acceptance        | I with SND-01–18 | Publish/Enrichment integration; OWNER-A-ARCHIVE and B-A1 consumer evidence or explicit held scenarios | Cross-project QA lead / Planned               |
+| SND-19 | `outreach-integration-qa` — cross-system synthetic acceptance        | I with SND-01–18 | Publish/Enrichment integration; OWNER-A-ARCHIVE and B-A1 consumer evidence or explicit held scenarios | Implemented through external capability gate; SND-20 pending |
 | SND-20 | `sending-release-evidence` — capability proof and controlled release | I after SND-19   | Separate environment/provider/pilot/send authority; TRIAGE-READY before candidates                    | Operator + release lead / Planned             |
 
 ### Parallel packets and resource leases
@@ -782,6 +782,15 @@ execution, external OWNER-A-ARCHIVE evidence, browser/accessibility proof and
 release gates stay open.
 **Owned paths:** Shared QA scenario contributions under lead lease, cross-project
 synthetic fixtures and regression tests, current-behavior documentation updates.
+
+**Checked boundary:** The provider-free production-port case uses one persisted
+identity through protected Publish, injected fake enrichment, inactive Launch
+preparation and the current-day authorization loader. The real loader returns
+`proof_unavailable` because all required provider capability evidence remains
+absent. The case therefore asserts zero activation, lead add, enrollment,
+enrollment-control and observation side effects. Downstream webhook and control
+recovery cases remain separate predecessor-contract proofs; they do not extend
+this Campaign past the SND-20 gate.
 
 **Acceptance:** Drive approval→Publish→reuse/paid-fake/miss→Launch→daily authorization→
 release→observations→reply pending. Test publish/review conflict, suppression at each

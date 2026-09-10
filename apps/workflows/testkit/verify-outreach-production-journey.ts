@@ -1,0 +1,907 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
+
+import {
+  runEnrichmentMember,
+  runSendingReleaseSweep,
+  type CampaignBodySanitizerPort,
+  type SendingCampaignPort,
+  type SendingCampaignSnapshot,
+} from "@provena/application";
+import {
+  campaignMemberEnrichmentRequestedSchema,
+  providerCampaignLaunchRequestedEnvelopeSchema,
+} from "@provena/contracts";
+import {
+  createDatabase,
+  sendingDayAuthorizationStoreFor,
+  sendingReleaseStoreFor,
+  type Database,
+} from "@provena/database";
+import {
+  checkSendingDayControl,
+  sendingDayProofRequirements,
+} from "@provena/domain";
+import {
+  FakeContactEnrichmentDiscovery,
+  FakeContactEnrichmentProvider,
+} from "@provena/testkit";
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
+import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
+import {
+  localWebDatabaseUrl,
+  localWorkerDatabaseUrl,
+} from "../../../scripts/local/environment.js";
+import { createLaunchCampaign } from "../src/inngest/launch-campaign.js";
+import { enrichPublication } from "../src/inngest/enrich-publication.js";
+import { probeEnrichmentConnection } from "../src/inngest/enrichment-connection-probe.js";
+import { createProviderCampaignControlRunner } from "../src/lib/sending-day-control.js";
+
+const failureMessage =
+  "The provider-free Outreach production-port journey failed.";
+
+type Fixture = Readonly<{
+  authId: string;
+  memberId: string;
+  companyId: string;
+  roleId: string;
+  brainId: string;
+  brainVersionId: string;
+  campaignId: string;
+  campaignVersionId: string;
+  personId: string;
+  candidacyId: string;
+  sendingDomainId: string;
+  sendingInboxId: string;
+  instantlyConnectionId: string;
+  crustConnectionId: string;
+  webhookInboxId: string;
+}>;
+
+function fixture(): Fixture {
+  return Object.freeze({
+    authId: randomUUID(),
+    memberId: randomUUID(),
+    companyId: randomUUID(),
+    roleId: randomUUID(),
+    brainId: randomUUID(),
+    brainVersionId: randomUUID(),
+    campaignId: randomUUID(),
+    campaignVersionId: randomUUID(),
+    personId: randomUUID(),
+    candidacyId: randomUUID(),
+    sendingDomainId: randomUUID(),
+    sendingInboxId: randomUUID(),
+    instantlyConnectionId: randomUUID(),
+    crustConnectionId: randomUUID(),
+    webhookInboxId: randomUUID(),
+  });
+}
+
+function connection(url: string, name: string) {
+  return new Client({
+    application_name: name,
+    connectionString: url,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
+}
+
+const sanitizer: CampaignBodySanitizerPort = Object.freeze({
+  sanitizeBody(body: string) {
+    const text = body.replaceAll(/<[^>]+>/gu, "").trim();
+    return text === ""
+      ? { ok: false as const, refusals: [{ code: "body_empty" as const }] }
+      : {
+          ok: true as const,
+          html: body,
+          model: [
+            {
+              kind: "paragraph" as const,
+              children: [{ kind: "text" as const, text }],
+            },
+          ],
+          links: [],
+          variables: body.includes("{first_name}")
+            ? (["{first_name}"] as const)
+            : [],
+        };
+  },
+});
+
+/** Stateful transport fake: every mutation still passes the production effect owner. */
+class FakeSendingProvider {
+  readonly provider = "instantly" as const;
+  readonly calls: string[] = [];
+  private campaign: SendingCampaignSnapshot | null = null;
+  private leads = new Map<
+    string,
+    Readonly<{
+      campaignId: string;
+      enrollmentId: string;
+      status: "active" | "paused" | "completed";
+    }>
+  >();
+
+  campaignExternalId() {
+    assert.ok(this.campaign);
+    return this.campaign.id;
+  }
+
+  private accepted(value: SendingCampaignSnapshot) {
+    return Promise.resolve({ outcome: "accepted" as const, value });
+  }
+
+  createCampaign(input: Parameters<SendingCampaignPort["createCampaign"]>[0]) {
+    this.calls.push("createCampaign");
+    this.campaign = Object.freeze({
+      id: randomUUID(),
+      name: input.name,
+      status: "draft",
+      rawStatus: 0,
+      mailboxEmails: [input.mailboxEmail],
+      dailyLimit: input.day.totalDailyLimit,
+      dailyMaxLeads: 30,
+      day: input.day,
+      stopOnReply: true,
+      openTracking: false,
+      linkTracking: false,
+      unsubscribeHeader: false,
+      sequences: input.copy.sequences,
+    });
+    return this.accepted(this.campaign);
+  }
+
+  readCampaign(id: string) {
+    this.calls.push("readCampaign");
+    if (this.campaign?.id !== id)
+      return Promise.resolve({
+        outcome: "not_dispatched" as const,
+        reasonCode: "provider_campaign_missing",
+      });
+    return this.accepted(this.campaign);
+  }
+
+  listCampaigns() {
+    this.calls.push("listCampaigns");
+    return Promise.resolve({
+      outcome: "accepted" as const,
+      value: {
+        items: this.campaign === null ? [] : [this.campaign],
+        nextCursor: null,
+        pagination: "exhausted" as const,
+      },
+    });
+  }
+
+  pauseCampaign(id: string) {
+    this.calls.push("pauseCampaign");
+    if (this.campaign?.id === id)
+      this.campaign = Object.freeze({
+        ...this.campaign,
+        status: "paused",
+        rawStatus: 2,
+      });
+    return this.readCampaign(id);
+  }
+
+  updateCampaignSequence(
+    input: Parameters<SendingCampaignPort["updateCampaignSequence"]>[0],
+  ) {
+    this.calls.push("updateCampaignSequence");
+    if (this.campaign?.id === input.campaignId)
+      this.campaign = Object.freeze({
+        ...this.campaign,
+        sequences: input.copy.sequences,
+      });
+    return this.readCampaign(input.campaignId);
+  }
+
+  configureCampaignDay(
+    input: Parameters<SendingCampaignPort["configureCampaignDay"]>[0],
+  ) {
+    this.calls.push("configureCampaignDay");
+    if (this.campaign?.id === input.campaignId)
+      this.campaign = Object.freeze({
+        ...this.campaign,
+        dailyLimit: input.day.totalDailyLimit,
+        dailyMaxLeads: input.day.totalDailyLimit,
+        day: input.day,
+      });
+    return this.readCampaign(input.campaignId);
+  }
+
+  activateCampaign(id: string) {
+    this.calls.push("activateCampaign");
+    if (this.campaign?.id === id)
+      this.campaign = Object.freeze({
+        ...this.campaign,
+        status: "active",
+        rawStatus: 1,
+      });
+    return this.readCampaign(id);
+  }
+
+  async addLeads(
+    input: Parameters<SendingCampaignPort["addLeads"]>[0],
+    _context: Parameters<SendingCampaignPort["addLeads"]>[1],
+    dispatch: Parameters<SendingCampaignPort["addLeads"]>[2],
+  ) {
+    this.calls.push("addLeads");
+    assert.equal((await dispatch()).outcome, "marked");
+    for (const lead of input.leads)
+      this.leads.set(lead.email, {
+        campaignId: input.campaignId,
+        enrollmentId: lead.enrollmentId,
+        status: "active",
+      });
+    return {
+      outcome: "accepted" as const,
+      value: {
+        requested: input.leads.length,
+        uploaded: input.leads.length,
+        skipped: 0,
+        created: input.leads.map((lead, index) => ({
+          id: `lead-${index}-${lead.enrollmentId}`,
+          email: lead.email,
+          index,
+        })),
+      },
+    };
+  }
+
+  listLeads(request: Parameters<SendingCampaignPort["listLeads"]>[0]) {
+    this.calls.push("listLeads");
+    return Promise.resolve({
+      outcome: "accepted" as const,
+      value: {
+        items: request.emails.flatMap((email) => {
+          const lead = this.leads.get(email);
+          return lead === undefined
+            ? []
+            : [
+                {
+                  id: `lead-${email}`,
+                  campaignId: lead.campaignId,
+                  email,
+                  enrollmentId: lead.enrollmentId,
+                  rawStatus:
+                    lead.status === "active"
+                      ? 1
+                      : lead.status === "paused"
+                        ? 2
+                        : 3,
+                  status: lead.status,
+                  replyCount: 0,
+                  interestStatus: null,
+                  lastStep: null,
+                },
+              ];
+        }),
+        nextCursor: null,
+        pagination: "exhausted" as const,
+      },
+    });
+  }
+
+  async stopLead(input: Parameters<SendingCampaignPort["stopLead"]>[0]) {
+    this.calls.push("stopLead");
+    const prior = this.leads.get(input.email);
+    assert.ok(prior);
+    this.leads.set(input.email, { ...prior, status: "paused" });
+    return {
+      outcome: "accepted" as const,
+      value: { acknowledged: true as const },
+    };
+  }
+
+  async resumeLead(input: Parameters<SendingCampaignPort["resumeLead"]>[0]) {
+    this.calls.push("resumeLead");
+    const prior = this.leads.get(input.email);
+    assert.ok(prior);
+    this.leads.set(input.email, { ...prior, status: "active" });
+    return {
+      outcome: "accepted" as const,
+      value: { acknowledged: true as const },
+    };
+  }
+}
+
+async function seed(owner: Client, f: Fixture) {
+  await owner.query("reset role");
+  await owner.query("begin");
+  try {
+    await owner.query("insert into auth.users(id) values($1::uuid)", [
+      f.authId,
+    ]);
+    await owner.query("set local role provena_migrator");
+    await owner.query("set constraints all deferred");
+    await owner.query(
+      "insert into app.members(id,auth_user_id,email,display_name) values($1,$2,$3,'SND19 Journey CPL')",
+      [f.memberId, f.authId, `snd19-${f.memberId}@example.test`],
+    );
+    await owner.query(
+      "insert into app.companies(id,name,slug,time_zone,created_by_member_id) values($1,'SND19 Journey Company',$2,'America/Chicago',$3)",
+      [f.companyId, `snd19-${f.companyId}`, f.memberId],
+    );
+    await owner.query(
+      "insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values($1,$2,'SND19 Journey Role','active','America/Chicago',$3)",
+      [f.roleId, f.companyId, f.memberId],
+    );
+    await owner.query("insert into app.role_brains(id,role_id) values($1,$2)", [
+      f.brainId,
+      f.roleId,
+    ]);
+    await owner.query(
+      "insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id) values($1,$2,1,'human_edit',1,'snd19-journey','{}',$3)",
+      [f.brainVersionId, f.brainId, f.memberId],
+    );
+    await owner.query(
+      "update app.role_brains set current_version_id=$2,latest_approved_version_id=$2 where id=$1",
+      [f.brainId, f.brainVersionId],
+    );
+    await owner.query(
+      "insert into app.campaigns(id,company_id,role_id,created_by_member_id) values($1,$2,$3,$4)",
+      [f.campaignId, f.companyId, f.roleId, f.memberId],
+    );
+    await owner.query(
+      "insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash) values($1,$2,$3,1,1,$4,'cpl_edited',repeat('a',64))",
+      [f.campaignVersionId, f.campaignId, f.companyId, f.memberId],
+    );
+    await owner.query(
+      "insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,body_template,template_variables_json) values($1,1,0,'A synthetic opportunity','<p>Hello {first_name}.</p>','[\"{first_name}\"]'),($1,2,3,null,'<p>Synthetic follow-up.</p>','[]')",
+      [f.campaignVersionId],
+    );
+    await owner.query(
+      "update app.campaigns set current_version_id=$2,client_reviewed_version_id=$2,client_reviewed_by_member_id=$3,client_reviewed_at=now() where id=$1",
+      [f.campaignId, f.campaignVersionId, f.memberId],
+    );
+    await owner.query(
+      "insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,config_json,capabilities_json,connected_at,last_health_check_at,created_by_member_id) values($1,'instantly','global','global','SND19 fake Instantly','connected','{}','{}',now(),now(),$2)",
+      [f.instantlyConnectionId, f.memberId],
+    );
+    await owner.query(
+      "insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,config_json,capabilities_json,connected_at,last_health_check_at,created_by_member_id) values($1,'crust','global','global','SND19 fake Crust','degraded','{}','{}',null,now(),$2)",
+      [f.crustConnectionId, f.memberId],
+    );
+    await owner.query(
+      `insert into app.webhook_inbox(id,provider_connection_id,provider,
+        external_event_id,event_type,payload_json,payload_sha256,
+        signature_verified_at,received_at,next_attempt_at,retention_expires_at,
+        correlation_id)
+       values($1,$2,'instantly',$3,'snd19_journey','{}',repeat('f',64),
+        now(),now(),now(),now()+interval '7 days',$4)`,
+      [
+        f.webhookInboxId,
+        f.instantlyConnectionId,
+        `snd19-${f.webhookInboxId}`,
+        randomUUID(),
+      ],
+    );
+    await owner.query(
+      "insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,provisioning_started_at,provider_connection_id,created_by_member_id) values($1,$2,$3,$4,'warming',now()-interval '30 days',now()-interval '29 days',$5,$6)",
+      [
+        f.sendingDomainId,
+        f.companyId,
+        f.roleId,
+        `snd19-${f.roleId}.example.test`,
+        f.instantlyConnectionId,
+        f.memberId,
+      ],
+    );
+    await owner.query(
+      "insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,warmup_health_score,health_status,provider_connection_id) values($1,$2,$3,'sender',$4,'Synthetic','Sender','Recruiter','ready',true,now()-interval '500 hours',99,'healthy',$5)",
+      [
+        f.sendingInboxId,
+        f.sendingDomainId,
+        f.companyId,
+        `sender@snd19-${f.roleId}.example.test`,
+        f.instantlyConnectionId,
+      ],
+    );
+    await owner.query(
+      "insert into app.people(id,full_name) values($1,'Synthetic Journey Person')",
+      [f.personId],
+    );
+    await owner.query(
+      "insert into app.person_identifiers(person_id,kind,raw_value,normalized_value,is_primary,first_seen_at,last_seen_at) values($1,'linkedin_url',$2,$3,true,now(),now())",
+      [
+        f.personId,
+        `https://www.linkedin.com/in/${f.personId}`,
+        `linkedin.com/in/${f.personId}`,
+      ],
+    );
+    const eventId = randomUUID();
+    await owner.query(
+      "insert into app.candidacies(id,role_id,person_id,current_pipeline_state,current_state_event_id,surfaced_at) values($1,$2,$3,'surfaced',$4,now())",
+      [f.candidacyId, f.roleId, f.personId, eventId],
+    );
+    await owner.query(
+      "insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,company_id,from_state,to_state,actor_kind,source_type,occurred_at) values($1,$2,1,$3,$4,null,'surfaced','system','snd19_journey',now())",
+      [eventId, f.candidacyId, f.roleId, f.companyId],
+    );
+    const transitioned = await owner.query<{ outcome: string }>(
+      "select outcome from private.transition_candidate($1,'cpl_approved','member',$2,null,null,null,'review_action',null,null,null,now(),null,null,null)",
+      [f.candidacyId, f.memberId],
+    );
+    assert.equal(transitioned.rows[0]?.outcome, "transitioned");
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+}
+
+function enrichmentDiscovery() {
+  const provider = new FakeContactEnrichmentDiscovery();
+  provider.respondWith("permissions", {
+    kind: "response",
+    status: 200,
+    body: {
+      api_version: "2025-11-01",
+      token_limit_rpm: null,
+      endpoints: [
+        {
+          path: "/person/contact/enrich",
+          category: "Person",
+          status: "enabled",
+          effective_rate_limit_rpm: null,
+          fields: {
+            enabled: [
+              "contact.personal_emails.email",
+              "contact.personal_emails.status",
+            ],
+            disabled: [],
+          },
+        },
+      ],
+    },
+  });
+  return provider;
+}
+
+function enrichmentProvider(f: Fixture) {
+  const provider = new FakeContactEnrichmentProvider();
+  provider.respondWith({
+    kind: "response",
+    status: 200,
+    headers: { "x-credits-used": "1" },
+    body: [
+      {
+        matched_on: `https://www.linkedin.com/in/${f.personId}`,
+        match_type: "professional_network_profile_url",
+        matches: [
+          {
+            confidence_score: 1,
+            person_data: {
+              contact: {
+                personal_emails: [
+                  {
+                    email: `journey-${f.personId}@example.test`,
+                    status: "deliverable",
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  return provider;
+}
+
+async function publicationAndEnrichment(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  f: Fixture,
+) {
+  const publication = await web.publishCampaignMembers({
+    actorMemberId: f.memberId,
+    actorAuthUserId: f.authId,
+    roleId: f.roleId,
+    candidacyIds: [f.candidacyId],
+    idempotencyKey: randomUUID(),
+    correlationId: randomUUID(),
+  });
+  assert.equal(publication.outcome, "published");
+  if (publication.outcome !== "published") throw new Error(failureMessage);
+  const ids = await owner.query<{ membership_id: string; request_id: string }>(
+    `select membership.id::text as membership_id,outbox.id::text as request_id
+     from app.campaign_memberships membership
+     join app.outbox_events outbox on outbox.aggregate_type='campaign_publication_batch'
+       and outbox.aggregate_id=membership.publication_batch_id
+       and outbox.event_type='provena/publication.enrich.requested.v1'
+     where membership.publication_batch_id=$1`,
+    [publication.batchId],
+  );
+  assert.equal(ids.rows.length, 1);
+  const row = ids.rows[0]!;
+  const intent = await worker.loadEnrichmentIntent({
+    batchId: publication.batchId,
+    requestOutboxId: row.request_id,
+  });
+  assert.equal(intent.outcome, "available");
+  if (intent.outcome !== "available") throw new Error(failureMessage);
+
+  const events: unknown[] = [];
+  const steps = {
+    run: async (_id: string, operation: () => Promise<unknown>) => operation(),
+    sendEvent: async (_id: string, event: unknown) => {
+      events.push(event);
+      return { ids: [randomUUID()] };
+    },
+  };
+  const proof = await probeEnrichmentConnection(
+    worker,
+    enrichmentDiscovery(),
+    steps,
+    randomUUID(),
+    { createProbeToken: randomUUID, now: () => new Date() },
+  );
+  assert.equal(proof.outcome, "recorded");
+  const fanout = await enrichPublication(
+    worker,
+    steps,
+    intent.intent.envelope,
+    enrichmentDiscovery(),
+  );
+  assert.equal(fanout.outcome, "completed");
+  assert.equal(events.length, 1);
+  const event = campaignMemberEnrichmentRequestedSchema.parse(
+    (events[0] as { data: unknown }).data,
+  );
+  const enriched = await runEnrichmentMember(
+    { store: worker, provider: enrichmentProvider(f) },
+    {
+      target: {
+        kind: "child",
+        workItemId: event.workItemId,
+        membershipId: event.membershipId,
+        generation: event.generation,
+        requestOutboxId: event.requestOutboxId,
+      },
+      expectedDeliveryOrdinal: event.deliveryOrdinal,
+      correlationId: event.correlationId,
+    },
+    { now: () => new Date() },
+  );
+  assert.equal(enriched.outcome, "settled");
+  const state = await owner.query<{ status: string }>(
+    "select status::text from app.campaign_memberships where id=$1",
+    [row.membership_id],
+  );
+  assert.equal(state.rows[0]?.status, "email_eligible");
+  return { batchId: publication.batchId, membershipId: row.membership_id };
+}
+
+async function launchAndRelease(
+  owner: Client,
+  web: Database,
+  worker: Database,
+  f: Fixture,
+  provider: FakeSendingProvider,
+) {
+  const requested = await web.launchCampaign({
+    actorMemberId: f.memberId,
+    actorAuthUserId: f.authId,
+    campaignId: f.campaignId,
+    correlationId: randomUUID(),
+    expectedLockVersion: null,
+  });
+  assert.equal(requested.outcome, "launched");
+  const event = await owner.query<{ payload_json: unknown }>(
+    `select payload_json from app.outbox_events
+     where aggregate_type='provider_campaign_transition'
+       and event_type='provena/provider-campaign.launch.requested.v1'
+       and payload_json->>'roleId'=$1
+     order by created_at desc limit 1`,
+    [f.roleId],
+  );
+  const envelope = providerCampaignLaunchRequestedEnvelopeSchema.parse(
+    event.rows[0]?.payload_json,
+  );
+  const inngest = new (await import("inngest")).Inngest({
+    id: "snd19-journey",
+    isDev: true,
+    fetch: async () => {
+      throw new Error("snd19_network_forbidden");
+    },
+  });
+  const { InngestTestEngine } = await import("@inngest/test");
+  const launchFunction = createLaunchCampaign(
+    inngest,
+    worker,
+    provider as unknown as Pick<
+      SendingCampaignPort,
+      "createCampaign" | "readCampaign" | "listCampaigns"
+    >,
+    sanitizer,
+    () => new Date(),
+  );
+  let prepared = await new InngestTestEngine({
+    function: launchFunction,
+  }).execute({
+    events: [
+      { name: "provena/provider-campaign.launch.requested.v1", data: envelope },
+    ],
+  });
+  if (prepared.error !== undefined) {
+    prepared = await new InngestTestEngine({
+      function: launchFunction,
+    }).execute({
+      events: [
+        {
+          name: "provena/provider-campaign.launch.requested.v1",
+          data: envelope,
+        },
+      ],
+    });
+  }
+  assert.equal(prepared.error, undefined);
+  assert.deepEqual(prepared.result, { outcome: "prepared" });
+
+  const controlEvent = await owner.query<{
+    payload_json: unknown;
+    kind: "launch";
+  }>(
+    `select outbox.payload_json,transition.kind::text as kind
+     from app.outbox_events outbox
+     join app.provider_campaign_transitions transition on transition.id=outbox.aggregate_id
+     where outbox.event_type='provena/provider-command.execute.requested.v1'
+       and transition.role_id=$1 and transition.kind='launch'
+     order by outbox.created_at limit 1`,
+    [f.roleId],
+  );
+  assert.equal(controlEvent.rows.length, 1);
+  const row = controlEvent.rows[0]!;
+  const controlEnvelope = row.payload_json as {
+    correlationId: string;
+    outboxEventId: string;
+  };
+  const providerInternal = await owner.query<{ id: string }>(
+    "select id::text from app.provider_campaigns where role_id=$1",
+    [f.roleId],
+  );
+  const dayStore = sendingDayAuthorizationStoreFor(worker);
+  const request = {
+    providerCampaignId: providerInternal.rows[0]!.id,
+    requestOutboxId: controlEnvelope.outboxEventId,
+    caller: "launch" as const,
+    correlationId: controlEnvelope.correlationId,
+  };
+  const loaded = await dayStore.loadNextSendingDayControl(request);
+  assert.equal(loaded.outcome, "control");
+  if (loaded.outcome !== "control") throw new Error(failureMessage);
+  assert.deepEqual(loaded.safety?.verifiedCapabilities, []);
+  assert.ok("copy" in loaded.source && loaded.safety !== null);
+  if (!("copy" in loaded.source) || loaded.safety === null)
+    throw new Error(failureMessage);
+  const capabilityGate = checkSendingDayControl({
+    now: new Date(),
+    policy: loaded.source.policy,
+    mailboxId: loaded.intent.sendingInboxId,
+    providerCampaignId: loaded.intent.providerCampaignId,
+    policyRevision: loaded.source.policyRevision,
+    desiredGeneration: loaded.intent.desiredGeneration,
+    totalAllowance: loaded.source.totalAllowance,
+    authorization: loaded.safety.authorization,
+    operation: "activate",
+    verifiedCapabilities: loaded.safety.verifiedCapabilities,
+    countsComplete: loaded.safety.countsComplete,
+    priorOutcomesComplete: loaded.safety.priorOutcomesComplete,
+    unresolvedControl: loaded.safety.unresolvedControl,
+    lifecycleReady: loaded.safety.lifecycleReady,
+    reviewCurrent: loaded.safety.reviewCurrent,
+    campaignHeld: loaded.safety.campaignHeld,
+    mailboxHeld: loaded.safety.mailboxHeld,
+  });
+  assert.deepEqual(capabilityGate, {
+    status: "blocked",
+    reason: "proof_unavailable",
+  });
+  assert.equal(
+    sendingDayProofRequirements.every(
+      (proof) => !loaded.safety!.verifiedCapabilities.includes(proof),
+    ),
+    true,
+  );
+  const runner = createProviderCampaignControlRunner({
+    store: dayStore,
+    provider: provider as unknown as Pick<
+      SendingCampaignPort,
+      | "pauseCampaign"
+      | "updateCampaignSequence"
+      | "configureCampaignDay"
+      | "activateCampaign"
+      | "readCampaign"
+    >,
+    sanitizer,
+    now: () => new Date(),
+  });
+  const summary = await runner.execute({
+    attempt: 1,
+    command: "launch",
+    envelope: row.payload_json as never,
+    priorUnknownSettlement: null,
+    transitionKind: row.kind,
+  });
+  assert.equal(summary.outcome, "blocked");
+
+  const released = await runSendingReleaseSweep(
+    {
+      store: sendingReleaseStoreFor(worker),
+      provider: provider as unknown as SendingCampaignPort,
+    },
+    {
+      correlationId: randomUUID(),
+      deadlineMs: 60_000,
+      batchLimit: 10,
+      campaignLimit: 10,
+      memberLimit: 10,
+      leaseSeconds: 60,
+    },
+    { ownerToken: randomUUID, effectToken: randomUUID, runId: randomUUID },
+    { now: () => new Date() },
+  );
+  assert.equal(released.added, 0);
+  assert.equal(provider.calls.includes("addLeads"), false);
+  const enrollment = await owner.query<{ count: number }>(
+    `select count(*)::integer as count from app.sequence_enrollments enrollment
+     join app.campaign_memberships membership on membership.id=enrollment.campaign_membership_id
+     where membership.role_id=$1`,
+    [f.roleId],
+  );
+  assert.equal(enrollment.rows[0]?.count, 0);
+  const inert = await owner.query<{
+    controls: number;
+    enrollments: number;
+    observations: number;
+  }>(
+    `select
+       (select count(*)::integer
+          from app.enrollment_control_transitions as transition
+          join app.sequence_enrollments as enrollment
+            on enrollment.id=transition.sequence_enrollment_id
+          join app.campaign_memberships as membership
+            on membership.id=enrollment.campaign_membership_id
+         where membership.role_id=$1) as controls,
+       (select count(*)::integer
+          from app.sequence_enrollments as enrollment
+          join app.campaign_memberships as membership
+            on membership.id=enrollment.campaign_membership_id
+         where membership.role_id=$1) as enrollments,
+       (select count(*)::integer
+          from app.sending_observations as observation
+         where observation.provider_connection_id=$2) as observations`,
+    [f.roleId, f.instantlyConnectionId],
+  );
+  assert.deepEqual(inert.rows[0], {
+    controls: 0,
+    enrollments: 0,
+    observations: 0,
+  });
+}
+
+async function clean(owner: Client, f: Fixture) {
+  await owner.query("reset role");
+  await owner.query("begin");
+  try {
+    await owner.query("set local session_replication_role=replica");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `delete from app.outbox_events
+       where payload_json->>'roleId'=$1
+          or aggregate_id=any($2::uuid[])`,
+      [
+        f.roleId,
+        [
+          f.roleId,
+          f.campaignId,
+          f.campaignVersionId,
+          f.candidacyId,
+          f.personId,
+          f.sendingInboxId,
+        ],
+      ],
+    );
+    await owner.query(
+      `delete from app.idempotency_records
+       where resource_id=any($1::uuid[])
+          or scope like '%'||$2::text||'%'`,
+      [[f.roleId, f.campaignId, f.campaignVersionId, f.candidacyId], f.roleId],
+    );
+    const recognized = new Map<string, string>([
+      ["company_id", f.companyId],
+      ["role_id", f.roleId],
+      ["campaign_id", f.campaignId],
+      ["campaign_version_id", f.campaignVersionId],
+      ["person_id", f.personId],
+      ["candidacy_id", f.candidacyId],
+      ["member_id", f.memberId],
+      ["actor_member_id", f.memberId],
+      ["created_by_member_id", f.memberId],
+      ["published_by_member_id", f.memberId],
+      ["sending_domain_id", f.sendingDomainId],
+      ["sending_inbox_id", f.sendingInboxId],
+      ["provider_connection_id", f.instantlyConnectionId],
+      ["role_brain_id", f.brainId],
+      ["auth_user_id", f.authId],
+    ]);
+    const columns = await owner.query<{
+      column_name: string;
+      table_name: string;
+    }>(
+      `select table_name,column_name from information_schema.columns
+       where table_schema='app' and column_name=any($1::text[])
+       order by table_name,column_name`,
+      [[...recognized.keys()]],
+    );
+    const grouped = new Map<string, string[]>();
+    for (const { table_name: table, column_name: column } of columns.rows) {
+      const prior = grouped.get(table) ?? [];
+      prior.push(column);
+      grouped.set(table, prior);
+    }
+    for (const [table, ownedColumns] of grouped) {
+      const values = ownedColumns.map((column) => recognized.get(column)!);
+      const where = ownedColumns
+        .map((column, index) => `"${column}"=$${index + 1}::uuid`)
+        .join(" or ");
+      await owner.query(`delete from app."${table}" where ${where}`, values);
+    }
+    await owner.query(
+      "delete from app.provider_connections where id=$1::uuid",
+      [f.crustConnectionId],
+    );
+    await owner.query("reset role");
+    await owner.query("delete from auth.users where id=$1", [f.authId]);
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback");
+    throw error;
+  }
+}
+
+export async function verifyOutreachProductionJourney() {
+  const databaseUrl = resolveLocalDatabaseConnectionUrl();
+  const prepared = prepareLocalSupabaseSession();
+  if (!("session" in prepared)) throw new Error(failureMessage);
+  const topology = await verifyLocalSupabaseTopology(prepared.session.runtime);
+  assert.ok("state" in topology && topology.state === "ready");
+  const owner = connection(databaseUrl, "snd19-production-journey-owner");
+  const web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
+  const worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+  const f = fixture();
+  const provider = new FakeSendingProvider();
+  await owner.connect();
+  try {
+    await seed(owner, f);
+    await publicationAndEnrichment(owner, web, worker, f);
+    await launchAndRelease(owner, web, worker, f, provider);
+    assert.deepEqual(
+      ["createCampaign", "activateCampaign", "addLeads"].map((call) =>
+        provider.calls.includes(call),
+      ),
+      [true, false, false],
+    );
+  } finally {
+    await Promise.allSettled([web.close(), worker.close()]);
+    await clean(owner, f);
+    await owner.end();
+    prepared.session.dispose();
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  void verifyOutreachProductionJourney().then(() => {
+    process.stdout.write(
+      "Provider-free Outreach production-port journey passed.\n",
+    );
+  });
+}

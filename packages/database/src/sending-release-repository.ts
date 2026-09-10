@@ -309,7 +309,7 @@ export function createSendingReleaseRepository(
           select
             listed.provider_campaign_id as "providerCampaignId",
             listed.sending_inbox_id as "sendingInboxId",
-            listed.desired_generation as "desiredGeneration"
+            listed.desired_generation::pg_catalog.int4 as "desiredGeneration"
             , listed.last_reconciled_at as "scanObservedAt"
           from private.list_release_campaigns_page(
             ${limit},

@@ -329,6 +329,9 @@ describe("sending release repository", () => {
         scanCursor: { observedAt: null, id: campaignId },
       }),
     ]);
+    expect(campaigns.execute.mock.calls[0]?.[0].join("?")).toContain(
+      'listed.desired_generation::pg_catalog.int4 as "desiredGeneration"',
+    );
     await expect(batches.store.listOpenReleaseBatches(50)).resolves.toEqual([
       expect.objectContaining({
         scanCursor: { observedAt: observedAt.toISOString(), id: batchId },

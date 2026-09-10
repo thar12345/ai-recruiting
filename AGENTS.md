@@ -91,6 +91,15 @@ selected only when `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are both
 present. The gate is independent, exact-`1`, default-off and not activated by
 this checked implementation.
 
+The provider-free SND-19 production-port journey carries one persisted Role and
+Campaign Membership through protected Publish, injected fake enrichment,
+inactive Launch preparation and the real current-day authorization loader. The
+checked capability evidence is deliberately absent, so the journey must end at
+`proof_unavailable` with no activation, lead add, sequence enrollment,
+enrollment control or sending observation. Existing webhook and control
+recovery integration cases use separate persisted synthetic fixtures and must
+not be described as continuation of that blocked Campaign.
+
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
 Role-wide unmatched-reply count independently of whether that page is empty. It
