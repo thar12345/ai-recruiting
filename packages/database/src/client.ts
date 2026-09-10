@@ -100,7 +100,10 @@ import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-reposi
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
 import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
 import { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
-import { createSendingMemberFacetsRepository } from "./sending-member-facets-repository.ts";
+import {
+  createRoleContactCountsRepository,
+  createSendingMemberFacetsRepository,
+} from "./sending-member-facets-repository.ts";
 import {
   createStopEnrollmentRepository,
   createResumeEnrollmentRepository,
@@ -538,9 +541,13 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleContactCounts = createRoleContactCountsRepository(
+    executeMemberAccessQuery,
+  );
   const roleDashboard = createRoleDashboardRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+    roleContactCounts,
   );
   const roleBrain = createRoleBrainRepository(
     executeMemberAccessQuery,

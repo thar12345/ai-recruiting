@@ -82,6 +82,9 @@ jobs:
       - name: Smoke-test the local workflow runtime
         run: pnpm test:integration
 
+      - name: Verify Sending observation concurrency
+        run: pnpm test:sending-observation-concurrency
+
       - name: Smoke-test isolated backup recovery
         run: pnpm backup:recovery:smoke
 

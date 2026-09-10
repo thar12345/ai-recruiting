@@ -572,8 +572,9 @@ item's inherited provenance and attributes only new or changed items to the
 originating Member message. The page reports future-A5 readiness but
 starts no Sourcing Run. The sourcing-run/candidate/import region is explicitly
 labelled sample data, contains no links or forms, and every control is disabled.
-Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
-B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
+Contacted/In-sequence loads through Sending's protected
+`private.load_role_contact_counts` projection. Each Role's count failure remains
+explicitly unavailable without failing the independently loaded dashboard. Company
 suppression persists through active-Member-pair-checked protected functions for
 apply, revoke, and the matching read. Applying suppression now writes the
 `suppressed` reason with a blocked dormant Campaign Membership. Membership
@@ -805,7 +806,8 @@ checks. No hosted A3 rollout, provider-account activation, persisted product
 data or Crunchbase integration was performed by these runs. `/companies`
 remains a deterministic, clearly labelled preview; its sample rows do not
 navigate into the persisted detail route.
-The activity column is explicitly unavailable pending B-A1-READ. The live
+The activity column reads Sending's protected `private.load_role_contact_counts`
+projection and fails independently from the rest of the dashboard. The live
 Overview reads persisted intake setup facts rather than treating fixture values
 as stored truth: hiring manager, successfully parsed or pasted JD, scheduling
 link, Slack-channel presence, and weekly target. Its publish checklist contains

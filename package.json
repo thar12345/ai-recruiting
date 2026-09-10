@@ -69,7 +69,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "check": "pnpm db:generate:check && pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:test && pnpm build:workflows:test",
-    "check:foundation": "pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:campaign-sequence-concurrency-foundation && pnpm test:strategy-review-foundation && pnpm db:drift && pnpm check && pnpm test:integration && pnpm test:enrollment-control-concurrency"
+    "check:foundation": "pnpm local:setup && pnpm local:health && pnpm test:auth-foundation && pnpm test:worker-foundation && pnpm test:ai-prompt-foundation && pnpm db:test && pnpm test:campaign-sequence-concurrency-foundation && pnpm test:strategy-review-foundation && pnpm db:drift && pnpm check && pnpm test:integration && pnpm test:sending-observation-concurrency && pnpm test:enrollment-control-concurrency"
   },
   "engines": {
     "node": ">=24.19.0 <25",

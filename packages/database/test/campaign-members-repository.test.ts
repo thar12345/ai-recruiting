@@ -817,7 +817,7 @@ describe("facet query", () => {
   });
 });
 
-describe("SND-19 provider-free cross-project contract journey", () => {
+describe("mock-only cross-project member projection seam", () => {
   function publishedStage(
     status:
       | "pending_enrichment"

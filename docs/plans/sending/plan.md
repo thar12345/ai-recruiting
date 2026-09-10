@@ -764,6 +764,20 @@ state matrix and sanitized browser evidence to 19.
 QA with race, failure, accessibility and recovery evidence attached to the stack.
 **Base branch/PR:** I containing SND-01–18. **Depends on:** Sibling integration including PUB-11 and SEQ-DIFF;
 OWNER-A-ARCHIVE/B-A1 contracts where applicable. **Tracking:** See the shared Linear ticket map.
+
+**Integrated foundation progress (2026-09-10):** The production Roles-home
+composition now obtains Contacted/In-sequence through the reviewed M13
+`private.load_role_contact_counts` adapter, with activity failure isolated from
+the A-owned dashboard read. `pnpm check:foundation` and Database CI now name the
+owner-safe observation-concurrency executor explicitly. Their inherited
+worker-foundation executor already runs the synchronized sequence-release suite,
+including both orderings of contact invalidation versus release. Launch recovery
+remains a separate destructive lane against an explicitly disposable alternate
+local database; its guard correctly rejects the canonical `54322` database. The
+nearby repository test is labelled as a mock-only projection seam; it is not
+full-stack SND-19 evidence. The remaining integrated journey, launch-recovery
+execution, external OWNER-A-ARCHIVE evidence, browser/accessibility proof and
+release gates stay open.
 **Owned paths:** Shared QA scenario contributions under lead lease, cross-project
 synthetic fixtures and regression tests, current-behavior documentation updates.
 

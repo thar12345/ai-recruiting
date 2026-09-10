@@ -547,9 +547,10 @@ port returns only its closed acknowledgement outcome and no private content.
 
 The Roles home is a read-only exception: its lifecycle tabs, event-derived
 health, and Role route identity load through active-Member-pair-checked
-protected functions. Contacted/In-sequence remains explicitly unavailable until
-Engineer B publishes B-A1-READ; A1 does not inspect B-owned tables as a
-substitute. A live Role overview shows persisted identity and the persisted
+protected functions. Contacted/In-sequence loads through Sending's reviewed
+`private.load_role_contact_counts` projection; each Role's count failure remains
+explicitly unavailable without failing the base dashboard. A live Role overview
+shows persisted identity and the persisted
 intake setup facts: hiring manager, successfully parsed or pasted job
 description, scheduling link, Slack-channel presence, and weekly target. Its
 publish checklist is exactly JD, Slack channel, and warmed mailbox; JD and Slack

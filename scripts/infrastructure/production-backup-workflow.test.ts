@@ -155,6 +155,7 @@ test("runs Strategy review concurrency between database contracts and drift", ()
     "- name: Verify Strategy review concurrency",
     "- name: Verify database drift",
     "- name: Smoke-test the local workflow runtime",
+    "- name: Verify Sending observation concurrency",
     "- name: Smoke-test isolated backup recovery",
     "- name: Verify enrollment-control concurrency",
     "- name: Verify repository stayed clean",
@@ -166,6 +167,13 @@ test("runs Strategy review concurrency between database contracts and drift", ()
       (index, position) =>
         position === 0 || orderedSteps[position - 1]! < index,
     ),
+  );
+});
+
+test("runs Sending observation concurrency against the provisioned local database", () => {
+  assert.match(
+    databaseWorkflow,
+    /Verify Sending observation concurrency[\s\S]*run: pnpm test:sending-observation-concurrency/u,
   );
 });
 
