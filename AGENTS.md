@@ -730,6 +730,9 @@ creation; the other three enqueue with their durable transition.
 database timestamp and runs the same ordered control path. Opening serializes
 on the inbox, starts at ramp day one, trusts confirmed sends rather than
 released intent, and fails closed on a gap in its bounded restart horizon.
+Renewal discovery advances a dedicated `sending_day_renewal` row in
+`app.integration_sync_cursors`; it does not rewrite provider-observation
+freshness in `provider_campaigns.last_reconciled_at`.
 
 Every provider call requires exact owner/effect fences and a fresh generation,
 lifecycle, review, hold, connection and day/window check. Settlement repeats

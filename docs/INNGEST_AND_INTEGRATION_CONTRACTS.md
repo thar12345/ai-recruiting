@@ -96,7 +96,9 @@ effect still requires its exact durable transition, current generation and
 current-day authorization. Launch and Join emit their provider-command event
 only after inactive creation; Pause, Resume and Resume-sends emit it with their
 transition, with one idempotent event per transition. Renewal opens the
-inbox-owned day ledger from one authoritative database timestamp. Pre-call and
+inbox-owned day ledger from one authoritative database timestamp and rotates
+discovery through its own `sending_day_renewal` integration cursor, leaving
+provider-observation freshness untouched. Pre-call and
 post-call checks fence generation, lifecycle, review, holds, connection and the
 exact policy window; stale or ambiguous evidence cannot project activation.
 Capability proof remains unavailable pending SND-20. A prior-day active

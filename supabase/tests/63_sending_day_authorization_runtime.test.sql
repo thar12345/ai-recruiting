@@ -1,6 +1,6 @@
 -- SND-07 worker-only runtime doors. Provider calls are not part of this test.
 begin;
-select plan(32);
+select plan(45);
 grant provena_worker to postgres with inherit false, set true;
 
 select is(
@@ -90,6 +90,9 @@ reset role;
 create function pg_temp.s7(n integer) returns uuid language sql immutable as $fn$
   select ('63000000-0000-4000-8000-' || pg_catalog.lpad(n::text,12,'0'))::uuid;
 $fn$;
+create function pg_temp.s7_sha(seed text) returns text language sql immutable as $fn$
+  select pg_catalog.encode(extensions.digest(seed,'sha256'),'hex');
+$fn$;
 create function pg_temp.s7_snapshot() returns jsonb language sql stable as $fn$
   select pg_catalog.jsonb_build_object('schemaVersion',1,
     'readiness',pg_catalog.jsonb_build_object('minimumWarmupHours',minimum_warmup_hours,
@@ -126,9 +129,16 @@ insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email
   provider_connection_id,provider_reported_daily_cap) values
   (pg_temp.s7(61),pg_temp.s7(51),pg_temp.s7(21),'sender',
     'sender@snd07.example'::extensions.citext,'Synthetic','Sender','Recruiter','ready',true,
-    timestamptz '2026-09-01 00:00:00+00',99,pg_temp.s7(41),30);
+    timestamptz '2026-08-01 00:00:00+00',99,pg_temp.s7(41),30);
 insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
   (pg_temp.s7(71),pg_temp.s7(21),pg_temp.s7(31),pg_temp.s7(11));
+insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,
+  created_by_member_id,origin,content_hash) values
+  (pg_temp.s7(72),pg_temp.s7(71),pg_temp.s7(21),1,1,pg_temp.s7(11),'cpl_edited',pg_temp.s7_sha('copy'));
+insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,
+  body_template,template_variables_json) values
+  (pg_temp.s7(72),1,0,'Synthetic subject','<p>Hello {first_name}.</p>','["{first_name}"]'),
+  (pg_temp.s7(72),2,3,null,'<p>Synthetic follow-up.</p>','[]');
 insert into app.provider_object_mappings(id,provider_connection_id,object_type,internal_type,
   internal_id,external_id,metadata_json,first_seen_at,last_synced_at) values
   (pg_temp.s7(81),pg_temp.s7(41),'campaign','provider_campaign',pg_temp.s7(91),
@@ -138,6 +148,10 @@ insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inb
   provider_connection_id,provider_mapping_id,launch_state,desired_state,desired_generation) values
   (pg_temp.s7(91),pg_temp.s7(71),pg_temp.s7(31),pg_temp.s7(21),pg_temp.s7(61),
     pg_temp.s7(41),pg_temp.s7(81),'created','inactive',1);
+update app.campaigns set status='launched',current_version_id=pg_temp.s7(72),
+  launched_version_id=pg_temp.s7(72),launched_at=now(),
+  client_reviewed_version_id=pg_temp.s7(72),client_reviewed_by_member_id=pg_temp.s7(11),
+  client_reviewed_at=now() where id=pg_temp.s7(71);
 update app.sending_policy set send_time_zone='America/New_York',
   send_weekdays='{1,2,3,4,5,6,7}'::smallint[],window_start_minute=480,
   window_end_minute=960,inbox_daily_send_cap=30,ramp_start=10,ramp_increment=4,
@@ -169,6 +183,9 @@ select ok((select ramp_day=1 and total_allowance=10
     and window_start_at=timestamptz '2026-11-01 13:00:00+00'
   from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s7(61) and policy_day=date '2026-11-01'),
   'released but zero-sent history does not mature the ramp and the post-DST window is exact');
+
+update app.mailbox_send_ledger set sent_count=1,released_count=1
+where sending_inbox_id=pg_temp.s7(61) and policy_day=date '2026-11-01';
 
 insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
   policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,ramp_day,
@@ -297,6 +314,202 @@ select is((select pg_catalog.count(*)::integer from app.provider_campaign_contro
     where provider_campaign_id=pg_temp.s7(91) and operation='configure_day'),0,
   'the unproved next-day reopening gate allocates no provider effect');
 update app.provider_campaigns set observed_state='inactive' where id=pg_temp.s7(91);
+
+select ok(pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+    'private.finalize_sending_launch(uuid,uuid,bigint)'::regprocedure),
+  'desired_state=''active''')>0,
+  'M12 additively replaces the launch finalizer so upgrade installs arm confirmed creates');
+
+-- A real configured-before-open control must settle as current, while the
+-- deferred activation becomes terminal no-dispatch evidence. At opening a new
+-- activation can then claim without the abandoned predecessor blocking it.
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+  policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+  ramp_day,projected_followup_count,released_count,sent_count,carried_over_count,
+  bounced_count,complained_count)
+values(pg_temp.s7(21),pg_temp.s7(61),(clock_timestamp() at time zone 'America/New_York')::date,
+  pg_temp.s7_snapshot(),'America/New_York',date_trunc('milliseconds',clock_timestamp()+interval '5 minutes'),
+  date_trunc('milliseconds',clock_timestamp()+interval '65 minutes'),10,1,0,0,0,0,0,0)
+on conflict(sending_inbox_id,policy_day) do update set
+  window_start_at=excluded.window_start_at,window_end_at=excluded.window_end_at,
+  total_allowance=excluded.total_allowance;
+set local role provena_worker;
+create temporary table s7_day_results(name text primary key,value jsonb) on commit drop;
+grant select,insert on s7_day_results to provena_worker,provena_migrator;
+insert into s7_day_results select 'authorization',pg_catalog.to_jsonb(requested)
+from private.request_provider_campaign_day_authorization(pg_temp.s7(91),
+  (clock_timestamp() at time zone 'America/New_York')::date,1) requested;
+set local role provena_migrator;
+insert into app.provider_campaign_serializations(provider_campaign_id,campaign_id,
+  transition_id,source_version_id,payload_hash,prepared_request_hash,pinned_source_json,
+  step_mapping_json,desired_generation)
+select pg_temp.s7(91),pg_temp.s7(71),(value->>'transition_id')::uuid,pg_temp.s7(72),
+  pg_temp.s7_sha('day-payload'),pg_temp.s7_sha('day-request'),'{}','[]',1
+from s7_day_results where name='authorization';
+insert into s7_day_results select 'configure-readback',pg_catalog.jsonb_build_object(
+  'externalId',pg_temp.s7(901)::text,'sourceVersionId',pg_temp.s7(72),
+  'payloadSha256',pg_temp.s7_sha('day-payload'),'authorization',
+  pg_catalog.jsonb_build_object('providerCampaignId',pg_temp.s7(91),'generation',1,
+    'totalAllowance',10,'window',pg_catalog.jsonb_build_object(
+      'policyDay',ledger.policy_day,
+      'opensAt',pg_catalog.floor(extract(epoch from ledger.window_start_at)*1000)::bigint,
+      'closesAt',pg_catalog.floor(extract(epoch from ledger.window_end_at)*1000)::bigint)))
+from app.mailbox_send_ledger ledger where ledger.sending_inbox_id=pg_temp.s7(61)
+  and ledger.policy_day=(clock_timestamp() at time zone 'America/New_York')::date;
+set local role provena_worker;
+insert into s7_day_results select 'configure-enqueued',pg_catalog.to_jsonb(enqueued)
+from private.enqueue_provider_campaign_control(pg_temp.s7(301),pg_temp.s7(91),
+  'provider_campaign_transition',
+  (select (value->>'transition_id')::uuid from s7_day_results where name='authorization'),
+  'configure_day',pg_temp.s7_sha('configure'),1) enqueued;
+insert into s7_day_results select 'configure-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_provider_campaign_control(pg_temp.s7(301),pg_temp.s7(302),pg_temp.s7(303),120) claimed;
+insert into s7_day_results select 'configure-recheck',private.recheck_sending_day_control(
+  pg_temp.s7(301),pg_temp.s7(302),1,pg_temp.s7(303),1);
+select is((select value->>'outcome' from s7_day_results where name='configure-recheck'),'ready',
+  'configure_day is authorized before the daily window opens');
+insert into s7_day_results select 'configure-settle',private.settle_sending_day_control(
+  pg_temp.s7(301),pg_temp.s7(302),1,pg_temp.s7(303),1,'confirmed','readback',
+  pg_temp.s7(901)::text,(select value from s7_day_results where name='configure-readback'));
+select is((select value->>'projection' from s7_day_results where name='configure-settle'),'current',
+  'verified configure_day settlement remains current before opening');
+set local role provena_migrator;
+select ok((select authorization_state='confirmed' and observed_state='inactive'
+  from app.provider_campaigns where id=pg_temp.s7(91)),
+  'pre-window configuration persists exact inactive authorization evidence');
+set local role provena_worker;
+insert into s7_day_results select 'activate-enqueued',pg_catalog.to_jsonb(enqueued)
+from private.enqueue_provider_campaign_control(pg_temp.s7(304),pg_temp.s7(91),
+  'provider_campaign_transition',
+  (select (value->>'transition_id')::uuid from s7_day_results where name='authorization'),
+  'activate',pg_temp.s7_sha('activate-before'),1) enqueued;
+insert into s7_day_results select 'activate-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_provider_campaign_control(pg_temp.s7(304),pg_temp.s7(305),pg_temp.s7(306),120) claimed;
+insert into s7_day_results select 'activate-deferred',private.settle_sending_day_control(
+  pg_temp.s7(304),pg_temp.s7(305),1,pg_temp.s7(306),1,
+  'not_dispatched','not_dispatched',null,null);
+set local role provena_migrator;
+select is((select state from app.provider_campaign_control_requests where id=pg_temp.s7(304)),
+  'abandoned','a pre-window activation deferral is terminal no-dispatch evidence, not a queued blocker');
+update app.mailbox_send_ledger set window_start_at=clock_timestamp()-interval '5 minutes',
+  window_end_at=clock_timestamp()+interval '55 minutes'
+where sending_inbox_id=pg_temp.s7(61)
+  and policy_day=(clock_timestamp() at time zone 'America/New_York')::date;
+update app.provider_campaigns provider set
+  confirmed_window_start_at=ledger.window_start_at,confirmed_window_end_at=ledger.window_end_at
+from app.mailbox_send_ledger ledger where provider.id=pg_temp.s7(91)
+  and ledger.sending_inbox_id=provider.sending_inbox_id
+  and ledger.policy_day=provider.authorized_ledger_day;
+set local role provena_worker;
+insert into s7_day_results select 'opening-load',private.load_sending_day_control_candidate(
+  pg_temp.s7(91),(select (value->>'transition_id')::uuid from s7_day_results where name='authorization'),
+  'daily_opening',pg_temp.s7(307),pg_temp.s7(308),clock_timestamp());
+select is((select (value->>'outcome')||':'||(value->>'operation') from s7_day_results
+  where name='opening-load'),'candidate:activate',
+  'daily opening advances to a fresh activation after interactive deferral');
+insert into s7_day_results select 'opening-enqueued',pg_catalog.to_jsonb(enqueued)
+from private.enqueue_provider_campaign_control(pg_temp.s7(308),pg_temp.s7(91),
+  'provider_campaign_transition',
+  (select (value->>'transition_id')::uuid from s7_day_results where name='authorization'),
+  'activate',pg_temp.s7_sha('activate-opening'),1) enqueued;
+insert into s7_day_results select 'opening-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_provider_campaign_control(pg_temp.s7(308),pg_temp.s7(309),pg_temp.s7(310),120) claimed;
+insert into s7_day_results select 'opening-recheck',private.recheck_sending_day_control(
+  pg_temp.s7(308),pg_temp.s7(309),1,pg_temp.s7(310),1);
+select ok((select value->>'outcome'='ready' and (value->>'predecessorUnresolved')::boolean is false
+  and value->'dayControl'->>'status'='eligible' from s7_day_results where name='opening-recheck'),
+  'opening-time activation has current authorization and no unresolved predecessor');
+insert into s7_day_results select 'opening-no-dispatch',private.settle_sending_day_control(
+  pg_temp.s7(308),pg_temp.s7(309),1,pg_temp.s7(310),1,
+  'not_dispatched','not_dispatched',null,null);
+set local role provena_migrator;
+update app.provider_campaign_control_requests set state='abandoned'
+where id=pg_temp.s7(308) and state='queued';
+
+-- A closed weekday writes its zero-allowance ledger but allocates no provider
+-- control, and the loader reports a plain wait.
+update app.sending_policy set send_weekdays='{1}'::smallint[] where id;
+delete from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s7(61)
+  and policy_day=date '2027-01-03';
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+  policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+  ramp_day,projected_followup_count,released_count,sent_count,carried_over_count,
+  bounced_count,complained_count)
+values(pg_temp.s7(21),pg_temp.s7(61),date '2027-01-03',pg_temp.s7_snapshot(),
+  'America/New_York',null,null,0,1,0,0,0,0,0,0);
+set local role provena_worker;
+insert into s7_day_results select 'closed-authorization',pg_catalog.to_jsonb(requested)
+from private.request_provider_campaign_day_authorization(pg_temp.s7(91),date '2027-01-03',1) requested;
+insert into s7_day_results select 'closed-load',private.load_sending_day_control_candidate(
+  pg_temp.s7(91),(select (value->>'transition_id')::uuid from s7_day_results where name='closed-authorization'),
+  'daily_opening',pg_temp.s7(311),pg_temp.s7(312),timestamptz '2027-01-03 17:00:00+00');
+select is((select value->>'outcome' from s7_day_results where name='closed-load'),'waiting_window',
+  'a closed weekday reports waiting_window');
+set local role provena_migrator;
+select is((select count(*)::integer from app.provider_campaign_control_requests
+  where subject_id=(select (value->>'transition_id')::uuid from s7_day_results
+    where name='closed-authorization')),0,
+  'a closed weekday allocates no provider control');
+
+-- Durable least-recently-inspected ordering moves the first page behind the
+-- remaining campaign, so a target beyond 100 progresses on the next sweep.
+set local role provena_migrator;
+update app.sending_policy set send_weekdays='{1,2,3,4,5,6,7}'::smallint[] where id;
+insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
+select pg_temp.s7(4000+n),pg_temp.s7(21),'Fair Role '||n,'active','UTC',pg_temp.s7(11)
+from generate_series(1,101) n;
+insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
+  provisioning_started_at,provider_connection_id,created_by_member_id)
+select pg_temp.s7(5000+n),pg_temp.s7(21),pg_temp.s7(4000+n),
+  ('fair-'||n||'.example')::extensions.citext,'warming',now()-interval '30 days',
+  now()-interval '29 days',pg_temp.s7(41),pg_temp.s7(11)
+from generate_series(1,101) n;
+insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,first_name,
+  last_name,title,warmup_status,warmup_enabled,warmup_started_at,warmup_health_score,
+  provider_connection_id,provider_reported_daily_cap)
+select pg_temp.s7(6000+n),pg_temp.s7(5000+n),pg_temp.s7(21),'sender',
+  ('sender@fair-'||n||'.example')::extensions.citext,'Fair','Sender','Recruiter',
+  'ready',true,now()-interval '500 hours',99,pg_temp.s7(41),30
+from generate_series(1,101) n;
+insert into app.campaigns(id,company_id,role_id,created_by_member_id)
+select pg_temp.s7(1000+n),pg_temp.s7(21),pg_temp.s7(4000+n),pg_temp.s7(11)
+from generate_series(1,101) n;
+insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,
+  created_by_member_id,origin,content_hash)
+select pg_temp.s7(2000+n),pg_temp.s7(1000+n),pg_temp.s7(21),1,1,pg_temp.s7(11),
+  'cpl_edited',pg_temp.s7_sha('fair-copy-'||n) from generate_series(1,101) n;
+insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,
+  body_template,template_variables_json)
+select pg_temp.s7(2000+n),position,case position when 1 then 0 else 3 end,
+  case position when 1 then 'Synthetic subject' else null end,
+  '<p>Synthetic renewal.</p>','[]'::jsonb
+from generate_series(1,101) n cross join generate_series(1,2) position;
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+  provider_connection_id,launch_state,desired_state,desired_generation,last_reconciled_at)
+select pg_temp.s7(3000+n),pg_temp.s7(1000+n),pg_temp.s7(4000+n),pg_temp.s7(21),
+  pg_temp.s7(6000+n),pg_temp.s7(41),'queued','active',1,timestamptz '2000-01-01 00:00:00+00'
+from generate_series(1,101) n;
+update app.campaigns campaign set status='launched',current_version_id=version.id,
+  launched_version_id=version.id,launched_at=now(),client_reviewed_version_id=version.id,
+  client_reviewed_by_member_id=pg_temp.s7(11),client_reviewed_at=now()
+from app.campaign_versions version where version.campaign_id=campaign.id
+  and campaign.id between pg_temp.s7(1001) and pg_temp.s7(1101);
+set local role provena_worker;
+create temporary table s7_first_page as select * from private.list_sending_day_renewals(100);
+create temporary table s7_second_page as select * from private.list_sending_day_renewals(100);
+select is((select count(*)::integer from s7_first_page),100,
+  'the renewal sweep remains bounded to its requested first page');
+select ok(not exists(select 1 from s7_first_page where provider_campaign_id=pg_temp.s7(3101))
+    and exists(select 1 from s7_second_page where provider_campaign_id=pg_temp.s7(3101)),
+  'durable renewal ordering advances a campaign beyond the first 100 on the next sweep');
+set local role provena_migrator;
+select ok((select cursor_json ? 'afterProviderCampaignId'
+    and last_succeeded_at is not null from app.integration_sync_cursors
+    where provider_connection_id=pg_temp.s7(41) and resource_type='sending_day_renewal'),
+  'renewal discovery persists its dedicated cursor after the later campaign');
+select is((select last_reconciled_at from app.provider_campaigns where id=pg_temp.s7(3101)),
+  timestamptz '2000-01-01 00:00:00+00',
+  'renewal pagination never overwrites provider observation freshness');
 
 create temporary table s7_results(name text primary key,value jsonb) on commit drop;
 grant select,insert on s7_results to provena_worker;

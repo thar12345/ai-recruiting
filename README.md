@@ -722,7 +722,9 @@ ready-mailbox Join, Pause, Resume and Resume-sends transition. Renewal opens or
 reuses one inbox-owned ledger for the exact database timestamp before requesting
 current-day authorization. Ledger history is bounded to the stored restart
 horizon, requires complete daily evidence and advances only from confirmed
-sends. A control executes only after its exact transition and current
+sends. A dedicated `sending_day_renewal` integration cursor rotates discovery
+fairly without changing provider-observation freshness. A control executes only
+after its exact transition and current
 generation, lifecycle, review, hold, connection and day/window checks pass;
 settlement repeats those checks after HTTP and records stale or ambiguous
 observations as evidence-only. Provider cap/window/reset/expiry/reopening

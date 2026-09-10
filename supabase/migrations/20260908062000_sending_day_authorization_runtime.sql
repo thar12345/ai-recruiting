@@ -77,6 +77,119 @@ create trigger provider_campaign_day_command_outbox
 after insert or update of state on app.provider_campaign_transitions
 for each row execute function private.enqueue_sending_day_command_event_trigger();
 
+-- M10 originally finalized a confirmed provider create while leaving durable
+-- intent inactive. Replace that function here as well as backfilling old rows so
+-- an upgrade install and a fresh install have identical post-create behavior.
+create or replace function private.finalize_sending_launch(
+  p_transition_id uuid,p_request_id uuid,p_expected_generation bigint)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare t app.provider_campaign_transitions%rowtype; q app.provider_campaign_control_requests%rowtype;
+  p app.provider_campaigns%rowtype; c app.campaigns%rowtype;
+  s app.provider_campaign_serializations%rowtype; mapping app.provider_object_mappings%rowtype;
+begin
+  if p_transition_id is null or p_request_id is null or p_expected_generation is null
+    or p_expected_generation < 1 then
+    raise exception using errcode='22023',message='Launch finalization input is invalid.';
+  end if;
+  select * into t from app.provider_campaign_transitions where id=p_transition_id;
+  if t.id is null then return pg_catalog.jsonb_build_object('outcome','not_found'); end if;
+  select * into c from app.campaigns where id=t.campaign_id for update;
+  select * into p from app.provider_campaigns where id=t.provider_campaign_id for update;
+  select * into t from app.provider_campaign_transitions where id=p_transition_id for update;
+  select * into q from app.provider_campaign_control_requests
+    where id=p_request_id and subject_kind='provider_campaign_transition' and subject_id=t.id
+    for update;
+  select * into s from app.provider_campaign_serializations where transition_id=t.id;
+  if q.id is null or q.desired_generation<>p_expected_generation
+    or t.desired_generation<>p_expected_generation then
+    return pg_catalog.jsonb_build_object('outcome','stale');
+  end if;
+  if t.state='done' then return pg_catalog.jsonb_build_object('outcome','prepared'); end if;
+  if t.state in ('failed','superseded') then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
+  if c.status<>'launched' or p.desired_state<>'inactive'
+    or p.desired_generation<>p_expected_generation or p.retired_at is not null then
+    update app.provider_campaign_transitions set state='superseded',settled_at=pg_catalog.transaction_timestamp()
+      where id=t.id and state not in ('done','failed','superseded');
+    return pg_catalog.jsonb_build_object('outcome','stale');
+  end if;
+  if q.state<>'settled' then return pg_catalog.jsonb_build_object('outcome','retry'); end if;
+  if q.resolution='confirmed' and q.projection='current' and q.external_id is not null then
+    if s.id is null or s.prepared_request_hash is null or s.pinned_source_json is null then
+      return pg_catalog.jsonb_build_object('outcome','retry');
+    end if;
+    if p.provider_mapping_id is not null then
+      select * into mapping from app.provider_object_mappings
+        where id=p.provider_mapping_id for update;
+      if mapping.id is null or mapping.provider_connection_id<>p.provider_connection_id
+        or mapping.internal_type<>'provider_campaign' or mapping.internal_id<>p.id
+        or mapping.object_type<>'campaign' or mapping.external_id<>q.external_id
+        or mapping.deleted_at is not null then
+        update app.provider_campaign_transitions set state='failed',failure_code='external_id_conflict',
+          settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+        update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp()
+          where id=p.id and desired_generation=p_expected_generation;
+        return pg_catalog.jsonb_build_object('outcome','failed');
+      end if;
+    else
+      select * into mapping from app.provider_object_mappings
+        where provider_connection_id=p.provider_connection_id and internal_type='provider_campaign'
+          and internal_id=p.id and object_type='campaign' for update;
+      if mapping.id is null then
+        select * into mapping from app.provider_object_mappings
+          where provider_connection_id=p.provider_connection_id and object_type='campaign'
+            and external_id=q.external_id for update;
+      end if;
+      if mapping.id is not null and (mapping.internal_type<>'provider_campaign'
+        or mapping.internal_id<>p.id or mapping.object_type<>'campaign'
+        or mapping.external_id<>q.external_id or mapping.deleted_at is not null) then
+        update app.provider_campaign_transitions set state='failed',failure_code='external_id_conflict',
+          settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+        update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp()
+          where id=p.id and desired_generation=p_expected_generation;
+        return pg_catalog.jsonb_build_object('outcome','failed');
+      end if;
+      if mapping.id is null then
+        insert into app.provider_object_mappings(provider_connection_id,object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at,last_synced_at)
+        values(p.provider_connection_id,'campaign','provider_campaign',p.id,q.external_id,'{}',pg_catalog.transaction_timestamp(),pg_catalog.transaction_timestamp())
+        on conflict (provider_connection_id,object_type,external_id) do nothing
+        returning * into mapping;
+        if mapping.id is null then
+          select * into mapping from app.provider_object_mappings
+            where provider_connection_id=p.provider_connection_id and object_type='campaign'
+              and external_id=q.external_id for update;
+        end if;
+        if mapping.id is null or mapping.internal_type<>'provider_campaign'
+          or mapping.internal_id<>p.id or mapping.object_type<>'campaign'
+          or mapping.external_id<>q.external_id or mapping.deleted_at is not null then
+          update app.provider_campaign_transitions set state='failed',failure_code='external_id_conflict',
+            settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+          update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp()
+            where id=p.id and desired_generation=p_expected_generation;
+          return pg_catalog.jsonb_build_object('outcome','failed');
+        end if;
+      else
+        update app.provider_object_mappings set last_synced_at=pg_catalog.transaction_timestamp()
+          where id=mapping.id;
+      end if;
+    end if;
+    update app.provider_campaigns set provider_mapping_id=mapping.id,serialized_version_id=s.source_version_id,
+      serialized_at=pg_catalog.transaction_timestamp(),launch_state='created',desired_state='active',observed_state='inactive',
+      observed_generation=p.desired_generation,last_reconciled_at=pg_catalog.transaction_timestamp(),updated_at=pg_catalog.transaction_timestamp() where id=p.id;
+    update app.provider_campaign_serializations set acknowledged_at=coalesce(acknowledged_at,pg_catalog.transaction_timestamp()) where id=s.id;
+    update app.provider_campaign_transitions set state='done',settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+    return pg_catalog.jsonb_build_object('outcome','prepared');
+  end if;
+  if q.resolution in ('ambiguous','rejected_retryable','not_dispatched') then
+    update app.provider_campaign_transitions set state='ambiguous' where id=t.id;
+    return pg_catalog.jsonb_build_object('outcome','retry');
+  end if;
+  update app.provider_campaign_transitions set state='failed',failure_code=case when q.resolution='absent' then 'provider_campaign_missing' else 'campaign_create_refused' end,
+    settled_at=pg_catalog.transaction_timestamp() where id=t.id;
+  update app.provider_campaigns set launch_state='failed',updated_at=pg_catalog.transaction_timestamp() where id=p.id;
+  return pg_catalog.jsonb_build_object('outcome','failed');
+end
+$function$;
+
 -- Successful create finalizations from before this runtime still need arming.
 -- This changes durable intent only after the exact inactive provider identity is
 -- known; configuration, readback and activation remain separate controls.
@@ -181,7 +294,7 @@ begin
     -- Only provider-confirmed sends prove that a mailbox's ramp started.
     -- The prior durable ramp day carries older state; released obligations that
     -- never sent cannot mature the allowance.
-    started:=sent_history_days>0 or previous_row.ramp_day>1;
+    started:=sent_history_days>0;
     restarted:=previous_row.ramp_day>1
       and expected_history_days=policy_row.ramp_restart_days
       and zero_history_days=expected_history_days;
@@ -367,6 +480,10 @@ begin
     operation_value := 'pause'; subject_row := trigger_row;
   else
     if ledger_row.id is null then return pg_catalog.jsonb_build_object('outcome','waiting_window'); end if;
+    if ledger_row.window_start_at is null or ledger_row.window_end_at is null
+      or ledger_row.total_allowance<1 then
+      return pg_catalog.jsonb_build_object('outcome','waiting_window');
+    end if;
     select transition.* into authorization_row
     from private.request_provider_campaign_day_authorization(
       provider_row.id, current_day, provider_row.desired_generation
@@ -683,7 +800,7 @@ declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaig
   policy_row app.sending_policy%rowtype;
   l app.mailbox_send_ledger%rowtype; s app.provider_campaign_serializations%rowtype;
   settled record; projection_value text; current_safe boolean:=false;
-  effect_key text; released boolean;
+  effect_key text; released boolean; deferred_activation boolean:=false;
   now_at timestamptz:=pg_catalog.clock_timestamp(); current_day date;
 begin
   select * into q from app.provider_campaign_control_requests where id=p_request_id;
@@ -707,6 +824,10 @@ begin
   end if;
   if policy_row.id is true then
     current_day:=(now_at at time zone policy_row.send_time_zone)::date;
+  end if;
+  if q.operation in ('configure_day','activate') then
+    select * into l from app.mailbox_send_ledger
+    where sending_inbox_id=p.sending_inbox_id and policy_day=current_day for update;
   end if;
   current_safe:=q.desired_generation=p.desired_generation
     and t.desired_generation=p.desired_generation and p.retired_at is null
@@ -736,14 +857,14 @@ begin
       or s.source_version_id is distinct from c.current_version_id then
       return pg_catalog.jsonb_build_object('outcome','stale');
     end if;
-    select * into l from app.mailbox_send_ledger where sending_inbox_id=p.sending_inbox_id
-      and policy_day=(p_readback->'authorization'->'window'->>'policyDay')::date for update;
     if l.id is null or l.over_allowance is not false
+      or l.policy_day is distinct from (p_readback->'authorization'->'window'->>'policyDay')::date
       or (p_readback->'authorization'->>'totalAllowance')::integer<>l.total_allowance
       or to_timestamp(((p_readback->'authorization'->'window'->>'opensAt')::bigint)/1000.0)<>l.window_start_at
       or to_timestamp(((p_readback->'authorization'->'window'->>'closesAt')::bigint)/1000.0)<>l.window_end_at
-      or l.policy_day is distinct from current_day or now_at<l.window_start_at
-      or now_at>=l.window_end_at then
+      or l.policy_day is distinct from current_day
+      or (q.operation='activate' and (now_at<l.window_start_at or now_at>=l.window_end_at))
+      or (q.operation='configure_day' and now_at>=l.window_end_at) then
       return pg_catalog.jsonb_build_object('outcome','stale');
     end if;
   end if;
@@ -762,6 +883,9 @@ begin
       p_effect_token,p_effect_generation) into released;
     if not released then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
     projection_value:='evidence_only';
+    deferred_activation:=p_resolution='not_dispatched' and q.operation='activate'
+      and l.id is not null and l.policy_day=current_day
+      and l.window_start_at is not null and now_at<l.window_start_at;
   elsif p_resolution='ambiguous' then
     if not private.settle_provider_effect_fenced('provider_effect:instantly',effect_key,
       p_effect_token,p_effect_generation,'ambiguous',p_external_id,'provider_campaign','ambiguous')
@@ -811,7 +935,8 @@ begin
     q.updated_at,q.lease_expires_at,p_resolution,projection_value,p_external_id,p_reason)
   on conflict do nothing;
   if p_resolution in ('rejected_retryable','not_dispatched','ambiguous') then
-    update app.provider_campaign_control_requests set state='queued',claim_token=null,
+    update app.provider_campaign_control_requests
+    set state=case when deferred_activation then 'abandoned' else 'queued' end,claim_token=null,
       claim_generation=null,lease_expires_at=null,updated_at=pg_catalog.transaction_timestamp()
       where id=q.id;
     update app.provider_campaigns set owner_claim_token=null,owner_claim_generation=null,
@@ -880,28 +1005,62 @@ create function private.list_sending_day_renewals(p_limit integer)
 returns table(provider_campaign_id uuid,transition_id uuid)
 language plpgsql volatile security definer set search_path = '' as $function$
 declare candidate record; requested record; opened jsonb; day_value date;
+  connection_id uuid; cursor_row app.integration_sync_cursors%rowtype;
+  cursor_after uuid; inspected_id uuid;
   now_at timestamptz:=pg_catalog.clock_timestamp();
 begin
   if p_limit is null or p_limit<1 or p_limit>200 then
     raise exception using errcode='22023',message='Sending day renewal limit is invalid.';
   end if;
+  select connection.id into connection_id from app.provider_connections connection
+  where connection.provider='instantly' and connection.scope_type='global'
+    and connection.scope_key='global' and connection.company_id is null
+    and connection.status='connected' and connection.revoked_at is null
+  order by connection.id limit 1;
+  if connection_id is null then return; end if;
+  insert into app.integration_sync_cursors(provider_connection_id,resource_type,cursor_json)
+  values(connection_id,'sending_day_renewal','{}')
+  on conflict(provider_connection_id,resource_type) do nothing;
+  select * into cursor_row from app.integration_sync_cursors
+  where provider_connection_id=connection_id and resource_type='sending_day_renewal'
+  for update;
+  if cursor_row.cursor_json->>'afterProviderCampaignId'
+    ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' then
+    cursor_after:=(cursor_row.cursor_json->>'afterProviderCampaignId')::uuid;
+  end if;
   for candidate in select provider.id,provider.desired_generation
     from app.provider_campaigns provider
     join app.campaigns campaign on campaign.id=provider.campaign_id
     where provider.retired_at is null and provider.desired_state='active'
-      and campaign.status='launched'
-    order by provider.last_reconciled_at asc nulls first,provider.id limit p_limit
+      and provider.provider_connection_id=connection_id and campaign.status='launched'
+    order by case when cursor_after is null or provider.id>cursor_after then 0 else 1 end,
+      provider.id limit p_limit
     for update of provider skip locked
   loop
+    inspected_id:=candidate.id;
     opened:=private.ensure_mailbox_send_ledger(candidate.id,now_at);
     if opened->>'outcome'<>'ready' then continue; end if;
     day_value:=(opened->>'policyDay')::date;
+    if exists(select 1 from app.mailbox_send_ledger ledger
+      join app.provider_campaigns provider on provider.sending_inbox_id=ledger.sending_inbox_id
+      where provider.id=candidate.id and ledger.policy_day=day_value
+        and (ledger.window_start_at is null or ledger.window_end_at is null
+          or ledger.total_allowance<1)) then
+      continue;
+    end if;
     select * into requested from private.request_provider_campaign_day_authorization(
       candidate.id,day_value,candidate.desired_generation);
     if requested.outcome in ('requested','replayed') then
       provider_campaign_id:=candidate.id; transition_id:=requested.transition_id; return next;
     end if;
   end loop;
+  if inspected_id is not null then
+    update app.integration_sync_cursors set cursor_json=pg_catalog.jsonb_build_object(
+      'schemaVersion',1,'afterProviderCampaignId',inspected_id),
+      last_started_at=now_at,last_succeeded_at=pg_catalog.clock_timestamp(),
+      last_error_code=null,updated_at=pg_catalog.transaction_timestamp()
+    where id=cursor_row.id;
+  end if;
 end
 $function$;
 

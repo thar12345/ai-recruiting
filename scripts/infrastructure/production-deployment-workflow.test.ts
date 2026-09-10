@@ -869,13 +869,18 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     string,
     number,
   ][];
-  assert.equal(retainedManifest.length, 33);
+  assert.equal(retainedManifest.length, 34);
   assert.deepEqual(
     retainedManifest.filter(([id]) =>
-      ["execute-provider-command-v1", "renew-sending-days-v1"].includes(id),
+      [
+        "execute-provider-command-v1",
+        "execute-provider-command-v1-failure",
+        "renew-sending-days-v1",
+      ].includes(id),
     ),
     [
       ["execute-provider-command-v1", 1],
+      ["execute-provider-command-v1-failure", 1],
       ["renew-sending-days-v1", 1],
     ],
   );

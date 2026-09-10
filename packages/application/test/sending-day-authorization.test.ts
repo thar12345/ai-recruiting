@@ -370,6 +370,10 @@ async function harness(
     setTime: (next: number) => {
       time = next;
     },
+    releaseDeferredControl: () => {
+      const next = prepared[current];
+      if (next !== undefined) receipts.delete(next.intent.requestId);
+    },
     setMode: (next: typeof mode) => {
       mode = next;
     },
@@ -503,6 +507,11 @@ describe("one day-authorization entrance", () => {
     expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
     expect(h.provider.activateCampaign).not.toHaveBeenCalled();
     expect(h.getSafety().authorization?.providerState).toBe("inactive");
+    h.setTime(Date.parse("2026-09-14T15:00:00Z"));
+    h.releaseDeferredControl();
+    expect(await h.run()).toEqual({ outcome: "complete" });
+    expect(h.provider.configureCampaignDay).toHaveBeenCalledOnce();
+    expect(h.provider.activateCampaign).toHaveBeenCalledOnce();
   });
   it("cannot activate from in-memory configuration readback when the persisted projection is missing", async () => {
     const h = await harness();
