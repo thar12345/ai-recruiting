@@ -835,6 +835,14 @@ async function launchAndRelease(
     transitionKind: row.kind,
   });
   assert.equal(summary.outcome, "blocked");
+  const replayedSummary = await runner.execute({
+    attempt: 2,
+    command: "launch",
+    envelope: row.payload_json as never,
+    priorUnknownSettlement: null,
+    transitionKind: row.kind,
+  });
+  assert.equal(replayedSummary.outcome, "blocked");
   const dayBoundary = await owner.query<{
     authorizationConfirmedAt: Date | null;
     authorizationControls: number;
@@ -867,21 +875,6 @@ async function launchAndRelease(
      where provider.id=$1
      group by provider.id,day_auth.id`,
     [row.provider_campaign_id],
-  );
-  const replayedSummary = await runner.execute({
-    attempt: 2,
-    command: "launch",
-    envelope: row.payload_json as never,
-    priorUnknownSettlement: null,
-    transitionKind: row.kind,
-  });
-  assert.equal(
-    replayedSummary.outcome,
-    "blocked",
-    JSON.stringify({
-      dayBoundary: dayBoundary.rows,
-      replayedSummary,
-    }),
   );
   assert.deepEqual(dayBoundary.rows, [
     {
@@ -1024,7 +1017,12 @@ async function restorePolicy(owner: Client, policy: PolicySnapshot) {
   }
 }
 
-async function clean(owner: Client, f: Fixture, policy: PolicySnapshot) {
+async function clean(
+  owner: Client,
+  f: Fixture,
+  policy: PolicySnapshot,
+  ownsEnrichmentGate: boolean,
+) {
   try {
     await owner.query("reset role");
     await owner.query("begin");
@@ -1118,6 +1116,16 @@ async function clean(owner: Client, f: Fixture, policy: PolicySnapshot) {
       "delete from app.provider_connections where id=$1::uuid",
       [f.crustConnectionId],
     );
+    if (ownsEnrichmentGate) {
+      await owner.query(
+        `delete from app.enrichment_call_gate
+         where singleton
+           and permit_id is null and work_item_id is null
+           and claim_token is null and acquired_at is null and expires_at is null
+           and cooldown_until is null
+         returning singleton`,
+      );
+    }
     await owner.query("reset role");
     await owner.query("delete from auth.users where id=$1", [f.authId]);
     await owner.query("commit");
@@ -1137,6 +1145,7 @@ async function assertNoResidue(
   const residue = await owner.query<{
     audits: number;
     attempts: number;
+    enrichmentGates: number;
     memberships: number;
     publications: number;
     workItems: number;
@@ -1148,6 +1157,7 @@ async function assertNoResidue(
            and correlation_id=$5) as audits,
        (select count(*)::integer from app.enrichment_attempts
          where person_id=$2) as attempts,
+       (select count(*)::integer from app.enrichment_call_gate) as "enrichmentGates",
        (select count(*)::integer from app.enrichment_work_items
          where person_id=$2) as "workItems",
        (select count(*)::integer from app.campaign_memberships
@@ -1165,6 +1175,7 @@ async function assertNoResidue(
   assert.deepEqual(residue.rows[0], {
     audits: 0,
     attempts: 0,
+    enrichmentGates: 0,
     workItems: 0,
     memberships: 0,
     publications: 0,
@@ -1189,6 +1200,7 @@ export async function verifyOutreachProductionJourney() {
   const provider = new FakeSendingProvider();
   let ownerStarted = false;
   let connected = false;
+  let ownsEnrichmentGate = false;
   let time: HarnessTime | null = null;
   let web: Database | null = null;
   let worker: Database | null = null;
@@ -1203,6 +1215,11 @@ export async function verifyOutreachProductionJourney() {
     await owner.connect();
     connected = true;
     time = await seed(owner, f);
+    const initialGate = await owner.query<{ count: number }>(
+      "select count(*)::integer as count from app.enrichment_call_gate",
+    );
+    assert.equal(initialGate.rows[0]?.count, 0);
+    ownsEnrichmentGate = true;
     await publicationAndEnrichment(owner, web, worker, f, time.now);
     await launchAndRelease(owner, web, worker, f, provider, time.now);
     assert.deepEqual(provider.calls, ["createCampaign", "readCampaign"]);
@@ -1210,7 +1227,7 @@ export async function verifyOutreachProductionJourney() {
     try {
       await Promise.allSettled([web?.close(), worker?.close()]);
       if (connected && time !== null) {
-        await clean(owner, f, time.policy);
+        await clean(owner, f, time.policy, ownsEnrichmentGate);
         await assertNoResidue(owner, f, time.policy);
       }
     } finally {
