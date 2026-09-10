@@ -131,7 +131,11 @@ export async function withSourcingRunCapabilityFixture<T>(
             effective_rate_limit_rpm: 30,
             fields: {
               disabled: [],
-              enabled: [...crustSearchCapabilityFields],
+              enabled: crustSearchCapabilityFields.map((field) =>
+                field === "professional_network.profile_picture_permalink"
+                  ? "basic_profile.profile_picture_permalink"
+                  : field,
+              ),
             },
             path: "/person/search",
             status: "enabled",

@@ -68,7 +68,11 @@ describe("bounded import name and company Search", () => {
     const [url, request] = fetchApi.mock.calls[0]!;
     expect(url).toBe("https://api.crustdata.com/person/search");
     expect(JSON.parse(String(request?.body))).toEqual({
-      fields: [...sourcingProfessionalSearchProjectionV1],
+      fields: sourcingProfessionalSearchProjectionV1.map((field) =>
+        field === "professional_network.profile_picture_permalink"
+          ? "basic_profile.profile_picture_permalink"
+          : field,
+      ),
       limit: 2,
       filters: {
         op: "and",

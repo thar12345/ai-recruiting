@@ -43,7 +43,7 @@ export class FakeCrustCapabilityDiscovery implements CrustCapabilityDiscoveryPor
                 "basic_profile.headline",
                 "basic_profile.current_title",
                 "basic_profile.location",
-                "professional_network.profile_picture_permalink",
+                "basic_profile.profile_picture_permalink",
                 "social_handles.professional_network_identifier.profile_url",
                 "experience.employment_details.current",
                 "experience.employment_details.past",

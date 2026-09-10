@@ -73,7 +73,8 @@ describe("Crust Professional Search", () => {
         now: () => Date.parse("2026-09-08T14:00:00.000Z"),
         random: () => 0,
       });
-      const result = await provider.search(request(limit), context);
+      const input = request(limit);
+      const result = await provider.search(input, context);
       expect(result.outcome).toBe("accepted");
       expect(fetchApi).toHaveBeenCalledTimes(1);
       const [url, init] = fetchApi.mock.calls[0] ?? [];
@@ -88,10 +89,24 @@ describe("Crust Professional Search", () => {
         Accept: "application/json",
         "Content-Type": "application/json",
       });
-      expect(JSON.parse(String(init?.body))).toEqual(request(limit));
-      expect(JSON.parse(String(init?.body)).fields).toEqual(
-        sourcingProfessionalSearchProjectionV1,
-      );
+      const wireFields = [
+        "crustdata_person_id",
+        "basic_profile.name",
+        "basic_profile.headline",
+        "basic_profile.current_title",
+        "basic_profile.location",
+        "basic_profile.profile_picture_permalink",
+        "social_handles.professional_network_identifier.profile_url",
+        "experience.employment_details.current",
+        "experience.employment_details.past",
+        "education.schools",
+      ];
+      expect(JSON.parse(String(init?.body))).toEqual({
+        ...request(limit),
+        fields: wireFields,
+      });
+      expect(JSON.parse(String(init?.body)).fields).toEqual(wireFields);
+      expect(input).toEqual(request(limit));
       expect(JSON.stringify(init?.body)).not.toMatch(
         /email|phone|contact|prompt|cursor|profile_enrich/iu,
       );

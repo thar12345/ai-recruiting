@@ -12,6 +12,8 @@ import {
 } from "@provena/application";
 import { z } from "zod";
 
+import { crustSearchFieldPath } from "./search-field-aliases.ts";
+
 export const crustAccountResponseByteLimit = 262_144;
 
 const rate = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable();
@@ -88,19 +90,26 @@ function unavailableFields(): readonly CrustFieldEvidence[] {
 }
 
 function evidenceFor(
+  capability: CrustCapability,
   enabled: readonly string[],
   disabled: readonly string[],
 ): readonly CrustFieldEvidence[] {
   return Object.freeze(
     crustKnownResponseFields.map((known) => {
+      const wirePath =
+        capability === "search" ? crustSearchFieldPath(known) : known;
       const denied = disabled.some(
-        (path) => known === path || known.startsWith(`${path}.`),
+        (path) =>
+          known === path ||
+          known.startsWith(`${path}.`) ||
+          wirePath === path ||
+          wirePath.startsWith(`${path}.`),
       );
       return Object.freeze({
         field: known,
         availability: denied
           ? ("disabled" as const)
-          : enabled.includes(known)
+          : enabled.includes(wirePath)
             ? ("enabled" as const)
             : ("unknown" as const),
       });
@@ -137,7 +146,11 @@ function endpointCapability(
     fields:
       endpoint?.fields === undefined
         ? unavailableFields()
-        : evidenceFor(endpoint.fields.enabled, endpoint.fields.disabled),
+        : evidenceFor(
+            capability,
+            endpoint.fields.enabled,
+            endpoint.fields.disabled,
+          ),
   });
 }
 

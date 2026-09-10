@@ -664,6 +664,16 @@ data, quarantines individual invalid rows with bounded structural evidence, and
 preserves truthful cursor, cardinality, byte, checksum, request-ID and exact
 milli-credit evidence at their private boundaries.
 
+Search photo paths have one explicit adapter alias: the durable
+`professional_network.profile_picture_permalink` field identity maps to
+`basic_profile.profile_picture_permalink` in Search permissions, requests and
+responses. The selected account's free metadata confirms the latter path.
+Exact leaf permission is required; a parent grant or the legacy path alone does
+not grant the wire field, and an explicit denial takes precedence. Profile
+Enrich keeps its independent permission mapping. The normalizer accepts current
+Search photos from `basic_profile`, retains older receipt support, and preserves
+the stable snapshot evidence ID. Stored requests and receipts are not rewritten.
+
 [`execute-sourcing-run-v1`](../apps/workflows/src/inngest/execute-sourcing-run.ts)
 registers the exact committed Run envelope, enters the database-paid-call fence,
 and consumes only the durable receipt after settlement. Admission reserves the

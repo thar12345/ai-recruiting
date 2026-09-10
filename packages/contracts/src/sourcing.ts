@@ -120,7 +120,7 @@ export const sourcingCrustResponseAliasManifestV1 = Object.freeze({
     providerPersonId: "crustdata_person_id",
     fullName: "basic_profile.name",
     headline: "basic_profile.headline",
-    photoUrl: "professional_network.profile_picture_permalink",
+    photoUrl: "basic_profile.profile_picture_permalink",
     profileUrl: "social_handles.professional_network_identifier.profile_url",
   }),
   employment: Object.freeze({

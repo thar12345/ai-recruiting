@@ -25,6 +25,7 @@ import {
   readJson,
 } from "./http.ts";
 import { readCrustMetadata } from "./metadata.ts";
+import { crustSearchFieldPath } from "./search-field-aliases.ts";
 
 export type CrustProfessionalSearchOptions = Readonly<{
   apiKey: string | null;
@@ -105,7 +106,9 @@ export function createCrustBoundedSearch(
   options: CrustProfessionalSearchOptions,
   parseRequest: (
     input: unknown,
-  ) => ProfessionalSearchContractResult<Readonly<{ limit: number }>>,
+  ) => ProfessionalSearchContractResult<
+    Readonly<{ fields: readonly string[]; limit: number }>
+  >,
 ): Readonly<{
   provider: "crust";
   search: (
@@ -179,7 +182,10 @@ export function createCrustBoundedSearch(
               Accept: "application/json",
               "x-api-version": crustProfessionalSearchApiVersion,
             },
-            body: JSON.stringify(request.value),
+            body: JSON.stringify({
+              ...request.value,
+              fields: request.value.fields.map(crustSearchFieldPath),
+            }),
             signal: controller.signal,
           }),
           timeout.promise,
