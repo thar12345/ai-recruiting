@@ -17,6 +17,9 @@ import { createPriorSourcingContact } from "./sourcing-contact-fixture";
 import { verifyDurableSourcingWorkflow } from "./sourcing-workflow-client";
 
 test.use({ actionTimeout: 30_000, navigationTimeout: 30_000 });
+// This journey deliberately retains durable interruption history. Report its
+// first failure instead of rerunning the entire 300-profile fixture in CI.
+test.describe.configure({ retries: 0 });
 
 const roles = englishMessages.Product.Roles;
 const strategy = englishMessages.Product.Role.sourcing.strategy;
@@ -167,7 +170,12 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
       await expect.poll(() => readLatestSourcingRunId(roleId)).not.toBeNull();
       const runId = await readLatestSourcingRunId(roleId);
       if (runId === null) throw new Error("Synthetic Run was not requested.");
-      const report = await verifyDurableSourcingWorkflow(roleId, runId);
+      const runPhase = (
+        phase: NonNullable<Parameters<typeof verifyDurableSourcingWorkflow>[2]>,
+      ) =>
+        test.step(`Execute private sourcing phase: ${phase}`, () =>
+          verifyDurableSourcingWorkflow(roleId, runId, phase));
+      const report = await runPhase("search");
       expect(report).toMatchObject({
         checkpointEvaluations: 200,
         committedEvaluationsRetained: 200,
@@ -230,9 +238,10 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
         .getByRole("button", { name: imports.confirm, exact: true })
         .click();
       await expect(importPanel.getByText(/Import queued/u)).toBeVisible();
-      expect(
-        await verifyDurableSourcingWorkflow(roleId, runId, "imports"),
-      ).toMatchObject({ fakeImportLookupCalls: 3, fakeScoringCalls: 1 });
+      expect(await runPhase("imports")).toMatchObject({
+        fakeImportLookupCalls: 3,
+        fakeScoringCalls: 1,
+      });
       await page.reload();
       await page
         .getByRole("button", { name: surface.override.open, exact: true })
@@ -249,9 +258,10 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
         .getByRole("button", { name: surface.override.confirm, exact: true })
         .click();
       await expect(override).not.toBeVisible();
-      expect(
-        await verifyDurableSourcingWorkflow(roleId, runId, "recover"),
-      ).toMatchObject({ fakeImportLookupCalls: 0, fakeScoringCalls: 1 });
+      expect(await runPhase("recover")).toMatchObject({
+        fakeImportLookupCalls: 0,
+        fakeScoringCalls: 1,
+      });
       await page.reload();
       await importPanel
         .getByLabel(imports.inputType)
@@ -275,11 +285,7 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
         .getByRole("button", { name: imports.confirm, exact: true })
         .click();
       await expect(importPanel.getByText(/Import queued/u)).toBeVisible();
-      const imported = await verifyDurableSourcingWorkflow(
-        roleId,
-        runId,
-        "imports",
-      );
+      const imported = await runPhase("imports");
       expect(imported).toMatchObject({
         fakeImportLookupCalls: 0,
         fakeScoringCalls: 0,
@@ -309,9 +315,7 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
         await expect
           .poll(() => readStrategyFeedbackReviewFixtureEvidence(roleId))
           .toMatchObject({ status: "generating" });
-        expect(
-          await verifyDurableSourcingWorkflow(roleId, runId, phase),
-        ).toMatchObject({ fakeProposalCalls: 1 });
+        expect(await runPhase(phase)).toMatchObject({ fakeProposalCalls: 1 });
         await page.reload();
         const card = page.locator(
           '[aria-labelledby="strategy-feedback-review-title"]',
@@ -363,9 +367,9 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
       await page
         .getByRole("button", { name: expansion.request, exact: true })
         .click();
-      expect(
-        await verifyDurableSourcingWorkflow(roleId, runId, "expansion"),
-      ).toMatchObject({ fakeProposalCalls: 1 });
+      expect(await runPhase("expansion")).toMatchObject({
+        fakeProposalCalls: 1,
+      });
       await page.reload();
       await page
         .getByRole("button", { name: expansion.review, exact: true })

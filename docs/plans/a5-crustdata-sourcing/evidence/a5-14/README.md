@@ -56,6 +56,22 @@ closes its dialog and that the new Strategy remains readable after reload.
   established. The clean rerun changed no source. Publication and CI/Database
   checks at the exact PR head remain pending.
 
+## Initial CI failure
+
+Database run `34432223393` at source `44c13f3a31afe2b41ed39fbf2c7ac7f964b852cd`
+passed SQL, concurrency, drift, backup recovery and the actual Inngest runtime
+phases, then failed during browser acceptance. The wrapper terminated Playwright
+at its ten-minute outer deadline. That budget included browser build/startup but
+could not cover the eight-minute test plus CI's two retries and cleanup. The
+workflow retained no browser artifacts, so the underlying browser failure was
+not established from that run.
+
+The follow-up gives this long deterministic journey one attempt, preserves its
+eight-minute test and three-minute private-child limits, and allows twelve
+minutes for build/startup, the test and cleanup/reporting. Fixed phase names in
+Playwright steps and failure-only HTML/raw-result artifacts retain diagnostics.
+Fresh current-head CI is required; prior local passes are not relabelled as CI.
+
 ## Visual evidence
 
 This screenshot is the synthetic, protected results panel captured by the passing

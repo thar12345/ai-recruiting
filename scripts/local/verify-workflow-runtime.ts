@@ -1456,7 +1456,14 @@ export async function runLocalWorkflowRuntimeCli(
       "sourcing-workflow.spec.ts",
     ]);
     try {
-      const exit = await waitForChildExit(sourcingJourney, 600_000);
+      // The single-attempt journey allows an eight-minute test after the
+      // browser suite's two-minute build/startup. Leave separate time for
+      // fixture cleanup and the failure report before terminating the child.
+      const exit = await waitForChildExit(sourcingJourney, 720_000);
+      if (exit === null)
+        console.error(
+          "Sourcing browser acceptance exceeded its outer deadline.",
+        );
       if (exit?.[0] !== 0) throw new Error(failureMessage);
     } finally {
       await stopChild(sourcingJourney);
