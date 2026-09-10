@@ -6,6 +6,18 @@ import type {
   ProviderErrorKind,
 } from "@provena/application";
 
+export {
+  digestLiveLocalDatabaseIdentity,
+  digestLiveLocalSendingPlanV1,
+  digestLiveLocalTestRecipientAddress,
+  generateLiveLocalPermitSigningSecret,
+  signLiveLocalOutreachPermitV1,
+  verifyLiveLocalOutreachPermitV1,
+  type LiveLocalPermitFailureReason,
+  type SignedLiveLocalOutreachPermitV1,
+  type VerifyLiveLocalOutreachPermitResult,
+} from "./live-local-permit.ts";
+
 /**
  * Provider-neutral execution scaffolding. Every outreach adapter needs the same
  * three things and gets them wrong in the same three ways, so they are written

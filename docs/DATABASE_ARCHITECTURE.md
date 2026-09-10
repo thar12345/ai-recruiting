@@ -2068,6 +2068,46 @@ The database can retain the facts for each option, but these semantics cannot be
 22. **Field-encryption boundary:** Approve whether contact/message content needs application-level encryption beyond platform encryption at rest. If yes, define KMS ownership, rotation, blind-HMAC matching, search limitations, and deletion behavior before those columns hold live PII.
 23. **Paused Roles (resolved for V1):** The Active dashboard tab includes both `active` and `paused` Roles. Paused rows retain a visible Paused status; Draft and Archived continue to map to their exact lifecycle values.
 
+### Disposable local Outreach acceptance ledger
+
+Revision `20260909190000` adds an exported, operator-only ledger for a future
+three-subject live-local Publish → Contact Enrichment → Sending acceptance. It
+binds a SHA-256 local database identity, actor, Company, Role, Campaign, exactly
+three candidacy/person/keyed recipient-digest tuples, a short-lived phase and the
+permit vocabulary and absolute ceilings. `sending_setup` is exactly one
+Instantly order and a private-plan digest, whether its exact subjects remain in
+Ready Pool or have already been Published. `contact_enrichment` is a separate
+inbox-independent phase for the exact three Published, pending-enrichment
+members: it carries only one to three CE calls and at most two whole credits per
+subject. `outreach_execution` excludes order and enrichment authority and
+additionally snapshots, under one Campaign row lock, the exact current
+client-reviewed, sendable Campaign version and a healthy, warmed,
+provider-mapped Role inbox. Draft, ready, launched, and paused Campaigns are
+accepted only under their proper current/reviewed/launched version invariants,
+and both the global Instantly connection health check and selected inbox health
+sync must be no more than thirty minutes old (or one minute in the future to
+tolerate clock skew). This is snapshot admission only: the later provider-effect
+boundary must still recheck health immediately before an effect. Every subject
+must have an email-capable membership rather than a LinkedIn-only outcome, so a
+paused Campaign may receive a fresh resume permit. Provisioning,
+enrichment, and execution therefore require separately issued permits rather
+than one authority surviving warm-up. Reissue always means a fresh run ID,
+timestamps, signature, and counters; it never extends a prior run. A pause must
+block new reservations while permitting only settlement or reconciliation of
+already-reserved effects when the execution door is implemented.
+
+This is deliberately phase 1: no product or runtime role has table or function
+access, and inbox binding, reservation, calling and settlement functions always
+refuse. The effect table nevertheless fixes the later reserve-before-effect,
+claim-token, idempotency, terminal/ambiguous and actual-credit-overage shape;
+an actual provider credit amount can exceed the reservation so later settlement
+can retain the evidence and halt instead of losing it. A separate reviewed
+migration must implement those state transitions and add the first exact worker
+grant together. Operator halt is monotonic. Recipient email is never stored,
+only a keyed `hmac-sha256:` digest. All four tables are exported so any operator-created
+run and liability evidence survives restore; normal hosted databases contain no
+row unless an operator explicitly configures this otherwise inert boundary.
+
 ## Official implementation references
 
 - [Supabase: Connect to PostgreSQL](https://supabase.com/docs/guides/database/connecting-to-postgres)

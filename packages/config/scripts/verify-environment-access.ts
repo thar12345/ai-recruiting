@@ -420,6 +420,23 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     "apps/workflows/src/sentry.server.config.ts",
     new Set(["APP_ENV", "APP_VERSION", "SENTRY_DSN"]),
   ],
+  // Server-only live-local permit composition boundary. These actual process
+  // facts fail closed for production and known hosted runtimes; callers cannot
+  // assert or inject an environment classification into permit verification.
+  [
+    "packages/integrations/src/outreach/live-local-permit.ts",
+    new Set([
+      "APP_ENV",
+      "AWS_LAMBDA_FUNCTION_NAME",
+      "FLY_APP_NAME",
+      "K_SERVICE",
+      "NODE_ENV",
+      "RAILWAY_ENVIRONMENT",
+      "RENDER",
+      "VERCEL_ENV",
+      "VITEST",
+    ]),
+  ],
   [
     "packages/config/src/backup.ts",
     expectedNames(
