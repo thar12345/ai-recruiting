@@ -219,10 +219,103 @@ describe("reconcile-sending-v1", () => {
       endpointCalls: 0,
     });
     expect(controlDatabase.listEnrollmentControlRecovery).toHaveBeenCalledWith(
-      5,
+      25,
     );
     expect(controlDatabase.claimEnrollmentControl).toHaveBeenCalledTimes(2);
     expect(database.claimNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("scans past five immediate control failures and still advances history", async () => {
+    const database: ReconcileSendingDatabase = {
+      claimNext: vi.fn().mockResolvedValue(null),
+      settle: vi.fn(),
+    };
+    const controlDatabase = {
+      claimEnrollmentControl: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("failure-1"))
+        .mockRejectedValueOnce(new Error("failure-2"))
+        .mockRejectedValueOnce(new Error("failure-3"))
+        .mockRejectedValueOnce(new Error("failure-4"))
+        .mockRejectedValueOnce(new Error("failure-5"))
+        .mockResolvedValueOnce({ outcome: "already_settled" }),
+      listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
+      listEnrollmentControlRecovery: vi.fn().mockResolvedValue(
+        Array.from({ length: 6 }, (_, index) => ({
+          recoveryKind: "process" as const,
+          transitionId: `transition-${index + 1}`,
+        })),
+      ),
+      markEnrollmentControlDispatched: vi.fn(),
+      recordEnrollmentControlFailure: vi.fn(),
+      releaseEnrollmentControlClaim: vi.fn(),
+      settleEnrollmentControl: vi.fn(),
+    } satisfies EnrollmentControlStore;
+    const processor: SendingHistoryPageProcessor = { processPage: vi.fn() };
+    const function_ = createReconcileSending(
+      new Inngest({ id: "reconcile-sending-test", isDev: true }),
+      database,
+      { attribution: processor, inbound: processor, outbound: processor },
+      null,
+      controlDatabase,
+      { listLeads: vi.fn(), resumeLead: vi.fn(), stopLead: vi.fn() },
+      { now: () => now, token: () => "token-1" },
+    );
+
+    const result = await inngestCheckpoints({
+      function: function_,
+      events: [
+        { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    }).run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      controlCandidates: 6,
+      controlRetries: 5,
+    });
+    expect(controlDatabase.claimEnrollmentControl).toHaveBeenCalledTimes(6);
+    expect(database.claimNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the checkpointed run start to withhold history after the combined budget", async () => {
+    let clock = now.valueOf();
+    const database: ReconcileSendingDatabase = {
+      claimNext: vi.fn(),
+      settle: vi.fn(),
+    };
+    const controlDatabase = {
+      claimEnrollmentControl: vi.fn(),
+      listEnrollmentControlOperatorAttention: vi.fn().mockResolvedValue([]),
+      listEnrollmentControlRecovery: vi.fn(async () => {
+        clock += 200_001;
+        return [];
+      }),
+      markEnrollmentControlDispatched: vi.fn(),
+      recordEnrollmentControlFailure: vi.fn(),
+      releaseEnrollmentControlClaim: vi.fn(),
+      settleEnrollmentControl: vi.fn(),
+    } satisfies EnrollmentControlStore;
+    const processor: SendingHistoryPageProcessor = { processPage: vi.fn() };
+    const function_ = createReconcileSending(
+      new Inngest({ id: "reconcile-sending-test", isDev: true }),
+      database,
+      { attribution: processor, inbound: processor, outbound: processor },
+      null,
+      controlDatabase,
+      { listLeads: vi.fn(), resumeLead: vi.fn(), stopLead: vi.fn() },
+      { now: () => new Date(clock), token: () => "token-1" },
+    );
+
+    const result = await inngestCheckpoints({
+      function: function_,
+      events: [
+        { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    }).run();
+
+    expect(result.error).toBeUndefined();
+    expect(database.claimNext).not.toHaveBeenCalled();
   });
 
   it("claims no cursor when runtime composition is unavailable", async () => {

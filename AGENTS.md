@@ -435,26 +435,25 @@ worker/recovery boundary is in
 `reconcile-sending-v1` is separately registered on its five-minute/event
 schedule. Its history path remains deliberately inert: its real durable cursor
 store is composed, but its provider processors are null until the remaining
-SND-15 provisional-attribution and inbound-content repositories land, so it claims no history work
-for those resources. Its independent subscription step may call Instantly only
-under the configuration and durable-effect gates below. Its database-only step
-does recover due pending Triage handoffs. The checked partial composition projects bounded mail reads, exact
-outbound-attribution processing, webhook list/read and delivery-log reads. It
-also composes webhook create/resume only when the API key, bearer secret and
-worker-owned origin are all configured. Initial create is a durable effect on
-the provider connection and adopts one exact callback URL. Duplicate or deleted
-registrations raise operator work and never auto-recreate; a disabled
-registration can resume only from a completed exact operator task used as the
-immutable effect subject. Worker-only checked adapters persist exact
-subscription lifecycle and bounded delivery-lag metadata by JSON path merge,
-but never replace the warm-up probe-owned connection status.
+SND-15 provisional-attribution and inbound-content repositories land, so it
+claims no history work for those resources. Its independent subscription step
+may call Instantly only under the configuration and durable-effect gates below.
+Its database-only steps recover due pending Triage handoffs and, before history,
+scan at most 25 durable enrollment Stop/Resume liabilities inside the shared run
+budget. Candidate failures are isolated and remain recoverable; the older
+standalone recovery worker has been removed. The checked partial composition
+projects bounded mail reads, exact outbound-attribution processing, webhook
+list/read and delivery-log reads. It also composes webhook create/resume only
+when the API key, bearer secret and worker-owned origin are all configured.
+Initial create is a durable effect on the provider connection and adopts one
+exact callback URL. Duplicate or deleted registrations raise operator work and
+never auto-recreate; a disabled registration can resume only from a completed
+exact operator task used as the immutable effect subject. Worker-only checked
+adapters persist exact subscription lifecycle and bounded delivery-lag metadata
+by JSON path merge, but never replace the warm-up probe-owned connection status.
 Secret rotation is still inactive: the signed architecture requires a separately
 identified immutable update, while the checked model has no durable secret-version
 identity or rotation command. Do not invent a secret hash as that identity.
-Its database-only steps recover due pending Triage handoffs and, before history,
-at most five durable enrollment Stop/Resume
-liabilities. Candidate failures are isolated and remain recoverable; the older
-standalone recovery cron is not registered.
 The exact outbound evidence acknowledgement port is now durable and
 security-definer-only. Its table is private personal content with backup-only
 direct reads; the hourly bounded redaction worker removes addresses, subject,

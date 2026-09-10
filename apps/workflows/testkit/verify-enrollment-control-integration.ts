@@ -16,7 +16,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import { prepareLocalSupabaseSession } from "../../../scripts/database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-supabase-topology.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
-import { createRecoverEnrollmentControls } from "../src/inngest/recover-enrollment-controls.js";
+import { createReconcileSending } from "../src/inngest/reconcile-sending.js";
 import { createStopEnrollment } from "../src/inngest/stop-enrollment.js";
 
 const failureMessage =
@@ -647,10 +647,17 @@ export async function verifyEnrollmentControlIntegration(): Promise<void> {
 
     fake.makeReadable();
     const recovery = await new InngestTestEngine({
-      function: createRecoverEnrollmentControls(inngest(), worker, fake.port),
+      function: createReconcileSending(
+        inngest(),
+        worker,
+        null,
+        worker,
+        worker,
+        fake.port,
+      ),
     }).execute({
       events: [
-        { data: { cron: "* * * * *" }, name: "inngest/scheduled.timer" },
+        { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
       ],
     });
     assert.equal(recovery.error, undefined);

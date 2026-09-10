@@ -10,11 +10,10 @@ until SND-15's complete candidate and attribution composition lands.
 Concrete bounded mail-page and outbound-attribution processors plus read-only
 subscription inspection are checked but not wired into the route. Its separate
 database-only step recovers due pending Triage handoffs through SND-14's durable
-generation contract. Before that step it processes at most five durable
-enrollment Stop/Resume liabilities, isolating a failed candidate so history can
-still run. `recover-enrollment-controls-v1` remains testable source but is no
-longer separately registered; the five-minute reconciler is the sole scheduled
-owner. With no history processors it claims no history work, and with no
+generation contract. Before that step it scans at most 25 durable enrollment
+Stop/Resume liabilities inside the shared run budget, isolating a failed
+candidate so later rows and history can still run. The former standalone recovery worker has been removed; the
+five-minute reconciler is the sole scheduled owner. With no history processors it claims no history work, and with no
 Instantly key its control provider remains unavailable.
 
 This document constrains future feature implementations. The separate workflow

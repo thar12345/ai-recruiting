@@ -32,6 +32,9 @@ const emailEndpointBudget = 20;
 const leaseSeconds = 240;
 const overlapMilliseconds = 15 * 60_000;
 const pageSize = 100;
+const controlRecoveryScanLimit = 25;
+const historyReserveMilliseconds = 20_000;
+const controlAttemptMaximumMilliseconds = 30_000;
 
 export type ReconcileSendingDatabase = SendingHistoryCursorStore;
 export type ReconcileSendingWebhookPorts = Readonly<{
@@ -90,6 +93,11 @@ export function createReconcileSending(
       triggers: [reconcileRequestedTrigger, cron("*/5 * * * *")],
     },
     async ({ step }) => {
+      // This checkpoint is part of the run's durable history. A replay after
+      // completed recovery must retain the original wall-clock budget.
+      const runStartedAt = await step.run("capture-reconcile-run-start", () =>
+        dependencies.now().valueOf(),
+      );
       const webhookSummary = await step.run(
         "ensure-instantly-webhooks",
         async () => {
@@ -123,7 +131,6 @@ export function createReconcileSending(
           return Object.freeze({ examined: candidates.length, incomplete });
         },
       );
-      const runStartedAt = dependencies.now().valueOf();
       // M11's transition is the durable safety intent. Recover it before any
       // history work, but isolate every bounded candidate so one unavailable
       // provider read cannot starve the oldest history resource indefinitely.
@@ -149,15 +156,23 @@ export function createReconcileSending(
             ReturnType<EnrollmentControlStore["listEnrollmentControlRecovery"]>
           > = [];
           try {
-            // Five controls fit inside the reconciler's 200-second budget even
-            // when each provider read spends its complete thirty-second bound.
-            recovery = await controlDatabase.listEnrollmentControlRecovery(5);
+            // Scan a wider bounded inventory than one provider-timeout window.
+            // Normal failures persist backoff in M11; immediate exceptional
+            // failures are skipped for this run so they cannot hide row six.
+            recovery = await controlDatabase.listEnrollmentControlRecovery(
+              controlRecoveryScanLimit,
+            );
             candidates = recovery.length;
           } catch {
             retries += 1;
           }
 
           for (const candidate of recovery) {
+            if (
+              dependencies.now().valueOf() + controlAttemptMaximumMilliseconds >
+              runStartedAt + runBudgetMilliseconds - historyReserveMilliseconds
+            )
+              break;
             try {
               const result = await processEnrollmentControl(
                 {
