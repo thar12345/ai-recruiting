@@ -191,9 +191,9 @@ is also not durable evidence until it is committed.
    run.
 5. Fetch `origin/main`; integrate merge `91c02575` into the dependent branch
    without force if required.
-6. Refresh #388 at exact head `49f00ff2`; resolve any review/CI issue and merge
-   only after exact-head Verify and Database pass. It establishes claims and an
-   inert ledger only.
+6. Refresh #388 and confirm its head descends from implementation commit
+   `49f00ff2`; resolve any review/CI issue and merge only after that exact head's
+   Verify and Database pass. It establishes claims and an inert ledger only.
 7. Implement the separate reviewed activation migration, immediate-boundary
    reserve/call/settle state machine and exact one-shot workers. Enforce signed
    counters and fresh provider/resource truth immediately before HTTP, not only
