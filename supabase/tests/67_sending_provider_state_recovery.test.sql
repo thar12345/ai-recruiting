@@ -1,6 +1,6 @@
 -- SND-15: provider-free campaign drift/absence and suppressed-lead recovery.
 begin;
-select plan(46);
+select plan(58);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -23,6 +23,18 @@ select ok(has_function_privilege('provena_worker',
 select ok(not has_function_privilege('provena_web',
   'private.record_suppressed_lead_recovery(uuid,uuid,text,text,timestamptz,uuid)','EXECUTE'),
   'web cannot record suppressed lead readback');
+select ok(has_function_privilege('provena_web',
+  'private.apply_company_suppression(uuid,uuid,uuid,text,text,text,jsonb,timestamptz,uuid)','EXECUTE'),
+  'web retains only the ordered Company suppression entry point');
+select ok(not has_function_privilege('provena_web',
+  'private.apply_company_suppression_pre_snd15_recovery(uuid,uuid,uuid,text,text,text,jsonb,timestamptz,uuid)','EXECUTE'),
+  'web cannot bypass ordered Company suppression');
+select ok(has_function_privilege('provena_worker',
+  'private.apply_triggered_company_suppression(uuid,uuid,uuid,uuid,text,text,uuid,timestamptz,uuid)','EXECUTE'),
+  'worker retains only the ordered triggered suppression entry point');
+select ok(not has_function_privilege('provena_worker',
+  'private.apply_triggered_company_suppression_pre_snd15_recovery(uuid,uuid,uuid,uuid,text,text,uuid,timestamptz,uuid)','EXECUTE'),
+  'worker cannot bypass ordered triggered suppression');
 
 insert into auth.users(id) values (pg_temp.s67(1));
 set local role provena_migrator;

@@ -462,6 +462,12 @@ campaign. A drift readback already proving Paused advances the desired
 generation and records terminal ordered Pause truth, fencing any older Activate
 or Resume. Unavailable reads advance fair observation checkpoints and are never
 treated as absence.
+Suppression enters Company and the scoped provider-campaign lanes before its
+Person/safety/descendant cascade. Suppressed-lead record enters the same
+provider-campaign lock before the enrollment,
+then revalidates the exact email membership/campaign/mailbox, suppression hold,
+eligible state and lack of a newer successor. A reply, completion, reassignment,
+retired campaign or other scan-to-record gap is stale and creates no work.
 Secret rotation is still inactive: the signed architecture requires a separately
 identified immutable update, while the checked model has no durable secret-version
 identity or rotation command. Do not invent a secret hash as that identity.
