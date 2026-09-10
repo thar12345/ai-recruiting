@@ -36,6 +36,7 @@ function renderDialog(
       currentSenderName="Sarah Chen"
       deliveredSteps={1}
       totalSteps={3}
+      mode="options"
       mailboxes={mailboxes}
       {...overrides}
     />,
@@ -96,5 +97,18 @@ describe("Reassign dialog handoff", () => {
     expect(
       screen.getByRole("button", { name: "Move and resume" }),
     ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("renders an explicit unavailable mode without invented mailbox choices", () => {
+    renderDialog({ mode: "unavailable", defaultOpen: true });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Reassign is not available yet. Nothing has been changed.",
+    );
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(document.querySelector("[data-slot='skeleton']")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Move and resume" }),
+    ).toBeNull();
   });
 });

@@ -2867,11 +2867,47 @@
           "cancel": "Cancel",
           "close": "Close the Reassign dialog",
           "loading": "Loading mailboxes that can send",
-          "capabilityUnavailable": "Reassign is unavailable until Provena confirms that Instantly can continue this candidate at their next unsent step. Nothing has been changed.",
+          "capabilityUnavailable": "Reassign is not available yet. Nothing has been changed.",
+          "capabilityUnavailableWithOptions": "Reassign is unavailable until Provena confirms that Instantly can continue this candidate at their next unsent step. Nothing has been changed.",
           "refusals": {
             "mailboxUnavailable": "That mailbox can no longer send.",
             "candidateChanged": "This candidate is no longer waiting.",
             "campaignChanged": "The campaign changed while this was open."
+          }
+        },
+        "memberControls": {
+          "stop": {
+            "trigger": "Stop",
+            "title": "Stop {name}'s sequence?",
+            "description": "Nothing more is sent to them from this Role.",
+            "confirm": "Stop sequence",
+            "pending": "Stopping…",
+            "cancel": "Cancel",
+            "close": "Close the Stop sequence dialog",
+            "refusals": {
+              "invalid": "This request is not valid. Reload the page and try again.",
+              "notStoppable": "This sequence can no longer be stopped.",
+              "notFound": "This candidate's sequence could not be found.",
+              "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
+            }
+          },
+          "resume": {
+            "trigger": "Resume",
+            "pending": "Resuming…",
+            "disabled": {
+              "mailbox_not_releasable": "This mailbox cannot send yet.",
+              "campaign_paused": "Resume the Role campaign before resuming this candidate.",
+              "other_hold": "Another hold still prevents this candidate from sending.",
+              "sending_unavailable": "Sending status is unavailable, so this candidate cannot be resumed."
+            },
+            "refusals": {
+              "invalid": "This request is not valid. Reload the page and try again.",
+              "mailboxNotReleasable": "This mailbox cannot send yet.",
+              "held": "Another hold still prevents this candidate from sending.",
+              "notPaused": "This candidate is no longer waiting to resume.",
+              "notFound": "This candidate's sequence could not be found.",
+              "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
+            }
           }
         },
         "resumeSends": {
