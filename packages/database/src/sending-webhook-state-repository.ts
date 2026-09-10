@@ -203,8 +203,19 @@ export function createSendingWebhookStateRepository(
       if (
         !uuidPattern.test(request.providerConnectionId) ||
         !validSubscription(request.expectedSubscription) ||
+        typeof request.lagging !== "boolean" ||
+        !Number.isInteger(request.deliveryCount) ||
+        request.deliveryCount < 0 ||
+        request.deliveryCount > 100_000 ||
         !(request.checkedAt instanceof Date) ||
-        !Number.isFinite(request.checkedAt.valueOf())
+        !Number.isFinite(request.checkedAt.valueOf()) ||
+        (request.oldestUnresolvedFailureAt !== null &&
+          (!(request.oldestUnresolvedFailureAt instanceof Date) ||
+            !Number.isFinite(request.oldestUnresolvedFailureAt.valueOf()) ||
+            request.oldestUnresolvedFailureAt.valueOf() >
+              request.checkedAt.valueOf())) ||
+        (request.deliveryCount === 0 &&
+          request.oldestUnresolvedFailureAt !== null)
       ) {
         throw createError();
       }
@@ -217,6 +228,8 @@ export function createSendingWebhookStateRepository(
           ${request.expectedSubscription.targetUrl}::pg_catalog.text,
           ${request.expectedSubscription.lifecycle}::pg_catalog.text,
           ${request.lagging}::pg_catalog.bool,
+          ${request.deliveryCount}::pg_catalog.int4,
+          ${request.oldestUnresolvedFailureAt}::pg_catalog.timestamptz,
           ${request.checkedAt}::pg_catalog.timestamptz
         ) as merged
       `,

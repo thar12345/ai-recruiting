@@ -1,6 +1,6 @@
 -- SND-15/M12.C1: provider-free history discovery and webhook state fencing.
 begin;
-select plan(21);
+select plan(32);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.s15(n integer) returns uuid language sql immutable as $fn$
@@ -75,11 +75,23 @@ insert into s15_results values ('stale-refresh',pg_catalog.to_jsonb((select refr
 insert into s15_results values ('lag',pg_catalog.to_jsonb((select merged from
   private.merge_sending_webhook_delivery_lag(pg_temp.s15(51),'webhook-1',
     'https://workflows.example.test/api/webhooks/instantly/64000000-0000-4000-8000-000000000051',
-    'disabled',true,'2026-09-10T12:04:00Z') as merged)));
+    'disabled',true,3,'2026-09-10T10:00:00Z','2026-09-10T12:04:00Z') as merged)));
 insert into s15_results values ('stale-lag',pg_catalog.to_jsonb((select merged from
   private.merge_sending_webhook_delivery_lag(pg_temp.s15(51),'webhook-1',
     'https://workflows.example.test/api/webhooks/instantly/64000000-0000-4000-8000-000000000051',
-    'active',false,'2026-09-10T12:05:00Z') as merged)));
+    'active',false,0,null,'2026-09-10T12:05:00Z') as merged)));
+insert into s15_results values ('healthy-lag',pg_catalog.to_jsonb((select merged from
+  private.merge_sending_webhook_delivery_lag(pg_temp.s15(51),'webhook-1',
+    'https://workflows.example.test/api/webhooks/instantly/64000000-0000-4000-8000-000000000051',
+    'disabled',false,0,null,'2026-09-10T12:06:00Z') as merged)));
+set local role provena_migrator;
+update app.provider_connections set updated_at='2026-09-10T13:00:00Z'
+where id=pg_temp.s15(51);
+set local role provena_worker;
+insert into s15_results values ('delayed-lag',pg_catalog.to_jsonb((select merged from
+  private.merge_sending_webhook_delivery_lag(pg_temp.s15(51),'webhook-1',
+    'https://workflows.example.test/api/webhooks/instantly/64000000-0000-4000-8000-000000000051',
+    'disabled',false,4,null,'2026-09-10T12:03:00Z') as merged)));
 
 select is(pg_catalog.jsonb_array_length((select value from s15_results where name='resources')),3,
   'all three shared-budget history resource kinds are discovered');
@@ -99,6 +111,10 @@ select is((select value->>'outcome' from s15_results where name='lag'),'merged',
   'delivery lag merges against the exact current subscription');
 select is((select value->>'outcome' from s15_results where name='stale-lag'),'conflict',
   'delivery lag cannot overwrite a changed lifecycle');
+select is((select value->>'outcome' from s15_results where name='healthy-lag'),'merged',
+  'a current healthy inspection with no failure timestamp merges successfully');
+select is((select value->>'outcome' from s15_results where name='delayed-lag'),'conflict',
+  'a delayed lag inspection cannot overwrite newer health evidence');
 
 set local role provena_migrator;
 select is((select config_json #>> '{preserved,owner}' from app.provider_connections
@@ -106,7 +122,17 @@ select is((select config_json #>> '{preserved,owner}' from app.provider_connecti
 select is((select config_json #>> '{webhook,lifecycle}' from app.provider_connections
   where id=pg_temp.s15(51)),'disabled','fresh lifecycle is durable');
 select is((select config_json #>> '{webhook,health,lagging}' from app.provider_connections
-  where id=pg_temp.s15(51)),'true','lag health is path-merged below subscription identity');
+  where id=pg_temp.s15(51)),'false','healthy lag state is path-merged below subscription identity');
+select is((select config_json #>> '{webhook,health,checkedAt}' from app.provider_connections
+  where id=pg_temp.s15(51)),'2026-09-10T12:06:00+00:00',
+  'a delayed replay preserves the newest lag inspection timestamp');
+select is((select config_json #>> '{webhook,health,deliveryCount}' from app.provider_connections
+  where id=pg_temp.s15(51)),'0','healthy lag state retains the complete inspected delivery count');
+select is((select config_json #> '{webhook,health,oldestUnresolvedFailureAt}'
+  from app.provider_connections where id=pg_temp.s15(51)),'null'::jsonb,
+  'healthy lag state stores an intentional JSON null failure timestamp');
+select is((select updated_at from app.provider_connections where id=pg_temp.s15(51)),
+  '2026-09-10T13:00:00Z'::timestamptz,'a delayed replay cannot regress row updated_at');
 select is((select status::text from app.provider_connections where id=pg_temp.s15(51)),
   'connected','webhook state never writes probe-owned connection status');
 select is((select value #>> '{subscription,providerWebhookId}' from s15_results where name='load'),
@@ -114,13 +140,42 @@ select is((select value #>> '{subscription,providerWebhookId}' from s15_results 
 select is((select value #>> '{subscription,lifecycle}' from s15_results where name='load'),
   'active','the earlier load is a stable value and later writes do not rewrite test evidence');
 
-insert into app.integration_sync_cursors(provider_connection_id,resource_type,last_started_at)
-values(pg_temp.s15(51),private.sending_history_resource_key(pg_temp.s15(51),'outbound',
-  pg_temp.s15(91)::text,'sender@example.test'),'2026-09-10T11:00:00Z');
+insert into app.integration_sync_cursors(
+  provider_connection_id,resource_type,cursor_json,last_started_at)
+values
+  (pg_temp.s15(51),private.sending_history_resource_key(pg_temp.s15(51),'outbound',
+    pg_temp.s15(91)::text,'sender@example.test'),null,'2026-09-10T11:00:00Z'),
+  (pg_temp.s15(51),private.sending_history_resource_key(pg_temp.s15(51),'attribution',
+    pg_temp.s15(91)::text,'sender@example.test'),
+    '{"schemaVersion":2,"kind":"attribution","retryAt":"2026-09-10T12:10:00Z"}',
+    '2026-09-10T11:01:00Z');
 set local role provena_worker;
+select is((select pg_catalog.count(*)::integer from private.list_sending_history_resources(
+  array['outbound','inbound'],10,'2026-09-10T12:00:00Z')),0,
+  'one attribution 429 cooldown suppresses every email caller on the connection next run');
+set local role provena_migrator;
+update app.integration_sync_cursors
+set cursor_json='{"schemaVersion":2,"kind":"attribution","retryAt":"2026-09-10T11:59:59Z"}'
+where resource_type like 'sending_history_v1:attribution:%';
+set local role provena_worker;
+select is((select pg_catalog.count(*)::integer from private.list_sending_history_resources(
+  array['outbound','inbound'],10,'2026-09-10T12:00:00Z')),2,
+  'all connection resources become eligible after the shared cooldown expires');
 select is((select kind from private.list_sending_history_resources(
   array['outbound','inbound'],1,'2026-09-10T12:00:00Z')),'inbound',
   'an unstarted resource sorts before a previously started busy resource');
+
+set local role provena_migrator;
+update app.integration_sync_cursors
+set cursor_json='{"schemaVersion":2,"kind":"attribution","retryAt":"not-a-timestamp"}'
+where resource_type like 'sending_history_v1:attribution:%';
+set local role provena_worker;
+select lives_ok($$select * from private.list_sending_history_resources(
+  array['outbound','inbound'],10,'2026-09-10T12:00:00Z')$$,
+  'malformed durable retry state cannot crash candidate discovery');
+select is((select pg_catalog.count(*)::integer from private.list_sending_history_resources(
+  array['outbound','inbound'],10,'2026-09-10T12:00:00Z')),0,
+  'malformed durable retry state fails closed without granting a provider call');
 
 set local role provena_web;
 select throws_ok($$select * from private.list_sending_history_resources(
@@ -129,6 +184,9 @@ select throws_ok($$select * from private.list_sending_history_resources(
 select throws_ok($$select private.load_sending_webhook_subscription(
   '64000000-0000-4000-8000-000000000051')$$,'42501',null,
   'the web runtime cannot read provider subscription state');
+select throws_ok($$select private.parse_sending_history_retry_at(
+  '2026-09-10T12:00:00Z')$$,'42501',null,
+  'the worker runtime cannot call the internal retry parser directly');
 
 set local role provena_worker;
 select throws_ok($$select * from private.list_sending_history_resources(

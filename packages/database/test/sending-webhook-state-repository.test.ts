@@ -51,6 +51,7 @@ describe("sending webhook state repository", () => {
     const execute = vi
       .fn()
       .mockResolvedValueOnce([{ outcome: "refreshed" }])
+      .mockResolvedValueOnce([{ outcome: "merged" }])
       .mockResolvedValueOnce([{ outcome: "merged" }]);
     const repository = createSendingWebhookStateRepository(
       execute,
@@ -67,8 +68,10 @@ describe("sending webhook state repository", () => {
     await expect(
       repository.mergeDeliveryLag({
         checkedAt,
+        deliveryCount: 3,
         expectedSubscription: subscription,
         lagging: true,
+        oldestUnresolvedFailureAt: new Date("2026-09-10T10:00:00.000Z"),
         providerConnectionId: connectionId,
       }),
     ).resolves.toBe("merged");
@@ -78,7 +81,29 @@ describe("sending webhook state repository", () => {
       subscription.targetUrl,
       "active",
       true,
+      3,
+      new Date("2026-09-10T10:00:00.000Z"),
       checkedAt,
+    ]);
+    await expect(
+      repository.mergeDeliveryLag({
+        checkedAt: new Date("2026-09-10T12:05:00.000Z"),
+        deliveryCount: 0,
+        expectedSubscription: subscription,
+        lagging: false,
+        oldestUnresolvedFailureAt: null,
+        providerConnectionId: connectionId,
+      }),
+    ).resolves.toBe("merged");
+    expect(execute.mock.calls[2]?.slice(1)).toEqual([
+      connectionId,
+      "webhook-1",
+      subscription.targetUrl,
+      "active",
+      false,
+      0,
+      null,
+      new Date("2026-09-10T12:05:00.000Z"),
     ]);
   });
 
@@ -99,10 +124,23 @@ describe("sending webhook state repository", () => {
     await expect(
       createSendingWebhookStateRepository(stale).mergeDeliveryLag({
         checkedAt,
+        deliveryCount: 0,
         expectedSubscription: subscription,
         lagging: false,
+        oldestUnresolvedFailureAt: null,
         providerConnectionId: connectionId,
       }),
     ).resolves.toBe("conflict");
+
+    await expect(
+      createSendingWebhookStateRepository(stale).mergeDeliveryLag({
+        checkedAt,
+        deliveryCount: 0,
+        expectedSubscription: subscription,
+        lagging: true,
+        oldestUnresolvedFailureAt: new Date("2026-09-10T10:00:00.000Z"),
+        providerConnectionId: connectionId,
+      }),
+    ).rejects.toThrow("Sending webhook state repository failure.");
   });
 });
