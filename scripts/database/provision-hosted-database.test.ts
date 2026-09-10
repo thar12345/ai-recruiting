@@ -571,9 +571,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260908061000",
   }),
   Object.freeze({
+    filename: "20260908062000_sending_day_authorization_runtime.sql",
+    name: "sending_day_authorization_runtime",
+    statements: Object.freeze(["select 85"]),
+    version: "20260908062000",
+  }),
+  Object.freeze({
     filename: "20260908070000_publish_member_export_lineage.sql",
     name: "publish_member_export_lineage",
-    statements: Object.freeze(["select 85"]),
+    statements: Object.freeze(["select 86"]),
     version: "20260908070000",
   }),
 ]);
