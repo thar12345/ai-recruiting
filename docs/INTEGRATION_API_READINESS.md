@@ -296,9 +296,11 @@ the current Contact Enrich contract does answer the core personal-email question
 it separates personal from business addresses and returns one of deliverable,
 catch_all, invalid, or unknown.
 
-The correct Friday decision is still **conditional go** until the authenticated
-account proves Contact Enrich entitlement and a representative cohort establishes
-precision, fill, verification freshness, and cost.
+The decision remains **conditional go**. One operator-authorized call on
+2026-09-10 proved Contact Enrich entitlement and the successful single-match
+contract for the selected account. A representative cohort and written vendor
+terms must still establish precision, fill, verification freshness, miss
+billing and permitted reuse before production activation.
 
 Official starting points:
 [API introduction](https://docs.crustdata.com/openapi-specs/2025-11-01/introduction),
@@ -669,6 +671,30 @@ Synthetic response shape:
 
 This uses a reserved example address to illustrate the documented shape and is
 not an observed or usable contact record.
+
+#### Observed on 2026-09-10
+
+One operator-authorized request against the operator's own profile returned HTTP
+200 and associated the requested profile exactly. The response contained one
+match with confidence `1` and one personal-email entry with status
+`deliverable`; no business-email or phone arrays were returned by the requested
+projection. The normalized response metadata recorded two credits used, rate
+limit `15`, remaining `14`, reset `60` seconds, and presence of a request-ID
+header. Its value and all raw identity, URL, address and provider identifiers
+were discarded.
+
+The credential used for this observation must be rotated before production
+activation. No credential value is present in the repository evidence.
+
+The checked
+[sanitized projection](../packages/integrations/test/fixtures/crust/observed/2026-09-10-contact-enrich.json)
+uses fixed synthetic replacements and is the canonical repository evidence.
+It proves selected-account entitlement, one successful response shape, the
+`deliverable` token and one-call billing/rate behavior only. It does not prove
+the other documented status values, misses, URL variants, verifier freshness,
+cohort quality, data rights or a request-side cost ceiling. The disabled
+2026-09-06 observation remains recorded in the
+[probe findings](plans/outreach/crust-probe-findings.md).
 
 Required normalization:
 
