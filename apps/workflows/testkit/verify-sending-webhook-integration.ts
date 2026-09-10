@@ -744,7 +744,7 @@ async function verifyWebhookRecoveryRuntime(
   connectionId: string,
   publicId: string,
 ): Promise<void> {
-  const providerWebhookId = "runtime-hook-" + randomUUID();
+  const providerWebhookId = randomUUID();
   const resumeTaskId = randomUUID();
   const workflowsOrigin = "https://workflows.example.invalid";
   const targetUrl = `${workflowsOrigin}/api/webhooks/instantly/${publicId}`;
@@ -868,17 +868,21 @@ async function verifyWebhookRecoveryRuntime(
       request_hash: string;
       status: string;
     }>(
-      `select external_id,request_hash,status
+      `select response_json #>> '{externalId}' as external_id,request_hash,status
        from app.idempotency_records
        where scope='provider_effect:instantly' and idempotency_key=$1::text`,
       [`v1|instantly_webhook_create|${connectionId}`],
     );
     assert.equal(createEffect.rows[0]?.external_id, providerWebhookId);
     assert.equal(createEffect.rows[0]?.status, "completed");
-    assert.match(
-      createEffect.rows[0]?.request_hash ?? "",
-      /^[0-9a-f-]{36}\|[0-9a-f-]{36}$/u,
+    const createRequestHash = createEffect.rows[0]?.request_hash ?? "";
+    assert.equal(
+      createRequestHash.startsWith(
+        `v1|instantly_webhook_create|${connectionId}|`,
+      ),
+      true,
     );
+    assert.match(createRequestHash.split("|").at(-1) ?? "", /^[0-9a-f-]{36}$/u);
     assert.equal(
       requests.filter(
         (request) =>
@@ -931,7 +935,8 @@ async function verifyWebhookRecoveryRuntime(
       external_id: string | null;
       status: string;
     }>(
-      `select external_id,status from app.idempotency_records
+      `select response_json #>> '{externalId}' as external_id,status
+       from app.idempotency_records
        where scope='provider_effect:instantly' and idempotency_key=$1::text`,
       [`v1|instantly_webhook_resume|${resumeTaskId}`],
     );
@@ -959,6 +964,7 @@ async function verifyWebhookRecoveryRuntime(
     await database.close();
     await owner.query("rollback").catch(() => undefined);
     await owner.query("begin");
+    await owner.query("set local session_replication_role='replica'");
     await owner.query("set local role provena_migrator");
     await owner.query(
       "delete from app.audit_events where resource_id=$1::uuid",

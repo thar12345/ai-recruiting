@@ -162,7 +162,7 @@ grant execute on function
 to provena_worker;
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260908071000','20260908070000',null);
+values('20260908071000','20260908022000',null);
 
 reset search_path;
 reset role;
