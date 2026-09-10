@@ -80,17 +80,20 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 25 registered functions contain the triggerless PII-free canary, the
+The 33 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
 `enrich-campaign-member-v1`, their seven SDK-registered failure handlers,
 `enrich-publication-v1` without a failure handler, the Company Brain refresh scheduler,
+the merged inactive-campaign launch and ready-mailbox join workers, the release,
+enrollment-control, webhook-processing and redaction workers,
 `reconcile-provider-v1`, `provision-role-sending-v1`, and the checked but
 fail-closed `execute-provider-command-v1` and `renew-sending-days-v1` Sending
-shells. Those two functions receive an unavailable runner until SND-06 supplies
-the durable database composition, and M9 emits no provider-command outbox row,
-so their registration is not provider activation or a send path. The route builds the Instantly adapter from
+shells. SND-06's inactive launch and join path is composed, but the two SND-07
+shells still receive an unavailable runner: their day-control database runner
+and five caller integrations have not landed. M9 emits no provider-command
+outbox row, so their registration is not provider activation or a send path. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`
 verifies that exact registry through the local Inngest server, invokes the
@@ -131,6 +134,13 @@ The exact registered function IDs are:
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
 - `enrich-publication-v1`
+- `launch-campaign-v1` and `launch-campaign-v1-failure`
+- `join-ready-sending-mailboxes-v1`
+- `release-sends-v1`
+- `stop-enrollment-v1`
+- `recover-enrollment-controls-v1`
+- `process-webhook-inbox-v1`
+- `redact-webhook-payloads-v1`
 - `execute-provider-command-v1`
 - `renew-sending-days-v1`
 

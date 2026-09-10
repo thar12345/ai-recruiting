@@ -848,7 +848,7 @@ test("recovers the exact serving workflow registry instead of forcing the new re
   );
   assert.match(
     verification,
-    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=31[\s\S]*recovered_workflow_registry_manifest='\[\["dispatch-a2-outbox-v1",2\]/u,
+    /if \[\[ "\$\{RETAINED_WORKFLOW_CANDIDATE\}" == "true" \]\]; then[\s\S]*recovered_workflow_function_count=33[\s\S]*recovered_workflow_registry_manifest='\[\["dispatch-a2-outbox-v1",2\]/u,
   );
   const retainedManifestMatch = verification.match(
     /recovered_workflow_registry_manifest='([^']+)'/u,
@@ -858,7 +858,16 @@ test("recovers the exact serving workflow registry instead of forcing the new re
     string,
     number,
   ][];
-  assert.equal(retainedManifest.length, 31);
+  assert.equal(retainedManifest.length, 33);
+  assert.deepEqual(
+    retainedManifest.filter(([id]) =>
+      ["execute-provider-command-v1", "renew-sending-days-v1"].includes(id),
+    ),
+    [
+      ["execute-provider-command-v1", 1],
+      ["renew-sending-days-v1", 1],
+    ],
+  );
   assert.equal(
     retainedManifest.some(([id]) => id === "release-sends-v1"),
     true,
