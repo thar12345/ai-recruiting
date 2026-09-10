@@ -1006,7 +1006,9 @@ operation checks the delivery, obtains exact-ordinal-fenced admission, calls onc
 and settles atomically. Provider data and raw errors stay inside that operation;
 waits and transport retries always re-enter admission. The separate
 `lib/enrichment-member-provider.ts` factory selects the Crust adapter only with
-the existing workflows key and otherwise returns the unavailable port. Admission
+the existing workflows key and exact-`1` `CONTACT_ENRICHMENT_ENABLED`; the key
+alone keeps paid member enrichment unavailable while still permitting account
+discovery. Admission
 requires a fresh explicit account proof written through
 `20260907085155_provider_connection_probe_crust.sql`. Settings reads the protected
 connection health, known or unknown credits and independently available persisted

@@ -18,6 +18,7 @@ const workflowsConfigKeys = [
   "appOrigin",
   "appVersion",
   "healthcheckToken",
+  "contactEnrichmentEnabled",
   "inngestDev",
   "inngestEventKey",
   "inngestSigningKey",
@@ -52,6 +53,7 @@ describe("workflows environment", () => {
       a5CandidateScoringAiEnabled: false,
       a5StrategyExpansionAiEnabled: false,
       a5StrategyFeedbackReviewAiEnabled: false,
+      contactEnrichmentEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
       appVersion: "0123456789abcdef0123456789abcdef01234567",
@@ -577,6 +579,34 @@ describe("workflows environment", () => {
 });
 
 describe("Crust workflows-only configuration", () => {
+  it("defaults paid contact enrichment off and enables only the exact literal", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).contactEnrichmentEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CONTACT_ENRICHMENT_ENABLED: "",
+      }).contactEnrichmentEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        CONTACT_ENRICHMENT_ENABLED: "1",
+      }).contactEnrichmentEnabled,
+    ).toBe(true);
+  });
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects non-literal contact enrichment gate %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          CONTACT_ENRICHMENT_ENABLED: value,
+        }),
+      ).toThrow(/CONTACT_ENRICHMENT_ENABLED/u);
+    },
+  );
   it.each([undefined, ""])(
     "leaves absent/blank key %j unconfigured",
     (value) => {

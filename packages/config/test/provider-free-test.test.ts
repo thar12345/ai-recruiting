@@ -34,6 +34,7 @@ describe("provider-free test environment", () => {
       A4_STRATEGY_GENERATION_AI_ENABLED: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       SENDING_RELEASE_ENABLED: "",
+      CONTACT_ENRICHMENT_ENABLED: "",
       A5_SOURCING_SEARCH_ENABLED: "",
       A5_CANDIDATE_SCORING_AI_ENABLED: "",
       A5_STRATEGY_EXPANSION_AI_ENABLED: "",
@@ -48,6 +49,7 @@ describe("provider-free test environment", () => {
       A4_STRATEGY_GENERATION_AI_ENABLED: "1",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
       SENDING_RELEASE_ENABLED: "1",
+      CONTACT_ENRICHMENT_ENABLED: "1",
       A5_SOURCING_SEARCH_ENABLED: "1",
       A5_CANDIDATE_SCORING_AI_ENABLED: "1",
       A5_STRATEGY_EXPANSION_AI_ENABLED: "1",
@@ -70,6 +72,7 @@ describe("provider-free test environment", () => {
     expect(parsed.a4StrategyGenerationAiEnabled).toBe(false);
     expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
     expect(parsed.sendingReleaseEnabled).toBe(false);
+    expect(parsed.contactEnrichmentEnabled).toBe(false);
     expect(parsed.a5SourcingSearchEnabled).toBe(false);
     expect(parsed.a5CandidateScoringAiEnabled).toBe(false);
     expect(parsed.a5StrategyExpansionAiEnabled).toBe(false);

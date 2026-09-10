@@ -19,6 +19,7 @@ describe("workflows readiness environment", () => {
       appVersion: "0123456789abcdef0123456789abcdef01234567",
       databaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       healthcheckToken: hostedWorkflowsEnv.HEALTHCHECK_TOKEN,
+      contactEnrichmentEnabled: false,
       sendingReleaseEnabled: false,
       snd06InactiveCampaignEnabled: false,
     });
@@ -88,6 +89,23 @@ describe("workflows readiness environment", () => {
           SENDING_RELEASE_ENABLED: value,
         }),
       ).toThrow(/SENDING_RELEASE_ENABLED/);
+    }
+  });
+
+  it("reports only an exact contact-enrichment capability enablement", () => {
+    expect(
+      parseWorkflowsReadinessEnv({
+        ...hostedWorkflowsEnv,
+        CONTACT_ENRICHMENT_ENABLED: "1",
+      }).contactEnrichmentEnabled,
+    ).toBe(true);
+    for (const value of ["0", "true", " 1", "1 "]) {
+      expect(() =>
+        parseWorkflowsReadinessEnv({
+          ...hostedWorkflowsEnv,
+          CONTACT_ENRICHMENT_ENABLED: value,
+        }),
+      ).toThrow(/CONTACT_ENRICHMENT_ENABLED/);
     }
   });
 });

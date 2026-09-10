@@ -112,6 +112,7 @@ exposing an error.
 | `A4_STRATEGY_GENERATION_AI_ENABLED`      | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off                                            | workflows                |
 | `A4_STRATEGY_AGENT_AI_ENABLED`           | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off                                                | workflows                |
 | `SENDING_RELEASE_ENABLED`                | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off                                          | workflows                |
+| `CONTACT_ENRICHMENT_ENABLED`             | exact `1` selects paid member enrichment only with `CRUSTDATA_API_KEY`; absent/blank leaves key-only discovery available                          | workflows                |
 | `FEATURE_CLAY_FALLBACK`                  | `false` until measured activation decision                                                                                                        | workflows                |
 | `FEATURE_HEYREACH_REPLY_SEND`            | `false` until provider gate passes                                                                                                                | workflows                |
 | `A5_CANDIDATE_SCORING_AI_ENABLED`        | exact `1` selects the A5 scorer only when the shared key is also present; absent/blank defaults off                                               | workflows                |
@@ -147,6 +148,7 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 | `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                          |
 | `OPENAI_API_KEY`                     | shared workflows-only Brain, Strategy, campaign-copy, scoring, and expansion credential     |
 | `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery, sourcing Search, and contact-enrichment credential |
+| `CONTACT_ENRICHMENT_ENABLED`         | nonsecret exact-`1`, default-off gate for paid member enrichment                            |
 | `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                           |
 | `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                |
 | `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key           |
@@ -229,15 +231,17 @@ prompt, and makes no provider request.
 `CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
 projection as `crustDataApiKey`; it is excluded from web and browser projections.
 The Contact Enrichment composition selects unavailable discovery and enrichment
-ports without it. With it, the scheduled reconcile worker may perform at most
-two GETs for permissions and credits under one ten-second deadline, and admitted
-publication work may perform the bounded paid contact request. Explicit access
+ports without it. With the key alone, the scheduled reconcile worker may perform
+at most two GETs for permissions and credits under one ten-second deadline while
+the paid member port stays unavailable. Exact-`1`
+`CONTACT_ENRICHMENT_ENABLED` plus the key selects that paid port; admitted
+publication work may then perform the bounded contact request. Explicit access
 to the endpoint and both personal-email leaves is required; unknown credits
 remain unknown, and partial evidence never permits paid work. A positive
 discovery charge returns `provider_discovery_billed` and persists the billing
 stop before another cadence. Staging and production workflows forward the
-optional secret only to the workflows deployable; this repository sets no
-hosted value. Local/CI provider-free commands explicitly blank the key,
+optional secret and nonsecret execution gate only to the workflows deployable;
+this repository sets no hosted value. Local/CI provider-free commands explicitly blank the key,
 including when inherited or present in Next.js local files. Hosted placeholder
 values are rejected by configuration validation. Entitlement and approved live
 proof remain the separate [Crust release gate](./plans/outreach/operator-inputs.md).
@@ -348,6 +352,7 @@ enter their output or artifacts.
 | `INNGEST_API_KEY`                          | environment-scoped release-only sync/invoke/read API credential                   |
 | `OPENAI_API_KEY`                           | optional workflows-only Role/Company Brain credential; absence fails safely       |
 | `CRUSTDATA_API_KEY`                        | optional workflows-only Contact Enrichment credential; absence fails safely       |
+| `CONTACT_ENRICHMENT_ENABLED`               | exact `1` enables paid member enrichment only with the Crust key                  |
 | `INSTANTLY_API_KEY`                        | optional workflow runtime Instantly credential; absent until the key is issued    |
 | `SND06_INACTIVE_CAMPAIGN_ENABLED`          | environment variable; exact `1` enables SND-06 only when the Instantly key exists |
 | `INSTANTLY_WEBHOOK_SECRET`                 | optional paired Instantly intake bearer; absent until the API key is issued       |

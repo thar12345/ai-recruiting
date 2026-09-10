@@ -12,10 +12,11 @@ import {
 
 /** Configuration selects a port only; every actual call still requires M4 admission. */
 export function createEnrichmentMemberProvider(
-  config: Pick<WorkflowsConfig, "crustDataApiKey">,
+  config: Pick<WorkflowsConfig, "contactEnrichmentEnabled" | "crustDataApiKey">,
   options: Omit<CrustContactEnrichmentOptions, "apiKey">,
 ): ContactEnrichmentPort {
-  if (config.crustDataApiKey === undefined) return unavailableContactEnrichment;
+  if (!config.contactEnrichmentEnabled || config.crustDataApiKey === undefined)
+    return unavailableContactEnrichment;
   return createCrustContactEnrichment({
     ...options,
     apiKey: config.crustDataApiKey,
