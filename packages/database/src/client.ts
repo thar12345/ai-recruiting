@@ -35,6 +35,7 @@ import type {
   OutreachSendingPort,
   OperatorAlertPort,
   OutboundEvidenceAcknowledgementPort,
+  ProvisionalSendPort,
   OutboxDispatchPort,
   ProviderIdempotencyPort,
   ProvisioningStore,
@@ -140,6 +141,7 @@ import {
   createSendingOutboundEvidenceRepository,
   type SendingOutboundEvidenceMaintenanceStore,
 } from "./sending-outbound-evidence-repository.ts";
+import { createSendingProvisionalSendRepository } from "./sending-provisional-send-repository.ts";
 import { createSendingWebhookStateRepository } from "./sending-webhook-state-repository.ts";
 import {
   createSendingWebhookRepository,
@@ -255,6 +257,7 @@ export interface Database
     SendingWebhookMaintenanceStore,
     SendingHistoryCursorStore,
     SendingMailHistoryStore,
+    ProvisionalSendPort,
     SendingWebhookSubscriptionStore,
     SendingWebhookDeliveryHealthStore,
     OutboundEvidenceAcknowledgementPort,
@@ -577,6 +580,9 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingOutboundEvidence = createSendingOutboundEvidenceRepository(
+    executeMemberAccessQuery,
+  );
+  const sendingProvisionalSends = createSendingProvisionalSendRepository(
     executeMemberAccessQuery,
   );
   const sendingReplies = createSendingReplyRepository(executeMemberAccessQuery);
@@ -1293,6 +1299,13 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingOutboundEvidence.acknowledgeEvidence(...arguments_);
+    },
+    listRelevant: async (
+      ...arguments_: Parameters<ProvisionalSendPort["listRelevant"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingProvisionalSends.listRelevant(...arguments_);
     },
     redactExpiredSendingOutboundEvidence: async (
       ...arguments_: Parameters<

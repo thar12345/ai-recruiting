@@ -108,6 +108,11 @@ export {
   type SendingOutboundEvidenceQueryExecutor,
 } from "./sending-outbound-evidence-repository.ts";
 export {
+  createSendingProvisionalSendRepository,
+  SendingProvisionalSendRepositoryError,
+  type SendingProvisionalSendQueryExecutor,
+} from "./sending-provisional-send-repository.ts";
+export {
   createSendingReplyRepository,
   type SendingReplyQueryExecutor,
   type SendingReplyStore,

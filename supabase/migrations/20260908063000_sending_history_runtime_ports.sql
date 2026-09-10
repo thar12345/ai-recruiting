@@ -471,7 +471,10 @@ begin
     or p_disposition not in ('attributed', 'unresolved')
     or (p_disposition = 'attributed' and (
       pg_catalog.cardinality(normalized_observation_ids) <> 1
-      or p_reason_code is not null))
+      or p_reason_code is not null
+      or p_body_text is null
+      or p_provider_campaign_external_id is null
+      or p_provider_step is null))
     or (p_disposition = 'unresolved' and (
       p_reason_code is null or p_reason_code !~ '^[a-z][a-z0-9_]{0,119}$')) then
     raise exception using errcode = '22023',
@@ -519,11 +522,93 @@ begin
       on delivery.sending_observation_id = observation.id
       and delivery.status = 'sent'
     inner join app.messages as message on message.id = delivery.message_id
+    inner join app.sequence_step_executions as execution
+      on execution.id = observation.sequence_step_execution_id
+      and execution.message_id = message.id
+      and execution.sequence_enrollment_id = observation.sequence_enrollment_id
+      and execution.campaign_version_id = observation.campaign_version_id
+      and execution.status = 'sent'
+    inner join app.sequence_enrollments as enrollment
+      on enrollment.id = execution.sequence_enrollment_id
+      and enrollment.provider_connection_id = observation.provider_connection_id
+      and enrollment.sending_inbox_id = message.sender_sending_inbox_id
+    inner join app.campaign_memberships as membership
+      on membership.id = enrollment.campaign_membership_id
+      and membership.candidacy_id = enrollment.candidacy_id
+      and membership.person_id = enrollment.person_id
+      and membership.campaign_version_id = execution.campaign_version_id
+    inner join app.sending_address_ownership as ownership
+      on ownership.sequence_enrollment_id = enrollment.id
+      and ownership.sending_inbox_id = enrollment.sending_inbox_id
+      and ownership.normalized_email = normalized_recipient
+    inner join app.provider_campaigns as provider_campaign
+      on provider_campaign.id = ownership.provider_campaign_id
+      and provider_campaign.campaign_id = membership.campaign_id
+      and provider_campaign.role_id = membership.role_id
+      and provider_campaign.company_id = enrollment.company_id
+      and provider_campaign.sending_inbox_id = enrollment.sending_inbox_id
+      and provider_campaign.provider_connection_id = observation.provider_connection_id
+    inner join app.provider_object_mappings as campaign_mapping
+      on campaign_mapping.id = provider_campaign.provider_mapping_id
+      and campaign_mapping.provider_connection_id = observation.provider_connection_id
+      and campaign_mapping.object_type = 'campaign'
+      and campaign_mapping.internal_type = 'provider_campaign'
+      and campaign_mapping.internal_id = provider_campaign.id
+      and campaign_mapping.deleted_at is null
+    inner join app.sending_inboxes as inbox
+      on inbox.id = enrollment.sending_inbox_id
+      and inbox.company_id = enrollment.company_id
+    inner join app.send_release_batch_members as release_member
+      on release_member.sequence_enrollment_id = enrollment.id
+      and release_member.release_batch_id = enrollment.release_batch_id
+      and release_member.sending_inbox_id = enrollment.sending_inbox_id
+      and release_member.normalized_email = normalized_recipient
+    inner join app.send_release_batches as release_batch
+      on release_batch.id = release_member.release_batch_id
+      and release_batch.provider_campaign_id = provider_campaign.id
+      and release_batch.campaign_id = membership.campaign_id
+      and release_batch.campaign_version_id = execution.campaign_version_id
+      and release_batch.sending_inbox_id = enrollment.sending_inbox_id
+    inner join app.provider_campaign_serializations as serialization
+      on serialization.id = release_batch.serialization_id
+      and serialization.provider_campaign_id = provider_campaign.id
+      and serialization.source_version_id = execution.campaign_version_id
+    cross join lateral pg_catalog.jsonb_array_elements(
+      serialization.step_mapping_json) as step_mapping
     where observation.id = normalized_observation_ids[1]
       and observation.provider_connection_id = p_provider_connection_id
       and observation.campaign_version_id is not null
       and observation.sequence_step_execution_id is not null
-      and message.external_message_id = p_external_message_id) then
+      and observation.association_state = 'attributed'
+      and observation.application_state = 'applied'
+      and observation.kind = 'send'
+      and observation.occurred_at = p_occurred_at
+      and observation.observed_provider_campaign_external_id = normalized_campaign
+      and observation.observed_mailbox_address = normalized_mailbox
+      and observation.observed_lead_email = normalized_recipient
+      and message.direction = 'outbound'
+      and message.channel = 'email'
+      and message.provider_connection_id = p_provider_connection_id
+      and message.external_message_id = p_external_message_id
+      and message.subject is not distinct from p_subject
+      and message.body_text = p_body_text
+      and message.occurred_at = p_occurred_at
+      and message.sent_at = p_occurred_at
+      and private.normalize_email(inbox.email::text) = normalized_mailbox
+      and pg_catalog.lower(campaign_mapping.external_id) = normalized_campaign
+      and step_mapping ?& array['body','providerStep','sourceStepId','sourcePosition','subject']
+      and step_mapping ->> 'sourceStepId' = execution.campaign_step_id::text
+      and step_mapping ->> 'sourcePosition' = (
+        select step.position::text from app.campaign_steps as step
+        where step.id = execution.campaign_step_id
+          and step.campaign_version_id = execution.campaign_version_id)
+      and step_mapping ->> 'providerStep' = p_provider_step
+      and pg_catalog.replace(step_mapping ->> 'subject','{{firstName}}',
+        coalesce(release_member.frozen_first_name,'')) = p_subject
+      and pg_catalog.replace(step_mapping ->> 'body','{{firstName}}',
+        pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(
+          coalesce(release_member.frozen_first_name,''),'&','&amp;'),'<','&lt;'),'>','&gt;'))
+        = p_body_text) then
     return query select 'failed'::text;
     return;
   end if;
@@ -541,6 +626,283 @@ begin
     p_disposition, pg_catalog.to_jsonb(normalized_observation_ids), p_reason_code,
     evidence_digest, p_acknowledged_at, p_acknowledged_at + interval '90 days');
   return query select 'acknowledged'::text;
+end
+$function$;
+
+-- Resolve one bounded outbound page against provisional send observations. The
+-- input and output are JSON only because one provider page is a heterogeneous
+-- set; neither value is persisted or exposed outside the worker-only function.
+create function private.list_relevant_provisional_sends(
+  p_provider_connection_id uuid,
+  p_evidence jsonb,
+  p_max_candidates_per_evidence integer,
+  p_max_attribution_candidates integer,
+  p_occurrence_tolerance_ms bigint)
+returns table (value jsonb)
+language plpgsql stable security definer set search_path = '' as $function$
+declare
+  evidence_item jsonb;
+  evidence_ordinal bigint;
+  resource_id text;
+  external_message_id text;
+  campaign_external_id text;
+  mailbox_address text;
+  recipient_address text;
+  occurred_at_value timestamptz;
+  matched_ids uuid[];
+  matched_count integer;
+  observation_row jsonb;
+  attribution_candidates jsonb;
+  attribution_count integer;
+  consumed_row record;
+begin
+  if p_provider_connection_id is null
+    or pg_catalog.jsonb_typeof(p_evidence) is distinct from 'array'
+    or pg_catalog.jsonb_array_length(p_evidence) > 50
+    or p_max_candidates_per_evidence is distinct from 8
+    or p_max_attribution_candidates is distinct from 50
+    or p_occurrence_tolerance_ms is distinct from 60000
+    or not exists (
+      select 1 from app.provider_connections as connection
+      where connection.id = p_provider_connection_id
+        and connection.provider = 'instantly' and connection.revoked_at is null)
+  then
+    raise exception using errcode = '22023',
+      message = 'Provisional send lookup input is invalid.';
+  end if;
+
+  if (select pg_catalog.count(distinct item ->> 'providerResourceId')
+      from pg_catalog.jsonb_array_elements(p_evidence) as item)
+      <> pg_catalog.jsonb_array_length(p_evidence) then
+    raise exception using errcode = '22023',
+      message = 'Provisional send lookup input is invalid.';
+  end if;
+
+  for evidence_item, evidence_ordinal in
+    select item, ordinal
+    from pg_catalog.jsonb_array_elements(p_evidence) with ordinality as supplied(item, ordinal)
+    order by ordinal
+  loop
+    if pg_catalog.jsonb_typeof(evidence_item) is distinct from 'object'
+      or (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(evidence_item)) <> 6
+      or exists (select 1 from pg_catalog.jsonb_object_keys(evidence_item) as key
+        where key not in ('providerResourceId','externalMessageId','providerCampaignId',
+          'mailboxAddress','recipientAddress','occurredAt'))
+      or evidence_item ->> 'providerResourceId' is null
+      or evidence_item ->> 'externalMessageId' is null
+      or evidence_item ->> 'mailboxAddress' is null
+      or evidence_item ->> 'recipientAddress' is null
+      or evidence_item ->> 'occurredAt' is null then
+      raise exception using errcode = '22023',
+        message = 'Provisional send lookup input is invalid.';
+    end if;
+
+    resource_id := evidence_item ->> 'providerResourceId';
+    external_message_id := evidence_item ->> 'externalMessageId';
+    campaign_external_id := case when evidence_item ->> 'providerCampaignId' is null
+      then null else pg_catalog.lower(pg_catalog.btrim(
+        evidence_item ->> 'providerCampaignId')) end;
+    mailbox_address := private.normalize_email(evidence_item ->> 'mailboxAddress');
+    recipient_address := private.normalize_email(evidence_item ->> 'recipientAddress');
+    begin
+      occurred_at_value := (evidence_item ->> 'occurredAt')::timestamptz;
+    exception when others then
+      raise exception using errcode = '22023',
+        message = 'Provisional send lookup input is invalid.';
+    end;
+    if resource_id <> pg_catalog.btrim(resource_id)
+      or pg_catalog.length(resource_id) not between 1 and 500
+      or external_message_id <> pg_catalog.btrim(external_message_id)
+      or pg_catalog.length(external_message_id) not between 1 and 500
+      or (campaign_external_id is not null and (
+        campaign_external_id = '' or pg_catalog.length(campaign_external_id) > 200))
+      or mailbox_address is null or pg_catalog.length(mailbox_address) not between 3 and 320
+      or recipient_address is null or pg_catalog.length(recipient_address) not between 3 and 320
+      or occurred_at_value is null then
+      raise exception using errcode = '22023',
+        message = 'Provisional send lookup input is invalid.';
+    end if;
+
+    -- An attributed acknowledgement is the strongest replay proof. Unresolved
+    -- acknowledgements intentionally remain eligible for later repair.
+    select acknowledgement.external_message_id,
+      acknowledgement.observation_ids ->> 0 as observation_id
+      into consumed_row
+    from app.sending_outbound_evidence_acknowledgements as acknowledgement
+    where acknowledgement.provider_connection_id = p_provider_connection_id
+      and acknowledgement.provider_resource_id = resource_id
+      and acknowledgement.disposition = 'attributed';
+    if found then
+      return query select pg_catalog.jsonb_build_object(
+        'state','already_consumed','providerResourceId',resource_id,
+        'externalMessageId',consumed_row.external_message_id,
+        'observationId',consumed_row.observation_id);
+      continue;
+    end if;
+
+    if campaign_external_id is null then
+      return query select pg_catalog.jsonb_build_object(
+        'state','unobserved','providerResourceId',resource_id);
+      continue;
+    end if;
+
+    -- Every join is part of the attribution scope. An address match cannot
+    -- cross Role, campaign, mailbox, Company, connection or provider mapping.
+    with scoped as (
+      select observation.id, observation.occurred_at,
+        observation.observed_mailbox_address,
+        observation.observed_lead_email,
+        observation.observed_provider_campaign_external_id,
+        enrollment.id as enrollment_id,
+        delivery.message_id,
+        message.external_message_id as bound_external_message_id,
+        member.frozen_first_name, batch.serialization_id
+      from app.sending_observations as observation
+      join app.sequence_enrollments as enrollment
+        on enrollment.id = observation.sequence_enrollment_id
+       and enrollment.provider_connection_id = observation.provider_connection_id
+      join app.campaign_memberships as membership
+        on membership.id = enrollment.campaign_membership_id
+       and membership.candidacy_id = enrollment.candidacy_id
+       and membership.person_id = enrollment.person_id
+      join app.sending_address_ownership as ownership
+        on ownership.sequence_enrollment_id = enrollment.id
+       and ownership.sending_inbox_id = enrollment.sending_inbox_id
+       and ownership.normalized_email = recipient_address
+      join app.provider_campaigns as provider_campaign
+        on provider_campaign.id = ownership.provider_campaign_id
+       and provider_campaign.campaign_id = membership.campaign_id
+       and provider_campaign.role_id = membership.role_id
+       and provider_campaign.company_id = enrollment.company_id
+       and provider_campaign.sending_inbox_id = enrollment.sending_inbox_id
+       and provider_campaign.provider_connection_id = observation.provider_connection_id
+      join app.provider_object_mappings as campaign_mapping
+        on campaign_mapping.id = provider_campaign.provider_mapping_id
+       and campaign_mapping.provider_connection_id = observation.provider_connection_id
+       and campaign_mapping.object_type = 'campaign'
+       and campaign_mapping.internal_type = 'provider_campaign'
+       and campaign_mapping.internal_id = provider_campaign.id
+       and campaign_mapping.deleted_at is null
+      join app.sending_inboxes as inbox
+        on inbox.id = enrollment.sending_inbox_id
+       and inbox.company_id = enrollment.company_id
+      join app.message_delivery_events as delivery
+        on delivery.sending_observation_id = observation.id
+       and delivery.status = 'sent'
+      join app.messages as message
+        on message.id = delivery.message_id
+       and message.direction = 'outbound'
+       and message.channel = 'email'
+       and message.provider_connection_id = observation.provider_connection_id
+       and message.sender_sending_inbox_id = enrollment.sending_inbox_id
+       and message.person_id = enrollment.person_id
+       and message.candidacy_id = enrollment.candidacy_id
+      join app.send_release_batch_members as member
+        on member.sequence_enrollment_id = enrollment.id
+       and member.release_batch_id = enrollment.release_batch_id
+       and member.sending_inbox_id = enrollment.sending_inbox_id
+       and member.normalized_email = recipient_address
+       and member.frozen_first_name is not null
+      join app.send_release_batches as batch
+        on batch.id = member.release_batch_id
+       and batch.provider_campaign_id = provider_campaign.id
+       and batch.campaign_id = membership.campaign_id
+       and batch.campaign_version_id = enrollment.campaign_version_id
+       and batch.sending_inbox_id = enrollment.sending_inbox_id
+      where observation.provider_connection_id = p_provider_connection_id
+        and observation.kind = 'send'
+        and observation.association_state = 'attributed'
+        and observation.application_state = 'applied'
+        and observation.observed_provider_campaign_external_id = campaign_external_id
+        and observation.observed_mailbox_address = mailbox_address
+        and observation.observed_lead_email = recipient_address
+        and private.normalize_email(inbox.email::text) = mailbox_address
+        and pg_catalog.lower(campaign_mapping.external_id) = campaign_external_id
+        and pg_catalog.abs(extract(epoch from
+          (observation.occurred_at - occurred_at_value)) * 1000)
+            <= p_occurrence_tolerance_ms
+      order by observation.occurred_at, observation.id
+      limit p_max_candidates_per_evidence + 1
+    )
+    select pg_catalog.count(*)::integer,
+      coalesce(pg_catalog.array_agg(id order by occurred_at,id),'{}'::uuid[]),
+      (pg_catalog.jsonb_agg(pg_catalog.to_jsonb(scoped)
+        order by occurred_at,id) -> 0)
+      into matched_count, matched_ids, observation_row
+    from scoped;
+
+    if matched_count = 0 then
+      return query select pg_catalog.jsonb_build_object(
+        'state','unobserved','providerResourceId',resource_id);
+      continue;
+    end if;
+    if matched_count > p_max_candidates_per_evidence then
+      return query select pg_catalog.jsonb_build_object(
+        'state','overflow','providerResourceId',resource_id,
+        'matchedCountAtLeast',matched_count);
+      continue;
+    end if;
+    if matched_count > 1 then
+      return query select pg_catalog.jsonb_build_object(
+        'state','ambiguous','providerResourceId',resource_id,
+        'observationIds',pg_catalog.to_jsonb(matched_ids));
+      continue;
+    end if;
+
+    with candidates as (
+      select execution.id, execution.campaign_version_id,
+        execution.scheduled_for, mapping
+      from app.sequence_step_executions as execution
+      join app.provider_campaign_serializations as serialization
+        on serialization.id = (observation_row ->> 'serialization_id')::uuid
+       and serialization.source_version_id = execution.campaign_version_id
+      cross join lateral pg_catalog.jsonb_array_elements(serialization.step_mapping_json)
+        as mapping
+      where execution.sequence_enrollment_id = (observation_row ->> 'enrollment_id')::uuid
+        and mapping ?& array['body','providerStep','sourceStepId','sourcePosition','subject']
+        and mapping ->> 'sourceStepId' = execution.campaign_step_id::text
+        and mapping ->> 'sourcePosition' = (
+          select step.position::text from app.campaign_steps as step
+          where step.id = execution.campaign_step_id
+            and step.campaign_version_id = execution.campaign_version_id)
+        and pg_catalog.length(mapping ->> 'body') <= 100000
+        and pg_catalog.length(mapping ->> 'subject') <= 1000
+        and pg_catalog.length(mapping ->> 'providerStep') between 1 and 100
+      order by execution.scheduled_for, execution.id
+      limit p_max_attribution_candidates + 1
+    )
+    select pg_catalog.count(*)::integer,
+      coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+        'bodyText', pg_catalog.replace(mapping ->> 'body','{{firstName}}',
+          pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(
+            coalesce(observation_row ->> 'frozen_first_name',''),'&','&amp;'),'<','&lt;'),'>','&gt;')),
+        'campaignVersionId', campaign_version_id,
+        'messageId', observation_row ->> 'message_id',
+        'providerStep', mapping ->> 'providerStep',
+        'sequenceStepExecutionId', id,
+        'subject', pg_catalog.replace(mapping ->> 'subject','{{firstName}}',
+          coalesce(observation_row ->> 'frozen_first_name','')))
+        order by scheduled_for, id),'[]'::jsonb)
+      into attribution_count, attribution_candidates
+    from candidates;
+
+    if attribution_count > p_max_attribution_candidates then
+      return query select pg_catalog.jsonb_build_object(
+        'state','overflow','providerResourceId',resource_id,
+        'matchedCountAtLeast',attribution_count);
+      continue;
+    end if;
+    return query select pg_catalog.jsonb_build_object(
+      'state','candidate','providerResourceId',resource_id,'observation',
+      pg_catalog.jsonb_build_object(
+        'attributionCandidates',attribution_candidates,
+        'boundExternalMessageId',observation_row -> 'bound_external_message_id',
+        'mailboxAddress',observation_row -> 'observed_mailbox_address',
+        'observationId',observation_row -> 'id',
+        'occurredAt',observation_row -> 'occurred_at',
+        'providerCampaignId',observation_row -> 'observed_provider_campaign_external_id',
+        'recipientAddress',observation_row -> 'observed_lead_email'));
+  end loop;
 end
 $function$;
 
@@ -582,6 +944,7 @@ revoke all privileges on function private.adopt_sending_webhook_subscription(uui
 revoke all privileges on function private.refresh_sending_webhook_lifecycle(uuid,text,text,text,text,timestamptz) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.merge_sending_webhook_delivery_lag(uuid,text,text,text,boolean,integer,timestamptz,timestamptz) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.acknowledge_sending_outbound_evidence(uuid,text,text,text,text,text,text,text,text,timestamptz,timestamptz,text,uuid[],text,timestamptz) from public, anon, authenticated, provena_web;
+revoke all privileges on function private.list_relevant_provisional_sends(uuid,jsonb,integer,integer,bigint) from public, anon, authenticated, provena_web;
 revoke all privileges on function private.redact_sending_outbound_evidence(integer,timestamptz) from public, anon, authenticated, provena_web;
 grant execute on function private.list_sending_history_resources(text[],integer,timestamptz) to provena_worker;
 grant execute on function private.load_sending_webhook_subscription(uuid) to provena_worker;
@@ -589,9 +952,10 @@ grant execute on function private.adopt_sending_webhook_subscription(uuid,text,t
 grant execute on function private.refresh_sending_webhook_lifecycle(uuid,text,text,text,text,timestamptz) to provena_worker;
 grant execute on function private.merge_sending_webhook_delivery_lag(uuid,text,text,text,boolean,integer,timestamptz,timestamptz) to provena_worker;
 grant execute on function private.acknowledge_sending_outbound_evidence(uuid,text,text,text,text,text,text,text,text,timestamptz,timestamptz,text,uuid[],text,timestamptz) to provena_worker;
+grant execute on function private.list_relevant_provisional_sends(uuid,jsonb,integer,integer,bigint) to provena_worker;
 grant execute on function private.redact_sending_outbound_evidence(integer,timestamptz) to provena_worker;
 
-insert into private.schema_revisions(revision,minimum_runtime_revision,minimum_web_runtime_revision)
+insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
 values('20260908063000','20260908022000',null);
 
 commit;
