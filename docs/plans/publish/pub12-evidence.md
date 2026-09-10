@@ -5,6 +5,12 @@
 **Exact integrated base:** `931947c018f27f0d46ed9e5c4a2d18d731db603b`  
 **Scope:** provider-free local implementation evidence only
 
+The exact PUB-12 delta was subsequently composed without code conflicts onto
+SND-17/SND-19 base `19dfd6a8`. That composition retains SND-17's `073000`
+migration head and web runtime floor. The database results below remain
+attributable to the exact evidence base above; the composition pass used only
+targeted non-database checks and does not relabel them as a post-fan-in run.
+
 This index contains no candidate, Member, provider-account or credential data.
 Synthetic fixtures use generated identifiers and the reviewed fake provider
 ports. Local results do not authorize a hosted deployment, enable a provider or

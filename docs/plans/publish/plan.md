@@ -7,8 +7,8 @@
 | Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json) |
 | Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                      |
 | Target branch            | `main` after recorded predecessors; historical proposed branches below are not current execution evidence                            |
-| Verified repository base | Exact integrated candidate `931947c018f27f0d46ed9e5c4a2d18d731db603b`                                                                |
-| Last verified            | `2026-09-10`; provider-free database, workflow, backup and focused browser acceptance completed                                      |
+| Verified repository base | PUB-12 evidence base `931947c018f27f0d46ed9e5c4a2d18d731db603b`; composed onto SND-17/SND-19 base `19dfd6a8`                         |
+| Last verified            | `2026-09-10`; provider-free acceptance completed at the evidence base and non-database composition checks completed after SND-17/19  |
 | Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                     |
 
 The user approved the reviewed Publish 4, Contact Enrichment 4 and Sending 4.1
@@ -79,11 +79,13 @@ behavior; the [plan lifecycle](../README.md) and
 | Upstream candidate production and a real Triage destination remain outside the completed Publish base        | Root README and sibling plans                                                                                     | Synthetic fixtures remain test support only; PUB-11 renders persisted Sending truth without claiming Triage.   |
 
 Inspection and clean replay at `931947c018f27f0d46ed9e5c4a2d18d731db603b`
-confirm the complete integrated migration chain through `20260908072000`.
-Current schema values are MIN `20260828111059`, MAX `20260908072000`,
-MINIMUM_RUNTIME `20260908022000`, WEB_MIN `20260908070000`, and WORKER_MIN
-`20260908072000`. M9.C4 and the exact export-lineage correction are present;
-this checked state is not hosted deployment evidence.
+confirm the PUB-12 evidence migration chain through `20260908072000`. The
+subsequent SND-17/SND-19 composition base `19dfd6a8` adds
+`20260908073000_campaign_sending_state_read.sql`; its current schema values are
+MIN `20260828111059`, MAX `20260908073000`, MINIMUM_RUNTIME
+`20260908022000`, WEB_MIN `20260908073000`, and WORKER_MIN `20260908072000`.
+M9.C4 and the exact export-lineage correction remain present; this checked
+state is not hosted deployment evidence.
 
 ## Scope and invariants
 
@@ -893,6 +895,7 @@ conversation was compacted.
 | 2026-09-06 | Drafted and document-checked twelve Publish delivery phases; preserved serial M1/M2/M3/M6 ownership and consumer-gated public exposure after main integration                                                                                                                                    | Drafting-stage next action: reconcile Linear IDs and integrated review; implementation unstarted.             |
 | 2026-09-10 | Implemented PUB-11 on `feat/pub11-sending-member-binding` from accepted SND16 `58c96eb`: strict same-snapshot facet binding, truthful states/action matrix, and provider-free production-route acceptance at 320px/200%                                                                          | Independent review and integration; PUB-12 still owns the combined release proof.                             |
 | 2026-09-10 | Implemented PUB-12's remaining provider-free recovery proof from exact integrated base `931947c0`: actual stale-generation Retry lineage, genuine committed-but-unanswered export recovery, immutable bytes/history, predecessor pgTAP/runtime/backup and focused browser accessibility evidence | Independent review, pinned-runtime CI, fresh computer-use walkthrough and root operational acceptance remain. |
+| 2026-09-10 | Composed the exact PUB-12 delta onto SND-17/SND-19 base `19dfd6a8`; retained SND-17's `073000` migration head/web floor and reran targeted non-database checks                                                                                                                                   | Re-run the database evidence after serialized fan-in; no database lease was used for composition.             |
 
 Integrated review is complete and the finalized Linear issues are indexed below.
 Record executable bases, owners and resource leases before assigning each phase.
