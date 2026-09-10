@@ -145,7 +145,7 @@ describe("Resume Member sequence handoff", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(action).toHaveBeenCalledOnce());
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    expect(await screen.findByRole("alert")).toHaveTextContent(
       "Another hold still prevents this candidate from sending.",
     );
   });

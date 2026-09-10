@@ -11,7 +11,10 @@ import {
   type EditStrategyResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
-import { strategyDirectEditV1Schema } from "@provena/contracts";
+import {
+  strategyDirectEditV1Schema,
+  strategyDirectEditV2Schema,
+} from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -149,7 +152,9 @@ export async function editStrategyAction(
   } catch {
     return editFailed("invalid", correlationId);
   }
-  const edit = strategyDirectEditV1Schema.safeParse(decoded);
+  const legacyEdit = strategyDirectEditV1Schema.safeParse(decoded);
+  const currentEdit = strategyDirectEditV2Schema.safeParse(decoded);
+  const edit = legacyEdit.success ? legacyEdit : currentEdit;
   if (!edit.success) return editFailed("invalid", correlationId);
 
   let result: EditStrategyResult;

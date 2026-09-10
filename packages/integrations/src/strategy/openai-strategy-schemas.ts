@@ -1,3 +1,9 @@
+import {
+  strategyExpansionSourceKinds,
+  strategyExpansionWarningCodes,
+  strategyFeedbackReviewWarningCodes,
+} from "@provena/domain";
+
 type JsonSchema = Record<string, unknown>;
 
 function reference(name: string): JsonSchema {
@@ -48,6 +54,7 @@ const literalDefinition = {
   type: "string",
 };
 const schemaVersionDefinition = { enum: [1], type: "integer" };
+const filtersSchemaVersionV2Definition = { enum: [2], type: "integer" };
 const contentBlockDefinition = {
   enum: ["filters", "criteria"],
   type: "string",
@@ -57,6 +64,7 @@ const checksumSchema = reference("checksum");
 const sourceKeySchema = reference("source_key");
 const literalSchema = reference("literal");
 const schemaVersion = reference("schema_version");
+const filtersSchemaVersionV2 = reference("filters_schema_version_v2");
 const contentBlock = reference("content_block");
 
 const textFields = [
@@ -87,6 +95,10 @@ const setFields = [
   "person_city",
 ];
 const employmentTitleFields = ["current_title", "past_title", "any_title"];
+const employmentTextFieldsV2 = [
+  ...employmentTitleFields,
+  "current_role_description",
+];
 const employmentSetFields = [
   "current_title",
   "past_title",
@@ -183,6 +195,13 @@ const employmentLeaf = union(
   tenureLeaf,
   booleanLeaf,
 );
+const employmentLeafV2 = union(
+  textLeaf(employmentTextFieldsV2),
+  setLeaf(employmentSetFields),
+  integerBoundLeaf,
+  tenureLeaf,
+  booleanLeaf,
+);
 
 function employmentPredicate(level: number): JsonSchema {
   const children =
@@ -257,6 +276,15 @@ const filters = strictObject({
   root: reference("document_group_4"),
   schemaVersion,
 });
+const filtersV2 = strictObject({
+  hardConstraints: {
+    items: union(reference("filter_leaf"), reference("same_employment_hard")),
+    maxItems: 20,
+    type: "array",
+  },
+  root: reference("document_group_4"),
+  schemaVersion: filtersSchemaVersionV2,
+});
 function weightedCriterion(
   effect: "positive" | "penalty",
   magnitude: 1 | 2 | 3,
@@ -311,6 +339,10 @@ const criteria = strictObject({
   schemaVersion,
 });
 const content = strictObject({
+  criteria: reference("criteria"),
+  filters: reference("filters"),
+});
+const contentV2 = strictObject({
   criteria: reference("criteria"),
   filters: reference("filters"),
 });
@@ -432,10 +464,33 @@ const sharedDefinitions = {
   source_key: sourceKeyDefinition,
 };
 
+const sharedDefinitionsV2 = {
+  ...sharedDefinitions,
+  content: contentV2,
+  employment_leaf: employmentLeafV2,
+  filters: filtersV2,
+  filters_schema_version_v2: filtersSchemaVersionV2Definition,
+};
+
 /** Compact strict schema persisted with the reviewed Strategy prompt. */
 export const strategyGenerationOpenAIJsonSchema: Readonly<JsonSchema> =
   deepFreezeSchema({
     $defs: { ...sharedDefinitions, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Legacy Filters V1 generation schema retained for in-flight V6 jobs. */
+export const strategyGenerationOpenAIJsonSchemaV1 =
+  strategyGenerationOpenAIJsonSchema;
+
+/** Filters V2 generation schema used by the inactive Strategy V7 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV2: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV2, checksum: checksumDefinition },
     ...strictObject({
       content: reference("content"),
       grounding: generationGrounding,
@@ -502,5 +557,137 @@ export const strategyAgentOpenAIJsonSchema: Readonly<JsonSchema> =
           sources: reference("agent_sources"),
         }),
       ),
+    }),
+  });
+
+/** Legacy Filters V1 agent schema retained for in-flight V2 jobs. */
+export const strategyAgentOpenAIJsonSchemaV1 = strategyAgentOpenAIJsonSchema;
+
+/** Filters V2 agent schema used by the inactive Strategy-agent V3 prompt. */
+export const strategyAgentOpenAIJsonSchemaV2: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV2,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...strictObject({
+      result: union(
+        strictObject({
+          kind: { enum: ["grounded_explanation"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: { type: "null" },
+          schemaVersion,
+          sources: reference("agent_sources"),
+        }),
+        strictObject({
+          kind: { enum: ["pushback_warning"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: nullable(reference("proposal")),
+          schemaVersion,
+          sources: reference("agent_sources"),
+          warningCode: { enum: ["brain_contradiction"], type: "string" },
+        }),
+        strictObject({
+          kind: { enum: ["out_of_scope_refusal"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: { type: "null" },
+          schemaVersion,
+          sources: {
+            items: reference("agent_source"),
+            maxItems: 0,
+            type: "array",
+          },
+          topic: {
+            enum: [
+              "rejection_diagnosis",
+              "feedback_corpus_analysis",
+              "pipeline_performance",
+              "candidate_or_sourcing_execution",
+              "outreach_or_messaging",
+              "unrelated",
+            ],
+            type: "string",
+          },
+        }),
+        strictObject({
+          kind: { enum: ["proposed_change"], type: "string" },
+          message: reference("assistant_message"),
+          proposal: reference("proposal"),
+          schemaVersion,
+          sources: reference("agent_sources"),
+        }),
+      ),
+    }),
+  });
+
+/** A5 proposals share the already-reviewed compact Filters V2 wire grammar. */
+export const strategyExpansionOpenAIJsonSchema: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV2,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceReferences: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: strictObject({
+          sourceKey: { type: "string" },
+          sourceKind: {
+            type: "string",
+            enum: [...strategyExpansionSourceKinds],
+          },
+        }),
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: { type: "string", enum: [...strategyExpansionWarningCodes] },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+export const strategyFeedbackReviewOpenAIJsonSchema: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV2,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceFeedbackEventIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string", format: "uuid" },
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: {
+            type: "string",
+            enum: [...strategyFeedbackReviewWarningCodes],
+          },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
     }),
   });

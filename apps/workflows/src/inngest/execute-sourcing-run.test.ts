@@ -1,0 +1,601 @@
+// @vitest-environment node
+
+import { InngestTestEngine } from "@inngest/test";
+import { Inngest } from "inngest";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  unavailableProfessionalSearch,
+  type ProfessionalSearchPort,
+  type ProfessionalSearchRequest,
+} from "@provena/application";
+import { sourcingProfessionalSearchProjectionV1 } from "@provena/contracts";
+import { testUuid } from "@provena/testkit";
+
+import {
+  createExecuteSourcingRun,
+  fanOutPersistedSourcingEvaluations,
+  type SourcingRunExecutionStore,
+  unavailableSourcingExecutionFailure,
+} from "./execute-sourcing-run";
+
+const event = Object.freeze({
+  data: Object.freeze({
+    candidacyId: null,
+    causationId: null,
+    companyId: testUuid(1),
+    correlationId: testUuid(2),
+    outboxEventId: testUuid(3),
+    recordId: testUuid(4),
+    roleId: testUuid(5),
+    schemaVersion: 1 as const,
+  }),
+  name: "provena/sourcing-run.execute.requested.v1" as const,
+});
+
+const request: ProfessionalSearchRequest = {
+  fields: [...sourcingProfessionalSearchProjectionV1],
+  filters: {
+    conditions: [
+      {
+        conditions: [
+          {
+            field: "basic_profile.location.country" as const,
+            type: "in" as const,
+            value: ["Canada"],
+          },
+        ],
+        op: "and" as const,
+      },
+    ],
+    op: "and" as const,
+  },
+  limit: 120,
+  sorts: [
+    {
+      field: "crustdata_person_id" as const,
+      order: "asc" as const,
+    },
+  ],
+};
+
+function store(
+  overrides: Partial<SourcingRunExecutionStore> = {},
+): SourcingRunExecutionStore {
+  return {
+    registerSourcingRunWorkflow: vi.fn(async () => ({
+      completionRevision: 1,
+      generation: 1,
+      outcome: "registered" as const,
+    })),
+    reserveSourcingSearchAttempt: vi.fn(async () => ({
+      attemptNumber: 1,
+      fence: {
+        attemptId: testUuid(6),
+        claimToken: "test-claim-token-00000001",
+        expectedGeneration: 1,
+        jobRunId: testUuid(7),
+        permitId: testUuid(8),
+        runId: event.data.recordId,
+      },
+      leaseExpiresAt: "2099-01-01T00:10:00.000Z",
+      maxCreditsMilli: 3_600,
+      outcome: "reserved" as const,
+      request,
+      requestHash: "a".repeat(64),
+    })),
+    markSourcingSearchAttemptCalling: vi.fn(async () => ({
+      outcome: "calling" as const,
+    })),
+    settleSourcingSearchAttempt: vi.fn(async () => ({
+      acceptedCount: 120,
+      outcome: "receipt_stored" as const,
+      quarantinedCount: 0,
+    })),
+    loadSourcingSearchReceipt: vi.fn(async () => ({
+      ingestedCount: 0,
+      nextOrdinal: 0,
+      outcome: "ready" as const,
+      quarantinedCount: 0,
+      returnedCount: 120,
+    })),
+    ingestSourcingSearchReceiptChunk: vi
+      .fn()
+      .mockResolvedValueOnce({
+        ingestedCount: 50,
+        nextOrdinal: 50,
+        outcome: "advanced" as const,
+        quarantinedCount: 0,
+        returnedCount: 120,
+      })
+      .mockResolvedValueOnce({
+        ingestedCount: 100,
+        nextOrdinal: 100,
+        outcome: "advanced" as const,
+        quarantinedCount: 0,
+        returnedCount: 120,
+      })
+      .mockResolvedValue({
+        ingestedCount: 119,
+        nextOrdinal: 120,
+        outcome: "completed" as const,
+        quarantinedCount: 1,
+        returnedCount: 120,
+      }),
+    surfaceSourcingRunResults: vi.fn(async () => ({
+      advancedCount: 20,
+      eligibleCount: 80,
+      evaluationWorkCount: 80,
+      excludedCount: 40,
+      outcome: "completed" as const,
+      remainingCount: 0,
+      schemaVersion: 1 as const,
+      sourcingRunId: event.data.recordId,
+    })),
+    loadSourcingEvaluationDeliveryPage: vi.fn(async () => ({
+      completionRevision: 1,
+      deliveries: [],
+      nextWorkItemId: null,
+      outcome: "ready" as const,
+    })),
+    reserveSourcingEvaluationDelivery: vi.fn(async (target) => ({
+      outcome: "reserved" as const,
+      reservation: target,
+    })),
+    acknowledgeSourcingEvaluationDelivery: vi.fn(async () => ({
+      outcome: "acknowledged" as const,
+    })),
+    markSourcingEvaluationDeliveryFailed: vi.fn(async () => ({
+      outcome: "dead_lettered" as const,
+    })),
+    reconcileSourcingRun: vi.fn(async () => ({
+      completionRevision: 1,
+      countsChecksum: null,
+      outcome: "reconciled" as const,
+      status: "evaluating" as const,
+    })),
+    ...overrides,
+  };
+}
+
+function provider(privateSentinel = "private-request-id-never-crosses") {
+  return {
+    provider: "crust" as const,
+    search: vi.fn(async () => ({
+      dispatched: true as const,
+      metadata: {
+        creditsUsedMilli: 4_000,
+        privateRequestId: privateSentinel,
+        rateRemaining: 17,
+        retryAfterMs: null,
+      },
+      outcome: "accepted" as const,
+      value: {
+        cursorState: "more_available" as const,
+        nextCursor: "private-cursor-never-crosses",
+        profiles: Array.from({ length: 120 }, (_, index) => ({
+          crustdata_person_id: index + 1,
+          email: "unsolicited@example.test",
+        })),
+        responseBytes: 12_000,
+        responseChecksum: "b".repeat(64),
+        totalCount: 900,
+      },
+    })),
+  } satisfies ProfessionalSearchPort;
+}
+
+function workflow(
+  executionStore: SourcingRunExecutionStore,
+  professionalSearch: ProfessionalSearchPort,
+) {
+  return createExecuteSourcingRun(
+    new Inngest({ id: "sourcing-run-test", isDev: true }),
+    executionStore,
+    professionalSearch,
+    { now: () => new Date("2099-01-01T00:00:00.000Z") },
+  );
+}
+
+describe("sourcing Run executor", () => {
+  it("dispatches once and ingests only the durable receipt in 50-row chunks", async () => {
+    const executionStore = store();
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      advancedCount: 20,
+      eligibleCount: 80,
+      evaluationWorkCount: 80,
+      evaluationDeliveryCount: 0,
+      evaluationDeliveries: {
+        accepted: 0,
+        acceptedAckUnknown: 0,
+        acknowledged: 0,
+        stale: 0,
+        terminal: 0,
+        unavailable: 0,
+      },
+      excludedCount: 40,
+      ingestedCount: 119,
+      outcome: "completed",
+      quarantinedCount: 1,
+      remainingCount: 0,
+      returnedCount: 120,
+      runId: event.data.recordId,
+      runState: "evaluating",
+    });
+    expect(professionalSearch.search).toHaveBeenCalledTimes(1);
+    expect(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).toHaveBeenCalledTimes(3);
+    expect(
+      vi.mocked(executionStore.ingestSourcingSearchReceiptChunk).mock.calls,
+    ).toEqual([
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+    ]);
+    const serializedStepOutputs = JSON.stringify(
+      Object.fromEntries(
+        await Promise.all(
+          Object.entries(result.state).map(async ([name, output]) => [
+            name,
+            await output,
+          ]),
+        ),
+      ),
+    );
+    expect(
+      JSON.stringify({
+        error: result.error ?? null,
+        result: result.result,
+        stepOutputs: serializedStepOutputs,
+      }),
+    ).not.toMatch(
+      /private-request-id-never-crosses|private-cursor-never-crosses|unsolicited@example\.test/,
+    );
+    expect(workflow(executionStore, professionalSearch).opts).toMatchObject({
+      concurrency: [{ limit: 4 }, { key: "event.data.roleId", limit: 1 }],
+      retries: 5,
+    });
+  });
+
+  it("reloads a committed receipt after lost acknowledgement without dispatching again", async () => {
+    const executionStore = store({
+      reserveSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "already_reserved" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        ingestedCount: 118,
+        nextOrdinal: 120,
+        outcome: "completed" as const,
+        quarantinedCount: 2,
+        returnedCount: 120,
+      })),
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      advancedCount: 20,
+      eligibleCount: 80,
+      evaluationWorkCount: 80,
+      evaluationDeliveryCount: 0,
+      evaluationDeliveries: {
+        accepted: 0,
+        acceptedAckUnknown: 0,
+        acknowledged: 0,
+        stale: 0,
+        terminal: 0,
+        unavailable: 0,
+      },
+      excludedCount: 40,
+      ingestedCount: 118,
+      outcome: "completed",
+      quarantinedCount: 2,
+      remainingCount: 0,
+      returnedCount: 120,
+      runId: event.data.recordId,
+      runState: "evaluating",
+    });
+    expect(professionalSearch.search).not.toHaveBeenCalled();
+    expect(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("surfaces only durable references in bounded idempotent chunks", async () => {
+    const executionStore = store({
+      reserveSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "already_reserved" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        ingestedCount: 120,
+        nextOrdinal: 120,
+        outcome: "completed" as const,
+        quarantinedCount: 0,
+        returnedCount: 120,
+      })),
+      surfaceSourcingRunResults: vi
+        .fn()
+        .mockResolvedValueOnce({
+          advancedCount: 50,
+          eligibleCount: 25,
+          evaluationWorkCount: 25,
+          excludedCount: 25,
+          outcome: "advanced" as const,
+          remainingCount: 70,
+          schemaVersion: 1 as const,
+          sourcingRunId: event.data.recordId,
+        })
+        .mockResolvedValueOnce({
+          advancedCount: 50,
+          eligibleCount: 45,
+          evaluationWorkCount: 45,
+          excludedCount: 75,
+          outcome: "completed" as const,
+          remainingCount: 0,
+          schemaVersion: 1 as const,
+          sourcingRunId: event.data.recordId,
+        }),
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      advancedCount: 50,
+      eligibleCount: 45,
+      evaluationWorkCount: 45,
+      excludedCount: 75,
+      outcome: "completed",
+      remainingCount: 0,
+    });
+    expect(professionalSearch.search).not.toHaveBeenCalled();
+    expect(executionStore.surfaceSourcingRunResults).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(executionStore.surfaceSourcingRunResults).mock.calls,
+    ).toEqual([
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+      [
+        {
+          correlationId: event.data.correlationId,
+          expectedGeneration: 1,
+          maximumRows: 50,
+          sourcingRunId: event.data.recordId,
+        },
+      ],
+    ]);
+  });
+
+  it("waits out a pre-dispatch crash and admits only one safe successor call", async () => {
+    const executionStore = store();
+    vi.mocked(executionStore.reserveSourcingSearchAttempt)
+      .mockResolvedValueOnce({ outcome: "already_reserved" })
+      .mockResolvedValueOnce({
+        attemptNumber: 2,
+        fence: {
+          attemptId: testUuid(9),
+          claimToken: "test-claim-token-00000002",
+          expectedGeneration: 1,
+          jobRunId: testUuid(7),
+          permitId: testUuid(10),
+          runId: event.data.recordId,
+        },
+        leaseExpiresAt: "2099-01-01T00:10:00.000Z",
+        maxCreditsMilli: 3_600,
+        outcome: "reserved",
+        request,
+        requestHash: "a".repeat(64),
+      });
+    vi.mocked(executionStore.loadSourcingSearchReceipt)
+      .mockResolvedValueOnce({ outcome: "pending" })
+      .mockResolvedValueOnce({
+        ingestedCount: 0,
+        nextOrdinal: 0,
+        outcome: "ready",
+        quarantinedCount: 0,
+        returnedCount: 120,
+      });
+    vi.mocked(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).mockResolvedValue({
+      ingestedCount: 120,
+      nextOrdinal: 120,
+      outcome: "completed",
+      quarantinedCount: 0,
+      returnedCount: 120,
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+      steps: [
+        {
+          handler: () => undefined,
+          id: "wait-for-sourcing-search-reconciliation-0",
+        },
+      ],
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      ingestedCount: 120,
+      outcome: "completed",
+    });
+    expect(executionStore.reserveSourcingSearchAttempt).toHaveBeenCalledTimes(
+      2,
+    );
+    expect(professionalSearch.search).toHaveBeenCalledTimes(1);
+    expect(result.ctx.step.sleep).toHaveBeenCalledExactlyOnceWith(
+      "wait-for-sourcing-search-reconciliation-0",
+      "125s",
+    );
+  });
+
+  it("settles missing production configuration before dispatch and returns a closed code", async () => {
+    const executionStore = store({
+      settleSourcingSearchAttempt: vi.fn(async ({ result }) => ({
+        outcome:
+          result.outcome === "failed" && !result.dispatched
+            ? ("failed_before_dispatch" as const)
+            : ("unknown" as const),
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        outcome: "pending" as const,
+      })),
+    });
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, unavailableProfessionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "failed_before_dispatch",
+      runId: event.data.recordId,
+    });
+    expect(
+      executionStore.ingestSourcingSearchReceiptChunk,
+    ).not.toHaveBeenCalled();
+  });
+
+  it.each(["refused", "unknown"] as const)(
+    "reconciles a %s Search settlement into a retryable partial Run",
+    async (outcome) => {
+      const executionStore = store({
+        settleSourcingSearchAttempt: vi.fn(async () => ({ outcome })),
+        loadSourcingSearchReceipt: vi.fn(async () => ({
+          outcome: "pending" as const,
+        })),
+        reconcileSourcingRun: vi.fn(async () => ({
+          completionRevision: 1,
+          countsChecksum: null,
+          outcome: "reconciled" as const,
+          status: "partially_completed" as const,
+        })),
+      });
+      const result = await new InngestTestEngine({
+        function: workflow(executionStore, provider()),
+      }).execute({ events: [event] });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toEqual({
+        outcome,
+        runId: event.data.recordId,
+        runState: "partially_completed",
+      });
+      expect(
+        executionStore.reconcileSourcingRun,
+      ).toHaveBeenCalledExactlyOnceWith({
+        correlationId: event.data.correlationId,
+        sourcingRunId: event.data.recordId,
+      });
+      expect(
+        executionStore.ingestSourcingSearchReceiptChunk,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it("fans a 300-result batch out in six persisted pages of at most fifty", async () => {
+    const targets = Array.from({ length: 300 }, (_, index) => ({
+      correlationId: event.data.correlationId,
+      deliveryOrdinal: 0,
+      generation: 1,
+      roleId: event.data.roleId,
+      sourcingRunId: event.data.recordId,
+      workItemId: testUuid(100 + index),
+    }));
+    let page = 0;
+    const executionStore = store({
+      loadSourcingEvaluationDeliveryPage: vi.fn(async () => {
+        const deliveries = targets.slice(page * 50, page * 50 + 50);
+        page += 1;
+        return {
+          completionRevision: 1,
+          deliveries,
+          nextWorkItemId:
+            page < 6 ? (deliveries.at(-1)?.workItemId ?? null) : null,
+          outcome: "ready" as const,
+        };
+      }),
+    });
+    const sendEvent = vi.fn(async () => undefined);
+    const steps = {
+      run: vi.fn(async (_id: string, operation: () => Promise<unknown>) =>
+        operation(),
+      ),
+      sendEvent,
+    };
+
+    await expect(
+      fanOutPersistedSourcingEvaluations(executionStore, steps, {
+        completionRevision: 1,
+        correlationId: event.data.correlationId,
+        roleId: event.data.roleId,
+        sourcingRunId: event.data.recordId,
+      }),
+    ).resolves.toMatchObject({
+      counts: { acknowledged: 300, unavailable: 0 },
+      deliveredCount: 300,
+      outcome: "completed",
+    });
+    expect(
+      executionStore.loadSourcingEvaluationDeliveryPage,
+    ).toHaveBeenCalledTimes(6);
+    expect(sendEvent).toHaveBeenCalledTimes(300);
+    expect(
+      vi
+        .mocked(executionStore.loadSourcingEvaluationDeliveryPage)
+        .mock.calls.every(([command]) => command.maximumRows === 50),
+    ).toBe(true);
+  });
+
+  it("keeps malformed failure payloads content-free", () => {
+    const privateSentinel = "private-profile-value-must-not-persist";
+
+    expect(
+      unavailableSourcingExecutionFailure({ profile: privateSentinel }),
+    ).toEqual({ outcome: "executor_unavailable", runId: null });
+    expect(
+      JSON.stringify(
+        unavailableSourcingExecutionFailure({ profile: privateSentinel }),
+      ),
+    ).not.toContain(privateSentinel);
+  });
+});

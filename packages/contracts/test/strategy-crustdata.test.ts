@@ -3,11 +3,20 @@ import { describe, expect, it } from "vitest";
 import {
   strategyCrustdataApiVersion,
   strategyCrustdataConformanceInputSchema,
+  strategyCrustdataConformanceInputV2Schema,
+  strategyCrustdataContractVerifiedAtV2,
+  strategyCrustdataFilterCapabilityMatrix,
+  strategyCrustdataFilterCapabilityMatrixV2,
   strategyCrustdataGeneratedConformanceInputSchema,
   strategyCrustdataGoldenVectorSchema,
   strategyCrustdataGoldenVectors,
+  strategyCrustdataGoldenVectorV2Schema,
+  strategyCrustdataGoldenVectorsV2,
   strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
   strategyCrustdataMappingManifest,
+  strategyCrustdataMappingManifestV2,
+  strategyCrustdataPreflightPolicyVersion,
   strategyCrustdataRejectedVectorSchema,
   strategyCrustdataRejectedVectors,
   strategyCrustdataWireFilterSchema,
@@ -72,6 +81,13 @@ function collectFilterVariants(
 function expectedLeafVariantInventory(): ReadonlySet<string> {
   const variants = new Set<string>();
   Object.keys(strategyCrustdataMappingManifest.text.fields).forEach((field) => {
+    if (
+      field === "current_role_description" &&
+      strategyCrustdataFilterCapabilityMatrix.text.current_role_description
+        .execution === "strategy_requires_compatibility_review"
+    ) {
+      return;
+    }
     variants.add(`text:${field}:include:all_words`);
     variants.add(`text:${field}:include:phrase`);
     variants.add(`text:${field}:exclude:phrase`);
@@ -102,6 +118,54 @@ function hasOnlyScalarRootChildren(group: StrategyBooleanGroupV1): boolean {
 }
 
 describe("Strategy Crustdata data-only mapping", () => {
+  it("adds an immutable V2 mapping without changing the historical V1 contract", () => {
+    expect(strategyCrustdataMappingContractId).toBe(
+      "crust-person-search-2025-11-01.strategy-filters-v1",
+    );
+    expect(strategyCrustdataMappingContractIdV2).toBe(
+      "crust-person-search-2025-11-01.strategy-filters-v2",
+    );
+    expect(strategyCrustdataMappingManifestV2).toMatchObject({
+      contractId: strategyCrustdataMappingContractIdV2,
+      valuePolicy: {
+        selectedAccountPreflight: { filtersSchemaVersion: 2 },
+      },
+      verifiedAt: strategyCrustdataContractVerifiedAtV2,
+    });
+    expect(
+      strategyCrustdataMappingManifest.valuePolicy.selectedAccountPreflight,
+    ).toMatchObject({ filtersSchemaVersion: 1 });
+    expect(
+      strategyCrustdataFilterCapabilityMatrix.text.current_role_description
+        .execution,
+    ).toBe("strategy_requires_compatibility_review");
+    expect(
+      strategyCrustdataFilterCapabilityMatrixV2.text.current_role_description
+        .execution,
+    ).toBe("supported_by_published_registry");
+    expect(Object.isFrozen(strategyCrustdataMappingManifestV2)).toBe(true);
+    expect(
+      Object.isFrozen(strategyCrustdataMappingManifestV2.valuePolicy),
+    ).toBe(true);
+  });
+
+  it("validates the V2-only correlation goldens independently of V1", () => {
+    expect(strategyCrustdataGoldenVectorsV2).toHaveLength(2);
+    strategyCrustdataGoldenVectorsV2.forEach((fixture) => {
+      expect(
+        strategyCrustdataGoldenVectorV2Schema.safeParse(fixture).success,
+      ).toBe(true);
+      expect(
+        strategyCrustdataConformanceInputV2Schema.safeParse(fixture.input)
+          .success,
+      ).toBe(true);
+      expect(
+        strategyCrustdataConformanceInputSchema.safeParse(fixture.input)
+          .success,
+      ).toBe(false);
+    });
+  });
+
   it("pins the reviewed API and one immutable mapping identity", () => {
     expect(strategyCrustdataApiVersion).toBe("2025-11-01");
     expect(strategyCrustdataMappingContractId).toBe(
@@ -139,11 +203,17 @@ describe("Strategy Crustdata data-only mapping", () => {
           apiVersion: "required_exact_match",
           endpointEvidenceScope: "endpoint_response_fields_and_rpm_only",
           endpointPermission: "required",
+          filterPermissionEvidence: "reviewed_published_registry",
           filtersSchemaVersion: 1,
-          indexedLiteral: "required_when_provider_vocabulary_applies",
+          freeTextAutocomplete: "not_required",
+          indexedLiteral:
+            "required_only_for_reviewed_autocomplete_backed_categorical_fields",
           keyPermission: "required",
           mappingContractId: "required_exact_match",
+          preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
           rateLimit: "required",
+          responseFieldDenialEffect: "evidence_unknown_never_filter_removal",
+          suggestionMismatch: "member_confirmed_repair_required",
           unknownOutcome: "fail_before_call",
         },
         setDuplicates: "reject_exact_post_normalization",
@@ -164,6 +234,35 @@ describe("Strategy Crustdata data-only mapping", () => {
         strategyCrustdataMappingManifest.valuePolicy.selectedAccountPreflight,
       ),
     ).toBe(true);
+  });
+
+  it("separates published filter support from account response grants", () => {
+    expect(strategyCrustdataPreflightPolicyVersion).toBe(2);
+    expect(
+      Object.keys(strategyCrustdataFilterCapabilityMatrix.text).sort(),
+    ).toEqual(Object.keys(strategyCrustdataMappingManifest.text.fields).sort());
+    expect(
+      Object.keys(strategyCrustdataFilterCapabilityMatrix.set).sort(),
+    ).toEqual(Object.keys(strategyCrustdataMappingManifest.set.fields).sort());
+    expect(
+      Object.values(strategyCrustdataFilterCapabilityMatrix.text).every(
+        ({ accountFilterGrant }) =>
+          accountFilterGrant === "not_reported_by_permissions_endpoint",
+      ),
+    ).toBe(true);
+    expect(
+      strategyCrustdataFilterCapabilityMatrix.text.current_role_description,
+    ).toMatchObject({
+      execution: "strategy_requires_compatibility_review",
+      responseEvidence: "observed_not_entitled",
+      scope: "current_employment",
+    });
+    expect(
+      strategyCrustdataFilterCapabilityMatrix.text.profile_summary,
+    ).toMatchObject({ responseEvidence: "published_not_returned" });
+    expect(strategyCrustdataFilterCapabilityMatrix.text.skill).toMatchObject({
+      responseEvidence: "published_not_returned",
+    });
   });
 
   it("contains every provider-neutral text and set field exactly once", () => {
@@ -222,7 +321,7 @@ describe("Strategy Crustdata data-only mapping", () => {
     });
     const expected = expectedLeafVariantInventory();
 
-    expect(expected.size).toBe(66);
+    expect(expected.size).toBe(63);
     expect(actual).toEqual(expected);
   });
 
@@ -313,6 +412,9 @@ describe("Strategy Crustdata data-only mapping", () => {
       "split_current_scope",
       "cross_history_conjunction",
       "same_scope_split_between_root_and_hard",
+      "description_all_words_requires_compatibility_review",
+      "description_phrase_requires_compatibility_review",
+      "description_exclusion_requires_compatibility_review",
       "invalid_calendar_date",
       "generated_coordinate_needs_source_context",
     ] as const) {
@@ -322,13 +424,20 @@ describe("Strategy Crustdata data-only mapping", () => {
       expect(strategyCrustdataRejectedVectorSchema.parse(vector)).toEqual(
         vector,
       );
-      const parsed =
-        vector.expectedReason === "ungrounded_generated_coordinates"
-          ? strategyCrustdataGeneratedConformanceInputSchema.safeParse(
-              vector.input,
-            )
-          : strategyCrustdataConformanceInputSchema.safeParse(vector.input);
-      expect(parsed.success).toBe(false);
+      if (vector.expectedReason === "strategy_requires_compatibility_review") {
+        expect(
+          strategyCrustdataConformanceInputSchema.safeParse(vector.input)
+            .success,
+        ).toBe(true);
+      } else {
+        const parsed =
+          vector.expectedReason === "ungrounded_generated_coordinates"
+            ? strategyCrustdataGeneratedConformanceInputSchema.safeParse(
+                vector.input,
+              )
+            : strategyCrustdataConformanceInputSchema.safeParse(vector.input);
+        expect(parsed.success).toBe(false);
+      }
     }
   });
 

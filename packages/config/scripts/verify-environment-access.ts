@@ -72,6 +72,7 @@ const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
 ]);
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
+  "packages/config/src/a5-scoring-probe.ts",
   "packages/config/src/crust-probe.ts",
   "packages/config/src/backup.ts",
   "packages/config/src/release.ts",
@@ -84,6 +85,23 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 ]);
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
+  [
+    "scripts/providers/a5-import-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
+    "scripts/providers/a5-scoring-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
+    "scripts/providers/a5-search-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
+    "scripts/providers/a5-crustdata-probe.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  ["scripts/providers/a5-crustdata-probe.test.ts", new Set(["execPath"])],
   [
     "scripts/providers/crustdata-probe.ts",
     new Set(["argv", "exitCode", "stdin", "stdout"]),
@@ -101,6 +119,9 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/e2e/outreach-enrichment-worker-fixture.ts",
     new Set(["exit", "kill", "once", "pid", "send"]),
   ],
+  ["apps/web/e2e/sourcing-workflow-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/sourcing-run-harness-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/sourcing-run-harness.ts", new Set(["exit", "once", "send"])],
   ["apps/web/e2e/strategy-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/strategy-harness.ts", new Set(["exit", "once", "send"])],
   [
@@ -224,8 +245,20 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-sourcing-run-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-sourcing-surface-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-worker-database-access.ts",
     new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-sourcing-workflow.ts",
+    new Set(["argv", "exitCode", "once", "send", "disconnect"]),
   ],
   [
     "scripts/local/verify-workflow-runtime.ts",
@@ -267,6 +300,10 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/src/features/outreach/components/members-refresher.tsx",
     new Set(["getComputedStyle", "setInterval", "clearInterval"]),
   ],
+  [
+    "apps/web/src/features/roles/sourcing-run/sourcing-run-panel.tsx",
+    new Set(["setInterval", "clearInterval"]),
+  ],
   // Isolated synthetic child denies network while importing the actual manual CLI.
   ["scripts/providers/crustdata-probe-cases.ts", new Set(["fetch"])],
   ["apps/web/e2e/app.spec.ts", new Set(["getComputedStyle", "localStorage"])],
@@ -295,6 +332,8 @@ const ALLOWED_GLOBAL_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["addEventListener", "getSelection", "removeEventListener"]),
   ],
   ["apps/web/src/hooks/use-mobile.ts", new Set(["matchMedia"])],
+  ["packages/application/src/candidate-import.ts", new Set(["crypto"])],
+  ["packages/domain/src/candidate-import.ts", new Set(["crypto"])],
   ["packages/domain/src/publication-validation.ts", new Set(["crypto"])],
   ["packages/domain/src/role-brain-transcript.ts", new Set(["crypto"])],
   ["packages/domain/src/sending/webhook-identity.ts", new Set(["crypto"])],
@@ -310,6 +349,7 @@ function expectedNames(
 }
 
 const expectedDirectReads = new Map<string, ReadonlySet<string>>([
+  ["packages/config/src/a5-scoring-probe.ts", new Set(["OPENAI_API_KEY"])],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
   [

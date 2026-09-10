@@ -2,6 +2,9 @@ import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
+import { projectCrustCapabilityDiscoveryObservation } from "@provena/application";
+import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
+
 import { providerFreeTestEnvironment } from "@provena/config/provider-free-test";
 import type { CampaignMembershipStatus } from "@provena/domain";
 import { Client } from "pg";
@@ -668,6 +671,7 @@ type SyntheticGlobalRow = Readonly<Record<string, unknown>>;
 export type SyntheticEnrichmentGlobalSnapshot = Readonly<{
   connection: SyntheticGlobalRow | null;
   gate: SyntheticGlobalRow | null;
+  tokenGate: SyntheticGlobalRow | null;
   policy: SyntheticGlobalRow | null;
 }>;
 
@@ -676,6 +680,7 @@ export async function snapshotSyntheticEnrichmentGlobals(): Promise<SyntheticEnr
     const result = await owner.query<{
       connection: SyntheticGlobalRow | null;
       gate: SyntheticGlobalRow | null;
+      tokenGate: SyntheticGlobalRow | null;
       policy: SyntheticGlobalRow | null;
     }>(
       `select
@@ -684,6 +689,8 @@ export async function snapshotSyntheticEnrichmentGlobals(): Promise<SyntheticEnr
            as connection,
          (select to_jsonb(gate_row) from app.enrichment_call_gate as gate_row
            where singleton) as gate,
+         (select to_jsonb(token_gate_row) from app.crust_token_rate_gate as token_gate_row
+           where singleton) as "tokenGate",
          (select to_jsonb(policy_row) from app.enrichment_policy as policy_row
            where singleton) as policy`,
     );
@@ -692,6 +699,7 @@ export async function snapshotSyntheticEnrichmentGlobals(): Promise<SyntheticEnr
     return {
       connection: row.connection,
       gate: row.gate,
+      tokenGate: row.tokenGate,
       policy: row.policy,
     };
   });
@@ -734,6 +742,15 @@ export async function seedSyntheticPreviousEnrichmentGlobals(
           set next_allowed_at = $1::timestamptz,
               cooldown_until = $2::timestamptz
         where singleton`,
+      previous
+        ? ["2026-01-02T03:04:05Z", "2026-01-02T03:05:05Z"]
+        : ["2026-02-03T04:05:06Z", "2026-02-03T04:06:06Z"],
+    );
+    await owner.query(
+      `insert into app.crust_token_rate_gate(singleton,next_allowed_at,cooldown_until)
+       values(true,$1::timestamptz,$2::timestamptz)
+       on conflict(singleton) do update set
+         next_allowed_at=excluded.next_allowed_at,cooldown_until=excluded.cooldown_until`,
       previous
         ? ["2026-01-02T03:04:05Z", "2026-01-02T03:05:05Z"]
         : ["2026-02-03T04:05:06Z", "2026-02-03T04:06:06Z"],
@@ -834,6 +851,13 @@ export async function restoreSyntheticEnrichmentGlobals(
         `insert into app.enrichment_call_gate
          select (jsonb_populate_record(null::app.enrichment_call_gate, $1::jsonb)).*`,
         [JSON.stringify(snapshot.gate)],
+      );
+    await owner.query("delete from app.crust_token_rate_gate where singleton");
+    if (snapshot.tokenGate !== null)
+      await owner.query(
+        `insert into app.crust_token_rate_gate
+         select (jsonb_populate_record(null::app.crust_token_rate_gate, $1::jsonb)).*`,
+        [JSON.stringify(snapshot.tokenGate)],
       );
     await owner.query("delete from app.enrichment_policy where singleton");
     if (snapshot.policy !== null)
@@ -955,16 +979,27 @@ async function preparePendingEnrichmentIntent(
       [intent.person_id, profileUrl, `linkedin.com/in/${intent.person_id}`],
     );
     const now = new Date();
-    const proof = {
-      schemaVersion: 1,
-      observedAt: now.toISOString(),
-      expiresAt: new Date(now.valueOf() + 10 * 60_000).toISOString(),
-      endpointGranted: true,
-      personalEmailGranted: true,
-      personalEmailStatusGranted: true,
-      creditsRemaining: 100,
-      effectiveRateLimitRpm: null,
-      tokenLimitRpm: null,
+    const discovery = new FakeCrustCapabilityDiscovery();
+    discovery.respondWith("credits", {
+      kind: "response",
+      status: 200,
+      body: { account: { credits: 100 } },
+    });
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      await discovery.discover({
+        correlationId: randomUUID(),
+        deadline: new Date(now.valueOf() + 10_000),
+        tokenLimitRpm: null,
+      }),
+      now.toISOString(),
+    );
+    if (observation?.contactObservation.admissionProof == null)
+      throw new Error("Synthetic shared Crust observation missing");
+    const config = {
+      crustAccountObservationV1: observation.accountObservation,
+      contactEnrichmentObservationV1: observation.contactObservation,
+      contactEnrichmentAdmissionV1:
+        observation.contactObservation.admissionProof,
     };
     await owner.query(
       `insert into app.provider_connections (
@@ -985,7 +1020,7 @@ async function preparePendingEnrichmentIntent(
            (app.provider_connections.config_json
              - 'contactEnrichmentAdmissionV1'
              - 'contactEnrichmentBillingV1') || excluded.config_json`,
-      [JSON.stringify({ contactEnrichmentAdmissionV1: proof })],
+      [JSON.stringify(config)],
     );
     return {
       batchId: intent.batch_id,
@@ -1144,7 +1179,7 @@ export async function runSyntheticEnrichmentWorkerInChild(
     { runtime: "worker" },
   );
   const provider = new testkit.FakeContactEnrichmentProvider();
-  const discovery = new testkit.FakeContactEnrichmentDiscovery();
+  const discovery = new FakeCrustCapabilityDiscovery();
   const publisher = new testkit.RecordingEventPublisher();
   const requestsBeforeRun = provider.dispatches.length;
   try {

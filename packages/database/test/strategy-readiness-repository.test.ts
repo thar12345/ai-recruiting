@@ -127,6 +127,27 @@ describe("Strategy readiness repository", () => {
     );
   });
 
+  it("maps the exact Filters V2 worker snapshot without relabelling V1", async () => {
+    const execute = vi.fn<StrategyReadinessQueryExecutor>().mockResolvedValue([
+      {
+        ...readyRow,
+        filtersJson: { ...filtersJson, schemaVersion: 2 },
+        filtersSchemaVersion: 2,
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      },
+    ]);
+    await expect(
+      createStrategyReadinessRepository(execute).loadApprovedForSourcing({
+        roleId: ids.role,
+      }),
+    ).resolves.toMatchObject({
+      content: { filters: { schemaVersion: 2 } },
+      filtersSchemaVersion: 2,
+      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+      outcome: "ready",
+    });
+  });
+
   it("accepts only a content-free frozen non-ready reason", async () => {
     await expect(
       createStrategyReadinessRepository(

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ContactEnrichmentDiscoveryErrorCode } from "@provena/application";
 import {
+  crustDiscoveryAvailable,
   enrichmentFixture,
   enrichmentSteps,
   enrichmentTestId,
@@ -38,6 +39,7 @@ describe("publication enrichment fanout", () => {
     expect(f.discovery.discover).toHaveBeenCalledWith({
       correlationId: f.correlationId,
       deadline: new Date("2026-09-07T12:00:10.000Z"),
+      tokenLimitRpm: null,
     });
     expect(
       f.database.registerEnrichmentWork.mock.invocationCallOrder[0],
@@ -188,7 +190,7 @@ describe("publication enrichment fanout", () => {
       f.discovery.discover.mockResolvedValue({
         outcome: "failed",
         errorCode,
-        observedAccess: null,
+        observedInventory: null,
         creditsRemaining: null,
         receipts:
           errorCode === "provider_discovery_billed"
@@ -230,7 +232,7 @@ describe("publication enrichment fanout", () => {
       f.discovery.discover.mockResolvedValue({
         outcome: "failed",
         errorCode,
-        observedAccess: null,
+        observedInventory: null,
         creditsRemaining: null,
         receipts: [],
       });
@@ -262,7 +264,7 @@ describe("publication enrichment fanout", () => {
     f.discovery.discover.mockResolvedValue({
       outcome: "failed",
       errorCode: "provider_timeout",
-      observedAccess: null,
+      observedInventory: null,
       creditsRemaining: 0,
       receipts: [],
     });
@@ -283,38 +285,9 @@ describe("publication enrichment fanout", () => {
     "treats available credits %s truthfully",
     async (creditsRemaining) => {
       const f = enrichmentFixture();
-      f.discovery.discover.mockResolvedValue({
-        outcome: "available",
-        value: {
-          personalEmailGranted: true,
-          personalEmailStatusGranted: true,
-          creditsRemaining,
-          effectiveRateLimitRpm: null,
-          tokenLimitRpm: null,
-        },
-        receipts: [
-          {
-            endpoint: "permissions",
-            httpStatus: 200,
-            metadata: {
-              creditsUsed: null,
-              requestId: null,
-              retryAfterMs: null,
-              rateRemaining: null,
-            },
-          },
-          {
-            endpoint: "credits",
-            httpStatus: 200,
-            metadata: {
-              creditsUsed: null,
-              requestId: null,
-              retryAfterMs: null,
-              rateRemaining: null,
-            },
-          },
-        ],
-      });
+      f.discovery.discover.mockResolvedValue(
+        crustDiscoveryAvailable(creditsRemaining),
+      );
       expect(
         await enrichPublication(
           f.database,
@@ -330,15 +303,9 @@ describe("publication enrichment fanout", () => {
 
   it("retains billed discovery evidence even if an adapter incorrectly says available", async () => {
     const f = enrichmentFixture();
+    const available = crustDiscoveryAvailable(10);
     f.discovery.discover.mockResolvedValue({
-      outcome: "available",
-      value: {
-        personalEmailGranted: true,
-        personalEmailStatusGranted: true,
-        creditsRemaining: 10,
-        effectiveRateLimitRpm: 10,
-        tokenLimitRpm: null,
-      },
+      ...available,
       receipts: [
         {
           endpoint: "permissions",
@@ -512,7 +479,7 @@ describe("publication enrichment fanout", () => {
         f.discovery.discover.mockResolvedValue({
           outcome: "failed",
           errorCode: "provider_discovery_billed",
-          observedAccess: null,
+          observedInventory: null,
           creditsRemaining: null,
           receipts: [
             {
@@ -531,7 +498,7 @@ describe("publication enrichment fanout", () => {
           outcome: "unavailable",
         });
       } else {
-        f.database.settleEnrichmentDiscoveryProbe.mockResolvedValueOnce({
+        f.database.settleCrustCapabilityProbe.mockResolvedValueOnce({
           outcome: "unavailable",
         });
       }
@@ -555,13 +522,11 @@ describe("publication enrichment fanout", () => {
       );
       expect(result.outcome).toBe(mode === "billing" ? "held" : "completed");
       expect(f.discovery.discover).toHaveBeenCalledTimes(1);
-      expect(f.database.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(
-        1,
-      );
+      expect(f.database.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
       const writes =
         mode === "billing"
           ? f.database.latchEnrichmentDiscoveryBilling
-          : f.database.settleEnrichmentDiscoveryProbe;
+          : f.database.settleCrustCapabilityProbe;
       expect(writes).toHaveBeenCalledTimes(2);
       expect(writes.mock.calls[0]).toEqual(writes.mock.calls[1]);
       expect(s.events).toHaveLength(mode === "billing" ? 0 : 1);
@@ -592,13 +557,11 @@ describe("publication enrichment fanout", () => {
         outcome: mode === "billing" ? "held" : "completed",
       });
       expect(f.discovery.discover).toHaveBeenCalledTimes(1);
-      expect(f.database.reserveEnrichmentDiscoveryProbe).toHaveBeenCalledTimes(
-        1,
-      );
+      expect(f.database.reserveCrustCapabilityProbe).toHaveBeenCalledTimes(1);
       const writes =
         mode === "billing"
           ? f.database.latchEnrichmentDiscoveryBilling
-          : f.database.settleEnrichmentDiscoveryProbe;
+          : f.database.settleCrustCapabilityProbe;
       expect(writes).toHaveBeenCalledTimes(2);
       expect(writes.mock.calls[0]).toEqual(writes.mock.calls[1]);
     });

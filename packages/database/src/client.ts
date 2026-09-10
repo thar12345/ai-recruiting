@@ -6,6 +6,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
   ContactInvalidationStore,
+  CrustCapabilityDiscoveryProbePort,
+  CrustCapabilityReadPort,
   EnrichmentWorkPort,
   EnrichmentConnectionReadPort,
   EnrichmentDiscoveryProbePort,
@@ -23,6 +25,9 @@ import type {
   CampaignMembersSnapshotPort,
   CampaignSequencePort,
   CandidatePipelinePort,
+  CandidateImportCommandStore,
+  CandidateImportReadStore,
+  CandidateImportRepairStore,
   CompanyBrainEditPort,
   CompanyBrainGenerationPort,
   CompanyBrainRefreshPort,
@@ -50,6 +55,7 @@ import type {
   ReplyHandoffAcknowledgementStorePort,
   ReplyHandoffRecoveryStorePort,
   SendingFactStore,
+  RoleSourcingActivationStore,
   SendingConnectionPort,
   MailboxSendingHealthPort,
   MailboxHealthEvaluationPort,
@@ -64,10 +70,33 @@ import type {
   SendingWebhookDeliveryHealthStore,
   SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionStore,
+  SourcingEvaluationDeliveryStore,
+  SourcingEvaluationReadStore,
+  SourcingEvaluationStore,
+  SourcingRecoveryStore,
+  SourcingSearchReplacementStore,
+  SourcingSearchStore,
+  SourcingSurfaceCommandStore,
+  SourcingSurfaceReadStore,
+  SourcingSurfaceWorkerStore,
+  SourcingRunCommandStore,
+  SourcingRunControlStore,
+  SourcingRunProgressStore,
+  SourcingRunReadStore,
+  SourcingRunReconciliationStore,
+  SourcingRunRetryQuoteStore,
   StrategyAgentCommandStore,
   StrategyAgentProposalCommandStore,
   StrategyAgentStore,
   StrategyConversationReadStore,
+  StrategyExpansionCommandStore,
+  StrategyExpansionReadStore,
+  StrategyExpansionWorkerStore,
+  StrategyIndexedPreflightStore,
+  StrategyFeedbackReviewCommandStore,
+  StrategyFeedbackReviewReadStore,
+  StrategyFeedbackReviewWorkerStore,
+  StrategyCompatibilityReviewStore,
   StrategyGenerationCommandStore,
   StrategyGenerationStore,
   StrategyReviewCommandStore,
@@ -95,6 +124,8 @@ import {
   createEnrichmentConnectionRepository,
   createEnrichmentDiscoveryProbeRepository,
 } from "./enrichment-connection-repository.ts";
+import { createStrategyIndexedPreflightRepository } from "./strategy-indexed-preflight-repository.ts";
+import { createCrustCapabilityRepository } from "./crust-capability-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
 import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
@@ -193,9 +224,28 @@ import type { CampaignBodySanitizerPort } from "@provena/application";
 import { createStrategyGenerationCommandRepository } from "./strategy-generation-command-repository.ts";
 import { createStrategyGenerationRepository } from "./strategy-generation-repository.ts";
 import { createStrategyAgentRepository } from "./strategy-agent-repository.ts";
+import { createStrategyCompatibilityRepository } from "./strategy-compatibility-repository.ts";
+import {
+  createStrategyExecutionRepository,
+  type StrategyExecutionReadinessStore,
+} from "./strategy-execution-repository.ts";
 import { createStrategyReadinessRepository } from "./strategy-readiness-repository.ts";
 import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
+import { createStrategyExpansionRepository } from "./strategy-expansion-repository.ts";
+import { createStrategyFeedbackReviewRepository } from "./strategy-feedback-review-repository.ts";
+import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
+import { createSourcingEvaluationRepository } from "./sourcing-evaluation-repository.ts";
+import { createSourcingBatchRepository } from "./sourcing-batch-repository.ts";
+import {
+  createSourcingSearchRepository,
+  type SourcingSearchWorkflowStore,
+} from "./sourcing-search-repository.ts";
+import { createSourcingSurfaceRepository } from "./sourcing-surface-repository.ts";
+import {
+  createCandidateImportRepository,
+  type CandidateImportWorkerRepository,
+} from "./candidate-import-repository.ts";
 import { verifiedPostgresConnection } from "./transport-security.ts";
 
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
@@ -233,6 +283,8 @@ export interface Database
     HeyReachExportReadPort,
     ApprovedStrategyForSourcingStore,
     ContactInvalidationStore,
+    CrustCapabilityDiscoveryProbePort,
+    CrustCapabilityReadPort,
     EnrichmentWorkPort,
     EnrichmentConnectionReadPort,
     EnrichmentDiscoveryProbePort,
@@ -248,6 +300,10 @@ export interface Database
     PublicationBatchDismissalPort,
     CampaignMembersSnapshotPort,
     CampaignSequencePort,
+    CandidateImportCommandStore,
+    CandidateImportRepairStore,
+    CandidateImportReadStore,
+    CandidateImportWorkerRepository,
     CandidatePipelinePort,
     CompanyBrainEditPort,
     CompanyBrainGenerationPort,
@@ -297,10 +353,36 @@ export interface Database
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
     Partial<SendingDayAuthorizationDatabaseStore>,
+    RoleSourcingActivationStore,
+    SourcingEvaluationDeliveryStore,
+    SourcingEvaluationReadStore,
+    SourcingEvaluationStore,
+    SourcingRecoveryStore,
+    SourcingSearchReplacementStore,
+    SourcingSearchStore,
+    SourcingSearchWorkflowStore,
+    SourcingSurfaceCommandStore,
+    SourcingSurfaceReadStore,
+    SourcingSurfaceWorkerStore,
+    SourcingRunCommandStore,
+    SourcingRunControlStore,
+    SourcingRunProgressStore,
+    SourcingRunReadStore,
+    SourcingRunReconciliationStore,
+    SourcingRunRetryQuoteStore,
     StrategyAgentCommandStore,
     StrategyAgentProposalCommandStore,
     StrategyAgentStore,
     StrategyConversationReadStore,
+    StrategyExpansionCommandStore,
+    StrategyExpansionReadStore,
+    StrategyExpansionWorkerStore,
+    StrategyIndexedPreflightStore,
+    StrategyFeedbackReviewCommandStore,
+    StrategyFeedbackReviewReadStore,
+    StrategyFeedbackReviewWorkerStore,
+    StrategyCompatibilityReviewStore,
+    StrategyExecutionReadinessStore,
     StrategyGenerationCommandStore,
     StrategyGenerationStore,
     StrategyReviewCommandStore,
@@ -566,6 +648,9 @@ export function createDatabase(
   const enrichmentProbe = createEnrichmentDiscoveryProbeRepository(
     executeMemberAccessQuery,
   );
+  const crustCapabilities = createCrustCapabilityRepository(
+    executeMemberAccessQuery,
+  );
   const enrichmentWork = createEnrichmentWorkRepository(
     executeMemberAccessQuery,
   );
@@ -643,6 +728,17 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const strategyCompatibility = createStrategyCompatibilityRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const strategyIndexedPreflight = createStrategyIndexedPreflightRepository(
+    executeMemberAccessQuery,
+  );
+  const strategyExecution = createStrategyExecutionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const strategyReadiness = createStrategyReadinessRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -652,6 +748,33 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const strategyWorkspace = createStrategyWorkspaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const strategyExpansion = createStrategyExpansionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const strategyFeedbackReview = createStrategyFeedbackReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingRuns = createSourcingRunRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingEvaluation = createSourcingEvaluationRepository(
+    executeMemberAccessQuery,
+  );
+  const sourcingBatch = createSourcingBatchRepository(executeMemberAccessQuery);
+  const sourcingSearch = createSourcingSearchRepository(
+    executeMemberAccessQuery,
+  );
+  const sourcingSurface = createSourcingSurfaceRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const candidateImports = createCandidateImportRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -837,6 +960,44 @@ export function createDatabase(
       }
       return strategyAgent.completeStrategyAgentTurn(...arguments_);
     },
+    settleStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionWorkerStore["settleStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyExpansion.settleStrategyExpansion(...arguments_);
+    },
+    settleStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewWorkerStore["settleStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.settleStrategyFeedbackReview(...arguments_);
+    },
+    deadLetterStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionWorkerStore["deadLetterStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyExpansion.deadLetterStrategyExpansion(...arguments_);
+    },
+    deadLetterStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewWorkerStore["deadLetterStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.deadLetterStrategyFeedbackReview(
+        ...arguments_,
+      );
+    },
     confirm: async (
       ...arguments_: Parameters<StrategyAgentProposalCommandStore["confirm"]>
     ) => {
@@ -844,6 +1005,40 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyAgent.confirm(...arguments_);
+    },
+    confirmStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionCommandStore["confirmStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.confirmStrategyExpansion(...arguments_);
+    },
+    acceptStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewCommandStore["acceptStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.acceptStrategyFeedbackReview(...arguments_);
+    },
+    claimStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionWorkerStore["claimStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyExpansion.claimStrategyExpansion(...arguments_);
+    },
+    claimStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewWorkerStore["claimStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.claimStrategyFeedbackReview(...arguments_);
     },
     deadLetterStrategyGeneration: async (
       ...arguments_: Parameters<
@@ -994,6 +1189,32 @@ export function createDatabase(
       return enrichmentConnection.loadEnrichmentConnectionSummary(
         ...arguments_,
       );
+    },
+    loadCrustCapabilitySummary: async (
+      ...arguments_: Parameters<
+        CrustCapabilityReadPort["loadCrustCapabilitySummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return crustCapabilities.loadCrustCapabilitySummary(...arguments_);
+    },
+    reserveCrustCapabilityProbe: async (
+      ...arguments_: Parameters<
+        CrustCapabilityDiscoveryProbePort["reserveCrustCapabilityProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return crustCapabilities.reserveCrustCapabilityProbe(...arguments_);
+    },
+    settleCrustCapabilityProbe: async (
+      ...arguments_: Parameters<
+        CrustCapabilityDiscoveryProbePort["settleCrustCapabilityProbe"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return crustCapabilities.settleCrustCapabilityProbe(...arguments_);
     },
     reserveEnrichmentDiscoveryProbe: async (
       ...arguments_: Parameters<
@@ -2304,6 +2525,439 @@ export function createDatabase(
       }
       return strategyReadiness.loadApprovedForSourcing(...arguments_);
     },
+    loadCompatibilityReviewBase: async (
+      ...arguments_: Parameters<
+        StrategyCompatibilityReviewStore["loadCompatibilityReviewBase"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyCompatibility.loadCompatibilityReviewBase(...arguments_);
+    },
+    confirmCompatibilityReview: async (
+      ...arguments_: Parameters<
+        StrategyCompatibilityReviewStore["confirmCompatibilityReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyCompatibility.confirmCompatibilityReview(...arguments_);
+    },
+    loadSourcingCandidateEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationReadStore["loadSourcingCandidateEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.loadSourcingCandidateEvaluation(...arguments_);
+    },
+    loadSourcingRunProgress: async (
+      ...arguments_: Parameters<
+        SourcingRunProgressStore["loadSourcingRunProgress"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.loadSourcingRunProgress(...arguments_);
+    },
+    loadSourcingRunRetryQuote: async (
+      ...arguments_: Parameters<
+        SourcingRunRetryQuoteStore["loadSourcingRunRetryQuote"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.loadSourcingRunRetryQuote(...arguments_);
+    },
+    retrySourcingRunMissing: async (
+      ...arguments_: Parameters<
+        SourcingRunControlStore["retrySourcingRunMissing"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.retrySourcingRunMissing(...arguments_);
+    },
+    closeSourcingRunWithFailures: async (
+      ...arguments_: Parameters<
+        SourcingRunControlStore["closeSourcingRunWithFailures"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.closeSourcingRunWithFailures(...arguments_);
+    },
+    cancelSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunControlStore["cancelSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.cancelSourcingRun(...arguments_);
+    },
+    loadSourcingEvaluationInput: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["loadSourcingEvaluationInput"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.loadSourcingEvaluationInput(...arguments_);
+    },
+    claimSourcingEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["claimSourcingEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.claimSourcingEvaluation(...arguments_);
+    },
+    markSourcingEvaluationCalling: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["markSourcingEvaluationCalling"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.markSourcingEvaluationCalling(...arguments_);
+    },
+    settleSourcingEvaluation: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["settleSourcingEvaluation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.settleSourcingEvaluation(...arguments_);
+    },
+    loadSourcingEvaluationAttemptState: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationStore["loadSourcingEvaluationAttemptState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingEvaluation.loadSourcingEvaluationAttemptState(
+        ...arguments_,
+      );
+    },
+    loadSourcingEvaluationDeliveryPage: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationDeliveryStore["loadSourcingEvaluationDeliveryPage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.loadSourcingEvaluationDeliveryPage(...arguments_);
+    },
+    reserveSourcingEvaluationDelivery: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationDeliveryStore["reserveSourcingEvaluationDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.reserveSourcingEvaluationDelivery(...arguments_);
+    },
+    acknowledgeSourcingEvaluationDelivery: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationDeliveryStore["acknowledgeSourcingEvaluationDelivery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.acknowledgeSourcingEvaluationDelivery(...arguments_);
+    },
+    markSourcingEvaluationDeliveryFailed: async (
+      ...arguments_: Parameters<
+        SourcingEvaluationDeliveryStore["markSourcingEvaluationDeliveryFailed"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.markSourcingEvaluationDeliveryFailed(...arguments_);
+    },
+    recoverSourcingWork: async (
+      ...arguments_: Parameters<SourcingRecoveryStore["recoverSourcingWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.recoverSourcingWork(...arguments_);
+    },
+    reconcileSourcingRun: async (
+      ...arguments_: Parameters<
+        SourcingRunReconciliationStore["reconcileSourcingRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingBatch.reconcileSourcingRun(...arguments_);
+    },
+    admitStrategyIndexedPreflight: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyIndexedPreflight.admitStrategyIndexedPreflight(input);
+    },
+    settleStrategyIndexedPreflight: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyIndexedPreflight.settleStrategyIndexedPreflight(input);
+    },
+    loadStrategyExecutionReadiness: async (
+      ...arguments_: Parameters<
+        StrategyExecutionReadinessStore["loadStrategyExecutionReadiness"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return strategyExecution.loadStrategyExecutionReadiness(...arguments_);
+    },
+    authorizeSourcingSearchReplacement: async (
+      ...arguments_: Parameters<
+        SourcingSearchReplacementStore["authorizeSourcingSearchReplacement"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.authorizeSourcingSearchReplacement(...arguments_);
+    },
+    registerSourcingRunWorkflow: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["registerSourcingRunWorkflow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.registerSourcingRunWorkflow(...arguments_);
+    },
+    reserveSourcingSearchAttempt: async (
+      ...arguments_: Parameters<
+        SourcingSearchStore["reserveSourcingSearchAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.reserveSourcingSearchAttempt(...arguments_);
+    },
+    markSourcingSearchAttemptCalling: async (
+      ...arguments_: Parameters<
+        SourcingSearchStore["markSourcingSearchAttemptCalling"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.markSourcingSearchAttemptCalling(...arguments_);
+    },
+    settleSourcingSearchAttempt: async (
+      ...arguments_: Parameters<
+        SourcingSearchStore["settleSourcingSearchAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.settleSourcingSearchAttempt(...arguments_);
+    },
+    loadSourcingSearchReceipt: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["loadSourcingSearchReceipt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.loadSourcingSearchReceipt(...arguments_);
+    },
+    ingestSourcingSearchReceiptChunk: async (
+      ...arguments_: Parameters<
+        SourcingSearchWorkflowStore["ingestSourcingSearchReceiptChunk"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSearch.ingestSourcingSearchReceiptChunk(...arguments_);
+    },
+    commitCandidateImport: async (
+      ...arguments_: Parameters<
+        CandidateImportCommandStore["commitCandidateImport"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateImports.commitCandidateImport(...arguments_);
+    },
+    repairCandidateImportRow: async (
+      ...arguments_: Parameters<
+        CandidateImportRepairStore["repairCandidateImportRow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateImports.repairCandidateImportRow(...arguments_);
+    },
+    loadCandidateImports: async (
+      ...arguments_: Parameters<
+        CandidateImportReadStore["loadCandidateImports"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateImports.loadCandidateImports(...arguments_);
+    },
+    admitCandidateImportLookup: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["admitCandidateImportLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.admitCandidateImportLookup(...arguments_);
+    },
+    registerCandidateImportWorkflow: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["registerCandidateImportWorkflow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.registerCandidateImportWorkflow(...arguments_);
+    },
+    loadCandidateImportWorkPage: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["loadCandidateImportWorkPage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.loadCandidateImportWorkPage(...arguments_);
+    },
+    settleCandidateImportRow: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["settleCandidateImportRow"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.settleCandidateImportRow(...arguments_);
+    },
+    surfaceCandidateImportResults: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["surfaceCandidateImportResults"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.surfaceCandidateImportResults(...arguments_);
+    },
+    surfaceSourcingRunResults: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceWorkerStore["surfaceSourcingRunResults"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.surfaceSourcingRunResults(...arguments_);
+    },
+    loadSourcingSurfaceSnapshot: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceReadStore["loadSourcingSurfaceSnapshot"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.loadSourcingSurfaceSnapshot(...arguments_);
+    },
+    loadSourcingRunHistory: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceReadStore["loadSourcingRunHistory"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.loadSourcingRunHistory(...arguments_);
+    },
+    loadSourcingRunResultsPage: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceReadStore["loadSourcingRunResultsPage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.loadSourcingRunResultsPage(...arguments_);
+    },
+    confirmRecentContactOverride: async (
+      ...arguments_: Parameters<
+        SourcingSurfaceCommandStore["confirmRecentContactOverride"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingSurface.confirmRecentContactOverride(...arguments_);
+    },
+    activateRoleForSourcing: async (
+      ...arguments_: Parameters<
+        RoleSourcingActivationStore["activateRoleForSourcing"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.activateRoleForSourcing(...arguments_);
+    },
+    loadSourcingRunPreparation: async (
+      ...arguments_: Parameters<
+        SourcingRunCommandStore["loadSourcingRunPreparation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.loadSourcingRunPreparation(...arguments_);
+    },
+    startSourcingRun: async (
+      ...arguments_: Parameters<SourcingRunCommandStore["startSourcingRun"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.startSourcingRun(...arguments_);
+    },
+    loadSourcingRunSummary: async (
+      ...arguments_: Parameters<SourcingRunReadStore["loadSourcingRunSummary"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRuns.loadSourcingRunSummary(...arguments_);
+    },
     loadWorkspace: async (
       ...arguments_: Parameters<StrategyReadStore["loadWorkspace"]>
     ) => {
@@ -2311,6 +2965,22 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyWorkspace.loadWorkspace(...arguments_);
+    },
+    loadStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionReadStore["loadStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.loadStrategyExpansion(...arguments_);
+    },
+    loadStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewReadStore["loadStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.loadStrategyFeedbackReview(...arguments_);
     },
     startCompanyBrainGeneration: async (
       ...arguments_: Parameters<
@@ -2393,6 +3063,24 @@ export function createDatabase(
         ...arguments_,
       );
     },
+    requestStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionCommandStore["requestStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.requestStrategyExpansion(...arguments_);
+    },
+    requestStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewCommandStore["requestStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.requestStrategyFeedbackReview(
+        ...arguments_,
+      );
+    },
     reject: async (
       ...arguments_: Parameters<StrategyAgentProposalCommandStore["reject"]>
     ) => {
@@ -2400,6 +3088,22 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return strategyAgent.reject(...arguments_);
+    },
+    rejectStrategyExpansion: async (
+      ...arguments_: Parameters<
+        StrategyExpansionCommandStore["rejectStrategyExpansion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyExpansion.rejectStrategyExpansion(...arguments_);
+    },
+    rejectStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewCommandStore["rejectStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.rejectStrategyFeedbackReview(...arguments_);
     },
     retryTurn: async (
       ...arguments_: Parameters<StrategyAgentCommandStore["retryTurn"]>

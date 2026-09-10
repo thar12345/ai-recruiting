@@ -1,0 +1,572 @@
+import { randomUUID } from "node:crypto";
+
+import {
+  crustContactCapabilityFields,
+  crustKnownResponseFields,
+  crustSearchCapabilityFields,
+  projectCrustCapabilityDiscoveryObservation,
+} from "@provena/application";
+import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
+import { sourcingProfessionalProfileFixtures } from "@provena/testkit";
+import { Client } from "pg";
+
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+
+const fixtureFailureMessage = "Synthetic sourcing Run fixture failed.";
+
+export type SourcingRunFixtureEvidence = Readonly<{
+  executeJobCount: number;
+  executeOutboxCount: number;
+  roleStatus: "active" | "archived" | "draft" | "paused";
+  roleTimeZone: string;
+  runCount: number;
+}>;
+
+export type SourcingResultEvidenceFixture = Readonly<{
+  limitedName: string;
+  ordinaryTierThreeName: string;
+  runId: string;
+  tierOneName: string;
+}>;
+
+export type CompletedSourcingRunFixture = Readonly<{
+  completionRevisionId: string;
+  countsChecksum: string;
+}>;
+
+export type StrategyFeedbackReviewFixtureEvidence = Readonly<{
+  correlationId: string;
+  inputCount: number;
+  outboxEventId: string | null;
+  reviewId: string;
+  status: string;
+}>;
+
+function failFixture(): never {
+  throw new Error(fixtureFailureMessage);
+}
+
+/**
+ * Install one expiring, synthetic Search proof for this serial browser case.
+ * The testkit adapter has no network implementation, so this cannot call Crust.
+ */
+export async function withSourcingRunCapabilityFixture<T>(
+  operation: () => Promise<T>,
+  options: Readonly<{ scoring?: boolean }> = {},
+): Promise<T> {
+  const connectionId = randomUUID();
+  const owner = new Client({
+    application_name: "provena_e2e_sourcing_run_capability",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  let connected = false;
+  let promptLifecycles: {
+    id: string;
+    activated_at: Date | null;
+    retired_at: Date | null;
+  }[] = [];
+  try {
+    await owner.connect();
+    connected = true;
+    await owner.query("set role provena_migrator");
+    const existing = await owner.query(
+      "select id from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global'",
+    );
+    if (existing.rows.length !== 0) failFixture();
+    const promptIds = options.scoring
+      ? [
+          "a5080000-0000-4000-8000-000000000001",
+          "a5120000-0000-4000-8000-000000000002",
+          "a5130000-0000-4000-8000-000000000002",
+        ]
+      : ["a5130000-0000-4000-8000-000000000002"];
+    const lifecycles = await owner.query<{
+      id: string;
+      activated_at: Date | null;
+      retired_at: Date | null;
+    }>(
+      "select id::text,activated_at,retired_at from app.ai_prompt_versions where id=any($1::uuid[])",
+      [promptIds],
+    );
+    promptLifecycles = lifecycles.rows;
+    if (
+      promptLifecycles.length !== promptIds.length ||
+      promptLifecycles.some((row) => row.retired_at !== null)
+    )
+      failFixture();
+    await owner.query(
+      "update app.ai_prompt_versions set activated_at=coalesce(activated_at,now()) where id=any($1::uuid[])",
+      [promptIds],
+    );
+
+    const fake = new FakeCrustCapabilityDiscovery();
+    fake.respondWith("permissions", {
+      body: {
+        api_version: "2025-11-01",
+        endpoints: [
+          {
+            effective_rate_limit_rpm: 30,
+            fields: {
+              disabled: [],
+              enabled: [...crustSearchCapabilityFields],
+            },
+            path: "/person/search",
+            status: "enabled",
+          },
+          {
+            effective_rate_limit_rpm: 15,
+            fields: {
+              disabled: [],
+              enabled: [...crustKnownResponseFields],
+            },
+            path: "/person/enrich",
+            status: "enabled",
+          },
+          {
+            effective_rate_limit_rpm: 10,
+            fields: {
+              disabled: [],
+              enabled: [...crustContactCapabilityFields],
+            },
+            path: "/person/contact/enrich",
+            status: "enabled",
+          },
+        ],
+        token_limit_rpm: 120,
+      },
+      kind: "response",
+      status: 200,
+    });
+    fake.respondWith("credits", {
+      body: { account: { credits: 100 } },
+      kind: "response",
+      status: 200,
+    });
+    const now = new Date();
+    const observation = projectCrustCapabilityDiscoveryObservation(
+      await fake.discover({
+        correlationId: randomUUID(),
+        deadline: new Date(now.valueOf() + 10_000),
+        tokenLimitRpm: null,
+      }),
+      now.toISOString(),
+    );
+    if (
+      observation === null ||
+      observation.searchAdmissionProof === null ||
+      observation.profileAdmissionProof === null ||
+      observation.contactObservation.admissionProof === null
+    ) {
+      failFixture();
+    }
+    await owner.query(
+      `insert into app.provider_connections(
+         id,provider,scope_type,scope_key,display_name,status,connected_at,
+         last_health_check_at,last_error_code,config_json,capabilities_json
+       ) values(
+         $1::uuid,'crust','global','global','Synthetic sourcing Run Crust',
+         $2::app.connection_status,$3::timestamptz,$3::timestamptz,$4::text,
+         $5::jsonb,'{}'::jsonb
+       )`,
+      [
+        connectionId,
+        observation.accountObservation.globalStatus,
+        now.toISOString(),
+        observation.accountObservation.globalErrorCode,
+        JSON.stringify({
+          contactEnrichmentAdmissionV1:
+            observation.contactObservation.admissionProof,
+          contactEnrichmentObservationV1: observation.contactObservation,
+          crustAccountObservationV1: observation.accountObservation,
+          sourcingProfileAdmissionV1: observation.profileAdmissionProof,
+          sourcingSearchAdmissionV1: observation.searchAdmissionProof,
+        }),
+      ],
+    );
+
+    return await operation();
+  } catch (error) {
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    if (connected) {
+      try {
+        // This runs only after acceptance assertions. Browser fixtures retain
+        // their synthetic history; release the global test connection and restore
+        // the prompt lifecycle without rewriting any accepted product evidence.
+        await owner.query("reset role");
+        await owner.query("begin");
+        await owner.query("set local session_replication_role=replica");
+        await owner.query("set local role provena_migrator");
+        for (const prompt of promptLifecycles) {
+          await owner.query(
+            "update app.ai_prompt_versions set activated_at=$1::timestamptz,retired_at=$2::timestamptz where id=$3::uuid",
+            [prompt.activated_at, prompt.retired_at, prompt.id],
+          );
+        }
+        await owner.query(
+          "delete from app.strategy_indexed_value_attempts where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.strategy_indexed_value_checks where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.provider_connections where id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query("commit");
+      } finally {
+        await owner.end().catch(() => undefined);
+      }
+    }
+  }
+}
+
+export async function readSourcingRunFixtureEvidence(
+  roleId: string,
+): Promise<SourcingRunFixtureEvidence> {
+  const owner = new Client({
+    application_name: "provena_e2e_sourcing_run_evidence",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin transaction read only");
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query<SourcingRunFixtureEvidence>(
+      `select role_row.status::text as "roleStatus",
+         role_row.time_zone as "roleTimeZone",
+         (
+           select pg_catalog.count(*)::integer from app.sourcing_runs run_row
+           where run_row.role_id=role_row.id and run_row.source='crust_search'
+         ) as "runCount",
+         (
+           select pg_catalog.count(*)::integer from app.job_runs job_row
+           where job_row.job_type='execute-sourcing-run-v1'
+             and job_row.subject_type='sourcing_run'
+             and job_row.input_json->>'roleId'=role_row.id::text
+         ) as "executeJobCount",
+         (
+           select pg_catalog.count(*)::integer from app.outbox_events event_row
+           where event_row.event_type='provena/sourcing-run.execute.requested.v1'
+             and event_row.payload_json->>'roleId'=role_row.id::text
+         ) as "executeOutboxCount"
+       from app.roles role_row where role_row.id=$1::uuid`,
+      [roleId],
+    );
+    await owner.query("commit");
+    const row = result.rows[0];
+    if (row === undefined) failFixture();
+    return Object.freeze(row);
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+/** Complete one synthetic first Run through the production reconciliation command. */
+export async function completeSyntheticSourcingRun(
+  roleId: string,
+  runId: string,
+): Promise<CompletedSourcingRunFixture> {
+  const owner = new Client({
+    application_name: "provena_e2e_complete_sourcing_run",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    const reconciled = await owner.query<{ value: unknown }>(
+      `select private.reconcile_sourcing_run(
+         $1::uuid,$2::uuid
+       ) as value`,
+      [runId, randomUUID()],
+    );
+    if (reconciled.rows.length !== 1) failFixture();
+    const completion = await owner.query<CompletedSourcingRunFixture>(
+      `select id::text as "completionRevisionId",
+         counts_checksum as "countsChecksum"
+       from app.sourcing_run_completion_revisions
+       where sourcing_run_id=$1::uuid and role_id=$2::uuid
+       order by completion_revision desc limit 1`,
+      [runId, roleId],
+    );
+    const result = completion.rows[0];
+    if (result === undefined) failFixture();
+    await owner.query("commit");
+    return Object.freeze(result);
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+export async function readStrategyFeedbackReviewFixtureEvidence(
+  roleId: string,
+): Promise<StrategyFeedbackReviewFixtureEvidence | null> {
+  const owner = new Client({
+    application_name: "provena_e2e_strategy_feedback_review_evidence",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin transaction read only");
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query<StrategyFeedbackReviewFixtureEvidence>(
+      `select id::text as "reviewId",input_count::integer as "inputCount",
+         correlation_id::text as "correlationId",
+         outbox_event_id::text as "outboxEventId",status
+       from app.strategy_feedback_reviews
+       where role_id=$1::uuid order by created_at desc,id desc limit 1`,
+      [roleId],
+    );
+    await owner.query("commit");
+    return result.rows[0] === undefined ? null : Object.freeze(result.rows[0]);
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+/** Seed browser-only persisted score evidence with triggers/FKs disabled locally. */
+export async function seedSourcingResultEvidence(
+  roleId: string,
+  runId: string,
+): Promise<SourcingResultEvidenceFixture> {
+  const owner = new Client({
+    application_name: "provena_e2e_sourcing_result_evidence",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  const tierOneName = "Synthetic Profile Tier One";
+  const limitedName = "Synthetic Limited Evidence Profile";
+  const ordinaryTierThreeName = "Synthetic Ordinary Tier Three";
+  const specs = [
+    {
+      limited: false,
+      manual: false,
+      name: tierOneName,
+      profile: sourcingProfessionalProfileFixtures.strong,
+      reason: "Strong persisted outbound evidence.",
+      score: "92",
+      tier: 1,
+    },
+    {
+      limited: true,
+      manual: true,
+      name: limitedName,
+      profile: sourcingProfessionalProfileFixtures.thin,
+      reason: "Permission-limited evidence requires manual review.",
+      score: "41",
+      tier: 3,
+    },
+    {
+      limited: false,
+      manual: false,
+      name: ordinaryTierThreeName,
+      profile: sourcingProfessionalProfileFixtures.weak,
+      reason: "Persisted evidence produced an ordinary Tier 3 result.",
+      score: "35",
+      tier: 3,
+    },
+  ] as const;
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    const run = await owner.query<{
+      companyId: string;
+      strategyVersionId: string;
+    }>(
+      `select role_row.company_id as "companyId",
+         run_row.strategy_version_id as "strategyVersionId"
+       from app.sourcing_runs run_row
+       join app.roles role_row on role_row.id=run_row.role_id
+       where run_row.id=$1::uuid and run_row.role_id=$2::uuid`,
+      [runId, roleId],
+    );
+    const runRow = run.rows[0];
+    if (runRow === undefined) failFixture();
+    const criterion = await owner.query<{ id: string; key: string }>(
+      `select id,criterion_key as key from app.strategy_criteria
+       where strategy_version_id=$1::uuid order by ordinal limit 1`,
+      [runRow.strategyVersionId],
+    );
+    const criterionRow = criterion.rows[0];
+    if (criterionRow === undefined) failFixture();
+
+    await owner.query("set local session_replication_role=replica");
+    await owner.query("set local role provena_migrator");
+    for (const [index, spec] of specs.entries()) {
+      const personId = randomUUID();
+      const profileId = randomUUID();
+      const resultId = randomUUID();
+      const candidacyId = randomUUID();
+      const evaluationId = randomUUID();
+      await owner.query(
+        `insert into app.people(id,full_name,current_headline,current_company_name,current_title)
+         values($1::uuid,$2::text,'Synthetic professional headline',
+           'Synthetic Growth Systems','Senior SDR')`,
+        [personId, spec.name],
+      );
+      await owner.query(
+        `insert into app.person_profile_snapshots(
+           id,person_id,profile_schema_version,full_name,current_headline,
+           current_company_name,current_title,country_code,profile_json,
+           content_checksum,observed_at,evidence_scope
+         ) values(
+           $1::uuid,$2::uuid,1,$3::text,'Synthetic professional headline',
+           'Synthetic Growth Systems','Senior SDR','CA',$4::jsonb,
+           $5::text,now(),'search'
+         )`,
+        [
+          profileId,
+          personId,
+          spec.name,
+          JSON.stringify(spec.profile),
+          String(index + 1).repeat(64),
+        ],
+      );
+      await owner.query(
+        `insert into app.sourcing_run_results(
+           id,sourcing_run_id,role_id,strategy_version_id,person_id,
+           candidacy_id,profile_snapshot_id,provider_rank,is_net_new,
+           eligibility,exclusion_reason,review_disposition
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
+           $8::integer,true,'eligible',null,'pending'
+         )`,
+        [
+          resultId,
+          runId,
+          roleId,
+          runRow.strategyVersionId,
+          personId,
+          candidacyId,
+          profileId,
+          index + 1,
+        ],
+      );
+      await owner.query(
+        `insert into app.candidate_evaluations(
+           id,sourcing_run_result_id,role_id,person_id,candidacy_id,
+           strategy_version_id,profile_snapshot_id,ai_run_id,score,tier,
+           ranking_reason,thresholds_version,scoring_policy_version,
+           evaluation_schema_version,evidence_coverage,has_limited_evidence,
+           all_positive_evidence_unknown,manual_review_required,
+           ranking_reason_criterion_ids,ranking_reason_evidence_json
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
+           $8::uuid,$9::numeric,$10::smallint,$11::text,1,1,1,$12::numeric,
+           $13::boolean,$14::boolean,$14::boolean,array[$15::text],
+           $16::jsonb
+         )`,
+        [
+          evaluationId,
+          resultId,
+          roleId,
+          personId,
+          candidacyId,
+          runRow.strategyVersionId,
+          profileId,
+          randomUUID(),
+          spec.score,
+          spec.tier,
+          spec.reason,
+          spec.limited ? "0" : "1",
+          spec.limited,
+          spec.manual,
+          criterionRow.key,
+          JSON.stringify([
+            {
+              fieldId: "employment.current.0.title",
+              value: spec.limited ? null : "Senior SDR",
+            },
+          ]),
+        ],
+      );
+      await owner.query(
+        `insert into app.criterion_evaluations(
+           candidate_evaluation_id,strategy_criterion_id,strategy_version_id,
+           outcome,score_contribution,explanation,evidence_json,effect,
+           magnitude,fulfillment,severity,evidence_field_ids
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::text,$5::numeric,$6::text,$7::jsonb,
+           'positive',3,$8::numeric,0,array['employment.current.0.title']::text[]
+         )`,
+        [
+          evaluationId,
+          criterionRow.id,
+          runRow.strategyVersionId,
+          spec.limited ? "unknown" : "matched",
+          spec.limited ? "0" : "30",
+          spec.limited
+            ? "The provider did not return enough evidence."
+            : "The persisted current title supports the criterion.",
+          JSON.stringify([
+            {
+              fieldId: "employment.current.0.title",
+              value: spec.limited ? null : "Senior SDR",
+            },
+          ]),
+          spec.limited ? "0" : "1",
+        ],
+      );
+    }
+    await owner.query(
+      `update app.sourcing_runs set status='evaluating',started_at=coalesce(started_at,now()),
+         returned_count=3,net_new_count=3,qualified_count=1
+       where id=$1::uuid and role_id=$2::uuid`,
+      [runId, roleId],
+    );
+    await owner.query("reset role");
+    await owner.query("set local session_replication_role=origin");
+    await owner.query("commit");
+    return Object.freeze({
+      limitedName,
+      ordinaryTierThreeName,
+      runId,
+      tierOneName,
+    });
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+export async function readLatestSourcingRunId(
+  roleId: string,
+): Promise<string | null> {
+  const owner = new Client({
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+  });
+  try {
+    await owner.connect();
+    await owner.query("set role provena_migrator");
+    const result = await owner.query<{ id: string }>(
+      "select id::text from app.sourcing_runs where role_id=$1::uuid and source='crust_search' order by run_number desc limit 1",
+      [roleId],
+    );
+    return result.rows[0]?.id ?? null;
+  } finally {
+    await owner.end();
+  }
+}

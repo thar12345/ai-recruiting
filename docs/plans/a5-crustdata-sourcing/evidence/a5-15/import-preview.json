@@ -1,0 +1,34 @@
+{
+  "phase": "preview",
+  "caseId": "name_company_ambiguity",
+  "apiVersion": "2025-11-01",
+  "maximumCalls": 1,
+  "maximumReturnedProfiles": 2,
+  "maximumMilliCredits": 60,
+  "requestChecksum": "ce514c6f209b5840f1557966c5353b9905bdf4136bba24419eb3815eb0959808",
+  "input": {
+    "fullName": "withheld",
+    "company": "withheld",
+    "limit": 2,
+    "maximumCreditsMilli": 60
+  },
+  "wireShape": {
+    "nameField": "basic_profile.name",
+    "companyField": "experience.employment_details.current.company_name",
+    "operator": "=",
+    "projection": "sourcingProfessionalSearchProjectionV1",
+    "sort": "crustdata_person_id asc"
+  },
+  "freeMetadataCalls": 2,
+  "automaticRetry": false,
+  "autoPagination": false,
+  "requirements": [
+    "exact_source_sha",
+    "exact_request_checksum",
+    "separate_spend_authorization",
+    "isolated_account_confirmed"
+  ],
+  "journal": "<git-common-dir>/provena-a5-canaries/",
+  "retention": "memory_only_no_raw_profiles",
+  "defaultIdentity": "synthetic_example_not_ambiguity_acceptance"
+}

@@ -32,6 +32,7 @@ function permissions() {
 const context = () => ({
   correlationId: "synthetic-discovery",
   deadline: new Date(Date.now() + 30_000),
+  tokenLimitRpm: null,
 });
 const response = (
   body: unknown,
@@ -450,5 +451,58 @@ describe("free Crust account transport", () => {
     resolveResponse?.(new Response(new ReadableStream({ cancel })));
     await vi.advanceTimersByTimeAsync(1);
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("paces legacy credits from the actual permissions dispatch under the staged cap", async () => {
+    let clock = 0;
+    const dispatchedAt: number[] = [];
+    const fetchApi = vi.fn<typeof fetch>().mockImplementation(async () => {
+      dispatchedAt.push(clock);
+      if (dispatchedAt.length === 1) {
+        clock = 2_000;
+        return response({ ...permissions(), token_limit_rpm: 120 });
+      }
+      return response({ account: { credits: 350 } });
+    });
+    const result = await createCrustAccountDiscovery({
+      apiKey: "synthetic",
+      fetchApi,
+      now: () => clock,
+      wait: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    }).discover({
+      correlationId: "synthetic-discovery",
+      deadline: new Date(10_000),
+      tokenLimitRpm: 120,
+    });
+    expect(result.outcome).toBe("available");
+    expect(dispatchedAt).toEqual([0, 2_000]);
+  });
+
+  it("honors successful permissions Retry-After before legacy credits", async () => {
+    let clock = 0;
+    const dispatchedAt: number[] = [];
+    const fetchApi = vi.fn<typeof fetch>().mockImplementation(async () => {
+      dispatchedAt.push(clock);
+      return dispatchedAt.length === 1
+        ? response(permissions(), 200, { "x-ratelimit-reset": "2" })
+        : response({ account: { credits: 350 } });
+    });
+    const result = await createCrustAccountDiscovery({
+      apiKey: "synthetic",
+      fetchApi,
+      now: () => clock,
+      random: () => 0,
+      wait: async (milliseconds) => {
+        clock += milliseconds;
+      },
+    }).discover({
+      correlationId: "synthetic-discovery",
+      deadline: new Date(10_000),
+      tokenLimitRpm: null,
+    });
+    expect(result.outcome).toBe("available");
+    expect(dispatchedAt).toEqual([0, 2_000]);
   });
 });

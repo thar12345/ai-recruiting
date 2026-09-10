@@ -1,0 +1,380 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  CandidateScorer,
+  CandidateScoringOutcome,
+  ExactSourcingEvaluationWorkInput,
+  ExecuteSourcingEvaluationCommand,
+  SourcingEvaluationStore,
+} from "../src/sourcing-evaluation.ts";
+import { executeSourcingEvaluation } from "../src/sourcing-evaluation.ts";
+
+const ids = {
+  aiRun: "00000000-0000-4000-8000-000000000001",
+  attempt: "00000000-0000-4000-8000-000000000002",
+  claim: "00000000-0000-4000-8000-000000000003",
+  correlation: "00000000-0000-4000-8000-000000000004",
+  evaluation: "00000000-0000-4000-8000-000000000005",
+  profile: "00000000-0000-4000-8000-000000000006",
+  prompt: "00000000-0000-4000-8000-000000000007",
+  strategy: "00000000-0000-4000-8000-000000000008",
+  work: "00000000-0000-4000-8000-000000000009",
+} as const;
+
+const unavailable = (sourceFieldId: string) => ({
+  availability: "absent" as const,
+  sourceFieldId,
+  truncation: null,
+  value: null,
+});
+const present = (sourceFieldId: string, value: unknown) => ({
+  availability: "present" as const,
+  sourceFieldId,
+  truncation: null,
+  value,
+});
+
+const loadedInput: ExactSourcingEvaluationWorkInput = {
+  correlationId: ids.correlation,
+  criteria: {
+    items: [
+      {
+        description: "Has explicit outbound sales experience",
+        effect: "positive",
+        hardConstraintFilterIds: [],
+        id: "outbound_sales",
+        label: "Outbound sales",
+        magnitude: 3,
+        ordinal: 0,
+        weightLabel: "high",
+      },
+    ],
+    schemaVersion: 1,
+  },
+  criteriaSchemaVersion: 1,
+  expectedGeneration: 1,
+  policy: {
+    costPolicyId: "openai.gpt-5.6-terra.2026-07-30.v1",
+    inputMaximumUtf8Bytes: 64_000,
+    inputTokenReservation: 64_000,
+    outputTokenMaximum: 4_000,
+    scoringPolicyVersion: 1,
+    thresholdsVersion: 1,
+  },
+  profileContentChecksum: "a".repeat(64),
+  profileSnapshot: {
+    certifications: unavailable("basic_profile.certifications"),
+    currentEmployment: [],
+    education: [],
+    headline: present("basic_profile.headline", "Outbound sales leader"),
+    honors: unavailable("basic_profile.honors"),
+    location: {
+      city: unavailable("basic_profile.location_city"),
+      country: unavailable("basic_profile.location_country"),
+      raw: unavailable("basic_profile.location_raw"),
+      region: unavailable("basic_profile.location_region"),
+    },
+    pastEmployment: [],
+    profileSummary: unavailable("basic_profile.profile_summary"),
+    schemaVersion: 1,
+    skills: unavailable("basic_profile.skills"),
+  },
+  profileSnapshotId: ids.profile,
+  prompt: {
+    id: ids.prompt,
+    model: "gpt-5.6-terra",
+    outputSchema: { reviewed: true },
+    schemaHash: "b".repeat(64),
+    schemaVersion: 1,
+    template: "Assess every criterion using only the supplied evidence.",
+  },
+  strategyVersionId: ids.strategy,
+  workItemId: ids.work,
+};
+
+const modelOutput = {
+  assessments: [
+    {
+      criterionId: "outbound_sales",
+      effect: "positive" as const,
+      evidence: [
+        {
+          fieldId: "basic_profile.headline",
+          valueJson: '"Outbound sales leader"',
+        },
+      ],
+      explanation: "The headline explicitly states outbound sales leadership.",
+      fulfillment: 1,
+      magnitude: 3 as const,
+      outcome: "matched" as const,
+      severity: 0,
+    },
+  ],
+  reason: {
+    criterionIds: ["outbound_sales"],
+    evidence: [
+      {
+        fieldId: "basic_profile.headline",
+        valueJson: '"Outbound sales leader"',
+      },
+    ],
+    text: "Outbound sales is supported by the headline Outbound sales leader.",
+  },
+  schemaVersion: 1 as const,
+};
+
+const succeeded: CandidateScoringOutcome = {
+  dispatched: true,
+  inputTokenCount: 211,
+  outcome: "succeeded",
+  output: modelOutput,
+  outputTokenCount: 97,
+  providerResponseId: "resp_synthetic",
+  usageMeasurementStatus: "measured",
+};
+
+function fixture() {
+  const load = vi
+    .fn<SourcingEvaluationStore["loadSourcingEvaluationInput"]>()
+    .mockResolvedValue({ input: loadedInput, outcome: "ready" });
+  const claim = vi
+    .fn<SourcingEvaluationStore["claimSourcingEvaluation"]>()
+    .mockResolvedValue({
+      attemptNumber: 1,
+      fence: {
+        aiRunId: ids.aiRun,
+        attemptId: ids.attempt,
+        claimToken: ids.claim,
+        expectedGeneration: 1,
+        providerEffectKey: `v1|candidate_score|${ids.attempt}`,
+        workItemId: ids.work,
+      },
+      leaseExpiresAt: "2026-09-09T14:02:00.000Z",
+      outcome: "claimed",
+    });
+  const mark = vi
+    .fn<SourcingEvaluationStore["markSourcingEvaluationCalling"]>()
+    .mockResolvedValue({ outcome: "calling" });
+  const settle = vi
+    .fn<SourcingEvaluationStore["settleSourcingEvaluation"]>()
+    .mockResolvedValue({ evaluationId: ids.evaluation, outcome: "accepted" });
+  const state = vi
+    .fn<SourcingEvaluationStore["loadSourcingEvaluationAttemptState"]>()
+    .mockResolvedValue({ outcome: "unsettled" });
+  const score = vi.fn<CandidateScorer["score"]>().mockResolvedValue(succeeded);
+  const store: SourcingEvaluationStore = {
+    claimSourcingEvaluation: claim,
+    loadSourcingEvaluationAttemptState: state,
+    loadSourcingEvaluationInput: load,
+    markSourcingEvaluationCalling: mark,
+    settleSourcingEvaluation: settle,
+  };
+  const scorer: CandidateScorer = {
+    configured: true,
+    provider: "openai",
+    score,
+  };
+  const run = () =>
+    executeSourcingEvaluation(
+      { scorer, store },
+      {
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      },
+      {
+        claimToken: () => ids.claim,
+        now: () => new Date("2026-09-09T14:00:00.000Z"),
+      },
+    );
+  return { claim, load, mark, run, score, settle, state };
+}
+
+describe("executeSourcingEvaluation", () => {
+  it("durably fences one call and settles code-computed score and usage", async () => {
+    const f = fixture();
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    expect(f.claim).toHaveBeenCalledTimes(1);
+    expect(f.claim.mock.calls[0]![0]).toMatchObject({
+      estimatedInputTokens: expect.any(Number),
+      expectedDeliveryOrdinal: 0,
+      inputManifest: {
+        evaluationInput: {
+          criteria: [{ id: "outbound_sales" }],
+          professionalEvidence: expect.arrayContaining([
+            expect.objectContaining({
+              fieldId: "basic_profile.headline",
+              valueJson: '"Outbound sales leader"',
+            }),
+          ]),
+        },
+        profileSnapshotId: ids.profile,
+        strategyVersionId: ids.strategy,
+      },
+      inputManifestChecksum: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      leaseSeconds: 90,
+    });
+    expect(f.mark).toHaveBeenCalledTimes(1);
+    expect(f.score).toHaveBeenCalledTimes(1);
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      evaluation: { score: "100.0000", tier: 1 },
+      invocation: {
+        inputTokenCount: 211,
+        outputTokenCount: 97,
+        usageMeasurementStatus: "measured",
+      },
+      outcome: "accepted",
+    });
+  });
+
+  it("settles disabled configuration before calling state", async () => {
+    const f = fixture();
+    const store = {
+      claimSourcingEvaluation: f.claim,
+      loadSourcingEvaluationAttemptState: f.state,
+      loadSourcingEvaluationInput: f.load,
+      markSourcingEvaluationCalling: f.mark,
+      settleSourcingEvaluation: f.settle,
+    };
+    await executeSourcingEvaluation(
+      {
+        scorer: {
+          configured: false,
+          provider: "openai",
+          score: f.score,
+        },
+        store,
+      },
+      {
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      },
+      {
+        claimToken: () => ids.claim,
+        now: () => new Date("2026-09-09T14:00:00Z"),
+      },
+    );
+    expect(f.mark).not.toHaveBeenCalled();
+    expect(f.score).not.toHaveBeenCalled();
+    expect(f.settle.mock.calls[0]![0].settlement).toEqual({
+      dispatched: false,
+      errorCode: "provider_not_configured",
+      invocation: {
+        inputTokenCount: null,
+        outputTokenCount: null,
+        providerResponseId: null,
+        usageMeasurementStatus: "unknown",
+      },
+      outcome: "failed",
+    });
+  });
+
+  it("never redispatches an already-calling attempt", async () => {
+    const f = fixture();
+    f.mark.mockResolvedValue({ outcome: "already_calling" });
+    await expect(f.run()).resolves.toEqual({
+      outcome: "reconciliation_required",
+    });
+    expect(f.score).not.toHaveBeenCalled();
+    expect(f.settle).not.toHaveBeenCalled();
+  });
+
+  it("stores invalid evidence as failure with measured usage", async () => {
+    const f = fixture();
+    f.settle.mockResolvedValue({ outcome: "failed" });
+    f.score.mockResolvedValue({
+      ...succeeded,
+      output: {
+        ...modelOutput,
+        assessments: [
+          {
+            ...modelOutput.assessments[0]!,
+            evidence: [
+              {
+                fieldId: "basic_profile.headline",
+                valueJson: '"Invented achievement"',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "failed" });
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      dispatched: true,
+      errorCode: "sourcing_scoring_evidence_invalid",
+      invocation: { inputTokenCount: 211, outputTokenCount: 97 },
+      outcome: "failed",
+    });
+  });
+
+  it("re-reads once after uncertain settlement and never calls twice", async () => {
+    const f = fixture();
+    f.settle.mockRejectedValue(new Error("lost acknowledgement"));
+    f.state.mockResolvedValue({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    expect(f.score).toHaveBeenCalledTimes(1);
+    expect(f.settle).toHaveBeenCalledTimes(1);
+    expect(f.state).toHaveBeenCalledExactlyOnceWith({
+      attemptId: ids.attempt,
+      claimToken: ids.claim,
+    });
+  });
+
+  it("refuses an oversized complete prompt before reserving budget", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: {
+        ...loadedInput,
+        prompt: { ...loadedInput.prompt, template: "x".repeat(63_900) },
+      },
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "invalid_input" });
+    expect(f.claim).not.toHaveBeenCalled();
+    expect(f.mark).not.toHaveBeenCalled();
+    expect(f.score).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed delivery ordinals and extra private command data", async () => {
+    const f = fixture();
+    await expect(
+      executeSourcingEvaluation(
+        {
+          scorer: { configured: true, provider: "openai", score: f.score },
+          store: {
+            claimSourcingEvaluation: f.claim,
+            loadSourcingEvaluationAttemptState: f.state,
+            loadSourcingEvaluationInput: f.load,
+            markSourcingEvaluationCalling: f.mark,
+            settleSourcingEvaluation: f.settle,
+          },
+        },
+        {
+          correlationId: ids.correlation,
+          expectedDeliveryOrdinal: -1,
+          expectedGeneration: 1,
+          workItemId: ids.work,
+          profile: "private sentinel",
+        } as ExecuteSourcingEvaluationCommand,
+        {
+          claimToken: () => ids.claim,
+          now: () => new Date("2026-09-09T14:00:00Z"),
+        },
+      ),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    expect(f.load).not.toHaveBeenCalled();
+  });
+});

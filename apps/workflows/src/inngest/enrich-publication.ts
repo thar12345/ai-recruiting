@@ -6,9 +6,9 @@ import {
   parseListEnrichmentWorkResult,
   parseLoadEnrichmentIntentResult,
   parseRegisterEnrichmentWorkResult,
-  unavailableContactEnrichmentDiscovery,
-  type ContactEnrichmentDiscoveryPort,
-  type EnrichmentDiscoveryProbePort,
+  unavailableCrustCapabilityDiscovery,
+  type CrustCapabilityDiscoveryPort,
+  type CrustCapabilityDiscoveryProbePort,
   type EnrichmentIntentReadPort,
   type EnrichmentWorkPort,
   type HaltEnrichmentBatchCommand,
@@ -33,7 +33,7 @@ export const publicationEnrichmentRequestedEvent = eventType(
 
 export type EnrichPublicationDatabase = EnrichmentDeliveryDatabase &
   EnrichmentIntentReadPort &
-  EnrichmentDiscoveryProbePort &
+  CrustCapabilityDiscoveryProbePort &
   Pick<EnrichmentWorkPort, "registerEnrichmentWork" | "haltEnrichmentBatch">;
 
 type ProbeDisposition =
@@ -59,16 +59,19 @@ function probeDisposition(
   if (value.outcome !== "recorded" && value.outcome !== "refused")
     return { outcome: "deferred" };
   if (value.outcome === "recorded") {
-    if (value.observation.creditsRemaining === 0)
+    const contact = value.observation.contactObservation;
+    if (contact.creditsRemaining === 0)
       return { outcome: "halt", errorCode: "provider_credits_exhausted" };
-    if (value.observation.status === "connected")
-      return value.observation.admissionProof?.effectiveRateLimitRpm === 0 ||
-        value.observation.admissionProof?.tokenLimitRpm === 0
+    if (contact.status === "connected")
+      return contact.admissionProof?.effectiveRateLimitRpm === 0 ||
+        contact.admissionProof?.tokenLimitRpm === 0
         ? { outcome: "deferred" }
         : { outcome: "ready" };
   }
   const errorCode =
-    value.outcome === "refused" ? value.errorCode : value.observation.errorCode;
+    value.outcome === "refused"
+      ? value.errorCode
+      : value.observation.contactObservation.errorCode;
   switch (errorCode) {
     case "provider_not_configured":
     case "provider_authentication_failed":
@@ -103,7 +106,7 @@ export async function enrichPublication(
   database: EnrichPublicationDatabase,
   steps: EnrichmentDeliverySteps,
   eventData: unknown,
-  discovery: ContactEnrichmentDiscoveryPort = unavailableContactEnrichmentDiscovery,
+  discovery: CrustCapabilityDiscoveryPort = unavailableCrustCapabilityDiscovery,
   now: () => Date = () => new Date(),
   createProbeToken: () => string = randomUUID,
 ): Promise<EnrichPublicationSummary> {
@@ -278,7 +281,7 @@ export async function enrichPublication(
 export function createEnrichPublication(
   inngest: Inngest,
   database: EnrichPublicationDatabase,
-  discovery: ContactEnrichmentDiscoveryPort = unavailableContactEnrichmentDiscovery,
+  discovery: CrustCapabilityDiscoveryPort = unavailableCrustCapabilityDiscovery,
 ) {
   return inngest.createFunction(
     {

@@ -16,7 +16,7 @@ it("imports and exercises the strict fake in plain Node while the real transport
     const { FakeContactEnrichmentProvider, FakeContactEnrichmentDiscovery } = await import("@provena/testkit");
     const fake = new FakeContactEnrichmentProvider(() => 0);
     const request = { profileUrl: "https://linkedin.com/in/synthetic" };
-    const context = { correlationId: "synthetic", deadline: new Date(30000) };
+    const context = { correlationId: "synthetic", deadline: new Date(30000), tokenLimitRpm: null };
     fake.respondWith({ kind: "response", status: 200, body: [{
       matched_on: request.profileUrl, match_type: "professional_network_profile_url",
       matches: [{ confidence_score: 1, person_data: { contact: {

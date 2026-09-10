@@ -1,5 +1,6 @@
 import type {
   StrategyContentV1,
+  StrategyContentV2,
   StrategyGroundingManifestV1,
   StrategyWorkspaceState,
 } from "@provena/contracts";
@@ -49,14 +50,14 @@ export type StrategyWorkspaceAiRunSnapshot = Readonly<{
 export type StrategyWorkspaceVersionSnapshot = Readonly<{
   aiRun: StrategyWorkspaceAiRunSnapshot | null;
   companyBrainVersionId: string | null;
-  content: StrategyContentV1 | null;
+  content: StrategyContentV1 | StrategyContentV2 | null;
   contentChecksum: string | null;
   createdAt: Date;
   creationChannel: StrategyCreationChannel | null;
   criteriaDisplayText: string;
   criteriaSchemaVersion: 1 | null;
   filtersDisplayText: string;
-  filtersSchemaVersion: 1 | null;
+  filtersSchemaVersion: 1 | 2 | null;
   grounding: StrategyGroundingManifestV1 | null;
   groundingChecksum: string | null;
   id: string;

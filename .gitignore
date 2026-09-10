@@ -19,6 +19,7 @@ playwright/.auth/
 !.env.example
 /.provena-local-members.json
 /.provena-local-members.json.*.tmp
+/.provena-a5-canaries/
 
 # Tooling
 *.tsbuildinfo

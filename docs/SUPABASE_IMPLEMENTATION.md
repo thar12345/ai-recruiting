@@ -1,7 +1,7 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, feature-owned protected slices through A4 Strategy generation, persisted review/approval/readiness, durable confirmation-only agent conversation, and reviewed inactive Strategy prompt catalog, drift verification, runtime access/readiness, bootstrap/health, CI, hosted staging provisioning, production backup boundary, and recovery automation are checked. A5 sourcing execution, hosted Auth/provider activation, A3/A4 rollout or live research, production/recovery projects, and the first hosted recovery drill are not available.<br>
-**Last updated:** September 7, 2026<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, and feature-owned protected slices through A5's Run request, bounded Search, safe surfacing, batch scoring/recovery, results, Candidate imports, human-confirmed Strategy expansion, and exact pre-run feedback review are checked. Search, import lookup, scoring, expansion, and feedback-review provider execution remain unavailable by default; hosted Auth/provider activation, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Last updated:** September 9, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
 [Database Architecture](./DATABASE_ARCHITECTURE.md) defines what is stored and which invariants must hold. This document defines exactly how to create, test, connect to, and release that database.
@@ -31,6 +31,20 @@ hosted Google or OpenAI providers are not activated by these migrations. Other
 protected recruiting commands, providers, workflows, and mutations still ship
 with their owning full-stack feature.
 
+A5 now owns immutable Run requests and completion revisions, bounded
+Search/identity/safety/evaluation state, protected progress and result reads,
+Candidate imports, Strategy expansion, and pre-run feedback review. Revision
+`20260909160000` extends the exact completion/Strategy foundation with a bounded
+feedback-review ledger, dedicated worker lineage, explicit Member resolution,
+and repeat-Run freshness enforcement. Revision `20260909150000` derives
+expansion eligibility from one immutable completion revision, extends the
+precreated proposal table with exact completion/Strategy/Brain/prompt pins and
+claim/action fences, and grants only seven protected web/worker functions. A
+confirmed proposal appends an unapproved schema-v2 Strategy version and one
+Feedback Event; a sparse-evidence outcome, rejection, replay, stale result, or
+no-change path does not create a Strategy version. The prompt is seeded
+inactive, so applying the migration cannot invoke OpenAI.
+
 The P5 seed fixes immutable generation v1 ID
 `a4000000-0000-4000-8000-000000000003` and agent v1 ID
 `a4000000-0000-4000-8000-000000000004`. The refinement fixes reviewed
@@ -59,17 +73,44 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 66 uniquely versioned migrations through
-`20260907020840`; the interleaved September 4 sending, A4, campaign, and Role
-Brain recovery migrations retain
-their distinct revision rows.
+The current checked inventory contains 88 uniquely versioned migrations through
+`20260909160000`; the interleaved September 4 sending, A4, campaign, Role Brain
+recovery and September 8–9 A5 migrations retain their distinct revision rows.
 
 ```text
 supabase/
 ├── config.toml                       # local Auth, Storage, API, mail, and database configuration
 ├── migrations/
 │   ├── 20260827114317_create_database_foundations.sql
-│   ├── ...                           # ordered platform, Auth, A/B feature slices
+│   ├── 20260828111059_add_staged_schema_compatibility.sql
+│   ├── 20260828115502_enable_production_backups.sql
+│   ├── 20260830020852_create_v1_product_schema_baseline.sql
+│   ├── 20260830094041_activate_auth_member_admission.sql
+│   ├── 20260830115000_manage_member_allowlist.sql
+│   ├── 20260830215826_activate_candidate_pipeline_transitions.sql
+│   ├── 20260830224500_add_review_evidence_and_company_facts.sql
+│   ├── 20260831071531_activate_sending_infrastructure_readiness.sql
+│   ├── 20260831213321_activate_company_suppression.sql
+│   ├── 20260831235929_activate_company_page_reads.sql
+│   ├── 20260901010242_assign_sending_inboxes_to_roles.sql
+│   ├── 20260901011636_expose_inbox_assignment_to_the_loader.sql
+│   ├── 20260901090000_activate_role_dashboard_reads.sql
+│   ├── 20260901120000_create_role_draft.sql
+│   ├── 20260901150000_add_role_jd_url_intake.sql
+│   ├── 20260901180000_create_roles_with_inline_companies.sql
+│   ├── 20260901205459_provider_reported_daily_cap.sql
+│   ├── 20260901213257_free_inbox_local_parts.sql
+│   ├── 20260902004107_role_owned_sending.sql
+│   ├── 20260902043251_freeze_sent_sender_identity.sql
+│   ├── 20260902120000_activate_role_brain_transcript_intake.sql
+│   ├── 20260902150000_activate_role_brain_generation.sql
+│   ├── 20260902170007_activate_role_brain_review.sql
+│   ├── 20260902200000_activate_role_brain_weekly_diffs.sql
+│   ├── 20260903000639_generalize_outbox_dispatch.sql
+│   ├── 20260903022653_provider_effect_store.sql
+│   ├── 20260903031043_mailbox_person_name.sql
+│   ├── 20260903045345_instantly_warmup_sync.sql
+│   ├── 20260903064156_instantly_provisioning.sql
 │   ├── 20260903230000_activate_company_brain_generation.sql
 │   ├── 20260904000000_activate_company_brain_reads.sql
 │   ├── 20260904010000_activate_company_brain_recovery.sql
@@ -87,9 +128,17 @@ supabase/
 │   ├── 20260904080001_seed_strategy_openai_prompts.sql
 │   ├── 20260904090000_fix_strategy_agent_grounding.sql
 │   ├── 20260904100000_campaign_sequence_persistence.sql
-│   ├── ...                           # campaign sequence migrations through 20260904150000
+│   ├── 20260904110000_campaign_sequence_history.sql
+│   ├── 20260904120000_campaign_client_review.sql
+│   ├── 20260904130000_activate_campaign_copy_drafting.sql
+│   ├── 20260904140000_campaign_redraft_feedback.sql
+│   ├── 20260904150000_auto_draft_on_brain_approval.sql
+│   ├── 20260904160000_sequence_link_inserts.sql
 │   ├── 20260904170000_expand_role_brain_provider_failures.sql
-│   ├── ...                           # Role Brain recovery migrations through 20260904210000
+│   ├── 20260904180000_recover_role_brain_generation.sql
+│   ├── 20260904190000_add_role_brain_diff_attempt_lineage.sql
+│   ├── 20260904200000_fence_role_brain_diff_workers.sql
+│   ├── 20260904210000_recover_role_brain_diff_attempts.sql
 │   ├── 20260904220000_enforce_company_brain_outbox_causation.sql
 │   ├── 20260905190000_seed_strategy_generation_prompt_v2.sql
 │   ├── 20260905202000_seed_strategy_generation_prompt_v3.sql
@@ -107,13 +156,36 @@ supabase/
 │   ├── 20260907221500_contact_invalidation.sql
 │   ├── 20260908010000_sending_policy_and_ledger.sql
 │   ├── 20260908020000_provider_campaigns_and_launch_intents.sql
+│   ├── 20260908020500_share_crust_capability_controls.sql
+│   ├── 20260908021000_contact_enrichment_correctness.sql
+│   ├── 20260908022000_campaign_sequence_audit_fixes.sql
+│   ├── 20260908023000_recover_inactive_campaign_launch.sql
+│   ├── 20260908024000_publish_heyreach_export_count.sql
 │   ├── 20260908030000_sequence_release.sql
 │   ├── 20260908040000_suppression_cascade_and_triggered_suppression.sql
 │   ├── 20260908050000_webhook_intake_and_observations.sql
 │   ├── 20260908060000_release_worker_recovery.sql
 │   ├── 20260908061000_release_worker_settlement.sql
 │   ├── 20260908062000_sending_day_authorization_runtime.sql
-│   └── 20260908063000_sending_history_runtime_ports.sql
+│   ├── 20260908063000_sending_history_runtime_ports.sql
+│   ├── 20260908064000_inbound_observation_route.sql
+│   ├── 20260908065000_member_sending_facets.sql
+│   ├── 20260908070000_publish_member_export_lineage.sql
+│   ├── 20260908071000_sending_webhook_recovery.sql
+│   ├── 20260908072000_sending_provider_state_recovery.sql
+│   ├── 20260908094100_make_strategy_executable_on_crust.sql
+│   ├── 20260908094853_seed_strategy_filters_v2_prompts.sql
+│   ├── 20260908111224_settle_claimed_strategy_after_prompt_retirement.sql
+│   ├── 20260908170000_fix_strategy_workspace_filters_v2_state.sql
+│   ├── 20260908180000_activate_sourcing_run_requests.sql
+│   ├── 20260908230655_activate_sourcing_search_retrieval.sql
+│   ├── 20260908235500_activate_sourcing_safe_surface.sql
+│   ├── 20260909010000_activate_candidate_scoring.sql
+│   ├── 20260909120000_finish_sourcing_batches.sql
+│   ├── 20260909130000_show_sourcing_run_results.sql
+│   ├── 20260909140000_candidate_imports.sql
+│   ├── 20260909150000_strategy_expansion.sql
+│   └── 20260909160000_strategy_feedback_review.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -147,7 +219,13 @@ supabase/
 │   ├── 39_launch_requires_verified_email.test.sql
 │   ├── 40_contact_enrichment_ledger.test.sql
 │   ├── 41_provider_connection_probe_crust.test.sql
-│   └── 51_strategy_generation_prompt_v6.test.sql
+│   ├── 51_strategy_generation_prompt_v6.test.sql
+│   ├── ...                           # A5 request/Search/surfacing suites
+│   ├── 57_candidate_scoring.test.sql
+│   ├── 58_sourcing_batch_recovery.test.sql
+│   ├── 59_sourcing_run_results.test.sql
+│   ├── 60_candidate_imports.test.sql
+│   └── 61_strategy_expansion.test.sql
 └── .gitignore                        # CLI state only; migrations/config/seeds/tests are committed
 ```
 
@@ -176,8 +254,10 @@ packages/database/
     ├── strategy-agent-repository.ts # fenced Strategy agent worker adapter
     ├── strategy-readiness-repository.ts # worker-only exact approved read
     ├── strategy-review-repository.ts # Member edit/approval adapter
+    ├── strategy-expansion-repository.ts # protected request/read/action and worker claim/settle/dead-letter adapter
     ├── strategy-workspace-repository.ts # protected Strategy workspace read
     ├── schema-compatibility.ts        # compiled inclusive revision range
+    ├── sourcing-batch-repository.ts  # A5 delivery/recovery/progress/control adapter
     └── transport-security.ts          # validated TLS PostgreSQL URL projection
 
 scripts/database/
@@ -447,31 +527,27 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and worker minimum are `20260908063000`, adding SND-15's
-fair history candidate read and fenced webhook state persistence after SND-07's
-durable sending-day authorization runner and M12's webhook intake, observations,
-provisional enrollment conversation, and reply handoff. A worker carrying these
-processors against an older database would fail on missing functions or relations
-rather than refuse to start. The database runtime floor
-stays at `20260908022000`, the campaign-sequence audit revision: that floor is the
-opposite direction — the oldest application this schema tolerates — and M12 is
-additive, so an older worker is not broken by it, it simply does not drain the
-inbox, which is what durable intake exists to survive. That revision adds the
-campaign-sequence audit, exact restoration read, and corrected copy-draft
-outcome contracts. The web minimum remains `20260908024000`, which adds the
-published HeyReach export count after immutable export
-commit/replay/download and same-snapshot Members history. The earlier
-`20260907085155` adds the protected Crust
-discovery lease, observation, billing stop and Settings summary, and
-`20260907053807` adds fenced Contact Enrichment work and atomic settlement. The web also retains the `20260907051537` Launch
-email-eligible operand and exact six-status count shape. Protected publication and scoped snapshot reads remain at
-`20260907023923`. The intervening `20260907045029` adds the inactive
-Strategy generation v6 Filter-coverage refinement without changing those read
-contracts. Role Brain diff claims,
-completion, and failure require a stored UUID fence and fixed 120-second lease.
-The web runtime also requires the exact-terminal retry command and recovery
-projection. The worker-fencing revision revokes prior unfenced
-signatures, so pause A2 diff work during a schema/runtime rollout or rollback.
+The checked maximum is `20260909160000`. Both the web and worker runtime minima
+advance to that revision because this application build calls the new protected
+feedback-review functions and registers its worker. The database compatibility
+floor remains `20260908022000`, the campaign-sequence audit revision; the
+A5 migrations are additive and do not prohibit an older compatible runtime.
+Revision `20260909160000` adds the exact bounded feedback-review contract,
+protected request/read/accept/reject functions, worker claim/settle/dead-letter
+functions, inactive prompt, and `feedback_confirmed` Strategy provenance.
+Revision `20260909150000` adds the exact completion-pinned expansion contract,
+protected web request/read/confirm/reject functions, worker claim/settle/dead-letter
+functions, inactive prompt, and `expansion_confirmed` Strategy provenance. Role
+Brain diff claims, completion, and failure still require a stored UUID fence and
+fixed 120-second lease. During rollout, keep both new application candidates
+behind readiness until the database reaches the checked head.
+The worker-fencing revision still revokes prior unfenced Role Brain diff signatures,
+so pause A2 diff work during a schema/runtime rollout or rollback.
+
+The earlier SND-15 revision `20260908063000` retains its fair history candidate
+read and fenced webhook state persistence, following the SND-07 durable
+sending-day authorization runner and M12 webhook intake, observations,
+provisional enrollment conversation, and reply handoff.
 These are repository compatibility declarations, not evidence that a migration
 was applied to a hosted project.
 
@@ -835,7 +911,7 @@ High-risk operations use typed wrappers over schema-qualified protected function
   `private.approve_strategy(...)`
 - Worker-only `private.load_approved_strategy_for_sourcing(...)`; the companion
   `private.lock_current_approved_strategy_for_sourcing(...)` has no direct
-  runtime grant and is reserved for a future protected A5 transaction
+  runtime grant and is used only inside protected A5 transactions
 - Worker-only `private.register_strategy_workflow_run(...)`,
   `private.claim_strategy_generation(...)`,
   `private.load_strategy_generation_input(...)`,
@@ -844,6 +920,13 @@ High-risk operations use typed wrappers over schema-qualified protected function
   `private.fail_strategy_generation(...)`,
   `private.dead_letter_strategy_generation(...)`, and
   `private.recover_strategy_work(...)`
+- Web-only `private.request_strategy_expansion(...)`,
+  `private.confirm_strategy_expansion(...)`,
+  `private.reject_strategy_expansion(...)`, and
+  `private.load_strategy_expansion_workspace(...)`
+- Worker-only `private.claim_strategy_expansion(...)`,
+  `private.settle_strategy_expansion(...)`, and
+  `private.dead_letter_strategy_expansion(...)`
 - `private.transition_candidacy(...)`
 - `private.record_submission_decision(...)`
 - `private.check_contact_safety(...)`
@@ -1363,6 +1446,31 @@ Create the reusable infrastructure foundation in this order:
     creates no provider effect, and performs no provider or hosted call. The
     preceding `20260908062000` remains owned by SND-07/PR #369 and must be
     integrated before this correction merges.
+45. the Strategy expansion revision `20260909150000`, activating one exact
+    completion/base proposal per successful thin Crust Run. It classifies
+    fewer-than-twenty qualified results only after scoring completes, records
+    sparse evidence without AI work, and adds fenced worker
+    claim/settle/dead-letter plus active-Member request/read/confirm/reject
+    functions. An expired processing claim fails closed as
+    `provider_call_ambiguous`, while exact workflow exhaustion records
+    `workflow_retries_exhausted`. Confirmation preserves
+    unchanged item lineage and appends one unapproved `expansion_confirmed`
+    Strategy version plus one Feedback Event. MAX, web minimum, and worker
+    minimum advance to this revision; the database runtime floor remains the campaign-sequence audit revision.
+    Its OpenAI prompt is inactive and no hosted/provider state changes.
+
+46. the Strategy feedback-review revision `20260909160000`, activating a
+    deterministic latest-fifty eligible feedback snapshot for the exact prior
+    Crust completion and approved Strategy, a zero-spend explicit no-change
+    path, at most two review attempts, and fenced worker
+    claim/settle/dead-letter plus active-Member request/read/accept/reject
+    functions. Changed acceptance appends one unapproved
+    `feedback_confirmed` Strategy and records its exact causal schema-v2
+    Feedback Event so only that event is freshness-exempt. Newer feedback or
+    completion lineage invalidates the review, and the repeat-Run trigger
+    requires the exact approved result/base. MAX, web minimum, and worker
+    minimum advance; the database runtime floor remains M7. The prompt and
+    exact runtime gate are inactive/off by default, and no provider is called.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

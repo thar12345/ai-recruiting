@@ -18,6 +18,10 @@ const secret = "synthetic-instantly-webhook-secret";
 const config = Object.freeze({
   a4StrategyAgentAiEnabled: false,
   a4StrategyGenerationAiEnabled: false,
+  a5CandidateScoringAiEnabled: false,
+  a5StrategyExpansionAiEnabled: false,
+  a5StrategyFeedbackReviewAiEnabled: false,
+  a5SourcingSearchEnabled: false,
   appEnv: "test",
   appOrigin: "http://127.0.0.1:3001",
   appVersion: "test",

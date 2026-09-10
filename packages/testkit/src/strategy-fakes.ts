@@ -178,6 +178,7 @@ export type StrategyGeneratorFake = StrategyGenerator &
   Readonly<{ invocationCount: () => number }>;
 
 export type StrategyGeneratorFakeOptions = Readonly<{
+  scenario?: "sourcing_acceptance";
   failure?: Readonly<{
     errorCode: StrategyGenerationErrorCode;
   }>;
@@ -240,6 +241,58 @@ function outputGroundedTo(
   return complete ? output : null;
 }
 
+/** A bounded integer filter avoids inventing account autocomplete evidence. */
+function sourcingAcceptanceOutput(
+  input: ExactStrategyGenerationInput,
+): StrategyGenerationOutputV1 | null {
+  const grounded = outputGroundedTo(input);
+  if (grounded === null) return null;
+  return {
+    schemaVersion: 1,
+    content: {
+      filters: {
+        schemaVersion: 1,
+        hardConstraints: [],
+        root: {
+          id: "root",
+          kind: "all",
+          children: [
+            {
+              id: "target_headcount",
+              kind: "integer_bound",
+              field: "current_company_headcount",
+              comparison: "lt",
+              value: 500,
+            },
+          ],
+        },
+      },
+      criteria: {
+        ...grounded.content.criteria,
+        items: grounded.content.criteria.items.map((item) =>
+          item.effect === "hard_exclude"
+            ? {
+                ...item,
+                effect: "penalty" as const,
+                magnitude: 3 as const,
+                weightLabel: "heavy" as const,
+                hardConstraintFilterIds: [],
+                description: "Penalize current Account Executive experience.",
+              }
+            : item,
+        ),
+      },
+    },
+    grounding: {
+      ...grounded.grounding,
+      entries: grounded.grounding.entries.filter(
+        (entry) =>
+          entry.block === "criteria" || entry.itemKey === "target_headcount",
+      ),
+    },
+  };
+}
+
 /** Deterministic test-only fake. It retains only a call count, never private input. */
 export function createStrategyGeneratorFake(
   options: StrategyGeneratorFakeOptions = {},
@@ -260,7 +313,11 @@ export function createStrategyGeneratorFake(
           usageMeasurementStatus: "unknown" as const,
         });
       }
-      const output = options.output ?? outputGroundedTo(input);
+      const output =
+        options.output ??
+        (options.scenario === "sourcing_acceptance"
+          ? sourcingAcceptanceOutput(input)
+          : outputGroundedTo(input));
       if (output === null) {
         return Object.freeze({
           errorCode: "strategy_sources_invalid" as const,

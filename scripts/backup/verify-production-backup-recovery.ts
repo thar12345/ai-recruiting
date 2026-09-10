@@ -51,6 +51,10 @@ import {
   verifyEnrichmentRecoveryFixture,
   type EnrichmentRecoveryExpectation,
 } from "./enrichment-recovery-fixture.js";
+import {
+  verifySourcingSearchRecoveryFixture,
+  type SourcingSearchRecoveryExpectation,
+} from "./sourcing-search-recovery-fixture.js";
 
 const failureMessage = "Production backup recovery verification failed.";
 const databaseNamePattern = /^provena_recovery_[0-9a-f]{32}$/u;
@@ -74,6 +78,7 @@ export interface ProductionBackupRecoveryFixtureExpectation {
   };
   readonly modernStrategy?: ModernStrategyRecoveryFixtureExpectation;
   readonly enrichment?: EnrichmentRecoveryExpectation;
+  readonly sourcingSearch?: SourcingSearchRecoveryExpectation;
 }
 
 export interface ModernStrategyRecoveryFixtureExpectation {
@@ -182,13 +187,48 @@ function fail(): never {
   throw new Error(failureMessage);
 }
 
+function safePostgresRestoreFailure(stderr: string | undefined): string {
+  if (stderr === undefined) return "unclassified";
+  const patterns: readonly [RegExp, string][] = [
+    [
+      /duplicate key value violates unique constraint "([a-z][a-z0-9_]{0,62})"/u,
+      "duplicate-key",
+    ],
+    [
+      /violates foreign key constraint "([a-z][a-z0-9_]{0,62})"/u,
+      "foreign-key",
+    ],
+    [/violates check constraint "([a-z][a-z0-9_]{0,62})"/u, "check-constraint"],
+    [/null value in column "([a-z][a-z0-9_]{0,62})"/u, "not-null"],
+    [
+      /permission denied for (?:table|schema) ([a-z][a-z0-9_]{0,62})/u,
+      "permission-denied",
+    ],
+  ];
+  for (const [pattern, category] of patterns) {
+    const identifier = pattern.exec(stderr)?.[1];
+    if (identifier !== undefined) return `${category}:${identifier}`;
+  }
+  if (stderr.includes("Evaluation delivery provenance is unavailable.")) {
+    return "delivery-provenance-trigger";
+  }
+  return "unclassified";
+}
+
 function checked(
   runner: CommandRunner,
   command: string,
   arguments_: readonly string[],
 ): string {
   const result = runner.run(command, arguments_);
-  if (result.status !== 0) fail();
+  if (result.status !== 0) {
+    if (command === "docker" && arguments_.includes("pg_restore")) {
+      console.error(
+        `Production backup restore command failed: ${safePostgresRestoreFailure(result.stderr)}.`,
+      );
+    }
+    fail();
+  }
   return result.stdout;
 }
 
@@ -1781,14 +1821,17 @@ export async function restoreProductionBackupLocally(
   let primaryFailure = false;
   let cleanupFailed = false;
   let summary: ProductionBackupRecoverySummary | undefined;
+  let stage = "verify_topology";
   try {
     const topology = await verifyLocalSupabaseTopology(
       preparation.session.runtime,
     );
     if (!("state" in topology) || topology.state !== "ready") fail();
 
+    stage = "connect_admin";
     await admin.connect();
     adminConnected = true;
+    stage = "create_recovery_database";
     await admin.query(
       `create database ${quotedDatabaseName(databaseName)} template template0`,
     );
@@ -1801,6 +1844,7 @@ export async function restoreProductionBackupLocally(
       query_timeout: 30_000,
     });
     try {
+      stage = "migrate_recovery_database";
       await target.connect();
       await target.query("create schema extensions authorization postgres");
       await bootstrapManagedCatalogsForRecovery(target);
@@ -1815,6 +1859,7 @@ export async function restoreProductionBackupLocally(
       await target.end();
     }
 
+    stage = "restore_database_archive";
     checked(runner, "docker", ["pull", postgresDumpImage]);
     const environmentPath = writeRestoreEnvironment(bundleRoot);
     try {
@@ -1834,6 +1879,7 @@ export async function restoreProductionBackupLocally(
       query_timeout: 30_000,
     });
     try {
+      stage = "verify_recovered_fixtures";
       await verification.connect();
       if (fixtureExpectation?.modernStrategy !== undefined) {
         await verifyModernStrategyRecoveryReplays(
@@ -1845,6 +1891,11 @@ export async function restoreProductionBackupLocally(
         await verifyEnrichmentRecoveryFixture(
           verification,
           fixtureExpectation.enrichment,
+        );
+      if (fixtureExpectation?.sourcingSearch !== undefined)
+        await verifySourcingSearchRecoveryFixture(
+          verification,
+          fixtureExpectation.sourcingSearch,
         );
       await clearRecoveryAuthUserPlaceholders(verification, boundAuthUserIds);
       await verifyProductionBackupSchema(verification, manifest);
@@ -1946,6 +1997,7 @@ export async function restoreProductionBackupLocally(
       await verification.end();
     }
   } catch {
+    console.error(`Production backup recovery stage failed: ${stage}.`);
     primaryFailure = true;
   } finally {
     if (databaseCreated && adminConnected) {

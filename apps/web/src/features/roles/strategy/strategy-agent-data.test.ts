@@ -27,7 +27,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@provena/application", () => ({
+vi.mock("@provena/application", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@provena/application")>()),
   loadStrategyConversation: mocks.loadConversation,
   loadStrategyWorkspace: mocks.loadWorkspace,
 }));

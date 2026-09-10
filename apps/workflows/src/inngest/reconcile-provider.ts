@@ -5,9 +5,9 @@ import { cron, type Inngest } from "inngest";
 import {
   evaluateMailboxHealthBatch,
   syncSendingInfrastructure,
-  unavailableContactEnrichmentDiscovery,
-  type ContactEnrichmentDiscoveryPort,
-  type EnrichmentDiscoveryProbePort,
+  unavailableCrustCapabilityDiscovery,
+  type CrustCapabilityDiscoveryPort,
+  type CrustCapabilityDiscoveryProbePort,
   type MailboxHealthEvaluationPort,
   type OperatorAlertPort,
   type SendingInfrastructurePort,
@@ -55,7 +55,7 @@ export type ReconcileProviderDatabase = OperatorAlertPort &
   ProviderEffectStore &
   SendingSyncDatabaseStore &
   EnrichmentDeliveryDatabase &
-  EnrichmentDiscoveryProbePort &
+  CrustCapabilityDiscoveryProbePort &
   MailboxHealthEvaluationPort;
 
 const productionDependencies: ReconcileProviderDependencies = Object.freeze({
@@ -86,7 +86,7 @@ export function createReconcileProvider(
   database: ReconcileProviderDatabase,
   provider: SendingInfrastructurePort | null,
   dependencies: ReconcileProviderDependencies = productionDependencies,
-  discovery: ContactEnrichmentDiscoveryPort = unavailableContactEnrichmentDiscovery,
+  discovery: CrustCapabilityDiscoveryPort = unavailableCrustCapabilityDiscovery,
 ) {
   return inngest.createFunction(
     {

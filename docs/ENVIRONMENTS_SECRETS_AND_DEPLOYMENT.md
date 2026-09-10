@@ -1,7 +1,7 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, the checked V1 and feature-owned migrations through A4, guarded Auth/Member behavior, the eighteen-function workflow registry including Instantly sending provisioning, observability, backup/recovery automation, staging Vercel projects, prior foundation/dormant-baseline staging evidence, and protected release paths are available. Hosted Auth/provider activation, deployment of the A3/A4 stack, a live Brain or Strategy provider call, hosted telemetry verification, production/recovery resources, the live AWS backup stack, the first production dispatch/recovery drill, contract migrations, and complete Supabase disaster recovery remain pending.<br>
-**Last updated:** September 4, 2026<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations through A5 pre-run feedback review, guarded Auth/Member behavior, the 34-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. A5 Search/import, scoring, Strategy expansion, and feedback review have default-off workflows gates and inactive prompts. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, hosted telemetry verification, production/recovery resources, the live AWS backup stack, and the first production dispatch/recovery drill remain pending.<br>
+**Last updated:** September 9, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
 This document defines environment isolation, every boot-time variable, and the release order. It complements [Supabase Implementation](./SUPABASE_IMPLEMENTATION.md) and [Inngest and Integration Contracts](./INNGEST_AND_INTEGRATION_CONTRACTS.md).
@@ -97,23 +97,27 @@ exposing an error.
 
 ### Shared non-secret variables
 
-| Variable                               | Values/purpose                                                                                           | Consumers                |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `APP_ENV`                              | `local`, `test`, `staging`, or `production`                                                              | both apps                |
-| `APP_VERSION`                          | immutable Git SHA injected by release                                                                    | both apps                |
-| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash                                                         | web; workflows for links |
-| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin; required by workflows when Instantly webhook auth is configured      | both apps; release/smoke |
-| `WORKFLOWS_INTERNAL_BASE_URL`          | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally     | web                      |
-| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only                                                      | both apps                |
-| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                                                                     | matching app             |
-| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                           | web                      |
-| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                         | web browser/server       |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                             | web browser/server       |
-| `A4_STRATEGY_GENERATION_AI_ENABLED`    | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off   | workflows                |
-| `A4_STRATEGY_AGENT_AI_ENABLED`         | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off       | workflows                |
-| `SENDING_RELEASE_ENABLED`              | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off | workflows                |
-| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                               | workflows                |
-| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                       | workflows                |
+| Variable                                 | Values/purpose                                                                                                                                    | Consumers                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `APP_ENV`                                | `local`, `test`, `staging`, or `production`                                                                                                       | both apps                |
+| `APP_VERSION`                            | immutable Git SHA injected by release                                                                                                             | both apps                |
+| `APP_ORIGIN`                             | canonical absolute web origin, no trailing slash                                                                                                  | web; workflows for links |
+| `WORKFLOWS_ORIGIN`                       | canonical absolute workflow origin; required by workflows when Instantly webhook auth is configured                                               | both apps; release/smoke |
+| `WORKFLOWS_INTERNAL_BASE_URL`            | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally                                              | web                      |
+| `LOG_LEVEL`                              | `debug` local; `info` hosted; `warn` emergency only                                                                                               | both apps                |
+| `OTEL_SERVICE_NAME`                      | `provena-web` or `provena-workflows`                                                                                                              | matching app             |
+| `NEXT_PUBLIC_APP_ENV`                    | safe environment label for browser diagnostics                                                                                                    | web                      |
+| `NEXT_PUBLIC_SUPABASE_URL`               | environment Supabase project URL                                                                                                                  | web browser/server       |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`   | publishable Auth/Storage key                                                                                                                      | web browser/server       |
+| `A4_STRATEGY_GENERATION_AI_ENABLED`      | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off                                            | workflows                |
+| `A4_STRATEGY_AGENT_AI_ENABLED`           | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off                                                | workflows                |
+| `SENDING_RELEASE_ENABLED`                | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off                                          | workflows                |
+| `FEATURE_CLAY_FALLBACK`                  | `false` until measured activation decision                                                                                                        | workflows                |
+| `FEATURE_HEYREACH_REPLY_SEND`            | `false` until provider gate passes                                                                                                                | workflows                |
+| `A5_CANDIDATE_SCORING_AI_ENABLED`        | exact `1` selects the A5 scorer only when the shared key is also present; absent/blank defaults off                                               | workflows                |
+| `A5_STRATEGY_EXPANSION_AI_ENABLED`       | exact `1` selects the A5 expansion agent only with the shared key; absent/blank defaults off                                                      | workflows                |
+| `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` | exact `1` selects the A5 feedback-review agent only with the shared key; absent/blank defaults off                                                | workflows                |
+| `A5_SOURCING_SEARCH_ENABLED`             | exact `1` selects A5 Search, bounded name/company import lookup and explicit indexed preflight only with the Crust key; absent/blank defaults off | workflows                |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 
@@ -135,24 +139,24 @@ The Slack bot token is not a web environment variable. The verified Slack intera
 
 ### `apps/workflows` secrets
 
-| Variable                             | Purpose                                                                           |
-| ------------------------------------ | --------------------------------------------------------------------------------- |
-| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL              |
-| `INNGEST_EVENT_KEY`                  | publish typed events                                                              |
-| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                         |
-| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                |
-| `OPENAI_API_KEY`                     | shared workflows-only Brain and independently gated Strategy credential           |
-| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery and contact-enrichment credential         |
-| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                 |
-| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list      |
-| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key |
-| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                  |
-| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                       |
-| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                             |
-| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes          |
-| `SENTRY_DSN`                         | workflow error and structured-log destination                                     |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                           |
-| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                            |
+| Variable                             | Purpose                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `WORKER_DATABASE_URL`                | active blue/green `provena_worker_login_*` Supavisor transaction URL                        |
+| `INNGEST_EVENT_KEY`                  | publish typed events                                                                        |
+| `INNGEST_SIGNING_KEY`                | verify signed Inngest runtime invocations                                                   |
+| `INNGEST_SIGNING_KEY_FALLBACK`       | zero-downtime signing-key rotation                                                          |
+| `OPENAI_API_KEY`                     | shared workflows-only Brain, Strategy, campaign-copy, scoring, and expansion credential     |
+| `CRUSTDATA_API_KEY`                  | optional workflows-only Crust discovery, sourcing Search, and contact-enrichment credential |
+| `INSTANTLY_API_KEY`                  | optional global Instantly API credential; absent means no adapter                           |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`    | nonsecret exact-`1`, default-off gate for inactive campaign create/read/list                |
+| `INSTANTLY_WEBHOOK_SECRET`           | static bearer for the workflows intake route; configured exactly with the API key           |
+| `HEYREACH_API_KEY`                   | read-only polling credential where scoped account auth is static                            |
+| `CLAY_API_KEY`                       | optional; absent unless fallback is enabled                                                 |
+| `HEALTHCHECK_TOKEN`                  | at least 64 characters; bearer token for `/api/ready`                                       |
+| `INTERNAL_SERVICE_TOKEN`             | shared with web; at least 32 characters hosted; verifies internal routes                    |
+| `SENTRY_DSN`                         | workflow error and structured-log destination                                               |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | trace exporter endpoint                                                                     |
+| `OTEL_EXPORTER_OTLP_HEADERS`         | exporter authorization                                                                      |
 
 Sentry and OTLP export are optional in `local` and `test`; empty local values
 disable export while Pino continues to emit readable logs. In `staging` and
@@ -183,6 +187,44 @@ Security/Legal approval for the account's retention and regional controls, and
 FinOps approval for provider budget alerts and a spend ceiling. `store: false`
 alone is not evidence of zero retention. This repository change sets no hosted
 value and makes no live request.
+
+A5 candidate scoring has its own independently default-off gate. The checked
+adapter pins `gpt-5.6-terra`, `reasoning.effort: low`, strict Structured
+Outputs, no tools, `store: false`, no SDK retry, one 30-second deadline and a
+4,000-token output ceiling. The complete prompt plus professional-only evidence
+envelope is limited to 64,000 UTF-8 bytes, with explicit field-preserving
+truncation. Its selected immutable cost policy records OpenAI's July 30, 2026 rate card:
+$2 per million input tokens and $12 per million output tokens. A conservative
+64,000-input-token reservation plus the output ceiling is 176 milli-USD per
+attempt. A configured key or gate does not bypass the inactive prompt, database
+claim, exact cost reservation, or suppression checks. This migration and its
+synthetic tests activate no hosted value and make no provider request; live
+quality remains the explicitly authorized A5-15 canary.
+
+A5 Strategy expansion has a separate independently default-off gate. Exact
+`A5_STRATEGY_EXPANSION_AI_ENABLED=1` and `OPENAI_API_KEY` select the OpenAI
+adapter; neither affects A4 generation/agent or A5 scoring selection. Database
+admission separately requires the active version-2 `strategy_expansion` prompt,
+which is seeded inactive with ID
+`a5120000-0000-4000-8000-000000000002`, provider `openai`, and model
+`gpt-5-mini`. The adapter sends the exact pinned Strategy, approved Role Brain
+and supported current Company Brain facts, and aggregate completion counts
+through one strict Responses request with no
+tools, `reasoning.effort: low`, `store: false`, zero SDK retries, a 30-second
+deadline, and a 4,000-token output ceiling. Prompt activation, provider account
+approval, rate/cost evidence, and a bounded synthetic quality run belong to the
+A5-15 release decision. This repository change sets no hosted variable,
+activates no prompt, and makes no provider request.
+
+A5 feedback review has its own independently default-off gate. Exact
+`A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=1` and `OPENAI_API_KEY` select only the
+feedback-review adapter. Database admission separately requires the active
+version-2 `strategy_feedback_review` prompt, seeded inactive with ID
+`a5130000-0000-4000-8000-000000000002`, provider `openai`, and model
+`gpt-5-mini`. The adapter makes one foreground, tool-free, `store: false`
+Responses request with no SDK retry, a 30-second deadline, and a 4,000-token
+output ceiling. The checked repository sets no hosted value, activates no
+prompt, and makes no provider request.
 
 `CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
 projection as `crustDataApiKey`; it is excluded from web and browser projections.
@@ -705,17 +747,11 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact 32-function registry and expected trigger counts before cutover. The
-registered `reconcile-sending-v1` entry is fail-closed: without SND-15's cursor
-candidate discovery, attribution processor, durable retry scheduling and
-subscription-state functions, it claims no work and calls no provider. A checked
-repository exercises the existing exact cursor and source-neutral observation
-functions, but is intentionally not wired around those missing all-or-nothing
-operands.
-That static release support does not mean A3 or A4 has
-been synced to a hosted Inngest environment: no checked A3/A4 branch in this
-stack was deployed, and no hosted Company Brain research, refresh, or Strategy
-AI path was invoked.
+exact 34-function generic/A2/A3/A4/A5/Instantly registry and expected trigger
+counts before cutover. That static release support does not mean the current
+A3/A4/A5 stack was synced to a hosted Inngest environment: no hosted Company
+Brain research, Strategy, scoring, Candidate-import lookup, Strategy-expansion,
+or feedback-review path was invoked.
 
 ## Rollback
 
@@ -783,3 +819,18 @@ Environment/deployment infrastructure is ready for product code when:
 - no pull-request job can access production credentials or perform live provider side effects;
 - secret rotation for database, Inngest, Slack/Vault, and one provider has been rehearsed without downtime;
 - release and rollback evidence is retained and linked to the Git SHA/schema revision.
+
+A5-14 adds provider-free durable acceptance to the existing integration command.
+Database CI installs Chromium, runs backup recovery before browser fixtures, then
+reprovisions local runtime logins and executes integration. The synthetic journey
+uses explicit injected adapters, the real stored scoring reservation and a
+compatible additive schema; it grants no production account proof or hosted
+activation. See [A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-evidence.md).
+
+### A5 account acceptance release boundary
+
+`A5_SOURCING_SEARCH_ENABLED=1` and the workflows-only `CRUSTDATA_API_KEY` select the reviewed Search and two-match name/company import adapters, and permit the authenticated indexed-value preflight route. Default configuration selects unavailable ports. Database admission still requires fresh explicit account proof, shared endpoint/token pacing, exact durable intent, an active scoring policy for new Search, and no billing stop. Disabling the runtime gate stops future provider selection after deployment; it does not cancel an in-flight call or erase committed intent.
+
+M15 adds inactive full-schema version-2 expansion and feedback prompts, preserving V1 history. Their separate complete-envelope policy reserves at most 128,000 input tokens and 4,000 output tokens: 40 milli-USD for `gpt-5-mini` at $0.25/$2 per million input/output tokens, or 304 milli-USD for a reviewed `gpt-5.6-terra` prompt at $2/$12. These values are not the Candidate scorer's 176 milli-USD policy. Every purpose retains unknown usage as null and keeps the original reservation after failure; a replacement requires its own protected explicit authorization. M15 changes source and local synthetic state only; no hosted prompt or gate was activated.
+
+The [A5 canary and activation packet](plans/a5-crustdata-sourcing/canary-and-activation.md) records exact previews, spend ceilings, rollout/rollback order and remaining release blockers. The selected REST account received exactly two free metadata requests on 2026-09-10; actual paid semantics, sparse-cohort usefulness, URL lookup bounds and hosted Inngest capacity remain unproved.

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./crust-capability-discovery-fake": "./src/crust-capability-discovery-fake.ts"
   },
   "scripts": {
     "test": "vitest run",

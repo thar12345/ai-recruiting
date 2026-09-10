@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 
 import {
+  checksumStrategyCrustCapabilityContextV1,
+  parseStrategyCrustCapabilityContextV1,
   strategyGenerationErrorCodes,
   strategyGenerationMappingContractId,
   type ClaimStrategyGenerationResult,
@@ -38,6 +40,8 @@ const sourceAliasPattern = /^(?:company|role)_source_\d{3}$/u;
 const safeCodePattern = /^[a-z0-9][a-z0-9_]{0,63}$/u;
 const maximumPersistedTokenCount = 100_000_000;
 const maximumPostgresInteger = 2_147_483_647;
+const strategyCrustdataMappingContractIdV2 =
+  "crust-person-search-2025-11-01.strategy-filters-v2" as const;
 const terminalStatuses = new Set([
   "cancelled",
   "dead_lettered",
@@ -508,7 +512,11 @@ function identity(
     : Object.freeze({ id, title: text });
 }
 
-function mapSensitiveInput(value: unknown): ExactStrategyGenerationInput {
+async function mapSensitiveInput(
+  value: unknown,
+  capabilityContextValue: unknown,
+  capabilityContextChecksumValue: unknown,
+): Promise<ExactStrategyGenerationInput> {
   if (!isRecord(value) || !exactKeys(value, sensitiveInputKeys)) {
     throw new Error("Invalid Strategy generation sensitive input.");
   }
@@ -570,11 +578,35 @@ function mapSensitiveInput(value: unknown): ExactStrategyGenerationInput {
     value.prompt.schemaVersion !== 1 ||
     template === null ||
     strategyId === null ||
-    value.strategy.mappingContractId !== strategyGenerationMappingContractId
+    (value.strategy.mappingContractId !== strategyGenerationMappingContractId &&
+      value.strategy.mappingContractId !== strategyCrustdataMappingContractIdV2)
   ) {
     throw new Error("Invalid Strategy generation sensitive input.");
   }
-  return Object.freeze({
+  const capabilityContext =
+    capabilityContextValue === null
+      ? null
+      : parseStrategyCrustCapabilityContextV1(capabilityContextValue);
+  const capabilityContextChecksum =
+    typeof capabilityContextChecksumValue === "string" &&
+    checksumPattern.test(capabilityContextChecksumValue)
+      ? capabilityContextChecksumValue
+      : null;
+  if (
+    (capabilityContextValue === null) !==
+      (capabilityContextChecksumValue === null) ||
+    (capabilityContextValue !== null &&
+      (capabilityContext === null ||
+        capabilityContextChecksum === null ||
+        (await checksumStrategyCrustCapabilityContextV1(capabilityContext)) !==
+          capabilityContextChecksum)) ||
+    (value.strategy.mappingContractId ===
+      strategyCrustdataMappingContractIdV2 &&
+      capabilityContext === null)
+  ) {
+    throw new Error("Invalid Strategy generation capability context.");
+  }
+  const base = {
     asOfDate,
     company,
     companyBrain,
@@ -591,20 +623,40 @@ function mapSensitiveInput(value: unknown): ExactStrategyGenerationInput {
     schemaVersion: 1,
     strategy: Object.freeze({
       id: strategyId,
-      mappingContractId: strategyGenerationMappingContractId,
+      mappingContractId: value.strategy.mappingContractId,
     }),
-  });
+  };
+  return Object.freeze(
+    capabilityContext === null
+      ? base
+      : {
+          ...base,
+          capabilityContext,
+          capabilityContextChecksum: capabilityContextChecksum!,
+        },
+  ) as ExactStrategyGenerationInput;
 }
 
-function mapSensitiveLoad(value: unknown): LoadStrategyGenerationInputResult {
-  const rows = exactRows(value, ["inputJson", "outcome"]);
+async function mapSensitiveLoad(
+  value: unknown,
+): Promise<LoadStrategyGenerationInputResult> {
+  const rows = exactRows(value, [
+    "capabilityContext",
+    "capabilityContextChecksum",
+    "inputJson",
+    "outcome",
+  ]);
   if (rows === null || rows.length !== 1) {
     throw new Error("Invalid Strategy generation sensitive-load result.");
   }
   const row = rows[0]!;
   if (row.outcome === "loaded") {
     return Object.freeze({
-      input: mapSensitiveInput(row.inputJson),
+      input: await mapSensitiveInput(
+        row.inputJson,
+        row.capabilityContext,
+        row.capabilityContextChecksum,
+      ),
       outcome: "loaded",
     });
   }
@@ -612,7 +664,9 @@ function mapSensitiveLoad(value: unknown): LoadStrategyGenerationInputResult {
     (row.outcome !== "claim_lost" &&
       row.outcome !== "not_found" &&
       row.outcome !== "not_processing") ||
-    row.inputJson !== null
+    row.inputJson !== null ||
+    row.capabilityContext !== null ||
+    row.capabilityContextChecksum !== null
   ) {
     throw new Error("Invalid Strategy generation sensitive-load result.");
   }
@@ -824,13 +878,15 @@ export function createStrategyGenerationRepository(
           throw new Error("Invalid Strategy sensitive-load input.");
         }
         const rows = await execute`
-          select loaded.outcome, loaded.input_json as "inputJson"
+          select loaded.outcome, loaded.input_json as "inputJson",
+            loaded.capability_context_json as "capabilityContext",
+            loaded.capability_context_checksum as "capabilityContextChecksum"
           from private.load_strategy_generation_input(
             ${jobId}::pg_catalog.uuid,
             ${claimToken}::pg_catalog.uuid
           ) as loaded
         `;
-        return mapSensitiveLoad(rows);
+        return await mapSensitiveLoad(rows);
       } catch {
         throw createError();
       }

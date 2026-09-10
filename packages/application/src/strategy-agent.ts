@@ -1,12 +1,17 @@
 import {
   strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
   strategyAgentOutcomeV1Schema,
+  strategyAgentOutcomeV2Schema,
   type StrategyAgentOutcomeV1,
+  type StrategyAgentOutcomeV2,
   type StrategyAgentSourceRefV1,
   type StrategyContentBlock,
   type StrategyContentV1,
+  type StrategyContentV2,
   type StrategyCriteriaV1,
   type StrategyFiltersV1,
+  type StrategyFiltersV2,
   type StrategyGroundingManifestV1,
 } from "@provena/contracts";
 import {
@@ -14,18 +19,28 @@ import {
   checksumStrategyAgentHistoryV1,
   checksumStrategyChangeProposalV1,
   checksumStrategyContentV1,
+  checksumStrategyContentV2,
   checksumStrategyGroundingV1,
   checksumStrategyProposalDiffV1,
   evaluateStrategyProposalV1,
+  evaluateStrategyProposalV2,
   measureStrategyAgentInput,
   normalizeStrategyAgentHistoryManifestV1,
   normalizeStrategyAgentMemberMessage,
   normalizeStrategyContentV1,
+  normalizeStrategyContentV2,
   normalizeStrategyGroundingManifestV1,
+  normalizeStrategyGroundingManifestV2,
   type StrategyAgentHistoryMessageV1,
   type StrategyAgentHistoryVersionV1,
   type StrategyProposalReadableDiffV1,
 } from "@provena/domain";
+import {
+  checksumStrategyCrustCapabilityContextV1,
+  parseStrategyCrustCapabilityContextV1,
+  type StrategyCrustCapabilityContextV1,
+} from "./strategy-capability-context.ts";
+import { compileAndValidateStrategyAfterState } from "./strategy-execution.ts";
 import {
   strategyGenerationErrorCodes,
   strategyGenerationErrorIsRetryable,
@@ -43,7 +58,7 @@ export type StrategyAgentErrorCode = (typeof strategyAgentErrorCodes)[number];
 export type StrategyAgentInvocationMetadata =
   StrategyGenerationInvocationMetadata;
 
-export type ExactStrategyAgentInput = Readonly<{
+type ExactStrategyAgentInputBase = Readonly<{
   asOfDate: string;
   company: ExactStrategyGenerationInput["company"];
   companyBrain: ExactStrategyGenerationInput["companyBrain"];
@@ -63,18 +78,52 @@ export type ExactStrategyAgentInput = Readonly<{
   role: ExactStrategyGenerationInput["role"];
   roleBrain: ExactStrategyGenerationInput["roleBrain"];
   schemaVersion: 1;
-  strategy: Readonly<{
-    content: StrategyContentV1;
-    contentChecksum: string;
-    grounding: StrategyGroundingManifestV1;
-    groundingChecksum: string;
-    id: string;
-    mappingContractId: ExactStrategyGenerationInput["strategy"]["mappingContractId"];
-    rootLockVersion: number;
-    versionId: string;
-    versionNumber: number;
-  }>;
 }>;
+
+type ExactStrategyAgentVersion<
+  Content extends StrategyContentV1 | StrategyContentV2,
+  MappingContractId extends
+    | typeof strategyCrustdataMappingContractId
+    | typeof strategyCrustdataMappingContractIdV2,
+> = Readonly<{
+  content: Content;
+  contentChecksum: string;
+  grounding: StrategyGroundingManifestV1;
+  groundingChecksum: string;
+  id: string;
+  mappingContractId: MappingContractId;
+  rootLockVersion: number;
+  versionId: string;
+  versionNumber: number;
+}>;
+
+export type ExactStrategyAgentInput = ExactStrategyAgentInputBase &
+  (
+    | Readonly<{
+        capabilityContext?: never;
+        capabilityContextChecksum?: never;
+        strategy: ExactStrategyAgentVersion<
+          StrategyContentV1,
+          typeof strategyCrustdataMappingContractId
+        >;
+      }>
+    | Readonly<{
+        capabilityContext: StrategyCrustCapabilityContextV1;
+        capabilityContextChecksum: string;
+        strategy: ExactStrategyAgentVersion<
+          StrategyContentV1,
+          typeof strategyCrustdataMappingContractId
+        >;
+      }>
+    | Readonly<{
+        capabilityContext: StrategyCrustCapabilityContextV1;
+        capabilityContextChecksum: string;
+        strategy: ExactStrategyAgentVersion<
+          StrategyContentV2,
+          typeof strategyCrustdataMappingContractIdV2
+        >;
+      }>
+  );
 
 export type StrategyAgentInvocationOutcome =
   | (StrategyAgentInvocationMetadata &
@@ -700,14 +749,14 @@ export type StrategyChangeProposalSnapshot = Readonly<{
   appliedStrategyVersionId: string | null;
   appliedStrategyVersionNumber: number | null;
   baseCriteria: StrategyCriteriaV1 | null;
-  baseFilters: StrategyFiltersV1 | null;
+  baseFilters: StrategyFiltersV1 | StrategyFiltersV2 | null;
   baseStrategyVersionId: string;
   baseVersionNumber: number;
   changedBlocks: readonly StrategyContentBlock[];
   criteria: StrategyCriteriaV1 | null;
   derivedStale: boolean;
   diffChecksum: string;
-  filters: StrategyFiltersV1 | null;
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | null;
   id: string;
   originatingMemberMessage: string;
   originatingMemberMessageId: string;
@@ -900,7 +949,7 @@ export type CompleteStrategyAgentTurnCommand = StrategyAgentInvocationMetadata &
     claimToken: string;
     diffChecksum: string | null;
     jobId: string;
-    output: StrategyAgentOutcomeV1;
+    output: StrategyAgentOutcomeV1 | StrategyAgentOutcomeV2;
     proposalChecksum: string | null;
   }>;
 
@@ -1216,7 +1265,8 @@ async function validateInput(
     input.strategy.rootLockVersion < 0 ||
     !Number.isSafeInteger(input.strategy.versionNumber) ||
     input.strategy.versionNumber < 1 ||
-    input.strategy.mappingContractId !== strategyCrustdataMappingContractId
+    (input.strategy.mappingContractId !== strategyCrustdataMappingContractId &&
+      input.strategy.mappingContractId !== strategyCrustdataMappingContractIdV2)
   ) {
     return "strategy_sources_invalid";
   }
@@ -1234,7 +1284,11 @@ async function validateInput(
   ) {
     return "history_integrity_failed";
   }
-  const normalizedContent = normalizeStrategyContentV1(input.strategy.content);
+  const isV2 =
+    input.strategy.mappingContractId === strategyCrustdataMappingContractIdV2;
+  const normalizedContent = isV2
+    ? normalizeStrategyContentV2(input.strategy.content)
+    : normalizeStrategyContentV1(input.strategy.content);
   if (
     !normalizedContent.ok ||
     canonicalStrategyJson(input.strategy.content) !==
@@ -1242,10 +1296,15 @@ async function validateInput(
   ) {
     return "strategy_checksum_mismatch";
   }
-  const normalizedGrounding = normalizeStrategyGroundingManifestV1(
-    input.strategy.grounding,
-    normalizedContent.value,
-  );
+  const normalizedGrounding = isV2
+    ? normalizeStrategyGroundingManifestV2(
+        input.strategy.grounding,
+        normalizedContent.value as StrategyContentV2,
+      )
+    : normalizeStrategyGroundingManifestV1(
+        input.strategy.grounding,
+        normalizedContent.value as StrategyContentV1,
+      );
   if (
     !normalizedGrounding.ok ||
     canonicalStrategyJson(input.strategy.grounding) !==
@@ -1253,15 +1312,36 @@ async function validateInput(
   ) {
     return "strategy_checksum_mismatch";
   }
-  const [historyChecksum, contentChecksum, groundingChecksum] =
-    await Promise.all([
-      checksumStrategyAgentHistoryV1(history.value),
-      checksumStrategyContentV1(
-        normalizedContent.value,
-        input.strategy.mappingContractId,
-      ),
-      checksumStrategyGroundingV1(normalizedGrounding.value),
-    ]);
+  const capabilityContext =
+    input.capabilityContext === undefined
+      ? null
+      : parseStrategyCrustCapabilityContextV1(input.capabilityContext);
+  const capabilityChecksum = input.capabilityContextChecksum;
+  if (
+    (isV2 ||
+      input.capabilityContext !== undefined ||
+      capabilityChecksum !== undefined) &&
+    (capabilityContext === null ||
+      typeof capabilityChecksum !== "string" ||
+      !checksumPattern.test(capabilityChecksum) ||
+      (await checksumStrategyCrustCapabilityContextV1(capabilityContext)) !==
+        capabilityChecksum)
+  ) {
+    return "strategy_sources_invalid";
+  }
+  const historyChecksum = await checksumStrategyAgentHistoryV1(history.value);
+  const contentChecksum = isV2
+    ? await checksumStrategyContentV2(
+        normalizedContent.value as StrategyContentV2,
+        strategyCrustdataMappingContractIdV2,
+      )
+    : await checksumStrategyContentV1(
+        normalizedContent.value as StrategyContentV1,
+        strategyCrustdataMappingContractId,
+      );
+  const groundingChecksum = await checksumStrategyGroundingV1(
+    normalizedGrounding.value,
+  );
   if (historyChecksum !== input.history.manifestChecksum) {
     return "history_integrity_failed";
   }
@@ -1355,7 +1435,7 @@ function sourceRefsAreExact(
 
 function outputSourcesAreExact(
   input: ExactStrategyAgentInput,
-  output: StrategyAgentOutcomeV1,
+  output: StrategyAgentOutcomeV1 | StrategyAgentOutcomeV2,
 ): boolean {
   return (
     sourceRefsAreExact(input, output.sources) &&
@@ -1484,7 +1564,11 @@ export async function runStrategyAgent(
   if (response.outcome === "failed") {
     return persistFailure(store, claim, command.claimToken, response);
   }
-  const parsed = strategyAgentOutcomeV1Schema.safeParse(response.output);
+  const parsed =
+    loaded.input.strategy.mappingContractId ===
+    strategyCrustdataMappingContractIdV2
+      ? strategyAgentOutcomeV2Schema.safeParse(response.output)
+      : strategyAgentOutcomeV1Schema.safeParse(response.output);
   if (!parsed.success) {
     return persistFailure(store, claim, command.claimToken, {
       ...response,
@@ -1502,20 +1586,45 @@ export async function runStrategyAgent(
   let proposalChecksum: string | null = null;
   let diffChecksum: string | null = null;
   if (output.proposal !== null) {
-    const evaluated = evaluateStrategyProposalV1(
-      loaded.input.strategy.content,
-      {
-        changedBlocks: output.proposal.changedBlocks,
-        criteria: output.proposal.criteria,
-        filters: output.proposal.filters,
-        schemaVersion: output.proposal.schemaVersion,
-      },
-    );
+    const proposal = {
+      changedBlocks: output.proposal.changedBlocks,
+      criteria: output.proposal.criteria,
+      filters: output.proposal.filters,
+      schemaVersion: output.proposal.schemaVersion,
+    };
+    const evaluated =
+      loaded.input.strategy.mappingContractId ===
+      strategyCrustdataMappingContractIdV2
+        ? evaluateStrategyProposalV2(
+            loaded.input.strategy.content as StrategyContentV2,
+            proposal,
+          )
+        : evaluateStrategyProposalV1(
+            loaded.input.strategy.content as StrategyContentV1,
+            proposal,
+          );
     if (!evaluated.ok) {
       return persistFailure(store, claim, command.claimToken, {
         ...response,
         errorCode: "strategy_output_invalid",
       });
+    }
+    if (
+      loaded.input.strategy.mappingContractId ===
+      strategyCrustdataMappingContractIdV2
+    ) {
+      const executable = await compileAndValidateStrategyAfterState({
+        asOfDateUtc: loaded.input.asOfDate,
+        content: evaluated.value.proposedContent,
+        filtersSchemaVersion: 2,
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      });
+      if (!executable.ok) {
+        return persistFailure(store, claim, command.claimToken, {
+          ...response,
+          errorCode: "strategy_output_invalid",
+        });
+      }
     }
     const readableDiff = Object.freeze({
       changedBlocks: output.proposal.changedBlocks,

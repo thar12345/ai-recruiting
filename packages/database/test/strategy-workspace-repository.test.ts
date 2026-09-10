@@ -3,10 +3,13 @@ import { createHash } from "node:crypto";
 import { strategyGenerationMappingContractId } from "@provena/application";
 import {
   canonicalStrategyContentJson,
+  canonicalStrategyContentJsonV2,
   canonicalStrategyGroundingJson,
   renderStrategyCriteriaV1,
   renderStrategyFiltersV1,
+  renderStrategyFiltersV2,
   type StrategyContentV1,
+  type StrategyContentV2,
   type StrategyGroundingManifestV1,
 } from "@provena/domain";
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +38,8 @@ const ids = Object.freeze({
 });
 
 const checksum = "a".repeat(64);
+const strategyCrustdataMappingContractIdV2 =
+  "crust-person-search-2025-11-01.strategy-filters-v2" as const;
 const content: StrategyContentV1 = Object.freeze({
   criteria: {
     items: [
@@ -107,6 +112,16 @@ const strategyContentChecksum = sha256(
 );
 const strategyGroundingChecksum = sha256(
   canonicalStrategyGroundingJson(grounding),
+);
+const contentV2: StrategyContentV2 = Object.freeze({
+  ...content,
+  filters: Object.freeze({ ...content.filters, schemaVersion: 2 }),
+});
+const strategyContentChecksumV2 = sha256(
+  canonicalStrategyContentJsonV2(
+    contentV2,
+    strategyCrustdataMappingContractIdV2,
+  ),
 );
 
 const workspace = Object.freeze({
@@ -232,6 +247,53 @@ describe("Strategy workspace repository", () => {
       "private.load_role_strategy_workspace",
     );
   });
+
+  it.each([
+    "compatibility_review",
+    "expansion_confirmed",
+    "feedback_confirmed",
+  ])(
+    "maps an exact V2/V2 %s version for subsequent approval",
+    async (creationChannel) => {
+      const compatibilityWorkspace = {
+        ...workspace,
+        currentVersion: {
+          ...workspace.currentVersion,
+          aiRun: null,
+          content: contentV2,
+          contentChecksum: strategyContentChecksumV2,
+          creationChannel,
+          filtersDisplayText: renderStrategyFiltersV2(contentV2.filters),
+          filtersSchemaVersion: 2,
+          mappingContractId: strategyCrustdataMappingContractIdV2,
+          reason: "Upgrade the reviewed Strategy to Filters V2.",
+          snapshotChecksum: strategyContentChecksumV2,
+          versionNumber: 2,
+        },
+        state: "changed_unreviewed",
+      };
+      await expect(
+        createStrategyWorkspaceRepository(
+          vi
+            .fn()
+            .mockResolvedValue([
+              { outcome: "ready", workspaceJson: compatibilityWorkspace },
+            ]),
+        ).loadWorkspace(input),
+      ).resolves.toMatchObject({
+        outcome: "ready",
+        workspace: {
+          currentVersion: {
+            content: { filters: { schemaVersion: 2 } },
+            creationChannel,
+            filtersSchemaVersion: 2,
+            mappingContractId: strategyCrustdataMappingContractIdV2,
+          },
+          state: "changed_unreviewed",
+        },
+      });
+    },
+  );
 
   it("distinguishes fresh queued work from a scheduled execution retry", async () => {
     const fresh = await createStrategyWorkspaceRepository(

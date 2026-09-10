@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { projectEnrichmentDiscoveryObservation } from "@provena/application";
+import {
+  crustContactCapabilityFields,
+  crustKnownResponseFields,
+  crustSearchCapabilityFields,
+  projectCrustCapabilityDiscoveryObservation,
+  projectEnrichmentDiscoveryObservation,
+} from "@provena/application";
 import { FakeContactEnrichmentDiscovery } from "@provena/testkit";
+import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
 import { type Page } from "@playwright/test";
 import { Client } from "pg";
 
@@ -19,6 +26,7 @@ const fixtureFailure = "Synthetic Crust Settings fixture failed.";
 type Health = "connected" | "degraded" | "disconnected" | "revoked";
 type Fixture = Readonly<{
   connectionId: string;
+  writeCapabilities(contactEnabled: boolean): Promise<void>;
   write(
     health: Health,
     error: string | null,
@@ -48,6 +56,99 @@ async function withCrustFixture(
     if (existing.rows.length !== 0) throw new Error(fixtureFailure);
     await operation({
       connectionId: id,
+      async writeCapabilities(contactEnabled) {
+        const fake = new FakeCrustCapabilityDiscovery();
+        fake.respondWith("permissions", {
+          kind: "response",
+          status: 200,
+          body: {
+            api_version: "2025-11-01",
+            token_limit_rpm: 120,
+            endpoints: [
+              {
+                path: "/person/search",
+                status: "enabled",
+                effective_rate_limit_rpm: 30,
+                fields: {
+                  enabled: [...crustSearchCapabilityFields],
+                  disabled: [],
+                },
+              },
+              {
+                path: "/person/enrich",
+                status: "enabled",
+                effective_rate_limit_rpm: 15,
+                fields: {
+                  enabled: [...crustKnownResponseFields],
+                  disabled: [],
+                },
+              },
+              {
+                path: "/person/contact/enrich",
+                status: contactEnabled ? "enabled" : "disabled",
+                effective_rate_limit_rpm: 10,
+                fields: {
+                  enabled: contactEnabled
+                    ? [...crustContactCapabilityFields]
+                    : [],
+                  disabled: contactEnabled
+                    ? []
+                    : [...crustContactCapabilityFields],
+                },
+              },
+            ],
+          },
+        });
+        fake.respondWith("credits", {
+          kind: "response",
+          status: 200,
+          body: { account: { credits: 100 } },
+        });
+        const now = new Date();
+        const observation = projectCrustCapabilityDiscoveryObservation(
+          await fake.discover({
+            correlationId: randomUUID(),
+            deadline: new Date(now.valueOf() + 10_000),
+            tokenLimitRpm: null,
+          }),
+          now.toISOString(),
+        );
+        if (observation === null) throw new Error(fixtureFailure);
+        const config = {
+          contactEnrichmentObservationV1: observation.contactObservation,
+          crustAccountObservationV1: observation.accountObservation,
+          ...(observation.contactObservation.admissionProof === null
+            ? {}
+            : {
+                contactEnrichmentAdmissionV1:
+                  observation.contactObservation.admissionProof,
+              }),
+          ...(observation.searchAdmissionProof === null
+            ? {}
+            : { sourcingSearchAdmissionV1: observation.searchAdmissionProof }),
+          ...(observation.profileAdmissionProof === null
+            ? {}
+            : {
+                sourcingProfileAdmissionV1: observation.profileAdmissionProof,
+              }),
+        };
+        await owner.query(
+          `insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,
+            connected_at,last_health_check_at,last_error_code,config_json,capabilities_json)
+           values($1::uuid,'crust','global','global','Synthetic Crust Settings',$2::app.connection_status,
+            $3::timestamptz,$3::timestamptz,$4::text,$5::jsonb,'{}')
+           on conflict(id) do update set status=excluded.status,
+            last_health_check_at=excluded.last_health_check_at,last_error_code=excluded.last_error_code,
+            config_json=excluded.config_json,revoked_at=null`,
+          [
+            id,
+            observation.accountObservation.globalStatus,
+            now.toISOString(),
+            observation.accountObservation.globalErrorCode,
+            JSON.stringify(config),
+          ],
+        );
+      },
       async write(health, error, credits) {
         // A later health failure must preserve a previously observed balance.
         // Use the strict fake/observation parser, never paid discovery or a raw key.
@@ -85,6 +186,7 @@ async function withCrustFixture(
           await fake.discover({
             correlationId: randomUUID(),
             deadline: new Date(now.valueOf() + 10_000),
+            tokenLimitRpm: null,
           }),
           now.toISOString(),
         );
@@ -270,7 +372,7 @@ test("reads absent, known, unknown and exhausted Crust balances from persisted S
   await withCrustFixture(async (fixture) => {
     const card = await openCrustCard(page);
     await expect(
-      card.getByText(copy.statuses.pending, { exact: true }),
+      card.locator('[data-connection-status="pending"]'),
     ).toBeVisible();
     await expect(
       card.getByText(copy.notConfigured, { exact: true }),
@@ -281,7 +383,7 @@ test("reads absent, known, unknown and exhausted Crust balances from persisted S
     await fixture.write("connected", null, null);
     await page.reload();
     await expect(
-      card.getByText(copy.statuses.connected, { exact: true }),
+      card.locator('[data-connection-status="connected"]'),
     ).toBeVisible();
     await expect(
       card.getByText(copy.crust.creditsNotReported, { exact: true }),
@@ -305,16 +407,42 @@ test("reads absent, known, unknown and exhausted Crust balances from persisted S
     await fixture.write("degraded", "provider_credits_exhausted", 0);
     await page.reload();
     await expect(
-      card.getByText(copy.statuses.degraded, { exact: true }),
+      card.locator('[data-connection-status="degraded"]'),
     ).toBeVisible();
-    await expect(card.getByRole("alert")).toContainText(
-      copy.reasons.creditsExhausted,
-    );
+    await expect(
+      card
+        .getByRole("alert")
+        .filter({ hasText: copy.reasons.creditsExhausted }),
+    ).toContainText(copy.reasons.creditsExhausted);
     await expect(
       card.getByText("0 credits remaining.", { exact: true }),
     ).toBeVisible();
     await expect(card.getByRole("textbox")).toHaveCount(0);
     await expect(card.getByRole("button")).toHaveCount(0);
+  });
+});
+
+test("shows Search, Profile and Contact capability evidence independently", async ({
+  page,
+}) => {
+  await withCrustFixture(async (fixture) => {
+    await fixture.writeCapabilities(true);
+    const card = await openCrustCard(page);
+    const capabilities = copy.crust.capabilities;
+    await expect(
+      card.getByText(capabilities.statuses.available, { exact: true }),
+    ).toHaveCount(3);
+    await fixture.writeCapabilities(false);
+    await page.reload();
+    await expect(
+      card.getByText(capabilities.statuses.available, { exact: true }),
+    ).toHaveCount(2);
+    await expect(
+      card.getByText(capabilities.statuses.denied, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(capabilities.rows.contactEnrichment.name, { exact: true }),
+    ).toBeVisible();
   });
 });
 
@@ -327,7 +455,7 @@ test("isolates unavailable Crust health and guards a revoked Member's next Setti
     await fixture.write("degraded", "synthetic_unknown_code", 12.5);
     const card = await openCrustCard(page);
     await expect(
-      card.getByText(copy.statuses.unavailable, { exact: true }),
+      card.locator('[data-connection-status="unavailable"]'),
     ).toBeVisible();
     await expect(
       card.getByText(copy.unavailable, { exact: true }),
@@ -342,11 +470,11 @@ test("isolates unavailable Crust health and guards a revoked Member's next Setti
     await fixture.write("revoked", "provider_authentication_failed", null);
     await page.reload();
     await expect(
-      card.getByText(copy.statuses.disconnected, { exact: true }),
+      card.locator('[data-connection-status="disconnected"]'),
     ).toBeVisible();
-    await expect(card.getByRole("alert")).toContainText(
-      copy.reasons.unauthorized,
-    );
+    await expect(
+      card.getByRole("alert").filter({ hasText: copy.reasons.unauthorized }),
+    ).toContainText(copy.reasons.unauthorized);
     await revokeMember();
     await page.reload();
     await expect(page).toHaveURL("/not-authorized");
@@ -363,10 +491,11 @@ test("keeps Crust account failure readable across widths, themes and enlarged te
     await fixture.write("degraded", "provider_not_entitled", null);
     await page.emulateMedia({ reducedMotion: "reduce" });
     const card = await openCrustCard(page);
-    await expect(card.getByRole("alert")).toContainText(
-      copy.reasons.notEntitled,
-    );
-    await expect(card.getByRole("alert")).toContainText(copy.crust.retryBatch);
+    const healthAlert = card
+      .getByRole("alert")
+      .filter({ hasText: copy.reasons.notEntitled });
+    await expect(healthAlert).toContainText(copy.reasons.notEntitled);
+    await expect(healthAlert).toContainText(copy.crust.retryBatch);
     await card.evaluate((element) =>
       element.setAttribute("data-crust-qa", "true"),
     );

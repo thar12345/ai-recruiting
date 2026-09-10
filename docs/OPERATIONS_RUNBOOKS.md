@@ -1,7 +1,7 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact twenty-function A2/A3/A4/generic/Instantly registry contract including sending provisioning, Company Brain and Strategy static error/retry/recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. The web can persist A4 generation/agent intent and perform synchronous Strategy review/approval/proposal resolution. Reviewed A4 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent; no hosted A4 provider was activated or called. Hosted Auth/provider activation, deployment of A3/A4, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
-**Last updated:** September 4, 2026
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact 34-function generic/A2/A3/A4/A5/Instantly registry contract, provider-safe A5 Search/scoring/import/Strategy-expansion/feedback-review recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Reviewed A4 and A5 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent. No hosted A5 provider was activated or called. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Last updated:** September 9, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
 
@@ -502,14 +502,15 @@ releases with compatible predecessors.
 
 ## Runbook: outbox/inbox backlog
 
-1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health. Four mutually exclusive one-minute dispatchers own generic, A2 Role Brain, A3 Company Brain, and A4 Strategy rows. Each uses `concurrency: 1`, batches of 50 under a 300-second lease, and a 200-second run budget; sanitized dispatch logs carry only the outbox ID, event name, outcome, and error code.
-2. Pause bulk functions first; preserve interactive and recovery capacity. To stop one lane, pause only its dispatcher in the Inngest dashboard (`dispatch-outbox-v1`, `dispatch-a2-outbox-v1`, `dispatch-a3-company-brain-outbox-v1`, or `dispatch-a4-strategy-outbox-v1`); rows stay pending and existing leases expire on their own. Resume from the same place.
+1. Identify lane, oldest row, counts, lease state, schema version, recent deployment, and Inngest/provider health. Five mutually exclusive one-minute dispatchers own generic, A2 Role Brain, A3 Company Brain, A4 Strategy, and A5 sourcing rows. Each uses `concurrency: 1`, batches of 50 under a 300-second lease, and a 200-second run budget; sanitized dispatch logs carry only the outbox ID, event name, outcome, and error code.
+2. Pause bulk functions first; preserve interactive and recovery capacity. To stop one lane, pause only its dispatcher in the Inngest dashboard (`dispatch-outbox-v1`, `dispatch-a2-outbox-v1`, `dispatch-a3-company-brain-outbox-v1`, `dispatch-a4-strategy-outbox-v1`, or `dispatch-a5-sourcing-outbox-v1`); rows stay pending and existing leases expire on their own. Resume from the same place.
 3. If wakes are failing, invoke the affected lane's dispatcher once against the
    environment's API: `dispatch-outbox-v1` for generic rows,
    `dispatch-a2-outbox-v1` for Role Brain rows,
-   `dispatch-a3-company-brain-outbox-v1` for Company Brain rows, or
-   `dispatch-a4-strategy-outbox-v1` for Strategy rows. For example, run
-   `inngest api invoke-function provena-workflows dispatch-a4-strategy-outbox-v1 --data '{}'`.
+   `dispatch-a3-company-brain-outbox-v1` for Company Brain rows,
+   `dispatch-a4-strategy-outbox-v1` for Strategy rows, or
+   `dispatch-a5-sourcing-outbox-v1` for sourcing rows. For example, run
+   `inngest api invoke-function provena-workflows dispatch-a5-sourcing-outbox-v1 --data '{}'`.
    Do not mark rows published. The run's output counts what it claimed,
    published, retried, and dead-lettered.
 4. Reclaim only expired leases through protected functions. Never clear another live claim token. Locally, `pnpm test:worker-foundation` proves the claim/publish/fail path against the real roles and `pnpm test:integration` proves a row goes `pending → succeeded` through the real function; run them before trusting a code fix.
@@ -529,17 +530,15 @@ releases with compatible predecessors.
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the function registry (twenty functions: the
-   mutually exclusive generic, A2, A3, and A4 dispatch lanes;
-   `provision-role-sending-v1`; `reconcile-provider-v1`;
-   `infrastructure-canary`; the two Role Brain generators, Company Brain
-   generator, Strategy generator, Strategy agent, and `draft-campaign-copy-v1`
-   with their six `-failure` handlers; and the Company Brain refresh scheduler), unpause and invoke the
-   affected dispatcher once, bound concurrency to prevent a provider burst, and
-   watch oldest outbox age/dead letters. `pnpm test:integration` reproduces the
-   registry, generic dispatch, no-key provisioning and reconcile, and
-   real-database Role Brain generation/diff, Company Brain retry, and A4 paths
-   with test-only fakes locally.
+5. When service returns, sync the exact 34-function registry: five mutually
+   exclusive dispatchers; the canary; two Role Brain generators; Company Brain,
+   Strategy, Strategy-agent and campaign-copy workers; enrichment parent/child;
+   bounded Search, Candidate-import, Candidate-scoring, Strategy-expansion and
+   A5 recovery workers; ten derived failure handlers; the Company Brain refresh
+   scheduler; Instantly reconciler; and sending provisioner. Unpause and invoke
+   the affected dispatcher once, bound concurrency to prevent a provider burst,
+   and watch oldest outbox age/dead letters. `pnpm test:integration` reproduces
+   the registry and provider-free workflow paths locally with injected fakes.
 
 ### A4 provider activation preflight
 
@@ -983,8 +982,160 @@ outbox event, invoke no workflow or provider, and start no Sourcing Run.
    code and normal product remediation; do not select raw Strategy or Brain JSON
    into logs or tickets.
 4. Never update Strategy pointers, approvals, Feedback Events, checksums, or
-   readiness results manually. The ungranted lock helper exists for the future
+   readiness results manually. The internal lock helper is composed only by the
    protected A5 start transaction and is not an operator override.
+
+### Candidate scoring and batch-recovery safe-state triage
+
+A5-09 registers the IDs-only Candidate-evaluation delivery, evaluator and
+bounded recovery functions around A5-08's provider-neutral scoring operation.
+The prompt is inactive and `A5_CANDIDATE_SCORING_AI_ENABLED` is unset by
+default, so registration alone cannot make an OpenAI call.
+
+1. Treat `awaiting_prompt` or `configuration_unavailable` as the expected safe
+   state until the A5-15 release packet explicitly authorizes activation. A key
+   and gate do not bypass the prompt row, the database claim, suppression, or
+   cost admission. Do not activate a prompt or set the gate as a diagnostic.
+2. One admitted attempt reserves at most 64,000 input tokens plus 4,000 output
+   tokens at the pinned $2/$12 per-million-token rate, or 176 milli-USD. Unknown
+   usage is stored as null and retains its reservation. Never reinterpret it as
+   zero or clear an ambiguous provider effect to recover budget.
+3. A durable `calling` transition precedes the only provider request. After a
+   timeout, worker crash, or uncertain settlement acknowledgment, read the exact
+   attempt and settle/reconcile that same fence; do not call the model again.
+   Only the protected, server-priced replacement command can authorize attempt
+   two, and only once for that result's lifetime.
+4. Invalid schema or evidence keeps the bounded parsed output and measured
+   usage as failure evidence but creates no Candidate score. Refusal text, raw
+   provider errors, profile payloads, prompts and claim tokens must not enter
+   logs, events, alerts or tickets.
+5. Suppression or an inactive Role/Company prevents a new claim. Suppression
+   arriving after dispatch may retain immutable usage/evaluation evidence, but
+   the protected read remains suppressed and the result cannot become
+   reviewable. Do not encode suppression by editing or deleting an evaluation.
+6. For a stuck batch, inspect only the protected progress result and opaque Run,
+   work, generation, delivery ordinal and correlation identifiers. The
+   `recover-a5-sourcing-v1` scan is bounded to 100 Run/work rows and resumes
+   unacknowledged handoffs, expired claims, retained receipt work and
+   reconciliation from persisted intent. It must never create a replacement
+   Search/model authorization or receive a profile, rubric, prompt, claim token
+   or provider receipt in an event or step result.
+7. A `partially_completed` Run remains the active search for its Role. Use the
+   protected Retry missing command only after its server-priced dialog displays
+   the separate additional Search milli-credit and scoring milli-USD ceilings,
+   retained unknown spend, and the Member explicitly confirms. The exact
+   generation/revision/checksum/quote fence makes stale or duplicate confirmation
+   a no-write result; never edit allowance rows directly.
+8. Close with failures records terminal `failed` plus
+   `partial_results_retained`; Cancel records terminal `cancelled`. Both stop new
+   claims, release the one-active-Run exclusion and retain accepted results and
+   usage evidence. Late settlement may update evidence but cannot reopen either
+   terminal state. Historical completion revisions are immutable; current
+   suppression can change the separate reviewable counts only.
+9. Roll back by clearing the runtime gate, pausing
+   `evaluate-sourcing-result-v1`, then pausing `recover-a5-sourcing-v1` if new
+   delivery must stop. Preserve delivery attempts, completion revisions, cost
+   policies, prompt versions, attempts, evaluations and criterion evidence so
+   the same durable work remains auditable and recoverable. Do not synthesize a
+   Strategy-expansion event during recovery; only the exact protected A5-12
+   request may create one from an eligible immutable completion revision.
+
+### Strategy expansion safe-state triage
+
+A5-12 can propose a human-confirmed Strategy after a thin, fully scored Crust
+completion. The reviewed version-2 prompt is inactive and
+`A5_STRATEGY_EXPANSION_AI_ENABLED` is unset by default, so the registered worker
+cannot reach OpenAI in the checked configuration.
+
+1. Treat an inactive prompt or `configuration_unavailable` as the expected safe
+   state until an approved release explicitly activates the capability. A key
+   and gate do not bypass prompt admission, exact completion eligibility, or
+   Strategy/Brain freshness. Do not activate either as a diagnostic.
+2. The latest successful, fully scored Crust completion qualifies only below
+   twenty historically qualified Tier 1/2 results. No eligible rows or median
+   positive-criterion evidence coverage below fifty percent produces a durable
+   manual-review explanation and no AI run/outbox event. Imports never qualify.
+3. Inspect only protected status, immutable completion/count checksum, opaque
+   proposal/run identifiers, and safe failure codes. Strategy/Brain contents,
+   full after-state, prompts, claim tokens, provider output and raw errors must
+   not enter logs, alerts or tickets.
+4. The claim lease is two minutes. A live claim makes transport retry return to
+   admission without a second OpenAI call. If a processing claim expires, the
+   database fails the proposal closed as `provider_call_ambiguous`; never clear
+   or replace its claim to call again.
+5. `generate-strategy-expansion-v1-failure` accepts only the failed main run's
+   exact event and workflow run ID. It records `workflow_retries_exhausted` and
+   leaves manual Strategy editing available. Preserve the AI run, proposal,
+   outbox row and failure evidence; do not reopen or rewrite them.
+6. To stop new work, clear `A5_STRATEGY_EXPANSION_AI_ENABLED`, pause
+   `generate-strategy-expansion-v1`, and, if publication itself must stop, pause
+   only `dispatch-a5-sourcing-outbox-v1`. Committed intent remains authoritative.
+7. Confirmation or rejection must use the active-Member protected command with
+   the exact base, checksum, reason and any required firm-constraint warning
+   acknowledgement. A stale proposal must be reloaded. Confirmation creates an
+   unapproved Strategy version; it never starts a Run. Then require exact-current
+   Strategy approval, the A5-13 feedback review, approval of any resulting
+   Strategy change, and a separate explicit Run request.
+
+### Strategy feedback-review safe-state triage
+
+A5-13 makes an accepted exact review mandatory before every repeat Crust Run.
+The reviewed version-2 prompt is inactive and
+`A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` is unset by default, so the checked
+runtime cannot reach OpenAI.
+
+1. An inactive prompt or `configuration_unavailable` is the expected safe
+   state until an approved release activates both prompt and exact gate. Never
+   activate them to repair a stuck review.
+2. Inspect only protected review status, opaque review/run/completion IDs,
+   cutoff, input count, checksums, and controlled failure codes. Feedback text,
+   Strategy payloads, prompts, claim tokens, provider output and raw errors must
+   not enter logs, alerts or tickets.
+3. Zero eligible inputs correctly creates a pending no-change review with no AI
+   run or outbox row. A Member must still accept it. Nonempty input is fixed at
+   the stored latest-fifty ID set; never widen or rewrite that input table.
+4. The claim lease is two minutes. A live claim makes transport retry return to
+   admission; an expired processing claim fails closed as
+   `provider_call_ambiguous`. Never clear its claim to authorize another call.
+5. `generate-strategy-feedback-review-v1-failure` accepts only the failed main
+   run's exact event/workflow IDs and records `workflow_retries_exhausted`.
+   Preserve review, AI/job/outbox lineage and use the visible bounded retry if
+   still eligible.
+6. Acceptance requires the exact base/completion/checksum, Member reason, and
+   explicit acknowledgement of any firm-constraint warning. A changed result
+   is unapproved and cannot authorize a Run until exact-current approval.
+7. A newer eligible feedback event, completion revision, expansion or direct
+   edit makes the review stale. Only the exact Feedback Event stored as that
+   review's own generated event is exempt; same actor/category/time is never a
+   substitute.
+8. To stop new AI work, clear `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED`, pause
+   `generate-strategy-feedback-review-v1`, and pause only the A5 dispatcher if
+   committed event publication must also stop. Preserve all accepted Strategy
+   and review lineage; do not weaken the repeat-Run gate as a workaround.
+
+### Candidate Import safe-state triage
+
+- Stop new paid import admission by clearing `A5_SOURCING_SEARCH_ENABLED` and
+  releasing workflows. Stop new web intent through the protected web release
+  and pause the A5 dispatcher if publication must stop. Do not delete `imports`, row revisions, lookup receipts,
+  accepted profile references, Candidates, or evaluation work.
+- `provider_unavailable` is not `not_found`; repair/retry only the exact failed
+  row and only from its current revision. `ambiguous`, `identity_conflict`,
+  `redacted`, and `needs_information` require a Member decision or corrected
+  evidence, not an automatic retry loop.
+- URL-only rows must show `url_lookup_release_blocked`, a profile endpoint
+  receipt with zero maximum credits, `provider_dispatched = false`, and
+  `usage_outcome = not_dispatched`. Any URL-provider dispatch is a release
+  incident until the A5-15 cardinality/cost gate is explicitly approved.
+- Search lookup is limited to two candidates and 60 milli-credits per row.
+  Before enabling its real adapter, confirm account grants, a durable global
+  allowance, exact response cardinality, and one complete synthetic match.
+- Orphan CSV objects are private and opaque. Delete only objects absent from
+  `file_artifacts` after the retention window; never delete the artifact ID
+  returned by a successful or replayed commit.
+- Reconciliation may resume unsettled rows and evaluation delivery. It may not
+  create a new import, synthesize a profile for a URL alone, clear a hold, or
+  authorize a third lookup attempt.
 
 ## Runbook: provider outage or revoked credential
 
@@ -1002,8 +1153,9 @@ Campaign-copy drafting uses the workflows-only `OPENAI_API_KEY`; follow the
 Without that credential, `draft-campaign-copy-v1` fails closed as
 `configuration_unavailable`.
 
-The Role Brain, Company Brain, Strategy generation, and Strategy agent adapters
-share one sanitized status/code classifier. It follows the current
+The Role Brain, Company Brain, Strategy generation/agent, Candidate-scoring, and
+Strategy-expansion adapters share one sanitized status/code classifier. It
+follows the current
 [OpenAI API error guide](https://developers.openai.com/api/docs/guides/error-codes):
 
 | Safe code                        | Evidence used                                                                 | Retry and operator action                                                                                 |
@@ -1384,3 +1536,35 @@ never rewritten to adjust a figure.
 The M7 source changes are subject to local SQL, concurrency, drift and backup
 acceptance before release. No provider is called and no hosted row has been
 inspected or changed.
+
+### A5 durable workflow acceptance
+
+`pnpm test:integration` includes `sourcing-workflow.spec.ts` after the existing
+workflow/registry smoke closes its owned servers. It creates one synthetic Role
+through the browser and executes committed A5 intent with real PostgreSQL and
+registered worker factories; external Search, scoring and proposal ports are
+explicit test injections. Its retained evidence proves receipt/child acknowledgement
+recovery and a restart after evaluation 200, followed by imports, recent-contact
+override, expansion, exact feedback review and a second Run. It never activates a
+hosted prompt or calls a provider. The tests leave synthetic browser history.
+
+Run foundation and backup recovery before browser fixtures. After a recovery
+smoke, `pnpm local:setup` restores local runtime credentials; install Chromium
+before integration. Reset locally before rerunning empty-database contract tests.
+Do not run these fixed-port/database suites concurrently. Requirement ownership,
+execution results and remaining account blockers are recorded in the
+[A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-evidence.md).
+
+### A5 M14 canonical identity preflight
+
+Migration `20260909170000_sourcing_workflow_acceptance.sql` makes Search and import writers use the shared LinkedIn normal form. It retains source URLs and normalizes only existing valid global identifier keys. Before applying, the environment owner must resolve any duplicate canonical key reported by the migration's `A5 canonical LinkedIn identity collision requires operator reconciliation` failure. The migration neither picks a Person nor merges history. Inspect affected identities only in the restricted database environment; do not paste candidate identifiers in CI or PR logs. No hosted migration was applied by the provider-free acceptance suite.
+
+### A5 M15 account acceptance, pricing and preflight
+
+The [reviewable canary and activation packet](plans/a5-crustdata-sourcing/canary-and-activation.md) is the release checklist for current source. It includes exact commands/checksums, per-request Crust and model ceilings, restricted retention, proposed operational alerts and the A6/B handoff. Two free metadata requests on 2026-09-10 established dated selected-key endpoint grants only. Paid Search/model/import acceptance, URL total-cost bounds, sparse-cohort usefulness and hosted Inngest allowance remain external blockers. No hosted capability or prompt has been activated.
+
+New Search is refused before paid admission unless its exact active scorer/template/schema and 176 milli-USD-per-candidate reservation are usable. Expansion and feedback have separate immutable complete-envelope policies: 40 milli-USD for the seeded mini prompt, 304 milli-USD for a reviewed Terra prompt. Unknown usage remains null; initial and replacement reservations are retained separately. The visible **Authorize one replacement proposal** action checks the exact failed first-generation proposal/AI run and server price; its new generation cannot be settled or dead-lettered by the original event. A successful replacement is still only a proposal requiring normal Member confirmation and Strategy approval.
+
+Use **Check indexed values** only for the exact saved categorical Strategy. It checks at most five values, shares the physical Crust rate gate, and changes no Strategy. An empty response is unverified, a differing suggestion requires Member review, and unexpected free-endpoint billing latches the shared stop. Durable attempt rows preserve late metadata after a cache refresh. The 24-hour vocabulary cache still requires fresh account proof on every use. For credential/account replacement, quiesce the route, invalidate cached settled observations in the reviewed migration-owner change, retain attempts and refresh account proof before re-enabling; REST metadata cannot prove account sameness automatically.
+
+An ambiguous import's **Use selected candidate** reuses the exact stored profile and makes no lookup. A Member repair may then buy at most one additional bounded lookup when still eligible. Non-dispatched receipt history does not consume or manufacture paid allowance. Lost acknowledgement recovery reads the existing row totals/receipt; it must not buy a new profile or create another selected-evidence receipt.

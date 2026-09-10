@@ -96,6 +96,14 @@ it("recovers first and claims exactly both A4 Strategy events", async () => {
     },
     clock.now(),
   );
+  const a5 = database.append(
+    {
+      eventType: "provena/sourcing-run.execute.requested.v1",
+      id: testUuid(16),
+      payload: envelope(testUuid(16)),
+    },
+    clock.now(),
+  );
   const claim = vi.spyOn(database, "claim");
   const fn = createA4StrategyOutboxDispatcher(
     new Inngest({ id: "a4-strategy-outbox-test", isDev: true }),
@@ -141,6 +149,7 @@ it("recovers first and claims exactly both A4 Strategy events", async () => {
   expect(generic.status).toBe("pending");
   expect(a2.status).toBe("pending");
   expect(a3.status).toBe("pending");
+  expect(a5.status).toBe("pending");
   expect(publisher.published.map(({ eventName }) => eventName).sort()).toEqual([
     "provena/strategy-agent.respond.requested.v1",
     "provena/strategy.generate.requested.v1",

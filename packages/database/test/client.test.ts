@@ -282,6 +282,123 @@ describe("runtime database client", () => {
     await web.close();
   });
 
+  it("keeps Role activation and Sourcing Run commands and reads web-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.activateRoleForSourcing({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunPreparation({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(worker.startSourcingRun({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(
+      worker.loadSourcingRunSummary({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await worker.close();
+  });
+
+  it("keeps Search execution worker-only and replacement authorization web-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.authorizeSourcingSearchReplacement({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await worker.close();
+
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      web.registerSourcingRunWorkflow({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.reserveSourcingSearchAttempt({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.markSourcingSearchAttemptCalling({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.settleSourcingSearchAttempt({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.loadSourcingSearchReceipt({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.ingestSourcingSearchReceiptChunk({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
+  it("keeps Sourcing surface reads and overrides web-only and surface work worker-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.loadSourcingSurfaceSnapshot({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunHistory({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunResultsPage({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.confirmRecentContactOverride({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await worker.close();
+
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      web.surfaceSourcingRunResults({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
+  it("keeps Sourcing batch controls web-only and delivery and recovery worker-only", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(
+      worker.loadSourcingRunProgress({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.loadSourcingRunRetryQuote({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.retrySourcingRunMissing({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      worker.closeSourcingRunWithFailures({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(worker.cancelSourcingRun({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await worker.close();
+
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      web.loadSourcingEvaluationDeliveryPage({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.reserveSourcingEvaluationDelivery({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.acknowledgeSourcingEvaluationDelivery({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.markSourcingEvaluationDeliveryFailed({} as never),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(web.recoverSourcingWork({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    await expect(web.reconcileSourcingRun({} as never)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
   it("keeps Strategy agent member commands web-only and worker commands worker-only", async () => {
     const worker = createDatabase(connectionString, { runtime: "worker" });
     await expect(
@@ -986,7 +1103,7 @@ describe("runtime database client", () => {
   it("returns the database compatibility head and floor", async () => {
     prismaClient.queryRaw.mockResolvedValue([
       {
-        currentRevision: "20260908070000",
+        currentRevision: "20260909180000",
         minimumRuntimeRevision: "20260908022000",
       },
     ]);
@@ -995,7 +1112,7 @@ describe("runtime database client", () => {
     });
 
     await expect(database.checkSchemaCompatibility()).resolves.toEqual({
-      currentRevision: "20260908070000",
+      currentRevision: "20260909180000",
       minimumRuntimeRevision: "20260908022000",
       status: "compatible",
     });

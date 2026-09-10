@@ -160,12 +160,22 @@ function keyMatchersFor(
 }
 
 async function readSourceFiles(): Promise<readonly string[]> {
-  const sources: string[] = [];
+  const files: string[] = [];
   for await (const file of glob(`${sourceRoot}**/*.{ts,tsx}`)) {
     // Tests and test utilities read the catalogue to build fixtures; copy that
     // only a test reaches is still copy the product never renders.
     if (/\.test\.tsx?$/u.test(file) || file.includes("/test/")) continue;
-    sources.push(await readFile(file, "utf8"));
+    files.push(file);
+  }
+  const sources: string[] = [];
+  // Bound open files without serializing every disk read behind the previous
+  // one; CI scheduling latency otherwise grows with the entire source tree.
+  for (let offset = 0; offset < files.length; offset += 16) {
+    sources.push(
+      ...(await Promise.all(
+        files.slice(offset, offset + 16).map((file) => readFile(file, "utf8")),
+      )),
+    );
   }
   return sources;
 }
@@ -222,6 +232,12 @@ describe("message catalogue usage", () => {
   it("renders every message somewhere in the app", async () => {
     const catalog: unknown = JSON.parse(await readFile(catalogUrl, "utf8"));
     const matchers = await collectMatchers();
+    const matchersByScope = new Map<string, Matcher[]>();
+    for (const matcher of matchers) {
+      const scoped = matchersByScope.get(matcher.scope);
+      if (scoped === undefined) matchersByScope.set(matcher.scope, [matcher]);
+      else scoped.push(matcher);
+    }
 
     const orphans = leafPaths(catalog, "", []).filter((leaf) => {
       if (
@@ -231,10 +247,21 @@ describe("message catalogue usage", () => {
       ) {
         return false;
       }
-      return !matchers.some((matcher) => {
-        if (!leaf.startsWith(`${matcher.scope}.`)) return false;
-        return matcher.matches(leaf.slice(matcher.scope.length + 1));
-      });
+      // Only scopes ending at a dot in this leaf can match its prefix. Keep
+      // every matcher within those scopes without scanning unrelated scopes
+      // again for every catalogue leaf.
+      for (
+        let boundary = leaf.indexOf(".");
+        boundary !== -1;
+        boundary = leaf.indexOf(".", boundary + 1)
+      ) {
+        const scoped = matchersByScope.get(leaf.slice(0, boundary));
+        if (
+          scoped?.some((matcher) => matcher.matches(leaf.slice(boundary + 1)))
+        )
+          return false;
+      }
+      return true;
     });
 
     expect(orphans).toEqual([]);

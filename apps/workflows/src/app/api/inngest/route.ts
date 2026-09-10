@@ -31,11 +31,18 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
+import { createA5SourcingOutboxDispatcher } from "../../../inngest/a5-sourcing-outbox-dispatcher";
+import { createRecoverA5Sourcing } from "../../../inngest/a5-sourcing-recovery";
 import { createInngestClient } from "../../../inngest/client";
 import { createDraftCampaignCopy } from "../../../inngest/draft-campaign-copy";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
-import { createContactEnrichmentDiscovery } from "../../../lib/contact-enrichment";
+import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
+import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
+import { createExecuteCandidateImport } from "../../../inngest/execute-candidate-import";
+import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
+import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
+import { createGenerateStrategyFeedbackReview } from "../../../inngest/generate-strategy-feedback-review";
 import { createGenerateRoleBrain } from "../../../inngest/generate-role-brain";
 import { createGenerateRoleBrainDiff } from "../../../inngest/generate-role-brain-diff";
 import { createGenerateStrategy } from "../../../inngest/generate-strategy";
@@ -75,6 +82,11 @@ import {
   createSendingProviderStateReadRuntime,
   createSendingWebhookRecoveryRuntime,
 } from "../../../lib/sending-history";
+import { createSourcingProfessionalSearchProvider } from "../../../lib/sourcing-professional-search";
+import { createCandidateImportLookupProvider } from "../../../lib/candidate-import-lookup";
+import { createSourcingAiPorts } from "../../../lib/sourcing-ai";
+import { createStrategyExpansionAiPort } from "../../../lib/strategy-expansion-ai";
+import { createStrategyFeedbackReviewAiPort } from "../../../lib/strategy-feedback-review-ai";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -121,7 +133,7 @@ function createHandlers(config: WorkflowsConfig) {
   const sendingReleaseCampaign = createSendingReleaseCampaign(config, {
     fetchApi: fetch,
   });
-  const enrichmentDiscovery = createContactEnrichmentDiscovery(config, {
+  const crustDiscovery = createWorkflowCrustCapabilityDiscovery(config, {
     fetchApi: fetch,
   });
   const strategyAi = createStrategyAiPorts(config);
@@ -158,6 +170,15 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
+  const sourcingSearch = createSourcingProfessionalSearchProvider(config, {
+    fetchApi: fetch,
+  });
+  const candidateImportLookup = createCandidateImportLookupProvider(config, {
+    fetchApi: fetch,
+  });
+  const sourcingAi = createSourcingAiPorts(config);
+  const strategyExpansionAi = createStrategyExpansionAiPort(config);
+  const strategyFeedbackReviewAi = createStrategyFeedbackReviewAiPort(config);
   return {
     database,
     handlers: serve({
@@ -167,6 +188,7 @@ function createHandlers(config: WorkflowsConfig) {
         createOutboxDispatcher(client, database),
         createA2OutboxDispatcher(client, database),
         createA4StrategyOutboxDispatcher(client, database),
+        createA5SourcingOutboxDispatcher(client, database),
         createGenerateRoleBrain(client, database, extractor),
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
@@ -175,13 +197,23 @@ function createHandlers(config: WorkflowsConfig) {
         createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
-        createEnrichPublication(client, database, enrichmentDiscovery),
+        createEnrichPublication(client, database, crustDiscovery),
+        createExecuteSourcingRun(client, database, sourcingSearch),
+        createExecuteCandidateImport(client, database, candidateImportLookup),
+        createEvaluateSourcingResult(client, database, sourcingAi.scorer),
+        createGenerateStrategyExpansion(client, database, strategyExpansionAi),
+        createGenerateStrategyFeedbackReview(
+          client,
+          database,
+          strategyFeedbackReviewAi,
+        ),
+        createRecoverA5Sourcing(client, database),
         createReconcileProvider(
           client,
           database,
           sendingInfrastructure,
           undefined,
-          enrichmentDiscovery,
+          crustDiscovery,
         ),
         createReconcileSending(
           client,

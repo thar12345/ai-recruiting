@@ -2,23 +2,95 @@ import { describe, expect, it } from "vitest";
 
 import {
   canonicalStrategyContentJson,
+  canonicalStrategyContentJsonV2,
   checksumStrategyContentV1,
+  checksumStrategyContentV2,
   checksumStrategyGroundingV1,
   compareStrategyContentV1,
+  compareStrategyContentV2,
   deriveStrategyWeightLabel,
   deriveStrategyWorkspaceState,
   evaluateStrategyProposalV1,
+  evaluateStrategyProposalV2,
   evaluateStrategyReadiness,
   normalizeStrategyContentV1,
+  normalizeStrategyContentV2,
   normalizeStrategyFiltersV1,
+  normalizeStrategyFiltersV2,
   normalizeStrategyGroundingManifestV1,
+  normalizeStrategyGroundingManifestV2,
   normalizeStrategyReason,
   renderStrategyCriteriaV1,
   renderStrategyFiltersV1,
+  renderStrategyFiltersV2,
   type StrategyContentV1,
+  type StrategyContentV2,
   type StrategyGroundingManifestV1,
   type StrategyReadinessInput,
 } from "../src/index.js";
+
+function descriptionFilters(schemaVersion: 1 | 2, correlated: boolean) {
+  const description = {
+    field: "current_role_description",
+    id: "description",
+    kind: "text",
+    match: "phrase",
+    polarity: "include",
+    value: "enterprise expansion",
+  } as const;
+  const title = {
+    field: "current_title",
+    id: "title",
+    kind: "set",
+    polarity: "include",
+    values: ["Sales Director"],
+  } as const;
+  return {
+    hardConstraints: [],
+    root: {
+      children: correlated
+        ? [
+            {
+              id: "current_employment",
+              kind: "same_employment",
+              predicate: {
+                children: [description, title],
+                id: "current_predicate",
+                kind: "all",
+              },
+              scope: "current",
+            },
+          ]
+        : [description, title],
+      id: "root",
+      kind: "all",
+    },
+    schemaVersion,
+  };
+}
+
+function descriptionContent(): StrategyContentV2 {
+  const result = normalizeStrategyContentV2({
+    criteria: {
+      items: [
+        {
+          description: "Prioritize relevant current-role ownership.",
+          effect: "positive",
+          hardConstraintFilterIds: [],
+          id: "current_ownership",
+          label: "Current ownership",
+          magnitude: 3,
+          ordinal: 0,
+          weightLabel: "high",
+        },
+      ],
+      schemaVersion: 1,
+    },
+    filters: descriptionFilters(2, true),
+  });
+  if (!result.ok) throw new Error(result.error.code);
+  return result.value;
+}
 
 const checksum = "a".repeat(64);
 const mappingContractId = "synthetic-mapping-contract-v1";
@@ -163,6 +235,97 @@ function groundingInput(): StrategyGroundingManifestV1 {
 }
 
 describe("Strategy content normalization", () => {
+  it("adds current-role description correlation only in immutable Filters V2", () => {
+    expect(
+      normalizeStrategyFiltersV1(descriptionFilters(1, false)),
+    ).toMatchObject({ ok: true });
+    expect(normalizeStrategyFiltersV2(descriptionFilters(2, false))).toEqual({
+      error: {
+        code: "strategy_employment_correlation_required",
+        kind: "validation",
+        path: "filters.root",
+      },
+      ok: false,
+    });
+
+    const correlated = normalizeStrategyFiltersV2(descriptionFilters(2, true));
+    expect(correlated).toMatchObject({ ok: true });
+    if (!correlated.ok) return;
+    const wrapper = correlated.value.root.children[0];
+    expect(wrapper).toMatchObject({
+      kind: "same_employment",
+      scope: "current",
+    });
+    if (wrapper?.kind !== "same_employment") return;
+    expect(wrapper.predicate.children[0]).toMatchObject({
+      field: "current_role_description",
+      id: "description",
+    });
+    expect(Object.isFrozen(wrapper.predicate.children)).toBe(true);
+  });
+
+  it("keeps V2 content identity, rendering, comparison and grounding version-aware", async () => {
+    const content = descriptionContent();
+    const mapping = "crust-person-search-2025-11-01.strategy-filters-v2";
+    expect(canonicalStrategyContentJsonV2(content, mapping)).toContain(
+      '"schemaVersion":2',
+    );
+    await expect(checksumStrategyContentV2(content, mapping)).resolves.toMatch(
+      /^[0-9a-f]{64}$/u,
+    );
+    expect(renderStrategyFiltersV2(content.filters)).toContain(
+      'same current employment (current role description includes phrase "enterprise expansion" AND current title is any of "Sales Director")',
+    );
+    expect(compareStrategyContentV2(content, content)).toMatchObject({
+      ok: true,
+      value: { kind: "no_change" },
+    });
+    expect(
+      normalizeStrategyGroundingManifestV2(
+        {
+          entries: [
+            {
+              block: "criteria",
+              itemKey: "current_ownership",
+              sources: [
+                {
+                  contentChecksum: checksum,
+                  sourceKey: "role_brain.criteria",
+                  sourceKind: "role_brain_item",
+                },
+              ],
+            },
+            {
+              block: "filters",
+              itemKey: "description",
+              sources: [
+                {
+                  contentChecksum: checksum,
+                  sourceKey: "role_brain.description",
+                  sourceKind: "role_brain_item",
+                },
+              ],
+            },
+            {
+              block: "filters",
+              itemKey: "title",
+              sources: [
+                {
+                  contentChecksum: checksum,
+                  sourceKey: "role_brain.title",
+                  sourceKind: "role_brain_item",
+                },
+              ],
+            },
+          ],
+          schemaVersion: 1,
+        },
+        content,
+        "compatibility_review",
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
   it("normalizes NFC text and UTF-8-sorts exact case-distinct set values", () => {
     const input = contentInput() as {
       filters: {
@@ -627,6 +790,50 @@ describe("Strategy changes and proposals", () => {
     ).toMatchObject({
       error: { code: "strategy_proposal_invalid" },
       ok: false,
+    });
+  });
+
+  it("evaluates a complete Filters V2 after-state without weakening correlation", () => {
+    const base = descriptionContent();
+    const filters = structuredClone(base.filters) as unknown as {
+      hardConstraints: unknown[];
+      root: {
+        children: Array<{
+          predicate: { children: Array<{ value: string }> };
+        }>;
+        id: string;
+        kind: "all";
+      };
+      schemaVersion: 2;
+    };
+    filters.root.children[0]!.predicate.children[0]!.value =
+      "enterprise platform expansion";
+    expect(
+      evaluateStrategyProposalV2(base, {
+        changedBlocks: ["filters"],
+        criteria: null,
+        filters,
+        schemaVersion: 1,
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        changedBlocks: ["filters"],
+        kind: "proposed_change",
+        proposedContent: {
+          filters: {
+            root: {
+              children: [
+                {
+                  kind: "same_employment",
+                  scope: "current",
+                },
+              ],
+            },
+            schemaVersion: 2,
+          },
+        },
+      },
     });
   });
 });

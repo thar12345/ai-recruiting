@@ -1,6 +1,6 @@
 # Provena OS Inngest and Integration Contracts
 
-**Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. The publication parent, member-enrichment child and child failure handler are also registered against M4 admission, and the existing reconciler consumes bounded enrichment recovery. The parent and reconciler share the M5 persisted discovery lease, proof writer and billing stop; Settings reads the protected Crust summary. Actual combined runtime fault acceptance is still pending. This registration claims no hosted/provider activation or end-to-end publication acceptance. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
+**Status:** Neutral workflow runtime, the B-owned generic dispatcher, capability-specific A2/A3/A4 dispatchers, and the exact A5 sourcing dispatcher are implemented or registered at their documented boundary. The A5 lane now owns bounded Search/safe surfacing, Candidate scoring/delivery/recovery, Candidate imports, Strategy expansion, and exact pre-run feedback review. Professional Search and import lookup remain unavailable in production before A5-14/A5-15; A5 scoring, expansion, and feedback review each require an independently default-off gate plus an active prompt. These changes made no provider call. Remaining provider activation, webhook inbox, Slack, and outreach-send contracts below are still targets.<br>
 **Last updated:** September 10, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
@@ -35,6 +35,123 @@ pending intent; the generic dispatcher publishes them and
 event/function remains owned by the feature that introduces its database state
 and user behavior.
 
+A5-01 freezes the sourcing event names and initial function concurrency. A5-02
+reuses `reconcile-provider-v1`, its existing schedule and `CRUSTDATA_API_KEY` to
+observe the configured account's Search, Profile and Contact capabilities in
+one leased probe. A5-05 atomically creates the exact Run, job and IDs-only
+execute intent, and its dedicated A5 dispatcher is disjoint from every earlier
+lane. A5-06 registers `execute-sourcing-run-v1`: it reloads the frozen request,
+reserves and commits the Search attempt before one bounded transport call,
+atomically retains normalized response, billing, effect and permit evidence,
+then ingests the durable receipt in chunks of at most 50. Crash recovery re-enters
+database admission and never treats transport retry as permission to buy again.
+Production Professional Search selection remains explicitly unavailable until
+A5-14/A5-15; tests inject fakes and no provider was called by A5-06.
+
+A5-07 extends the executor only after the durable receipt is complete. It
+advances persisted profile references through bounded safety transactions,
+records immutable eligible/excluded results and exact contact proofs, and
+atomically opens a net-new Candidacy, its first state event and one pinned
+evaluation work intent. Identity conflicts that cannot select one Person stay
+as immutable receipt/quarantine evidence and appear only through the protected
+non-reviewable projection. No profile, message or suppression payload crosses
+an Inngest step.
+The worker-only admission read rechecks current suppression before future paid
+scoring. A proof-bound Member override can continue only the latest completed
+Run under its remaining server-priced scoring allowance; it cannot grant a
+Search retry, bypass suppression or emit evaluation work outside the database
+transaction.
+
+A5-08 implements the provider-neutral operation for one exact evaluation work
+item without registering an Inngest consumer. Database admission pins the
+immutable professional snapshot, complete non-hard Criteria, prompt/schema,
+`gpt-5.6-terra` model settings, scoring/threshold versions and July 30, 2026
+rate policy. It reserves the server-priced maximum before a durable `calling`
+transition. The application builds a name/contact/photo-free 64,000-byte
+envelope, invokes the injected scorer at most once, validates every criterion
+and source-field reference, computes score/tier/coverage in fixed-point code,
+and settles immutable criterion evidence, AI usage/effect and the current
+Candidate projection together. Unknown usage/cost remains unknown rather than
+zero. Suppression arriving during the call may retain usage/evaluation evidence
+but cannot create a reviewable projection. The reviewed prompt is inactive and
+`A5_CANDIDATE_SCORING_AI_ENABLED` defaults off; tests inject responses, and no
+provider or Crust endpoint is called by this slice.
+
+A5-09 registers the strict `provena/sourcing-result.evaluate.requested.v1`
+child event and the evaluator at four total/two per Role with five transport
+retries. The parent reads durable work in pages of at most fifty, reserves a
+database delivery ordinal before using it in the SDK event/step identity, and
+acknowledges only after handoff. The child returns identifiers and closed state
+only; its sensitive step re-enters the A5-08 admission fence, so a duplicate,
+retry or lost acknowledgement cannot buy another model call. Each child path
+reconciles its Run after a controlled settlement or failure.
+
+`recover-a5-sourcing-v1` runs every two minutes with concurrency one. Each pass
+examines at most one hundred Run/work rows and resumes only persisted receipt,
+surface, unacknowledged-delivery, expired-claim and reconciliation evidence.
+It cannot create business intent or authorize Search/model replacement. Run
+reconciliation derives complete counters from durable rows and appends an
+immutable completion revision with its checksum and coverage. Protected reads
+keep that historical completion separate from current suppression-filtered
+reviewability. Exact-state, explicitly confirmed Retry missing, Close with
+failures and Cancel commands preserve accepted work; Retry adds the immutable
+server-priced ceiling at most once per Run/result lifetime, Close records
+`partial_results_retained`, and terminal Runs cannot be reopened by late work.
+A5-11 adds `execute-candidate-import-v1` to the same lane. It consumes an exact
+committed import generation, keeps row/private lookup material inside one
+sensitive step, surfaces accepted profile references through the same safety
+path, and hands off existing evaluation work. Production name-and-Company and
+URL adapters remain unavailable pending their distinct A5-15 proof.
+
+A5-12 registers `provena/strategy-expansion.generate.requested.v1`,
+`generate-strategy-expansion-v1`, and its derived failure handler. The protected request creates an event only
+for the latest fully scored, evidence-sufficient Crust completion with fewer
+than twenty historically qualified Tier 1/2 results; imports and sparse/no
+eligible evidence produce no AI work. The event carries the proposal and normal
+envelope identities only. A two-minute claim reloads the exact completion,
+approved schema-v2 Strategy, Role Brain, Company Brain, prompt and aggregate
+counts inside the sensitive step. The adapter returns a complete after-state,
+actual changed Filters/Criteria, source references drawn only from the supplied
+Strategy items, Brain stable keys and aggregate field names, and bounded visible
+warnings; the application and database validate it before settlement. The function has
+five SDK retries and concurrency two total/one per Role. An active claim makes a
+delivery retry without a second provider call; an expired claim whose AI run is
+already processing fails closed as `provider_call_ambiguous`. The exact
+run-fenced failure handler records `workflow_retries_exhausted` instead of
+leaving the proposal generating indefinitely.
+
+Production composition selects the OpenAI expansion adapter only when
+`A5_STRATEGY_EXPANSION_AI_ENABLED=1` and `OPENAI_API_KEY` are both present. The
+version-1 `strategy_expansion` prompt remains inactive, so the checked default
+cannot create intent that reaches the provider. The adapter uses one foreground
+Responses request per admitted invocation, `gpt-5-mini` from the pinned prompt,
+strict Structured Outputs, `reasoning.effort: low`, no tools, `store: false`, a
+4,000-token output ceiling, a 30-second deadline, and no SDK retry. Proposal
+confirmation/rejection is synchronous PostgreSQL work: no Inngest event starts a
+new Run or applies a Strategy automatically.
+
+A5-13 registers `provena/strategy-feedback-review.generate.requested.v1`,
+`generate-strategy-feedback-review-v1`, and its derived failure handler in the
+same disjoint A5 lane. A protected request first freezes the exact prior Crust
+Run/completion, approved Strategy/Brains, cutoff, and latest at most fifty
+eligible Feedback Event IDs. Zero inputs settle locally as a pending no-change
+review and create no event. For nonempty input, the IDs-only envelope carries
+only the review and standard aggregate/correlation identifiers. A two-minute
+claim reloads the exact private feedback text and Strategy inside one sensitive
+step; no private input or provider detail crosses its result. The function has
+five SDK retries and concurrency two total/one per Role. Live claims retry
+admission without a second model call, expired ambiguous work fails closed, and
+the run-fenced failure handler records `workflow_retries_exhausted`.
+
+Production composition selects the strict Responses adapter only when
+`A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=1` and `OPENAI_API_KEY` are both
+present. Its version-1 prompt remains inactive by default. One admitted call is
+foreground, tool-free, `store: false`, capped at 4,000 output tokens, timed out
+at 30 seconds and uses no SDK retry. The application/database validate exact
+feedback citations, a complete compiler-ready after-state, actual changed
+blocks, and required firm-constraint acknowledgement warnings. Accept/reject
+remains synchronous protected PostgreSQL work and neither action starts a Run.
+
 `provena/role-sending.setup.requested.v1` and
 `provena/role-sending.mailbox.requested.v1` are consumed with eight retries and
 four-total/one-per-Role concurrency. The provisioner loads the order intent
@@ -68,17 +185,26 @@ apps/workflows/src/
 ├── lib/
 │   ├── bearer-token.ts
 │   ├── enrichment-member-provider.ts
+│   ├── candidate-import-lookup.ts
 │   ├── sending-infrastructure.ts
+│   ├── sourcing-professional-search.ts
+│   ├── strategy-expansion-ai.ts
 │   └── strategy-ai.ts
 └── inngest/
     ├── a2-outbox-dispatcher.ts
     ├── a4-strategy-outbox-dispatcher.ts
+    ├── a5-sourcing-outbox-dispatcher.ts
     ├── client.ts
     ├── enrich-campaign-member.ts
     ├── enrich-publication.ts
     ├── enrichment-delivery.ts
     ├── enrichment-recovery.ts
     ├── enrichment-connection-probe.ts
+    ├── a5-sourcing-recovery.ts
+    ├── evaluate-sourcing-result.ts
+    ├── execute-candidate-import.ts
+    ├── execute-sourcing-run.ts
+    ├── generate-strategy-expansion.ts
     ├── generate-role-brain-diff.ts
     ├── generate-role-brain.ts
     ├── generate-strategy.ts
@@ -97,16 +223,20 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 34 registered functions contain the triggerless PII-free canary, the
-mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
+The 45 registered functions contain the triggerless PII-free canary, the
+mutually exclusive generic, A2, A3, A4, and A5 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
-`enrich-campaign-member-v1`, the registry's eight SDK-registered failure handlers,
-`enrich-publication-v1` without a failure handler, the Company Brain refresh scheduler,
+`enrich-campaign-member-v1`, their SDK-registered failure handlers,
+`enrich-publication-v1` without a failure handler, the bounded sourcing executor,
+the sourcing-result evaluator, candidate-import, Strategy-expansion and
+Strategy-feedback-review workers,
+and bounded sourcing recovery,
+the Company Brain refresh scheduler,
 the merged inactive-campaign launch and ready-mailbox join workers, the release,
 enrollment-control, webhook-processing and redaction workers,
 `reconcile-provider-v1`, the complete registered `reconcile-sending-v1`,
-`provision-role-sending-v1`, and the
+`provision-role-sending-v1`, and
 `execute-provider-command-v1` and `renew-sending-days-v1` Sending workers. Their
 SND-07 runner uses worker-only database doors and the reviewed Instantly
 campaign adapter; missing provider configuration fails closed. Each provider
@@ -151,6 +281,7 @@ The exact registered function IDs are:
 - `dispatch-a2-outbox-v1`
 - `dispatch-a3-company-brain-outbox-v1`
 - `dispatch-a4-strategy-outbox-v1`
+- `dispatch-a5-sourcing-outbox-v1`
 - `generate-role-brain-v1` and `generate-role-brain-v1-failure`
 - `generate-role-brain-diff-v1` and `generate-role-brain-diff-v1-failure`
 - `generate-company-brain-v1` and `generate-company-brain-v1-failure`
@@ -170,8 +301,14 @@ The exact registered function IDs are:
 - `stop-enrollment-v1`
 - `process-webhook-inbox-v1`
 - `redact-webhook-payloads-v1`
-- `execute-provider-command-v1`
+- `execute-provider-command-v1` and `execute-provider-command-v1-failure`
 - `renew-sending-days-v1`
+- `execute-sourcing-run-v1` and `execute-sourcing-run-v1-failure`
+- `evaluate-sourcing-result-v1` and its SDK-registered failure handler
+- `execute-candidate-import-v1`
+- `generate-strategy-expansion-v1` and
+  `generate-strategy-expansion-v1-failure`
+- `recover-a5-sourcing-v1`
 
 This is a checked local/release contract, not evidence that these functions
 were synced to a hosted environment, that an A4 gate or enrichment capability
@@ -217,61 +354,80 @@ Events contain opaque durable IDs and non-sensitive control values only. They ne
 
 Initial registry:
 
-| Event name                                          | `recordId` means                          | Consumer                    |
-| --------------------------------------------------- | ----------------------------------------- | --------------------------- |
-| `provena/outbox.scan.requested.v1`                  | requested Outbox Event or scan request ID | dispatcher                  |
-| `provena/webhook.process.requested.v1`              | Webhook Inbox row                         | inbox processor             |
-| `provena/company-brain.generate.requested.v1`       | pending Company Brain `app.job_runs.id`   | brain generator             |
-| `provena/role-brain.generate.requested.v1`          | Role Brain generation request/AI run      | brain generator             |
-| `provena/role-brain.diff.requested.v1`              | Role Brain weekly-diff job                | brain diff generator        |
-| `provena/campaign-copy.draft.requested.v1`          | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`    |
-| `provena/strategy.generate.requested.v1`            | Strategy generation request               | strategy generator          |
-| `provena/strategy-agent.respond.requested.v1`       | Strategy agent turn `app.job_runs.id`     | strategy agent              |
-| `provena/sourcing-run.execute.requested.v1`         | Sourcing Run                              | sourcing executor           |
-| `provena/candidate-evaluation.execute.requested.v1` | evaluation batch/job                      | evaluator                   |
-| `provena/publication.enrich.requested.v1`           | Campaign Publication Batch                | enrichment workflow         |
-| `provena/provider-command.execute.requested.v1`     | idempotent provider command               | provider command executor   |
-| `provena/role-sending.setup.requested.v1`           | sending domain                            | `provision-role-sending-v1` |
-| `provena/role-sending.mailbox.requested.v1`         | sending inbox                             | `provision-role-sending-v1` |
-| `provena/reply.classify.requested.v1`               | Reply                                     | classifier                  |
-| `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow           |
-| `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | `reconcile-provider-v1`     |
-| `provena/sending.reconcile.requested.v1`            | Provider Connection/cursor                | `reconcile-sending-v1`      |
-| `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery         |
+| Event name                                               | `recordId` means                          | Consumer                         |
+| -------------------------------------------------------- | ----------------------------------------- | -------------------------------- |
+| `provena/outbox.scan.requested.v1`                       | requested Outbox Event or scan request ID | dispatcher                       |
+| `provena/webhook.process.requested.v1`                   | Webhook Inbox row                         | inbox processor                  |
+| `provena/company-brain.generate.requested.v1`            | pending Company Brain `app.job_runs.id`   | brain generator                  |
+| `provena/role-brain.generate.requested.v1`               | Role Brain generation request/AI run      | brain generator                  |
+| `provena/role-brain.diff.requested.v1`                   | Role Brain weekly-diff job                | brain diff generator             |
+| `provena/campaign-copy.draft.requested.v1`               | campaign copy draft `app.job_runs.id`     | `draft-campaign-copy-v1`         |
+| `provena/strategy.generate.requested.v1`                 | Strategy generation request               | strategy generator               |
+| `provena/strategy-agent.respond.requested.v1`            | Strategy agent turn `app.job_runs.id`     | strategy agent                   |
+| `provena/sourcing-run.execute.requested.v1`              | Sourcing Run                              | `execute-sourcing-run-v1`        |
+| `provena/sourcing-result.evaluate.requested.v1`          | exact Run result work                     | sourcing evaluator               |
+| `provena/candidate-import.execute.requested.v1`          | exact candidate-import job                | `execute-candidate-import-v1`    |
+| `provena/strategy-expansion.generate.requested.v1`       | exact thin-Run proposal job               | `generate-strategy-expansion-v1` |
+| `provena/strategy-feedback-review.generate.requested.v1` | exact pre-run feedback-review job         | feedback-review generator        |
+| `provena/publication.enrich.requested.v1`                | Campaign Publication Batch                | enrichment workflow              |
+| `provena/provider-command.execute.requested.v1`          | idempotent provider command               | provider command executor        |
+| `provena/role-sending.setup.requested.v1`                | sending domain                            | `provision-role-sending-v1`      |
+| `provena/role-sending.mailbox.requested.v1`              | sending inbox                             | `provision-role-sending-v1`      |
+| `provena/reply.classify.requested.v1`                    | Reply                                     | classifier                       |
+| `provena/message-draft.generate.requested.v1`            | Message Draft                             | drafting workflow                |
+| `provena/provider.reconcile.requested.v1`                | Provider Connection/cursor                | `reconcile-provider-v1`          |
+| `provena/sending.reconcile.requested.v1`                 | Provider Connection/cursor                | `reconcile-sending-v1`           |
+| `provena/recovery.scan.requested.v1`                     | recovery scan record                      | stale-work recovery              |
 
-Outbox event types map one-to-one to a registry entry in checked-in code. Unknown event names or schema versions are dead-lettered with a safe operator task; they are never guessed or silently discarded.
+Every live Outbox event type maps one-to-one to a registry entry in checked-in
+code. Unknown event names or schema versions are dead-lettered with a safe
+operator task; they are never guessed or silently discarded.
+
+The five A5 event names above are the version-1 contract locked by A5-01. The
+Run-execute event is now produced by the protected A5-05 command, claimed only
+by the dedicated A5 dispatcher, and consumed by the registered A5-06 worker.
+The result-evaluation, Candidate-import, Strategy-expansion, and feedback-review
+events now have database-reserved producers and registered consumers. The registered Search executor selects its reviewed provider only with the
+workflows-only exact-`1` `A5_SOURCING_SEARCH_ENABLED` gate and Crust key;
+database account, prompt, budget and paid-call fences remain authoritative.
+No hosted gate has been enabled.
 
 ## Function policy
 
 Every function has a stable ID, explicit trigger, owner lane, retry count, concurrency policy, and idempotency test. Initial limits are conservative and changed only from provider measurements:
 
-| Function ID                                     | Trigger                                             | Lane        | Retries | Initial concurrency                  |
-| ----------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ------------------------------------ |
-| `dispatch-outbox-v1` (live)                     | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
-| `dispatch-a2-outbox-v1` (live)                  | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
-| `dispatch-a3-company-brain-outbox-v1` (live)    | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
-| `dispatch-a4-strategy-outbox-v1` (live)         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
-| `enqueue-due-company-brain-refreshes-v1` (live) | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                    |
-| `process-webhook-inbox-v1`                      | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection) |
-| `redact-webhook-payloads-v1`                    | hourly at minute 17                                 | recovery    | 5       | 1 per environment                    |
-| `generate-company-brain-v1`                     | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company               |
-| `generate-role-brain-v1`                        | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
-| `generate-role-brain-diff-v1`                   | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
-| `draft-campaign-copy-v1` (live)                 | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
-| `generate-strategy-v1`                          | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                  |
-| `respond-to-strategy-message-v1`                | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                  |
-| `execute-sourcing-run-v1`                       | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                  |
-| `evaluate-candidates-v1`                        | evaluation event                                    | bulk        | 5       | 20 total; 5 per Role                 |
-| `enrich-campaign-member-v1` (registered)        | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
-| `enrich-publication-v1` (registered)            | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
-| `execute-provider-command-v1`                   | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
-| `renew-sending-days-v1`                         | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
-| `classify-reply-v1`                             | Reply event                                         | interactive | 5       | 10 total                             |
-| `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                             |
-| `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
-| `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
-| `reconcile-sending-v1` (registered)             | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
-| `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
+| Function ID                                         | Trigger                                             | Lane        | Retries | Initial concurrency                  |
+| --------------------------------------------------- | --------------------------------------------------- | ----------- | ------- | ------------------------------------ |
+| `dispatch-outbox-v1` (live)                         | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a2-outbox-v1` (live)                      | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a3-company-brain-outbox-v1` (live)        | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a4-strategy-outbox-v1` (live)             | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `dispatch-a5-sourcing-outbox-v1` (registered)       | scan event plus `*/1 * * * *` cron                  | recovery    | 8       | 1 per environment                    |
+| `enqueue-due-company-brain-refreshes-v1` (live)     | daily `17 2 * * *` cron                             | recovery    | 5       | 1 per environment                    |
+| `process-webhook-inbox-v1`                          | webhook-process event plus one-minute recovery scan | interactive | 8       | 4 total (global, not per connection) |
+| `redact-webhook-payloads-v1`                        | hourly at minute 17                                 | recovery    | 5       | 1 per environment                    |
+| `generate-company-brain-v1`                         | Company Brain event                                 | bulk        | 5       | 2 total; 1 per Company               |
+| `generate-role-brain-v1`                            | Role Brain event                                    | bulk        | 5       | 4 total; 1 per Role                  |
+| `generate-role-brain-diff-v1`                       | Role Brain weekly-diff event                        | bulk        | 5       | 4 total; 1 per Role                  |
+| `draft-campaign-copy-v1` (live)                     | campaign copy draft event                           | bulk        | 5       | 4 total; 1 per Role                  |
+| `generate-strategy-v1`                              | Strategy event                                      | bulk        | 5       | 4 total; 1 per Role                  |
+| `respond-to-strategy-message-v1`                    | Strategy-agent event                                | interactive | 5       | 4 total; 1 per Role                  |
+| `execute-sourcing-run-v1` (registered)              | Sourcing Run event                                  | bulk        | 5       | 4 total; 1 per Role                  |
+| `evaluate-sourcing-result-v1` (registered)          | exact Run-result event                              | bulk        | 5       | 4 total; 2 per Role                  |
+| `recover-a5-sourcing-v1` (registered)               | reconciliation wake plus `*/2 * * * *` cron         | recovery    | 8       | 1 per environment                    |
+| `execute-candidate-import-v1` (registered)          | exact candidate-import event                        | bulk        | 5       | 4 total; 1 per Role                  |
+| `generate-strategy-expansion-v1` (registered)       | exact thin-Run proposal event                       | bulk        | 5       | 2 total; 1 per Role                  |
+| `generate-strategy-feedback-review-v1` (registered) | exact feedback-review event                         | bulk        | 5       | 2 total; 1 per Role                  |
+| `enrich-campaign-member-v1` (registered)            | strict child-delivery event                         | integration | 5       | 2 total; 1 per work item             |
+| `enrich-publication-v1` (registered)                | strict publication event                            | integration | 2       | 2 total; 1 per Role                  |
+| `execute-provider-command-v1`                       | provider command event                              | interactive | 8       | 4 total; 1 per Role                  |
+| `renew-sending-days-v1`                             | `*/15 * * * *` cron                                 | integration | 8       | 1 per environment                    |
+| `classify-reply-v1`                                 | Reply event                                         | interactive | 5       | 10 total                             |
+| `generate-message-draft-v1`                         | Message Draft event                                 | interactive | 5       | 10 total                             |
+| `provision-role-sending-v1` (live)                  | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
+| `reconcile-provider-v1` (live)                      | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
+| `reconcile-sending-v1` (registered)                 | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
+| `recover-stale-work-v1`                             | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
 
 `process-webhook-inbox-v1` is the exception to the keyed pattern above, and
 deliberately so. Its claim is scan-shaped — `claim(batchSize, leaseSeconds)`
@@ -485,15 +641,55 @@ Each method accepts an internal validated input plus `ProviderCallContext`, retu
 
 ### Adapter ownership
 
-Contact Enrichment's checked discovery port is separate from its paid adapter.
-Its workflows factory selects a bounded permissions/credits adapter only
-when `CRUSTDATA_API_KEY` is configured. It makes at most two GETs under one
-ten-second deadline with no retry, validates endpoint and both required leaf
-grants, preserves safe per-call receipts and unknown credits, and returns a
-closed `provider_discovery_billed` failure if a discovery response reports a
-charge. The publication parent and existing reconciler call it through the shared
-M5 coordinator described below. Constructing the port makes no request and
-discovery never authorizes a paid contact request by itself.
+Crust account discovery is separate from every paid endpoint adapter. Its
+workflows factory selects one bounded account-capability adapter only when
+`CRUSTDATA_API_KEY` is configured. It performs the unfiltered
+`/account/endpoints` inventory and `/account/credits` reads under one ten-second
+deadline, with no retry and a 256 KiB bound per response. The neutral projection
+retains only the reviewed API version, aggregate/endpoint rates, three endpoint
+states, known field evidence, credits and safe receipts. It emits independent
+Search/Profile proofs plus B's exact existing Contact observation/proof wire.
+Any positive discovery charge becomes the monotonic
+`provider_discovery_billed` account stop. The publication parent and existing
+reconciler share this coordinator; constructing it makes no request and account
+discovery alone authorizes no paid call.
+
+The separate Professional Search adapter has one fixed
+`POST https://api.crustdata.com/person/search` operation for API `2025-11-01`,
+an exact professional-only field projection, an injected transport, a
+thirty-second deadline, a 20 MiB response limit, and a 500-row ceiling. It does
+not retry, paginate, perform Contact or Profile enrichment, or accept caller
+URL/method/field overrides. The application layer strips unsolicited contact
+data, quarantines individual invalid rows with bounded structural evidence, and
+preserves truthful cursor, cardinality, byte, checksum, request-ID and exact
+milli-credit evidence at their private boundaries.
+
+[`execute-sourcing-run-v1`](../apps/workflows/src/inngest/execute-sourcing-run.ts)
+registers the exact committed Run envelope, enters the database-paid-call fence,
+and consumes only the durable receipt after settlement. Admission reserves the
+pinned cost and rate permit, a committed `calling` transition precedes the sole
+HTTP operation, and settlement owns the attempt, effect, permit, billing and
+normalized receipt atomically. Receipt ingestion is deterministic in chunks of
+at most 50 and idempotently converges Person, identifier, immutable snapshot and
+Run-reference rows. A pre-dispatch crash can wait out its lease and recover; a
+possibly dispatched or consumed attempt cannot call again without the one
+server-priced, active-Member-authorized replacement. Step results carry only
+IDs, counts and closed outcomes. Production composition selects the reviewed Professional Search port only
+with exact-`1` `A5_SOURCING_SEARCH_ENABLED` and the workflows Crust key.
+Otherwise it injects the unavailable port. A5-06 made no provider call; the
+A15 free account observation and blocked live acceptance are recorded separately.
+
+The discovery reservation consumes the first credentialed read and stages an
+exact, expiring discovery permit on the aggregate token row. While that permit
+is active, every other Search, Profile and Contact admission waits. The adapter
+paces the credits read from the permissions request's actual dispatch time by
+the stricter of the durable and newly observed aggregate caps, also honoring a
+successful permissions response's response-relative Retry-After before that
+read, and refuses when either boundary cannot fit the same ten-second deadline. Exact normal
+settlement clears the permit and advances the aggregate boundary from
+settlement; lost, late, billing-stopped or revoked work leaves the permit to
+expire. Thus a slow permissions response or newly reported restrictive cap
+cannot let another endpoint race between the two account reads.
 
 The registered child worker uses the separate
 [`enrichment-member-provider.ts`](../apps/workflows/src/lib/enrichment-member-provider.ts)
@@ -545,22 +741,35 @@ belongs to M4. No child event is added to the outbox registry.
 The parent and reconciler share
 [`enrichment-connection-probe.ts`](../apps/workflows/src/inngest/enrichment-connection-probe.ts).
 A durable step records one request token and timestamp before reservation and
-network work. M5 locks the canonical Crust connection and checks the latest
-accepted request watermark, a thirty-second lease and fifteen-minute minimum
-cadence. Requests older than thirty seconds or over five seconds ahead of DB
-time cannot admit; replay of a token never makes another request. Expired
-unsettled leases clear proof and remain unknown. Retry-After extends the next
-eligible time from settlement time without renewing proof freshness.
+network work. A5-02's shared reservation takes the aggregate token row before
+the canonical Crust connection, then checks the latest accepted request
+watermark, a thirty-second lease and fifteen-minute minimum cadence. Requests
+older than thirty seconds or over five seconds ahead of DB time cannot admit;
+replay of a token never makes another request. Expired unsettled leases clear
+proof and remain unknown. Retry-After extends the next eligible time from
+settlement time without renewing proof freshness and also extends the aggregate
+A/B cooldown before the staged permit is released.
 
 The sensitive discovery step returns only strict safe observation and lease
 evidence. Separate retryable steps persist health or a monotonic positive-charge
 stop; failed writes never become an in-memory success. A late billing receipt
 can stop discovery after lease expiry, while a revoked row remains unchanged
-and receives only a redacted audit. Complete endpoint/personal-email/status
-grants alone can produce fresh proof. Unknown credits can admit; zero credits
-holds the batch, and transient or rate-limited evidence defers it. No healthy
-probe clears a prior batch hold. M4 takes the global gate before the connection
-and retains that lock through admission; M5 takes no gate or batch/Person locks.
+and receives only a redacted audit. Complete endpoint and required-field grants
+plus a positive endpoint rate produce only that endpoint's fresh proof. Unknown
+credits remain unknown; zero credits clears every proof and holds Contact work.
+Transient/account failures clear every proof, while an isolated endpoint denial
+cannot poison another endpoint. No healthy probe clears a prior batch hold.
+Reservation and shared settlement take the aggregate token row before the
+canonical connection, including when the previous cap is null; settlement can
+conservatively tighten a newly observed cap. The reservation's exact staged
+permit blocks every other credentialed A/B admission until normal settlement
+clears it or its thirty-second lease expires. The retained legacy Contact
+adapter accepts the durable aggregate cap, paces its second account read from
+the first dispatch while honoring successful Retry-After, and its compatibility settlement takes the token row before
+the connection to finalize only the exact staged permit. It still clears rather
+than manufactures A proofs. Paid B admission keeps its own physical gate, then
+the aggregate token row, connection and attempt/effect locks. No discovery path
+takes a batch or Person lock.
 
 The reconciler schedules the Crust probe and its unchanged Instantly step
 independently with SDK parallel steps, retaining the existing eight-retry policy
@@ -666,16 +875,16 @@ the canonical route projects this read capability but does not yet schedule its
 bounded delivery-log inspection. Transport-lag health therefore remains an
 explicit SND-15 residual rather than an inferred healthy state.
 
-| Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
-| ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Crust            | search Strategy/Run, normalized profile snapshot, enrichment result | search 100–500, fetch profile, enrich published person                                                              | query expressiveness, personal/work classification, verifier and event limits |
-| Clay             | same normalized enrichment outcome                                  | fallback enrich only                                                                                                | enable only below locked ~70% Crust cohort threshold                          |
-| Instantly        | campaigns/copy/membership/suppression/messages                      | domain/inbox status, warmup/caps, add leads to fixed step copy, stop, replies/bounces/unsubscribe webhook/reconcile | selected plan supports every required operation and stable IDs/signatures     |
-| HeyReach         | Provena Candidate/message mirror; provider owns manual campaign     | CSV format, read-only reply poll, match by LinkedIn URL, stop/remove if available                                   | reply-send and reliable stop/remove endpoints; manual fallback documented     |
-| Slack            | Submission/decision/messages                                        | cards, actions/modals, thread sync, notification                                                                    | two-workspace Connect compatibility gate                                      |
-| OpenAI           | prompt/input/output/approval provenance                             | Structured Outputs for Brains, strategy, scoring, labels, drafts                                                    | selected model/schema limits, data controls, latency/cost                     |
-| JD extraction    | original URL/text/provenance                                        | hardened fetch/extract                                                                                              | allowlisted protocols, SSRF/DNS rebinding/redirect/MIME/size handling         |
-| Company research | Company Brain version/sources                                       | bounded fixed-schema research                                                                                       | provider selection, citations, timeout/error behavior                         |
+| Adapter          | Canonical Provena ownership                                                      | Required V1 operations                                                                                              | Capability gate before live use                                                                   |
+| ---------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Crust            | search Strategy/Run, normalized professional snapshot; B owns contact enrichment | one bounded indexed search of 100–500; bounded import profile lookup; enrich published person through B only        | A5 mapping/preflight v2 plus fresh endpoint, projection, rate, cost/cardinality and account proof |
+| Clay             | same normalized enrichment outcome                                               | fallback enrich only                                                                                                | enable only below locked ~70% Crust cohort threshold                                              |
+| Instantly        | campaigns/copy/membership/suppression/messages                                   | domain/inbox status, warmup/caps, add leads to fixed step copy, stop, replies/bounces/unsubscribe webhook/reconcile | selected plan supports every required operation and stable IDs/signatures                         |
+| HeyReach         | Provena Candidate/message mirror; provider owns manual campaign                  | CSV format, read-only reply poll, match by LinkedIn URL, stop/remove if available                                   | reply-send and reliable stop/remove endpoints; manual fallback documented                         |
+| Slack            | Submission/decision/messages                                                     | cards, actions/modals, thread sync, notification                                                                    | two-workspace Connect compatibility gate                                                          |
+| OpenAI           | prompt/input/output/approval provenance                                          | Structured Outputs for Brains, strategy, scoring, labels, drafts                                                    | selected model/schema limits, data controls, latency/cost                                         |
+| JD extraction    | original URL/text/provenance                                                     | hardened fetch/extract                                                                                              | allowlisted protocols, SSRF/DNS rebinding/redirect/MIME/size handling                             |
+| Company research | Company Brain version/sources                                                    | bounded fixed-schema research                                                                                       | provider selection, citations, timeout/error behavior                                             |
 
 Provider capability gates choose adapter configuration, not canonical data shape. The fake adapter must implement the same application port so product development can proceed without an external account.
 
@@ -705,6 +914,33 @@ Every outbound provider command performs a fresh database `check_contact_safety`
 - A provider stop/remove command is enqueued immediately after suppression. Internal blocking does not wait for provider success.
 - If HeyReach cannot stop remotely, create a high-priority operator task with the documented manual stop procedure.
 - No retry may reuse an old safety approval across a newer suppression event.
+
+### Candidate Import execution
+
+`provena/candidate-import.execute.requested.v1` belongs exclusively to the A5
+outbox lane. Its envelope contains import, Company, Role, outbox, correlation,
+and causation identifiers only. `execute-candidate-import-v1` registers the
+exact committed generation, reloads at most fifty private row revisions, and
+resolves and settles those rows inside one sensitive step. Only aggregate
+counts cross the step result; names, LinkedIn URLs, profile evidence, provider
+request IDs, cursors, and lookup receipts do not enter Inngest history or logs.
+
+Name-and-Company lookup is the only shaped provider operation in A5-11:
+structured Search, `limit: 2`, professional fields only, and at most 60
+milli-credits. Production composition selects the reviewed bounded adapter only with
+`A5_SOURCING_SEARCH_ENABLED=1` and the workflows Crust key. Admission commits
+one exact row-revision calling attempt before HTTP, shares Search/token gates,
+and retains measured billing/cooldown or unknown liability. URL-only work emits
+a durable zero-dispatch `/person/enrich` blocker because that endpoint's total
+cardinality/cost contract is not proven. A retry re-enters only an unsettled
+successor row revision; it cannot overwrite a successful profile reference or
+grant more than the one server-priced replacement generation.
+
+Once at least one row settles with accepted evidence, the worker calls the same
+safe-surface command and persisted evaluation-delivery fanout used by Search.
+The evaluator and Run reconciliation remain separate fenced functions. A
+partially failed import therefore preserves and scores successful rows while
+leaving exact failed rows repairable through reload.
 
 ## Reconciliation
 
@@ -754,3 +990,23 @@ integration behavior:
 - recovery alerts trigger from synthetic aging/dead-letter rows;
 - the Slack Connect compatibility gate passes before any live client;
 - every live provider capability gate is recorded without leaking provider-specific state into the domain model.
+
+### A5 workflow acceptance
+
+The A5 provider-free acceptance journey is wired into `pnpm test:integration`
+and the production browser suite. It creates a Role, generates durable Search
+and scoring work, and resumes from 200 committed evaluations using fresh worker
+connections. Its requirement and fault mapping is in
+[the A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-evidence.md).
+This suite uses explicit test-only providers. Actual account acceptance and
+hosted activation remain separate A5-15 gates.
+
+### A5 indexed-value preflight and import recovery
+
+`POST /api/internal/strategy-preflight` accepts a shared-service bearer token and a bounded IDs-only request from the authenticated web server. The database rechecks the active Member pair and exact approved Strategy; literals never arrive from the browser. One explicit Member action checks at most five saved categorical values through the documented free autocomplete endpoint, with one five-second HTTP deadline per admitted request, 45 RPM endpoint pacing and the existing global token gate. Field aliases have their own reviewed allowlist. Free-text phrase/negation queries are not whole indexed labels and do not require exhaustive autocomplete proof. Empty/short suggestions remain unverified; a differing label is a suggestion, never a Strategy rewrite or a candidate count estimate.
+
+`strategy_indexed_value_checks` caches exact/mismatch/unverified vocabulary observations for 24 hours under the provider connection and supported API mapping. Fresh account proof and billing stops are checked independently each time. Routine balance/grant refresh therefore does not prevent a large valid Strategy from completing. Account observation timestamps retain provenance; credential/account replacement requires operator cache invalidation. `strategy_indexed_value_attempts` preserves each claim and bounded observation, so a delayed billed/cooldown receipt still stops the account after cache replacement without validating a stale literal. Both are private default-deny tables with backup coverage. The authoritative Run command compares the exact fresh observation set and freezes it in its immutable envelope; a caller cannot invent or omit categorical checks.
+
+A Member resolving an ambiguous import posts only the current row/receipt and selected provider ID. The protected command reloads that exact immutable receipt, refuses a mismatched existing LinkedIn identity, and appends a selected revision. The worker reuses its stored professional profile with zero additional lookup. Ordinary repair rechecks the current repair author's membership rather than requiring a revoked original importer. Durable failed/success/pending totals survive a lost final row acknowledgement. Receipt ordinals include non-dispatched observations; only dispatched attempts consume the two-call lifetime budget. URL-only lookup remains a zero-dispatch release blocker. These operations add no Inngest event or function and widen no B-owned contact/publication/sending lane.
+
+M15 separately pins full-schema expansion/feedback prompt V2, complete-envelope pricing and one invocation per AI run. The expansion replacement command allows only one explicitly priced generation-2 successor, preserves the original AI run/reservation and rejects stale original main/failure events even if correlation IDs are reused. See the [account acceptance packet](plans/a5-crustdata-sourcing/canary-and-activation.md) for remaining actual-account and hosted gates.

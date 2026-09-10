@@ -1,6 +1,21 @@
 import { Suspense } from "react";
 
-import { SourcingScreen } from "@/features/roles/components/sourcing-screen";
+import { SourcingRunPanelSkeleton } from "@/features/roles/sourcing-run/sourcing-run-panel";
+import { SourcingRunSlot } from "@/features/roles/sourcing-run/sourcing-run-slot";
+import { CandidateImportPanelSkeleton } from "@/features/roles/candidate-import/candidate-import-panel";
+import { CandidateImportSlot } from "@/features/roles/candidate-import/candidate-import-slot";
+import { StrategyExpansionPanelSkeleton } from "@/features/roles/strategy-expansion/strategy-expansion-panel";
+import { StrategyExpansionSlot } from "@/features/roles/strategy-expansion/strategy-expansion-slot";
+import { StrategyFeedbackReviewPanelSkeleton } from "@/features/roles/strategy-feedback-review/strategy-feedback-review-panel";
+import { StrategyFeedbackReviewSlot } from "@/features/roles/strategy-feedback-review/strategy-feedback-review-slot";
+import { SourcingResultsPanelSkeleton } from "@/features/roles/sourcing-results/sourcing-results-panel";
+import { SourcingResultsSlot } from "@/features/roles/sourcing-results/sourcing-results-slot";
+import { SourcingRunHistorySkeleton } from "@/features/roles/sourcing-results/sourcing-run-history-panel";
+import { SourcingRunHistorySlot } from "@/features/roles/sourcing-results/sourcing-run-history-slot";
+import {
+  parseExplicitRunId,
+  parseSourcingResultsPage,
+} from "@/features/roles/sourcing-results/sourcing-results-view";
 import { SourcingBoundary } from "@/features/roles/strategy/sourcing-boundaries";
 import { StrategyAgentPanelSkeleton } from "@/features/roles/strategy/strategy-agent-panel";
 import { StrategyAgentSlot } from "@/features/roles/strategy/strategy-agent-slot";
@@ -13,6 +28,9 @@ export default async function RoleSourcingPage(
 ) {
   await requireMember();
   const { roleId } = await props.params;
+  const searchParams = await props.searchParams;
+  const runSelection = parseExplicitRunId(searchParams.runId);
+  const resultsPage = parseSourcingResultsPage(searchParams.resultsPage);
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-6">
@@ -26,9 +44,44 @@ export default async function RoleSourcingPage(
           <StrategyAgentSlot roleId={roleId} />
         </Suspense>
       </SourcingBoundary>
-      <SourcingBoundary kind="preview">
-        <Suspense fallback={null}>
-          <SourcingScreen />
+      <SourcingBoundary kind="run">
+        <Suspense fallback={<SourcingRunPanelSkeleton />}>
+          <SourcingRunSlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="import">
+        <Suspense fallback={<CandidateImportPanelSkeleton />}>
+          <CandidateImportSlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="history">
+        <Suspense fallback={<SourcingRunHistorySkeleton />}>
+          <SourcingRunHistorySlot
+            roleId={roleId}
+            selectedRunId={runSelection.runId}
+          />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="expansion">
+        <Suspense fallback={<StrategyExpansionPanelSkeleton />}>
+          <StrategyExpansionSlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="feedback">
+        <Suspense fallback={<StrategyFeedbackReviewPanelSkeleton />}>
+          <StrategyFeedbackReviewSlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="surface">
+        <Suspense fallback={<SourcingResultsPanelSkeleton />}>
+          <SourcingResultsSlot
+            roleId={roleId}
+            selection={{
+              explicit: runSelection.explicit,
+              page: resultsPage,
+              runId: runSelection.runId,
+            }}
+          />
         </Suspense>
       </SourcingBoundary>
     </div>

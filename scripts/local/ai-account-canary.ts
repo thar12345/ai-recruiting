@@ -24,7 +24,10 @@ import {
   type StrategyAgentStore,
   type StrategyGenerationStore,
 } from "@provena/application";
-import type { StrategyGenerationOutputV1 } from "@provena/contracts";
+import type {
+  StrategyGenerationOutputV1,
+  StrategyGenerationOutputV2,
+} from "@provena/contracts";
 import {
   companyBrainResearchOutputSchema,
   roleBrainDiffOutputSchema,
@@ -224,7 +227,7 @@ export function companySemanticReview(
 }
 
 function generationSemantic(
-  output: StrategyGenerationOutputV1,
+  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
   input: ExactStrategyGenerationInput,
 ): boolean {
   const sources = new Map(

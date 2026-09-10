@@ -215,21 +215,22 @@ export async function createStrategyFixture(
   options: Readonly<{
     prerequisite: "approved" | "unapproved";
     roleStatus?: "active" | "archived" | "draft";
+    existingRoleId?: string;
   }>,
 ): Promise<StrategyFixture> {
-  const companyBrainId = randomUUID();
+  let companyBrainId: string = randomUUID();
   const companyBrainItemId = randomUUID();
   const companyBrainVersionId = randomUUID();
-  const companyId = randomUUID();
+  let companyId: string = randomUUID();
   const roleBrainAntiPatternItemId = randomUUID();
-  const roleBrainId = randomUUID();
+  let roleBrainId: string = randomUUID();
   const roleBrainMustHaveItemId = randomUUID();
   const roleBrainVersionId = randomUUID();
-  const roleId = randomUUID();
-  const strategyId = randomUUID();
+  let roleId: string = randomUUID();
+  let strategyId: string = randomUUID();
   const suffix = roleId.slice(0, 8);
-  const companyName = `Strategy Company ${suffix}`;
-  const roleTitle = `Strategy Role ${suffix}`;
+  let companyName = `Strategy Company ${suffix}`;
+  let roleTitle = `Strategy Role ${suffix}`;
   const owner = new Client({
     application_name: "provena_e2e_strategy_fixture",
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -241,6 +242,46 @@ export async function createStrategyFixture(
     await owner.connect();
     await owner.query("begin");
     await owner.query("set local role provena_migrator");
+    let existingStrategy = false;
+    if (options.existingRoleId !== undefined) {
+      const existing = await owner.query<{
+        companyId: string;
+        companyName: string;
+        companyBrainId: string;
+        roleId: string;
+        roleTitle: string;
+        roleBrainId: string;
+        strategyId: string | null;
+      }>(
+        `select role_row.id::text as "roleId",role_row.title as "roleTitle",
+           company_row.id::text as "companyId",company_row.name as "companyName",
+           role_brain.id::text as "roleBrainId",company_brain.id::text as "companyBrainId",
+           strategy_row.id::text as "strategyId"
+         from app.roles role_row
+         join app.companies company_row on company_row.id=role_row.company_id
+         join app.role_brains role_brain on role_brain.role_id=role_row.id
+         join app.company_brains company_brain on company_brain.company_id=company_row.id
+         left join app.strategies strategy_row on strategy_row.role_id=role_row.id
+         where role_row.id=$1::uuid and role_row.created_by_member_id=$2::uuid
+           and role_row.status='draft' and role_brain.current_version_id is null
+           and company_brain.current_version_id is null`,
+        [options.existingRoleId, member.memberId],
+      );
+      const row = existing.rows[0];
+      if (row === undefined) throw new Error(fixtureFailureMessage);
+      ({
+        companyId,
+        companyName,
+        companyBrainId,
+        roleId,
+        roleTitle,
+        roleBrainId,
+      } = row);
+      if (row.strategyId !== null) {
+        strategyId = row.strategyId;
+        existingStrategy = true;
+      }
+    }
     const prompt = await ensureActiveTestPrompt(owner, {
       capability: "strategy_generation",
       model: syntheticPromptModel,
@@ -253,16 +294,17 @@ export async function createStrategyFixture(
       provider: syntheticAgentPromptProvider,
       template: syntheticAgentPromptTemplate,
     });
-    await owner.query(
-      `insert into app.companies (
+    if (options.existingRoleId === undefined) {
+      await owner.query(
+        `insert into app.companies (
          id, name, slug, status, time_zone, created_by_member_id
        ) values (
          $1::uuid, $2::text, $3::text, 'active', 'UTC', $4::uuid
        )`,
-      [companyId, companyName, `strategy-company-${suffix}`, member.memberId],
-    );
-    await owner.query(
-      `insert into app.roles (
+        [companyId, companyName, `strategy-company-${suffix}`, member.memberId],
+      );
+      await owner.query(
+        `insert into app.roles (
          id, company_id, title, status, time_zone, created_by_member_id,
          activated_at
        ) values (
@@ -272,24 +314,27 @@ export async function createStrategyFixture(
            else null
          end
        )`,
-      [
-        roleId,
-        companyId,
-        roleTitle,
-        options.roleStatus === "active" ? "active" : "draft",
-        member.memberId,
-      ],
-    );
-    await owner.query(
-      `insert into app.strategies (id, role_id, company_id)
+        [
+          roleId,
+          companyId,
+          roleTitle,
+          options.roleStatus === "active" ? "active" : "draft",
+          member.memberId,
+        ],
+      );
+    }
+    if (!existingStrategy)
+      await owner.query(
+        `insert into app.strategies (id, role_id, company_id)
        values ($1::uuid, $2::uuid, $3::uuid)`,
-      [strategyId, roleId, companyId],
-    );
-    await owner.query(
-      `insert into app.role_brains (id, role_id)
+        [strategyId, roleId, companyId],
+      );
+    if (options.existingRoleId === undefined)
+      await owner.query(
+        `insert into app.role_brains (id, role_id)
        values ($1::uuid, $2::uuid)`,
-      [roleBrainId, roleId],
-    );
+        [roleBrainId, roleId],
+      );
     await owner.query(
       `insert into app.role_brain_versions (
          id, role_brain_id, version_number, source, schema_version,
@@ -352,11 +397,12 @@ export async function createStrategyFixture(
         throw new Error(fixtureFailureMessage);
       }
     }
-    await owner.query(
-      `insert into app.company_brains (id, company_id)
+    if (options.existingRoleId === undefined)
+      await owner.query(
+        `insert into app.company_brains (id, company_id)
        values ($1::uuid, $2::uuid)`,
-      [companyBrainId, companyId],
-    );
+        [companyBrainId, companyId],
+      );
     await owner.query(
       `insert into app.company_brain_versions (
          id, company_brain_id, version_number, source, schema_version,

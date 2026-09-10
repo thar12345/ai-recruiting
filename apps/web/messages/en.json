@@ -608,10 +608,10 @@
           "edit": "Edit"
         },
         "preview": {
-          "title": "Sourcing preview — sample data, not saved.",
-          "description": "Runs, candidates, expansion, review, and imports below are static examples until A5 is implemented.",
+          "title": "Future sourcing results — sample data, not saved.",
+          "description": "Candidate results, expansion, review, and imports below are static examples; the persisted run request above is separate.",
           "badge": "Sample data",
-          "disabledReason": "This sample control is disabled because sourcing is not implemented yet.",
+          "disabledReason": "These result and import controls remain disabled until their owning slices are implemented.",
           "expansionTitle": "Sample expansion suggestion",
           "expansionDescription": "This sample shows how an expansion could appear after a run returns {count, number} net-new qualified profiles.",
           "boundaryTitle": "Sourcing preview unavailable",
@@ -629,8 +629,163 @@
           "queueHint": "A future import would queue a new sourcing run.",
           "action": "Import and score"
         },
+        "importsLive": {
+          "title": "Import candidates",
+          "description": "Preview up to 50 UTF-8 CSV rows or LinkedIn profile URLs. Selected rows enter the same safety and scoring pipeline as sourced results.",
+          "blockedTitle": "LinkedIn URL lookup is release-blocked",
+          "blockedDescription": "The provider has not proven a total cost bound for URL enrichment. URL-only rows are saved as repairable and no provider call is made.",
+          "template": "Download CSV template",
+          "inputType": "Input type",
+          "csvOption": "CSV file",
+          "urlsOption": "LinkedIn URLs",
+          "csvLabel": "Candidate CSV (1 MiB maximum)",
+          "urlsLabel": "One canonical LinkedIn profile URL per line",
+          "selection": "Reviewed selection",
+          "budget": "Lookup ceiling: {lookup, number} milli-credits. Scoring ceiling: {scoring, number} attempts. Blocked URL lookups: {blocked, number}.",
+          "fileIssues": "File issues: {issues}",
+          "row": "Row {row, number}: {candidate}",
+          "invalidRow": "Invalid row",
+          "confirm": "Confirm selected rows",
+          "preview": "Preview rows",
+          "error": "Import could not continue: {code}.",
+          "queued": "Import queued. Run {runId}",
+          "recent": "Recent imports",
+          "empty": "No candidate imports yet.",
+          "sourceCsv": "CSV",
+          "sourceUrls": "LinkedIn URLs",
+          "sourceSummary": "{source} · {count, number}",
+          "counts": "{accepted, number} accepted · {failed, number} need attention",
+          "fullName": "Full name",
+          "linkedInUrl": "LinkedIn profile URL",
+          "company": "Company",
+          "titleField": "Title",
+          "evidence": "Professional evidence",
+          "reason": "Repair reason",
+          "chooseMatch": "Choose the intended candidate",
+          "chooseMatchDescription": "These matches were already returned. Selecting one uses its stored professional evidence and makes no additional lookup.",
+          "useMatch": "Use selected candidate",
+          "retry": "Save repair and retry",
+          "loading": "Candidate imports loading",
+          "unavailable": "Candidate imports are unavailable.",
+          "boundaryTitle": "Candidate imports couldn't be loaded",
+          "boundaryDescription": "The Strategy workspace and other sourcing runs remain available.",
+          "boundaryRetry": "Try again",
+          "matchLabel": "{name} · {title} · {company}",
+          "matchFieldUnavailable": "Unavailable"
+        },
+        "expansion": {
+          "title": "Expand a thin sourcing run",
+          "description": "Review one bounded Strategy expansion derived from the latest successful Crust run. Nothing changes until a Member confirms it.",
+          "loading": "Loading Strategy expansion",
+          "unavailable": "Strategy expansion is temporarily unavailable.",
+          "boundaryTitle": "Strategy expansion couldn't be loaded",
+          "boundaryDescription": "The current Strategy and sourcing history remain unaffected.",
+          "boundaryRetry": "Try again",
+          "noCompletion": "A successful completed Crust run is required before expansion can be evaluated.",
+          "thinTitle": "Latest completed run has {count, number} qualified candidates",
+          "reasons": "Expansion readiness: {reason}.",
+          "coverage": "Median positive-criterion evidence coverage is {percent, number, percent}.",
+          "coverageUnknown": "Evidence coverage is unavailable.",
+          "manualReview": "Evidence is too sparse to justify automatic filter relaxation. Review the results and Strategy manually.",
+          "request": "Propose expansion",
+          "retry": "Authorize one replacement proposal",
+          "retryBudget": "This adds up to US${amount} for one replacement attempt. Earlier usage or reservations remain recorded. No further replacement is allowed for this proposal.",
+          "requesting": "Requesting proposal…",
+          "history": "Expansion history",
+          "empty": "No expansion proposals have been recorded.",
+          "proposalTitle": "Strategy expansion proposal",
+          "proposalSummary": "{count, number} qualified · changed blocks: {blocks}",
+          "none": "none",
+          "warningTitle": "Expansion warning: {code}",
+          "review": "Review proposed expansion",
+          "stale": "This proposal is stale because its completion or Strategy basis changed.",
+          "dialogTitle": "Review complete Strategy expansion",
+          "dialogDescription": "Compare the exact base with the complete proposed after-state. You may edit the after-state before applying it.",
+          "before": "Before",
+          "after": "After (editable JSON)",
+          "baseUnavailable": "The historical base is unavailable.",
+          "reason": "Why are you applying this expansion?",
+          "acknowledge": "I acknowledge that this proposal changes a firm constraint.",
+          "cancel": "Keep reviewing",
+          "apply": "Apply as unapproved Strategy",
+          "applying": "Applying…",
+          "rejectReason": "Why are you declining this proposal?",
+          "reject": "Decline proposal",
+          "rejecting": "Declining…",
+          "success": "Expansion action completed: {code}.",
+          "error": "Expansion action could not complete: {code}.",
+          "nextTitle": "What happens next",
+          "nextDescription": "After applying, approve the unapproved Strategy, complete the A5-13 feedback review, approve that review, then explicitly request the next Run. Applying this proposal never starts a Run."
+        },
+        "feedbackReview": {
+          "title": "Review recent feedback",
+          "description": "Before another Crust search, review the exact bounded feedback record for the latest completed Run. It never starts a Run or changes Strategy without explicit acceptance.",
+          "loading": "Loading feedback review",
+          "unavailable": "Feedback review is temporarily unavailable.",
+          "boundaryTitle": "Feedback review couldn't be loaded",
+          "boundaryDescription": "The current Strategy and sourcing history remain available.",
+          "boundaryRetry": "Try again",
+          "readinessTitle": "Review readiness",
+          "readiness": {
+            "accepted": "The current feedback review has been accepted. Approve its resulting Strategy, if any, before requesting another Run.",
+            "awaiting_completion": "A successful completed Crust Run is required before feedback can be reviewed.",
+            "base_not_approved": "Approve the current Strategy before preparing this feedback review.",
+            "first_run": "The first Crust Run does not require a preceding feedback review.",
+            "ready": "The latest completed Run and approved Strategy are ready for an exact bounded feedback review.",
+            "stale": "A Run, Strategy, or newer eligible feedback event changed. Prepare a new review from the current base."
+          },
+          "request": "Prepare feedback review",
+          "retry": "Retry feedback review",
+          "requesting": "Preparing review…",
+          "historyTitle": "Feedback review history",
+          "empty": "No feedback reviews have been recorded.",
+          "reviewTitle": "Feedback review",
+          "inputsTitle": "Reviewed input",
+          "inputsSummary": "{count, number} exact feedback records through {cutoff}.",
+          "emptyInputs": "No eligible feedback was present at this cutoff. Explicit acceptance of this no-change review is still required.",
+          "sourceKind": "Source type: {kind}",
+          "openSource": "Open source record",
+          "feedbackReference": "Feedback {number, number}",
+          "diffTitle": "Proposed Strategy changes",
+          "noChange": "This review found no grounded Strategy change. Accept it explicitly to bind the exact current base.",
+          "diffLine": "{kind}: {before} → {after}",
+          "emptyValue": "(empty)",
+          "supportedBy": "Supported by {count, number} reviewed feedback records.",
+          "warningsTitle": "Hard-rule change requires attention",
+          "warningAcknowledgement": "I understand this proposal changes a firm constraint and still want to accept this exact result.",
+          "acceptOpen": "Accept review",
+          "rejectOpen": "Reject review",
+          "acceptTitle": "Accept this feedback review?",
+          "acceptDescription": "Accept this exact {outcome} review with the current Strategy and completion basis. This action never starts a Run.",
+          "rejectTitle": "Reject this feedback review?",
+          "rejectDescription": "Rejecting retains the review record but does not satisfy the next-Run prerequisite.",
+          "reasonLabel": "Reason",
+          "cancel": "Keep reviewing",
+          "accept": "Accept review",
+          "accepting": "Accepting…",
+          "reject": "Reject review",
+          "rejecting": "Rejecting…",
+          "pendingTitle": "Review is being prepared",
+          "pendingDescription": "The bounded feedback set is persisted. The worker will produce a grounded change or explicit no-change result.",
+          "failedTitle": "Feedback review needs attention",
+          "failure": "Review could not finish: {code}.",
+          "failureUnknown": "unknown failure",
+          "stale": "This review is stale and cannot satisfy the next-Run prerequisite. Prepare a new review from the current inputs.",
+          "acceptedTitle": "Feedback review accepted",
+          "approvalRequired": "This review created an unapproved Strategy. Approve that exact result before another Run; acceptance did not start a Run.",
+          "statuses": {
+            "accepted": "Accepted",
+            "failed": "Failed",
+            "generating": "Preparing",
+            "pending": "Ready for review",
+            "rejected": "Rejected",
+            "stale": "Stale"
+          },
+          "actionError": "Feedback review action could not complete: {code}.",
+          "actionSuccess": "Feedback review action completed: {code}."
+        },
         "results": {
-          "title": "Run {number, number} · {date}",
+          "previewTitle": "Sample ranked candidates",
           "summary": "{pulled, number} pulled · {suppressed, number} suppressed · {tierOne, number} Tier 1 · {tierTwo, number} Tier 2 · {tierThree, number} Tier 3",
           "reviewBatch": "Review {count, number}",
           "tableCaption": "Candidates from the selected sourcing run",
@@ -646,15 +801,453 @@
           "visibleSummary": "Showing {shown, number} representative candidates of {total, number} results",
           "showTierThree": "Show {shown, number} of {total, number} Tier 3 candidates"
         },
-        "runs": {
-          "title": "Sourcing runs",
-          "batchLabel": "Batch size",
-          "batchOption": "{count, number} candidates",
-          "run": "Run sourcing",
-          "listTitle": "Run history",
-          "listLabel": "Select a sourcing run",
-          "runName": "Run {number, number}",
-          "runSummary": "{pulled, number} pulled · {tierOne, number} T1 · {tierTwo, number} T2"
+        "live": {
+          "title": "Sourcing run",
+          "description": "Activate a prepared Draft, then persist one exact reviewed search request. Provider execution remains separately controlled.",
+          "loading": "Loading sourcing run",
+          "pendingBadge": "Pending",
+          "polling": "Checking the persisted run every five seconds while this page is visible.",
+          "cancel": "Cancel",
+          "boundary": {
+            "title": "Sourcing runs couldn't be loaded",
+            "description": "The Strategy workspace and sourcing results load independently.",
+            "retry": "Try again"
+          },
+          "readUnavailable": {
+            "title": "Run history unavailable",
+            "description": "The latest persisted run could not be loaded. Activation and request readiness are checked independently."
+          },
+          "controlsUnavailable": {
+            "title": "Run controls unavailable",
+            "description": "Exact activation and request inputs could not be loaded. No work was queued."
+          },
+          "empty": {
+            "title": "No sourcing run yet",
+            "description": "The first exact request will appear here immediately after it commits."
+          },
+          "activation": {
+            "title": "Activate this Draft for sourcing",
+            "description": "Activation rechecks the approved current inputs and changes only the Role lifecycle. It does not start sending or call a provider.",
+            "open": "Review activation",
+            "dialogTitle": "Activate Role for sourcing",
+            "dialogDescription": "Confirm the Role's operating time zone. This activates the exact prepared Draft without starting a run.",
+            "timeZoneLabel": "Reviewed time zone",
+            "timeZoneDescription": "Use an exact IANA time-zone identifier, such as America/Toronto.",
+            "confirm": "Activate Role",
+            "activating": "Activating…"
+          },
+          "request": {
+            "batchLabel": "Requested batch",
+            "batchOption": "{count, number} profiles",
+            "searchEstimate": "Search reservation: up to {credits, number} Crust credits.",
+            "scoringEstimate": "Maximum scoring reservation: {amount} USD. Actual and unknown spend are recorded separately.",
+            "scoringUnavailable": "Scoring-credit ceiling is unavailable until the scoring executor and policy are enabled.",
+            "open": "Review run request",
+            "active": "Run already pending",
+            "dialogTitle": "Request this sourcing run?",
+            "dialogDescription": "Persist one exact request for up to {count, number} profiles. No provider call occurs in this web request.",
+            "confirm": "Request run",
+            "requesting": "Requesting…"
+          },
+          "executionUnavailable": {
+            "title": "Run execution unavailable",
+            "description": "The required executor or cost policy is not enabled. Nothing can be queued and no provider credits are spent."
+          },
+          "feedbackRequired": {
+            "title": "Review the preceding run first",
+            "description": "A repeat Crust run requires its accepted Strategy feedback review. The first-run exception does not apply again."
+          },
+          "queued": {
+            "title": "Sourcing run queued",
+            "description": "Run {number, number} was committed. Reloading will show its persisted state."
+          },
+          "summary": {
+            "run": "Run",
+            "runNumber": "Run {number, number}",
+            "status": "Status",
+            "batch": "Requested profiles",
+            "requested": "Requested",
+            "generation": "Work generation",
+            "generationValue": "Generation {number, number}",
+            "completionRevision": "Completion revision",
+            "completionRevisionValue": "Revision {number, number}",
+            "notCompleted": "Not completed",
+            "progressTitle": "Persisted progress",
+            "progressProvisional": "Counts are provisional while persisted work remains unsettled.",
+            "progressSettled": "Counts are settled for the latest persisted state.",
+            "resultProgress": "{returned, number} returned · {distinct, number} distinct · {eligible, number} eligible · {surfaced, number} surfaced · {quarantined, number} quarantined · {excluded, number} excluded",
+            "evaluationProgress": "{succeeded, number} scored · {processing, number} processing · {pending, number} pending · {failed, number} failed · {deadLettered, number} retries exhausted · {cancelled, number} cancelled",
+            "tierProgress": "Tier 1 {tier1, number} · Tier 2 {tier2, number} · Tier 3 {tier3, number} · {qualified, number} qualified · {limitedEvidence, number} limited evidence · {manualReview, number} manual review",
+            "reviewabilityTitle": "Current reviewability",
+            "reviewability": "{reviewable, number} reviewable now · {qualified, number} currently qualified · {suppressedSinceCompletion, number} suppressed since completion",
+            "reviewabilityNote": "Current safety checks can change these counts without rewriting the completion record.",
+            "costTitle": "Recorded cost",
+            "searchCost": "Search: {actual, number} measured · {authorized, number} authorized milli-credits",
+            "scoringCost": "Scoring: {actual, number} actual · {reserved, number} reserved · {authorized, number} authorized milli-USD",
+            "unknownCost": "Possible unknown spend: {search, number} search milli-credits · {scoring, number} scoring milli-USD",
+            "knownCost": "No unknown spend is recorded.",
+            "completed": "{returned, number} returned · {netNew, number} net new · {qualified, number} qualified"
+          },
+          "failure": {
+            "title": "This run needs attention",
+            "codes": {
+              "budgetExhausted": "The authorized run budget is exhausted. Review the Retry missing quote or close the run with its accepted results.",
+              "configurationUnavailable": "The scoring worker is not configured. Fix the workflows configuration before retrying missing work.",
+              "dispatchFailed": "Evaluation delivery could not be dispatched. Accepted results were retained; retry missing or close the run after reviewing its exact state.",
+              "invalidEvidence": "A scoring response cited evidence this snapshot does not contain. Accepted results were retained.",
+              "invalidOutput": "A scoring response did not match the reviewed schema. Accepted results were retained.",
+              "lifecycleStopped": "Role or Company lifecycle changes stopped new claims. Resolve that state before retrying.",
+              "partialResultsRetained": "This run was closed with unresolved failures. Its accepted results and cost evidence were retained.",
+              "providerRefused": "The scoring provider refused one or more evaluations. Accepted results were retained.",
+              "providerTimeout": "One or more scoring calls have an unknown or timed-out outcome. Review possible spend before retrying.",
+              "scoringIncomplete": "Some persisted evaluation work remains unsettled. Retry only the server-quoted missing work, or close the run with accepted results retained.",
+              "cancelled": "This run was cancelled. Accepted results and any late usage evidence remain preserved.",
+              "retriesExhausted": "Automatic delivery retries are exhausted. Retry missing explicitly or close the run.",
+              "unknown": "The run stopped in a controlled failure state. Accepted results and cost evidence were retained."
+            }
+          },
+          "lifecycle": {
+            "title": "Run controls",
+            "description": "These controls act only on the latest persisted generation. Accepted results are never redone or deleted.",
+            "reasonLabel": "Reason",
+            "reasonDescription": "Record why this exact lifecycle action is needed, using 500 characters or fewer.",
+            "reasonError": "Enter a reason before confirming.",
+            "retry": {
+              "open": "Retry missing",
+              "title": "Retry missing work?",
+              "description": "Authorize only the server-identified missing work in this exact generation. Accepted evaluations are retained.",
+              "eligibleWork": "{count, number} missing evaluations are eligible for one bounded replacement.",
+              "searchCeiling": "Additional Search ceiling: {amount, number} milli-credits across {count, number} replacement calls.",
+              "scoringCeiling": "Additional scoring ceiling: {amount, number} milli-USD across {count, number} replacement calls.",
+              "unknownSpend": "Possible existing unknown spend: {search, number} Search milli-credits and {scoring, number} scoring milli-USD. The new authorization does not treat it as free.",
+              "confirm": "Authorize retry",
+              "pending": "Authorizing…",
+              "unconfirmed": {
+                "title": "Retry authorization is unconfirmed",
+                "description": "The server response was unavailable, so Provena cannot confirm whether this retry was authorized. Keep this dialog open and retry with the same confirmation; the original idempotency key will safely replay any committed authorization."
+              },
+              "ineligible": {
+                "budget_exhausted": "The one bounded replacement allowance is already exhausted.",
+                "no_missing_work": "There is no missing work to retry.",
+                "not_latest": "Only the latest run can be recovered.",
+                "run_terminal": "This terminal run cannot be retried.",
+                "unavailable": "Retry eligibility is temporarily unavailable."
+              }
+            },
+            "close": {
+              "open": "Close with failures",
+              "title": "Close this run with failures?",
+              "description": "Stop unresolved work, retain every accepted result and cost record, and release this Role for a later reviewed run.",
+              "confirm": "Close with failures",
+              "pending": "Closing…"
+            },
+            "cancelRun": {
+              "open": "Cancel run",
+              "title": "Cancel this run?",
+              "description": "Stop new claims and release the active-run slot. Settled results and late usage evidence remain recorded and cannot reopen the run.",
+              "confirm": "Cancel run",
+              "pending": "Cancelling…"
+            },
+            "success": {
+              "retry_missing": "Missing work was authorized for the next generation.",
+              "close_with_failures": "The run was closed with accepted results retained.",
+              "cancel": "The run was cancelled. No new work can be claimed."
+            }
+          },
+          "statuses": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Evaluating",
+            "partially_completed": "Partially completed",
+            "completed": "Completed",
+            "failed": "Failed",
+            "cancelled": "Cancelled"
+          },
+          "actionError": {
+            "title": "Sourcing request couldn't be completed",
+            "correlation": "Correlation ID: {id}",
+            "errors": {
+              "accountNotReady": "Current Crust capability or exact Strategy evidence is not ready.",
+              "activeExists": "A sourcing run is already active for this Role. Reload to see it.",
+              "budgetExhausted": "The bounded replacement allowance is exhausted. Close or cancel the run instead.",
+              "conflict": "The Role, Strategy, or feedback basis changed. Reload before trying again.",
+              "feedbackRequired": "An accepted review of the preceding Crust run is required first.",
+              "inactive": "This Role cannot be activated or searched in its current lifecycle state.",
+              "invalid": "The submitted request is invalid. Reload and try again.",
+              "notFound": "This Role is no longer available.",
+              "retryUnavailable": "This exact run generation is not eligible for Retry missing.",
+              "terminal": "This run is already terminal. Reload to see its final state.",
+              "unavailable": "Sourcing is temporarily unavailable. No provider call was made."
+            }
+          }
+        },
+        "history": {
+          "title": "Sourcing run history",
+          "description": "Select an exact persisted run. Direct links keep that selection across reloads.",
+          "loading": "Loading sourcing run history",
+          "empty": "No persisted sourcing runs yet.",
+          "run": "Run {number, number}",
+          "selected": "Selected",
+          "view": "View run",
+          "viewing": "Viewing",
+          "summary": "{date} · {source} · {returned, number} returned · {qualified, number} qualified",
+          "truncated": "Showing the newest 50 runs; older retained history is not included in this view.",
+          "sources": {
+            "crust_search": "Crust Search",
+            "candidate_csv": "Candidate CSV",
+            "linkedin_url_import": "LinkedIn URL import"
+          },
+          "statuses": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Evaluating",
+            "partially_completed": "Partially completed",
+            "completed": "Completed",
+            "failed": "Failed",
+            "cancelled": "Cancelled"
+          },
+          "boundary": {
+            "title": "Run history couldn't be loaded",
+            "description": "The Strategy, run controls, and selected results are checked independently.",
+            "retry": "Try again",
+            "correlation": "Correlation ID: {id}"
+          }
+        },
+        "surface": {
+          "title": "Live sourcing results",
+          "description": "Persisted profiles, scores and exclusions from the selected sourcing run, after identity and contact-safety checks.",
+          "loading": "Loading live sourcing results",
+          "run": "Run {number, number}",
+          "review": "Review this batch",
+          "pageSummary": "Page {page, number} of {pages, number} · {total, number} persisted rows",
+          "selectionNotFound": {
+            "title": "That sourcing run isn't available for this Role",
+            "description": "The run link is invalid, belongs to another Role, or is no longer readable. Provena did not substitute a different run.",
+            "latest": "View latest run"
+          },
+          "metadata": {
+            "request": "Run request",
+            "requestValue": "{date} · {source} · requested {requested, number}",
+            "completion": "Persisted lifecycle",
+            "completionValue": "{status} · completion revision {revision, number}",
+            "provenance": "Pinned provenance",
+            "provenanceValue": "Strategy {strategy} · Role Brain {role} · Company Brain {company}"
+          },
+          "sources": {
+            "crust_search": "Crust Search",
+            "candidate_csv": "Candidate CSV",
+            "linkedin_url_import": "LinkedIn URL import"
+          },
+          "statuses": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Evaluating",
+            "partially_completed": "Partially completed",
+            "completed": "Completed",
+            "failed": "Failed",
+            "cancelled": "Cancelled"
+          },
+          "provenance": {
+            "current": "current",
+            "historical": "historical"
+          },
+          "totals": {
+            "title": "Durable run totals",
+            "results": "{returned, number} returned · {eligible, number} eligible · {scored, number} scored · {pending, number} pending",
+            "tiers": "Tier 1 {tier1, number} · Tier 2 {tier2, number} · Tier 3 {tier3, number}"
+          },
+          "totalsUnavailable": {
+            "title": "Run totals unavailable",
+            "description": "This page of persisted rows remains readable, but complete totals and recorded cost could not be verified. They are not shown as zero."
+          },
+          "reviewability": {
+            "title": "Historical versus current safety",
+            "summary": "{historical, number} qualified at completion · {reviewable, number} reviewable now · {suppressed, number} suppressed since completion",
+            "description": "Current Company suppression can reduce reviewability without rewriting the retained run result."
+          },
+          "exclusionAudit": {
+            "title": "Exclusion audit",
+            "summary": "{total, number} total · {suppressed, number} Company suppression · {recent, number} recent contact · {duplicate, number} duplicate · {identity, number} identity conflict"
+          },
+          "cost": {
+            "title": "Recorded cost",
+            "summary": "Search {searchActual, number}/{searchAuthorized, number} measured/authorized milli-credits · scoring {scoringActual, number}/{scoringAuthorized, number} actual/authorized milli-USD",
+            "unknown": "Possible unknown spend remains: Search {search, number} milli-credits · scoring {scoring, number} milli-USD."
+          },
+          "groups": {
+            "limited": "Limited evidence or manual review ({count, number})",
+            "limitedDescription": "These candidates stay prominent even when their score is low because provider permissions or evidence coverage require a human decision.",
+            "ranked": "Ranked and exclusion results ({count, number})",
+            "tierThree": "Show ordinary Tier 3 candidates ({count, number})",
+            "identity": "Identity conflicts ({count, number})"
+          },
+          "evaluation": {
+            "tier": "Tier {tier, number}",
+            "score": "Score {score}",
+            "limited": "Limited evidence",
+            "manual": "Manual review",
+            "pending": "Scoring pending",
+            "failed": "Scoring unavailable",
+            "work": "Generation {generation, number} · {status}"
+          },
+          "pagination": {
+            "label": "Sourcing result pages",
+            "previous": "Previous 50",
+            "next": "Next 50"
+          },
+          "boundary": {
+            "title": "Live results couldn't be loaded",
+            "description": "The persisted run request and sample preview are unaffected.",
+            "retry": "Try again"
+          },
+          "empty": {
+            "title": "No live results yet",
+            "description": "Persisted results and their safety evidence will appear here after a run returns profiles."
+          },
+          "pending": {
+            "title": "No result rows have settled yet",
+            "description": "The run is stored, but its independently persisted result rows are not available yet."
+          },
+          "emptyBatch": {
+            "title": "No new eligible candidates in this fetched batch",
+            "description": "The provider returned profiles, but the selected page has no settled candidate row to display. Exclusions and identity conflicts remain in the audit totals."
+          },
+          "zeroMatches": {
+            "title": "The provider returned zero profiles",
+            "description": "This run has zero total matches. That does not prove the provider pool is exhausted; pool-exhaustion evidence is not available in this read."
+          },
+          "status": {
+            "reviewable": "Reviewable",
+            "notReviewable": "Not reviewable",
+            "suppressedNow": "Suppressed now"
+          },
+          "profile": {
+            "currentRole": "{title} · {company}",
+            "titleUnavailable": "Current title not recorded"
+          },
+          "identityConflict": {
+            "unnamed": "Unnamed returned profile",
+            "providerPosition": "Provider result position {position, number}"
+          },
+          "exclusions": {
+            "company_suppressed": "Excluded because this Person matched the Company's active suppression list. Suppression cannot be overridden here.",
+            "recent_contact_other_role": "Excluded because Provena records a successful outbound email or LinkedIn message for another Role at this Company inside the open 90-day window.",
+            "existing_candidacy": "Excluded as a duplicate because this Person already has a Candidacy for this Role. Existing review and pipeline state were not reset.",
+            "identity_conflict": "Excluded because the canonical LinkedIn and provider identities conflict. The Person was not merged by name or Company."
+          },
+          "evidence": {
+            "eligible": "This result passed the immutable surface checks. Current reviewability is checked separately.",
+            "contactKind": "Successful outbound",
+            "sentAt": "Provider-confirmed sent at",
+            "otherRole": "Role scope",
+            "otherRoleRecorded": "Another Role at this Company",
+            "checkedAt": "Surface safety checked {date}"
+          },
+          "channels": {
+            "email": "Email",
+            "linkedin": "LinkedIn"
+          },
+          "laterSuppression": {
+            "title": "This Person is now suppressed",
+            "description": "The original surface evidence remains readable, but current suppression makes this result not reviewable. No override can bypass it."
+          },
+          "override": {
+            "open": "Review recent-contact override",
+            "title": "Override recent contact for {name}?",
+            "description": "This confirmation is bound to this result and the exact successful message above. Provena rechecks suppression and newer contact before writing anything.",
+            "evidenceTitle": "The 90-day rule still applies",
+            "evidenceDescription": "This can override only the recorded recent-contact exclusion. It cannot override Company suppression, another result, or newer contact evidence.",
+            "reasonLabel": "Reason for overriding",
+            "reasonHelp": "Explain why this Person should be reviewed despite the exact recent contact. This reason is stored in the audit trail.",
+            "reasonError": "Enter a nonempty reason of at most 2,000 characters.",
+            "blockedBySuppression": "An override is unavailable because current Company suppression wins.",
+            "readOnly": "This recent-contact evidence is read-only because this is not the latest eligible Run state.",
+            "cancel": "Cancel",
+            "confirm": "Override and surface",
+            "confirming": "Checking and surfacing…",
+            "close": "Close recent-contact override",
+            "failureTitle": "The recent-contact override was not recorded",
+            "correlation": "Correlation ID: {id}",
+            "errors": {
+              "activeRun": "Another sourcing run is active, so this completed Run cannot be continued.",
+              "budgetUnavailable": "The Run has no bounded scoring allowance for this continuation. Nothing was changed.",
+              "conflict": "The result or its expected evidence changed. Reload before deciding again.",
+              "forbidden": "Your active Member access could not be confirmed. Nothing was changed.",
+              "inactive": "This Role or Run can no longer accept an override in its current state.",
+              "invalid": "The confirmation was invalid. Reload and try again.",
+              "notLatest": "A newer sourcing Run exists. Historical Run evidence is read-only.",
+              "notFound": "This Role, Run, result, or evidence is no longer available.",
+              "suppressed": "This Person is now suppressed for the Company. Suppression cannot be overridden.",
+              "unavailable": "Contact safety could not be rechecked. Nothing was changed."
+            }
+          }
+        },
+        "review": {
+          "title": "Run {run, number} review evidence",
+          "description": "Read-only persisted candidates for {role} at {company}.",
+          "readOnly": "Read only",
+          "back": "Back to Run {run, number}",
+          "unknownCompany": "Unknown Company",
+          "unknownRole": "Unknown Role",
+          "unavailable": "Unavailable ({state})",
+          "profile": {
+            "currentUnavailable": "Current role unavailable",
+            "initialsUnavailable": "?",
+            "imageNotFetched": "A profile image was recorded, but this read-only screen does not fetch provider URLs.",
+            "imageUnavailable": "No profile image is available.",
+            "suppressedTitle": "Currently suppressed",
+            "suppressedDescription": "The historical result remains readable, but current Company safety makes it unavailable for review.",
+            "summary": "Profile summary",
+            "location": "Location",
+            "locationUnavailable": "Location unavailable"
+          },
+          "employment": {
+            "title": "Employment timeline",
+            "empty": "No employment timeline was returned.",
+            "unknownTitle": "Title unavailable",
+            "unknownCompany": "Company unavailable",
+            "unknownDate": "Date unavailable",
+            "present": "Present",
+            "dates": "{start} – {end}"
+          },
+          "education": {
+            "title": "Education",
+            "empty": "No education history was returned.",
+            "unknownSchool": "School unavailable",
+            "detailsUnavailable": "Degree and field unavailable"
+          },
+          "criteria": {
+            "title": "Stored scoring evidence",
+            "score": "Tier {tier, number} · score {score}",
+            "limited": "Limited evidence",
+            "manual": "Manual review required",
+            "reason": "Stored ranking reason",
+            "noEvidence": "This criterion stored no supporting field reference.",
+            "valueUnavailable": "Value unavailable"
+          },
+          "evaluation": {
+            "pending": {
+              "title": "Scoring is still pending",
+              "description": "No scored interpretation is shown until its persisted evaluation settles."
+            },
+            "failed": {
+              "title": "Scoring did not finish",
+              "description": "The profile is retained with its controlled scoring failure state."
+            },
+            "not_applicable": {
+              "title": "Not eligible for scoring",
+              "description": "This result was excluded before candidate scoring."
+            }
+          },
+          "empty": {
+            "title": "No ranked candidates on this page",
+            "description": "Excluded evidence remains on the Sourcing tab; no fixture candidates are substituted here."
+          },
+          "pagination": {
+            "label": "Review evidence pages",
+            "previous": "Previous 50",
+            "next": "Next 50"
+          }
         },
         "strategy": {
           "title": "Strategy",
@@ -704,7 +1297,7 @@
             "approved": {
               "label": "Approved",
               "title": "Strategy approved",
-              "description": "This exact Strategy version is approved. Sourcing runs remain unavailable until A5."
+              "description": "This exact Strategy version is approved. Run preparation checks the current inputs and account readiness."
             },
             "stale": {
               "label": "Stale",
@@ -814,7 +1407,131 @@
             "channels": {
               "brainGeneration": "Brain generation",
               "directEdit": "Direct edit",
-              "agentConfirmed": "Confirmed agent change"
+              "agentConfirmed": "Confirmed agent change",
+              "expansionConfirmed": "Confirmed run expansion",
+              "feedbackConfirmed": "Confirmed feedback review",
+              "compatibilityReview": "Compatibility review"
+            }
+          },
+          "execution": {
+            "title": "Crust execution readiness",
+            "exactVersion": "Checked Strategy version:",
+            "noEstimate": "This check does not estimate a candidate count or start a sourcing run.",
+            "states": {
+              "supported": {
+                "label": "Supported",
+                "description": "This exact reviewed Filters V2 Strategy is executable under the current Crust mapping and account evidence."
+              },
+              "repairRequired": {
+                "label": "Repair needed",
+                "description": "This Strategy cannot execute unchanged. Review a visible compatibility repair or edit the blocked values."
+              },
+              "valueCheckRequired": {
+                "label": "Value check needed",
+                "description": "Exact indexed values still need a bounded account check before this Strategy can execute."
+              },
+              "accountUnavailable": {
+                "label": "Account unavailable",
+                "description": "Current Crust Search capability evidence is unavailable, stale, denied, or not configured."
+              },
+              "readUnavailable": {
+                "label": "Execution status unavailable",
+                "description": "Execution readiness could not be loaded. The Strategy workspace remains available."
+              },
+              "activationRequired": {
+                "label": "Activation needed",
+                "description": "This reviewed Strategy is compatible, but the Role must be activated before a sourcing run."
+              },
+              "strategyMissing": {
+                "label": "Strategy missing",
+                "description": "Create and review a Strategy before checking execution readiness."
+              },
+              "unapproved": {
+                "label": "Review needed",
+                "description": "Approve this exact immutable Strategy version before it can execute."
+              },
+              "upstreamStale": {
+                "label": "Inputs changed",
+                "description": "A Brain input changed, so this Strategy must be regenerated and reviewed."
+              }
+            },
+            "blockers": {
+              "title": "Execution blockers",
+              "accountDenied": "Crust Search access is denied for this account.",
+              "accountNotConfigured": "The Crust account is not configured.",
+              "accountStale": "Crust Search capability evidence is stale.",
+              "accountUnavailable": "Crust Search capability evidence is unavailable.",
+              "indexedValueMismatch": "An indexed value differs from Crust's exact suggestion.",
+              "invalidStrategy": "The Strategy content is invalid for execution.",
+              "strategyRequiresCompatibilityReview": "Filters V1 requires a visible compatibility review before execution.",
+              "unsupportedContract": "The Strategy schema and mapping pair is unsupported."
+            },
+            "fieldReference": " ({field})",
+            "filterReference": " ({field} · {filterId})",
+            "requestedValue": "Requested: {value}.",
+            "suggestions": "Provider suggestions: {values}.",
+            "checks": {
+              "title": "Indexed values awaiting a bounded check",
+              "check": "Check indexed values",
+              "checking": "Checking indexed values…",
+              "bound": "Checks up to five values against provider suggestions. Suggestions never change your Strategy automatically.",
+              "results": {
+                "checked": "Checked {count} values. Continue if more remain.",
+                "complete": "Finished checking the current values. Review any remaining unavailable or differing suggestions.",
+                "waiting": "The provider rate limit is occupied. Readiness has refreshed; try again shortly.",
+                "forbidden": "An active Member is required.",
+                "stale": "The Strategy changed. Readiness has refreshed.",
+                "unavailable": "The checks could not finish. Readiness has refreshed; manual editing remains available."
+              },
+              "item": "<reference>{field} · {filterId}</reference> — {requestedValue}"
+            },
+            "evidence": {
+              "title": "Candidate evidence may be missing",
+              "description": "These response fields are not currently confirmed. A missing field must stay unknown; it is not evidence that a candidate lacks the qualification."
+            },
+            "manualRepair": {
+              "title": "Manual Strategy repair required",
+              "description": "The correlation cannot be changed safely by the mechanical planner. Manual editing remains available; no content was changed automatically.",
+              "path": " ({path})",
+              "blockers": {
+                "invalid_legacy_content": "The legacy Strategy content is invalid.",
+                "manual_correlation_repair_required": "Current-employment correlation needs a Member decision.",
+                "unsupported_legacy_contract": "The legacy contract is not supported by the mechanical repair."
+              }
+            },
+            "repair": {
+              "open": "Review compatibility repair",
+              "title": "Review Filters V2 compatibility repair",
+              "description": "Compare the complete visible change. Confirming appends an unapproved Strategy version and one Feedback Event; it does not edit history, approve the result, or start sourcing.",
+              "filtersTitle": "Changed Filters",
+              "criteriaTitle": "Changed Criteria",
+              "before": "Current version",
+              "after": "Proposed version",
+              "beforeFiltersV1": "Current version · Filters V1",
+              "afterFiltersV2": "Proposed version · Filters V2",
+              "noSemanticWarning": "This is a schema-only upgrade; the planner found no correlation warning.",
+              "warningTitle": "Meaning changes for correlated current employment",
+              "warningDescription": "These Filters will require their current-role evidence to come from the same employment record. Review the change before acknowledging it.",
+              "acknowledge": "I reviewed the correlation warning and acknowledge the changed meaning.",
+              "reasonLabel": "Reason for this compatibility repair",
+              "reasonHelp": "Required. Use one line of 1–500 characters; it is stored with the immutable Strategy version and Feedback Event.",
+              "close": "Close compatibility repair dialog",
+              "cancel": "Cancel",
+              "confirm": "Append repaired version",
+              "saving": "Appending…",
+              "errorTitle": "Compatibility repair couldn't be saved",
+              "correlation": "Correlation ID: {id}",
+              "errors": {
+                "conflict": "The Strategy changed while this review was open. Reload and review the new exact base.",
+                "inactive": "This Role or Company is inactive, so the Strategy is read-only.",
+                "invalid": "The submitted repair confirmation is invalid.",
+                "notFound": "This Role is no longer available.",
+                "repairRequired": "This Strategy needs a manual repair instead of the proposed conversion.",
+                "unavailable": "The repair is temporarily unavailable. Your reason remains here.",
+                "unsupported": "This Strategy contract cannot be converted by this repair.",
+                "upstreamStale": "A Brain input changed. Reload and regenerate before continuing.",
+                "warningRequired": "Review and acknowledge the correlation warning before confirming."
+              }
             }
           },
           "generation": {
@@ -871,18 +1588,6 @@
             "unreviewedDescription": "Review Strategy v{version, number} before approving it for future sourcing.",
             "legacyDescription": "This legacy Strategy version is read-only history and cannot be approved for sourcing.",
             "unavailable": "Editing and approval are unavailable until this Strategy and its Brain inputs are current and supported.",
-            "a5": {
-              "readyLabel": "Ready for future sourcing",
-              "notReadyLabel": "Not ready for sourcing",
-              "readyDescription": "The future A5 worker read can access this exact immutable Strategy. No sourcing run is started here.",
-              "notReadyDescription": "Future sourcing receives no Strategy content until the exact current version is approved.",
-              "activationRequired": "This exact Strategy is approved, but the Role must be active before future sourcing can read it.",
-              "legacyDescription": "Future sourcing receives no legacy Strategy content. Generate a supported Strategy before review.",
-              "staleDescription": "A Brain input or supported contract changed. Regenerate and review the replacement before future sourcing can read any Strategy content.",
-              "lifecycleDescription": "This exact Strategy is approved, but the Role or Company is inactive. Future sourcing receives no Strategy content.",
-              "inactiveUnapprovedDescription": "This Strategy is not approved, and the Role or Company is inactive. Future sourcing receives no Strategy content.",
-              "blockedDescription": "This exact Strategy is approved, but another readiness prerequisite is unavailable. Future sourcing receives no Strategy content."
-            },
             "edit": {
               "button": "Edit",
               "buttonFor": "Edit {block}",
@@ -1867,7 +2572,7 @@
         },
         "crust": {
           "name": "Crust Data",
-          "description": "Personal-email lookup for published candidates.",
+          "description": "Candidate search, professional-profile lookup, and personal-email lookup.",
           "retryConnection": "Check the provider configuration. Provena will retry this connection automatically.",
           "retryBatch": "Retry the batch from the Role's Outreach tab once this is fixed.",
           "figuresTitle": "Verified personal email rate",
@@ -1894,7 +2599,41 @@
           },
           "creditsUnavailable": "Credits remaining are temporarily unavailable.",
           "creditsNotReported": "Credits not reported.",
-          "creditsRemaining": "{count, number} credits remaining."
+          "creditsRemaining": "{count, number} credits remaining.",
+          "capabilities": {
+            "title": "Account capabilities",
+            "unavailable": "Capability status is temporarily unavailable. Contact enrichment health is unaffected.",
+            "stale": "The last capability check is stale. Paid work waits for a fresh check.",
+            "notConfigured": "Capabilities have not been checked because Crust Data is not configured.",
+            "checkedUnknown": "Capabilities were checked, but the check time was not reported.",
+            "checkedAt": "Capabilities checked {date}.",
+            "rate": "Up to {count, number} requests per minute.",
+            "statuses": {
+              "available": "Available",
+              "denied": "Not enabled",
+              "stale": "Check stale",
+              "not_configured": "Not configured",
+              "unavailable": "Unavailable"
+            },
+            "details": {
+              "available": "Rate limit not reported.",
+              "denied": "This capability is not enabled on the account.",
+              "stale": "A fresh account check is required before use.",
+              "not_configured": "No provider credential is configured.",
+              "unavailable": "This capability could not be read."
+            },
+            "rows": {
+              "search": {
+                "name": "Candidate search"
+              },
+              "profileEnrich": {
+                "name": "Professional-profile lookup"
+              },
+              "contactEnrichment": {
+                "name": "Contact enrichment"
+              }
+            }
+          }
         }
       }
     },
@@ -2034,24 +2773,24 @@
           "titleMember": "Export one candidate",
           "description": "Write a CSV of candidates for a HeyReach campaign you run by hand.",
           "loading": "Reading who is in this export",
-          "previewUnavailable": "Who is in this export could not be read. Close the sheet and open it again \u2014 nothing was exported.",
+          "previewUnavailable": "Who is in this export could not be read. Close the sheet and open it again — nothing was exported.",
           "scope": {
             "campaign": "{count, plural, one {# LinkedIn-only member not yet exported} other {# LinkedIn-only members not yet exported}}",
             "batch": "{count, number} from the batch of {date}",
             "member": "This export covers {name}.",
             "bouncedNote": "This person was emailed once and the address bounced. Exporting adds them to a HeyReach campaign you run by hand.",
-            "noUrl": "{name} \u2014 no LinkedIn URL on record"
+            "noUrl": "{name} — no LinkedIn URL on record"
           },
           "alreadyExported": "Everyone LinkedIn-only has already been exported",
           "noneWithUrl": "No one here has a LinkedIn URL on record, so there is nothing to export.",
-          "formatNote": "Format v1 \u00b7 first_name, last_name, linkedin_url, company, position, location. HeyReach maps columns by hand at import; the order is what you will recognise.",
+          "formatNote": "Format v1 · first_name, last_name, linkedin_url, company, position, location. HeyReach maps columns by hand at import; the order is what you will recognise.",
           "movesNobody": "Exporting records who went to HeyReach. It does not mark anyone as contacted; replies match on the LinkedIn URL.",
           "submit": "Export {count, number} to HeyReach",
-          "submitting": "Exporting\u2026",
+          "submitting": "Exporting…",
           "retryUnconfirmed": "Retry to check",
           "result": {
-            "counts": "Exported {exported, number} \u00b7 Skipped {skipped, number}",
-            "skipped": "{name} \u2014 no LinkedIn URL on record",
+            "counts": "Exported {exported, number} · Skipped {skipped, number}",
+            "skipped": "{name} — no LinkedIn URL on record",
             "skipsStay": "Skipped people stay awaiting export.",
             "download": "Download this export"
           },
@@ -2075,8 +2814,8 @@
             "title": "Past exports",
             "empty": "No exports yet",
             "unavailable": "Past exports could not be loaded",
-            "line": "{date} UTC \u00b7 {name} \u00b7 {count, plural, one {# row} other {# rows}}",
-            "lineUnattributed": "{date} UTC \u00b7 Member name unavailable \u00b7 {count, plural, one {# row} other {# rows}}",
+            "line": "{date} UTC · {name} · {count, plural, one {# row} other {# rows}}",
+            "lineUnattributed": "{date} UTC · Member name unavailable · {count, plural, one {# row} other {# rows}}",
             "downloadLabel": "Download",
             "download": "Download the export of {date}"
           }

@@ -234,9 +234,7 @@ test.describe("live Roles register", () => {
 
     await page.goto(`/roles/${fixture.activeRoleId}/review`);
     await expect(
-      page
-        .getByRole("main")
-        .getByText(`${fixture.companyName} · ${fixture.activeRoleTitle}`),
+      page.getByRole("heading", { level: 1, name: notFoundCopy.title }),
     ).toBeVisible();
     await expect(page.getByText("Warp · Sr SDR")).toHaveCount(0);
   });

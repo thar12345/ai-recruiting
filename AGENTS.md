@@ -588,13 +588,14 @@ dispatcher and the worker with an injected fake.
 Weekly diff attempts retain exact transcript/base lineage. Their protected retry
 command creates at most one IDs-only, causally linked successor from an exact
 failed or dead-lettered attempt; its card action is not live yet.
-Four mutually exclusive
-dispatchers now drain the registered outbox lanes: A2 publishes exactly the two
-Role Brain events, A3 publishes exactly the Company Brain event, A4 publishes
-exactly the Strategy generation and Strategy-agent response events, and the
-generic dispatcher publishes registered events outside those sets. The generic
-lane publishes Role-sending events, which `provision-role-sending-v1` consumes.
-The capability-specific dispatchers cannot claim Outreach or Engineer B events.
+Five mutually exclusive dispatchers now drain the registered outbox lanes: A2
+publishes exactly the two Role Brain events, A3 publishes exactly the Company
+Brain event, A4 publishes exactly the Strategy generation and Strategy-agent
+response events, A5 publishes exactly the sourcing Search, scoring, import and
+Strategy-expansion events, and the generic dispatcher publishes registered
+events outside those sets. The generic lane publishes Role-sending events,
+which `provision-role-sending-v1` consumes. The capability-specific dispatchers
+cannot claim Outreach or Engineer B events outside their lanes.
 An active Member can edit any current Brain section; each save
 creates an immutable human-authored version, preserves item/evidence lineage,
 and requires an explicit exemption for a source-free fact. Exact-current
@@ -659,11 +660,171 @@ confirms its exact current base and acknowledges any contradiction warning;
 confirmation appends one immutable version and one Feedback Event, while reject,
 replay, stale, and no-op paths append neither. Confirmation preserves unchanged
 item provenance, including prior direct-edit reasons, and attributes only new or
-changed items to the originating Member message. The page displays future-A5
-readiness but starts no Sourcing Run, and the internal transactional lock helper
-is reserved for the future A5 start command. Sourcing Runs, candidates,
-expansion, review, and imports remain absent or an unmistakably labelled,
-disabled sample until their own slices; no sample control mutates or navigates.
+changed items to the originating Member message. Candidate scoring, Run
+progress/lifecycle, imports, Strategy expansion and recent-feedback review are
+the live A5 exceptions below. No sample control mutates or navigates.
+
+### Sourcing Run request, bounded Search and safe surfacing (A5)
+
+The Role Sourcing page now has a live A5 request slice. An active Member can
+explicitly activate a prepared Draft Role, select a batch size from 100 through
+500, and request a Sourcing Run against the exact approved Strategy and Brain
+inputs. The protected command freezes the compiler output, exclusion snapshot,
+as-of date, API/mapping/policy versions and cost ceilings, then commits the Run,
+job, IDs-only outbox intent, idempotency and audit together. The page reads the
+persisted Run summary and refreshes active state. Repeat Runs remain gated by
+the exact accepted-review contract exposed by the live review UI.
+
+The dedicated A5 dispatcher owns the sourcing event lane and the registered
+`execute-sourcing-run-v1` worker implements one bounded professional Search
+operation behind a two-phase paid-call fence. Admission reserves the exact cost
+and aggregate/endpoint rate permits; a committed `calling` transition precedes
+the sole HTTP operation. Settlement atomically retains normalized response,
+checksum, byte/cardinality/cursor, exact milli-credit, private request-ID,
+provider-effect and permit evidence. Deterministic chunks of at most 50 converge
+Person identities, immutable professional snapshots and Run references; bad
+rows are quarantined independently with bounded, contact-free shape evidence.
+A crash after receipt persistence resumes ingestion without another Search. A
+possibly dispatched or consumed attempt requires the one server-priced,
+active-Member-authorized replacement; transport retries never grant paid-call
+permission.
+
+Once receipt ingestion completes, that same worker advances only the durable
+profile references through safety surfacing in chunks of at most fifty. Global
+canonical LinkedIn identities and connection-scoped provider identities
+converge under durable sorted locks; names are never identity keys and a
+conflict fails closed. Each result records an exact surface proof. Existing
+same-Role Candidacies remain unchanged duplicate exclusions. Otherwise the
+transaction rechecks Company suppression and successful outbound email or
+LinkedIn contact for the same Company and another Role in the interval
+`(checked_at - 90 days, checked_at]`. An eligible result alone goes through
+`private.open_candidacy`, receives its first surfaced event and registers one
+exact evaluation intent atomically. Exclusions have no Candidacy and remain
+not reviewable. An identity conflict that cannot select one trustworthy Person
+stays in immutable receipt/quarantine evidence and the protected read projects
+it as a non-reviewable exclusion; it never fabricates or chooses a Person.
+
+The Sourcing page reads those persisted results in an independent boundary and
+shows exclusion/contact evidence. An active Member may override only one exact
+recent-contact result through a proof-bound confirmation with a nonempty
+reason and idempotency key. Confirmation rechecks suppression and the newest
+contact under the same locks. A completed latest Run can continue only for
+that new evaluation when no newer/active Run exists and pinned scoring
+allowance remains; prior completion counts are retained and pending
+completion-dependent proposals are invalidated. Suppression cannot be
+overridden and is rechecked again by the worker-only evaluation admission
+read. No A6 candidate-review mutation is live yet.
+
+The A5 scoring boundary now has a registered, durable batch worker. The parent
+reads persisted work in chunks of at most fifty, reserves an ordinal before
+each IDs-only child handoff and acknowledges only after Inngest accepts it. The
+child loads one exact evaluation work item, builds a bounded
+professional-only input that omits names, contact details and photos, calls an
+injected scorer at most once behind a durable paid-call fence, validates every
+criterion and snapshot field reference, and computes the four-decimal score,
+tier and evidence coverage in fixed-point code. Settlement keeps immutable
+criterion evidence, AI usage/effect and the latest Candidate projection
+atomic; an intervening suppression may retain usage/evaluation evidence but
+cannot make the result reviewable. The inactive prompt and immutable cost policy pin
+`gpt-5.6-terra`, a 64,000-input-token/4,000-output-token maximum and OpenAI's
+July 30, 2026 $2/$12 per-million-token rate card, which is a 176-milli-USD
+maximum per attempt. `A5_CANDIDATE_SCORING_AI_ENABLED` is independently
+default-off, and a key or gate cannot bypass prompt activation or database
+admission. Transport retries reuse the delivery and paid-attempt fences. A
+separate bounded recovery function resumes unacknowledged handoffs, expired
+claims, persisted receipt work and reconciliation from existing intent only; it
+cannot grant another Search or model call.
+
+Run reconciliation derives complete counts from durable rows and appends an
+immutable completion revision with its checksum and coverage. Historical
+completion remains distinct from the current suppression-filtered reviewable
+projection. The Sourcing page polls the protected progress read every five
+seconds while visible and unobstructed. An active Member can explicitly confirm
+the server-priced, one-lifetime-replacement Retry missing command, Close with
+failures as `failed`/`partial_results_retained`, or Cancel; every command is
+exact-state fenced, preserves accepted results and cannot reopen a terminal Run.
+Tests inject fake model responses; no model or Crust request was made. Because
+the reviewed prompt remains inactive and the production scoring gate is
+default-off, registering batch delivery and recovery does not activate paid
+production scoring.
+
+Candidate imports are live through the same A5 lane and downstream safety,
+evaluation and result contracts. An active Member can commit at most fifty
+selected CSV or LinkedIn/name-and-company rows; the command freezes private
+artifact and row revisions, one import-sourced Run and IDs-only durable intent.
+The worker preserves lookup receipts and exact failure/repair state. Name and
+Company lookup is capped at two Search results and sixty milli-credits per row;
+URL-only lookup remains a zero-dispatch release blocker until A5-15 proves its
+total cardinality and cost. Imports do not trigger Strategy expansion or satisfy
+the feedback review required before a later Crust Run.
+
+A5-12 makes thin successful Crust completions actionable without silently
+relaxing Strategy. A completion is eligible only after scoring is settled, with
+fewer than twenty distinct historically qualified Tier 1/2 results, at least one
+eligible result and median positive-criterion evidence coverage of at least
+fifty percent. Sparse or absent evidence produces a manual-review explanation
+and no AI request; imports, unsuccessful Runs, twenty-or-more qualified results
+and superseded completions are ineligible. The protected request pins the exact
+completion/checksum, approved current schema-v2 Strategy and lock, Role and
+Company Brain versions, active prompt version and policy before appending one
+IDs-only event. The seeded prompt remains inactive, so the checked default stops
+before that event. `generate-strategy-expansion-v1` reloads private inputs under a two-minute
+claim, calls its injected agent at most once for the durable generation inside
+one sensitive step and validates a complete after-state, changed
+Filters/Criteria, source references against the exact Strategy/Brain/aggregate
+registry, and bounded warnings. A live claim retries
+without another call, an expired processing claim fails closed as
+`provider_call_ambiguous`, and the exact run-fenced failure handler records
+`workflow_retries_exhausted`. Production selection requires both
+`A5_STRATEGY_EXPANSION_AI_ENABLED=1` and the workflows-only OpenAI key, while the
+seeded prompt remains inactive.
+
+The Sourcing page reads expansion in its own failure boundary and retains the
+latest twenty proposals. A pending proposal shows its exact base and editable
+complete after-state. An active Member must supply a reason and explicitly
+acknowledge any firm-constraint warning before confirmation; the exact-base
+transaction appends one immutable, unapproved `expansion_confirmed` Strategy
+version and one Feedback Event while preserving unchanged item lineage. Reject,
+replay and no-change paths append no version or Feedback Event. A newer
+completion, Strategy/Brain pointer or lock makes the proposal stale, and no
+expansion action starts another Run. The next-run order is optional expansion,
+approve the current Strategy, complete A5-13's recent-feedback review, approve
+any resulting Strategy change, then explicitly request the Run. The prompt and runtime gate are inactive by default, tests
+inject fakes, and A5-12 made no provider request or hosted activation.
+
+A5-13 implements the narrow mandatory review before another Crust Run. An
+active Member prepares at most two attempts against the exact latest completed
+Crust Run/completion revision and exact approved schema-v2 Strategy. Each
+attempt freezes a clock cutoff and the deterministic latest fifty eligible Role
+Feedback Events ordered by recorded time and immutable ID. Candidate-review,
+client-pass and supported structured Strategy-edit events are eligible; copy
+complaints, manual notes, messages and Slack text are not. Empty input becomes a
+durable no-change proposal without an AI run or outbox event and still requires
+explicit acceptance. Nonempty input uses the dedicated A5 event and
+`generate-strategy-feedback-review-v1`, which reloads the bounded private corpus
+inside one two-minute claimed step and validates a complete compiler-ready
+after-state, exact source event IDs and visible warnings. Its prompt and
+`A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` gate are independently inactive/off by
+default, so applying this slice makes no provider call.
+
+The Sourcing page shows the cutoff, count, protected source reasons, readable
+Filters/Criteria diff, warnings, pending/failure/retry/stale states, and explicit
+accept/reject controls. A required firm-constraint warning must be acknowledged.
+Changed acceptance appends one unapproved `feedback_confirmed` Strategy and one
+schema-v2 Feedback Event while preserving unchanged item provenance; no-change
+acceptance appends neither. The review stores that exact causal event so only it
+is exempt from post-cutoff invalidation. A later eligible event, completion
+revision or unrelated Strategy change closes the gate. The exact accepted result
+must then be approved before the separate repeat-Run request; imports neither
+satisfy nor consume this prerequisite.
+
+The Professional Search adapter itself is fixed to Crustdata API `2025-11-01`,
+one `POST /person/search`, a 30-second deadline, 20 MiB and 500-row bounds, and
+an explicit professional-only projection. It has no retry, pagination, arbitrary
+override, Contact lookup or Profile-enrichment path. Production selection is
+deliberately unavailable regardless of credentials until A5-14/A5-15; injected
+fakes exercise the complete local boundary, no provider was called for A5-06,
+and no provider was called for A5-07.
 
 ### Create Role and Company Brain (A3)
 
@@ -787,11 +948,12 @@ HeyReach and Slack cards remain placeholders until their slices land.
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company
-Brain, default-off A4 Strategy generator/agent, and campaign-copy drafting
-adapters are the only AI execution paths that can make a provider network
-request. A4 requires an independent exact-`1` gate per capability plus the
-shared key, and its inactive prompts still block new intent, so checked default
-composition makes no A4 call. The only other checked provider network paths are
+Brain, default-off A4 Strategy generator/agent, campaign-copy drafting, and
+default-off A5 Candidate-scoring/Strategy-expansion adapters are the only AI
+execution paths that can make a provider network request. A4 and A5 require an
+independent exact-`1` gate per gated capability plus the shared key, and their
+inactive prompts still block new intent, so checked default composition makes
+no A4 or A5 call. The only other checked provider network paths are
 the no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
@@ -992,7 +1154,7 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   states at relevant viewport sizes.
 - For database objects or background jobs, run `pnpm check:foundation`.
 - For backup/recovery tooling, also run `pnpm backup:recovery:smoke`. Run it
-  before `pnpm test:e2e` or after a reset: the browser fixtures leave companies
+  before `pnpm test:integration` and `pnpm test:e2e` or after a reset: the browser fixtures leave companies
   owned by synthetic Members whose auth identities the restore clears, and the
   drill then fails on a foreign key rather than on anything the change did.
 - Run `pnpm local:setup` again before `pnpm test:e2e` whenever that drill has
@@ -1005,7 +1167,9 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 
 `pnpm check` does not include Playwright, the local database/workflow lane, or
-backup recovery. `pnpm check:foundation` resets local Supabase data.
+backup recovery. `pnpm check:foundation` resets local Supabase data. `pnpm test:integration`
+now also runs the A5 browser journey, so it requires Chromium and leaves synthetic
+browser history; reset before subsequent database contracts or backup recovery.
 `pnpm db:reset` is not an equivalent reset: it replays migrations and seeds but
 does not provision the local web and worker logins, so the web app has no role
 to connect as and no authenticated page renders. That presents as a broad,
@@ -1101,3 +1265,21 @@ are tested at the appropriate layer, architecture and product contracts still
 hold, relevant docs/status are updated, the final diff contains only intended
 work, and all applicable local and remote checks are green. Report anything not
 run, any remaining uncertainty, and any follow-up explicitly.
+
+### A5 workflow acceptance
+
+The A5 provider-free acceptance journey is wired into `pnpm test:integration`
+and the production browser suite. It creates a Role, generates durable Search
+and scoring work, and resumes from 200 committed evaluations using fresh worker
+connections. Its requirement and fault mapping is in
+[the A5 acceptance evidence](docs/plans/a5-crustdata-sourcing/acceptance-evidence.md).
+This suite uses explicit test-only providers. Actual account acceptance and
+hosted activation remain separate A5-15 gates.
+
+### A5 M15 account acceptance boundary
+
+A5 Search, bounded name/company import lookup and the authenticated internal indexed-value preflight now select their reviewed Crust adapters only behind workflows-only `A5_SOURCING_SEARCH_ENABLED=1` plus the key. Defaults remain unavailable. New Search requires an exact active usable scorer and its stored reservation before spending. Explicit categorical preflight uses a closed autocomplete allowlist, at most five free calls per Member action, shared token/endpoint pacing, fresh account proof and a 24-hour vocabulary cache. Separate durable attempt rows retain late billed/cooldown evidence after cache replacement. It changes no Strategy and estimates no candidate count. Free-text query matching does not require exact-label autocomplete.
+
+Name/company lookup commits a two-match/60-milli-credit calling fence before HTTP. A Member can select an exact stored ambiguous profile without another lookup; repair uses the current author's active membership and preserves source receipt/LinkedIn identity. Non-dispatched observations remain receipt history without consuming paid retry allowance. Expansion/feedback use inactive full-schema prompt V2 and purpose-specific 128k/4k cost pins; unknown usage remains null. An explicitly priced expansion replacement creates at most generation 2 and preserves the first AI run and reservation. The original event cannot claim, settle or dead-letter its successor.
+
+Exactly two selected-workflows free account metadata requests were performed on 2026-09-10. No paid Search/model/import call, hosted activation, URL lookup or outreach occurred. Actual-account semantics, sparse-profile usefulness, URL total-match/cost bounds and hosted Inngest allowance remain release blockers in `docs/plans/a5-crustdata-sourcing/canary-and-activation.md`; source and synthetic tests do not close them.

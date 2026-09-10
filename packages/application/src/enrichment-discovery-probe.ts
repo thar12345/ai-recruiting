@@ -26,6 +26,8 @@ export type EnrichmentDiscoveryProbeLease = Readonly<{
   probeToken: string;
   startedAt: string;
   expiresAt: string;
+  /** Durable cap that paced the first discovery request; null means unknown. */
+  tokenLimitRpm: number | null;
 }>;
 
 export const enrichmentDiscoveryRequestMaximumAgeMs = 30_000;
@@ -163,11 +165,13 @@ export function parseEnrichmentDiscoveryProbeLease(
       "probeToken",
       "startedAt",
       "expiresAt",
+      "tokenLimitRpm",
     ]) ||
     !enrichmentUuid(input.connectionId) ||
     !enrichmentUuid(input.probeToken) ||
     !enrichmentTimestamp(input.startedAt) ||
-    !enrichmentTimestamp(input.expiresAt)
+    !enrichmentTimestamp(input.expiresAt) ||
+    (input.tokenLimitRpm !== null && !enrichmentNatural(input.tokenLimitRpm))
   )
     return null;
   const span = Date.parse(input.expiresAt) - Date.parse(input.startedAt);
@@ -177,6 +181,7 @@ export function parseEnrichmentDiscoveryProbeLease(
         probeToken: input.probeToken,
         startedAt: input.startedAt,
         expiresAt: input.expiresAt,
+        tokenLimitRpm: input.tokenLimitRpm,
       })
     : null;
 }

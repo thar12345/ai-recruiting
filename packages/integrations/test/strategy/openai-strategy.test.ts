@@ -6,10 +6,12 @@ vi.mock("server-only", () => ({}));
 import {
   createOpenAIStrategyGeneratorFromSender,
   strategyGenerationOpenAIJsonSchema,
+  strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIMaxOutputTokens,
 } from "../../src/strategy/openai-strategy.js";
 import {
   exactGenerationInput,
+  exactGenerationInputV2,
   openAIResponse,
   structuralReadiness,
 } from "./openai-support.js";
@@ -143,6 +145,85 @@ describe("OpenAI Strategy generator", () => {
     expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
       schema: strategyGenerationOpenAIJsonSchema,
     });
+  });
+
+  it("accepts the reviewed Filters V2 schema without dropping V1 support", async () => {
+    const output = {
+      ...structuralReadiness.generation,
+      content: {
+        ...structuralReadiness.generation.content,
+        filters: {
+          ...structuralReadiness.generation.content.filters,
+          schemaVersion: 2,
+        },
+      },
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse(output)),
+    };
+    const input = await exactGenerationInputV2(
+      strategyGenerationOpenAIJsonSchemaV2,
+    );
+    await expect(
+      createOpenAIStrategyGeneratorFromSender(sender).generate(input),
+    ).resolves.toMatchObject({ outcome: "succeeded", output });
+    expect(sender.create).toHaveBeenCalledOnce();
+    expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
+      name: "strategy_generation_filters_v2",
+      schema: strategyGenerationOpenAIJsonSchemaV2,
+    });
+    expect(JSON.parse(sender.create.mock.calls[0]![0].input)).toMatchObject({
+      capabilityContext: input.capabilityContext,
+      capabilityContextChecksum: input.capabilityContextChecksum,
+    });
+  });
+
+  it("makes no V2 request without an exact pinned capability context", async () => {
+    const sender = { create: vi.fn() };
+    const input = await exactGenerationInputV2(
+      strategyGenerationOpenAIJsonSchemaV2,
+    );
+    await expect(
+      createOpenAIStrategyGeneratorFromSender(sender).generate({
+        ...input,
+        capabilityContext: undefined,
+      } as never),
+    ).resolves.toMatchObject({
+      errorCode: "strategy_output_invalid",
+      outcome: "failed",
+    });
+    expect(sender.create).not.toHaveBeenCalled();
+  });
+
+  it("makes no request when the reviewed output schema crosses the pinned mapping", async () => {
+    const sender = { create: vi.fn() };
+    const input = await exactGenerationInputV2(
+      strategyGenerationOpenAIJsonSchema,
+    );
+    await expect(
+      createOpenAIStrategyGeneratorFromSender(sender).generate(input),
+    ).resolves.toMatchObject({
+      errorCode: "strategy_output_invalid",
+      outcome: "failed",
+    });
+    expect(sender.create).not.toHaveBeenCalled();
+  });
+
+  it("makes no V2 request when the capability checksum does not match", async () => {
+    const sender = { create: vi.fn() };
+    const input = await exactGenerationInputV2(
+      strategyGenerationOpenAIJsonSchemaV2,
+    );
+    await expect(
+      createOpenAIStrategyGeneratorFromSender(sender).generate({
+        ...input,
+        capabilityContextChecksum: "0".repeat(64),
+      }),
+    ).resolves.toMatchObject({
+      errorCode: "strategy_output_invalid",
+      outcome: "failed",
+    });
+    expect(sender.create).not.toHaveBeenCalled();
   });
 
   it.each([{}, [], null, { ...strategyGenerationOpenAIJsonSchema, extra: 1 }])(

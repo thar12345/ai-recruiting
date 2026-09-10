@@ -1,16 +1,23 @@
 import { z } from "zod";
 
-import type { StrategySetFieldV1, StrategyTextFieldV1 } from "@provena/domain";
+import type {
+  StrategyFiltersV2,
+  StrategySetFieldV1,
+  StrategyTextFieldV1,
+} from "@provena/domain";
 
 import {
   strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
   strategyFiltersV1Schema,
+  strategyFiltersV2Schema,
   strategyLatitudeSchema,
   strategyLongitudeSchema,
 } from "./strategy.ts";
 
 export const strategyCrustdataApiVersion = "2025-11-01" as const;
-export const strategyCrustdataContractVerifiedAt = "2026-09-03" as const;
+export const strategyCrustdataContractVerifiedAt = "2026-09-07" as const;
+export const strategyCrustdataContractVerifiedAtV2 = "2026-09-08" as const;
 export const strategyCrustdataPrimaryReferences = Object.freeze([
   "https://docs.crustdata.com/person-docs/search/reference",
   "https://docs.crustdata.com/openapi-specs/2025-11-01/introduction",
@@ -49,6 +56,148 @@ const setPaths = Object.freeze({
   person_country: "basic_profile.location.country",
   person_region: "basic_profile.location.state",
 } as const satisfies Readonly<Record<StrategySetFieldV1, string>>);
+
+export const strategyCrustdataPreflightPolicyVersion = 2 as const;
+
+type FilterCapability = Readonly<{
+  accountFilterGrant: "not_reported_by_permissions_endpoint";
+  autocomplete: "documented" | "not_applicable" | "unverified";
+  execution:
+    | "supported_by_published_registry"
+    | "strategy_requires_compatibility_review";
+  responseEvidence:
+    | "observed_enabled"
+    | "observed_not_entitled"
+    | "published_not_returned"
+    | "unverified";
+  scope: "any_employment" | "current_employment" | "past_employment" | "person";
+}>;
+
+const supported = (
+  scope: FilterCapability["scope"],
+  responseEvidence: FilterCapability["responseEvidence"],
+  autocomplete: FilterCapability["autocomplete"],
+): FilterCapability =>
+  Object.freeze({
+    accountFilterGrant: "not_reported_by_permissions_endpoint",
+    autocomplete,
+    execution: "supported_by_published_registry",
+    responseEvidence,
+    scope,
+  });
+
+/**
+ * Reviewed execution evidence for every A4 leaf field. Account response-field
+ * grants never authorize a filter. A differing autocomplete suggestion is a
+ * repair proposal, not a replacement literal.
+ */
+export const strategyCrustdataFilterCapabilityMatrix = Object.freeze({
+  text: Object.freeze({
+    any_title: supported("any_employment", "observed_enabled", "unverified"),
+    current_role_description: Object.freeze({
+      accountFilterGrant: "not_reported_by_permissions_endpoint",
+      autocomplete: "not_applicable",
+      execution: "strategy_requires_compatibility_review",
+      responseEvidence: "observed_not_entitled",
+      scope: "current_employment",
+    } as const satisfies FilterCapability),
+    current_title: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    headline: supported("person", "observed_enabled", "documented"),
+    past_title: supported("past_employment", "observed_enabled", "documented"),
+    profile_summary: supported(
+      "person",
+      "published_not_returned",
+      "not_applicable",
+    ),
+    skill: supported("person", "published_not_returned", "documented"),
+  } satisfies Readonly<Record<StrategyTextFieldV1, FilterCapability>>),
+  set: Object.freeze({
+    any_company_domain: supported(
+      "any_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    any_company_industry: supported(
+      "any_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    any_company_name: supported(
+      "any_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    any_title: supported("any_employment", "observed_enabled", "unverified"),
+    current_company_domain: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_company_industry: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_company_name: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_company_type: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    current_title: supported(
+      "current_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    past_company_domain: supported(
+      "past_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    past_company_industry: supported(
+      "past_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    past_company_name: supported(
+      "past_employment",
+      "observed_enabled",
+      "documented",
+    ),
+    past_title: supported("past_employment", "observed_enabled", "documented"),
+    person_city: supported("person", "observed_enabled", "documented"),
+    person_country: supported("person", "observed_enabled", "documented"),
+    person_region: supported("person", "observed_enabled", "documented"),
+  } satisfies Readonly<Record<StrategySetFieldV1, FilterCapability>>),
+  currentCompanyHeadcount: supported(
+    "current_employment",
+    "observed_enabled",
+    "not_applicable",
+  ),
+  currentRoleIsPrimary: supported(
+    "current_employment",
+    "observed_enabled",
+    "not_applicable",
+  ),
+  currentRoleTenure: supported(
+    "current_employment",
+    "observed_enabled",
+    "not_applicable",
+  ),
+  personLocationRadius: supported(
+    "person",
+    "observed_enabled",
+    "not_applicable",
+  ),
+} as const);
 
 /**
  * Data-only mapping handed to A5. It deliberately contains no compiler, client,
@@ -122,17 +271,53 @@ export const strategyCrustdataMappingManifest = Object.freeze({
       apiVersion: "required_exact_match",
       endpointEvidenceScope: "endpoint_response_fields_and_rpm_only",
       endpointPermission: "required",
+      filterPermissionEvidence: "reviewed_published_registry",
       filtersSchemaVersion: 1,
-      indexedLiteral: "required_when_provider_vocabulary_applies",
+      freeTextAutocomplete: "not_required",
+      indexedLiteral:
+        "required_only_for_reviewed_autocomplete_backed_categorical_fields",
       keyPermission: "required",
       mappingContractId: "required_exact_match",
+      preflightPolicyVersion: strategyCrustdataPreflightPolicyVersion,
       rateLimit: "required",
+      responseFieldDenialEffect: "evidence_unknown_never_filter_removal",
+      suggestionMismatch: "member_confirmed_repair_required",
       unknownOutcome: "fail_before_call",
     } as const),
     setDuplicates: "reject_exact_post_normalization",
     setOrder: "utf8_bytes_ascending",
   } as const),
   verifiedAt: strategyCrustdataContractVerifiedAt,
+} as const);
+
+/**
+ * Filters V2 changes only current-role-description correlation. Provider paths,
+ * operators, canonicalization and endpoint semantics remain the reviewed V1
+ * meanings and are referenced rather than redefined.
+ */
+export const strategyCrustdataMappingManifestV2 = Object.freeze({
+  ...strategyCrustdataMappingManifest,
+  contractId: strategyCrustdataMappingContractIdV2,
+  valuePolicy: Object.freeze({
+    ...strategyCrustdataMappingManifest.valuePolicy,
+    selectedAccountPreflight: Object.freeze({
+      ...strategyCrustdataMappingManifest.valuePolicy.selectedAccountPreflight,
+      filtersSchemaVersion: 2,
+    }),
+  }),
+  verifiedAt: strategyCrustdataContractVerifiedAtV2,
+} as const);
+
+export const strategyCrustdataFilterCapabilityMatrixV2 = Object.freeze({
+  ...strategyCrustdataFilterCapabilityMatrix,
+  text: Object.freeze({
+    ...strategyCrustdataFilterCapabilityMatrix.text,
+    current_role_description: supported(
+      "current_employment",
+      "observed_not_entitled",
+      "not_applicable",
+    ),
+  }),
 } as const);
 
 const checksumPattern = /^[0-9a-f]{64}$/u;
@@ -472,10 +657,44 @@ export const strategyCrustdataConformanceInputSchema = z
   })
   .strict();
 
+export const strategyCrustdataConformanceInputV2Schema = z
+  .object({
+    asOfDate: isoDateSchema,
+    filters: strategyFiltersV2Schema,
+  })
+  .strict();
+
 export const strategyCrustdataGeneratedConformanceInputSchema = z
   .object({
     asOfDate: isoDateSchema,
     filters: strategyFiltersV1Schema,
+    generationContext: strategyGenerationContextSchema,
+  })
+  .strict()
+  .superRefine((input, context) => {
+    const coordinates = collectCoordinateCenters(input.filters);
+    coordinates.forEach((coordinate, index) => {
+      const hasExactBrainEvidence =
+        input.generationContext.brainCoordinateEvidence.some(
+          (evidence) =>
+            evidence.latitude === coordinate.latitude &&
+            evidence.longitude === coordinate.longitude,
+        );
+      if (!hasExactBrainEvidence) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "Brain-generated coordinates require an exact structured Brain source pair.",
+          path: ["filters", "coordinateCenters", index],
+        });
+      }
+    });
+  });
+
+export const strategyCrustdataGeneratedConformanceInputV2Schema = z
+  .object({
+    asOfDate: isoDateSchema,
+    filters: strategyFiltersV2Schema,
     generationContext: strategyGenerationContextSchema,
   })
   .strict()
@@ -508,11 +727,21 @@ export const strategyCrustdataGoldenVectorSchema = z
   })
   .strict();
 
+export const strategyCrustdataGoldenVectorV2Schema = z
+  .object({
+    expected: strategyCrustdataWireFilterSchema,
+    id: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
+    input: strategyCrustdataConformanceInputV2Schema,
+    mappingCoverage: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+
 export const strategyCrustdataRejectedVectorSchema = z
   .object({
     expectedReason: z.enum([
       "invalid_filter",
       "invalid_as_of_date",
+      "strategy_requires_compatibility_review",
       "ungrounded_generated_coordinates",
     ]),
     id: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
@@ -717,14 +946,6 @@ const fullFieldCoverageInput = {
           value: "builds teams",
         },
         {
-          field: "current_role_description",
-          id: "description",
-          kind: "text",
-          match: "phrase",
-          polarity: "include",
-          value: "enterprise sales",
-        },
-        {
           field: "skill",
           id: "skill",
           kind: "text",
@@ -893,11 +1114,6 @@ const fullFieldCoverageExpected = {
         },
         { field: "basic_profile.summary", type: "(.)", value: "builds teams" },
         {
-          field: "experience.employment_details.current.description",
-          type: "[.]",
-          value: "enterprise sales",
-        },
-        {
           field: "skills.professional_network_skills",
           type: "(.)",
           value: "pipeline generation",
@@ -947,21 +1163,6 @@ const remainingPositiveLeafCases = Object.freeze([
       match: "phrase",
       polarity: "include",
       value: "Revenue Operations",
-    } as const,
-  }),
-  Object.freeze({
-    expected: {
-      field: "experience.employment_details.current.description",
-      type: "(.)",
-      value: "build outbound",
-    } as const,
-    leaf: {
-      field: "current_role_description",
-      id: "description_words",
-      kind: "text",
-      match: "all_words",
-      polarity: "include",
-      value: "build outbound",
     } as const,
   }),
   Object.freeze({
@@ -1276,21 +1477,6 @@ const remainingTextAndRadiusExclusionLeafCases = Object.freeze([
   }),
   Object.freeze({
     expected: {
-      field: "experience.employment_details.current.description",
-      type: "(!)",
-      value: "inbound only",
-    } as const,
-    leaf: {
-      field: "current_role_description",
-      id: "exclude_description",
-      kind: "text",
-      match: "phrase",
-      polarity: "exclude",
-      value: "inbound only",
-    } as const,
-  }),
-  Object.freeze({
-    expected: {
       field: "experience.employment_details.current.title",
       type: "(!)",
       value: "Account Executive",
@@ -1376,7 +1562,9 @@ export const strategyCrustdataGoldenVectors = Object.freeze([
     id: "all_fields_current_past_any",
     input: fullFieldCoverageInput,
     mappingCoverage: [
-      ...Object.keys(textPaths).map((field) => `text:${field}`),
+      ...Object.keys(textPaths)
+        .filter((field) => field !== "current_role_description")
+        .map((field) => `text:${field}`),
       ...Object.keys(setPaths).map((field) => `set:${field}`),
       "headcount:lt",
       "tenure_months:gte",
@@ -2018,6 +2206,210 @@ export const strategyCrustdataGoldenVectors = Object.freeze([
   },
 ] as const);
 
+/** Immutable V2-only vectors; the historical V1 corpus above is unchanged. */
+export const strategyCrustdataGoldenVectorsV2 = Object.freeze([
+  {
+    expected: {
+      conditions: [
+        {
+          conditions: [
+            {
+              field: "experience.employment_details.current.description",
+              type: "(.)",
+              value: "builds outbound systems",
+            },
+          ],
+          op: "and",
+        },
+      ],
+      op: "and",
+    },
+    id: "current_role_description_only",
+    input: {
+      asOfDate: "2026-09-08",
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              field: "current_role_description",
+              id: "description",
+              kind: "text",
+              match: "all_words",
+              polarity: "include",
+              value: "builds outbound systems",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 2,
+      },
+    },
+    mappingCoverage: [
+      "text:current_role_description:include:all_words",
+      "shape:root_only_all",
+    ],
+  },
+  {
+    expected: {
+      conditions: [
+        {
+          conditions: [
+            {
+              conditions: [
+                {
+                  field: "experience.employment_details.current.title",
+                  type: "in",
+                  value: ["Sales Director"],
+                },
+                {
+                  field: "experience.employment_details.current.company_name",
+                  type: "in",
+                  value: ["Example Alpha"],
+                },
+                {
+                  field: "experience.employment_details.current.description",
+                  type: "[.]",
+                  value: "enterprise expansion",
+                },
+              ],
+              op: "and",
+            },
+            {
+              conditions: [
+                {
+                  field: "experience.employment_details.current.title",
+                  type: "in",
+                  value: ["Revenue Operations Lead"],
+                },
+                {
+                  field: "experience.employment_details.current.company_name",
+                  type: "in",
+                  value: ["Example Beta"],
+                },
+                {
+                  field: "experience.employment_details.current.description",
+                  type: "[.]",
+                  value: "go-to-market analytics",
+                },
+              ],
+              op: "and",
+            },
+          ],
+          op: "or",
+        },
+        {
+          field: "basic_profile.headline",
+          type: "(!)",
+          value: "agency recruiter",
+        },
+      ],
+      op: "and",
+    },
+    id: "divergent_current_roles_or_with_outer_hard_constraint",
+    input: {
+      asOfDate: "2026-09-08",
+      filters: {
+        hardConstraints: [
+          {
+            field: "headline",
+            id: "exclude_agency",
+            kind: "text",
+            match: "phrase",
+            polarity: "exclude",
+            value: "agency recruiter",
+          },
+        ],
+        root: {
+          children: [
+            {
+              id: "alpha_employment",
+              kind: "same_employment",
+              predicate: {
+                children: [
+                  {
+                    field: "current_title",
+                    id: "alpha_title",
+                    kind: "set",
+                    polarity: "include",
+                    values: ["Sales Director"],
+                  },
+                  {
+                    field: "current_company_name",
+                    id: "alpha_company",
+                    kind: "set",
+                    polarity: "include",
+                    values: ["Example Alpha"],
+                  },
+                  {
+                    field: "current_role_description",
+                    id: "alpha_description",
+                    kind: "text",
+                    match: "phrase",
+                    polarity: "include",
+                    value: "enterprise expansion",
+                  },
+                ],
+                id: "alpha_predicate",
+                kind: "all",
+              },
+              scope: "current",
+            },
+            {
+              id: "beta_employment",
+              kind: "same_employment",
+              predicate: {
+                children: [
+                  {
+                    field: "current_title",
+                    id: "beta_title",
+                    kind: "set",
+                    polarity: "include",
+                    values: ["Revenue Operations Lead"],
+                  },
+                  {
+                    field: "current_company_name",
+                    id: "beta_company",
+                    kind: "set",
+                    polarity: "include",
+                    values: ["Example Beta"],
+                  },
+                  {
+                    field: "current_role_description",
+                    id: "beta_description",
+                    kind: "text",
+                    match: "phrase",
+                    polarity: "include",
+                    value: "go-to-market analytics",
+                  },
+                ],
+                id: "beta_predicate",
+                kind: "all",
+              },
+              scope: "current",
+            },
+          ],
+          id: "role_routes",
+          kind: "any",
+        },
+        schemaVersion: 2,
+      },
+    },
+    mappingCoverage: [
+      "text:current_role_description:include:phrase",
+      "group:same_employment:current",
+      "group:any",
+      "hard_constraints_outside_root_or",
+    ],
+  },
+] as const satisfies readonly Readonly<{
+  expected: StrategyCrustdataWireFilter;
+  id: string;
+  input: Readonly<{ asOfDate: string; filters: StrategyFiltersV2 }>;
+  mappingCoverage: readonly string[];
+}>[]);
+
 const validMinimum = {
   hardConstraints: [],
   root: {
@@ -2302,6 +2694,90 @@ export const strategyCrustdataRejectedVectors = Object.freeze([
     },
   },
   {
+    expectedReason: "strategy_requires_compatibility_review",
+    id: "description_all_words_requires_compatibility_review",
+    input: {
+      asOfDate: "2026-09-03",
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              field: "current_role_description",
+              id: "description_words",
+              kind: "text",
+              match: "all_words",
+              polarity: "include",
+              value: "build outbound",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 1,
+      },
+    },
+  },
+  {
+    expectedReason: "strategy_requires_compatibility_review",
+    id: "description_phrase_requires_compatibility_review",
+    input: {
+      asOfDate: "2026-09-03",
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              field: "current_role_description",
+              id: "description_phrase",
+              kind: "text",
+              match: "phrase",
+              polarity: "include",
+              value: "enterprise sales",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 1,
+      },
+    },
+  },
+  {
+    expectedReason: "strategy_requires_compatibility_review",
+    id: "description_exclusion_requires_compatibility_review",
+    input: {
+      asOfDate: "2026-09-03",
+      filters: {
+        hardConstraints: [
+          {
+            field: "current_role_description",
+            id: "exclude_description",
+            kind: "text",
+            match: "phrase",
+            polarity: "exclude",
+            value: "inbound only",
+          },
+        ],
+        root: {
+          children: [
+            {
+              field: "headline",
+              id: "headline",
+              kind: "text",
+              match: "all_words",
+              polarity: "include",
+              value: "sales leader",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 1,
+      },
+    },
+  },
+  {
     expectedReason: "invalid_as_of_date",
     id: "invalid_calendar_date",
     input: { asOfDate: "2024-02-30", filters: validMinimum },
@@ -2344,11 +2820,20 @@ export const strategyCrustdataRejectedVectors = Object.freeze([
 export type StrategyCrustdataConformanceInput = z.output<
   typeof strategyCrustdataConformanceInputSchema
 >;
+export type StrategyCrustdataConformanceInputV2 = z.output<
+  typeof strategyCrustdataConformanceInputV2Schema
+>;
 export type StrategyCrustdataGeneratedConformanceInput = z.output<
   typeof strategyCrustdataGeneratedConformanceInputSchema
 >;
+export type StrategyCrustdataGeneratedConformanceInputV2 = z.output<
+  typeof strategyCrustdataGeneratedConformanceInputV2Schema
+>;
 export type StrategyCrustdataGoldenVector = z.output<
   typeof strategyCrustdataGoldenVectorSchema
+>;
+export type StrategyCrustdataGoldenVectorV2 = z.output<
+  typeof strategyCrustdataGoldenVectorV2Schema
 >;
 export type StrategyCrustdataRejectedVector = z.output<
   typeof strategyCrustdataRejectedVectorSchema
