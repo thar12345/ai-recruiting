@@ -61,14 +61,19 @@ async function backendPid(client: Client): Promise<number> {
   return value;
 }
 
-async function requireBlockedBy(
+async function requireTransitivelyBlockedBy(
   observer: Client,
   blockedPid: number,
   blockerPid: number,
 ): Promise<void> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const result = await observer.query<{ blocked: boolean }>(
-      "select $2::integer = any(pg_blocking_pids($1::integer)) as blocked",
+      `with recursive blockers(pid) as (
+         select unnest(pg_blocking_pids($1::integer))
+         union
+         select unnest(pg_blocking_pids(blockers.pid)) from blockers
+       )
+       select coalesce(bool_or(pid=$2::integer),false) as blocked from blockers`,
       [blockedPid, blockerPid],
     );
     if (result.rows[0]?.blocked === true) return;
@@ -956,8 +961,8 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         invalidationCommand,
       );
     await Promise.all([
-      requireBlockedBy(owner, workerPid, ownerPid),
-      requireBlockedBy(owner, racingWorkerPid, ownerPid),
+      requireTransitivelyBlockedBy(owner, workerPid, ownerPid),
+      requireTransitivelyBlockedBy(owner, racingWorkerPid, ownerPid),
     ]);
     await owner.query("commit");
     transactionOpen = false;
