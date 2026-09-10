@@ -5,7 +5,9 @@ import { InngestTestEngine } from "@inngest/test";
 import { Inngest } from "inngest";
 import { Client, types as pgTypes } from "pg";
 
+import { parseHardBounceEvidenceResult } from "@provena/application";
 import {
+  createContactInvalidationRepository,
   createEnrollmentControlRepository,
   createSendingReplyRepository,
   createSendingWebhookRepository,
@@ -50,15 +52,43 @@ function executor(client: Client): SendingWebhookQueryExecutor {
   };
 }
 
-type MatchedReplyFixture = Readonly<{
+async function backendPid(client: Client): Promise<number> {
+  const result = await client.query<{ pid: number }>(
+    "select pg_backend_pid() as pid",
+  );
+  const value = result.rows[0]?.pid;
+  if (value === undefined) fail();
+  return value;
+}
+
+async function requireBlockedBy(
+  observer: Client,
+  blockedPid: number,
+  blockerPid: number,
+): Promise<void> {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const result = await observer.query<{ blocked: boolean }>(
+      "select $2::integer = any(pg_blocking_pids($1::integer)) as blocked",
+      [blockedPid, blockerPid],
+    );
+    if (result.rows[0]?.blocked === true) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  fail();
+}
+
+type MatchedWebhookFixture = Readonly<{
   authUserId: string;
   campaignId: string;
   campaignVersionId: string;
+  campaignStepId: string;
+  campaignFollowupStepId: string;
   candidacyId: string;
   candidateEventId: string;
   companyId: string;
   contactMethodId: string;
   enrollmentId: string;
+  executionId: string;
   externalCampaignId: string;
   inboxId: string;
   leadEmail: string;
@@ -73,18 +103,21 @@ type MatchedReplyFixture = Readonly<{
   sendingDomainId: string;
 }>;
 
-function matchedReplyFixture(): MatchedReplyFixture {
+function matchedWebhookFixture(): MatchedWebhookFixture {
   const id = () => randomUUID();
   const suffix = id();
   return Object.freeze({
     authUserId: id(),
     campaignId: id(),
     campaignVersionId: id(),
+    campaignStepId: id(),
+    campaignFollowupStepId: id(),
     candidacyId: id(),
     candidateEventId: id(),
     companyId: id(),
     contactMethodId: id(),
     enrollmentId: id(),
+    executionId: id(),
     externalCampaignId: id(),
     inboxId: id(),
     leadEmail: `candidate-${suffix}@example.invalid`,
@@ -100,10 +133,10 @@ function matchedReplyFixture(): MatchedReplyFixture {
   });
 }
 
-async function insertMatchedReplyFixture(
+async function insertMatchedWebhookFixture(
   owner: Client,
   connectionId: string,
-  input: MatchedReplyFixture,
+  input: MatchedWebhookFixture,
 ): Promise<void> {
   await owner.query("begin");
   try {
@@ -150,6 +183,17 @@ async function insertMatchedReplyFixture(
     await owner.query(
       "update app.campaigns set current_version_id=$2 where id=$1",
       [input.campaignId, input.campaignVersionId],
+    );
+    await owner.query(
+      `insert into app.campaign_steps(id,campaign_version_id,position,day_offset,
+        subject_template,body_template,template_variables_json)
+       values($1,$3,1,0,'Synthetic subject','<p>Synthetic opening.</p>','[]'),
+         ($2,$3,2,3,null,'<p>Synthetic follow-up.</p>','[]')`,
+      [
+        input.campaignStepId,
+        input.campaignFollowupStepId,
+        input.campaignVersionId,
+      ],
     );
     await owner.query("insert into app.people(id,full_name) values($1,$2)", [
       input.personId,
@@ -288,6 +332,20 @@ async function insertMatchedReplyFixture(
         `lead-${input.enrollmentId}`,
       ],
     );
+    await owner.query(
+      `insert into app.sequence_step_executions(id,sequence_enrollment_id,
+        campaign_version_id,provider_connection_id,channel,candidacy_id,
+        campaign_step_id,status,scheduled_for,attempt_number)
+       values($1,$2,$3,$4,'email',$5,$6,'scheduled',now(),1)`,
+      [
+        input.executionId,
+        input.enrollmentId,
+        input.campaignVersionId,
+        connectionId,
+        input.candidacyId,
+        input.campaignStepId,
+      ],
+    );
     await owner.query("commit");
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
@@ -398,10 +456,12 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
   const publicId = randomUUID();
   const correlationId = randomUUID();
   const matchedCorrelationId = randomUUID();
+  const bounceCorrelationId = randomUUID();
   const matchedExternalMessageId = "matched-message-" + randomUUID();
   const externalMessageId = "unmatched-message-" + randomUUID();
   const externalThreadId = "unmatched-thread-" + randomUUID();
-  const matched = matchedReplyFixture();
+  const matched = matchedWebhookFixture();
+  const bounced = matchedWebhookFixture();
   const secret = "local-webhook-" + randomUUID();
   const owner = new Client({
     application_name: "provena_sending_webhook_integration_owner",
@@ -421,8 +481,15 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           : pgTypes.getTypeParser(oid, format),
     },
   });
+  const racingWorker = new Client({
+    application_name: "provena_ce10_invalidation_race",
+    connectionString: localWorkerDatabaseUrl,
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 30_000,
+  });
   let connected = false;
   let workerConnected = false;
+  let racingWorkerConnected = false;
   let transactionOpen = false;
   try {
     const topology = await verifyLocalSupabaseTopology(
@@ -433,6 +500,8 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     connected = true;
     await worker.connect();
     workerConnected = true;
+    await racingWorker.connect();
+    racingWorkerConnected = true;
     await owner.query("begin");
     transactionOpen = true;
     await owner.query("set constraints all deferred");
@@ -451,11 +520,13 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     );
     await owner.query("commit");
     transactionOpen = false;
-    await insertMatchedReplyFixture(owner, connectionId, matched);
+    await insertMatchedWebhookFixture(owner, connectionId, matched);
+    await insertMatchedWebhookFixture(owner, connectionId, bounced);
 
     const query = executor(worker);
     const repository = createSendingWebhookRepository(query);
     const replyRepository = createSendingReplyRepository(query);
+    const invalidationRepository = createContactInvalidationRepository(query);
     let requestCorrelationId = correlationId;
     const handler = createInstantlyWebhookHandler({
       createStore: () => ({
@@ -519,9 +590,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     const database = {
       ...repository,
       ...replyRepository,
-      invalidateContactMethodForBounce: async () => ({
-        outcome: "unavailable" as const,
-      }),
+      ...invalidationRepository,
       raise: async () => {
         throw new Error("unexpected_operator_alert");
       },
@@ -731,6 +800,288 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       "released",
     );
 
+    requestCorrelationId = bounceCorrelationId;
+    const bounceResponse = await handler(
+      new Request("http://127.0.0.1/webhook", {
+        body: JSON.stringify({
+          campaign_id: bounced.externalCampaignId,
+          email_account: bounced.mailboxAddress,
+          event_type: "email_bounced",
+          lead_email: bounced.leadEmail,
+          provena_enrollment_id: bounced.enrollmentId,
+          step: 1,
+          timestamp: "2026-09-09T12:10:00Z",
+          workspace: "m12-workspace",
+        }),
+        headers: { Authorization: "Bearer " + secret },
+        method: "POST",
+      }),
+      publicId,
+    );
+    assert.equal(bounceResponse.status, 202);
+    const bounceAccepted = await owner.query<{
+      data: Record<string, unknown>;
+      inbox_id: string;
+    }>(
+      `select inbox.id::text as inbox_id,event.payload_json as data
+       from app.webhook_inbox as inbox
+       join app.outbox_events as event
+         on event.aggregate_type='webhook_inbox' and event.aggregate_id=inbox.id
+       where inbox.provider_connection_id=$1::uuid
+         and inbox.correlation_id=$2::uuid`,
+      [connectionId, bounceCorrelationId],
+    );
+    assert.equal(bounceAccepted.rows.length, 1);
+
+    let interruptedInvalidationCalls = 0;
+    const interruptedDatabase = {
+      ...database,
+      invalidateContactMethodForBounce: async () => {
+        interruptedInvalidationCalls += 1;
+        throw new Error("synthetic_ce10_interruption_before_invalidation");
+      },
+    } as ProcessWebhookInboxDatabase;
+    const interruptedResult = await new InngestTestEngine({
+      function: createProcessWebhookInbox(
+        inngest(),
+        interruptedDatabase,
+        {
+          claimToken: () => randomUUID(),
+          now: () => new Date("2026-09-09T12:10:01Z"),
+        },
+        { record: (fields) => telemetry.push(fields) },
+      ),
+    }).execute({
+      events: [
+        {
+          data: bounceAccepted.rows[0]!.data,
+          name: "provena/webhook.process.requested.v1",
+        },
+      ],
+    });
+    assert.equal(interruptedResult.error, undefined);
+    assert.deepEqual(interruptedResult.result, {
+      applied: 0,
+      claimLost: 0,
+      deadLettered: 0,
+      informational: 0,
+      pendingConsumer: 0,
+      retried: 1,
+      unknown: 0,
+      unmatched: 0,
+    });
+    assert.equal(interruptedInvalidationCalls, 1);
+
+    const interruptedState = await owner.query<{
+      application_count: string;
+      application_state: string;
+      contact_status: string;
+      delivery_count: string;
+      inbox_status: string;
+      membership_status: string;
+      observation_id: string;
+    }>(
+      `select inbox.status::text as inbox_status,
+         observation.id::text as observation_id,
+         observation.application_state,
+         contact.verification_status::text as contact_status,
+         membership.status::text as membership_status,
+         (select count(*)::text from app.message_delivery_events as delivery
+          where delivery.sending_observation_id=observation.id) as delivery_count,
+         (select count(*)::text from app.contact_bounce_applications as application
+          where application.contact_method_id=contact.id) as application_count
+       from app.webhook_inbox as inbox
+       join app.sending_observations as observation
+         on observation.webhook_inbox_id=inbox.id
+       join app.contact_methods as contact on contact.id=$2::uuid
+       join app.campaign_memberships as membership on membership.id=$3::uuid
+       where inbox.id=$1::uuid`,
+      [
+        bounceAccepted.rows[0]!.inbox_id,
+        bounced.contactMethodId,
+        bounced.membershipId,
+      ],
+    );
+    assert.deepEqual(interruptedState.rows, [
+      {
+        application_count: "0",
+        application_state: "pending",
+        contact_status: "verified",
+        delivery_count: "1",
+        inbox_status: "pending",
+        membership_status: "email_eligible",
+        observation_id: interruptedState.rows[0]!.observation_id,
+      },
+    ]);
+
+    const evidence = parseHardBounceEvidenceResult(
+      await repository.recordHardBounceEvidence({
+        correlationId: bounceCorrelationId,
+        observationId: interruptedState.rows[0]!.observation_id,
+      }),
+    );
+    if (evidence === null || evidence.outcome !== "duplicate") fail();
+    const invalidationCommand = {
+      campaignMembershipId: evidence.campaignMembershipId,
+      contactMethodId: evidence.contactMethodId,
+      correlationId: bounceCorrelationId,
+      deliveryEventId: evidence.deliveryEventId,
+      observedAt: evidence.observedAt,
+    };
+    const racingInvalidationRepository = createContactInvalidationRepository(
+      executor(racingWorker),
+    );
+    const [ownerPid, workerPid, racingWorkerPid] = await Promise.all([
+      backendPid(owner),
+      backendPid(worker),
+      backendPid(racingWorker),
+    ]);
+    await owner.query("begin");
+    transactionOpen = true;
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "select 1 from app.people where id=$1::uuid for no key update",
+      [bounced.personId],
+    );
+    await owner.query(
+      "select 1 from app.contact_methods where id=$1::uuid for update",
+      [bounced.contactMethodId],
+    );
+    const firstApplicationPromise =
+      invalidationRepository.invalidateContactMethodForBounce(
+        invalidationCommand,
+      );
+    const secondApplicationPromise =
+      racingInvalidationRepository.invalidateContactMethodForBounce(
+        invalidationCommand,
+      );
+    await Promise.all([
+      requireBlockedBy(owner, workerPid, ownerPid),
+      requireBlockedBy(owner, racingWorkerPid, ownerPid),
+    ]);
+    await owner.query("commit");
+    transactionOpen = false;
+    const racedApplications = await Promise.all([
+      firstApplicationPromise,
+      secondApplicationPromise,
+    ]);
+    assert.deepEqual(
+      racedApplications.map((application) => application.outcome),
+      ["invalidated", "invalidated"],
+    );
+    const [firstApplication, secondApplication] = racedApplications;
+    if (
+      firstApplication === undefined ||
+      secondApplication === undefined ||
+      !("applicationId" in firstApplication) ||
+      !("applicationId" in secondApplication)
+    )
+      fail();
+    assert.equal(
+      firstApplication.applicationId,
+      secondApplication.applicationId,
+    );
+    assert.deepEqual(
+      [firstApplication.replayed, secondApplication.replayed].toSorted(),
+      [false, true],
+    );
+    assert.equal(firstApplication.blockedOtherEligibleCount, 0);
+    assert.equal(firstApplication.untouchedEnrolledCount, 0);
+
+    const recoveredResult = await new InngestTestEngine({
+      function: createProcessWebhookInbox(
+        inngest(),
+        database,
+        {
+          claimToken: () => randomUUID(),
+          now: () => new Date("2026-09-09T13:10:01Z"),
+        },
+        { record: (fields) => telemetry.push(fields) },
+      ),
+    }).execute({
+      events: [
+        {
+          data: bounceAccepted.rows[0]!.data,
+          name: "provena/webhook.process.requested.v1",
+        },
+      ],
+    });
+    assert.equal(recoveredResult.error, undefined);
+    assert.deepEqual(recoveredResult.result, {
+      applied: 1,
+      claimLost: 0,
+      deadLettered: 0,
+      informational: 0,
+      pendingConsumer: 0,
+      retried: 0,
+      unknown: 0,
+      unmatched: 0,
+    });
+
+    const recoveredState = await owner.query<{
+      application_count: string;
+      application_state: string;
+      audit_count: string;
+      contact_status: string;
+      delivery_count: string;
+      execution_status: string;
+      inbox_status: string;
+      invalid_reason: string;
+      membership_status: string;
+      selected_contact_method_id: string | null;
+    }>(
+      `select inbox.status::text as inbox_status,
+         observation.application_state,
+         contact.verification_status::text as contact_status,
+         contact.invalid_reason,
+         membership.status::text as membership_status,
+         membership.selected_contact_method_id::text,
+         execution.status::text as execution_status,
+         (select count(*)::text from app.message_delivery_events as delivery
+          where delivery.sending_observation_id=observation.id) as delivery_count,
+         (select count(*)::text from app.contact_bounce_applications as application
+          where application.contact_method_id=contact.id) as application_count,
+         (select count(*)::text from app.audit_events as audit
+          where audit.action='enrichment.contact_invalidated'
+            and audit.resource_id=contact.id) as audit_count
+       from app.webhook_inbox as inbox
+       join app.sending_observations as observation
+         on observation.webhook_inbox_id=inbox.id
+       join app.contact_methods as contact on contact.id=$2::uuid
+       join app.campaign_memberships as membership on membership.id=$3::uuid
+       join app.sequence_step_executions as execution on execution.id=$4::uuid
+       where inbox.id=$1::uuid`,
+      [
+        bounceAccepted.rows[0]!.inbox_id,
+        bounced.contactMethodId,
+        bounced.membershipId,
+        bounced.executionId,
+      ],
+    );
+    assert.deepEqual(recoveredState.rows, [
+      {
+        application_count: "1",
+        application_state: "applied",
+        audit_count: "1",
+        contact_status: "invalid",
+        delivery_count: "1",
+        execution_status: "cancelled",
+        inbox_status: "succeeded",
+        invalid_reason: "hard_bounce",
+        membership_status: "blocked",
+        selected_contact_method_id: null,
+      },
+    ]);
+
+    const replayedApplication =
+      await invalidationRepository.invalidateContactMethodForBounce(
+        invalidationCommand,
+      );
+    assert.deepEqual(replayedApplication, {
+      ...firstApplication,
+      replayed: true,
+    });
+
     await verifyConcurrentConversationBinding(connectionId);
   } finally {
     if (connected && transactionOpen)
@@ -741,8 +1092,12 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         await owner.query("set local session_replication_role='replica'");
         await owner.query("set local role provena_migrator");
         await owner.query(
-          "delete from app.audit_events where member_id=$1::uuid",
-          [matched.memberId],
+          `delete from app.audit_events
+           where member_id=any($1::uuid[]) or resource_id=any($2::uuid[])`,
+          [
+            [matched.memberId, bounced.memberId],
+            [matched.contactMethodId, bounced.contactMethodId],
+          ],
         );
         await owner.query(
           `delete from app.operator_tasks
@@ -812,6 +1167,20 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           [connectionId],
         );
         await owner.query(
+          `delete from app.contact_bounce_applications
+           where contact_method_id=any($1::uuid[])`,
+          [[matched.contactMethodId, bounced.contactMethodId]],
+        );
+        await owner.query(
+          "delete from app.message_delivery_events where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          `delete from app.sequence_step_executions
+           where sequence_enrollment_id=any($1::uuid[])`,
+          [[matched.enrollmentId, bounced.enrollmentId]],
+        );
+        await owner.query(
           `delete from app.message_participants where message_id in (
              select id from app.messages where provider_connection_id=$1::uuid
            )`,
@@ -822,8 +1191,9 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           [connectionId],
         );
         await owner.query(
-          "delete from app.enrollment_conversations where sequence_enrollment_id=$1::uuid",
-          [matched.enrollmentId],
+          `delete from app.enrollment_conversations
+           where sequence_enrollment_id=any($1::uuid[])`,
+          [[matched.enrollmentId, bounced.enrollmentId]],
         );
         await owner.query(
           "delete from app.conversations where provider_connection_id=$1::uuid",
@@ -849,74 +1219,86 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
           [connectionId],
         );
         await owner.query(
-          "delete from app.sending_address_ownership where sequence_enrollment_id=$1::uuid",
-          [matched.enrollmentId],
+          `delete from app.sending_address_ownership
+           where sequence_enrollment_id=any($1::uuid[])`,
+          [[matched.enrollmentId, bounced.enrollmentId]],
         );
         await owner.query(
-          "delete from app.sequence_enrollments where id=$1::uuid",
-          [matched.enrollmentId],
+          "delete from app.sequence_enrollments where id=any($1::uuid[])",
+          [[matched.enrollmentId, bounced.enrollmentId]],
         );
         await owner.query(
-          "delete from app.campaign_memberships where id=$1::uuid",
-          [matched.membershipId],
+          "delete from app.campaign_memberships where id=any($1::uuid[])",
+          [[matched.membershipId, bounced.membershipId]],
         );
         await owner.query(
-          "delete from app.campaign_publication_batches where id=$1::uuid",
-          [matched.publicationId],
+          "delete from app.campaign_publication_batches where id=any($1::uuid[])",
+          [[matched.publicationId, bounced.publicationId]],
         );
         await owner.query(
-          "delete from app.candidate_state_events where id=$1::uuid",
-          [matched.candidateEventId],
-        );
-        await owner.query("delete from app.candidacies where id=$1::uuid", [
-          matched.candidacyId,
-        ]);
-        await owner.query("delete from app.contact_methods where id=$1::uuid", [
-          matched.contactMethodId,
-        ]);
-        await owner.query("delete from app.people where id=$1::uuid", [
-          matched.personId,
-        ]);
-        await owner.query(
-          "delete from app.provider_campaigns where id=$1::uuid",
-          [matched.providerCampaignId],
+          "delete from app.candidate_state_events where id=any($1::uuid[])",
+          [[matched.candidateEventId, bounced.candidateEventId]],
         );
         await owner.query(
-          "delete from app.provider_object_mappings where id=$1::uuid",
-          [matched.providerMappingId],
+          "delete from app.candidacies where id=any($1::uuid[])",
+          [[matched.candidacyId, bounced.candidacyId]],
         );
         await owner.query(
-          "delete from app.campaign_versions where id=$1::uuid",
-          [matched.campaignVersionId],
+          "delete from app.contact_methods where id=any($1::uuid[])",
+          [[matched.contactMethodId, bounced.contactMethodId]],
         );
-        await owner.query("delete from app.campaigns where id=$1::uuid", [
-          matched.campaignId,
+        await owner.query("delete from app.people where id=any($1::uuid[])", [
+          [matched.personId, bounced.personId],
         ]);
-        await owner.query("delete from app.sending_inboxes where id=$1::uuid", [
-          matched.inboxId,
+        await owner.query(
+          "delete from app.provider_campaigns where id=any($1::uuid[])",
+          [[matched.providerCampaignId, bounced.providerCampaignId]],
+        );
+        await owner.query(
+          "delete from app.provider_object_mappings where id=any($1::uuid[])",
+          [[matched.providerMappingId, bounced.providerMappingId]],
+        );
+        await owner.query(
+          "delete from app.campaign_steps where campaign_version_id=any($1::uuid[])",
+          [[matched.campaignVersionId, bounced.campaignVersionId]],
+        );
+        await owner.query(
+          "delete from app.campaign_versions where id=any($1::uuid[])",
+          [[matched.campaignVersionId, bounced.campaignVersionId]],
+        );
+        await owner.query(
+          "delete from app.campaigns where id=any($1::uuid[])",
+          [[matched.campaignId, bounced.campaignId]],
+        );
+        await owner.query(
+          "delete from app.sending_inboxes where id=any($1::uuid[])",
+          [[matched.inboxId, bounced.inboxId]],
+        );
+        await owner.query(
+          "delete from app.sending_domains where id=any($1::uuid[])",
+          [[matched.sendingDomainId, bounced.sendingDomainId]],
+        );
+        await owner.query(
+          "delete from app.strategies where role_id=any($1::uuid[])",
+          [[matched.roleId, bounced.roleId]],
+        );
+        await owner.query("delete from app.roles where id=any($1::uuid[])", [
+          [matched.roleId, bounced.roleId],
         ]);
-        await owner.query("delete from app.sending_domains where id=$1::uuid", [
-          matched.sendingDomainId,
-        ]);
-        await owner.query("delete from app.strategies where role_id=$1::uuid", [
-          matched.roleId,
-        ]);
-        await owner.query("delete from app.roles where id=$1::uuid", [
-          matched.roleId,
-        ]);
-        await owner.query("delete from app.companies where id=$1::uuid", [
-          matched.companyId,
-        ]);
-        await owner.query("delete from app.members where id=$1::uuid", [
-          matched.memberId,
+        await owner.query(
+          "delete from app.companies where id=any($1::uuid[])",
+          [[matched.companyId, bounced.companyId]],
+        );
+        await owner.query("delete from app.members where id=any($1::uuid[])", [
+          [matched.memberId, bounced.memberId],
         ]);
         await owner.query(
           "delete from app.provider_connections where id=$1::uuid",
           [connectionId],
         );
         await owner.query("reset role");
-        await owner.query("delete from auth.users where id=$1::uuid", [
-          matched.authUserId,
+        await owner.query("delete from auth.users where id=any($1::uuid[])", [
+          [matched.authUserId, bounced.authUserId],
         ]);
         await owner.query("commit");
       } catch (error) {
@@ -924,6 +1306,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         throw error;
       }
     }
+    if (racingWorkerConnected) await racingWorker.end();
     if (workerConnected) await worker.end();
     if (connected) await owner.end();
     prepared.session.dispose();
