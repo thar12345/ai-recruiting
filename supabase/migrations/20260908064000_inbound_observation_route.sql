@@ -6,7 +6,7 @@ set search_path = '';
 
 create function private.load_sending_observation_route(p_observation_id uuid)
 returns table (kind text, sequence_enrollment_id uuid)
-language sql stable security definer set search_path = '' as $function$
+language sql volatile security definer set search_path = '' as $function$
   select observation.kind, observation.sequence_enrollment_id
   from app.sending_observations as observation
   where observation.id = p_observation_id;

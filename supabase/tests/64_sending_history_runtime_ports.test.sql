@@ -1,6 +1,6 @@
 -- SND-15/M12.C1: provider-free history discovery and webhook state fencing.
 begin;
-select plan(61);
+select plan(62);
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.s15(n integer) returns uuid language sql immutable as $fn$
@@ -495,6 +495,14 @@ select throws_ok($$select * from private.list_sending_history_resources(
   'Sending history resource input is invalid.','unsupported resource kinds fail closed');
 
 set local role provena_migrator;
+select is((select function_row.provolatile::text
+  from pg_catalog.pg_proc as function_row
+  inner join pg_catalog.pg_namespace as namespace_row
+    on namespace_row.oid = function_row.pronamespace
+  where namespace_row.nspname = 'private'
+    and function_row.proname = 'load_sending_observation_route'
+    and pg_catalog.pg_get_function_identity_arguments(function_row.oid) = 'p_observation_id uuid'),
+  'v','the route reload observes a fact written by record_sending_observation in the same command');
 select is((select minimum_runtime_revision from app.schema_revisions
   where revision='20260908063000'),'20260908022000',
   'the additive correction preserves the database runtime compatibility floor');
