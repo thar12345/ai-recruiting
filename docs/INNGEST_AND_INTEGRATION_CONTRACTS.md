@@ -77,6 +77,13 @@ but cannot create a reviewable projection. The reviewed prompt is inactive and
 `A5_CANDIDATE_SCORING_AI_ENABLED` defaults off; tests inject responses, and no
 provider or Crust endpoint is called by this slice.
 
+After schema parsing, the production scorer appends `; limited evidence.` to
+the reason when a positive criterion is unknown and the model omitted the
+required evidence caveat. This application-owned qualification preserves every
+finding, citation and substantive word; it cannot exceed the sentence budget.
+The same domain and database validators still check all evidence and reasons
+before an evaluation is accepted.
+
 A5-09 registers the strict `provena/sourcing-result.evaluate.requested.v1`
 child event and the evaluator at four total/two per Role with five transport
 retries. The parent reads durable work in pages of at most fifty, reserves a

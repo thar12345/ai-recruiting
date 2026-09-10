@@ -17,6 +17,8 @@ import {
   canonicalStrategyJson,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationOutputTokenMaximum,
+  type SourcingEvaluationInput,
+  type SourcingEvaluationModelOutput,
 } from "@provena/domain";
 import OpenAI from "openai";
 import type {
@@ -181,6 +183,38 @@ function reviewedRequest(request: CandidateScoringRequest): boolean {
   );
 }
 
+/** Unknown positive findings require an application-owned evidence caveat. */
+function withLimitedEvidenceCaveat(
+  input: SourcingEvaluationInput,
+  output: SourcingEvaluationModelOutput,
+): SourcingEvaluationModelOutput {
+  const positiveIds = new Set(
+    input.criteria
+      .filter((criterion) => criterion.effect === "positive")
+      .map((criterion) => criterion.id),
+  );
+  if (
+    !output.assessments.some(
+      (assessment) =>
+        positiveIds.has(assessment.criterionId) &&
+        assessment.outcome === "unknown",
+    ) ||
+    /(?:insufficient|limited) evidence|manual review/iu.test(output.reason.text)
+  )
+    return output;
+
+  // Preserve every finding, citation and substantive word. The ordinary schema
+  // and domain checks still decide acceptance, including the sentence budget.
+  const normalized = sourcingEvaluationModelOutputSchema.safeParse({
+    ...output,
+    reason: {
+      ...output.reason,
+      text: `${output.reason.text.replace(/[.!?]$/u, "")}; limited evidence.`,
+    },
+  });
+  return normalized.success ? normalized.data : output;
+}
+
 /** Build the A5 scorer around an injected Responses sender. */
 export function createOpenAICandidateScorerFromSender(
   sender: OpenAICandidateScoringResponseSender,
@@ -246,7 +280,12 @@ export function createOpenAICandidateScorerFromSender(
         ...metadata,
         dispatched: true as const,
         outcome: "succeeded" as const,
-        output: parsed.data,
+        output: withLimitedEvidenceCaveat(
+          sourcingEvaluationInputSchema.parse(
+            JSON.parse(request.inputCanonicalJson),
+          ),
+          parsed.data,
+        ),
       });
     },
   });
