@@ -9,12 +9,19 @@ set search_path = '';
 alter table app.sending_inboxes
   add column halt_rate numeric(12,8),
   add column halt_window_sent_count integer,
+  add column halt_evidence_hash text,
+  add column health_acknowledged_evidence_hash text,
   add column halt_resumed_by_member_id uuid references app.members(id)
     on delete restrict,
   add constraint sending_inboxes_halt_measurement_check check ((
-    (halt_rate is null and halt_window_sent_count is null)
+    (halt_rate is null and halt_window_sent_count is null and halt_evidence_hash is null)
     or (halted_at is not null and halt_reason in ('bounce_rate','complaint_rate')
-      and halt_rate between 0 and 1 and halt_window_sent_count >= 0)
+      and halt_rate between 0 and 1 and halt_window_sent_count >= 0
+      and halt_evidence_hash ~ '^[a-f0-9]{64}$')
+  ) is true),
+  add constraint sending_inboxes_health_acknowledgement_hash_check check ((
+    health_acknowledged_evidence_hash is null
+    or health_acknowledged_evidence_hash ~ '^[a-f0-9]{64}$'
   ) is true);
 
 -- A confirmed terminal Member Stop completes the membership too. The M11
@@ -35,13 +42,45 @@ $function$;
 
 create function private.list_mailboxes_for_health_evaluation(p_limit integer)
 returns table(sending_inbox_id uuid)
-language plpgsql stable security definer set search_path = '' as $function$
+language plpgsql volatile security definer set search_path = '' as $function$
+declare connection_id uuid; cursor_row app.integration_sync_cursors%rowtype;
+  after_id uuid; last_id uuid; selected_ids uuid[];
 begin
   if p_limit is null or p_limit<1 or p_limit>200 then
     raise exception using errcode='22023',message='Mailbox health batch size is invalid.';
   end if;
-  return query select inbox.id from app.sending_inboxes inbox
-  where inbox.retired_at is null order by inbox.id limit p_limit;
+  select connection.id into connection_id from app.provider_connections connection
+  where connection.provider='instantly' and connection.scope_type='global'
+    and connection.scope_key='global' and connection.company_id is null
+    and connection.revoked_at is null
+  order by connection.created_at,connection.id limit 1;
+  if connection_id is null then return; end if;
+  insert into app.integration_sync_cursors(provider_connection_id,resource_type,cursor_json)
+  values(connection_id,'mailbox_health_evaluation_v1','{}'::jsonb)
+  on conflict(provider_connection_id,resource_type) do nothing;
+  select * into cursor_row from app.integration_sync_cursors cursor_value
+  where cursor_value.provider_connection_id=connection_id
+    and cursor_value.resource_type='mailbox_health_evaluation_v1' for update;
+  begin after_id:=nullif(cursor_row.cursor_json->>'afterSendingInboxId','')::uuid;
+  exception when others then after_id:=null; end;
+  select pg_catalog.array_agg(candidate.id order by candidate.ordinal),
+    (pg_catalog.array_agg(candidate.id order by candidate.ordinal desc))[1]
+    into selected_ids,last_id from (select inbox.id,
+      pg_catalog.row_number() over(order by
+        case when after_id is null or inbox.id>after_id then 0 else 1 end,inbox.id) ordinal
+      from app.sending_inboxes inbox
+      where inbox.retired_at is null and inbox.halted_at is null
+      order by case when after_id is null or inbox.id>after_id then 0 else 1 end,inbox.id
+      limit p_limit) candidate;
+  if last_id is not null then
+    update app.integration_sync_cursors set cursor_json=pg_catalog.jsonb_build_object(
+      'schemaVersion',1,'afterSendingInboxId',last_id),
+      last_started_at=pg_catalog.transaction_timestamp(),
+      last_succeeded_at=pg_catalog.transaction_timestamp(),last_error_code=null,
+      updated_at=pg_catalog.transaction_timestamp() where id=cursor_row.id;
+  end if;
+  return query select selected from pg_catalog.unnest(coalesce(selected_ids,'{}'::uuid[]))
+    with ordinality as page(selected,ordinal) order by page.ordinal;
 end
 $function$;
 
@@ -54,9 +93,11 @@ create function private.evaluate_mailbox_health(
 )
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare inbox_row app.sending_inboxes%rowtype; policy_row app.sending_policy%rowtype;
-  provider_row app.provider_campaigns%rowtype; current_day date;
+  provider_row app.provider_campaigns%rowtype; campaign_row app.campaigns%rowtype;
+  provider_id_value uuid; campaign_id_value uuid; current_day date;
   day_count integer; complete_count integer; sent_count_value integer;
-  bounced_count_value integer; bounce_rate_value numeric; generation_value bigint;
+  bounced_count_value integer; bounce_rate_value numeric; evidence_hash_value text;
+  generation_value bigint;
   pause_transition_id uuid; enrollment_row record; lead_generation bigint;
   lead_transition_id uuid; held_count integer := 0; stop_count integer := 0;
 begin
@@ -64,8 +105,14 @@ begin
     return pg_catalog.jsonb_build_object('outcome','not_found',
       'sendingInboxId',p_sending_inbox_id);
   end if;
-  select * into inbox_row from app.sending_inboxes
-  where id=p_sending_inbox_id for update;
+  select provider.id,provider.campaign_id into provider_id_value,campaign_id_value
+  from app.provider_campaigns provider where provider.sending_inbox_id=p_sending_inbox_id
+    and provider.retired_at is null order by provider.created_at desc,provider.id desc limit 1;
+  if campaign_id_value is not null then
+    select * into campaign_row from app.campaigns where id=campaign_id_value for update;
+    select * into provider_row from app.provider_campaigns where id=provider_id_value for update;
+  end if;
+  select * into inbox_row from app.sending_inboxes where id=p_sending_inbox_id for update;
   if inbox_row.id is null or inbox_row.retired_at is not null then
     return pg_catalog.jsonb_build_object('outcome','not_found',
       'sendingInboxId',p_sending_inbox_id);
@@ -92,6 +139,11 @@ begin
     return pg_catalog.jsonb_build_object('outcome','evidence_unavailable',
       'sendingInboxId',inbox_row.id);
   end if;
+  select pg_catalog.encode(extensions.digest(pg_catalog.jsonb_agg(
+    pg_catalog.jsonb_build_array(ledger.policy_day,ledger.sent_count,ledger.bounced_count)
+    order by ledger.policy_day)::text,'sha256'),'hex') into evidence_hash_value
+  from app.mailbox_send_ledger ledger where ledger.sending_inbox_id=inbox_row.id
+    and ledger.policy_day between current_day-6 and current_day;
   bounce_rate_value:=case when sent_count_value=0 then 0
     else bounced_count_value::numeric/sent_count_value end;
   if sent_count_value<policy_row.rate_minimum_sends
@@ -99,31 +151,32 @@ begin
     return pg_catalog.jsonb_build_object('outcome','healthy','sendingInboxId',inbox_row.id,
       'sentCount',sent_count_value,'bounceRate',bounce_rate_value);
   end if;
-  select provider.* into provider_row from app.provider_campaigns provider
-  where provider.sending_inbox_id=inbox_row.id and provider.retired_at is null
-  order by provider.created_at desc,provider.id desc limit 1 for update;
-  if provider_row.id is null then
-    return pg_catalog.jsonb_build_object('outcome','provider_campaign_unavailable',
-      'sendingInboxId',inbox_row.id);
+  if evidence_hash_value=inbox_row.health_acknowledged_evidence_hash then
+    return pg_catalog.jsonb_build_object('outcome','healthy','sendingInboxId',inbox_row.id,
+      'sentCount',sent_count_value,'bounceRate',bounce_rate_value,
+      'reason','member_acknowledged_evidence');
   end if;
-
-  generation_value:=provider_row.desired_generation+1;
-  update app.provider_campaigns set desired_generation=generation_value,
-    desired_state='paused',lock_version=lock_version+1,updated_at=p_now
-  where id=provider_row.id;
-  insert into app.provider_campaign_transitions(provider_campaign_id,campaign_id,
-    role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json)
-  values(provider_row.id,provider_row.campaign_id,provider_row.role_id,
-    provider_row.company_id,'halt','pause','pending',generation_value,
-    pg_catalog.encode(extensions.digest('mailbox_health|'||provider_row.id::text||'|'||
-      generation_value::text,'sha256'),'hex'),
-    pg_catalog.jsonb_build_object('schemaVersion',1,'targetState','paused',
-      'cause','mailbox_health','sendingInboxId',inbox_row.id,
-      'desiredGeneration',generation_value)) returning id into pause_transition_id;
 
   update app.sending_inboxes set halted_at=p_now,halt_reason='bounce_rate',
     halt_rate=bounce_rate_value,halt_window_sent_count=sent_count_value,
-    halt_resumed_by_member_id=null,updated_at=p_now where id=inbox_row.id;
+    halt_evidence_hash=evidence_hash_value,halt_resumed_by_member_id=null,
+    updated_at=p_now where id=inbox_row.id;
+
+  if provider_row.id is not null and campaign_row.status='launched' then
+    generation_value:=provider_row.desired_generation+1;
+    update app.provider_campaigns set desired_generation=generation_value,
+      desired_state='paused',lock_version=lock_version+1,updated_at=p_now
+    where id=provider_row.id;
+    insert into app.provider_campaign_transitions(provider_campaign_id,campaign_id,
+      role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json)
+    values(provider_row.id,provider_row.campaign_id,provider_row.role_id,
+      provider_row.company_id,'halt','pause','pending',generation_value,
+      pg_catalog.encode(extensions.digest('mailbox_health|'||provider_row.id::text||'|'||
+        generation_value::text,'sha256'),'hex'),
+      pg_catalog.jsonb_build_object('schemaVersion',1,'targetState','paused',
+        'cause','mailbox_health','sendingInboxId',inbox_row.id,
+        'desiredGeneration',generation_value)) returning id into pause_transition_id;
+  end if;
 
   for enrollment_row in select enrollment.*,membership.campaign_id,campaign.role_id,
       campaign.company_id
@@ -135,7 +188,8 @@ begin
     order by enrollment.created_at,enrollment.id for update of enrollment
   loop
     lead_transition_id:=null;
-    if enrollment_row.status in ('pending','active') and not exists(select 1
+    if provider_row.id is not null
+      and enrollment_row.status in ('pending','active') and not exists(select 1
       from app.enrollment_control_transitions control
       where control.sequence_enrollment_id=enrollment_row.id
         and control.state not in ('done','failed','superseded')) then
@@ -157,6 +211,10 @@ begin
       where id=enrollment_row.id;
       perform private.append_enrollment_control_event(lead_transition_id,
         pg_catalog.gen_random_uuid());
+      stop_count:=stop_count+1;
+    elsif enrollment_row.status in ('pending','active') then
+      update app.sequence_enrollments set status='paused',paused_at=coalesce(paused_at,p_now),
+        updated_at=p_now where id=enrollment_row.id;
       stop_count:=stop_count+1;
     end if;
     insert into app.enrollment_holds(sequence_enrollment_id,company_id,
@@ -510,11 +568,21 @@ begin
     ) other_role on true
     left join lateral (
       select exists(select 1 from app.provider_campaigns provider
+        join app.provider_connections connection
+          on connection.id=provider.provider_connection_id
         where provider.campaign_id=campaign_row.id
           and provider.sending_inbox_id=inbox.id and provider.retired_at is null
-          and provider.desired_state='active' and provider.observed_state='active')
+          and provider.desired_state='active' and provider.observed_state='active'
+          and connection.provider='instantly' and connection.scope_type='global'
+          and connection.scope_key='global' and connection.company_id is null
+          and connection.status='connected' and connection.connected_at is not null
+          and connection.last_health_check_at is not null
+          and connection.last_error_code is null and connection.revoked_at is null)
         and inbox.retired_at is null and inbox.warmup_enabled
         and inbox.warmup_status='ready' and inbox.health_status='healthy'
+        and private.inbox_warmup_is_ready(inbox.warmup_started_at,
+          inbox.warmup_health_score,(select minimum_warmup_hours from app.sending_policy where id),
+          (select minimum_health_score from app.sending_policy where id),observed_at_value)
         and inbox.halted_at is null and pg_catalog.btrim(inbox.first_name)<>''
         as releasable
     ) mailbox on true
@@ -523,12 +591,23 @@ begin
         and candidate.warmup_enabled and candidate.warmup_status='ready'
         and candidate.health_status='healthy' and candidate.halted_at is null
         and pg_catalog.btrim(candidate.first_name)<>''
+        and private.inbox_warmup_is_ready(candidate.warmup_started_at,
+          candidate.warmup_health_score,(select minimum_warmup_hours from app.sending_policy where id),
+          (select minimum_health_score from app.sending_policy where id),observed_at_value)
         and exists(select 1 from app.provider_campaigns provider
+          join app.provider_connections connection
+            on connection.id=provider.provider_connection_id
           where provider.campaign_id=campaign_row.id
             and provider.sending_inbox_id=candidate.id
             and provider.retired_at is null
             and provider.desired_state='active'
-            and provider.observed_state='active')) as any_releasable
+            and provider.observed_state='active'
+            and connection.provider='instantly' and connection.scope_type='global'
+            and connection.scope_key='global' and connection.company_id is null
+            and connection.status='connected' and connection.connected_at is not null
+            and connection.last_health_check_at is not null
+            and connection.last_error_code is null and connection.revoked_at is null))
+        as any_releasable
       from app.sending_domains domain
       join app.sending_inboxes candidate on candidate.sending_domain_id=domain.id
       where domain.role_id=role_id_value and domain.retired_at is null
@@ -702,6 +781,9 @@ declare
   enrollment_row record;
   open_control app.enrollment_control_transitions%rowtype;
   provider_campaign_id_value uuid;
+  campaign_id_value uuid; inbox_id_value uuid;
+  campaign_locked app.campaigns%rowtype; provider_locked app.provider_campaigns%rowtype;
+  inbox_locked app.sending_inboxes%rowtype;
   transition_id_value uuid;
   generation_value bigint;
 begin
@@ -714,6 +796,20 @@ begin
     return pg_catalog.jsonb_build_object('outcome','not_found');
   end if;
 
+  select membership.campaign_id,enrollment.sending_inbox_id
+    into campaign_id_value,inbox_id_value
+  from app.sequence_enrollments enrollment join app.campaign_memberships membership
+    on membership.id=enrollment.campaign_membership_id where enrollment.id=p_enrollment_id;
+  if campaign_id_value is not null then
+    select * into campaign_locked from app.campaigns where id=campaign_id_value for update;
+    select provider.* into provider_locked from app.provider_campaigns provider
+    where provider.campaign_id=campaign_id_value and provider.sending_inbox_id=inbox_id_value
+    order by (provider.retired_at is null) desc,provider.retired_at desc,provider.id
+    limit 1 for update;
+  end if;
+  if inbox_id_value is not null then
+    select * into inbox_locked from app.sending_inboxes where id=inbox_id_value for update;
+  end if;
   select enrollment.id,enrollment.status,enrollment.sending_inbox_id,
     enrollment.contact_method_id,enrollment.person_id,
     enrollment.campaign_membership_id,membership.campaign_id,campaign.role_id,
@@ -754,12 +850,7 @@ begin
     where id=open_control.id;
   end if;
 
-  select provider_campaign.id into provider_campaign_id_value
-  from app.provider_campaigns provider_campaign
-  where provider_campaign.campaign_id=enrollment_row.campaign_id
-    and provider_campaign.sending_inbox_id=enrollment_row.sending_inbox_id
-  order by (provider_campaign.retired_at is null) desc,
-    provider_campaign.retired_at desc,provider_campaign.id limit 1;
+  provider_campaign_id_value:=provider_locked.id;
   if provider_campaign_id_value is null then
     return pg_catalog.jsonb_build_object('outcome','not_stoppable');
   end if;
@@ -808,6 +899,7 @@ create function private.resume_enrollment(
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare enrollment_row record; inbox_row app.sending_inboxes%rowtype;
   campaign_row app.campaigns%rowtype; provider_row app.provider_campaigns%rowtype;
+  campaign_id_value uuid; inbox_id_value uuid; provider_id_value uuid;
   policy_row record; hold_row app.enrollment_holds%rowtype;
   transition_id_value uuid; generation_value bigint;
 begin
@@ -816,6 +908,22 @@ begin
     and actor.status='active'::app.member_status)
     or p_enrollment_id is null or p_correlation_id is null then
     return pg_catalog.jsonb_build_object('outcome','not_found');
+  end if;
+  select membership.campaign_id,enrollment.sending_inbox_id
+    into campaign_id_value,inbox_id_value
+  from app.sequence_enrollments enrollment join app.campaign_memberships membership
+    on membership.id=enrollment.campaign_membership_id where enrollment.id=p_enrollment_id;
+  if campaign_id_value is not null then
+    select provider.id into provider_id_value from app.provider_campaigns provider
+    where provider.campaign_id=campaign_id_value and provider.sending_inbox_id=inbox_id_value
+      and provider.retired_at is null order by provider.id limit 1;
+    select * into campaign_row from app.campaigns where id=campaign_id_value for update;
+    if provider_id_value is not null then
+      select * into provider_row from app.provider_campaigns where id=provider_id_value for update;
+    end if;
+  end if;
+  if inbox_id_value is not null then
+    select * into inbox_row from app.sending_inboxes where id=inbox_id_value for update;
   end if;
   select enrollment.*,membership.campaign_id into enrollment_row
   from app.sequence_enrollments enrollment join app.campaign_memberships membership
@@ -826,7 +934,6 @@ begin
     where reassigned_from_enrollment_id=enrollment_row.id) then
     return pg_catalog.jsonb_build_object('outcome','not_paused');
   end if;
-  select * into campaign_row from app.campaigns where id=enrollment_row.campaign_id;
   if campaign_row.status<>'launched' then
     return pg_catalog.jsonb_build_object('outcome','held');
   end if;
@@ -837,12 +944,7 @@ begin
       and cleared_at is null and cause<>hold_row.cause) then
     return pg_catalog.jsonb_build_object('outcome','held');
   end if;
-  select * into inbox_row from app.sending_inboxes where id=enrollment_row.sending_inbox_id
-    for update;
   select * into policy_row from private.current_sending_policy();
-  select * into provider_row from app.provider_campaigns
-    where campaign_id=enrollment_row.campaign_id and sending_inbox_id=inbox_row.id
-      and retired_at is null order by id limit 1 for update;
   if inbox_row.id is null or inbox_row.retired_at is not null or inbox_row.halted_at is not null
     or not inbox_row.warmup_enabled or inbox_row.warmup_status<>'ready'
     or not private.inbox_warmup_is_ready(inbox_row.warmup_started_at,
@@ -891,6 +993,8 @@ create function private.reassign_enrollment(
 )
 returns jsonb language plpgsql stable security definer set search_path = '' as $function$
 declare enrollment_row app.sequence_enrollments%rowtype;
+  campaign_row app.campaigns%rowtype; target_row app.sending_inboxes%rowtype;
+  target_domain app.sending_domains%rowtype; policy_row app.sending_policy%rowtype;
 begin
   if not exists(select 1 from app.members actor where actor.id=p_actor_member_id
     and actor.auth_user_id=p_actor_auth_user_id and actor.status='active'::app.member_status)
@@ -908,6 +1012,39 @@ begin
   if p_acknowledged is not true then
     return pg_catalog.jsonb_build_object('outcome','acknowledgement_required');
   end if;
+  select campaign.* into campaign_row from app.campaign_memberships membership
+  join app.campaigns campaign on campaign.id=membership.campaign_id
+  where membership.id=enrollment_row.campaign_membership_id;
+  select * into target_row from app.sending_inboxes where id=p_target_inbox_id;
+  if target_row.id is not null then
+    select * into target_domain from app.sending_domains
+    where id=target_row.sending_domain_id;
+  end if;
+  select * into policy_row from app.sending_policy where id;
+  if target_row.id is null or target_row.id=enrollment_row.sending_inbox_id
+    or target_row.retired_at is not null or target_domain.retired_at is not null
+    or target_domain.role_id is distinct from campaign_row.role_id
+    or target_domain.company_id is distinct from campaign_row.company_id
+    or not target_row.warmup_enabled or target_row.warmup_status<>'ready'
+    or target_row.health_status<>'healthy' or target_row.halted_at is not null
+    or nullif(pg_catalog.btrim(target_row.first_name),'') is null
+    or policy_row.id is not true
+    or not private.inbox_warmup_is_ready(target_row.warmup_started_at,
+      target_row.warmup_health_score,policy_row.minimum_warmup_hours,
+      policy_row.minimum_health_score,pg_catalog.transaction_timestamp())
+    or not exists(select 1 from app.provider_campaigns provider
+      join app.provider_connections connection
+        on connection.id=provider.provider_connection_id
+      where provider.campaign_id=campaign_row.id
+        and provider.sending_inbox_id=target_row.id and provider.retired_at is null
+        and provider.desired_state='active' and provider.observed_state='active'
+        and connection.provider='instantly' and connection.scope_type='global'
+        and connection.scope_key='global' and connection.company_id is null
+        and connection.status='connected' and connection.connected_at is not null
+        and connection.last_health_check_at is not null
+        and connection.last_error_code is null and connection.revoked_at is null) then
+    return pg_catalog.jsonb_build_object('outcome','mailbox_not_releasable');
+  end if;
   return pg_catalog.jsonb_build_object('outcome','capability_unavailable');
 end
 $function$;
@@ -919,6 +1056,7 @@ create function private.resume_mailbox_sends(
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare inbox_row app.sending_inboxes%rowtype; provider_row app.provider_campaigns%rowtype;
   campaign_row app.campaigns%rowtype; transition_id_value uuid;
+  campaign_id_value uuid; provider_id_value uuid;
   next_generation bigint; waiting_count integer; resume_transition_count integer := 0;
   enrollment_row record; lead_transition_id uuid; lead_generation bigint;
 begin
@@ -927,22 +1065,24 @@ begin
     or p_sending_inbox_id is null or p_correlation_id is null then
     return pg_catalog.jsonb_build_object('outcome','not_found');
   end if;
+  select campaign.id into campaign_id_value from app.sending_inboxes inbox
+  join app.sending_domains domain on domain.id=inbox.sending_domain_id
+  join app.campaigns campaign on campaign.role_id=domain.role_id
+  where inbox.id=p_sending_inbox_id order by campaign.created_at desc,campaign.id desc limit 1;
+  if campaign_id_value is not null then
+    select provider.id into provider_id_value from app.provider_campaigns provider
+    where provider.campaign_id=campaign_id_value
+      and provider.sending_inbox_id=p_sending_inbox_id and provider.retired_at is null
+    order by provider.created_at desc,provider.id desc limit 1;
+    select * into campaign_row from app.campaigns where id=campaign_id_value for update;
+    if provider_id_value is not null then
+      select * into provider_row from app.provider_campaigns where id=provider_id_value for update;
+    end if;
+  end if;
   select * into inbox_row from app.sending_inboxes where id=p_sending_inbox_id for update;
   if inbox_row.id is null then return pg_catalog.jsonb_build_object('outcome','not_found'); end if;
   if inbox_row.halted_at is null or inbox_row.halt_reason not in ('bounce_rate','complaint_rate') then
     return pg_catalog.jsonb_build_object('outcome','not_halted');
-  end if;
-  select campaign.* into campaign_row from app.sending_domains domain
-  join app.campaigns campaign on campaign.role_id=domain.role_id
-  where domain.id=inbox_row.sending_domain_id order by campaign.created_at desc,
-    campaign.id desc limit 1;
-  if campaign_row.id is not null then
-    select * into provider_row from app.provider_campaigns where
-      campaign_id=campaign_row.id and sending_inbox_id=inbox_row.id
-      and retired_at is null order by created_at desc,id desc limit 1 for update;
-  end if;
-  if campaign_row.status='launched' and provider_row.id is null then
-    return pg_catalog.jsonb_build_object('outcome','not_found');
   end if;
   select pg_catalog.count(*)::integer into waiting_count
   from app.enrollment_holds hold join app.sequence_enrollments enrollment
@@ -955,7 +1095,9 @@ begin
     and enrollment.sending_inbox_id=inbox_row.id and hold.cause='mailbox_health'
     and hold.cleared_at is null;
   update app.sending_inboxes set halted_at=null,halt_reason=null,halt_rate=null,
-    halt_window_sent_count=null,halt_resumed_by_member_id=p_actor_member_id
+    halt_window_sent_count=null,
+    health_acknowledged_evidence_hash=inbox_row.halt_evidence_hash,
+    halt_evidence_hash=null,halt_resumed_by_member_id=p_actor_member_id
   where id=inbox_row.id;
   if provider_row.id is not null and campaign_row.status='launched' then
     next_generation:=provider_row.desired_generation+1;
@@ -1022,6 +1164,74 @@ begin
   return pg_catalog.jsonb_build_object('outcome','resume_requested',
     'sendingInboxId',inbox_row.id,'transitionId',transition_id_value,
     'waitingCandidateCount',waiting_count,'resumeTransitionCount',resume_transition_count);
+end
+$function$;
+
+-- If Resume sends acknowledged a health window while the Role was paused, the
+-- campaign-level Resume is the first safe point to append each lead Resume.
+-- Preserve the shipped campaign command as the sole campaign mutation path and
+-- add only the deferred per-enrollment intents after it succeeds.
+alter function private.resume_campaign(uuid,uuid,uuid,bigint,uuid,jsonb,uuid)
+  rename to resume_campaign_pre_m13;
+create function private.resume_campaign(
+  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_campaign_id uuid,
+  p_expected_lock_version bigint,p_expected_version_id uuid,p_review jsonb,
+  p_correlation_id uuid)
+returns table(outcome text,campaign_id uuid,campaign_status app.campaign_status,
+  lock_version bigint,launched_version_id uuid,client_reviewed_version_id uuid)
+language plpgsql volatile security definer set search_path='' as $function$
+declare resumed record; provider_row app.provider_campaigns%rowtype;
+  enrollment_row record; generation_value bigint; transition_id_value uuid;
+begin
+  select * into resumed from private.resume_campaign_pre_m13(p_actor_member_id,
+    p_actor_auth_user_id,p_campaign_id,p_expected_lock_version,p_expected_version_id,
+    p_review,p_correlation_id);
+  if resumed.outcome='resumed' then
+    for provider_row in select provider.* from app.provider_campaigns provider
+      join app.sending_inboxes inbox on inbox.id=provider.sending_inbox_id
+      where provider.campaign_id=p_campaign_id and provider.retired_at is null
+        and inbox.halted_at is null and inbox.halt_resumed_by_member_id is not null
+      order by provider.id for update of provider,inbox
+    loop
+      for enrollment_row in select enrollment.*,membership.person_id,
+          membership.campaign_id
+        from app.sequence_enrollments enrollment
+        join app.campaign_memberships membership
+          on membership.id=enrollment.campaign_membership_id
+        where membership.campaign_id=p_campaign_id
+          and enrollment.sending_inbox_id=provider_row.sending_inbox_id
+          and enrollment.status='paused'
+          and not exists(select 1 from app.enrollment_holds hold
+            where hold.sequence_enrollment_id=enrollment.id and hold.cleared_at is null)
+          and exists(select 1 from app.enrollment_control_transitions prior
+            where prior.sequence_enrollment_id=enrollment.id
+              and prior.kind='stop' and prior.cause='mailbox_health')
+          and not exists(select 1 from app.enrollment_control_transitions pending
+            where pending.sequence_enrollment_id=enrollment.id
+              and pending.kind='resume' and pending.cause='mailbox_health'
+              and pending.state not in ('failed','superseded'))
+        order by enrollment.created_at,enrollment.id for update of enrollment
+      loop
+        select coalesce(pg_catalog.max(control_generation),0)+1 into generation_value
+        from app.enrollment_control_transitions
+        where sequence_enrollment_id=enrollment_row.id;
+        insert into app.enrollment_control_transitions(sequence_enrollment_id,
+          provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
+          person_id,contact_method_id,kind,cause,control_generation,desired_target,
+          request_hash,actor_kind,actor_member_id)
+        values(enrollment_row.id,provider_row.id,p_campaign_id,provider_row.role_id,
+          provider_row.company_id,enrollment_row.campaign_membership_id,
+          enrollment_row.person_id,enrollment_row.contact_method_id,'resume',
+          'mailbox_health',generation_value,'active',pg_catalog.encode(extensions.digest(
+            enrollment_row.id::text||':'||generation_value::text||
+            ':resume:mailbox_health','sha256'),'hex'),'member',p_actor_member_id)
+        returning id into transition_id_value;
+        perform private.append_enrollment_control_event(transition_id_value,p_correlation_id);
+      end loop;
+    end loop;
+  end if;
+  return query select resumed.outcome,resumed.campaign_id,resumed.campaign_status,
+    resumed.lock_version,resumed.launched_version_id,resumed.client_reviewed_version_id;
 end
 $function$;
 
@@ -1157,6 +1367,8 @@ revoke all privileges on function
   private.resume_enrollment(uuid,uuid,uuid,uuid),
   private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
   private.resume_mailbox_sends(uuid,uuid,uuid,uuid),
+  private.resume_campaign(uuid,uuid,uuid,bigint,uuid,jsonb,uuid),
+  private.resume_campaign_pre_m13(uuid,uuid,uuid,bigint,uuid,jsonb,uuid),
   private.load_sending_connection_summary(uuid,uuid,text),
   private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz),
   private.evaluate_mailbox_health(uuid,timestamptz),
@@ -1177,6 +1389,7 @@ grant execute on function
   private.resume_enrollment(uuid,uuid,uuid,uuid),
   private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
   private.resume_mailbox_sends(uuid,uuid,uuid,uuid),
+  private.resume_campaign(uuid,uuid,uuid,bigint,uuid,jsonb,uuid),
   private.load_sending_connection_summary(uuid,uuid,text),
   private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz)
 to provena_web;

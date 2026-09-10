@@ -102,7 +102,8 @@ capabilities return explicit unavailable states. The Roles-home contacted count
 uses the first confirmed email send, while in-sequence counts non-terminal
 enrollments. Publish can compose these reads with its sibling facets on one
 read-only repeatable-read database handle, but final Members-table binding still
-belongs to Publish.
+belongs to Publish. The checked row-action/dialog modules remain an unmounted
+handoff until PUB-11 binds the Members table and SND-17 mounts Outreach controls.
 
 An active Member can request an exact enrollment Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
@@ -112,7 +113,10 @@ health cause, never campaign, reply, suppression or other holds. For a launched
 Role it appends one mailbox-scoped provider resume plus per-enrollment resume
 intent, and an enrollment becomes active only after its exact provider-confirmed
 readback. For a paused Role it clears the health cause without provider
-activation or per-enrollment resume intent. Reassign has a protected refusal
+activation or immediate per-enrollment resume intent; a later successful campaign
+Resume appends the deferred lead-resume intents. Reassign validates its selected
+same-Role target against the canonical warm-up floor and healthy global Instantly
+connection before returning its protected refusal
 contract and accessible dialog, but remains deliberately unavailable: the
 provider's next-unsent-step continuation capability has not been proven, so no
 successor enrollment is created.
@@ -121,8 +125,13 @@ The worker-only mailbox-health evaluator reads exactly seven trailing calendar
 days of complete ledger evidence and applies the stored minimum-send and bounce
 threshold. Crossing the supported threshold stores the measured halt, adds
 mailbox-health holds without replacing other causes, appends the required
-lead-stop intents, and appends a pause intent scoped to that mailbox's provider
-campaign rather than pausing every mailbox on the Role. Complaint counts and
+lead-stop intents when a provider campaign exists, and appends a pause intent
+scoped to that mailbox's provider campaign rather than pausing every mailbox on
+the Role. Provider-campaign absence still persists the local halt, holds, paused
+enrollment truth and operator task. Resume acknowledges the exact seven-day
+evidence hash durably so the same window cannot immediately halt again. The
+bounded evaluator uses a durable fair cursor and excludes halted mailboxes.
+Complaint counts and
 rates remain unavailable, never synthetic zeroes, until an attributable provider
 source is proven. Mailbox and Settings readers surface completeness, stored
 thresholds and halt truth; the connection summary also exposes stored webhook
