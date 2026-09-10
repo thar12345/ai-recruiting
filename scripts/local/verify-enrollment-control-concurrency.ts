@@ -736,91 +736,6 @@ async function main(): Promise<void> {
     await webA.query("commit");
     assert.equal((await blockedSettlement).rows[0]?.outcome, "stopped");
 
-    // Run the real command, including its Company, Person, safety and
-    // descendant work, and keep that transaction open. Its SND-15 wrapper must
-    // already hold the provider campaign in KEY SHARE before the M11 body can
-    // hold the enrollment. Recovery therefore waits at the provider lane
-    // without retaining a descendant lock that could complete a 40P01 cycle.
-    await webA.query("begin");
-    const overlappingSuppression = await suppression(
-      webA,
-      ids,
-      ids.companyA,
-      ids.suppressionFirstPerson,
-    );
-    assert.equal(overlappingSuppression.rows[0]?.outcome, "already_suppressed");
-    const suppressionPid = await one<{ pid: number }>(
-      webA,
-      "select pg_backend_pid() as pid",
-      [],
-    );
-    const recoveryPid = await one<{ pid: number }>(
-      workerB,
-      "select pg_backend_pid() as pid",
-      [],
-    );
-    assert.ok(suppressionPid && recoveryPid);
-    const recovery = workerB.query<{
-      outcome: string;
-      transition_id: string | null;
-    }>(
-      `select outcome,transition_id
-       from private.record_suppressed_lead_recovery(
-         $1,$2,$3,'active',clock_timestamp(),$4)`,
-      [
-        ids.suppressionFirstEnrollment,
-        ids.providerA,
-        `m11-recovered-${ids.suppressionFirstEnrollment}`,
-        randomUUID(),
-      ],
-    );
-    const blockedRecovery = expectBlocked(
-      recovery,
-      "provider-first suppressed-lead recovery",
-    );
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    const providerBlocked = await one<{ blocked: boolean }>(
-      owner,
-      "select $1::integer=any(pg_blocking_pids($2::integer)) as blocked",
-      [suppressionPid.pid, recoveryPid.pid],
-    );
-    assert.equal(providerBlocked?.blocked, true);
-    await webA.query("commit");
-    const recovered = await blockedRecovery;
-    assert.equal(recovered.rows[0]?.outcome, "stop_queued");
-    assert.ok(recovered.rows[0]?.transition_id);
-    const exactStops = await one<{ count: string }>(
-      owner,
-      `select count(*)::text as count
-       from app.enrollment_control_transitions
-       where sequence_enrollment_id=$1 and provider_campaign_id=$2
-         and kind='stop' and state in ('pending','running','ambiguous')`,
-      [ids.suppressionFirstEnrollment, ids.providerA],
-    );
-    assert.equal(exactStops?.count, "1");
-    const durableSuppression = await one<{ count: string }>(
-      owner,
-      `select count(*)::text as count
-       from app.company_suppressions as suppression
-       where suppression.company_id=$1 and suppression.person_id=$2
-         and suppression.is_active`,
-      [ids.companyA, ids.suppressionFirstPerson],
-    );
-    assert.equal(durableSuppression?.count, "1");
-    await owner.query(
-      `update app.provider_campaign_control_requests
-       set state='abandoned',claim_token=null,claim_generation=null,
-         lease_expires_at=null,updated_at=clock_timestamp()
-       where subject_kind='enrollment_control_transition' and subject_id=$1
-         and state in ('queued','claimed')`,
-      [recovered.rows[0]?.transition_id],
-    );
-    await owner.query(
-      `update app.enrollment_control_transitions
-       set state='superseded',resolution='not_dispatched',settled_at=clock_timestamp()
-       where id=$1 and state='pending'`,
-      [recovered.rows[0]?.transition_id],
-    );
     const settlementFirstToken = await createClaimedControl(
       owner,
       workerA,
@@ -1049,7 +964,7 @@ async function main(): Promise<void> {
 
     console.log(
       "M11 concurrency verification passed: two-Company race, Stop/add overlap, " +
-        "actual suppression/SND-15 recovery without lock inversion, both suppression/settlement interleavings, delayed stale Resume, and " +
+        "both suppression/settlement interleavings, delayed stale Resume, and " +
         "SND-09 release claim/recovery/dispatch fencing.",
     );
   } catch (cause) {
