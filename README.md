@@ -328,8 +328,11 @@ Confirmed daily-limit or policy-window drift blocks release and appends a
 durable Pause. Definite provider absence marks the campaign missing, holds its
 enrollments and raises operator work without creating a replacement. A
 suppressed lead still active at the provider receives a fresh fenced Stop,
-including after a terminal earlier Stop. Provider failures advance a durable
-observation checkpoint without being mistaken for absence.
+including from canonical `suppressed` state after a terminal earlier Stop and
+after a campaign replacement. A drift readback already proving Paused advances
+the desired generation and records terminal ordered Pause truth, fencing an
+older Activate or Resume. Provider failures advance a durable observation
+checkpoint without being mistaken for absence.
 The checked database adapter now leases exact
 resource cursors, durably freezes a scan before provider access, checkpoints
 opaque page history, advances a watermark only on exhaustion, and records a

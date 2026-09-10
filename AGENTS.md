@@ -456,8 +456,12 @@ under an open durable suppression hold. Confirmed campaign limit/window drift
 blocks release and appends a fenced Pause. Definite campaign absence marks the
 mapping unusable, pauses and holds matching enrollments, and raises operator
 work without automatic recreation. A provider-active suppressed lead receives
-a fresh fenced Stop even after a terminal earlier transition. Unavailable reads
-advance fair observation checkpoints and are never treated as absence.
+a fresh fenced Stop even from canonical `suppressed` state after a terminal
+earlier transition; an open Stop is reusable only for the exact current provider
+campaign. A drift readback already proving Paused advances the desired
+generation and records terminal ordered Pause truth, fencing any older Activate
+or Resume. Unavailable reads advance fair observation checkpoints and are never
+treated as absence.
 Secret rotation is still inactive: the signed architecture requires a separately
 identified immutable update, while the checked model has no durable secret-version
 identity or rotation command. Do not invent a secret hash as that identity.

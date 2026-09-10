@@ -1,6 +1,6 @@
 -- SND-15: provider-free campaign drift/absence and suppressed-lead recovery.
 begin;
-select plan(28);
+select plan(46);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -122,13 +122,31 @@ insert into app.enrollment_holds(sequence_enrollment_id,company_id,
 insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
   provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
   person_id,contact_method_id,kind,cause,control_generation,desired_target,
-  request_hash,state,resolution,actor_kind,readback_at,observed_scope,
-  observed_lead_state,settled_at) values
+  request_hash,state,actor_kind) values
   (pg_temp.s67(22),pg_temp.s67(21),pg_temp.s67(13),pg_temp.s67(8),pg_temp.s67(4),
    pg_temp.s67(3),pg_temp.s67(20),pg_temp.s67(15),pg_temp.s67(16),'stop',
-   'suppression',1,'stopped',repeat('d',64),'done','confirmed','system',
-   '2026-09-10T07:30:00Z','lead','stopped','2026-09-10T07:30:00Z');
+   'suppression',1,'stopped',repeat('d',64),'pending','system');
+select isnt(private.append_enrollment_control_event(
+  pg_temp.s67(22),pg_temp.s67(29)),null::uuid,
+  'the original Stop has registered provider work');
 reset role;
+
+set local role provena_worker;
+select is((select outcome from private.claim_enrollment_control_request(
+  pg_temp.s67(22),'s67-stop-worker',pg_temp.s67(40),pg_temp.s67(41),300)),
+  'claimed','the original Stop is claimed through the production queue');
+select is(private.mark_enrollment_control_request_dispatched(
+  pg_temp.s67(22),pg_temp.s67(40)),'dispatched',
+  'the original Stop records its real dispatch boundary');
+select is((select outcome from private.record_enrollment_stopped(
+  pg_temp.s67(22),pg_temp.s67(40),1,pg_catalog.jsonb_build_object(
+    'providerCampaignId',pg_temp.s67(13),'scope','lead',
+    'observedAt',pg_catalog.clock_timestamp(),'leadInterestStatus',-1))),
+  'stopped','confirmed lead readback settles the original Stop');
+reset role;
+select is((select status::text from app.sequence_enrollments
+  where id=pg_temp.s67(21)),'suppressed',
+  'real confirmed Stop settlement projects canonical suppressed status');
 
 set local role provena_worker;
 select is((select count(*)::integer from
@@ -174,14 +192,71 @@ reset role;
 select is((select max(control_generation) from app.enrollment_control_transitions
   where sequence_enrollment_id=pg_temp.s67(21)),2::bigint,
   'fresh Stop advances the enrollment control generation');
+select is((select status::text from app.sequence_enrollments
+  where id=pg_temp.s67(21)),'suppressed',
+  'corrective Stop work preserves the canonical suppressed projection');
 select is((select count(*)::integer from app.enrollment_control_transitions
   where sequence_enrollment_id=pg_temp.s67(21) and state='pending'),1,
   'fresh Stop remains durable pending work');
 select is((select count(*)::integer from app.outbox_events
-  where aggregate_type='enrollment_control_transition'),1,
-  'fresh Stop has registered dispatch work');
+  where aggregate_type='enrollment_control_transition'),2,
+  'fresh Stop appends registered dispatch work after the settled first Stop');
 select is((select provider_lead_id from app.sequence_enrollments
   where id=pg_temp.s67(21)),'late-lead','late provider lead identity is retained');
+
+-- A provider-paused drift races an older activation owner. The readback itself
+-- is enough to settle a new ordered Pause truth, but it must first advance the
+-- generation so the older owner can never project current state.
+set local role provena_migrator;
+update app.provider_campaigns set desired_state='active',desired_generation=10,
+  observed_state='active',observed_generation=10,launch_state='live',
+  authorization_state='confirmed',authorization_confirmed_at='2026-09-10T08:30:00Z'
+where id=pg_temp.s67(13);
+update app.provider_campaign_control_requests
+set state='abandoned',claim_token=null,claim_generation=null,
+  lease_expires_at=null,updated_at=pg_catalog.clock_timestamp()
+where provider_campaign_id=pg_temp.s67(13) and state in ('queued','claimed');
+insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,
+  role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json)
+values(pg_temp.s67(24),pg_temp.s67(13),pg_temp.s67(8),pg_temp.s67(4),
+  pg_temp.s67(3),'resume_sends','activate','running',10,repeat('e',64),'{}');
+set local role provena_worker;
+select is((select outcome from private.enqueue_provider_campaign_control(
+  pg_temp.s67(27),pg_temp.s67(13),'provider_campaign_transition',pg_temp.s67(24),
+  'activate',repeat('f',64),10)),'enqueued',
+  'the older activation has durable provider-control work');
+select is((select outcome from private.claim_provider_campaign_control(
+  pg_temp.s67(27),pg_temp.s67(38),pg_temp.s67(39),300)),'claimed',
+  'the older activation is in flight before paused recovery');
+set local role provena_worker;
+select is((select outcome from private.record_provider_campaign_recovery(
+  pg_temp.s67(13),'observed','provider-campaign-67','paused',9,30,
+  '2026-09-10','UTC','09:00','17:00','2026-09-10T12:02:30Z',pg_temp.s67(35))),
+  'drift_paused','paused provider proof still fences drift in ordered state');
+reset role;
+select is((select desired_generation=11 and observed_generation=11
+    and desired_state='paused' and observed_state='paused'
+  from app.provider_campaigns where id=pg_temp.s67(13)),true,
+  'paused readback advances and reconciles the desired generation atomically');
+select is((select launch_state||'/'||authorization_state
+  from app.provider_campaigns where id=pg_temp.s67(13)),'paused/blocked',
+  'paused drift remains release-blocked while retaining provider truth');
+select is((select desired_generation<>(select desired_generation
+    from app.provider_campaigns where id=pg_temp.s67(13))
+  from app.provider_campaign_transitions where id=pg_temp.s67(24)),true,
+  'the in-flight older activation generation cannot settle as current');
+set local role provena_worker;
+select is((select projection from private.settle_provider_campaign_control(
+  pg_temp.s67(27),pg_temp.s67(38),1,pg_temp.s67(39),1,
+  'confirmed','readback','provider-campaign-67')),'evidence_only',
+  'the real older activation settlement is retained as evidence only');
+reset role;
+select is((select count(*)::integer from app.provider_campaign_transitions
+  where provider_campaign_id=pg_temp.s67(13) and kind='pause' and state='done'
+    and inputs_json->>'providerReadback'='paused'
+    and not exists (select 1 from app.outbox_events as event
+      where event.aggregate_id=provider_campaign_transitions.id)),1,
+  'exact paused proof persists a terminal Pause without another HTTP command');
 
 set local role provena_worker;
 select is((select outcome from private.record_provider_campaign_recovery(
@@ -192,10 +267,12 @@ reset role;
 select is((select launch_state from app.provider_campaigns
   where id=pg_temp.s67(13)),'missing','provider campaign is durably missing');
 select is((select status::text from app.sequence_enrollments
-  where id=pg_temp.s67(21)),'paused','missing campaign pauses its enrollment');
+  where id=pg_temp.s67(21)),'suppressed',
+  'missing campaign preserves the stronger canonical suppression hold');
 select is((select count(*)::integer from app.enrollment_holds
   where sequence_enrollment_id=pg_temp.s67(21) and cause='mailbox_unusable'
-    and cleared_at is null),1,'missing campaign adds one unusable hold');
+    and cleared_at is null),0,
+  'missing campaign does not duplicate a stronger terminal suppression hold');
 select is((select count(*)::integer from app.operator_tasks
   where dedupe_key='provider_campaign:missing:'||pg_temp.s67(13)::text),1,
   'missing campaign raises durable operator work');
@@ -203,6 +280,12 @@ select is((select count(*)::integer from app.provider_campaign_transitions
   where provider_campaign_id=pg_temp.s67(13) and kind in ('launch','join')
     and created_at >= '2026-09-10T12:03:00Z'),0,
   'missing campaign is never recreated automatically');
+set local role provena_worker;
+select is((select outcome from private.record_suppressed_lead_recovery(
+  pg_temp.s67(21),pg_temp.s67(13),'late-lead','active',
+  '2026-09-10T12:03:30Z',pg_temp.s67(36))),'stale',
+  'a missing provider campaign rejects late lead recovery under lock');
+reset role;
 
 set local role provena_worker;
 select is((select outcome from private.record_provider_campaign_recovery(
@@ -217,6 +300,33 @@ select is((select count(*)::integer from
   private.list_provider_campaign_recovery_candidates(50)),0,
   'missing campaign leaves the automatic candidate inventory');
 reset role;
+
+-- A replacement provider campaign must not reuse the old campaign's open Stop.
+set local role provena_migrator;
+update app.provider_campaigns set retired_at='2026-09-10T12:05:00Z'
+where id=pg_temp.s67(13);
+insert into app.provider_object_mappings(id,provider_connection_id,object_type,
+  internal_type,internal_id,external_id,metadata_json,first_seen_at) values
+  (pg_temp.s67(26),pg_temp.s67(5),'campaign','provider_campaign',pg_temp.s67(25),
+   'provider-campaign-67-replacement','{}','2026-09-10T12:05:00Z');
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+  provider_connection_id,provider_mapping_id,launch_state,desired_state,
+  desired_generation,observed_generation,observed_state) values
+  (pg_temp.s67(25),pg_temp.s67(8),pg_temp.s67(4),pg_temp.s67(3),pg_temp.s67(7),
+   pg_temp.s67(5),pg_temp.s67(26),'live','active',1,1,'active');
+set local role provena_worker;
+select is((select outcome from private.record_suppressed_lead_recovery(
+  pg_temp.s67(21),pg_temp.s67(25),'late-lead','active',
+  '2026-09-10T12:05:30Z',pg_temp.s67(37))),'stop_queued',
+  'replacement campaign readback queues an exact fresh Stop');
+reset role;
+select is((select state from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.s67(21) and control_generation=2),
+  'superseded','the old campaign Stop cannot mask replacement-campaign safety');
+select is((select provider_campaign_id=pg_temp.s67(25) and state='pending'
+  from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.s67(21) and control_generation=3),true,
+  'the new Stop is fenced to the exact current provider campaign');
 
 select * from finish();
 rollback;

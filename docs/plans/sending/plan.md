@@ -189,6 +189,11 @@ a replacement. It also scans every DB-known lead under a durable suppression
 hold, including rows with no open control, so a late accepted active lead gets a
 fresh fenced Stop. The canonical five-minute worker composes inbound, outbound
 and attribution processors together; configuration absence remains fail closed.
+The scan includes canonical `suppressed` rows after a confirmed Stop. Under the
+provider-campaign lock, missing/retired mappings are refused and an open Stop is
+reused only for the exact current campaign. A drift readback already proving
+Paused still advances the desired generation and records a terminal ordered
+Pause, so an older Activate or Resume cannot project current state.
 SND-16's independently reserved `20260908065000` migration is numerically before
 Publish `070000`, webhook `071000`, and this `072000` correction. Integration
 must retain that timestamp order; this amendment does not renumber or silently

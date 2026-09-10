@@ -10,6 +10,23 @@ set search_path = '';
 -- numerically earlier 065 position; that branch must compose in timestamp
 -- order and is not renumbered by this forward correction.
 
+-- A readback that already proves Paused records a terminal Pause transition
+-- without creating provider work. Ordinary pending Pause transitions retain
+-- the M620 dispatch behavior.
+create or replace function private.enqueue_sending_day_command_event_trigger()
+returns trigger language plpgsql volatile security definer set search_path = '' as $function$
+begin
+  if tg_op='INSERT' and new.kind in ('pause','resume','resume_sends')
+    and new.state='pending' then
+    perform private.enqueue_sending_day_command_event(new.id,null);
+  elsif tg_op='UPDATE' and new.kind in ('launch','join') and new.state='done'
+    and old.state is distinct from new.state then
+    perform private.enqueue_sending_day_command_event(new.id,new.outbox_event_id);
+  end if;
+  return null;
+end
+$function$;
+
 create function private.list_provider_campaign_recovery_candidates(
   p_limit integer
 )
@@ -187,6 +204,8 @@ begin
 
   -- Only a current confirmed authorization defines a limit/window to compare.
   -- Unknown evidence remains unknown; it never becomes permission to release.
+  drifted := campaign_row.desired_state = 'paused'
+    and p_observed_status = 'active';
   if campaign_row.authorization_state = 'confirmed' then
     select ledger.* into ledger_row
     from app.mailbox_send_ledger as ledger
@@ -194,7 +213,7 @@ begin
       and ledger.company_id = campaign_row.company_id
       and ledger.policy_day = campaign_row.authorized_ledger_day;
 
-    drifted := ledger_row.id is null
+    drifted := drifted or ledger_row.id is null
       or p_daily_limit is distinct from campaign_row.confirmed_daily_limit
       or p_daily_max_leads is distinct from 30
       or p_policy_day is distinct from campaign_row.authorized_ledger_day
@@ -226,6 +245,49 @@ begin
     return;
   end if;
 
+  -- Provider proof that the campaign is already Paused still has to fence any
+  -- older Activate/Resume owner. Advance the desired generation under the same
+  -- provider row lock, then retain an exact terminal Pause transition as the
+  -- ordered reconciliation fact. It emits no command event and performs no
+  -- provider effect because the observed state already satisfies the target.
+  if p_observed_status = 'paused' then
+    next_generation := campaign_row.desired_generation + 1;
+    update app.provider_campaigns as campaign
+    set desired_state = 'paused', desired_generation = next_generation,
+      observed_state = 'paused', observed_generation = next_generation,
+      launch_state = 'paused', authorization_state = 'blocked',
+      authorization_confirmed_at = null, lock_version = campaign.lock_version + 1,
+      updated_at = p_now
+    where campaign.id = campaign_row.id;
+
+    insert into app.provider_campaign_transitions (
+      provider_campaign_id, campaign_id, role_id, company_id,
+      kind, step, state, desired_generation, request_hash, inputs_json,
+      settled_at
+    ) values (
+      campaign_row.id, campaign_row.campaign_id, campaign_row.role_id,
+      campaign_row.company_id, 'pause', 'pause', 'done', next_generation,
+      pg_catalog.encode(extensions.digest(
+        'reconcile-paused|' || campaign_row.id::text || '|'
+          || next_generation::text, 'sha256'), 'hex'),
+      pg_catalog.jsonb_build_object(
+        'schemaVersion', 1, 'targetState', 'paused',
+        'desiredGeneration', next_generation,
+        'recoveryReason', 'authorization_drift',
+        'providerReadback', 'paused'
+      ),
+      p_now
+    ) returning id into new_transition_id;
+
+    perform private.raise_operator_task(
+      'sending_attention',
+      'provider_campaign:authorization_drift:' || campaign_row.id::text,
+      'provider_campaign', campaign_row.id, 'provider_campaign_authorization_drift'
+    );
+    return query select 'drift_paused'::text, new_transition_id, 0::integer;
+    return;
+  end if;
+
   update app.provider_campaigns as campaign
   set authorization_state = 'blocked',
     authorization_confirmed_at = null,
@@ -236,10 +298,19 @@ begin
   from app.provider_campaign_transitions as transition
   where transition.provider_campaign_id = campaign_row.id
     and transition.kind = 'pause'
+    and transition.desired_generation = campaign_row.desired_generation
     and transition.state in ('pending', 'running', 'ambiguous')
     and transition.inputs_json ->> 'recoveryReason' = 'authorization_drift'
   order by transition.created_at desc, transition.id desc
   limit 1;
+
+  -- The exact current Pause already owns reconciliation. Preserve its work and
+  -- treat another identical active read as observation, while a terminal or
+  -- older-generation Pause still falls through to fresh fenced work.
+  if new_transition_id is not null then
+    return query select 'observed'::text, null::uuid, 0::integer;
+    return;
+  end if;
 
   -- A stale desired_state alone is not proof that the provider was paused. If
   -- readback is still active, a prior terminal Pause must not suppress fresh
@@ -325,7 +396,9 @@ begin
    and mapping.internal_type = 'provider_campaign'
    and mapping.internal_id = provider_campaign.id
   where enrollment.channel = 'email'
-    and enrollment.status in ('pending', 'active', 'stopping', 'paused')
+    and enrollment.status in (
+      'pending', 'active', 'stopping', 'paused', 'suppressed'
+    )
     and provider_campaign.launch_state <> 'missing'
   order by enrollment.last_reconciled_at asc nulls first,
     enrollment.created_at, enrollment.id
@@ -384,6 +457,8 @@ begin
 
   if enrollment_row.id is null or campaign_row.id is null
     or membership_row.id is null
+    or campaign_row.retired_at is not null
+    or campaign_row.launch_state = 'missing'
     or campaign_row.campaign_id <> membership_row.campaign_id
     or campaign_row.sending_inbox_id <> enrollment_row.sending_inbox_id
     or (enrollment_row.provider_lead_id is not null
@@ -422,7 +497,10 @@ begin
   limit 1
   for update;
 
-  if transition_row.id is not null and transition_row.kind = 'resume' then
+  if transition_row.id is not null and (
+    transition_row.kind = 'resume'
+    or transition_row.provider_campaign_id <> campaign_row.id
+  ) then
     update app.enrollment_control_transitions as transition
     set state = 'superseded',
       resolution = case when transition.dispatched_at is null
@@ -468,7 +546,10 @@ begin
   end if;
 
   update app.sequence_enrollments as enrollment
-  set status = 'stopping'::app.sequence_status,
+  set status = case when enrollment.status = 'suppressed'
+      then 'suppressed'::app.sequence_status
+      else 'stopping'::app.sequence_status
+    end,
     stop_reason = 'suppressed', updated_at = p_now
   where enrollment.id = enrollment_row.id;
 
