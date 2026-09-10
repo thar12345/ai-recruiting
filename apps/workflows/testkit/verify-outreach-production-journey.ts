@@ -59,7 +59,21 @@ type Fixture = Readonly<{
   sendingInboxId: string;
   instantlyConnectionId: string;
   crustConnectionId: string;
+  discoveryCorrelationId: string;
   webhookInboxId: string;
+}>;
+
+type PolicySnapshot = Readonly<{
+  sendTimeZone: string;
+  sendWeekdays: number[];
+  windowStartMinute: number;
+  windowEndMinute: number;
+  updatedAt: Date;
+}>;
+
+type HarnessTime = Readonly<{
+  now: Date;
+  policy: PolicySnapshot;
 }>;
 
 function fixture(): Fixture {
@@ -78,6 +92,7 @@ function fixture(): Fixture {
     sendingInboxId: randomUUID(),
     instantlyConnectionId: randomUUID(),
     crustConnectionId: randomUUID(),
+    discoveryCorrelationId: randomUUID(),
     webhookInboxId: randomUUID(),
   });
 }
@@ -311,7 +326,7 @@ class FakeSendingProvider {
   }
 }
 
-async function seed(owner: Client, f: Fixture) {
+async function seed(owner: Client, f: Fixture): Promise<HarnessTime> {
   await owner.query("reset role");
   await owner.query("begin");
   try {
@@ -320,6 +335,43 @@ async function seed(owner: Client, f: Fixture) {
     ]);
     await owner.query("set local role provena_migrator");
     await owner.query("set constraints all deferred");
+    const observed = await owner.query<{ observed_at: Date }>(
+      "select transaction_timestamp() as observed_at",
+    );
+    const observedAt = observed.rows[0]?.observed_at;
+    assert.ok(observedAt instanceof Date);
+    const utcHour = observedAt.getUTCHours();
+    const offset = 12 - utcHour;
+    const sendTimeZone =
+      offset === 0
+        ? "Etc/UTC"
+        : offset > 0
+          ? `Etc/GMT-${offset}`
+          : `Etc/GMT+${Math.abs(offset)}`;
+    const policies = await owner.query<{
+      sendTimeZone: string;
+      sendWeekdays: number[];
+      windowStartMinute: number;
+      windowEndMinute: number;
+      updatedAt: Date;
+    }>(
+      `select send_time_zone as "sendTimeZone",
+        send_weekdays as "sendWeekdays",
+        window_start_minute as "windowStartMinute",
+        window_end_minute as "windowEndMinute",
+        updated_at as "updatedAt"
+       from app.sending_policy where id`,
+    );
+    assert.equal(policies.rows.length, 1);
+    const policy = policies.rows[0]!;
+    await owner.query(
+      `update app.sending_policy
+          set send_time_zone=$1,send_weekdays='{1,2,3,4,5,6,7}'::smallint[],
+              window_start_minute=0,window_end_minute=1439,
+              updated_at=transaction_timestamp()
+        where id`,
+      [sendTimeZone],
+    );
     await owner.query(
       "insert into app.members(id,auth_user_id,email,display_name) values($1,$2,$3,'SND19 Journey CPL')",
       [f.memberId, f.authId, `snd19-${f.memberId}@example.test`],
@@ -430,6 +482,7 @@ async function seed(owner: Client, f: Fixture) {
     );
     assert.equal(transitioned.rows[0]?.outcome, "transitioned");
     await owner.query("commit");
+    return { now: observedAt, policy };
   } catch (error) {
     await owner.query("rollback");
     throw error;
@@ -500,6 +553,7 @@ async function publicationAndEnrichment(
   web: Database,
   worker: Database,
   f: Fixture,
+  now: Date,
 ) {
   const publication = await web.publishCampaignMembers({
     actorMemberId: f.memberId,
@@ -541,8 +595,8 @@ async function publicationAndEnrichment(
     worker,
     enrichmentDiscovery(),
     steps,
-    randomUUID(),
-    { createProbeToken: randomUUID, now: () => new Date() },
+    f.discoveryCorrelationId,
+    { createProbeToken: randomUUID, now: () => now },
   );
   assert.equal(proof.outcome, "recorded");
   const fanout = await enrichPublication(
@@ -569,7 +623,7 @@ async function publicationAndEnrichment(
       expectedDeliveryOrdinal: event.deliveryOrdinal,
       correlationId: event.correlationId,
     },
-    { now: () => new Date() },
+    { now: () => now },
   );
   assert.equal(enriched.outcome, "settled");
   const state = await owner.query<{ status: string }>(
@@ -586,6 +640,7 @@ async function launchAndRelease(
   worker: Database,
   f: Fixture,
   provider: FakeSendingProvider,
+  now: Date,
 ) {
   const requested = await web.launchCampaign({
     actorMemberId: f.memberId,
@@ -622,27 +677,15 @@ async function launchAndRelease(
       "createCampaign" | "readCampaign" | "listCampaigns"
     >,
     sanitizer,
-    () => new Date(),
+    () => now,
   );
-  let prepared = await new InngestTestEngine({
+  const prepared = await new InngestTestEngine({
     function: launchFunction,
   }).execute({
     events: [
       { name: "provena/provider-campaign.launch.requested.v1", data: envelope },
     ],
   });
-  if (prepared.error !== undefined) {
-    prepared = await new InngestTestEngine({
-      function: launchFunction,
-    }).execute({
-      events: [
-        {
-          name: "provena/provider-campaign.launch.requested.v1",
-          data: envelope,
-        },
-      ],
-    });
-  }
   assert.equal(prepared.error, undefined);
   assert.deepEqual(prepared.result, { outcome: "prepared" });
 
@@ -683,7 +726,7 @@ async function launchAndRelease(
   if (!("copy" in loaded.source) || loaded.safety === null)
     throw new Error(failureMessage);
   const capabilityGate = checkSendingDayControl({
-    now: new Date(),
+    now,
     policy: loaded.source.policy,
     mailboxId: loaded.intent.sendingInboxId,
     providerCampaignId: loaded.intent.providerCampaignId,
@@ -722,7 +765,7 @@ async function launchAndRelease(
       | "readCampaign"
     >,
     sanitizer,
-    now: () => new Date(),
+    now: () => now,
   });
   const summary = await runner.execute({
     attempt: 1,
@@ -747,10 +790,21 @@ async function launchAndRelease(
       leaseSeconds: 60,
     },
     { ownerToken: randomUUID, effectToken: randomUUID, runId: randomUUID },
-    { now: () => new Date() },
+    { now: () => now },
   );
-  assert.equal(released.added, 0);
-  assert.equal(provider.calls.includes("addLeads"), false);
+  assert.deepEqual(released, {
+    batchesRecovered: 0,
+    batchesReleased: 0,
+    campaignsConsidered: 1,
+    daysRenewed: 0,
+    added: 0,
+    ambiguous: 0,
+    refused: 0,
+    retryableFailures: 0,
+    compositionInactive: 0,
+    cancellationsOwed: 0,
+    unavailable: 0,
+  });
   const enrollment = await owner.query<{ count: number }>(
     `select count(*)::integer as count from app.sequence_enrollments enrollment
      join app.campaign_memberships membership on membership.id=enrollment.campaign_membership_id
@@ -786,14 +840,72 @@ async function launchAndRelease(
     enrollments: 0,
     observations: 0,
   });
+  const releaseArtifacts = await owner.query<{
+    batches: number;
+    batchMembers: number;
+    cursors: number;
+    effects: number;
+    outbox: number;
+    transitions: number;
+  }>(
+    `select
+       (select count(*)::integer from app.send_release_batches
+         where role_id=$1) as batches,
+       (select count(*)::integer from app.send_release_batch_members as member
+          join app.send_release_batches as batch on batch.id=member.release_batch_id
+         where batch.role_id=$1) as "batchMembers",
+       (select count(*)::integer from app.integration_sync_cursors
+         where provider_connection_id=$2) as cursors,
+       (select count(*)::integer from app.idempotency_records
+         where scope='provider_effect:instantly'
+           and idempotency_key like 'v1|instantly_leads_add|%') as effects,
+       (select count(*)::integer from app.outbox_events as outbox
+          join app.provider_campaign_transitions as transition
+            on transition.id=outbox.aggregate_id
+         where transition.role_id=$1 and transition.kind='leads_add') as outbox,
+       (select count(*)::integer from app.provider_campaign_transitions
+         where role_id=$1 and kind='leads_add') as transitions`,
+    [f.roleId, f.instantlyConnectionId],
+  );
+  assert.deepEqual(releaseArtifacts.rows[0], {
+    batches: 0,
+    batchMembers: 0,
+    cursors: 0,
+    effects: 0,
+    outbox: 0,
+    transitions: 0,
+  });
 }
 
-async function clean(owner: Client, f: Fixture) {
+async function clean(owner: Client, f: Fixture, policy: PolicySnapshot) {
   await owner.query("reset role");
   await owner.query("begin");
   try {
     await owner.query("set local session_replication_role=replica");
     await owner.query("set local role provena_migrator");
+    await owner.query(
+      "delete from app.audit_events where action='enrichment.discovery_observed' and resource_type='provider_connection' and resource_id=$1 and correlation_id=$2",
+      [f.crustConnectionId, f.discoveryCorrelationId],
+    );
+    await owner.query(
+      "delete from app.enrichment_attempts where person_id=$1",
+      [f.personId],
+    );
+    await owner.query(
+      "delete from app.enrichment_work_items where person_id=$1",
+      [f.personId],
+    );
+    await owner.query("delete from app.campaign_memberships where role_id=$1", [
+      f.roleId,
+    ]);
+    await owner.query(
+      "delete from app.campaign_publication_batches where campaign_id=$1",
+      [f.campaignId],
+    );
+    await owner.query(
+      "delete from app.integration_sync_cursors where provider_connection_id=any($1::uuid[])",
+      [[f.crustConnectionId, f.instantlyConnectionId]],
+    );
     await owner.query(
       `delete from app.outbox_events
        where payload_json->>'roleId'=$1
@@ -859,6 +971,19 @@ async function clean(owner: Client, f: Fixture) {
       "delete from app.provider_connections where id=$1::uuid",
       [f.crustConnectionId],
     );
+    await owner.query(
+      `update app.sending_policy
+          set send_time_zone=$1,send_weekdays=$2::smallint[],
+              window_start_minute=$3,window_end_minute=$4,updated_at=$5
+        where id`,
+      [
+        policy.sendTimeZone,
+        policy.sendWeekdays,
+        policy.windowStartMinute,
+        policy.windowEndMinute,
+        policy.updatedAt,
+      ],
+    );
     await owner.query("reset role");
     await owner.query("delete from auth.users where id=$1", [f.authId]);
     await owner.query("commit");
@@ -868,33 +993,97 @@ async function clean(owner: Client, f: Fixture) {
   }
 }
 
+async function assertNoResidue(
+  owner: Client,
+  f: Fixture,
+  policy: PolicySnapshot,
+) {
+  const residue = await owner.query<{
+    audits: number;
+    attempts: number;
+    memberships: number;
+    publications: number;
+    workItems: number;
+  }>(
+    `select
+       (select count(*)::integer from app.audit_events
+         where action='enrichment.discovery_observed'
+           and resource_type='provider_connection' and resource_id=$1
+           and correlation_id=$5) as audits,
+       (select count(*)::integer from app.enrichment_attempts
+         where person_id=$2) as attempts,
+       (select count(*)::integer from app.enrichment_work_items
+         where person_id=$2) as "workItems",
+       (select count(*)::integer from app.campaign_memberships
+         where role_id=$3) as memberships,
+       (select count(*)::integer from app.campaign_publication_batches
+         where campaign_id=$4) as publications`,
+    [
+      f.crustConnectionId,
+      f.personId,
+      f.roleId,
+      f.campaignId,
+      f.discoveryCorrelationId,
+    ],
+  );
+  assert.deepEqual(residue.rows[0], {
+    audits: 0,
+    attempts: 0,
+    workItems: 0,
+    memberships: 0,
+    publications: 0,
+  });
+  const restored = await owner.query<PolicySnapshot>(
+    `select send_time_zone as "sendTimeZone",
+      send_weekdays as "sendWeekdays",
+      window_start_minute as "windowStartMinute",
+      window_end_minute as "windowEndMinute",
+      updated_at as "updatedAt"
+     from app.sending_policy where id`,
+  );
+  assert.deepEqual(restored.rows[0], policy);
+}
+
 export async function verifyOutreachProductionJourney() {
   const databaseUrl = resolveLocalDatabaseConnectionUrl();
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) throw new Error(failureMessage);
-  const topology = await verifyLocalSupabaseTopology(prepared.session.runtime);
-  assert.ok("state" in topology && topology.state === "ready");
   const owner = connection(databaseUrl, "snd19-production-journey-owner");
-  const web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
-  const worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
   const f = fixture();
   const provider = new FakeSendingProvider();
-  await owner.connect();
+  let ownerStarted = false;
+  let connected = false;
+  let time: HarnessTime | null = null;
+  let web: Database | null = null;
+  let worker: Database | null = null;
   try {
-    await seed(owner, f);
-    await publicationAndEnrichment(owner, web, worker, f);
-    await launchAndRelease(owner, web, worker, f, provider);
-    assert.deepEqual(
-      ["createCampaign", "activateCampaign", "addLeads"].map((call) =>
-        provider.calls.includes(call),
-      ),
-      [true, false, false],
+    const topology = await verifyLocalSupabaseTopology(
+      prepared.session.runtime,
     );
+    assert.ok("state" in topology && topology.state === "ready");
+    web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
+    worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+    ownerStarted = true;
+    await owner.connect();
+    connected = true;
+    time = await seed(owner, f);
+    await publicationAndEnrichment(owner, web, worker, f, time.now);
+    await launchAndRelease(owner, web, worker, f, provider, time.now);
+    assert.deepEqual(provider.calls, ["createCampaign"]);
   } finally {
-    await Promise.allSettled([web.close(), worker.close()]);
-    await clean(owner, f);
-    await owner.end();
-    prepared.session.dispose();
+    try {
+      await Promise.allSettled([web?.close(), worker?.close()]);
+      if (connected && time !== null) {
+        await clean(owner, f, time.policy);
+        await assertNoResidue(owner, f, time.policy);
+      }
+    } finally {
+      try {
+        if (ownerStarted) await owner.end();
+      } finally {
+        prepared.session.dispose();
+      }
+    }
   }
 }
 
