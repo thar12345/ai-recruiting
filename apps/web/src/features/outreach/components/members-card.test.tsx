@@ -39,6 +39,10 @@ vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
 vi.mock("@/features/outreach/enrichment-actions", () => ({
   retryEnrichmentBatchAction: mocks.retryEnrichmentBatchAction,
 }));
+vi.mock("@/features/outreach/member-sending-control-actions", () => ({
+  stopEnrollmentAction: vi.fn(),
+  resumeEnrollmentAction: vi.fn(),
+}));
 
 import {
   membersBatchId,
@@ -131,6 +135,32 @@ describe("persisted Members card", () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/email hit rate/i)).not.toBeInTheDocument();
   });
+
+  it.each([
+    [
+      "all_mailboxes_halted",
+      "Not sending — every mailbox on this Role is paused.",
+    ],
+    [
+      "provider_disconnected",
+      "Not sending — the Instantly connection is disconnected.",
+    ],
+  ] as const)(
+    "renders persisted whole-Role Sending reason %s",
+    (reason, copy) => {
+      renderWithIntl(
+        <MembersCard
+          data={data({
+            preLaunch: false,
+            sendingAvailable: true,
+            notSendingReason: reason,
+          })}
+          gate="open"
+        />,
+      );
+      expect(screen.getByText(copy)).toBeVisible();
+    },
+  );
 
   it("renders PS0 no-sequence and PS3 exact review copy without duplicating the Sequence pill", () => {
     const empty = {
@@ -821,6 +851,7 @@ describe("Enrichment's words on the row", () => {
       missReason: null,
       exportId: null,
       exportedAt: null,
+      sending: { kind: "unavailable" },
       ...overrides,
     };
   }

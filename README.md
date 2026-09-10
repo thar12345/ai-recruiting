@@ -196,6 +196,71 @@ thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
 
+SND-16 adds the protected Member Sending handoff consumed by Publish. Its
+page-scoped reader returns one facet per requested Campaign Membership and a
+Role-wide unmatched-reply count even for an empty page. A non-terminal
+enrollment wins; otherwise the newest terminal row by `(created_at, id)` is
+shown, so reassignment history cannot displace its successor. The projection
+keeps mailbox identity, independent holds, pending provider control, reply
+attribution and Triage handoff explicit, with unavailable unions instead of
+invented state. The companion Roles-home read defines Contacted as the first
+confirmed email send and In sequence as a non-terminal enrollment. Publish now
+binds these facets to the persisted Members table with its sibling ports through
+one read-only repeatable-read database handle. The route preserves unknown state
+and multiple holds, shows reply attribution without inventing a Triage
+destination, and exposes protected per-enrollment Stop/Resume controls only in
+their signed states. A Role-level campaign pause never offers per-member Resume;
+mailbox-health rows offer Stop only. Reassign appears only for an exact
+mailbox-unusable enrollment and opens an explicit unavailable explanation because
+provider continuation from the next unsent step is not proven. SND-17 still owns
+the remaining Role-level Outreach controls.
+
+Protected commands persist exact Role-and-enrollment-bound, mailbox-scoped Stop
+and Resume intent. A crafted Role route cannot authorize or refresh a control
+for another Role. The same full facet carries a persisted whole-Role Not sending
+reason when the global provider is disconnected or every live mailbox is halted;
+the Members page never infers that state from its current page. Resume
+is available only for an enrollment paused by an unusable mailbox and is not
+projected successful until current provider readback settles it. Resume sends is
+mailbox-wide: it clears only the health cause, never campaign, reply, suppression
+or unrelated holds, and preserves today's spent allowance. For a launched Role
+it appends one scoped provider resume plus per-enrollment resume intent; each
+enrollment becomes active only after its own exact provider-confirmed readback.
+For a paused Role it clears the health cause without provider activation or
+immediate per-enrollment resume intent; a later successful campaign Resume
+appends those deferred lead-resume intents. Reassign validates the selected
+same-Role mailbox against the canonical warm-up floor and healthy global
+connection before exposing its guarded refusal contract and accessible dialog,
+but remains disabled until provider continuation from the next unsent step is
+proven; no fallback or successor enrollment is assumed.
+
+The worker-only mailbox-health evaluator requires complete evidence for each of
+the trailing seven calendar days plus the stored minimum-send threshold. A
+measured bounce-rate breach stores the halt, adds health holds without replacing
+other causes, appends affected lead-stop intents when a provider campaign is
+known, and appends a pause intent for that mailbox's provider campaign only. A
+missing provider campaign cannot erase the local halt, holds, paused enrollment
+truth or operator work. Resume durably acknowledges the exact seven-day evidence
+hash so the unchanged window cannot immediately halt again; changed evidence is
+evaluated normally. A durable cursor rotates the bounded scan beyond its first
+page and omits already halted mailboxes. If evaluation races a dispatched
+Resume, it durably owes and appends a compensating Stop after that exact Resume
+settles; it supersedes an undispatched Resume before appending the health Stop.
+Evaluator and every worker claim, dispatch, retryable release, failure and
+settlement path lock the provider campaign before an enrollment, so these
+overlaps wait instead of forming a deadlock cycle. Enrollment Resume locks and
+rechecks the global connection between provider and inbox locks before it clears
+the causal hold, so concurrent revocation wins honestly.
+Permanent Resume failure restores the exact causal hold, and a later health
+generation can create a new Resume after an earlier generation completed.
+Complaint measurements remain
+explicitly unavailable until an attributable provider signal is proven, never
+reported as 0.0%. The mailbox projection exposes today's ledger, allowance,
+ramp, seven-day completeness, threshold and halt evidence. The Settings
+connection summary additionally reads stored webhook state and the global
+unmatched-reply count. These durable commands do not remove the independent
+default-off provider/runtime gates and do not by themselves activate sending.
+
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
 rank by day offset, and a subject on the first step alone; a deferrable

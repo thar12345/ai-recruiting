@@ -1026,8 +1026,8 @@ transition id, as for every campaign-level effect.
 **Member commands** (migration 13, `provena_web`):
 
 ```
-private.stop_enrollment(actor, auth, p_enrollment_id, p_correlation_id)     → stop_requested | not_stoppable | not_found   -- current transition must be read back before stopped
-private.resume_enrollment(actor, auth, p_enrollment_id, p_correlation_id)   → resume_requested | mailbox_not_releasable | held | not_paused | not_found
+private.stop_enrollment(actor, auth, p_role_id, p_enrollment_id, p_correlation_id)     → stop_requested | not_stoppable | not_found   -- current transition must be read back before stopped
+private.resume_enrollment(actor, auth, p_role_id, p_enrollment_id, p_correlation_id)   → resume_requested | mailbox_not_releasable | held | not_paused | not_found
 private.reassign_enrollment(actor, auth, p_enrollment_id, p_target_inbox_id, p_acknowledged, p_correlation_id)
   → reassign_requested | acknowledgement_required | mailbox_not_releasable | not_paused_unusable | not_found
   -- old enrollment gets stop intent; confirmed stop permits immutable successor at target mailbox, next-slot release through S2; no live overlap;
@@ -1041,8 +1041,10 @@ private.resume_mailbox_sends(actor, auth, p_sending_inbox_id, p_correlation_id) 
 **Readers:** `load_campaign_sending_state` (§3.1),
 `private.load_mailbox_sending_block` (ledger today incl. carried-over, ramp
 index, halt, rates), `private.load_member_sending_facets(actor, auth,
-p_campaign_id)` (one row per member plus **one summary row carrying the
-Role-scoped unmatched-reply count**, M4) implementing Publish's
+p_campaign_id, p_page_membership_ids)` (one row per requested member plus **one
+whole-Role summary carrying the unmatched-reply count and the closed
+`provider_disconnected | all_mailboxes_halted | null` Not sending reason**, M4)
+implementing Publish's
 `CampaignMemberSendingFacetPort` — **one row per member, projected from the
 member's active enrollment**: the non-terminal one if any, else the most
 recently created terminal one by `(created_at, id)` descending; a superseded row (`stopped` /

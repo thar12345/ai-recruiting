@@ -25,10 +25,12 @@ function connection(
   overrides: Partial<SettingsConnectionView> = {},
 ): SettingsConnectionView {
   return Object.freeze({
+    globalUnmatchedReplyCount: 0,
     lastCheckedAt: "2026-09-04T11:45:00.000Z",
     lastErrorCode: null,
     mailboxes,
     status: "connected",
+    webhookState: "unknown",
     ...overrides,
   });
 }

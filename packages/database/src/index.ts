@@ -229,6 +229,16 @@ export {
 } from "./sequence-release-repository.ts";
 export { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
 export {
+  createSendingMemberFacetsRepository,
+  createRoleContactCountsRepository,
+} from "./sending-member-facets-repository.ts";
+export {
+  createStopEnrollmentRepository,
+  createResumeEnrollmentRepository,
+  createReassignEnrollmentRepository,
+  createResumeMailboxSendsRepository,
+} from "./sending-member-controls-repository.ts";
+export {
   EnrichmentRepositoryError,
   type EnrichmentRepositoryErrorCode,
   type EnrichmentQueryExecutor,

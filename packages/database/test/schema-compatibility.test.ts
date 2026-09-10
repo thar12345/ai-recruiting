@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("PS27 and SND-15 raise their runtime floors at the composed head", () => {
+  it("PS27, SND-15, and SND-16 retain the composed runtime floors", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260908072000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260908070000");
     // The sending worker requires the durable day-control runtime doors.

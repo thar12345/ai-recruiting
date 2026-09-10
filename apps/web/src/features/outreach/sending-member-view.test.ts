@@ -1,0 +1,283 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  sendingEnrollmentFixture,
+  sendingFacetRowFixture,
+} from "@/test/members-fixture";
+import { projectSendingMember } from "./sending-member-view";
+
+const hold = (index: number, cause: string) => ({
+  holdId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  cause: {
+    kind: [
+      "suppression",
+      "manual",
+      "archive",
+      "mailbox_unusable",
+      "mailbox_health",
+      "replied_on_other_role",
+    ].includes(cause)
+      ? ("known" as const)
+      : ("unknown" as const),
+    ...(cause === "future_hold" ? { raw: cause } : { value: cause }),
+  } as never,
+  appliedAt: "2026-09-10T10:00:00.000Z",
+});
+
+const control = (kind: "stop" | "resume" | "halt", state = "pending") => ({
+  transitionId: "00000000-0000-4000-8000-000000000099",
+  kind:
+    kind === "halt"
+      ? ({ kind: "unknown", raw: kind } as const)
+      : ({ kind: "known", value: kind } as const),
+  cause: { kind: "known", value: "manual" } as const,
+  state: { kind: "known", value: state } as never,
+  failureCode: null,
+  createdAt: "2026-09-10T10:00:00.000Z",
+  settledAt: null,
+  actorDisplayName: null,
+});
+
+describe("Sending member row projection", () => {
+  it.each([
+    [
+      "no_first_name",
+      {
+        candidateFirstName: null,
+        campaignPaused: false,
+        anyMailboxReleasable: true,
+      },
+    ],
+    [
+      "campaign_paused",
+      {
+        candidateFirstName: "Casey",
+        campaignPaused: true,
+        anyMailboxReleasable: true,
+      },
+    ],
+    [
+      "no_mailbox",
+      {
+        candidateFirstName: "Casey",
+        campaignPaused: false,
+        anyMailboxReleasable: false,
+      },
+    ],
+    [
+      "allowance",
+      {
+        candidateFirstName: "Casey",
+        campaignPaused: false,
+        anyMailboxReleasable: true,
+      },
+    ],
+  ] as const)(
+    "projects queued reason %s from exact operands",
+    (reason, values) => {
+      expect(
+        projectSendingMember(
+          sendingFacetRowFixture(undefined, {
+            baseStatus: "email_eligible",
+            summary: { baseStatus: "email_eligible", bucket: "queued" },
+            enrollment: null,
+            ...values,
+          }),
+        ),
+      ).toEqual({ kind: "queued", reason });
+    },
+  );
+
+  it("offers Stop only for an active enrollment and no per-member action during a Role pause", () => {
+    expect(projectSendingMember(sendingFacetRowFixture())).toMatchObject({
+      kind: "in_sequence",
+      campaignPaused: false,
+      actions: { stop: true, resume: null, reassignUnavailable: false },
+    });
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          campaignPaused: true,
+          enrollment: sendingEnrollmentFixture({ campaignPaused: true }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "in_sequence",
+      campaignPaused: true,
+      actions: { stop: false, resume: null, reassignUnavailable: false },
+    });
+  });
+
+  it("lets campaign pause dominate pending Resume while an explicit pending Stop remains visible", () => {
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          campaignPaused: true,
+          enrollment: sendingEnrollmentFixture({
+            campaignPaused: true,
+            latestControl: control("resume"),
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "in_sequence",
+      campaignPaused: true,
+      actions: { stop: false, resume: null, reassignUnavailable: false },
+    });
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          campaignPaused: true,
+          enrollment: sendingEnrollmentFixture({
+            campaignPaused: true,
+            latestControl: control("stop"),
+          }),
+        }),
+      ),
+    ).toMatchObject({ kind: "stopping" });
+  });
+
+  it("fails closed for a real halt or any unsupported latest control without leaking its raw code", () => {
+    const projected = projectSendingMember(
+      sendingFacetRowFixture(undefined, {
+        enrollment: sendingEnrollmentFixture({
+          latestControl: control("halt"),
+        }),
+      }),
+    );
+    expect(projected).toEqual({ kind: "unavailable" });
+    expect(JSON.stringify(projected)).not.toContain("halt");
+  });
+
+  it("offers eligible mailbox recovery, but preserves and fences multiple holds", () => {
+    const unusable = hold(1, "mailbox_unusable");
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "paused" },
+            activeHolds: [unusable],
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "waiting",
+      reason: "mailbox_unusable",
+      holdCodes: ["mailbox_unusable"],
+      actions: {
+        stop: true,
+        resume: { disabledReason: null },
+        reassignUnavailable: true,
+      },
+    });
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "paused" },
+            activeHolds: [unusable, hold(2, "manual")],
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "waiting",
+      holdCodes: ["mailbox_unusable", "manual"],
+      actions: {
+        stop: true,
+        resume: { disabledReason: "other_hold" },
+        reassignUnavailable: false,
+      },
+    });
+  });
+
+  it("keeps mailbox-health recovery at the mailbox and reply recovery per member", () => {
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "paused" },
+            activeHolds: [hold(1, "mailbox_health")],
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "waiting",
+      reason: "mailbox_health",
+      actions: { stop: true, resume: null, reassignUnavailable: false },
+    });
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "paused" },
+            activeHolds: [hold(2, "replied_on_other_role")],
+            repliedOnOtherRoleTitle: "Senior SDR",
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "waiting",
+      reason: "replied_on_other_role",
+      otherRoleTitle: "Senior SDR",
+      actions: {
+        stop: true,
+        resume: { disabledReason: null },
+        reassignUnavailable: false,
+      },
+    });
+  });
+
+  it("retains unknown states and hold codes instead of assigning a known action", () => {
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "unknown", raw: "provider_delayed" },
+            activeHolds: [hold(1, "future_hold")],
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "unknown",
+      rawCode: "provider_delayed",
+      holdCodes: ["future_hold"],
+      unknownCodes: ["provider_delayed", "future_hold"],
+      actions: { stop: false, resume: null, reassignUnavailable: false },
+    });
+  });
+
+  it("uses only persisted pending, reply and terminal evidence", () => {
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "pending" },
+            pendingAttribution: true,
+          }),
+        }),
+      ),
+    ).toMatchObject({ kind: "starting", detail: "provider_checking" });
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          baseStatus: "completed",
+          summary: { baseStatus: "completed", bucket: "replied" },
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "replied" },
+            reply: {
+              messageId: "00000000-0000-4000-8000-000000000900",
+              matchStatus: { kind: "known", value: "matched" },
+              triageStatus: { kind: "known", value: "unread" },
+              handoffState: { kind: "known", value: "accepted" },
+              receivedAt: "2026-09-10T11:30:00.000Z",
+            },
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "replied",
+      receivedAt: "2026-09-10T11:30:00.000Z",
+      triage: "unavailable",
+    });
+  });
+});

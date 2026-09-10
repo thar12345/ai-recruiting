@@ -4,6 +4,9 @@ import type {
   EnrichmentBatchFacet,
   EnrichmentMemberDetail,
   EnrichmentMemberFacets,
+  SendingMemberEnrollment,
+  SendingMemberFacetRow,
+  SendingMemberFacets,
 } from "@provena/application";
 import {
   countCampaignMemberBuckets,
@@ -15,6 +18,7 @@ export const membersBatchId = "00000000-0000-4000-8000-000000000401";
 /** The membership `memberFixture(1)` carries, shared with the facet fixtures. */
 export const membersMembershipId = "10000000-0000-4000-8000-000000000001";
 export const membersNow = new Date("2026-09-07T12:00:00.000Z");
+export const membersCampaignId = "00000000-0000-4000-8000-000000000501";
 
 export function memberFixture(
   index: number,
@@ -161,6 +165,73 @@ export function enrichmentFacetsFixture(
   };
 }
 
+export function sendingEnrollmentFixture(
+  overrides: Partial<SendingMemberEnrollment> = {},
+): SendingMemberEnrollment {
+  return {
+    enrollmentId: "00000000-0000-4000-8000-000000000701",
+    state: { kind: "known", value: "active" },
+    createdAt: facetObservedAt,
+    sendingInboxId: "00000000-0000-4000-8000-000000000702",
+    mailboxEmail: "sender@synthetic.example",
+    senderFirstName: "Synthetic",
+    senderLastName: "Sender",
+    candidateFirstName: "Synthetic",
+    campaignPaused: false,
+    mailboxReleasable: true,
+    stepPosition: 2,
+    stepCount: 3,
+    repliedOnOtherRoleTitle: null,
+    reassignedFromEnrollmentId: null,
+    successorEnrollmentId: null,
+    activeHolds: [],
+    latestControl: null,
+    pendingAttribution: false,
+    identityConflict: false,
+    reply: null,
+    ...overrides,
+  };
+}
+
+export function sendingFacetRowFixture(
+  membershipId = membersMembershipId,
+  overrides: Partial<SendingMemberFacetRow> = {},
+): SendingMemberFacetRow {
+  return {
+    membershipId,
+    baseStatus: "enrolled",
+    campaignPaused: false,
+    candidateFirstName: "Synthetic",
+    anyMailboxReleasable: true,
+    summary: { baseStatus: "enrolled", bucket: "in_sequence" },
+    enrollment: sendingEnrollmentFixture(),
+    ...overrides,
+  };
+}
+
+export function sendingFacetsFixture(
+  rows: readonly SendingMemberFacetRow[] = [sendingFacetRowFixture()],
+  overrides: Partial<SendingMemberFacets> = {},
+): SendingMemberFacets {
+  return {
+    schemaVersion: 1,
+    companyId: "00000000-0000-4000-8000-000000000201",
+    roleId: membersRoleId,
+    campaignId: membersCampaignId,
+    observedAt: facetObservedAt,
+    pageMembershipIds: rows.map((row) => row.membershipId),
+    members: rows,
+    summary: {
+      unmatchedReplyCount: 0,
+      pendingAttributionCount: 0,
+      pendingHandoffCount: 0,
+      identityConflictCount: 0,
+      notSendingReason: null,
+    },
+    ...overrides,
+  };
+}
+
 export function membersSnapshot(
   rows: readonly CampaignMemberRow[] = [memberFixture(1)],
   overrides: Partial<CampaignMembersSnapshot> = {},
@@ -199,7 +270,7 @@ export function membersSnapshot(
     base: {
       companyId: "00000000-0000-4000-8000-000000000201",
       roleId: membersRoleId,
-      campaignId: "00000000-0000-4000-8000-000000000501",
+      campaignId: membersCampaignId,
       campaignStatus: "ready",
       roleArchived: false,
       rows,

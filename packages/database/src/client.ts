@@ -51,9 +51,15 @@ import type {
   ReplyHandoffRecoveryStorePort,
   SendingFactStore,
   SendingConnectionPort,
+  MailboxSendingHealthPort,
+  MailboxHealthEvaluationPort,
   SendingHistoryCursorStore,
   SendingMailHistoryStore,
   SendingProviderStateRecoveryStore,
+  StopEnrollmentPort,
+  ResumeEnrollmentPort,
+  ReassignEnrollmentPort,
+  ResumeMailboxSendsPort,
   SendingSyncStore,
   SendingWebhookDeliveryHealthStore,
   SendingWebhookRecoveryStore,
@@ -93,6 +99,13 @@ import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-reposi
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
 import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
 import { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
+import { createSendingMemberFacetsRepository } from "./sending-member-facets-repository.ts";
+import {
+  createStopEnrollmentRepository,
+  createResumeEnrollmentRepository,
+  createReassignEnrollmentRepository,
+  createResumeMailboxSendsRepository,
+} from "./sending-member-controls-repository.ts";
 import {
   createCampaignCopyDraftRepository,
   createCampaignCopyDraftStateRepository,
@@ -118,6 +131,10 @@ import {
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createSendingConnectionRepository } from "./sending-connection-repository.ts";
+import {
+  createMailboxSendingHealthRepository,
+  createMailboxHealthEvaluationRepository,
+} from "./sending-mailbox-health-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
 import { createRoleBrainDiffRepository } from "./role-brain-diff-repository.ts";
@@ -245,6 +262,8 @@ export interface Database
     OutreachSendingPort,
     OperatorAlertPort,
     SendingConnectionPort,
+    MailboxSendingHealthPort,
+    MailboxHealthEvaluationPort,
     OutboxDispatchPort,
     ProviderEffectStore,
     ProvisioningDatabaseStore,
@@ -263,6 +282,10 @@ export interface Database
     SendingMailHistoryStore,
     InboundObservationStorePort,
     SendingProviderStateRecoveryStore,
+    StopEnrollmentPort,
+    ResumeEnrollmentPort,
+    ReassignEnrollmentPort,
+    ResumeMailboxSendsPort,
     ProvisionalSendPort,
     Partial<SendingWebhookRecoveryStore>,
     SendingWebhookDeliveryHealthStore,
@@ -437,6 +460,7 @@ export function createDatabase(
           () => new RuntimeDatabaseError(),
         ).loadExportHistory,
       enrichment: (execute) => createEnrichmentMemberFacetsRepository(execute),
+      sending: (execute) => createSendingMemberFacetsRepository(execute),
       ...options.campaignMembersReaders,
     },
   );
@@ -497,6 +521,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingConnection = createSendingConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const mailboxSendingHealth = createMailboxSendingHealthRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const mailboxHealthEvaluation = createMailboxHealthEvaluationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -635,6 +667,18 @@ export function createDatabase(
   const enrollmentControls = createEnrollmentControlRepository(
     executeMemberAccessQuery,
   );
+  const stopEnrollment = createStopEnrollmentRepository(
+    executeMemberAccessQuery,
+  );
+  const resumeEnrollment = createResumeEnrollmentRepository(
+    executeMemberAccessQuery,
+  );
+  const reassignEnrollment = createReassignEnrollmentRepository(
+    executeMemberAccessQuery,
+  );
+  const resumeMailboxSends = createResumeMailboxSendsRepository(
+    executeMemberAccessQuery,
+  );
 
   const companyOverview =
     suppressionActor === undefined
@@ -660,6 +704,30 @@ export function createDatabase(
   }
   const database = Object.freeze({
     bindsPreparedRequestHash: true as const,
+    stopEnrollment: async (
+      ...arguments_: Parameters<StopEnrollmentPort["stopEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return stopEnrollment.stopEnrollment(...arguments_);
+    },
+    resumeEnrollment: async (
+      ...arguments_: Parameters<ResumeEnrollmentPort["resumeEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return resumeEnrollment.resumeEnrollment(...arguments_);
+    },
+    reassignEnrollment: async (
+      ...arguments_: Parameters<ReassignEnrollmentPort["reassignEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return reassignEnrollment.reassignEnrollment(...arguments_);
+    },
+    resumeMailboxSends: async (
+      ...arguments_: Parameters<ResumeMailboxSendsPort["resumeMailboxSends"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return resumeMailboxSends.resumeMailboxSends(...arguments_);
+    },
     claimEnrollmentControl: async (
       ...arguments_: Parameters<
         EnrollmentControlStore["claimEnrollmentControl"]
@@ -2031,6 +2099,24 @@ export function createDatabase(
       }
       return sendingConnection.loadSendingConnectionSummary(...arguments_);
     },
+    loadMailboxSendingBlock: async (
+      ...arguments_: Parameters<
+        MailboxSendingHealthPort["loadMailboxSendingBlock"]
+      >
+    ) => mailboxSendingHealth.loadMailboxSendingBlock(...arguments_),
+    listMailboxHealthEvaluationCandidates: async (
+      ...arguments_: Parameters<
+        MailboxHealthEvaluationPort["listMailboxHealthEvaluationCandidates"]
+      >
+    ) =>
+      mailboxHealthEvaluation.listMailboxHealthEvaluationCandidates(
+        ...arguments_,
+      ),
+    evaluateMailboxHealth: async (
+      ...arguments_: Parameters<
+        MailboxHealthEvaluationPort["evaluateMailboxHealth"]
+      >
+    ) => mailboxHealthEvaluation.evaluateMailboxHealth(...arguments_),
     loadRoleActivity: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleActivity"]>
     ) => {

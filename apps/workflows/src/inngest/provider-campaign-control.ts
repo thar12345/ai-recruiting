@@ -38,6 +38,7 @@ export const providerCampaignTransitionKinds = Object.freeze([
   "launch",
   "join",
   "pause",
+  "halt",
   "resume",
   "resume_sends",
   "authorize_day",
@@ -164,6 +165,9 @@ export function providerCampaignCommandForTransition(
     case "launch":
     case "join":
     case "pause":
+      return transitionKind;
+    case "halt":
+      return "pause";
     case "resume":
     case "resume_sends":
       return transitionKind;

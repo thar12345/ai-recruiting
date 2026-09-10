@@ -445,6 +445,13 @@ function databaseHandle(
     recordProviderCampaignRecovery: vi.fn(),
     listSuppressedLeadRecoveryCandidates: vi.fn().mockResolvedValue([]),
     recordSuppressedLeadRecovery: vi.fn(),
+    loadMailboxSendingBlock: vi.fn(),
+    listMailboxHealthEvaluationCandidates: vi.fn().mockResolvedValue([]),
+    evaluateMailboxHealth: vi.fn(),
+    stopEnrollment: vi.fn(),
+    resumeEnrollment: vi.fn(),
+    reassignEnrollment: vi.fn(),
+    resumeMailboxSends: vi.fn(),
   } satisfies Database;
 }
 

@@ -105,6 +105,7 @@ function client(port: number, applicationName: string): Client {
     connectionString: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`,
     connectionTimeoutMillis: 10_000,
     query_timeout: 10_000,
+    options: "-c statement_timeout=10s",
   });
 }
 
@@ -141,8 +142,9 @@ async function seed(owner: Client, ids: Ids): Promise<void> {
   );
   await owner.query(
     `insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,
-      status,config_json,capabilities_json,connected_at,created_by_member_id)
-     values($1,'instantly','global','global','M11 isolated','connected','{}','{}',now(),$2)
+      status,config_json,capabilities_json,connected_at,last_health_check_at,
+      created_by_member_id)
+     values($1,'instantly','global','global','M11 isolated','connected','{}','{}',now(),now(),$2)
      on conflict(provider,scope_type,scope_key) do nothing`,
     [ids.connection, ids.member],
   );
@@ -645,6 +647,10 @@ async function expectBlocked<T>(
     completed = true;
   });
   await new Promise((resolve) => setTimeout(resolve, 200));
+  if (completed) {
+    const early = await observed;
+    assert.fail(`${label} completed early: ${JSON.stringify(early)}`);
+  }
   assert.equal(
     completed,
     false,
@@ -673,6 +679,15 @@ async function main(): Promise<void> {
   const clients = [owner, webA, webB, workerA, workerB];
   try {
     await Promise.all(clients.map((target) => target.connect()));
+    const deadlockBound = await owner.query<{ milliseconds: number }>(
+      `select setting::integer milliseconds from pg_settings
+       where name='deadlock_timeout'`,
+    );
+    assert.ok(
+      (deadlockBound.rows[0]?.milliseconds ?? Number.POSITIVE_INFINITY) <=
+        1_000,
+      "local deadlock_timeout must detect a lock cycle within one second",
+    );
     const existingConnection = await owner.query<{ id: string }>(
       "select id from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
     );
@@ -693,6 +708,288 @@ async function main(): Promise<void> {
       setRole(workerA, "provena_worker"),
       setRole(workerB, "provena_worker"),
     ]);
+
+    // SND-16: prove the canonical campaign -> provider -> inbox -> enrollment
+    // order with two real sessions. Health waits for the Member Resume
+    // transaction, then records an owed Stop because the Resume crossed the
+    // durable intent boundary first. Confirming that exact dispatched Resume
+    // appends the compensating Stop in the same settlement transaction.
+    const healthEnrollment = randomUUID();
+    await owner.query(
+      `insert into app.sequence_enrollments(id,campaign_membership_id,
+       campaign_version_id,candidacy_id,person_id,channel,contact_method_id,status,
+       provider_connection_id,idempotency_key,company_id,sending_inbox_id)
+       values($1,$2,$3,$4,$5,'email',$6,'paused',$7,$8,$9,$10)`,
+      [
+        healthEnrollment,
+        ids.sharedMembershipB,
+        ids.versionB,
+        ids.sharedCandidacyB,
+        ids.sharedPerson,
+        ids.sharedContact,
+        ids.connection,
+        `m13-health-${healthEnrollment}`,
+        ids.companyB,
+        ids.inboxB,
+      ],
+    );
+    await owner.query(
+      `insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+       campaign_membership_id,cause,applied_by_actor_kind)
+       values($1,$2,$3,'mailbox_unusable','system')`,
+      [healthEnrollment, ids.companyB, ids.sharedMembershipB],
+    );
+    await owner.query(
+      `insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+       policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+       ramp_day,sent_count,bounced_count,complained_count,released_count,
+       projected_followup_count)
+       select $1,$2,day,'{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,
+       "minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,
+       "rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"UTC",
+       "weekdays":[1,2,3,4,5],"windowStartMinute":0,"windowEndMinute":1439},
+       "releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,
+       "rateMinimumSends":50}', 'UTC',day::timestamptz,
+       day::timestamptz+interval '23 hours 59 minutes',30,1,10,1,0,10,0
+       from generate_series(current_date-6,current_date,interval '1 day') day`,
+      [ids.companyB, ids.inboxB],
+    );
+    // A connection revocation owns the connection row. Resume must lock and
+    // recheck it before clearing the hold, so an overlapping revocation wins
+    // honestly and leaves the enrollment paused.
+    await owner.query("begin");
+    await owner.query(
+      `update app.provider_connections set status='disconnected',revoked_at=clock_timestamp(),
+       last_error_code='provider_unauthorized' where id=$1`,
+      [ids.connection],
+    );
+    const racedResume = webA.query<{ outcome: string }>(
+      `select private.resume_enrollment($1,$2,$3,$4,$5)->>'outcome' outcome`,
+      [ids.member, ids.auth, ids.roleB, healthEnrollment, randomUUID()],
+    );
+    const blockedResume = expectBlocked(
+      racedResume,
+      "connection revocation before Resume",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await owner.query("commit");
+    assert.equal(
+      (await blockedResume).rows[0]?.outcome,
+      "mailbox_not_releasable",
+    );
+    assert.equal(
+      (
+        await owner.query<{ count: string }>(
+          `select count(*)::text count from app.enrollment_holds
+           where sequence_enrollment_id=$1 and cleared_at is null`,
+          [healthEnrollment],
+        )
+      ).rows[0]?.count,
+      "1",
+    );
+    await owner.query(
+      `update app.provider_connections set status='connected',revoked_at=null,
+       last_error_code=null,last_health_check_at=clock_timestamp() where id=$1`,
+      [ids.connection],
+    );
+    const resumeBeforeHealth = await webA.query<{
+      outcome: string;
+      transitionId: string;
+    }>(
+      `select result->>'outcome' as outcome,result->>'transitionId' as "transitionId"
+       from (select private.resume_enrollment($1,$2,$3,$4,$5) result) invoked`,
+      [ids.member, ids.auth, ids.roleB, healthEnrollment, randomUUID()],
+    );
+    assert.equal(resumeBeforeHealth.rows[0]?.outcome, "resume_requested");
+    const firstHealthTransition = resumeBeforeHealth.rows[0]?.transitionId;
+    assert.ok(firstHealthTransition);
+
+    // Claim must wait at the provider parent before touching the enrollment.
+    await owner.query("begin");
+    await owner.query(
+      "select 1 from app.provider_campaigns where id=$1 for update",
+      [ids.providerB],
+    );
+    const concurrentClaim = workerA.query<{ outcome: string }>(
+      "select outcome from private.claim_enrollment_control_request($1,$2,$3,$4,300)",
+      [
+        firstHealthTransition,
+        "m13-health-claim-race",
+        randomUUID(),
+        randomUUID(),
+      ],
+    );
+    const blockedClaim = expectBlocked(
+      concurrentClaim,
+      "provider-first health/claim ordering",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    assert.equal(
+      (
+        await owner.query<{ outcome: string }>(
+          `select private.evaluate_mailbox_health($1,clock_timestamp())->>'outcome' outcome`,
+          [ids.inboxB],
+        )
+      ).rows[0]?.outcome,
+      "halted",
+    );
+    await owner.query("commit");
+    assert.equal((await blockedClaim).rows[0]?.outcome, "already_settled");
+    const leakedClaim = await one<{ count: string }>(
+      owner,
+      `select count(*)::text count from app.enrollment_control_transitions
+       where id=$1 and (claim_token is not null or state='running')`,
+      [firstHealthTransition],
+    );
+    assert.equal(leakedClaim?.count, "0");
+
+    // Reset only the synthetic health fixture so release can race a fresh
+    // dispatched Resume on the same canonical provider lane.
+    await owner.query(
+      `update app.provider_campaign_control_requests set state='abandoned',
+         claim_token=null,claim_generation=null,lease_expires_at=null
+       where provider_campaign_id=$1 and state in ('queued','claimed')`,
+      [ids.providerB],
+    );
+    await owner.query(
+      `update app.provider_campaign_transitions set state='superseded',settled_at=clock_timestamp()
+       where provider_campaign_id=$1 and kind='halt'
+         and state not in ('done','failed','superseded')`,
+      [ids.providerB],
+    );
+    await owner.query(
+      `update app.enrollment_control_transitions set state='superseded',
+         resolution='not_dispatched',settled_at=clock_timestamp(),claimed_by=null,
+         claim_token=null,lease_expires_at=null,owner_claim_generation=null,
+         effect_claim_token=null,effect_claim_generation=null,claim_mode=null
+       where sequence_enrollment_id=$1 and state not in ('done','failed','superseded')`,
+      [healthEnrollment],
+    );
+    await owner.query(
+      `update app.enrollment_holds set cleared_at=clock_timestamp(),
+       cleared_by_member_id=$2 where sequence_enrollment_id=$1 and cleared_at is null`,
+      [healthEnrollment, ids.member],
+    );
+    await owner.query(
+      `insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+       campaign_membership_id,cause,applied_by_actor_kind)
+       values($1,$2,$3,'mailbox_unusable','system')`,
+      [healthEnrollment, ids.companyB, ids.sharedMembershipB],
+    );
+    await owner.query(
+      `update app.sequence_enrollments set status='paused',mailbox_health_stop_owed_at=null
+       where id=$1`,
+      [healthEnrollment],
+    );
+    await owner.query(
+      `update app.sending_inboxes set health_status='healthy',halted_at=null,halt_reason=null,
+       halt_rate=null,halt_window_sent_count=null,halt_evidence_hash=null where id=$1`,
+      [ids.inboxB],
+    );
+    await owner.query(
+      `update app.provider_campaigns set desired_state='active',observed_state='active',
+       observed_generation=desired_generation,owner_claim_token=null,
+       owner_claim_generation=null,owner_lease_expires_at=null where id=$1`,
+      [ids.providerB],
+    );
+    const releaseResume = await webA.query<{
+      outcome: string;
+      transitionId: string;
+    }>(
+      `select result->>'outcome' outcome,result->>'transitionId' as "transitionId"
+       from (select private.resume_enrollment($1,$2,$3,$4,$5) result) invoked`,
+      [ids.member, ids.auth, ids.roleB, healthEnrollment, randomUUID()],
+    );
+    assert.equal(releaseResume.rows[0]?.outcome, "resume_requested");
+    const healthTransition = releaseResume.rows[0]?.transitionId;
+    assert.ok(healthTransition);
+    const firstOwnerToken = randomUUID();
+    assert.equal(
+      (
+        await workerA.query<{ outcome: string }>(
+          "select outcome from private.claim_enrollment_control_request($1,$2,$3,$4,300)",
+          [
+            healthTransition,
+            "m13-health-release-race",
+            firstOwnerToken,
+            randomUUID(),
+          ],
+        )
+      ).rows[0]?.outcome,
+      "claimed",
+    );
+    assert.equal(
+      (
+        await workerA.query<{ result: string }>(
+          "select private.mark_enrollment_control_request_dispatched($1,$2) result",
+          [healthTransition, firstOwnerToken],
+        )
+      ).rows[0]?.result,
+      "dispatched",
+    );
+
+    // Retryable release is the other former child-first path. It also waits
+    // at the provider parent while evaluation records the owed Stop.
+    await owner.query("begin");
+    await owner.query(
+      "select 1 from app.provider_campaigns where id=$1 for update",
+      [ids.providerB],
+    );
+    const concurrentRelease = workerA.query<{ result: string }>(
+      "select private.release_enrollment_control_request($1,$2) result",
+      [healthTransition, firstOwnerToken],
+    );
+    const blockedRelease = expectBlocked(
+      concurrentRelease,
+      "provider-first health/release ordering",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const healthAfterResume = await owner.query<{ outcome: string }>(
+      `select private.evaluate_mailbox_health($1,clock_timestamp())->>'outcome' outcome`,
+      [ids.inboxB],
+    );
+    assert.equal(healthAfterResume.rows[0]?.outcome, "halted");
+    await owner.query("commit");
+    assert.equal((await blockedRelease).rows[0]?.result, "released");
+    const releasedState = await one<{
+      owed: boolean;
+      clean: boolean;
+      superseded: boolean;
+    }>(
+      owner,
+      `select enrollment.mailbox_health_stop_owed_at is not null owed,
+       transition.claim_token is null and transition.effect_claim_token is null
+         and transition.owner_claim_generation is null clean,
+       transition.state='superseded' superseded
+       from app.sequence_enrollments enrollment
+       join app.enrollment_control_transitions transition
+         on transition.sequence_enrollment_id=enrollment.id
+       where transition.id=$1`,
+      [healthTransition],
+    );
+    assert.equal(releasedState?.owed, false);
+    assert.equal(releasedState?.clean, true);
+    assert.equal(releasedState?.superseded, true);
+    const compensation = await one<{
+      status: string;
+      owed: boolean;
+      stop_count: string;
+    }>(
+      owner,
+      `select enrollment.status::text status,
+       enrollment.mailbox_health_stop_owed_at is not null owed,
+       count(transition.id) filter(where transition.kind='stop'
+         and transition.cause='mailbox_health'
+         and transition.state not in ('done','failed','superseded'))::text stop_count
+       from app.sequence_enrollments enrollment
+       left join app.enrollment_control_transitions transition
+         on transition.sequence_enrollment_id=enrollment.id
+       where enrollment.id=$1 group by enrollment.id`,
+      [healthEnrollment],
+    );
+    assert.equal(compensation?.status, "stopping");
+    assert.equal(compensation?.owed, false);
+    assert.equal(compensation?.stop_count, "1");
 
     const companyRace = await Promise.all([
       suppression(webA, ids, ids.companyA, ids.sharedPerson),
@@ -1051,7 +1348,8 @@ async function main(): Promise<void> {
     console.log(
       "M11 concurrency verification passed: two-Company race, Stop/add overlap, " +
         "actual suppression/SND-15 recovery without lock inversion, both suppression/settlement interleavings, delayed stale Resume, and " +
-        "SND-09 release claim/recovery/dispatch fencing.",
+        "SND-09 release claim/recovery/dispatch fencing, plus the SND-16 " +
+        "Resume/health ordering and compensating Stop.",
     );
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : "unknown failure";

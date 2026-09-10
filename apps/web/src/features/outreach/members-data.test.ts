@@ -23,14 +23,16 @@ import {
   memberFixture,
   membersRoleId,
   membersSnapshot,
+  sendingFacetRowFixture,
+  sendingFacetsFixture,
 } from "@/test/members-fixture";
 import { loadMembersData } from "./members-data";
 
 describe("Members protected snapshot loader", () => {
   beforeEach(() => {
     mocks.requireActiveMember.mockResolvedValue({
-      authUserId: "auth",
-      id: "member",
+      authUserId: "00000000-0000-4000-8000-000000000101",
+      id: "00000000-0000-4000-8000-000000000102",
     });
     mocks.close.mockResolvedValue(undefined);
     mocks.createDatabase.mockReturnValue(mocks);
@@ -45,8 +47,8 @@ describe("Members protected snapshot loader", () => {
     const data = await loadMembersData(membersRoleId, 3);
     expect(data.status).toBe("ready");
     expect(mocks.loadCampaignMembersSnapshot).toHaveBeenCalledExactlyOnceWith({
-      actorAuthUserId: "auth",
-      actorMemberId: "member",
+      actorAuthUserId: "00000000-0000-4000-8000-000000000101",
+      actorMemberId: "00000000-0000-4000-8000-000000000102",
       roleId: membersRoleId,
       offset: 100,
       limit: 50,
@@ -110,6 +112,108 @@ describe("Members protected snapshot loader", () => {
       status: "unavailable",
     });
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Publish's read of the Sending facet", () => {
+  const actorAuthUserId = "00000000-0000-4000-8000-000000000101";
+  const actorMemberId = "00000000-0000-4000-8000-000000000102";
+  const member = memberFixture(1, { status: "enrolled" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireActiveMember.mockResolvedValue({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    mocks.createDatabase.mockReturnValue(mocks);
+    mocks.close.mockResolvedValue(undefined);
+    mocks.loadReadyPool.mockResolvedValue({ outcome: "loaded", rows: [] });
+  });
+
+  function snapshotWith(value: unknown) {
+    const snapshot = membersSnapshot([member]);
+    return {
+      outcome: "loaded",
+      snapshot: {
+        ...snapshot,
+        base: { ...snapshot.base, campaignStatus: "launched" as const },
+        sending: { kind: "available" as const, value },
+      },
+    };
+  }
+
+  it("revalidates the rich repository DTO against the exact actor, campaign and page", async () => {
+    const facet = sendingFacetsFixture([
+      sendingFacetRowFixture(member.membershipId),
+    ]);
+    mocks.loadCampaignMembersSnapshot.mockResolvedValue(snapshotWith(facet));
+    await expect(loadMembersData(membersRoleId, 1)).resolves.toMatchObject({
+      status: "ready",
+      view: {
+        sendingAvailable: true,
+        rows: [{ sending: { kind: "in_sequence" } }],
+      },
+    });
+    expect(mocks.loadCampaignMembersSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({ actorAuthUserId, actorMemberId }),
+    );
+  });
+
+  it.each([
+    ["foreign role", { roleId: "00000000-0000-4000-8000-000000000999" }],
+    ["page mismatch", { pageMembershipIds: [] }],
+    ["missing page row", { members: [] }],
+    [
+      "foreign member",
+      {
+        members: [
+          sendingFacetRowFixture("00000000-0000-4000-8000-000000000999"),
+        ],
+      },
+    ],
+  ])(
+    "fails closed on %s without discarding base rows",
+    async (_name, overrides) => {
+      const facet = sendingFacetsFixture(
+        [sendingFacetRowFixture(member.membershipId)],
+        overrides,
+      );
+      mocks.loadCampaignMembersSnapshot.mockResolvedValue(snapshotWith(facet));
+      await expect(loadMembersData(membersRoleId, 1)).resolves.toMatchObject({
+        status: "ready",
+        view: {
+          sendingAvailable: false,
+          rows: [{ sending: { kind: "unavailable" } }],
+        },
+      });
+    },
+  );
+
+  it("keeps whole-Role unmatched truth when the requested page is empty", async () => {
+    const snapshot = membersSnapshot([]);
+    const facet = sendingFacetsFixture([], {
+      pageMembershipIds: [],
+      summary: {
+        unmatchedReplyCount: 4,
+        pendingAttributionCount: 0,
+        pendingHandoffCount: 0,
+        identityConflictCount: 0,
+        notSendingReason: null,
+      },
+    });
+    mocks.loadCampaignMembersSnapshot.mockResolvedValue({
+      outcome: "loaded",
+      snapshot: {
+        ...snapshot,
+        base: { ...snapshot.base, campaignStatus: "launched" },
+        sending: { kind: "available", value: facet },
+      },
+    });
+    await expect(loadMembersData(membersRoleId, 4)).resolves.toMatchObject({
+      status: "ready",
+      view: { rows: [], sendingAvailable: true, unmatchedReplies: 4 },
+    });
   });
 });
 

@@ -1,0 +1,220 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  parseSendingMemberFacets,
+  parseSendingMemberFacetsQuery,
+  parseRoleContactCounts,
+  parseRoleContactCountsQuery,
+} from "../src/sending-member-facets.ts";
+
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const query = {
+  actorMemberId: id(1),
+  actorAuthUserId: id(2),
+  campaignId: id(3),
+  pageMembershipIds: [id(10)],
+};
+const facet = {
+  outcome: "loaded",
+  schemaVersion: 1,
+  companyId: id(4),
+  roleId: id(5),
+  campaignId: id(3),
+  observedAt: "2026-09-10T12:00:00.000Z",
+  pageMembershipIds: [id(10)],
+  members: [
+    {
+      membershipId: id(10),
+      baseStatus: "enrolled",
+      campaignPaused: false,
+      candidateFirstName: "Casey",
+      anyMailboxReleasable: true,
+      summary: { baseStatus: "enrolled", bucket: "in_sequence" },
+      enrollment: {
+        enrollmentId: id(20),
+        state: "paused",
+        createdAt: "2026-09-09T12:00:00.000Z",
+        sendingInboxId: id(30),
+        mailboxEmail: "sender@example.com",
+        senderFirstName: "Sam",
+        senderLastName: "Sender",
+        candidateFirstName: "Casey",
+        campaignPaused: false,
+        mailboxReleasable: true,
+        stepPosition: 2,
+        stepCount: 3,
+        repliedOnOtherRoleTitle: "Platform Engineer",
+        reassignedFromEnrollmentId: id(19),
+        successorEnrollmentId: null,
+        activeHolds: [
+          {
+            holdId: id(40),
+            cause: "mailbox_unusable",
+            appliedAt: "2026-09-10T10:00:00.000Z",
+          },
+        ],
+        latestControl: {
+          transitionId: id(50),
+          kind: "resume",
+          cause: "mailbox_unusable",
+          state: "ambiguous",
+          failureCode: null,
+          createdAt: "2026-09-10T11:00:00.000Z",
+          settledAt: null,
+          actorDisplayName: "Taylor",
+        },
+        pendingAttribution: true,
+        identityConflict: false,
+        reply: {
+          messageId: id(60),
+          matchStatus: "matched",
+          triageStatus: "unread",
+          receivedAt: "2026-09-10T11:30:00.000Z",
+          handoffState: "pending",
+        },
+      },
+    },
+  ],
+  summary: {
+    unmatchedReplyCount: 2,
+    pendingAttributionCount: 1,
+    pendingHandoffCount: 1,
+    identityConflictCount: 0,
+    notSendingReason: null,
+  },
+};
+
+describe("Sending member facet boundary", () => {
+  it("accepts exact protected page scope only", () => {
+    expect(parseSendingMemberFacetsQuery(query)).toEqual(query);
+    expect(
+      parseSendingMemberFacetsQuery({
+        ...query,
+        pageMembershipIds: [id(10), id(10)],
+      }),
+    ).toBeNull();
+    expect(
+      parseSendingMemberFacetsQuery({ ...query, providerCampaignId: id(99) }),
+    ).toBeNull();
+  });
+
+  it("parses current enrollment controls, holds and pending truth", () => {
+    const parsed = parseSendingMemberFacets(facet, query);
+    expect(parsed).toMatchObject({
+      campaignId: id(3),
+      summary: {
+        unmatchedReplyCount: 2,
+        pendingAttributionCount: 1,
+        pendingHandoffCount: 1,
+      },
+      members: [
+        {
+          membershipId: id(10),
+          enrollment: {
+            state: { kind: "known", value: "paused" },
+            activeHolds: [
+              {
+                cause: { kind: "known", value: "mailbox_unusable" },
+              },
+            ],
+            latestControl: {
+              state: { kind: "known", value: "ambiguous" },
+            },
+            pendingAttribution: true,
+            reply: {
+              handoffState: { kind: "known", value: "pending" },
+            },
+          },
+        },
+      ],
+    });
+    expect(Object.isFrozen(parsed)).toBe(true);
+  });
+
+  it.each(["all_mailboxes_halted", "provider_disconnected"] as const)(
+    "parses the persisted whole-Role Not sending reason %s",
+    (notSendingReason) => {
+      expect(
+        parseSendingMemberFacets(
+          { ...facet, summary: { ...facet.summary, notSendingReason } },
+          query,
+        )?.summary.notSendingReason,
+      ).toBe(notSendingReason);
+    },
+  );
+
+  it("preserves future stored states as explicit unknowns", () => {
+    const future = structuredClone(facet);
+    future.members[0]!.enrollment!.state = "provider_delayed";
+    future.members[0]!.enrollment!.activeHolds[0]!.cause = "future_hold";
+    const parsed = parseSendingMemberFacets(future, query);
+    expect(parsed?.members[0]?.enrollment).toMatchObject({
+      state: { kind: "unknown", raw: "provider_delayed" },
+      activeHolds: [{ cause: { kind: "unknown", raw: "future_hold" } }],
+    });
+  });
+
+  it("parses confirmed-send Role counts without accepting export-shaped extras", () => {
+    const countQuery = {
+      actorMemberId: id(1),
+      actorAuthUserId: id(2),
+      roleId: id(5),
+    };
+    expect(parseRoleContactCountsQuery(countQuery)).toEqual(countQuery);
+    expect(
+      parseRoleContactCounts(
+        {
+          outcome: "loaded",
+          roleId: id(5),
+          contactedCount: 3,
+          inSequenceCount: 2,
+        },
+        countQuery,
+      ),
+    ).toEqual({ roleId: id(5), contactedCount: 3, inSequenceCount: 2 });
+    expect(
+      parseRoleContactCounts(
+        {
+          outcome: "loaded",
+          roleId: id(5),
+          contactedCount: 3,
+          inSequenceCount: 2,
+          exportedCount: 10,
+        },
+        countQuery,
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    { ...facet, campaignId: id(99) },
+    { ...facet, pageMembershipIds: [] },
+    { ...facet, privateClaimToken: id(90) },
+    {
+      ...facet,
+      members: [facet.members[0], facet.members[0]],
+    },
+    {
+      ...facet,
+      summary: { ...facet.summary, notSendingReason: "page_inferred" },
+    },
+    {
+      ...facet,
+      members: [
+        {
+          ...facet.members[0],
+          enrollment: {
+            ...facet.members[0]!.enrollment,
+            reply: {
+              ...facet.members[0]!.enrollment!.reply,
+              handoffState: "",
+            },
+          },
+        },
+      ],
+    },
+  ])("fails closed on malformed or foreign payload %#", (value) => {
+    expect(parseSendingMemberFacets(value, query)).toBeNull();
+  });
+});

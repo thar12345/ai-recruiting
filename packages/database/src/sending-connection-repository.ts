@@ -2,6 +2,7 @@ import type {
   ConnectionSummary,
   SendingConnectionPort,
   SendingConnectionStatus,
+  SendingWebhookState,
 } from "@provena/application";
 
 /**
@@ -27,6 +28,7 @@ const maximumInteger = 2_147_483_647;
 const failureMessage = "Invalid sending connection result.";
 
 const summaryKeys = Object.freeze([
+  "globalUnmatchedReplyCount",
   "lastErrorCode",
   "lastHealthCheckAt",
   "mailboxesFailed",
@@ -35,6 +37,15 @@ const summaryKeys = Object.freeze([
   "mailboxesReady",
   "mailboxesWarming",
   "status",
+  "webhookState",
+] as const);
+
+const webhookStates = Object.freeze([
+  "disabled",
+  "healthy",
+  "lagging",
+  "missing",
+  "unknown",
 ] as const);
 
 /**
@@ -109,6 +120,13 @@ function readStatus(value: unknown): SendingConnectionStatus {
   return status;
 }
 
+function readWebhookState(value: unknown): SendingWebhookState {
+  if (typeof value !== "string" || !webhookStates.includes(value as never)) {
+    fail();
+  }
+  return value as SendingWebhookState;
+}
+
 export function createSendingConnectionRepository(
   execute: SendingConnectionQueryExecutor,
   createError: SendingConnectionErrorFactory,
@@ -126,6 +144,8 @@ export function createSendingConnectionRepository(
         const rows = await execute`
           select
             loaded.status,
+            loaded.webhook_state as "webhookState",
+            loaded.global_unmatched_reply_count as "globalUnmatchedReplyCount",
             loaded.last_health_check_at as "lastHealthCheckAt",
             loaded.last_error_code as "lastErrorCode",
             loaded.mailboxes_not_started as "mailboxesNotStarted",
@@ -148,6 +168,7 @@ export function createSendingConnectionRepository(
         if (!isRecord(row) || !hasExactKeys(row, summaryKeys)) fail();
 
         return Object.freeze({
+          globalUnmatchedReplyCount: readCount(row.globalUnmatchedReplyCount),
           lastErrorCode: readNullableErrorCode(row.lastErrorCode),
           lastHealthCheckAt: readNullableDate(row.lastHealthCheckAt),
           mailboxes: Object.freeze({
@@ -159,6 +180,7 @@ export function createSendingConnectionRepository(
           }),
           provider,
           status: readStatus(row.status),
+          webhookState: readWebhookState(row.webhookState),
         });
       } catch {
         throw createError();

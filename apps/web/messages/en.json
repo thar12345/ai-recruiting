@@ -1957,9 +1957,9 @@
         },
         "detail": {
           "suppressed": "Suppressed at this Company",
-          "sendCheckBlocked": "Blocked by the pre-send check",
-          "sendCheckUnavailable": "The pre-send check could not be completed",
-          "leadRejected": "The provider refused this lead",
+          "sendCheckBlocked": "Suppressed before sending",
+          "sendCheckUnavailable": "Suppression check unavailable at send",
+          "leadRejected": "The sending provider refused this lead",
           "bounced": "The selected email bounced"
         },
         "findingDuration": "{minutes, number} min",
@@ -2091,6 +2091,10 @@
         "noMembers": "No candidates have been published into this campaign.",
         "enrichmentUnavailable": "Enrichment details could not be loaded. Stored membership states remain visible; no failure or retry is inferred.",
         "sendingUnavailable": "Sending details could not be loaded. Sequence progress and reply outcomes are unavailable.",
+        "notSending": {
+          "all_mailboxes_halted": "Not sending — every mailbox on this Role is paused.",
+          "provider_disconnected": "Not sending — the Instantly connection is disconnected."
+        },
         "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet.",
         "publish": {
           "open": "Publish candidates",
@@ -2850,6 +2854,157 @@
             "campaignLive": "This role's campaign has launched on this domain, so it cannot be retired. Ask Provena what to do next.",
             "nothingToRetire": "This role has no sending domain to retire. Reload the page.",
             "invalid": "The domain could not be retired. Reload the page and try again."
+          }
+        },
+        "reassign": {
+          "trigger": "Reassign",
+          "title": "Move {name} to another mailbox",
+          "received": "{name} has received {received, number} of {total, number} emails from {mailbox} ({sender}).",
+          "mailboxLegend": "Mailbox that will send the next email",
+          "mailboxOption": "{mailbox} · {sender} · {sent, number} of {allowance, number} today",
+          "currentMailbox": "Current mailbox — it cannot send",
+          "unavailableMailbox": "This mailbox can no longer send",
+          "acknowledgementPending": "Choose another mailbox to review and accept the sender change.",
+          "acknowledgement": "I understand the next email will come from a different person. The candidate has already been written to by {fromSender}; their next email will arrive as a new message from {toSender}, not as a reply to {fromFirstName}'s.",
+          "recorded": "A candidate's sender is otherwise never changed. This choice is recorded with your name.",
+          "confirm": "Move and resume",
+          "cancel": "Cancel",
+          "close": "Close the Reassign dialog",
+          "loading": "Loading mailboxes that can send",
+          "capabilityUnavailable": "Reassign is not available yet. Nothing has been changed.",
+          "capabilityUnavailableWithOptions": "Reassign is unavailable until Provena confirms that Instantly can continue this candidate at their next unsent step. Nothing has been changed.",
+          "refusals": {
+            "mailboxUnavailable": "That mailbox can no longer send.",
+            "candidateChanged": "This candidate is no longer waiting.",
+            "campaignChanged": "The campaign changed while this was open."
+          }
+        },
+        "memberControls": {
+          "stop": {
+            "trigger": "Stop",
+            "title": "Stop {name}'s sequence?",
+            "description": "Nothing more is sent to them from this Role.",
+            "confirm": "Stop sequence",
+            "pending": "Stopping…",
+            "cancel": "Cancel",
+            "close": "Close the Stop sequence dialog",
+            "refusals": {
+              "invalid": "This request is not valid. Reload the page and try again.",
+              "notStoppable": "This sequence can no longer be stopped.",
+              "notFound": "This candidate's sequence could not be found.",
+              "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
+            }
+          },
+          "resume": {
+            "trigger": "Resume",
+            "pending": "Resuming…",
+            "disabled": {
+              "mailbox_not_releasable": "This mailbox cannot send yet.",
+              "campaign_paused": "Resume the Role campaign before resuming this candidate.",
+              "other_hold": "Another hold still prevents this candidate from sending.",
+              "sending_unavailable": "Sending status is unavailable, so this candidate cannot be resumed."
+            },
+            "refusals": {
+              "invalid": "This request is not valid. Reload the page and try again.",
+              "mailboxNotReleasable": "This mailbox cannot send yet.",
+              "held": "Another hold still prevents this candidate from sending.",
+              "notPaused": "This candidate is no longer waiting to resume.",
+              "notFound": "This candidate's sequence could not be found.",
+              "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
+            }
+          }
+        },
+        "memberRows": {
+          "status": {
+            "queued": "Queued",
+            "needsAttention": "Needs attention",
+            "starting": "Starting",
+            "in_sequence": "In sequence",
+            "waiting": "Waiting",
+            "stopping": "Stopping…",
+            "replied": "Replied",
+            "completed": "Completed · no response",
+            "stopped": "Stopped",
+            "unknown": "Status unavailable"
+          },
+          "queued": {
+            "allowance": "Waiting for today's allowance.",
+            "campaign_paused": "The campaign is paused.",
+            "no_mailbox": "No mailbox can send.",
+            "no_first_name": "No first name. Nothing is sent until the name is supplied."
+          },
+          "starting": {
+            "adding": "Adding to {mailbox}.",
+            "mailboxUnavailable": "Mailbox identity is unavailable.",
+            "provider_checking": "Waiting for Instantly to confirm; Provena is checking.",
+            "operator": "Waiting on Provena."
+          },
+          "sequence": {
+            "stepFrom": "Step {position, number} of {count, number} · from {mailbox}",
+            "step": "Step {position, number} of {count, number}",
+            "from": "From {mailbox}",
+            "progressUnavailable": "Sequence position and mailbox are unavailable.",
+            "campaignPaused": "Paused with the campaign. Continues when the Role campaign resumes."
+          },
+          "waiting": {
+            "mailboxUnusable": "{mailbox} cannot send. Instantly reports a problem with this mailbox.",
+            "mailboxUnavailable": "The assigned mailbox cannot send; its identity is unavailable.",
+            "health": "{mailbox} is paused for mailbox health. Sending resumes through the mailbox control.",
+            "healthUnavailable": "The mailbox is paused for health; its identity is unavailable.",
+            "replyRole": "Replied on {role}. Reply recorded; Triage unavailable.",
+            "replyRoleUnavailable": "Replied on another Role. Reply recorded; Triage unavailable.",
+            "other": "Sending is held for a reason this view cannot classify.",
+            "multipleHolds": "{count, plural, one {# active hold} other {# active holds}} apply. Resume cannot clear them together."
+          },
+          "holds": {
+            "suppression": "Suppression hold.",
+            "manual": "Manual stop hold.",
+            "archive": "Role archive hold.",
+            "mailboxUnusable": "Mailbox unavailable hold.",
+            "mailboxHealth": "Mailbox health hold.",
+            "repliedOnOtherRole": "Reply on another Role hold."
+          },
+          "unknownHold": "Stored Sending hold code: {code}",
+          "unknownCode": "Stored Sending detail code: {code}",
+          "unknownState": "Stored Sending state is not supported here: {code}",
+          "stopping": {
+            "detail": "Waiting for Instantly to confirm the stop."
+          },
+          "resuming": {
+            "detail": "Releasing to {mailbox}. Waiting for Instantly to confirm.",
+            "mailboxUnavailable": "Resume is pending. Mailbox identity is unavailable."
+          },
+          "evidence": {
+            "pending_attribution": "Sending evidence is still being attributed. Provena is checking.",
+            "identity_conflict": "Sending identity conflicts with stored evidence. Waiting on Provena."
+          },
+          "reply": {
+            "received": "Reply recorded {date} UTC.",
+            "triagePending": "Waiting for Triage.",
+            "triageUnavailable": "Reply recorded; Triage unavailable."
+          },
+          "completed": {
+            "detail": "No response was recorded."
+          },
+          "stopped": {
+            "detail": "The sequence is stopped.",
+            "archived": "Stopped because the Role was archived.",
+            "by": "Stopped by {name}.",
+            "byAt": "Stopped by {name} · {date} UTC."
+          }
+        },
+        "resumeSends": {
+          "trigger": "Resume sends",
+          "title": "Resume sending from {mailbox}?",
+          "description": "Emails restart at the next batch and its {count, plural, one {# waiting candidate continues} other {# waiting candidates continue}} on this mailbox. The limits do not change.",
+          "confirm": "Resume sends",
+          "pending": "Resuming sends…",
+          "cancel": "Cancel",
+          "close": "Close the Resume sends dialog",
+          "refusals": {
+            "mailboxNotHalted": "This mailbox is no longer paused for health.",
+            "campaignChanged": "The campaign changed while this was open.",
+            "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
           }
         },
         "archivedTitle": "This role is archived",

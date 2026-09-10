@@ -35,6 +35,10 @@ vi.mock("@/features/outreach/heyreach-export-actions", () => ({
 vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
   loadHeyReachExportPreviewAction: mocks.loadHeyReachExportPreviewAction,
 }));
+vi.mock("@/features/outreach/member-sending-control-actions", () => ({
+  stopEnrollmentAction: vi.fn(),
+  resumeEnrollmentAction: vi.fn(),
+}));
 
 import englishMessages from "../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
