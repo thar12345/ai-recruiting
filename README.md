@@ -312,6 +312,49 @@ records the global connection row, observes every live mailbox's warm-up state
 by address, configures a newly set-up mailbox exactly once, and carries an
 unsent mailbox's edited identity to the provider; without a key the connection
 row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
+The separately registered `reconcile-sending-v1` wakes every five minutes and
+on `provena/sending.reconcile.requested.v1`, but its current production
+history composition is deliberately inert: provisional attribution discovery
+and inbound content persistence are not yet complete enough to compose, so it claims no
+history work and calls no provider. Its database-only step does recover due
+pending Triage handoffs through the existing durable retry-generation command.
+The checked database adapter now leases exact
+resource cursors, durably freezes a scan before provider access, checkpoints
+opaque page history, advances a watermark only on exhaustion, and records a
+mail page through one source-neutral atomic statement. Its candidate source is
+deliberately unwired while the remaining processors cannot be composed together.
+The protected database API now lists mapped campaign/mailbox resources in durable
+oldest-incomplete order. Failed pages retain
+their frozen bounds and cursor; a provider retry time is stored with that cursor,
+and a claim releases without returning provider work until the retry is due. The
+Instantly read adapter carries a bounded numeric `Retry-After` through the mail
+processor, and the orchestrator anchors it to the post-call settlement time;
+absent or unsafe timing is not invented.
+Concrete bounded inbound/outbound page processors and a read-only
+subscription inspector are checked but not wired into that production route. A
+bounded outbound-attribution processor shares the cursor allowance, preserves
+provider retry timing, and refuses to checkpoint until each provider row is
+durably attributed or acknowledged unresolved. A worker-only database port now
+acknowledges exact outbound evidence into a default-deny private-personal-content
+table keyed by connection and provider resource. It returns only a closed outcome;
+backup is the only direct reader, and the hourly redaction worker removes mailbox
+address, recipient address, subject, and body after ninety days while retaining
+the evidence digest and disposition. The provisional-candidate read is still
+absent, so the processor remains uncomposed. Subscription creation, recreation and resume remain
+unavailable without their durable effect ownership. Worker-only functions and
+checked adapters read subscription identity and compare-and-merge lifecycle under
+`config_json.webhook` without granting table access. The inspector classifies a
+fresh identified provider read, and its store contract requires an exact-identity
+lifecycle merge before a changed status is reported. Reconciled inbound content can
+be hashed by the observation command, but has no protected durable payload owner
+equivalent to webhook inbox storage yet; the inert route therefore cannot lose a
+reply body by pretending metadata persistence is complete recovery.
+The checked delivery-log inspector exhausts bounded opaque pages before merging
+lag metadata, tracks unresolved retry groups across later success, and marks lag
+only after sixty minutes. It never treats delivery metadata as content or writes
+the probe-owned connection status. Its checked health store path-merges against
+the exact subscription identity, but the route does not invoke it until the
+all-or-nothing reconcile composition is complete.
 The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or
@@ -482,9 +525,9 @@ latches the connection's non-secret workspace identity, and
 `redact-webhook-payloads-v1` removes retained raw payload content in bounded
 hourly batches after thirty days. The generic outbox dispatcher is the sole
 publisher of identifiers-only Triage handoffs. SND-14 exposes bounded durable
-handoff recovery and explicit backfill, but registers no scheduler; SND-15's
-single reconcile scheduler owns invoking recovery and its reconcile-specific
-operator alerts. Triage acknowledgement accepts any exact generation with
+handoff recovery and explicit backfill; SND-15's single reconcile scheduler now
+invokes due recovery every five minutes. Reconcile-specific operator alerting is
+still pending. Triage acknowledgement accepts any exact generation with
 durable publication evidence, including a prior generation delivered before a
 recovery successor was queued. This creates no provider subscription, calls no
 provider and sends no email.

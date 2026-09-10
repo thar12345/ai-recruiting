@@ -74,6 +74,7 @@ export function createCampaignRunner(
   return async (method, mutation, context, run, dispatchBoundary) => {
     const started = now();
     const trace = createCallTrace();
+    let retryAfterMs: number | null = null;
     if (dispatchBoundary !== undefined) {
       if (context.deadline.getTime() <= now()) {
         options.telemetry.record(
@@ -146,9 +147,19 @@ export function createCampaignRunner(
             trace.statusBucket = bucketHttpStatus(status);
             if (mutation && (status >= 500 || status === 408))
               throw new Error("provider_mutation_unconfirmed");
+            const header = error.response.headers.get("retry-after");
+            const retryAfterSeconds =
+              header !== null && /^\d{1,5}$/u.test(header)
+                ? Number.parseInt(header, 10)
+                : null;
+            const details = classifyProviderHttpStatus(
+              status,
+              retryAfterSeconds,
+            );
+            retryAfterMs = details.retryAfterMs;
             throw new ProviderCallError(
               `provider_http_${String(status)}`,
-              classifyProviderHttpStatus(status),
+              details,
             );
           }
           if (
@@ -189,7 +200,11 @@ export function createCampaignRunner(
         unknownEnumCount: trace.unknownEnumCount(),
       }),
     );
-    if (outcome.outcome !== "accepted") return outcome;
+    if (outcome.outcome !== "accepted") {
+      return outcome.outcome === "rejected"
+        ? Object.freeze({ ...outcome, retryAfterMs })
+        : outcome;
+    }
     if (captured === undefined) throw new Error("provider_result_missing");
     return Object.freeze({ outcome: "accepted", value: captured.value });
   };

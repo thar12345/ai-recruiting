@@ -9,6 +9,7 @@ import { parseHardBounceEvidenceResult } from "@provena/application";
 import {
   createContactInvalidationRepository,
   createEnrollmentControlRepository,
+  createSendingHistoryRepository,
   createSendingReplyRepository,
   createSendingWebhookRepository,
   type SendingWebhookQueryExecutor,
@@ -162,6 +163,191 @@ async function requireTransitivelyBlockedBy(
     delay = Math.min(delay * 2, 100);
   }
   fail();
+}
+
+async function verifySendingHistoryRepository(
+  query: SendingWebhookQueryExecutor,
+  owner: Client,
+  connectionId: string,
+  fixture: MatchedWebhookFixture,
+): Promise<void> {
+  const now = new Date("2026-09-09T15:00:00.000Z");
+  const inception = new Date("2026-08-01T00:00:00.000Z");
+  const providerEmailId = randomUUID();
+  const initialClaimToken = randomUUID();
+  const history = createSendingHistoryRepository(query, async () => [
+    {
+      kind: "outbound",
+      mailboxEmail: fixture.mailboxAddress,
+      providerCampaignId: fixture.externalCampaignId,
+      providerConnectionId: connectionId,
+      resourceInceptionAt: inception,
+    },
+  ]);
+  const initialClaim = await history.claimNext({
+    claimToken: initialClaimToken,
+    kinds: ["outbound"],
+    leaseSeconds: 120,
+    now,
+    overlapMs: 15 * 60 * 1_000,
+    workerId: "sending-history-runtime-proof",
+  });
+  assert(initialClaim !== null);
+  assert.equal(initialClaim.cursor, null);
+  assert.equal(
+    initialClaim.scanLowerBound.toISOString(),
+    inception.toISOString(),
+  );
+  assert.equal(initialClaim.scanUpperBound.toISOString(), now.toISOString());
+
+  const retryAt = new Date(now.valueOf() + 60_000);
+  assert.equal(
+    await history.settle({
+      claimToken: initialClaimToken,
+      cursorId: initialClaim.cursorId,
+      errorCode: "email_endpoint_rate_limited",
+      now,
+      progress: null,
+      retryAt,
+    }),
+    "settled",
+  );
+  assert.equal(
+    await history.claimNext({
+      claimToken: randomUUID(),
+      kinds: ["outbound"],
+      leaseSeconds: 120,
+      now: new Date(now.valueOf() + 30_000),
+      overlapMs: 15 * 60 * 1_000,
+      workerId: "sending-history-runtime-proof",
+    }),
+    null,
+  );
+  const resumedAt = new Date(retryAt.valueOf() + 1);
+  const resumedClaimToken = randomUUID();
+  const claim = await history.claimNext({
+    claimToken: resumedClaimToken,
+    kinds: ["outbound"],
+    leaseSeconds: 120,
+    now: resumedAt,
+    overlapMs: 15 * 60 * 1_000,
+    workerId: "sending-history-runtime-proof",
+  });
+  assert(claim !== null);
+  assert.equal(claim.cursor, null);
+  assert.equal(claim.scanLowerBound.toISOString(), inception.toISOString());
+  assert.equal(claim.scanUpperBound.toISOString(), now.toISOString());
+
+  const page = {
+    bodyHtml: null,
+    bodyText: "Synthetic outbound history body.",
+    campaignId: fixture.externalCampaignId,
+    createdAt: "2026-09-09T14:00:00.000Z",
+    direction: "outbound" as const,
+    externalConversationId: "synthetic-thread-" + randomUUID(),
+    externalMessageId: "synthetic-message-" + randomUUID(),
+    fromEmail: fixture.mailboxAddress,
+    id: providerEmailId,
+    leadEmail: fixture.leadEmail,
+    leadId: randomUUID(),
+    mailboxEmail: fixture.mailboxAddress,
+    occurredAt: "2026-09-09T13:59:00.000Z",
+    providerStep: "1",
+    rawType: 1,
+    subject: "Synthetic history proof",
+    toEmails: [fixture.leadEmail],
+  };
+  const missingConnectionId = randomUUID();
+  const missingProviderEmailId = randomUUID();
+  await assert.rejects(
+    history.commitPage({
+      claim: {
+        ...claim,
+        providerConnectionId: missingConnectionId,
+      },
+      direction: "outbound",
+      observations: [{ ...page, id: missingProviderEmailId }],
+      observedAt: resumedAt,
+    }),
+    { code: "query_failed" },
+  );
+  const missingObservation = await owner.query<{ count: number }>(
+    `select pg_catalog.count(*)::int4 as count
+     from app.sending_observations
+     where provider_connection_id=$1::uuid
+       or provider_resource_id=$2`,
+    [missingConnectionId, missingProviderEmailId],
+  );
+  assert.equal(missingObservation.rows[0]?.count, 0);
+
+  assert.deepEqual(
+    await history.commitPage({
+      claim,
+      direction: "outbound",
+      observations: [page],
+      observedAt: resumedAt,
+    }),
+    { observationsPersisted: 1 },
+  );
+  assert.deepEqual(
+    await history.commitPage({
+      claim,
+      direction: "outbound",
+      observations: [page],
+      observedAt: resumedAt,
+    }),
+    { observationsPersisted: 0 },
+  );
+  assert.equal(
+    await history.settle({
+      claimToken: resumedClaimToken,
+      cursorId: claim.cursorId,
+      errorCode: null,
+      now: resumedAt,
+      progress: {
+        cursor: null,
+        scanLowerBound: null,
+        scanUpperBound: null,
+        watermarkAt: claim.scanUpperBound,
+      },
+      retryAt: null,
+    }),
+    "settled",
+  );
+
+  const persisted = await owner.query<{
+    cursor_json: Record<string, unknown>;
+    kind: string;
+    source: string;
+    watermark_at: Date;
+  }>(
+    `select observation.kind,observation.source,
+       cursor.cursor_json,cursor.watermark_at
+     from app.sending_observations as observation
+     join app.integration_sync_cursors as cursor
+       on cursor.provider_connection_id=observation.provider_connection_id
+     where observation.provider_connection_id=$1::uuid
+       and observation.provider_resource_id=$2`,
+    [connectionId, providerEmailId],
+  );
+  assert.equal(persisted.rows.length, 1);
+  assert.equal(persisted.rows[0]?.kind, "send");
+  assert.equal(persisted.rows[0]?.source, "reconcile");
+  assert.equal(
+    persisted.rows[0]?.watermark_at.toISOString(),
+    now.toISOString(),
+  );
+  assert.deepEqual(persisted.rows[0]?.cursor_json, {
+    cursor: null,
+    kind: "outbound",
+    mailboxEmail: fixture.mailboxAddress,
+    previousCursors: [],
+    providerCampaignId: fixture.externalCampaignId,
+    retryAt: null,
+    scanLowerBound: null,
+    scanUpperBound: null,
+    schemaVersion: 2,
+  });
 }
 
 type MatchedWebhookFixture = Readonly<{
@@ -1299,6 +1485,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
       ],
     );
 
+    await verifySendingHistoryRepository(query, owner, connectionId, matched);
     await verifyConcurrentConversationBinding(connectionId);
   } catch (error) {
     failureInFlight = true;
@@ -1444,6 +1631,10 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         );
         await owner.query(
           "delete from app.sending_observations where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.integration_sync_cursors where provider_connection_id=$1::uuid",
           [connectionId],
         );
         await owner.query(

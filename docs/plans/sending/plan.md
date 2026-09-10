@@ -151,6 +151,17 @@ after M9.C4. M11 remains one coherent `20260908040000` migration; unshipped
 follow-up SQL must be folded into that file or receive another reviewed alignment
 amendment. None of these allocations proves a worker or provider path is live.
 
+The 2026-09-10 SND-15 implementation amendment allocates M12.C1 at
+`20260908063000` and pgTAP suite 64. It is an additive forward correction over
+the already-merged M12, not logical M14. It follows SND-07/PR #369's reserved
+`20260908062000`; `20260908120000` through `20260908150000` remain reserved and
+untouched. M12.C1 supplies SND-15-owned worker reads, fenced webhook state
+merges, and the security-definer-only outbound evidence acknowledgement and
+redaction store. That store is classified private personal content, is backup
+exported, grants no runtime table access, and redacts address, subject, and body
+evidence after ninety days through bounded worker cleanup. M12.C1 raises MAX
+and WORKER_MIN.
+
 MAX moves with every migration. In the original M1–M13 positions WEB_MIN moves
 only at M3, M6, M13 and WORKER_MIN only at M4, M7, M12. Alignment 3.3 additionally
 moves the correction floors exactly as its cumulative table specifies. Fixed

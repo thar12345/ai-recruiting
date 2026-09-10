@@ -35,6 +35,7 @@
     "SND-08",
     "SND-10",
     "SND-11",
+    "M12.C1",
     "SND-16"
   ],
   "migrationCorrections": [
@@ -76,6 +77,16 @@
       "dependsOn": ["M9.C3"],
       "extendsSuites": [42, "publish-ui-e2e"],
       "raises": ["MAX", "WEB_MIN"],
+      "state": "allocated_not_merged"
+    },
+    {
+      "key": "M12.C1",
+      "timestamp": "20260908063000",
+      "owner": "SND-15",
+      "purpose": "Fair history candidate discovery and fenced webhook subscription health persistence",
+      "dependsOn": ["SND-11", "SND-07"],
+      "extendsSuites": [64],
+      "raises": ["MAX", "WORKER_MIN"],
       "state": "allocated_not_merged"
     }
   ],

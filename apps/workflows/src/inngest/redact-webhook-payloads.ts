@@ -1,6 +1,9 @@
 import { cron, type Inngest } from "inngest";
 
-import type { SendingWebhookMaintenanceStore } from "@provena/database";
+import type {
+  SendingOutboundEvidenceMaintenanceStore,
+  SendingWebhookMaintenanceStore,
+} from "@provena/database";
 
 import { workflowsLogger } from "../observability";
 
@@ -18,13 +21,15 @@ const productionTelemetry: WebhookRedactionTelemetry = Object.freeze({
 });
 
 export async function drainExpiredWebhookPayloads(
-  database: SendingWebhookMaintenanceStore,
+  database: SendingWebhookMaintenanceStore &
+    SendingOutboundEvidenceMaintenanceStore,
   now: Date,
   telemetry: WebhookRedactionTelemetry,
   monotonicNow: () => number = () => performance.now(),
 ) {
   const startedAt = monotonicNow();
   let batches = 0;
+  let evidenceRedacted = 0;
   let redacted = 0;
   let drained = false;
   while (
@@ -35,9 +40,14 @@ export async function drainExpiredWebhookPayloads(
       batchSize: redactionBatchSize,
       now,
     });
+    const evidenceCount = await database.redactExpiredSendingOutboundEvidence({
+      batchSize: redactionBatchSize,
+      now,
+    });
     batches += 1;
+    evidenceRedacted += evidenceCount;
     redacted += count;
-    if (count < redactionBatchSize) {
+    if (count < redactionBatchSize && evidenceCount < redactionBatchSize) {
       drained = true;
       break;
     }
@@ -46,15 +56,17 @@ export async function drainExpiredWebhookPayloads(
     batches,
     drained,
     event: "sending_webhook_redaction",
+    evidenceRedacted,
     redacted,
     safetyCapReached: !drained,
   });
-  return Object.freeze({ batches, drained, redacted });
+  return Object.freeze({ batches, drained, evidenceRedacted, redacted });
 }
 
 export function createRedactWebhookPayloads(
   inngest: Inngest,
-  database: SendingWebhookMaintenanceStore,
+  database: SendingWebhookMaintenanceStore &
+    SendingOutboundEvidenceMaintenanceStore,
   now: () => Date = () => new Date(),
   telemetry: WebhookRedactionTelemetry = productionTelemetry,
   monotonicNow: () => number = () => performance.now(),

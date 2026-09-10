@@ -112,7 +112,8 @@ supabase/
 │   ├── 20260908050000_webhook_intake_and_observations.sql
 │   ├── 20260908060000_release_worker_recovery.sql
 │   ├── 20260908061000_release_worker_settlement.sql
-│   └── 20260908062000_sending_day_authorization_runtime.sql
+│   ├── 20260908062000_sending_day_authorization_runtime.sql
+│   └── 20260908063000_sending_history_runtime_ports.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -446,10 +447,12 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum and worker minimum are `20260908062000`, adding the durable
-sending-day authorization runner after the release worker's recovery and atomic
-settlement contracts. A worker carrying these processors against an older database
-would fail on missing functions rather than refuse to start. The database runtime floor
+The checked maximum and worker minimum are `20260908063000`, adding SND-15's
+fair history candidate read and fenced webhook state persistence after SND-07's
+durable sending-day authorization runner and M12's webhook intake, observations,
+provisional enrollment conversation, and reply handoff. A worker carrying these
+processors against an older database would fail on missing functions or relations
+rather than refuse to start. The database runtime floor
 stays at `20260908022000`, the campaign-sequence audit revision: that floor is the
 opposite direction — the oldest application this schema tolerates — and M12 is
 additive, so an older worker is not broken by it, it simply does not drain the
@@ -1352,6 +1355,14 @@ Create the reusable infrastructure foundation in this order:
     a separate SND-20 gate: a prior-day active readback returns a named expiry/
     reopening proof block before another provider effect is allocated. This
     migration cannot activate by itself, calls no provider and sends no email.
+
+44. the SND-15 history-runtime correction `20260908063000`, adding the
+    worker-only oldest-incomplete provider-campaign/mailbox candidate read and
+    compare-and-merge subscription lifecycle and delivery-lag functions. It
+    path-merges `config_json.webhook`, preserves probe-owned connection status,
+    creates no provider effect, and performs no provider or hosted call. The
+    preceding `20260908062000` remains owned by SND-07/PR #369 and must be
+    integrated before this correction merges.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

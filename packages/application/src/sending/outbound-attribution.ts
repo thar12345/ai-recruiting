@@ -4,6 +4,11 @@ import {
 } from "@provena/domain";
 
 import type { SendingFactStore } from "./send-observation.ts";
+import type {
+  SendingHistoryPageProcessor,
+  SendingHistoryPageResult,
+  SendingHistoryResourceClaim,
+} from "./reconcile-history.ts";
 
 /**
  * Recovering the message identity a send webhook never carried.
@@ -68,17 +73,24 @@ export interface OutboundHistoryPort {
   >;
 }
 
-export type OutboundEvidenceIdentity = Readonly<
-  Pick<
-    OutboundEvidenceRecord,
-    | "externalMessageId"
-    | "mailboxAddress"
-    | "occurredAt"
-    | "providerCampaignId"
-    | "providerResourceId"
-    | "recipientAddress"
-  >
->;
+/** A typed provider refusal that lets the cursor owner defer the exact page. */
+export class OutboundHistoryRateLimitError extends Error {
+  readonly retryAfterMs: number | null;
+
+  constructor(retryAfterMs: number | null) {
+    super("outbound_history_rate_limited");
+    this.name = "OutboundHistoryRateLimitError";
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+export type OutboundAttributionHistoryFactory = (
+  claim: SendingHistoryResourceClaim,
+  request: Readonly<{ deadlineAt: Date }>,
+) => OutboundHistoryPort;
+
+/** The complete immutable provider row is required to prove consumed replay. */
+export type OutboundEvidenceIdentity = OutboundEvidenceRecord;
 
 export const maxProvisionalCandidatesPerEvidence = 8;
 export const maxAttributionCandidatesPerObservation = 50;
@@ -109,6 +121,10 @@ export type ProvisionalEvidenceLookup =
   | Readonly<{
       providerResourceId: string;
       state: "unobserved";
+    }>
+  | Readonly<{
+      providerResourceId: string;
+      state: "evidence_conflict";
     }>;
 
 export interface ProvisionalSendPort {
@@ -241,16 +257,7 @@ export async function settleOutboundAttribution(
     throw new Error("outbound_history_duplicate_resource_id");
   }
 
-  const evidenceIdentities = page.items.map((evidence) =>
-    Object.freeze({
-      externalMessageId: evidence.externalMessageId,
-      mailboxAddress: evidence.mailboxAddress,
-      occurredAt: evidence.occurredAt,
-      providerCampaignId: evidence.providerCampaignId,
-      providerResourceId: evidence.providerResourceId,
-      recipientAddress: evidence.recipientAddress,
-    }),
-  );
+  const evidenceIdentities = page.items;
   const lookups = await ports.provisional.listRelevant({
     evidence: evidenceIdentities,
     maxAttributionCandidatesPerObservation,
@@ -385,7 +392,9 @@ export async function settleOutboundAttribution(
             ? "provisional_lookup_ambiguous"
             : lookup.state === "overflow"
               ? "provisional_lookup_overflow"
-              : "send_callback_unobserved",
+              : lookup.state === "evidence_conflict"
+                ? "consumed_evidence_conflict"
+                : "send_callback_unobserved",
       });
       continue;
     }
@@ -571,5 +580,104 @@ export async function settleOutboundAttribution(
     pagination: page.pagination,
     settlements: Object.freeze(settlements),
     unobservedEvidence: Object.freeze(unobservedEvidence),
+  });
+}
+
+function incompleteAttribution(errorCode: string): SendingHistoryPageResult {
+  return Object.freeze({ errorCode, outcome: "incomplete" });
+}
+
+/**
+ * Bind exact outbound evidence under the same durable cursor and endpoint
+ * allowance used by inbound/outbound capture. A partially acknowledged page is
+ * deliberately replayed: settlements and acknowledgements are idempotent, but
+ * a page token is not evidence that every provider row became durable.
+ */
+export function createOutboundAttributionHistoryPageProcessor(
+  ports: Readonly<{
+    evidence: OutboundEvidenceAcknowledgementPort;
+    historyForClaim: OutboundAttributionHistoryFactory;
+    provisional: ProvisionalSendPort;
+    store: SendingFactStore;
+  }>,
+): SendingHistoryPageProcessor {
+  return Object.freeze({
+    async processPage(
+      claim: SendingHistoryResourceClaim,
+      request: Parameters<SendingHistoryPageProcessor["processPage"]>[1],
+    ) {
+      if (
+        claim.kind !== "attribution" ||
+        !Number.isFinite(claim.scanLowerBound.valueOf()) ||
+        !Number.isFinite(claim.scanUpperBound.valueOf()) ||
+        claim.scanLowerBound.valueOf() > claim.scanUpperBound.valueOf() ||
+        request.overlapFrom.valueOf() !== claim.scanLowerBound.valueOf() ||
+        request.deadlineAt.valueOf() <= request.now.valueOf() ||
+        (claim.cursor !== null && claim.previousCursors.includes(claim.cursor))
+      ) {
+        return incompleteAttribution("outbound_attribution_scope_invalid");
+      }
+
+      try {
+        const page = await settleOutboundAttribution(
+          {
+            evidence: ports.evidence,
+            history: ports.historyForClaim(claim, {
+              deadlineAt: request.deadlineAt,
+            }),
+            provisional: ports.provisional,
+            store: ports.store,
+          },
+          {
+            createdFrom: request.overlapFrom,
+            createdThrough: claim.scanUpperBound,
+            cursor: claim.cursor,
+            pageSize: request.pageSize,
+            previousCursors: claim.previousCursors,
+            providerConnectionId: claim.providerConnectionId,
+            settledAt: request.now,
+          },
+        );
+
+        if (
+          (page.pagination === "more" &&
+            (page.nextCursor === null ||
+              page.nextCursor === claim.cursor ||
+              claim.previousCursors.includes(page.nextCursor))) ||
+          (page.pagination === "exhausted" && page.nextCursor !== null)
+        ) {
+          return incompleteAttribution("outbound_attribution_page_invalid");
+        }
+        if (!page.pageReadyToCommit) {
+          return incompleteAttribution(
+            "outbound_attribution_evidence_not_durable",
+          );
+        }
+        return Object.freeze({
+          nextCursor: page.nextCursor,
+          observationsPersisted: 0,
+          outcome: "committed",
+          pagination: page.pagination,
+          watermarkAt:
+            page.pagination === "exhausted" ? claim.scanUpperBound : null,
+        });
+      } catch (error) {
+        if (error instanceof OutboundHistoryRateLimitError) {
+          const retryAfterMs = error.retryAfterMs;
+          return Object.freeze({
+            errorCode: "email_endpoint_rate_limited",
+            outcome: "rate_limited",
+            retryAfterMs:
+              retryAfterMs !== null &&
+              Number.isSafeInteger(retryAfterMs) &&
+              retryAfterMs > 0 &&
+              retryAfterMs <= 86_400_000
+                ? retryAfterMs
+                : null,
+          });
+        }
+        return incompleteAttribution("outbound_attribution_page_failed");
+      }
+    },
   });
 }

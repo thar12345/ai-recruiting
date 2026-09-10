@@ -412,6 +412,29 @@ describe("runtime database client", () => {
     expect(poolConfig).not.toHaveProperty("lock_timeout");
   });
 
+  it("keeps provisional send evidence lookup worker-only", async () => {
+    prismaClient.queryRaw.mockResolvedValue([]);
+    const input = {
+      evidence: [],
+      maxAttributionCandidatesPerObservation: 50,
+      maxCandidatesPerEvidence: 8,
+      occurrenceToleranceMs: 60_000,
+      providerConnectionId: "11111111-1111-4111-8111-111111111111",
+    } as const;
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    await expect(worker.listRelevant(input)).resolves.toEqual([]);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+    await worker.close();
+
+    prismaClient.queryRaw.mockClear();
+    const web = createDatabase(connectionString, { runtime: "web" });
+    await expect(web.listRelevant(input)).rejects.toBeInstanceOf(
+      RuntimeDatabaseError,
+    );
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
   it("uses the verified Supabase transport for a hosted runtime", () => {
     const hosted =
       "postgresql://provena_web_login_blue.abcdefghijklmnopqrst:test-only" +

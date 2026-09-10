@@ -47,6 +47,7 @@ const strategyCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
+export const workflowRuntimeFunctionCount = 35;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -67,8 +68,9 @@ const sendingWebhookIntegrationModule =
 const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
-const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
-  [
+type ExpectedFunction = readonly [string, number];
+export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
+  Object.freeze([
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-a4-strategy-outbox-v1", 2],
@@ -96,6 +98,7 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["process-webhook-inbox-v1", 2],
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
+    ["reconcile-sending-v1", 2],
     ["recover-enrollment-controls-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
@@ -103,8 +106,7 @@ const expectedFunctions: readonly (readonly [string, number])[] = Object.freeze(
     ["respond-to-strategy-message-v1", 1],
     ["respond-to-strategy-message-v1-failure", 1],
     ["stop-enrollment-v1", 2],
-  ],
-);
+  ]);
 
 interface DispatchFixture {
   readonly aggregateId: string;
@@ -389,12 +391,13 @@ async function verifyRegisteredFunctions(): Promise<void> {
   while (Date.now() < deadline) {
     const functions = registeredFunctions(
       await runInngestApi(
-        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=${expectedFunctions.length}`,
+        `/apps/${encodeURIComponent(workflowsAppId)}/functions?limit=${workflowRuntimeExpectedFunctions.length}`,
       ),
     );
     if (
       functions !== undefined &&
-      JSON.stringify(functions) === JSON.stringify(expectedFunctions)
+      JSON.stringify(functions) ===
+        JSON.stringify(workflowRuntimeExpectedFunctions)
     ) {
       return;
     }
@@ -1326,7 +1329,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 34 &&
+        body.function_count === workflowRuntimeFunctionCount &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

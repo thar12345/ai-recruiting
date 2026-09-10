@@ -115,8 +115,10 @@ export interface SendingWebhookStore
   ) => Promise<
     Readonly<{
       applicationState: "applied" | "not_applicable" | "pending";
+      kind: SendingObservationKind;
       observationId: string;
       outcome: "attribution_pending" | "conflict" | "duplicate" | "recorded";
+      sequenceEnrollmentId: string | null;
     }>
   >;
   readonly recordSendingWebhookFailure: (
@@ -560,7 +562,9 @@ export function createSendingWebhookRepository(
         select
           recorded.outcome,
           recorded.observation_id::text as "observationId",
-          recorded.application_state as "applicationState"
+          recorded.application_state as "applicationState",
+          route.kind,
+          route.sequence_enrollment_id::text as "sequenceEnrollmentId"
         from private.record_sending_observation(
           ${connectionId}::pg_catalog.uuid,
           ${input.kind}::pg_catalog.text,
@@ -587,10 +591,17 @@ export function createSendingWebhookRepository(
           ${input.replyContent?.replySenderAddress ?? null}::pg_catalog.text,
           ${input.replyContent?.addressDiffers ?? null}::pg_catalog.bool
         ) as recorded
+        cross join lateral private.load_sending_observation_route(
+          recorded.observation_id
+        ) as route
       `,
       );
       const row = oneRow(rows, createError);
       const observationId = uuid(row.observationId);
+      const sequenceEnrollmentId =
+        row.sequenceEnrollmentId === null
+          ? null
+          : uuid(row.sequenceEnrollmentId);
       const outcomes = new Set([
         "attribution_pending",
         "conflict",
@@ -603,16 +614,30 @@ export function createSendingWebhookRepository(
         typeof row.outcome !== "string" ||
         !outcomes.has(row.outcome) ||
         typeof row.applicationState !== "string" ||
-        !states.has(row.applicationState)
+        !states.has(row.applicationState) ||
+        typeof row.kind !== "string" ||
+        ![
+          "hard_bounce",
+          "informational",
+          "reply",
+          "send",
+          "sequence_completed",
+          "stop_echo",
+          "unknown_event",
+          "unattributed_inbound",
+        ].includes(row.kind) ||
+        (row.sequenceEnrollmentId !== null && sequenceEnrollmentId === null)
       ) {
         throw createError("invalid_result");
       }
       return Object.freeze({
         applicationState: row.applicationState as
           "applied" | "not_applicable" | "pending",
+        kind: row.kind as SendingObservationKind,
         observationId,
         outcome: row.outcome as
           "attribution_pending" | "conflict" | "duplicate" | "recorded",
+        sequenceEnrollmentId,
       });
     },
 

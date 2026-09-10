@@ -1040,6 +1040,21 @@ describe("webhook metadata operations", () => {
     },
   );
   it.each([
+    [1, "active"],
+    [-1, "disabled"],
+    [123, "unknown"],
+    [null, "unknown"],
+  ] as const)(
+    "maps webhook status %s to %s lifecycle",
+    async (status, lifecycle) => {
+      const h = harness(() => jsonResponse(webhook({ status })));
+      expect(await h.adapter.readWebhook(INBOX, context())).toMatchObject({
+        outcome: "accepted",
+        value: { lifecycle, rawStatus: status },
+      });
+    },
+  );
+  it.each([
     { id: NEXT },
     { campaign: CAMPAIGN },
     { target_hook_url: "https://other.example.invalid/hook" },
@@ -1169,6 +1184,41 @@ describe("webhook metadata operations", () => {
 });
 
 describe("operation-aware deadlines, refusal and telemetry", () => {
+  it("carries a bounded Retry-After delay on a rate-limited mail read", async () => {
+    const h = harness(() =>
+      jsonResponse({ message: "synthetic rate limit" }, 429, {
+        "retry-after": "30",
+      }),
+    );
+
+    await expect(
+      h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+    ).resolves.toMatchObject({
+      kind: "rate_limited",
+      outcome: "rejected",
+      retryAfterMs: 30_000,
+      retryable: true,
+    });
+  });
+
+  it.each(["-1", "1.5", "999999", "not-a-delay"])(
+    "drops unsafe Retry-After value %s",
+    async (retryAfter) => {
+      const h = harness(() =>
+        jsonResponse({ message: "synthetic rate limit" }, 429, {
+          "retry-after": retryAfter,
+        }),
+      );
+
+      await expect(
+        h.adapter.fetchInboundPage(MAIL_PAGE, context()),
+      ).resolves.toMatchObject({
+        outcome: "rejected",
+        retryAfterMs: null,
+      });
+    },
+  );
+
   it.each([
     [401, "unauthorized", false],
     [403, "unauthorized", false],

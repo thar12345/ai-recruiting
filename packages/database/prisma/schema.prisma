@@ -1769,29 +1769,29 @@ model person_profile_snapshots {
 }
 
 model provider_connections {
-  id                                                                                        String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                                                                                        String                                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   provider                                                                                  String
   scope_type                                                                                String
   scope_key                                                                                 String
-  company_id                                                                                String?                          @db.Uuid
+  company_id                                                                                String?                                      @db.Uuid
   display_name                                                                              String
-  status                                                                                    connection_status                @default(pending)
+  status                                                                                    connection_status                            @default(pending)
   credential_secret_ref                                                                     String?
   config_json                                                                               Json
   capabilities_json                                                                         Json
-  connected_at                                                                              DateTime?                        @db.Timestamptz(6)
-  last_health_check_at                                                                      DateTime?                        @db.Timestamptz(6)
+  connected_at                                                                              DateTime?                                    @db.Timestamptz(6)
+  last_health_check_at                                                                      DateTime?                                    @db.Timestamptz(6)
   last_error_code                                                                           String?
-  created_by_member_id                                                                      String?                          @db.Uuid
-  created_at                                                                                DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                                DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  revoked_at                                                                                DateTime?                        @db.Timestamptz(6)
-  public_id                                                                                 String                           @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  created_by_member_id                                                                      String?                                      @db.Uuid
+  created_at                                                                                DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  revoked_at                                                                                DateTime?                                    @db.Timestamptz(6)
+  public_id                                                                                 String                                       @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   audit_events                                                                              audit_events[]
   candidate_state_events                                                                    candidate_state_events[]
   company_suppressions                                                                      company_suppressions[]
-  contact_methods_contact_methods_source_provider_connection_idToprovider_connections       contact_methods[]                @relation("contact_methods_source_provider_connection_idToprovider_connections")
-  contact_methods_contact_methods_verification_provider_connection_idToprovider_connections contact_methods[]                @relation("contact_methods_verification_provider_connection_idToprovider_connections")
+  contact_methods_contact_methods_source_provider_connection_idToprovider_connections       contact_methods[]                            @relation("contact_methods_source_provider_connection_idToprovider_connections")
+  contact_methods_contact_methods_verification_provider_connection_idToprovider_connections contact_methods[]                            @relation("contact_methods_verification_provider_connection_idToprovider_connections")
   conversations                                                                             conversations[]
   enrichment_attempts                                                                       enrichment_attempts[]
   enrollment_control_transitions                                                            enrollment_control_transitions[]
@@ -1800,17 +1800,18 @@ model provider_connections {
   feedback_events                                                                           feedback_events[]
   integration_sync_cursors                                                                  integration_sync_cursors[]
   message_delivery_events                                                                   message_delivery_events[]
-  messages_messages_provider_connection_idToprovider_connections                            messages[]                       @relation("messages_provider_connection_idToprovider_connections")
-  messages_messages_sender_provider_connection_idToprovider_connections                     messages[]                       @relation("messages_sender_provider_connection_idToprovider_connections")
+  messages_messages_provider_connection_idToprovider_connections                            messages[]                                   @relation("messages_provider_connection_idToprovider_connections")
+  messages_messages_sender_provider_connection_idToprovider_connections                     messages[]                                   @relation("messages_sender_provider_connection_idToprovider_connections")
   person_identifiers                                                                        person_identifiers[]
   person_profile_snapshots                                                                  person_profile_snapshots[]
   provider_campaigns                                                                        provider_campaigns[]
-  companies                                                                                 companies?                       @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                                                                                   members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  companies                                                                                 companies?                                   @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                                                                                   members?                                     @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   provider_object_mappings                                                                  provider_object_mappings[]
   sending_domains                                                                           sending_domains[]
   sending_inboxes                                                                           sending_inboxes[]
   sending_observations                                                                      sending_observations[]
+  sending_outbound_evidence_acknowledgements                                                sending_outbound_evidence_acknowledgements[]
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
   submission_decisions                                                                      submission_decisions[]
@@ -3003,6 +3004,35 @@ model sending_observations {
   @@index([webhook_inbox_id], map: "sending_observations_inbox_idx", where: raw("(webhook_inbox_id IS NOT NULL)"))
   @@index([application_state, occurred_at, id], map: "sending_observations_pending_idx", where: raw("(application_state <> ALL (ARRAY['applied'::text, 'not_applicable'::text]))"))
   @@index([provider_connection_id, provider_resource_type, provider_resource_id], map: "sending_observations_resource_idx", where: raw("(provider_resource_id IS NOT NULL)"))
+  @@schema("app")
+}
+
+model sending_outbound_evidence_acknowledgements {
+  id                            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id        String               @db.Uuid
+  provider_resource_id          String
+  external_message_id           String
+  provider_campaign_external_id String?
+  mailbox_address               String?
+  recipient_address             String?
+  provider_step                 String?
+  subject                       String?
+  body_text                     String?
+  body_unavailable              Boolean
+  occurred_at                   DateTime             @db.Timestamptz(6)
+  resource_created_at           DateTime             @db.Timestamptz(6)
+  disposition                   String
+  observation_ids               Json
+  reason_code                   String?
+  evidence_sha256               String
+  acknowledged_at               DateTime             @db.Timestamptz(6)
+  retention_expires_at          DateTime             @db.Timestamptz(6)
+  content_redacted_at           DateTime?            @db.Timestamptz(6)
+  provider_connections          provider_connections @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "sending_outbound_evidence_connection_fkey")
+
+  @@unique([provider_connection_id, provider_resource_id], map: "sending_outbound_evidence_resource_key")
+  @@index([acknowledged_at, provider_connection_id, id], map: "sending_outbound_evidence_unresolved_idx", where: raw("(disposition = 'unresolved'::text)"))
+  @@index([retention_expires_at, id], map: "sending_outbound_evidence_retention_idx", where: raw("(content_redacted_at IS NULL)"))
   @@schema("app")
 }
 

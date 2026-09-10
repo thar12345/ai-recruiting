@@ -8,7 +8,23 @@ import {
   requireAvailableLocalPorts,
   waitForAvailableLocalPorts,
   waitForCompletedRun,
+  workflowRuntimeFunctionCount,
+  workflowRuntimeExpectedFunctions,
 } from "./verify-workflow-runtime.js";
+
+test("local workflow smoke expects the current 35-function registry", () => {
+  assert.equal(workflowRuntimeFunctionCount, 35);
+  assert.equal(
+    workflowRuntimeExpectedFunctions.length,
+    workflowRuntimeFunctionCount,
+  );
+  assert.deepEqual(
+    workflowRuntimeExpectedFunctions.find(
+      ([functionId]) => functionId === "reconcile-sending-v1",
+    ),
+    ["reconcile-sending-v1", 2],
+  );
+});
 
 test("enrollment-control child failures retain their actionable stderr tail", () => {
   assert.equal(

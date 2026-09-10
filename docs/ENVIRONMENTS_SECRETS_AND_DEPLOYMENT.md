@@ -705,8 +705,14 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact twenty-function A2/A3/A4/generic/Instantly registry and expected trigger
-counts before cutover. That static release support does not mean A3 or A4 has
+exact 32-function registry and expected trigger counts before cutover. The
+registered `reconcile-sending-v1` entry is fail-closed: without SND-15's cursor
+candidate discovery, attribution processor, durable retry scheduling and
+subscription-state functions, it claims no work and calls no provider. A checked
+repository exercises the existing exact cursor and source-neutral observation
+functions, but is intentionally not wired around those missing all-or-nothing
+operands.
+That static release support does not mean A3 or A4 has
 been synced to a hosted Inngest environment: no checked A3/A4 branch in this
 stack was deployed, and no hosted Company Brain research, refresh, or Strategy
 AI path was invoked.

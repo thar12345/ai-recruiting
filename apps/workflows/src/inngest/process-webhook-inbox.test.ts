@@ -190,8 +190,10 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     this.observations.push(request);
     return {
       applicationState: "pending" as const,
+      kind: request.kind,
       observationId,
       outcome: "recorded" as const,
+      sequenceEnrollmentId: request.sequenceEnrollmentId,
     };
   };
   recordHardBounceEvidence = async (

@@ -7,7 +7,9 @@ import type { ProviderCampaignSerialization } from "./sending/serialize-campaign
 /** An accepted wire response is evidence, never permission to send or retry. */
 export type SendingCampaignResult<T> =
   | Readonly<{ outcome: "accepted"; value: T }>
-  | Exclude<ProviderCallOutcome, { outcome: "accepted" }>
+  | (Extract<ProviderCallOutcome, { outcome: "rejected" }> &
+      Readonly<{ retryAfterMs?: number | null }>)
+  | Exclude<ProviderCallOutcome, { outcome: "accepted" | "rejected" }>
   | Readonly<{
       /** The adapter proved that it did not enter the provider transport. */
       outcome: "not_dispatched";
@@ -90,6 +92,7 @@ export type SendingWebhookSnapshot = Readonly<{
   campaignId: string | null;
   targetUrl: string;
   eventType: "all_events" | "unknown";
+  lifecycle: "active" | "disabled" | "unknown";
   rawStatus: number | null;
   /** Provider responses never return the configured secret through this port. */
 }>;
