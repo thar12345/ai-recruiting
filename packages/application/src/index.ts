@@ -1226,6 +1226,29 @@ export {
   type EnrichmentMemberFailureFact,
 } from "./enrichment-member-facets.ts";
 export {
+  parseSendingMemberFacetsQuery,
+  parseSendingMemberFacets,
+  parseRoleContactCountsQuery,
+  parseRoleContactCounts,
+  type SendingMemberFacetsQuery,
+  type SendingMemberFacets,
+  type SendingMemberFacetRow,
+  type SendingMemberEnrollment,
+  type SendingMemberHold,
+  type SendingMemberControl,
+  type SendingMemberReply,
+  type RoleContactCountsQuery,
+  type RoleContactCounts,
+  type RoleContactCountsPort,
+} from "./sending-member-facets.ts";
+export {
+  parseStopEnrollmentCommand,
+  parseStopEnrollmentResult,
+  type StopEnrollmentCommand,
+  type StopEnrollmentResult,
+  type StopEnrollmentPort,
+} from "./sending-member-controls.ts";
+export {
   parseSendingMailboxLedgerSnapshot,
   parseSendingMailboxLedgerWindow,
   toSendingLedgerHistoryDay,

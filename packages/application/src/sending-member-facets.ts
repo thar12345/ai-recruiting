@@ -1,0 +1,492 @@
+import type {
+  CampaignMemberSendingFacetRead,
+  CampaignMemberSendingSummaryRow,
+  CampaignMembersFacetQuery,
+} from "./campaign-members.ts";
+
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const knownEnrollmentStates = Object.freeze([
+  "pending",
+  "active",
+  "stopping",
+  "paused",
+  "completed_no_response",
+  "replied",
+  "bounced",
+  "suppressed",
+  "stopped",
+  "failed",
+] as const);
+const knownHoldCauses = Object.freeze([
+  "suppression",
+  "manual",
+  "archive",
+  "mailbox_unusable",
+  "mailbox_health",
+  "replied_on_other_role",
+] as const);
+
+type KnownEnrollmentState = (typeof knownEnrollmentStates)[number];
+type KnownHoldCause = (typeof knownHoldCauses)[number];
+type KnownOrUnknown<T extends string> =
+  | Readonly<{ kind: "known"; value: T }>
+  | Readonly<{ kind: "unknown"; raw: string }>;
+
+export type SendingMemberHold = Readonly<{
+  holdId: string;
+  cause: KnownOrUnknown<KnownHoldCause>;
+  appliedAt: string;
+}>;
+export type SendingMemberControl = Readonly<{
+  transitionId: string;
+  kind: KnownOrUnknown<"stop" | "resume">;
+  cause: KnownOrUnknown<KnownHoldCause | "reply">;
+  state: KnownOrUnknown<
+    "pending" | "running" | "ambiguous" | "done" | "failed" | "superseded"
+  >;
+  failureCode: string | null;
+  createdAt: string;
+}>;
+export type SendingMemberReply = Readonly<{
+  messageId: string;
+  matchStatus: KnownOrUnknown<"matched" | "unmatched" | "manually_matched">;
+  triageStatus: KnownOrUnknown<"unread" | "open" | "handled" | "manual">;
+  handoffState: KnownOrUnknown<"pending" | "accepted" | "failed"> | null;
+  receivedAt: string;
+}>;
+export type SendingMemberEnrollment = Readonly<{
+  enrollmentId: string;
+  state: KnownOrUnknown<KnownEnrollmentState>;
+  createdAt: string;
+  sendingInboxId: string | null;
+  mailboxEmail: string | null;
+  senderFirstName: string | null;
+  senderLastName: string | null;
+  reassignedFromEnrollmentId: string | null;
+  successorEnrollmentId: string | null;
+  activeHolds: readonly SendingMemberHold[];
+  latestControl: SendingMemberControl | null;
+  pendingAttribution: boolean;
+  identityConflict: boolean;
+  reply: SendingMemberReply | null;
+}>;
+export type SendingMemberFacetRow = CampaignMemberSendingSummaryRow &
+  Readonly<{ enrollment: SendingMemberEnrollment | null }>;
+export type SendingMemberFacets = CampaignMemberSendingFacetRead &
+  Readonly<{
+    schemaVersion: 1;
+    companyId: string;
+    roleId: string;
+    campaignId: string;
+    observedAt: string;
+    pageMembershipIds: readonly string[];
+    members: readonly SendingMemberFacetRow[];
+    summary: Readonly<{
+      unmatchedReplyCount: number | null;
+      pendingAttributionCount: number;
+      pendingHandoffCount: number;
+      identityConflictCount: number;
+    }>;
+  }>;
+export type SendingMemberFacetsQuery = CampaignMembersFacetQuery &
+  Readonly<{ pageMembershipIds: readonly string[] }>;
+export type RoleContactCountsQuery = Readonly<{
+  actorMemberId: string;
+  actorAuthUserId: string;
+  roleId: string;
+}>;
+export type RoleContactCounts = Readonly<{
+  roleId: string;
+  contactedCount: number;
+  inSequenceCount: number;
+}>;
+export interface RoleContactCountsPort {
+  loadRoleContactCounts(
+    query: RoleContactCountsQuery,
+  ): Promise<RoleContactCounts | null>;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : null;
+}
+function exact(value: Record<string, unknown>, keys: readonly string[]) {
+  return (
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+function uuid(value: unknown): value is string {
+  return typeof value === "string" && uuidPattern.test(value);
+}
+function timestamp(value: unknown): value is string {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+function natural(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function nullable<T>(
+  value: unknown,
+  parse: (value: unknown) => T | null,
+): T | null {
+  return value === null ? null : parse(value);
+}
+function nullableUuid(value: unknown): string | null {
+  return value === null ? null : uuid(value) ? value : null;
+}
+function enumValue<T extends string>(
+  value: unknown,
+  known: readonly T[],
+): KnownOrUnknown<T> | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > 100)
+    return null;
+  return known.some((item) => item === value)
+    ? { kind: "known", value: value as T }
+    : { kind: "unknown", raw: value };
+}
+
+export function parseSendingMemberFacetsQuery(
+  input: unknown,
+): SendingMemberFacetsQuery | null {
+  const item = record(input);
+  if (
+    item === null ||
+    !exact(item, [
+      "actorMemberId",
+      "actorAuthUserId",
+      "campaignId",
+      "pageMembershipIds",
+    ]) ||
+    !uuid(item.actorMemberId) ||
+    !uuid(item.actorAuthUserId) ||
+    !uuid(item.campaignId) ||
+    !Array.isArray(item.pageMembershipIds) ||
+    item.pageMembershipIds.length > 100 ||
+    !item.pageMembershipIds.every(uuid) ||
+    new Set(item.pageMembershipIds).size !== item.pageMembershipIds.length
+  )
+    return null;
+  return Object.freeze({
+    actorMemberId: item.actorMemberId,
+    actorAuthUserId: item.actorAuthUserId,
+    campaignId: item.campaignId,
+    pageMembershipIds: Object.freeze([...item.pageMembershipIds]),
+  });
+}
+
+export function parseRoleContactCountsQuery(
+  input: unknown,
+): RoleContactCountsQuery | null {
+  const item = record(input);
+  if (
+    item === null ||
+    !exact(item, ["actorMemberId", "actorAuthUserId", "roleId"]) ||
+    !uuid(item.actorMemberId) ||
+    !uuid(item.actorAuthUserId) ||
+    !uuid(item.roleId)
+  )
+    return null;
+  return Object.freeze({
+    actorMemberId: item.actorMemberId,
+    actorAuthUserId: item.actorAuthUserId,
+    roleId: item.roleId,
+  });
+}
+
+export function parseRoleContactCounts(
+  value: unknown,
+  query: RoleContactCountsQuery,
+): RoleContactCounts | null {
+  const item = record(value);
+  return item !== null &&
+    exact(item, ["outcome", "roleId", "contactedCount", "inSequenceCount"]) &&
+    item.outcome === "loaded" &&
+    item.roleId === query.roleId &&
+    natural(item.contactedCount) &&
+    natural(item.inSequenceCount)
+    ? Object.freeze({
+        roleId: query.roleId,
+        contactedCount: item.contactedCount,
+        inSequenceCount: item.inSequenceCount,
+      })
+    : null;
+}
+
+function parseHold(value: unknown): SendingMemberHold | null {
+  const item = record(value);
+  if (
+    item === null ||
+    !exact(item, ["holdId", "cause", "appliedAt"]) ||
+    !uuid(item.holdId) ||
+    !timestamp(item.appliedAt)
+  )
+    return null;
+  const cause = enumValue(item.cause, knownHoldCauses);
+  return cause === null
+    ? null
+    : Object.freeze({ holdId: item.holdId, cause, appliedAt: item.appliedAt });
+}
+function parseControl(value: unknown): SendingMemberControl | null {
+  const item = record(value);
+  if (
+    item === null ||
+    !exact(item, [
+      "transitionId",
+      "kind",
+      "cause",
+      "state",
+      "failureCode",
+      "createdAt",
+    ]) ||
+    !uuid(item.transitionId) ||
+    !timestamp(item.createdAt) ||
+    (item.failureCode !== null &&
+      (typeof item.failureCode !== "string" || item.failureCode.length > 64))
+  )
+    return null;
+  const kind = enumValue(item.kind, ["stop", "resume"] as const);
+  const cause = enumValue(item.cause, [...knownHoldCauses, "reply"] as const);
+  const state = enumValue(item.state, [
+    "pending",
+    "running",
+    "ambiguous",
+    "done",
+    "failed",
+    "superseded",
+  ] as const);
+  return kind === null || cause === null || state === null
+    ? null
+    : Object.freeze({
+        transitionId: item.transitionId,
+        kind,
+        cause,
+        state,
+        failureCode: item.failureCode as string | null,
+        createdAt: item.createdAt,
+      });
+}
+function parseReply(value: unknown): SendingMemberReply | null {
+  const item = record(value);
+  if (
+    item === null ||
+    !exact(item, [
+      "messageId",
+      "matchStatus",
+      "triageStatus",
+      "receivedAt",
+      "handoffState",
+    ]) ||
+    !uuid(item.messageId) ||
+    !timestamp(item.receivedAt)
+  )
+    return null;
+  const matchStatus = enumValue(item.matchStatus, [
+    "matched",
+    "unmatched",
+    "manually_matched",
+  ] as const);
+  const triageStatus = enumValue(item.triageStatus, [
+    "unread",
+    "open",
+    "handled",
+    "manual",
+  ] as const);
+  const handoffState = nullable(item.handoffState, (state) =>
+    enumValue(state, ["pending", "accepted", "failed"] as const),
+  );
+  return matchStatus === null ||
+    triageStatus === null ||
+    (item.handoffState !== null && handoffState === null)
+    ? null
+    : Object.freeze({
+        messageId: item.messageId,
+        matchStatus,
+        triageStatus,
+        handoffState,
+        receivedAt: item.receivedAt,
+      });
+}
+function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
+  const item = record(value);
+  if (
+    item === null ||
+    !exact(item, [
+      "enrollmentId",
+      "state",
+      "createdAt",
+      "sendingInboxId",
+      "mailboxEmail",
+      "senderFirstName",
+      "senderLastName",
+      "reassignedFromEnrollmentId",
+      "successorEnrollmentId",
+      "activeHolds",
+      "latestControl",
+      "pendingAttribution",
+      "identityConflict",
+      "reply",
+    ]) ||
+    !uuid(item.enrollmentId) ||
+    !timestamp(item.createdAt) ||
+    (item.sendingInboxId !== null && !uuid(item.sendingInboxId)) ||
+    (item.reassignedFromEnrollmentId !== null &&
+      !uuid(item.reassignedFromEnrollmentId)) ||
+    (item.successorEnrollmentId !== null &&
+      !uuid(item.successorEnrollmentId)) ||
+    ![item.mailboxEmail, item.senderFirstName, item.senderLastName].every(
+      (text) => text === null || (typeof text === "string" && text.length > 0),
+    ) ||
+    !Array.isArray(item.activeHolds) ||
+    typeof item.pendingAttribution !== "boolean" ||
+    typeof item.identityConflict !== "boolean"
+  )
+    return null;
+  const state = enumValue(item.state, knownEnrollmentStates);
+  const holds = item.activeHolds.map(parseHold);
+  const latestControl = nullable(item.latestControl, parseControl);
+  const reply = nullable(item.reply, parseReply);
+  if (
+    state === null ||
+    holds.some((hold) => hold === null) ||
+    (item.latestControl !== null && latestControl === null) ||
+    (item.reply !== null && reply === null)
+  )
+    return null;
+  return Object.freeze({
+    enrollmentId: item.enrollmentId,
+    state,
+    createdAt: item.createdAt,
+    sendingInboxId: nullableUuid(item.sendingInboxId),
+    mailboxEmail: item.mailboxEmail as string | null,
+    senderFirstName: item.senderFirstName as string | null,
+    senderLastName: item.senderLastName as string | null,
+    reassignedFromEnrollmentId: nullableUuid(item.reassignedFromEnrollmentId),
+    successorEnrollmentId: nullableUuid(item.successorEnrollmentId),
+    activeHolds: Object.freeze(holds as SendingMemberHold[]),
+    latestControl,
+    pendingAttribution: item.pendingAttribution,
+    identityConflict: item.identityConflict,
+    reply,
+  });
+}
+
+export function parseSendingMemberFacets(
+  value: unknown,
+  query: SendingMemberFacetsQuery,
+): SendingMemberFacets | null {
+  const item = record(value);
+  if (
+    item === null ||
+    !exact(item, [
+      "outcome",
+      "schemaVersion",
+      "companyId",
+      "roleId",
+      "campaignId",
+      "observedAt",
+      "pageMembershipIds",
+      "members",
+      "summary",
+    ]) ||
+    item.outcome !== "loaded" ||
+    item.schemaVersion !== 1 ||
+    !uuid(item.companyId) ||
+    !uuid(item.roleId) ||
+    item.campaignId !== query.campaignId ||
+    !timestamp(item.observedAt) ||
+    !Array.isArray(item.pageMembershipIds) ||
+    item.pageMembershipIds.length !== query.pageMembershipIds.length ||
+    !item.pageMembershipIds.every(
+      (id, index) => id === query.pageMembershipIds[index],
+    ) ||
+    !Array.isArray(item.members)
+  )
+    return null;
+  const members: SendingMemberFacetRow[] = [];
+  for (const raw of item.members) {
+    const row = record(raw);
+    if (
+      row === null ||
+      !exact(row, ["membershipId", "baseStatus", "summary", "enrollment"]) ||
+      !uuid(row.membershipId) ||
+      ![
+        "pending_enrichment",
+        "email_eligible",
+        "linkedin_only",
+        "blocked",
+        "enrolled",
+        "completed",
+      ].includes(String(row.baseStatus))
+    )
+      return null;
+    let summary: CampaignMemberSendingSummaryRow["summary"] = null;
+    if (row.summary !== null) {
+      const projection = record(row.summary);
+      if (
+        projection === null ||
+        !exact(projection, ["baseStatus", "bucket"]) ||
+        projection.baseStatus !== row.baseStatus ||
+        !["email_eligible", "enrolled", "completed"].includes(
+          String(projection.baseStatus),
+        ) ||
+        ![
+          "queued",
+          "in_sequence",
+          "replied",
+          "no_response",
+          "stopped",
+        ].includes(String(projection.bucket))
+      )
+        return null;
+      summary = projection as CampaignMemberSendingSummaryRow["summary"];
+    }
+    const enrollment = nullable(row.enrollment, parseEnrollment);
+    if (row.enrollment !== null && enrollment === null) return null;
+    members.push(
+      Object.freeze({
+        membershipId: row.membershipId,
+        baseStatus: row.baseStatus as SendingMemberFacetRow["baseStatus"],
+        summary,
+        enrollment,
+      }),
+    );
+  }
+  if (
+    new Set(members.map((member) => member.membershipId)).size !==
+    members.length
+  )
+    return null;
+  const summary = record(item.summary);
+  if (
+    summary === null ||
+    !exact(summary, [
+      "unmatchedReplyCount",
+      "pendingAttributionCount",
+      "pendingHandoffCount",
+      "identityConflictCount",
+    ]) ||
+    (summary.unmatchedReplyCount !== null &&
+      !natural(summary.unmatchedReplyCount)) ||
+    !natural(summary.pendingAttributionCount) ||
+    !natural(summary.pendingHandoffCount) ||
+    !natural(summary.identityConflictCount)
+  )
+    return null;
+  return Object.freeze({
+    schemaVersion: 1,
+    companyId: item.companyId,
+    roleId: item.roleId,
+    campaignId: query.campaignId,
+    observedAt: item.observedAt,
+    pageMembershipIds: Object.freeze([...query.pageMembershipIds]),
+    members: Object.freeze(members),
+    summary: Object.freeze({
+      unmatchedReplyCount: summary.unmatchedReplyCount as number | null,
+      pendingAttributionCount: summary.pendingAttributionCount,
+      pendingHandoffCount: summary.pendingHandoffCount,
+      identityConflictCount: summary.identityConflictCount,
+    }),
+  });
+}

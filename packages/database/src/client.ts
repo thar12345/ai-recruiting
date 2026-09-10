@@ -93,6 +93,7 @@ import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-reposi
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
 import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
 import { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
+import { createSendingMemberFacetsRepository } from "./sending-member-facets-repository.ts";
 import {
   createCampaignCopyDraftRepository,
   createCampaignCopyDraftStateRepository,
@@ -437,6 +438,7 @@ export function createDatabase(
           () => new RuntimeDatabaseError(),
         ).loadExportHistory,
       enrichment: (execute) => createEnrichmentMemberFacetsRepository(execute),
+      sending: (execute) => createSendingMemberFacetsRepository(execute),
       ...options.campaignMembersReaders,
     },
   );
