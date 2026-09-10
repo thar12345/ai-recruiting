@@ -2,15 +2,15 @@
 
 | Field                          | Value                                                                                                                                                          |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                         | `Functional implementation complete / verification and external gates open` — CE-10 concurrency proof and CE-GATE remain                                       |
+| Status                         | `Provider-free implementation complete / external release gates open` — CE-GATE remains                                                                        |
 | Owner                          | Tharsihan (Engineer B); the integration owner assigns individual ticket assignees                                                                              |
 | Tracking                       | [Outreach — Contact Enrichment](https://linear.app/provena-os/project/outreach-contact-enrichment-8956c804177b); [ticket map](../outreach/linear-map.json)     |
 | Target branch                  | `main`, after the accepted planning change is merged                                                                                                           |
 | Approved architecture baseline | Contact Enrichment revision 4, with Publish revision 4 and Sending revision 4.1; architecture approval does not authorize a provider call or hosted activation |
-| Verified repository base       | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                                                        |
-| Last verified                  | 2026-09-08; correction ownership, serial frontier and compatibility floors reconciled                                                                          |
+| Verified repository base       | Alignment 3.3 reviewed against `origin/main` `2b084492b7f60278dee48ca79e615c887d69a24e`                                                                        |
+| Last verified                  | 2026-09-10; CE-10 merge, CPL surfaces, release boundary and external gates reconciled                                                                          |
 | Review cadence                 | At integrated review, every branch cut or rebase, and any contract, migration-frontier or external-gate change                                                 |
-| Execution status               | M4–M9.C1, CE-01–09 and CE-11 are implemented; CE-10 cross-project concurrency proof and CE-GATE remain                                                         |
+| Execution status               | M4–M9.C1 and CE-01–12 are implemented; CE-GATE remains                                                                                                         |
 
 ## Outcome and acceptance boundary
 
@@ -642,11 +642,11 @@ settled product decisions merely because context was compacted.
 
 ## Planning validation and progress
 
-Functional provider-free delivery is complete through M9.C1 and CE-11,
+Functional provider-free delivery is complete through M9.C1 and CE-12,
 including the worker/recovery composition, persisted Settings/Outreach reads,
-Retry path, workflow integration and browser acceptance. CE-10 remains open for
-its exact concurrent reuse, suppression, settlement, Retry, takeover and
-composed bounce-invalidation proofs. CE-GATE remains partly external. The checked
+Retry path, workflow integration and browser acceptance. CE-10's exact concurrent
+reuse, suppression, settlement, Retry, takeover and composed bounce-invalidation
+proofs merged through PR #370. CE-GATE remains partly external. The checked
 2026-09-10 sanitized observation establishes current selected-account entitlement
 and one successful live result, while the durable paid-request ceiling, hosted
 credential activation, cohort quality, freshness and data-rights evidence remain

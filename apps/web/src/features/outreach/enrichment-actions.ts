@@ -31,7 +31,7 @@ const scopeSchema = z.object({
   }),
 });
 
-/** Unmounted until PUB-09 binds the current M7 facet. The database remains the Retry eligibility authority. */
+/** Mounted by PUB-09; the current persisted facet and database remain the Retry eligibility authorities. */
 export async function retryEnrichmentBatchAction(
   _previous: EnrichmentRetryActionState,
   formData: FormData,

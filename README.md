@@ -793,7 +793,8 @@ waits and transport retries always re-enter admission. The separate
 the existing workflows key and otherwise returns the unavailable port. Admission
 requires a fresh explicit account proof written through
 `20260907085155_provider_connection_probe_crust.sql`. Settings reads the protected
-connection health and known or unknown credits; cohort figures remain unavailable.
+connection health, known or unknown credits and independently available persisted
+cohort/cost figures.
 The registered
 `enrich-publication-v1` reloads exact canonical intent, registers its generation
 and fans out the complete bounded IDs-only work set through reserved delivery
@@ -806,9 +807,10 @@ retained safe evidence can retry settlement independently of Instantly. A positi
 discovery charge persists a stop and clears proof. Admission locks the connection
 after the global call gate, so billing/revocation and proof expiry cannot race
 the admission decision. Neither a healthy probe nor recovery clears a batch hold.
-Missing proof waits without spending or reporting a false miss. This source
-registration does not activate a hosted provider or establish end-to-end
-publication. See [the worker contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership)
+Missing proof waits without spending or reporting a false miss. Provider-free
+integration and browser acceptance exercise this registered path from persisted
+publication through visible result and Retry; that evidence does not activate a
+hosted provider or prove a live provider batch. See [the worker contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership)
 for ordinal fencing, wait recovery and transport-budget boundaries.
 Provider-free tests blank this key even when a local environment contains it.
 
@@ -818,7 +820,9 @@ paid Phase B stays unavailable until reviewed provider evidence establishes a
 request-side total ceiling of two credits. Current pricing is per matched
 person, so one profile or confirmation alone cannot establish that ceiling.
 The tool can retain only sanitized schema projections with replacement contacts,
-never raw profiles or request identifiers. Neither phase was executed here.
+never raw profiles or request identifiers. The checked evidence records one
+separately authorized, single-use contact observation on 2026-09-10; it is not
+authority to repeat Phase B or to run a product batch.
 See the [probe fixture convention](packages/integrations/test/fixtures/crust/observed/README.md)
 and [external proof requirements](docs/plans/outreach/operator-inputs.md).
 
