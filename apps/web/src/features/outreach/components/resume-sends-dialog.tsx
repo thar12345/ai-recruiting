@@ -19,9 +19,7 @@ import {
 } from "@/components/ui/dialog";
 
 export type ResumeSendsRefusal =
-  | "mailbox_not_halted"
-  | "campaign_changed"
-  | "unavailable";
+  "mailbox_not_halted" | "campaign_changed" | "unavailable";
 
 export type ResumeSendsDialogProps = Readonly<{
   mailbox: string;
