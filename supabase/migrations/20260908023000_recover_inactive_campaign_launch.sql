@@ -650,7 +650,7 @@ begin
       end if;
     end if;
     update app.provider_campaigns set provider_mapping_id=mapping.id,serialized_version_id=s.source_version_id,
-      serialized_at=pg_catalog.transaction_timestamp(),launch_state='created',observed_state='inactive',
+      serialized_at=pg_catalog.transaction_timestamp(),launch_state='created',desired_state='active',observed_state='inactive',
       observed_generation=p.desired_generation,last_reconciled_at=pg_catalog.transaction_timestamp(),updated_at=pg_catalog.transaction_timestamp() where id=p.id;
     update app.provider_campaign_serializations set acknowledged_at=coalesce(acknowledged_at,pg_catalog.transaction_timestamp()) where id=s.id;
     update app.provider_campaign_transitions set state='done',settled_at=pg_catalog.transaction_timestamp() where id=t.id;

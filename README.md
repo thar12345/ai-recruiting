@@ -725,8 +725,10 @@ horizon, requires complete daily evidence and advances only from confirmed
 sends. A control executes only after its exact transition and current
 generation, lifecycle, review, hold, connection and day/window checks pass;
 settlement repeats those checks after HTTP and records stale or ambiguous
-observations as evidence-only. Provider cap/window/reset capability proof is
-still absent, so activation remains blocked pending SND-20. Release remains
+observations as evidence-only. Provider cap/window/reset/expiry/reopening
+capability proof is still absent, so activation remains blocked pending SND-20.
+A prior-day active readback returns a named proof-required block and allocates
+no next-day provider effect. Release remains
 separately gated, and this does not send email.
 
 | Route                              | Current surface                                            |

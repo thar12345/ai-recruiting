@@ -735,8 +735,10 @@ Every provider call requires exact owner/effect fences and a fresh generation,
 lifecycle, review, hold, connection and day/window check. Settlement repeats
 those checks after HTTP and retains stale or ambiguous observations as
 evidence-only instead of projecting live. The capability snapshot does not yet
-prove provider cap/window/reset behavior, so activation remains blocked until
-SND-20 supplies that proof. Release has separate gates; this runtime does not
+prove provider cap/window/reset/expiry/reopening behavior, so activation remains
+blocked until SND-20 supplies that proof. A prior-day active readback is a named
+proof-required block and allocates no next-day provider effect. Release has
+separate gates; this runtime does not
 add leads or send email. Physical pacing, complaint and complete-history
 evidence remain release requirements.
 

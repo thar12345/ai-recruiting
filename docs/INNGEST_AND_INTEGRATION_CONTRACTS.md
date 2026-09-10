@@ -99,7 +99,9 @@ transition, with one idempotent event per transition. Renewal opens the
 inbox-owned day ledger from one authoritative database timestamp. Pre-call and
 post-call checks fence generation, lifecycle, review, holds, connection and the
 exact policy window; stale or ambiguous evidence cannot project activation.
-Capability proof remains unavailable pending SND-20, and release remains
+Capability proof remains unavailable pending SND-20. A prior-day active
+readback proves neither unattended expiry nor safe reopening, so renewal returns
+a named proof-required block and allocates no provider effect. Release remains
 separately gated, so registration is not by itself a send path. The route builds the Instantly adapter from
 `lib/sending-infrastructure.ts` once per request and hands the reconciler and
 provisioner `null` when `INSTANTLY_API_KEY` is absent. `pnpm test:integration`

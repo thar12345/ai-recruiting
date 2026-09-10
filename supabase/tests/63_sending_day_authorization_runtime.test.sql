@@ -1,6 +1,6 @@
 -- SND-07 worker-only runtime doors. Provider calls are not part of this test.
 begin;
-select plan(29);
+select plan(32);
 grant provena_worker to postgres with inherit false, set true;
 
 select is(
@@ -137,7 +137,7 @@ insert into app.provider_object_mappings(id,provider_connection_id,object_type,i
 insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
   provider_connection_id,provider_mapping_id,launch_state,desired_state,desired_generation) values
   (pg_temp.s7(91),pg_temp.s7(71),pg_temp.s7(31),pg_temp.s7(21),pg_temp.s7(61),
-    pg_temp.s7(41),pg_temp.s7(81),'created','active',1);
+    pg_temp.s7(41),pg_temp.s7(81),'created','inactive',1);
 update app.sending_policy set send_time_zone='America/New_York',
   send_weekdays='{1,2,3,4,5,6,7}'::smallint[],window_start_minute=480,
   window_end_minute=960,inbox_daily_send_cap=30,ramp_start=10,ramp_increment=4,
@@ -221,6 +221,15 @@ select is((select pg_catalog.count(*)::integer from app.outbox_events
   'Join emits no provider command before inactive creation is done');
 update app.provider_campaign_transitions set state='done',settled_at=now()
   where id in (pg_temp.s7(102),pg_temp.s7(103));
+select is((select pg_catalog.count(*)::integer from app.outbox_events
+    where aggregate_id in (pg_temp.s7(102),pg_temp.s7(103))
+      and event_type='provena/provider-command.execute.requested.v1'),0,
+  'a done Launch or Join still emits nothing until inactive creation is durably armed');
+update app.provider_campaigns set desired_state='active' where id=pg_temp.s7(91);
+select private.enqueue_sending_day_command_event(pg_temp.s7(102),
+  (select outbox_event_id from app.provider_campaign_transitions where id=pg_temp.s7(102)));
+select private.enqueue_sending_day_command_event(pg_temp.s7(103),
+  (select outbox_event_id from app.provider_campaign_transitions where id=pg_temp.s7(103)));
 select ok((select pg_catalog.count(*)=1 and pg_catalog.bool_and(
     command.causation_id=transition.outbox_event_id
     and command.payload_json->>'causationId'=transition.outbox_event_id::text)
@@ -274,6 +283,20 @@ select is((select pg_catalog.count(*)::integer from app.outbox_events
     where aggregate_id=pg_temp.s7(105)
       and event_type='provena/provider-command.execute.requested.v1'),1,
   'Resume-sends command replay remains exactly once');
+
+update app.provider_campaigns set observed_state='active' where id=pg_temp.s7(91);
+select is(private.load_sending_day_control_candidate(
+    pg_temp.s7(91),(select id from app.outbox_events where aggregate_id=pg_temp.s7(102)
+      and event_type='provena/provider-command.execute.requested.v1'),
+    'launch',(select correlation_id from app.outbox_events where aggregate_id=pg_temp.s7(102)
+      and event_type='provena/provider-command.execute.requested.v1'),
+    pg_temp.s7(190),timestamptz '2026-11-10 17:00:00+00')->>'reason',
+  'provider_expiry_reopen_proof_required',
+  'a prior-day active readback stays explicitly gated without SND-20 expiry and reopening proof');
+select is((select pg_catalog.count(*)::integer from app.provider_campaign_control_requests
+    where provider_campaign_id=pg_temp.s7(91) and operation='configure_day'),0,
+  'the unproved next-day reopening gate allocates no provider effect');
+update app.provider_campaigns set observed_state='inactive' where id=pg_temp.s7(91);
 
 create temporary table s7_results(name text primary key,value jsonb) on commit drop;
 grant select,insert on s7_results to provena_worker;

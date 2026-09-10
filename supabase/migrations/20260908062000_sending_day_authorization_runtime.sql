@@ -14,6 +14,7 @@ create function private.enqueue_sending_day_command_event(
 )
 returns uuid language plpgsql volatile security definer set search_path = '' as $function$
 declare transition_row app.provider_campaign_transitions%rowtype;
+  provider_row app.provider_campaigns%rowtype;
   event_id uuid; correlation_value uuid := pg_catalog.gen_random_uuid();
 begin
   select * into transition_row from app.provider_campaign_transitions
@@ -22,7 +23,20 @@ begin
     or transition_row.kind not in ('launch','join','pause','resume','resume_sends') then
     return null;
   end if;
-  if transition_row.kind in ('launch','join') and transition_row.state<>'done' then return null; end if;
+  if transition_row.kind in ('launch','join') then
+    if transition_row.state<>'done' then return null; end if;
+    select * into provider_row from app.provider_campaigns
+    where id=transition_row.provider_campaign_id;
+    if provider_row.id is null or provider_row.retired_at is not null
+      or provider_row.desired_generation<>transition_row.desired_generation
+      or provider_row.desired_state<>'active'
+      or provider_row.launch_state<>'created'
+      or provider_row.observed_state<>'inactive'
+      or provider_row.observed_generation<>provider_row.desired_generation
+      or provider_row.provider_mapping_id is null then
+      return null;
+    end if;
+  end if;
   select id into event_id from app.outbox_events
   where idempotency_key='provider-command.execute.requested.v1:'||transition_row.id::text;
   if event_id is not null then return event_id; end if;
@@ -62,6 +76,24 @@ $function$;
 create trigger provider_campaign_day_command_outbox
 after insert or update of state on app.provider_campaign_transitions
 for each row execute function private.enqueue_sending_day_command_event_trigger();
+
+-- Successful create finalizations from before this runtime still need arming.
+-- This changes durable intent only after the exact inactive provider identity is
+-- known; configuration, readback and activation remain separate controls.
+update app.provider_campaigns as provider
+set desired_state='active',lock_version=provider.lock_version+1,
+  updated_at=pg_catalog.transaction_timestamp()
+from app.provider_campaign_transitions as transition, app.campaigns as campaign
+where transition.provider_campaign_id=provider.id
+  and campaign.id=provider.campaign_id
+  and transition.kind in ('launch','join') and transition.state='done'
+  and transition.desired_generation=provider.desired_generation
+  and provider.desired_state='inactive' and provider.launch_state='created'
+  and provider.observed_state='inactive'
+  and provider.observed_generation=provider.desired_generation
+  and provider.provider_mapping_id is not null and provider.retired_at is null
+  and campaign.status='launched'
+  and campaign.client_reviewed_version_id=campaign.current_version_id;
 
 do $backfill$
 declare transition_row record;
@@ -235,6 +267,7 @@ declare
   operation_value text;
   external_id_value text;
   current_day date;
+  previous_authorized_day date;
   policy_revision text;
   steps_value jsonb;
   copy_value jsonb;
@@ -313,6 +346,15 @@ begin
     return pg_catalog.jsonb_build_object('outcome','blocked');
   end if;
   current_day := (now_at at time zone policy_row.send_time_zone)::date;
+  previous_authorized_day:=provider_row.authorized_ledger_day;
+  if p_caller<>'pause' and provider_row.observed_state='active'
+    and (previous_authorized_day is null or previous_authorized_day<current_day) then
+    -- An old active readback does not prove unattended expiry or that unfinished
+    -- positions can reopen. SND-20 must install durable capability evidence before
+    -- this branch may become verified_expiry; allocate no provider effect meanwhile.
+    return pg_catalog.jsonb_build_object('outcome','blocked',
+      'reason','provider_expiry_reopen_proof_required');
+  end if;
   if p_caller<>'pause' then
     perform private.ensure_mailbox_send_ledger(provider_row.id,now_at);
   end if;

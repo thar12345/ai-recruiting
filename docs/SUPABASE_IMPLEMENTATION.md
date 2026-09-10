@@ -1349,8 +1349,9 @@ Create the reusable infrastructure foundation in this order:
     Settlement repeats generation, lifecycle, review, hold, connection and
     day/window checks after the provider response and preserves stale or
     ambiguous observations as evidence-only. Provider capability proof remains
-    a separate SND-20 gate; this migration cannot activate by itself, calls no
-    provider and sends no email.
+    a separate SND-20 gate: a prior-day active readback returns a named expiry/
+    reopening proof block before another provider effect is allocated. This
+    migration cannot activate by itself, calls no provider and sends no email.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
