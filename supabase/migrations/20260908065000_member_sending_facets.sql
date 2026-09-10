@@ -24,6 +24,9 @@ alter table app.sending_inboxes
     or health_acknowledged_evidence_hash ~ '^[a-f0-9]{64}$'
   ) is true);
 
+alter table app.sequence_enrollments
+  add column mailbox_health_stop_owed_at timestamptz;
+
 -- A confirmed terminal Member Stop completes the membership too. The M11
 -- settlement function owns provider proof and moves the enrollment; this M13
 -- trigger supplies the missing member-row projection without creating a second
@@ -38,6 +41,125 @@ begin
   end if;
   return null;
 end
+$function$;
+
+-- A health breach can race a Resume that has already crossed the provider
+-- dispatch boundary. The evaluator cannot supersede that effect, so it stores
+-- an owed Stop on the locked enrollment. Readback is allowed to settle that
+-- exact predecessor, then this wrapper appends the compensating Stop before
+-- the transaction can expose the enrollment as active.
+alter function private.enrollment_resume_is_eligible(uuid)
+  rename to enrollment_resume_is_eligible_pre_m13;
+create function private.enrollment_resume_is_eligible(p_transition_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $function$
+  select private.enrollment_resume_is_eligible_pre_m13(p_transition_id)
+    or exists(select 1 from app.enrollment_control_transitions transition
+      join app.sequence_enrollments enrollment
+        on enrollment.id=transition.sequence_enrollment_id
+      where transition.id=p_transition_id and transition.kind='resume'
+        and transition.state not in ('done','failed','superseded')
+        and enrollment.mailbox_health_stop_owed_at is not null
+        and exists(select 1 from app.enrollment_holds hold
+          where hold.sequence_enrollment_id=enrollment.id
+            and hold.cause='mailbox_health' and hold.cleared_at is null));
+$function$;
+
+alter function private.record_enrollment_control_readback(uuid,uuid,bigint,jsonb,text)
+  rename to record_enrollment_control_readback_pre_m13;
+create function private.record_enrollment_control_readback(
+  p_transition_id uuid,p_claim_token uuid,p_control_generation bigint,
+  p_scoped_readback jsonb,p_expected_kind text)
+returns table(outcome text,unconfirmed_attempts integer)
+language plpgsql volatile security definer set search_path = '' as $function$
+declare settled record; transition_row app.enrollment_control_transitions%rowtype;
+  enrollment_row app.sequence_enrollments%rowtype; next_generation bigint;
+  compensating_id uuid;
+begin
+  select * into settled from private.record_enrollment_control_readback_pre_m13(
+    p_transition_id,p_claim_token,p_control_generation,p_scoped_readback,p_expected_kind);
+  if settled.outcome in ('resumed','stale_generation') then
+    select * into transition_row from app.enrollment_control_transitions
+      where id=p_transition_id;
+    select * into enrollment_row from app.sequence_enrollments
+      where id=transition_row.sequence_enrollment_id for update;
+    if enrollment_row.mailbox_health_stop_owed_at is not null then
+      if transition_row.state not in ('done','failed','superseded') then
+        update app.enrollment_control_transitions set state='superseded',
+          resolution='unconfirmed',settled_at=pg_catalog.transaction_timestamp(),
+          claimed_by=null,claim_token=null,lease_expires_at=null,
+          owner_claim_generation=null,effect_claim_token=null,
+          effect_claim_generation=null,claim_mode=null
+        where id=transition_row.id;
+      end if;
+      select coalesce(pg_catalog.max(control_generation),0)+1 into next_generation
+      from app.enrollment_control_transitions
+      where sequence_enrollment_id=enrollment_row.id;
+      insert into app.enrollment_control_transitions(sequence_enrollment_id,
+        provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
+        person_id,contact_method_id,kind,cause,control_generation,desired_target,
+        request_hash,actor_kind)
+      values(enrollment_row.id,transition_row.provider_campaign_id,
+        transition_row.campaign_id,transition_row.role_id,transition_row.company_id,
+        transition_row.campaign_membership_id,transition_row.person_id,
+        transition_row.contact_method_id,'stop','mailbox_health',next_generation,
+        'stopped',pg_catalog.encode(extensions.digest(enrollment_row.id::text||':'||
+          next_generation::text||':stop:mailbox_health','sha256'),'hex'),'system')
+      returning id into compensating_id;
+      update app.sequence_enrollments set status='stopping',
+        mailbox_health_stop_owed_at=null,updated_at=pg_catalog.transaction_timestamp()
+      where id=enrollment_row.id;
+      perform private.append_enrollment_control_event(
+        compensating_id,pg_catalog.gen_random_uuid());
+    end if;
+  end if;
+  return query select settled.outcome,settled.unconfirmed_attempts;
+end
+$function$;
+
+alter function private.record_enrollment_control_failure(uuid,uuid,text,boolean)
+  rename to record_enrollment_control_failure_pre_m13;
+create function private.record_enrollment_control_failure(
+  p_transition_id uuid,p_claim_token uuid,p_error_code text,p_permanent boolean)
+returns text language plpgsql volatile security definer set search_path = '' as $function$
+declare result_value text; transition_row app.enrollment_control_transitions%rowtype;
+  enrollment_row app.sequence_enrollments%rowtype;
+begin
+  result_value:=private.record_enrollment_control_failure_pre_m13(
+    p_transition_id,p_claim_token,p_error_code,p_permanent);
+  if result_value='operator_required' then
+    select * into transition_row from app.enrollment_control_transitions
+      where id=p_transition_id;
+    if transition_row.kind='resume' then
+      select * into enrollment_row from app.sequence_enrollments
+        where id=transition_row.sequence_enrollment_id for update;
+      insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+        campaign_membership_id,cause,source_transition_id,applied_by_actor_kind)
+      values(enrollment_row.id,enrollment_row.company_id,
+        enrollment_row.campaign_membership_id,transition_row.cause,
+        transition_row.id,'system') on conflict do nothing;
+      update app.sequence_enrollments set mailbox_health_stop_owed_at=null,
+        updated_at=pg_catalog.transaction_timestamp() where id=enrollment_row.id;
+    end if;
+  end if;
+  return result_value;
+end
+$function$;
+
+create or replace function private.record_enrollment_stopped(
+  p_transition_id uuid,p_claim_token uuid,p_control_generation bigint,
+  p_scoped_readback jsonb)
+returns table(outcome text,unconfirmed_attempts integer)
+language sql volatile security definer set search_path = '' as $function$
+  select * from private.record_enrollment_control_readback(
+    p_transition_id,p_claim_token,p_control_generation,p_scoped_readback,'stop');
+$function$;
+create or replace function private.record_enrollment_resumed(
+  p_transition_id uuid,p_claim_token uuid,p_control_generation bigint,
+  p_scoped_readback jsonb)
+returns table(outcome text,unconfirmed_attempts integer)
+language sql volatile security definer set search_path = '' as $function$
+  select * from private.record_enrollment_control_readback(
+    p_transition_id,p_claim_token,p_control_generation,p_scoped_readback,'resume');
 $function$;
 
 create function private.list_mailboxes_for_health_evaluation(p_limit integer)
@@ -100,6 +222,8 @@ declare inbox_row app.sending_inboxes%rowtype; policy_row app.sending_policy%row
   generation_value bigint;
   pause_transition_id uuid; enrollment_row record; lead_generation bigint;
   lead_transition_id uuid; held_count integer := 0; stop_count integer := 0;
+  open_control app.enrollment_control_transitions%rowtype;
+  superseded_resume boolean;
 begin
   if p_sending_inbox_id is null or p_now is null then
     return pg_catalog.jsonb_build_object('outcome','not_found',
@@ -111,6 +235,7 @@ begin
   if campaign_id_value is not null then
     select * into campaign_row from app.campaigns where id=campaign_id_value for update;
     select * into provider_row from app.provider_campaigns where id=provider_id_value for update;
+    if provider_row.retired_at is not null then provider_row:=null; end if;
   end if;
   select * into inbox_row from app.sending_inboxes where id=p_sending_inbox_id for update;
   if inbox_row.id is null or inbox_row.retired_at is not null then
@@ -162,7 +287,8 @@ begin
     halt_evidence_hash=evidence_hash_value,halt_resumed_by_member_id=null,
     updated_at=p_now where id=inbox_row.id;
 
-  if provider_row.id is not null and campaign_row.status='launched' then
+  if provider_row.id is not null and provider_row.launch_state='live'
+    and campaign_row.status='launched' then
     generation_value:=provider_row.desired_generation+1;
     update app.provider_campaigns set desired_generation=generation_value,
       desired_state='paused',lock_version=lock_version+1,updated_at=p_now
@@ -188,11 +314,22 @@ begin
     order by enrollment.created_at,enrollment.id for update of enrollment
   loop
     lead_transition_id:=null;
+    open_control:=null;
+    superseded_resume:=false;
+    select control.* into open_control from app.enrollment_control_transitions control
+    where control.sequence_enrollment_id=enrollment_row.id
+      and control.state not in ('done','failed','superseded')
+    order by control.control_generation desc limit 1 for update;
+    if open_control.kind='resume' and open_control.dispatched_at is null then
+      update app.enrollment_control_transitions set state='superseded',
+        resolution='not_dispatched',settled_at=p_now
+      where id=open_control.id;
+      open_control:=null;
+      superseded_resume:=true;
+    end if;
     if provider_row.id is not null
-      and enrollment_row.status in ('pending','active') and not exists(select 1
-      from app.enrollment_control_transitions control
-      where control.sequence_enrollment_id=enrollment_row.id
-        and control.state not in ('done','failed','superseded')) then
+      and (enrollment_row.status in ('pending','active') or superseded_resume)
+      and open_control.id is null then
       select coalesce(pg_catalog.max(control_generation),0)+1 into lead_generation
       from app.enrollment_control_transitions
       where sequence_enrollment_id=enrollment_row.id;
@@ -212,7 +349,11 @@ begin
       perform private.append_enrollment_control_event(lead_transition_id,
         pg_catalog.gen_random_uuid());
       stop_count:=stop_count+1;
-    elsif enrollment_row.status in ('pending','active') then
+    elsif open_control.kind='resume' then
+      update app.sequence_enrollments set
+        mailbox_health_stop_owed_at=coalesce(mailbox_health_stop_owed_at,p_now),
+        updated_at=p_now where id=enrollment_row.id;
+    elsif provider_row.id is null and enrollment_row.status in ('pending','active') then
       update app.sequence_enrollments set status='paused',paused_at=coalesce(paused_at,p_now),
         updated_at=p_now where id=enrollment_row.id;
       stop_count:=stop_count+1;
@@ -572,6 +713,7 @@ begin
           on connection.id=provider.provider_connection_id
         where provider.campaign_id=campaign_row.id
           and provider.sending_inbox_id=inbox.id and provider.retired_at is null
+          and provider.launch_state='live'
           and provider.desired_state='active' and provider.observed_state='active'
           and connection.provider='instantly' and connection.scope_type='global'
           and connection.scope_key='global' and connection.company_id is null
@@ -600,6 +742,7 @@ begin
           where provider.campaign_id=campaign_row.id
             and provider.sending_inbox_id=candidate.id
             and provider.retired_at is null
+            and provider.launch_state='live'
             and provider.desired_state='active'
             and provider.observed_state='active'
             and connection.provider='instantly' and connection.scope_type='global'
@@ -806,6 +949,7 @@ begin
     where provider.campaign_id=campaign_id_value and provider.sending_inbox_id=inbox_id_value
     order by (provider.retired_at is null) desc,provider.retired_at desc,provider.id
     limit 1 for update;
+    if provider_locked.retired_at is not null then provider_locked:=null; end if;
   end if;
   if inbox_id_value is not null then
     select * into inbox_locked from app.sending_inboxes where id=inbox_id_value for update;
@@ -920,6 +1064,7 @@ begin
     select * into campaign_row from app.campaigns where id=campaign_id_value for update;
     if provider_id_value is not null then
       select * into provider_row from app.provider_campaigns where id=provider_id_value for update;
+      if provider_row.retired_at is not null then provider_row:=null; end if;
     end if;
   end if;
   if inbox_id_value is not null then
@@ -1037,6 +1182,7 @@ begin
         on connection.id=provider.provider_connection_id
       where provider.campaign_id=campaign_row.id
         and provider.sending_inbox_id=target_row.id and provider.retired_at is null
+        and provider.launch_state='live'
         and provider.desired_state='active' and provider.observed_state='active'
         and connection.provider='instantly' and connection.scope_type='global'
         and connection.scope_key='global' and connection.company_id is null
@@ -1077,6 +1223,7 @@ begin
     select * into campaign_row from app.campaigns where id=campaign_id_value for update;
     if provider_id_value is not null then
       select * into provider_row from app.provider_campaigns where id=provider_id_value for update;
+      if provider_row.retired_at is not null then provider_row:=null; end if;
     end if;
   end if;
   select * into inbox_row from app.sending_inboxes where id=p_sending_inbox_id for update;
@@ -1209,6 +1356,10 @@ begin
           and not exists(select 1 from app.enrollment_control_transitions pending
             where pending.sequence_enrollment_id=enrollment.id
               and pending.kind='resume' and pending.cause='mailbox_health'
+              and pending.control_generation>(select pg_catalog.max(prior.control_generation)
+                from app.enrollment_control_transitions prior
+                where prior.sequence_enrollment_id=enrollment.id
+                  and prior.kind='stop' and prior.cause='mailbox_health')
               and pending.state not in ('failed','superseded'))
         order by enrollment.created_at,enrollment.id for update of enrollment
       loop
@@ -1369,6 +1520,12 @@ revoke all privileges on function
   private.resume_mailbox_sends(uuid,uuid,uuid,uuid),
   private.resume_campaign(uuid,uuid,uuid,bigint,uuid,jsonb,uuid),
   private.resume_campaign_pre_m13(uuid,uuid,uuid,bigint,uuid,jsonb,uuid),
+  private.enrollment_resume_is_eligible(uuid),
+  private.enrollment_resume_is_eligible_pre_m13(uuid),
+  private.record_enrollment_control_readback(uuid,uuid,bigint,jsonb,text),
+  private.record_enrollment_control_readback_pre_m13(uuid,uuid,bigint,jsonb,text),
+  private.record_enrollment_control_failure(uuid,uuid,text,boolean),
+  private.record_enrollment_control_failure_pre_m13(uuid,uuid,text,boolean),
   private.load_sending_connection_summary(uuid,uuid,text),
   private.load_mailbox_sending_block(uuid,uuid,uuid,timestamptz),
   private.evaluate_mailbox_health(uuid,timestamptz),
@@ -1401,6 +1558,10 @@ grant execute on function
   private.load_sending_day_control_candidate(uuid,uuid,text,uuid,uuid,timestamptz),
   private.recheck_sending_day_control(uuid,uuid,bigint,uuid,bigint),
   private.settle_sending_day_control(uuid,uuid,bigint,uuid,bigint,text,text,text,jsonb)
+to provena_worker;
+grant execute on function
+  private.record_enrollment_control_readback(uuid,uuid,bigint,jsonb,text),
+  private.record_enrollment_control_failure(uuid,uuid,text,boolean)
 to provena_worker;
 
 -- M13 raises the web deployment floor through the checked WEB_MIN constant.

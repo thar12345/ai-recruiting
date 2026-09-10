@@ -130,7 +130,12 @@ scoped to that mailbox's provider campaign rather than pausing every mailbox on
 the Role. Provider-campaign absence still persists the local halt, holds, paused
 enrollment truth and operator task. Resume acknowledges the exact seven-day
 evidence hash durably so the same window cannot immediately halt again. The
-bounded evaluator uses a durable fair cursor and excludes halted mailboxes.
+bounded evaluator uses a durable fair cursor and excludes halted mailboxes. If
+health evaluation races a dispatched Resume, it records that a compensating Stop
+is owed and appends that Stop when the exact Resume settles; an undispatched
+Resume is superseded before the health Stop is appended. Permanent Resume
+failure restores the exact causal hold, and a later health generation may create
+a new Resume after an earlier generation completed.
 Complaint counts and
 rates remain unavailable, never synthetic zeroes, until an attributable provider
 source is proven. Mailbox and Settings readers surface completeness, stored

@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(97);
+select plan(109);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -493,6 +493,64 @@ select is((select count(*)::integer from app.enrollment_control_transitions
     and cause='mailbox_health'),1,
   'campaign Resume appends the deferred provider-confirmed lead Resume');
 
+-- A later health cycle is causally newer than the prior completed Resume.
+update app.enrollment_control_transitions set state='done',resolution='confirmed',
+  settled_at=now(),dispatched_at=coalesce(dispatched_at,now()),readback_at=now(),
+  observed_lead_state='active',observed_scope='lead'
+where sequence_enrollment_id=pg_temp.m13(261) and kind='resume'
+  and cause='mailbox_health';
+update app.sequence_enrollments set status='active',resumed_at=now()
+where id=pg_temp.m13(261);
+update app.campaigns set status='launched' where id=pg_temp.m13(171);
+update app.provider_campaigns set launch_state='live',desired_state='active',
+  observed_state='active',observed_generation=desired_generation
+where id=pg_temp.m13(192);
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+  policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+  ramp_day,sent_count,bounced_count,complained_count,released_count,projected_followup_count)
+select pg_temp.m13(121),pg_temp.m13(161),date '2026-09-11',pg_temp.m13_snapshot(),
+  'America/Chicago','2026-09-11 00:00:00+00','2026-09-11 08:00:00+00',30,1,10,1,0,10,0;
+set local role provena_worker;
+insert into m13_results values('second-health-cycle',private.evaluate_mailbox_health(
+  pg_temp.m13(161),'2026-09-11 12:00:00+00'));
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='second-health-cycle'),
+  'halted','changed seven-day evidence starts a second health cycle');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(261) and kind='stop'
+    and cause='mailbox_health'),2,
+  'the second health cycle appends a causally newer Stop');
+update app.enrollment_control_transitions set state='failed',
+  failure_code='provider_unavailable',resolution='refused',settled_at=now()
+where id=(select id from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(261) and kind='stop'
+    and cause='mailbox_health' order by control_generation desc limit 1);
+update app.sequence_enrollments set status='paused',paused_at=now()
+where id=pg_temp.m13(261);
+update app.campaigns set status='paused' where id=pg_temp.m13(171);
+set local role provena_web;
+insert into m13_results values('second-mailbox-resume',private.resume_mailbox_sends(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(161),pg_temp.m13(305)));
+reset role; set local role provena_migrator;
+create temporary table m13_second_campaign_resume_input(lock_version bigint) on commit drop;
+insert into m13_second_campaign_resume_input select lock_version from app.campaigns
+  where id=pg_temp.m13(171);
+grant select on m13_second_campaign_resume_input to provena_web;
+set local role provena_web;
+insert into m13_results select 'second-campaign-resume',pg_catalog.to_jsonb(resumed)
+from private.resume_campaign(pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),
+  (select lock_version from m13_second_campaign_resume_input),pg_temp.m13(181),null,
+  pg_temp.m13(306)) resumed;
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='second-mailbox-resume'),
+  'resume_requested','the second paused-Role mailbox recovery is accepted');
+select is((select value->>'outcome' from m13_results where name='second-campaign-resume'),
+  'resumed','the second campaign recovery succeeds');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(261) and kind='resume'
+    and cause='mailbox_health'),2,
+  'a completed prior Resume cannot block the newer health Stop generation');
+
 -- Missing provider state cannot erase the local safety action.
 insert into app.people(id,first_name,last_name,full_name) values
   (pg_temp.m13(203),'Cam','Candidate','Cam Candidate');
@@ -594,6 +652,13 @@ insert into m13_results values('reassign-same',private.reassign_enrollment(
   pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(161),true,
   pg_temp.m13(306)));
 reset role; set local role provena_migrator;
+update app.provider_campaigns set launch_state='queued' where id=pg_temp.m13(194);
+set local role provena_web;
+insert into m13_results values('reassign-not-live',private.reassign_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(1099),true,
+  pg_temp.m13(310)));
+reset role; set local role provena_migrator;
+update app.provider_campaigns set launch_state='live' where id=pg_temp.m13(194);
 update app.provider_connections set status='disconnected',last_error_code='provider_unauthorized'
 where id=pg_temp.m13(141);
 set local role provena_web;
@@ -612,10 +677,62 @@ select is((select value->>'outcome' from m13_results where name='reassign-ack'),
   'acknowledgement_required','Reassign requires the exact sender-change acknowledgement');
 select is((select value->>'outcome' from m13_results where name='reassign-same'),
   'mailbox_not_releasable','Reassign refuses the current mailbox as its own target');
+select is((select value->>'outcome' from m13_results where name='reassign-not-live'),
+  'mailbox_not_releasable','a target campaign must be provider-confirmed live');
 select is((select value->>'outcome' from m13_results where name='reassign-disconnected'),
   'mailbox_not_releasable','a disconnected global provider makes the target unavailable');
 select is((select value->>'outcome' from m13_results where name='reassign-gated'),
   'capability_unavailable','a valid target still fails closed at the unproven capability gate');
+
+update app.enrollment_holds set cleared_at=now(),
+  cleared_by_member_id=pg_temp.m13(111)
+where sequence_enrollment_id=pg_temp.m13(264) and cause='mailbox_unusable'
+  and cleared_at is null;
+insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+  campaign_membership_id,cause,applied_by_actor_kind)
+values(pg_temp.m13(264),pg_temp.m13(121),pg_temp.m13(254),
+  'replied_on_other_role','system');
+set local role provena_web;
+insert into m13_results values('other-role-resume',private.resume_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(307)));
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='other-role-resume'),
+  'resume_requested','Resume positively supports replied_on_other_role');
+select is((select cause from app.enrollment_control_transitions
+  where id=((select value->>'transitionId' from m13_results
+    where name='other-role-resume')::uuid)),'replied_on_other_role',
+  'the positive Resume preserves its exact hold cause');
+update app.provider_campaign_control_requests set state='abandoned',updated_at=now()
+where provider_campaign_id=pg_temp.m13(192) and state='queued';
+set local role provena_worker;
+insert into m13_results select 'other-role-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_enrollment_control_request(
+  ((select value->>'transitionId' from m13_results where name='other-role-resume')::uuid),
+  'm13-other-role',pg_temp.m13(407),pg_temp.m13(408),120) claimed;
+insert into m13_results values('other-role-dispatched',pg_catalog.jsonb_build_object(
+  'outcome',private.mark_enrollment_control_request_dispatched(
+    ((select value->>'transitionId' from m13_results where name='other-role-resume')::uuid),
+    pg_temp.m13(407))));
+insert into m13_results values('other-role-failed',pg_catalog.jsonb_build_object(
+  'outcome',private.record_enrollment_control_failure(
+    ((select value->>'transitionId' from m13_results where name='other-role-resume')::uuid),
+    pg_temp.m13(407),'provider_rejected',true)));
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='other-role-failed'),
+  'operator_required','a permanent Resume failure settles safely for operator recovery');
+select is((select count(*)::integer from app.enrollment_holds
+  where sequence_enrollment_id=pg_temp.m13(264) and cause='replied_on_other_role'
+    and cleared_at is null),1,'a failed Resume restores the exact cleared hold');
+set local role provena_web;
+insert into m13_results values('other-role-retry',private.resume_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(309)));
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='other-role-retry'),
+  'resume_requested','the restored hold permits an explicit safe retry');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(264) and kind='resume'
+    and cause='replied_on_other_role'),2,
+  'failure and retry remain distinct immutable Resume generations');
 
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
   (pg_temp.m13(132),pg_temp.m13(121),'Senior SDR','active','UTC',pg_temp.m13(111));
@@ -667,7 +784,8 @@ select is((select value#>>'{members,0,enrollment,stepCount}' from m13_results
 select is((select value#>>'{members,0,enrollment,campaignPaused}' from m13_results
   where name='facet'),'false','mailbox health remains distinct from a Role campaign pause');
 select is((select value#>>'{members,0,enrollment,mailboxReleasable}' from m13_results
-  where name='facet'),'false','the facet does not claim a mailbox awaiting resume is releasable');
+  where name='facet'),'true',
+  'the facet reports a live, healthy and canonically warmed mailbox as releasable');
 select is((select value#>>'{members,0,enrollment,repliedOnOtherRoleTitle}' from m13_results
   where name='facet'),'Senior SDR','the facet names the persisted other Role reply');
 

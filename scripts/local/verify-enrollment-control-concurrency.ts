@@ -645,6 +645,10 @@ async function expectBlocked<T>(
     completed = true;
   });
   await new Promise((resolve) => setTimeout(resolve, 200));
+  if (completed) {
+    const early = await observed;
+    assert.fail(`${label} completed early: ${JSON.stringify(early)}`);
+  }
   assert.equal(
     completed,
     false,
@@ -693,6 +697,133 @@ async function main(): Promise<void> {
       setRole(workerA, "provena_worker"),
       setRole(workerB, "provena_worker"),
     ]);
+
+    // SND-16: prove the canonical campaign -> provider -> inbox -> enrollment
+    // order with two real sessions. Health waits for the Member Resume
+    // transaction, then records an owed Stop because the Resume crossed the
+    // durable intent boundary first. Confirming that exact dispatched Resume
+    // appends the compensating Stop in the same settlement transaction.
+    const healthEnrollment = randomUUID();
+    await owner.query(
+      `insert into app.sequence_enrollments(id,campaign_membership_id,
+       campaign_version_id,candidacy_id,person_id,channel,contact_method_id,status,
+       provider_connection_id,idempotency_key,company_id,sending_inbox_id)
+       values($1,$2,$3,$4,$5,'email',$6,'paused',$7,$8,$9,$10)`,
+      [
+        healthEnrollment,
+        ids.sharedMembershipB,
+        ids.versionB,
+        ids.sharedCandidacyB,
+        ids.sharedPerson,
+        ids.sharedContact,
+        ids.connection,
+        `m13-health-${healthEnrollment}`,
+        ids.companyB,
+        ids.inboxB,
+      ],
+    );
+    await owner.query(
+      `insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+       campaign_membership_id,cause,applied_by_actor_kind)
+       values($1,$2,$3,'mailbox_unusable','system')`,
+      [healthEnrollment, ids.companyB, ids.sharedMembershipB],
+    );
+    await owner.query(
+      `insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+       policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+       ramp_day,sent_count,bounced_count,complained_count,released_count,
+       projected_followup_count)
+       select $1,$2,day,'{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,
+       "minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,
+       "rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"UTC",
+       "weekdays":[1,2,3,4,5],"windowStartMinute":0,"windowEndMinute":1439},
+       "releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,
+       "rateMinimumSends":50}', 'UTC',day::timestamptz,
+       day::timestamptz+interval '23 hours 59 minutes',30,1,10,1,0,10,0
+       from generate_series(current_date-6,current_date,interval '1 day') day`,
+      [ids.companyB, ids.inboxB],
+    );
+    const resumeBeforeHealth = await webA.query<{
+      outcome: string;
+      transitionId: string;
+    }>(
+      `select result->>'outcome' as outcome,result->>'transitionId' as "transitionId"
+       from (select private.resume_enrollment($1,$2,$3,$4) result) invoked`,
+      [ids.member, ids.auth, healthEnrollment, randomUUID()],
+    );
+    assert.equal(resumeBeforeHealth.rows[0]?.outcome, "resume_requested");
+    const healthTransition = resumeBeforeHealth.rows[0]?.transitionId;
+    assert.ok(healthTransition);
+    const healthOwnerToken = randomUUID();
+    const healthClaim = await workerA.query<{ outcome: string }>(
+      "select outcome from private.claim_enrollment_control_request($1,$2,$3,$4,300)",
+      [healthTransition, "m13-health-race", healthOwnerToken, randomUUID()],
+    );
+    assert.equal(healthClaim.rows[0]?.outcome, "claimed");
+    assert.equal(
+      (
+        await workerA.query<{ result: string }>(
+          "select private.mark_enrollment_control_request_dispatched($1,$2) result",
+          [healthTransition, healthOwnerToken],
+        )
+      ).rows[0]?.result,
+      "dispatched",
+    );
+    const healthAfterResume = await workerB.query<{ outcome: string }>(
+      `select private.evaluate_mailbox_health($1,clock_timestamp())->>'outcome' outcome`,
+      [ids.inboxB],
+    );
+    assert.equal(healthAfterResume.rows[0]?.outcome, "halted");
+    const owed = await one<{
+      status: string;
+      owed: boolean;
+      open_resume: string;
+    }>(
+      owner,
+      `select enrollment.status::text status,
+       enrollment.mailbox_health_stop_owed_at is not null owed,
+       count(transition.id) filter(where transition.kind='resume'
+         and transition.state not in ('done','failed','superseded'))::text open_resume
+       from app.sequence_enrollments enrollment
+       left join app.enrollment_control_transitions transition
+         on transition.sequence_enrollment_id=enrollment.id
+       where enrollment.id=$1 group by enrollment.id`,
+      [healthEnrollment],
+    );
+    assert.equal(owed?.status, "paused");
+    assert.equal(owed?.owed, true);
+    assert.equal(owed?.open_resume, "1");
+    const compensated = await workerA.query<{ outcome: string }>(
+      `select outcome from private.record_enrollment_resumed($1,$2,1,
+       jsonb_build_object('providerCampaignId',$3::uuid,'scope','lead',
+       'observedAt',clock_timestamp(),'leadState','active','leadInterestStatus',null))`,
+      [healthTransition, healthOwnerToken, ids.providerB],
+    );
+    assert.ok(
+      ["resumed", "stale_generation"].includes(
+        compensated.rows[0]?.outcome ?? "",
+      ),
+    );
+    const compensation = await one<{
+      status: string;
+      owed: boolean;
+      stop_count: string;
+    }>(
+      owner,
+      `select enrollment.status::text status,
+       enrollment.mailbox_health_stop_owed_at is not null owed,
+       count(transition.id) filter(where transition.kind='stop'
+         and transition.cause='mailbox_health'
+         and transition.state not in ('done','failed','superseded'))::text stop_count
+       from app.sequence_enrollments enrollment
+       left join app.enrollment_control_transitions transition
+         on transition.sequence_enrollment_id=enrollment.id
+       where enrollment.id=$1 group by enrollment.id`,
+      [healthEnrollment],
+    );
+    assert.equal(compensation?.status, "stopping");
+    assert.equal(compensation?.owed, false);
+    assert.equal(compensation?.stop_count, "1");
 
     const companyRace = await Promise.all([
       suppression(webA, ids, ids.companyA, ids.sharedPerson),
@@ -1051,7 +1182,8 @@ async function main(): Promise<void> {
     console.log(
       "M11 concurrency verification passed: two-Company race, Stop/add overlap, " +
         "actual suppression/SND-15 recovery without lock inversion, both suppression/settlement interleavings, delayed stale Resume, and " +
-        "SND-09 release claim/recovery/dispatch fencing.",
+        "SND-09 release claim/recovery/dispatch fencing, plus the SND-16 " +
+        "Resume/health ordering and compensating Stop.",
     );
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : "unknown failure";

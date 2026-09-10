@@ -234,7 +234,12 @@ missing provider campaign cannot erase the local halt, holds, paused enrollment
 truth or operator work. Resume durably acknowledges the exact seven-day evidence
 hash so the unchanged window cannot immediately halt again; changed evidence is
 evaluated normally. A durable cursor rotates the bounded scan beyond its first
-page and omits already halted mailboxes. Complaint measurements remain
+page and omits already halted mailboxes. If evaluation races a dispatched
+Resume, it durably owes and appends a compensating Stop after that exact Resume
+settles; it supersedes an undispatched Resume before appending the health Stop.
+Permanent Resume failure restores the exact causal hold, and a later health
+generation can create a new Resume after an earlier generation completed.
+Complaint measurements remain
 explicitly unavailable until an attributable provider signal is proven, never
 reported as 0.0%. The mailbox projection exposes today's ledger, allowance,
 ramp, seven-day completeness, threshold and halt evidence. The Settings
