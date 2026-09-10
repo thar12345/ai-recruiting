@@ -194,13 +194,8 @@ function collectFilterValues(
     if (Array.isArray(value.children)) value.children.forEach(visit);
     if (value.predicate !== undefined) visit(value.predicate);
     if (typeof value.id !== "string" || typeof value.field !== "string") return;
-    if (value.kind === "text" && typeof value.value === "string") {
-      result.push({
-        field: value.field as StrategyCrustdataValueCheckFieldV1,
-        filterId: value.id,
-        value: value.value,
-      });
-    }
+    // Phrase/all-words/negation queries are free text, not whole indexed
+    // labels. Autocomplete cannot prove their vocabulary exhaustively.
     if (value.kind === "set" && Array.isArray(value.values)) {
       for (const item of value.values) {
         if (typeof item === "string") {

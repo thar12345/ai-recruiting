@@ -3,6 +3,7 @@ import { eventType, NonRetriableError, type Inngest } from "inngest";
 import {
   reconcileSourcingRun,
   resolveCandidateImportRow,
+  unavailableCandidateImportLookup,
   type CandidateImportLookupPort,
   type SourcingEvaluationDeliveryStore,
   type SourcingRunReconciliationStore,
@@ -96,14 +97,94 @@ export function createExecuteCandidateImport(
               });
             throw new Error("candidate_import_work_unavailable");
           }
-          let failedCount = 0;
-          let pendingCount = page.rows.length;
-          let succeededCount = 0;
+          let failedCount = page.failedCount;
+          let pendingCount = page.pendingCount;
+          let succeededCount = page.succeededCount;
           for (const row of page.rows) {
-            const resolution = await resolveCandidateImportRow(
-              provider,
-              row.normalized,
-            );
+            const admissionInput = {
+              correlationId: data.correlationId,
+              expectedGeneration: registered.generation,
+              importId: data.recordId,
+              importRowId: row.importRowId,
+              rowRevisionId: row.rowRevisionId,
+            };
+            let admission =
+              await store.admitCandidateImportLookup(admissionInput);
+            // The ordinary two-second endpoint spacing is bounded here. Longer
+            // waits re-enter this same durable admission on SDK transport retry.
+            for (
+              let wait = 0;
+              admission.outcome === "wait" && wait < 3;
+              wait += 1
+            ) {
+              const retryAfterMs = admission.retryAfterMs;
+              await new Promise((done) => setTimeout(done, retryAfterMs));
+              admission =
+                await store.admitCandidateImportLookup(admissionInput);
+            }
+            if (admission.outcome === "wait")
+              throw new Error("candidate_import_rate_wait");
+            if (
+              admission.outcome === "stale" ||
+              admission.outcome === "inactive" ||
+              admission.outcome === "retry_exhausted"
+            )
+              throw new NonRetriableError("candidate_import_admission_refused");
+            const selectedProvider =
+              admission.outcome === "calling"
+                ? provider
+                : admission.outcome === "uncertain"
+                  ? {
+                      lookupExactNameAndCompany: async () => {
+                        throw new Error("provider_call_ambiguous");
+                      },
+                    }
+                  : unavailableCandidateImportLookup;
+            const resolution =
+              admission.outcome === "selected"
+                ? {
+                    errorCode: null,
+                    profile: admission.profile,
+                    profileChecksum: admission.profileChecksum,
+                    resolution: "matched" as const,
+                    receipt: {
+                      sourceReceiptId: admission.sourceReceiptId,
+                      requestHash: admission.requestHash,
+                      endpoint: "search" as const,
+                      requestCardinality: 2 as const,
+                      maximumCreditsMilli: 60,
+                      providerDispatched: false,
+                      creditsUsedMilli: null,
+                      usageOutcome: "not_dispatched" as const,
+                      providerRequestId: null,
+                      cursorState: null,
+                      totalCount: null,
+                      evidence: null,
+                      evidenceChecksum: null,
+                    },
+                  }
+                : await resolveCandidateImportRow(
+                    selectedProvider,
+                    row.normalized,
+                  );
+            const fence =
+              admission.outcome === "calling" ||
+              admission.outcome === "uncertain"
+                ? admission
+                : null;
+            if (
+              fence !== null &&
+              fence.requestHash !== resolution.receipt.requestHash
+            )
+              throw new Error("candidate_import_request_mismatch");
+            const receipt =
+              fence !== null
+                ? {
+                    ...resolution.receipt,
+                    attemptId: fence.attemptId,
+                    claimToken: fence.claimToken,
+                  }
+                : resolution.receipt;
             const settled = await store.settleCandidateImportRow({
               correlationId: data.correlationId,
               errorCode: resolution.errorCode,
@@ -112,7 +193,7 @@ export function createExecuteCandidateImport(
               importRowId: row.importRowId,
               profile: resolution.profile,
               profileChecksum: resolution.profileChecksum,
-              receipt: resolution.receipt,
+              receipt,
               resolution: resolution.resolution,
               rowRevisionId: row.rowRevisionId,
             });

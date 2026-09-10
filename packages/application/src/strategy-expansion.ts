@@ -1,3 +1,4 @@
+import type { SourcingStrategyAiUsage } from "./sourcing-strategy-ai-policy.ts";
 import {
   confirmStrategyExpansionSchema,
   rejectStrategyExpansionSchema,
@@ -190,11 +191,7 @@ export type StrategyExpansionAgentOutcome =
   | Readonly<{
       output: StrategyExpansionProviderOutput;
       status: "succeeded";
-      usage: Readonly<{
-        estimatedCostMilliUsd: number;
-        inputTokens: number;
-        outputTokens: number;
-      }>;
+      usage: SourcingStrategyAiUsage | null;
     }>
   | Readonly<{
       errorCode:
@@ -205,6 +202,7 @@ export type StrategyExpansionAgentOutcome =
         | "timeout"
         | "unknown_provider_failure";
       status: "failed";
+      usage?: SourcingStrategyAiUsage | null;
     }>;
 
 export interface StrategyExpansionAgent {
@@ -324,7 +322,7 @@ export async function generateStrategyExpansion(
       generation: claim.generation,
       output: null,
       proposalId: command.proposalId,
-      usage: null,
+      usage: invocation.usage ?? null,
     });
   }
   const validation = validateStrategyExpansionProposal(

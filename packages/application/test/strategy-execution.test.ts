@@ -184,7 +184,29 @@ describe("shared Strategy execution policy", () => {
   });
 
   it("requires only documented indexed values and never substitutes a suggestion", async () => {
-    const pending = await assessStrategyExecutionReadiness(readinessInput());
+    const categorical = {
+      ...readinessInput(),
+      content: {
+        ...executableContent,
+        filters: {
+          ...executableContent.filters,
+          root: {
+            id: "root",
+            kind: "all",
+            children: [
+              {
+                id: "title",
+                kind: "set",
+                field: "current_title",
+                polarity: "include",
+                values: ["VP Engineering"],
+              },
+            ],
+          },
+        },
+      },
+    };
+    const pending = await assessStrategyExecutionReadiness(categorical);
     expect(pending).toMatchObject({
       checks: [
         {
@@ -198,7 +220,7 @@ describe("shared Strategy execution policy", () => {
     });
 
     const mismatch = await assessStrategyExecutionReadiness({
-      ...readinessInput(),
+      ...categorical,
       indexedValueChecks: [
         {
           field: "current_title",
@@ -222,6 +244,26 @@ describe("shared Strategy execution policy", () => {
     expect(JSON.stringify(mismatch)).not.toContain(
       '"requestedValue":"Vice President of Engineering"',
     );
+  });
+
+  it("does not turn a free-text phrase into a whole indexed label", async () => {
+    const input = readinessInput();
+    const result = await assessStrategyExecutionReadiness(input);
+    expect(result.outcome).toBe("supported");
+    // A differing autocomplete label cannot replace or invalidate this phrase.
+    const withUnrelatedLabel = await assessStrategyExecutionReadiness({
+      ...input,
+      indexedValueChecks: [
+        {
+          field: "current_title",
+          filterId: "title",
+          requestedValue: "VP Engineering",
+          status: "mismatch",
+          suggestions: ["VP of Engineering"],
+        },
+      ],
+    });
+    expect(withUnrelatedLabel.outcome).toBe("supported");
   });
 
   it("keeps approval, lifecycle and account state independent", async () => {

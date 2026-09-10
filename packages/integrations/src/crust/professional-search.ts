@@ -1,9 +1,6 @@
 import "server-only";
 
-import {
-  sourcingRunPolicyV1,
-  type SourcingCrustSearchRequest,
-} from "@provena/contracts";
+import { sourcingRunPolicyV1 } from "@provena/contracts";
 import {
   unavailableProfessionalSearch,
   type ProfessionalSearchCallContext,
@@ -19,6 +16,7 @@ import {
   crustProfessionalSearchUrl,
   parseCrustProfessionalSearchRequest,
   parseCrustProfessionalSearchResponse,
+  type ProfessionalSearchContractResult,
 } from "./professional-search-contract.ts";
 import {
   BodySizeLimitError,
@@ -99,15 +97,41 @@ export function createCrustProfessionalSearch(
   options: CrustProfessionalSearchOptions,
 ): ProfessionalSearchPort {
   if (!options.apiKey?.trim()) return unavailableProfessionalSearch;
+  return createCrustBoundedSearch(options, parseCrustProfessionalSearchRequest);
+}
+
+/** Package-internal transport shared by two independently closed request parsers. */
+export function createCrustBoundedSearch(
+  options: CrustProfessionalSearchOptions,
+  parseRequest: (
+    input: unknown,
+  ) => ProfessionalSearchContractResult<Readonly<{ limit: number }>>,
+): Readonly<{
+  provider: "crust";
+  search: (
+    input: unknown,
+    context: ProfessionalSearchCallContext,
+  ) => Promise<ProfessionalSearchOutcome>;
+}> {
+  if (!options.apiKey?.trim())
+    return {
+      provider: "crust",
+      search: async () => ({
+        outcome: "failed",
+        errorCode: "provider_not_configured",
+        dispatched: false,
+        metadata: unknownMetadata,
+      }),
+    };
   const apiKey = options.apiKey.trim();
   const now = options.now ?? Date.now;
   return Object.freeze({
     provider: "crust",
     search: async (
-      rawRequest: SourcingCrustSearchRequest,
+      rawRequest: unknown,
       context: ProfessionalSearchCallContext,
     ): Promise<ProfessionalSearchOutcome> => {
-      const request = parseCrustProfessionalSearchRequest(rawRequest);
+      const request = parseRequest(rawRequest);
       if (!request.ok)
         return {
           outcome: "failed",

@@ -10,6 +10,7 @@ import {
 const workflowsConfigKeys = [
   "a4StrategyAgentAiEnabled",
   "a4StrategyGenerationAiEnabled",
+  "a5SourcingSearchEnabled",
   "a5CandidateScoringAiEnabled",
   "a5StrategyExpansionAiEnabled",
   "a5StrategyFeedbackReviewAiEnabled",
@@ -47,6 +48,7 @@ describe("workflows environment", () => {
     expect(config).toMatchObject({
       a4StrategyAgentAiEnabled: false,
       a4StrategyGenerationAiEnabled: false,
+      a5SourcingSearchEnabled: false,
       a5CandidateScoringAiEnabled: false,
       a5StrategyExpansionAiEnabled: false,
       a5StrategyFeedbackReviewAiEnabled: false,
@@ -258,6 +260,34 @@ describe("workflows environment", () => {
           A5_CANDIDATE_SCORING_AI_ENABLED: value,
         }),
       ).toThrow(/A5_CANDIDATE_SCORING_AI_ENABLED/);
+    },
+  );
+
+  it("defaults the A5 Search gate off and accepts only the exact enabled value", () => {
+    const absent = parseWorkflowsEnv(hostedWorkflowsEnv);
+    const empty = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_SOURCING_SEARCH_ENABLED: "",
+    });
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_SOURCING_SEARCH_ENABLED: "1",
+    });
+
+    expect(absent.a5SourcingSearchEnabled).toBe(false);
+    expect(empty.a5SourcingSearchEnabled).toBe(false);
+    expect(enabled.a5SourcingSearchEnabled).toBe(true);
+  });
+
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects the non-literal A5 Search gate value %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          A5_SOURCING_SEARCH_ENABLED: value,
+        }),
+      ).toThrow(/A5_SOURCING_SEARCH_ENABLED/);
     },
   );
 

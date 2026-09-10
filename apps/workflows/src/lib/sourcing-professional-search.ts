@@ -5,11 +5,18 @@ import {
   type ProfessionalSearchPort,
 } from "@provena/application";
 
-/**
- * A5-06 registers the real bounded execution pipeline without selecting a
- * production credential. A5-14/A5-15 own provider-free acceptance and the
- * separately reviewed account activation, respectively.
- */
-export function createSourcingProfessionalSearchProvider(): ProfessionalSearchPort {
-  return unavailableProfessionalSearch;
+import type { WorkflowsConfig } from "@provena/config/workflows";
+import { createCrustProfessionalSearch } from "@provena/integrations/crust";
+
+/** Select only the bounded production adapter behind the default-off gate. */
+export function createSourcingProfessionalSearchProvider(
+  config: Pick<WorkflowsConfig, "a5SourcingSearchEnabled" | "crustDataApiKey">,
+  dependencies: Readonly<{ fetchApi: typeof fetch }>,
+): ProfessionalSearchPort {
+  return config.a5SourcingSearchEnabled && config.crustDataApiKey !== undefined
+    ? createCrustProfessionalSearch({
+        apiKey: config.crustDataApiKey,
+        fetchApi: dependencies.fetchApi,
+      })
+    : unavailableProfessionalSearch;
 }

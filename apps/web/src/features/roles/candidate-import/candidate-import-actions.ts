@@ -22,6 +22,7 @@ import {
   checksumCandidateImportSelection,
   parseCandidateCsv,
   parseCandidateLinkedInUrls,
+  normalizeSuppressionLinkedInUrl,
 } from "@provena/domain";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -321,6 +322,19 @@ export async function repairCandidateImportRowAction(
   form: FormData,
 ): Promise<void> {
   const actor = await requireActiveMember();
+  const suppliedUrl = optionalText(form.get("linkedInUrl"));
+  const parsedUrl =
+    suppliedUrl === null ? null : normalizeSuppressionLinkedInUrl(suppliedUrl);
+  if (parsedUrl !== null && !parsedUrl.ok) return;
+  const linkedInUrl =
+    parsedUrl?.ok === true ? parsedUrl.value.normalizedValue : null;
+  const selection =
+    form.get("sourceReceiptId") === null
+      ? undefined
+      : {
+          receiptId: String(form.get("sourceReceiptId") ?? ""),
+          providerPersonId: String(form.get("providerPersonId") ?? ""),
+        };
   const command = {
     actorAuthUserId: actor.authUserId,
     actorMemberId: actor.id,
@@ -332,13 +346,14 @@ export async function repairCandidateImportRowAction(
     normalized: {
       company: optionalText(form.get("company")),
       fullName: optionalText(form.get("fullName")),
-      linkedInUrl: optionalText(form.get("linkedInUrl")),
+      linkedInUrl,
       location: optionalText(form.get("location")),
       profileText: optionalText(form.get("profileText")),
       title: optionalText(form.get("title")),
     },
     reason: String(form.get("reason") ?? ""),
     roleId: String(form.get("roleId") ?? ""),
+    ...(selection === undefined ? {} : { selection }),
   };
   const result = await withDatabase((database) =>
     repairCandidateImportRow(database, command),

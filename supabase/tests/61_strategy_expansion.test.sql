@@ -211,7 +211,7 @@ reset session_replication_role;
 
 set local role provena_migrator;
 update app.ai_prompt_versions set activated_at=now()
-where id='a5120000-0000-4000-8000-000000000001';
+where id='a5120000-0000-4000-8000-000000000002';
 
 insert into app.sourcing_run_completion_revisions(
   id,sourcing_run_id,role_id,completion_revision,run_generation,terminal_status,
@@ -230,6 +230,85 @@ insert into app.sourcing_run_completion_revisions(
   (pg_temp.a512_id(71),pg_temp.a512_id(61),pg_temp.a512_id(31),1,1,'completed',
     30,20,0,20,20,20,2,1,3,4,20,0,0,20,0,0,0,10,10,0,0,0,0.80,
     repeat('2',64),'unavailable','worker_not_implemented',now()-interval '20 seconds');
+
+-- A5-15 exact vocabulary checks use current Member/Strategy/account fences.
+savepoint a515_indexed_preflight;
+select is((select pg_catalog.count(*) from private.strategy_indexed_literals(pg_temp.a512_id(51))),0::bigint,
+ 'free-text phrase matching does not require whole indexed-value suggestions');
+reset role;
+set local session_replication_role=replica;
+set local role provena_migrator;
+update app.strategy_versions set filters_json='{"schemaVersion":2,"root":{"id":"root","kind":"all","children":[{"id":"type","kind":"set","field":"current_company_type","polarity":"include","values":["public"]}]},"hardConstraints":[]}'
+ where id=pg_temp.a512_id(51);
+reset role;
+reset session_replication_role;
+set local role provena_migrator;
+insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,connected_at,capabilities_json,config_json)
+values(pg_temp.a512_id(211),'crust','global','global','Synthetic indexed proof','connected',pg_catalog.transaction_timestamp(),'{}',
+ pg_catalog.jsonb_build_object('sourcingSearchAdmissionV1',pg_catalog.jsonb_build_object(
+ 'schemaVersion',1,'apiVersion','2025-11-01','mappingContractId','crust-person-search-2025-11-01.strategy-filters-v1',
+ 'observedAt',private.enrichment_timestamp(pg_catalog.transaction_timestamp()-interval '1 second'),'expiresAt',private.enrichment_timestamp(pg_catalog.clock_timestamp()+interval '10 minutes'),
+ 'endpointGranted',true,'creditsRemaining',100,'effectiveRateLimitRpm',30,'tokenLimitRpm',null,
+ 'selectedResponseFields','["crustdata_person_id","basic_profile.name","basic_profile.headline","basic_profile.current_title","basic_profile.location","professional_network.profile_picture_permalink","social_handles.professional_network_identifier.profile_url","experience.employment_details.current","experience.employment_details.past","education.schools"]'::jsonb)));
+select ok(not private.strategy_indexed_checks_are_exact(pg_temp.a512_id(51)), 'an approved categorical literal cannot bypass exact observation');
+select ok(not exists(select 1 from pg_catalog.unnest(array['public','anon','authenticated','service_role','provena_web','provena_worker']) caller(name)
+ where pg_catalog.has_table_privilege(caller.name,'app.strategy_indexed_value_checks','SELECT,INSERT,UPDATE,DELETE')
+ or pg_catalog.has_table_privilege(caller.name,'app.strategy_indexed_value_attempts','SELECT,INSERT,UPDATE,DELETE')),
+ 'both private vocabulary cache and durable attempts deny direct runtime access');
+select ok(pg_catalog.has_function_privilege('provena_worker','private.admit_strategy_indexed_preflight(uuid,uuid,uuid,uuid,uuid,uuid)','EXECUTE')
+ and not pg_catalog.has_function_privilege('provena_web','private.admit_strategy_indexed_preflight(uuid,uuid,uuid,uuid,uuid,uuid)','EXECUTE'), 'only the authenticated internal worker route can enter the protected preflight command');
+select is(private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(999),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(212),pg_temp.a512_id(213))->>'outcome',
+ 'forbidden','a forged Member pair obtains no provider permission');
+select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(212),pg_temp.a512_id(213)) as a515_indexed_call \gset
+select is(:'a515_indexed_call'::jsonb->>'outcome','admitted','the exact approved literal receives one durable free-call claim');
+select is(:'a515_indexed_call'::jsonb->>'requestedValue','public','the literal is reloaded from the immutable Strategy');
+select is(private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(214),pg_temp.a512_id(213))->>'outcome',
+ 'waiting','a live identical cache claim cannot be concurrently dispatched twice');
+select is((select last_endpoint from app.crust_token_rate_gate where singleton),'autocomplete','free autocomplete shares the global token gate');
+select is(private.settle_strategy_indexed_preflight((:'a515_indexed_call'::jsonb->>'checkId')::uuid,pg_temp.a512_id(999),
+ '{"outcome":"answered","suggestions":["public"],"creditsUsedMilli":null,"retryAfterMs":null}'), 'stale','an unrelated claim cannot manufacture exact evidence');
+select is(private.settle_strategy_indexed_preflight((:'a515_indexed_call'::jsonb->>'checkId')::uuid,pg_temp.a512_id(212),
+ '{"outcome":"answered","suggestions":["Public Company"],"creditsUsedMilli":null,"retryAfterMs":null}'), 'recorded','different provider labels remain reviewable suggestions');
+select is(private.load_strategy_indexed_checks(pg_temp.a512_id(51))#>>'{0,status}','mismatch','a non-identical label never rewrites or attests the saved literal');
+select ok(not private.strategy_indexed_checks_are_exact(pg_temp.a512_id(51)), 'a suggestion is not exact readiness');
+-- Expire only synthetic cache observations and test pacing without wall-clock waits.
+update app.strategy_indexed_value_checks set observed_at=pg_catalog.clock_timestamp()-interval '2 days',expires_at=pg_catalog.clock_timestamp()-interval '1 day';
+update app.sourcing_endpoint_call_gates set next_allowed_at=pg_catalog.transaction_timestamp(),cooldown_until=pg_catalog.transaction_timestamp() where endpoint='autocomplete';
+select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(215),pg_temp.a512_id(213)) as a515_indexed_empty \gset
+select is(:'a515_indexed_empty'::jsonb->>'outcome','admitted','an expired observation can be refreshed');
+select is(private.settle_strategy_indexed_preflight((:'a515_indexed_empty'::jsonb->>'checkId')::uuid,pg_temp.a512_id(215),
+ '{"outcome":"answered","suggestions":[],"creditsUsedMilli":null,"retryAfterMs":null}'), 'recorded','empty autocomplete is a bounded observation, not proof that no value exists');
+select is(private.load_strategy_indexed_checks(pg_temp.a512_id(51))#>>'{0,status}','unverified','an empty response does not invent exactness or a denied vocabulary');
+update app.strategy_indexed_value_checks set observed_at=pg_catalog.clock_timestamp()-interval '2 days',expires_at=pg_catalog.clock_timestamp()-interval '1 day';
+update app.sourcing_endpoint_call_gates set next_allowed_at=pg_catalog.transaction_timestamp() where endpoint='autocomplete';
+select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(216),pg_temp.a512_id(213)) as a515_indexed_exact \gset
+select is(private.settle_strategy_indexed_preflight((:'a515_indexed_exact'::jsonb->>'checkId')::uuid,pg_temp.a512_id(216),
+ '{"outcome":"answered","suggestions":["public"],"creditsUsedMilli":null,"retryAfterMs":null}'), 'recorded','the exact case-sensitive label is recorded');
+select ok(private.strategy_indexed_checks_are_exact(pg_temp.a512_id(51)), 'the complete exact literal set opens indexed readiness');
+select ok((select credits_used_milli is null and expires_at-observed_at=interval '24 hours' from app.strategy_indexed_value_checks where strategy_version_id=pg_temp.a512_id(51)),
+ 'unknown usage remains null and a supported large Strategy has a sufficient vocabulary cache window');
+update app.provider_connections set config_json=pg_catalog.jsonb_set(config_json,'{sourcingSearchAdmissionV1,observedAt}',pg_catalog.to_jsonb(private.enrichment_timestamp(pg_catalog.transaction_timestamp()-interval '500 milliseconds')))
+ where id=pg_temp.a512_id(211);
+select ok(private.strategy_indexed_checks_are_exact(pg_temp.a512_id(51)), 'routine fresh account discovery does not restart the same vocabulary checks');
+-- A delayed free call can report billing after a successor cache claim exists.
+update app.strategy_indexed_value_checks set observed_at=pg_catalog.clock_timestamp()-interval '2 days',expires_at=pg_catalog.clock_timestamp()-interval '1 day';
+update app.sourcing_endpoint_call_gates set next_allowed_at=pg_catalog.transaction_timestamp() where endpoint='autocomplete';
+select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(217),pg_temp.a512_id(213)) as a515_indexed_late \gset
+update app.strategy_indexed_value_checks set claim_expires_at=pg_catalog.clock_timestamp()-interval '1 second';
+update app.sourcing_endpoint_call_gates set next_allowed_at=pg_catalog.transaction_timestamp() where endpoint='autocomplete';
+select private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(218),pg_temp.a512_id(213)) as a515_indexed_successor \gset
+select is(:'a515_indexed_successor'::jsonb->>'outcome','admitted','expired cache permission can recover without deleting the old request evidence');
+select is(private.settle_strategy_indexed_preflight((:'a515_indexed_late'::jsonb->>'checkId')::uuid,pg_temp.a512_id(217),
+ '{"outcome":"answered","suggestions":["public"],"creditsUsedMilli":1,"retryAfterMs":10000}'), 'stale','late billing cannot supply exact values for the newer claim');
+select ok((select config_json?'sourcingSearchBillingV1' and last_error_code='provider_discovery_billed' from app.provider_connections where id=pg_temp.a512_id(211)),
+ 'late billing still latches the shared paid-admission stop');
+select ok((select cooldown_until>pg_catalog.clock_timestamp() from app.crust_token_rate_gate where singleton), 'late free-endpoint cooldown stops all Crust admission');
+select ok((select observation_json->>'creditsUsedMilli'='1' and settled_at is not null from app.strategy_indexed_value_attempts where id=pg_temp.a512_id(217)),
+ 'the old request retains its bounded billed receipt');
+select is(private.load_strategy_indexed_checks(pg_temp.a512_id(51)),'[]'::jsonb,'a shared billing stop withdraws every exact indexed proof');
+select is(private.admit_strategy_indexed_preflight(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),pg_temp.a512_id(51),pg_temp.a512_id(219),pg_temp.a512_id(213))->>'outcome',
+ 'unavailable','no later free or paid work bypasses the billing stop');
+rollback to savepoint a515_indexed_preflight;
 
 select is((select expansion_trigger_status from app.sourcing_run_completion_revisions
   where id=pg_temp.a512_id(70)),'evidence_limited',
@@ -416,6 +495,22 @@ select is((:'claim_result'::jsonb)#>>'{input,companyBrain,0,key}',
   'what_they_do:developer_infrastructure',
   'the private worker input exposes the stable Company Brain key used for grounding');
 
+savepoint exhausted_expansion_retry;
+select is(private.dead_letter_strategy_expansion(:'proposal_id'::uuid,:'outbox_id'::uuid,'a5-12-synthetic-workflow',
+ pg_temp.a512_id(85))->>'outcome','finalized','exhausted delivery durably finalizes its original generation');
+reset role;
+set local role provena_web;
+select value->'retry' as exhausted_retry from pg_catalog.jsonb_array_elements(
+ private.load_strategy_expansion_workspace(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30))#>'{workspace,proposals}')
+ where value->>'proposalId'=:'proposal_id' \gset
+select is(private.request_strategy_expansion_v2(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),
+ pg_temp.a512_id(60),pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
+ pg_temp.a512_id(196),pg_temp.a512_id(197),:'exhausted_retry'::jsonb)->>'outcome','queued',
+ 'a cancelled AI run from exhausted transport is eligible for its one explicitly priced replacement');
+reset role;
+rollback to savepoint exhausted_expansion_retry;
+set local role provena_worker;
+
 savepoint unknown_expansion_usage;
 select private.settle_strategy_expansion(
   :'proposal_id'::uuid,1,pg_temp.a512_id(86),null,
@@ -431,8 +526,75 @@ select ok((select usage_measurement_status='unknown'
   from app.ai_runs where id=(select ai_run_id
     from app.strategy_expansion_proposals where id=:'proposal_id'::uuid)),
   'missing expansion usage remains unknown and unpriced');
+-- The replacement uses its own priced authorization, never a transport retry.
+select ai_run_id::text as first_ai_id from app.strategy_expansion_proposals where id=:'proposal_id'::uuid \gset
 reset role;
-rollback to savepoint unknown_expansion_usage;
+set local role provena_web;
+select value->'retry' as expansion_retry from pg_catalog.jsonb_array_elements(
+ private.load_strategy_expansion_workspace(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30))#>'{workspace,proposals}')
+ where value->>'proposalId'=:'proposal_id' \gset
+select ok(:'expansion_retry'::jsonb is not null and :'expansion_retry'::jsonb<>'null'::jsonb,
+ 'an exact failed proposal exposes a server-priced replacement');
+select is((:'expansion_retry'::jsonb)->>'reservationMilliUsd','40','replacement displays the pinned mini-model 40-milli reservation');
+select private.request_strategy_expansion_v2(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),
+ pg_temp.a512_id(60),pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
+ pg_temp.a512_id(190),pg_temp.a512_id(85),:'expansion_retry'::jsonb) as expansion_replacement \gset
+select is(:'expansion_replacement'::jsonb->>'outcome','queued','explicit replacement commits one new AI reservation and one new event');
+select is(private.request_strategy_expansion_v2(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),
+ pg_temp.a512_id(60),pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
+ pg_temp.a512_id(190),pg_temp.a512_id(85),:'expansion_retry'::jsonb),:'expansion_replacement'::jsonb,
+ 'exact replacement replay returns the original event and adds no allowance');
+reset role;
+set local role provena_migrator;
+select ok((select status='failed' and usage_measurement_status='unknown'
+ and input_manifest_json->>'a5ReservedCostMilliUsd'='40' from app.ai_runs where id=:'first_ai_id'::uuid),
+ 'replacement preserves the original failed attempt and unknown spend reservation');
+select is((select pg_catalog.sum((input_manifest_json->>'a5ReservedCostMilliUsd')::bigint) from app.ai_runs
+ where input_manifest_json->>'proposalId'=:'proposal_id'),80::numeric,
+ 'the two reservations remain separately attributable and total 80 milli-USD');
+select ok((select input_manifest_json#>>'{replacementAuthorization,priorAiRunId}'=:'first_ai_id'
+ and not(input_manifest_json?'a5Invocation') and not(input_manifest_json?'a5ActualCostMicroUsd')
+ from app.ai_runs where id=(select ai_run_id from app.strategy_expansion_proposals where id=:'proposal_id'::uuid)),
+ 'replacement pins the author and prior attempt without copying its invocation or actual cost');
+reset role;
+set local role provena_worker;
+select is(private.claim_strategy_expansion(:'proposal_id'::uuid,:'outbox_id'::uuid,'old-delivery',
+ pg_temp.a512_id(192),120,pg_temp.a512_id(85))->>'outcome','stale','an old event cannot claim the new generation');
+select is(private.dead_letter_strategy_expansion(:'proposal_id'::uuid,:'outbox_id'::uuid,'old-delivery',pg_temp.a512_id(85))->>'outcome',
+ 'not_eligible','an old failure event cannot cancel a replacement even under reused correlation');
+select private.claim_strategy_expansion(:'proposal_id'::uuid,(:'expansion_replacement'::jsonb->>'outboxEventId')::uuid,
+ 'replacement-delivery',pg_temp.a512_id(193),120,pg_temp.a512_id(85)) as replacement_claim \gset
+select is(:'replacement_claim'::jsonb->>'outcome','claimed','the exact replacement event can claim once');
+select is(private.settle_strategy_expansion(:'proposal_id'::uuid,1,pg_temp.a512_id(86),null,
+ 'provider_timeout',null,null,null,pg_temp.a512_id(85))->>'outcome','stale','late original settlement cannot replace the successor');
+select private.settle_strategy_expansion(:'proposal_id'::uuid,2,pg_temp.a512_id(193),null,
+ 'provider_timeout',null,null,null,pg_temp.a512_id(85)) as replacement_failure \gset
+select is(:'replacement_failure'::jsonb->>'outcome','failed','replacement failure remains visible terminal history');
+reset role;
+set local role provena_web;
+select is(private.request_strategy_expansion_v2(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),
+ pg_temp.a512_id(60),pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
+ pg_temp.a512_id(194),pg_temp.a512_id(195),:'expansion_retry'::jsonb)->>'outcome','stale',
+ 'a fresh key cannot authorize a third attempt on the same proposal');
+
+reset role;
+rollback to savepoint exhausted_expansion_retry;
+select is(private.dead_letter_strategy_expansion(:'proposal_id'::uuid,:'outbox_id'::uuid,'a5-12-synthetic-workflow',
+ pg_temp.a512_id(85))->>'outcome','finalized','exhausted delivery durably finalizes its original generation');
+reset role;
+set local role provena_web;
+select value->'retry' as exhausted_retry from pg_catalog.jsonb_array_elements(
+ private.load_strategy_expansion_workspace(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30))#>'{workspace,proposals}')
+ where value->>'proposalId'=:'proposal_id' \gset
+select is(private.request_strategy_expansion_v2(pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),
+ pg_temp.a512_id(60),pg_temp.a512_id(72),repeat('3',64),pg_temp.a512_id(51),0,
+ pg_temp.a512_id(196),pg_temp.a512_id(197),:'exhausted_retry'::jsonb)->>'outcome','queued',
+ 'a cancelled AI run from exhausted transport is eligible for its one explicitly priced replacement');
+reset role;
+rollback to savepoint exhausted_expansion_retry;
+set local role provena_worker;
+
+savepoint unknown_expansion_usage;
 set local role provena_worker;
 
 savepoint invalid_source;

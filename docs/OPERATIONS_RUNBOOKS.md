@@ -1043,7 +1043,7 @@ default, so registration alone cannot make an OpenAI call.
 ### Strategy expansion safe-state triage
 
 A5-12 can propose a human-confirmed Strategy after a thin, fully scored Crust
-completion. The version-1 prompt is inactive and
+completion. The reviewed version-2 prompt is inactive and
 `A5_STRATEGY_EXPANSION_AI_ENABLED` is unset by default, so the registered worker
 cannot reach OpenAI in the checked configuration.
 
@@ -1080,7 +1080,7 @@ cannot reach OpenAI in the checked configuration.
 ### Strategy feedback-review safe-state triage
 
 A5-13 makes an accepted exact review mandatory before every repeat Crust Run.
-The version-1 prompt is inactive and
+The reviewed version-2 prompt is inactive and
 `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` is unset by default, so the checked
 runtime cannot reach OpenAI.
 
@@ -1115,8 +1115,9 @@ runtime cannot reach OpenAI.
 
 ### Candidate Import safe-state triage
 
-- Stop new import admission by rolling back the web/workflow build or disabling
-  the A5 dispatcher. Do not delete `imports`, row revisions, lookup receipts,
+- Stop new paid import admission by clearing `A5_SOURCING_SEARCH_ENABLED` and
+  releasing workflows. Stop new web intent through the protected web release
+  and pause the A5 dispatcher if publication must stop. Do not delete `imports`, row revisions, lookup receipts,
   accepted profile references, Candidates, or evaluation work.
 - `provider_unavailable` is not `not_found`; repair/retry only the exact failed
   row and only from its current revision. `ambiguous`, `identity_conflict`,
@@ -1557,3 +1558,13 @@ execution results and remaining account blockers are recorded in the
 ### A5 M14 canonical identity preflight
 
 Migration `20260909170000_sourcing_workflow_acceptance.sql` makes Search and import writers use the shared LinkedIn normal form. It retains source URLs and normalizes only existing valid global identifier keys. Before applying, the environment owner must resolve any duplicate canonical key reported by the migration's `A5 canonical LinkedIn identity collision requires operator reconciliation` failure. The migration neither picks a Person nor merges history. Inspect affected identities only in the restricted database environment; do not paste candidate identifiers in CI or PR logs. No hosted migration was applied by the provider-free acceptance suite.
+
+### A5 M15 account acceptance, pricing and preflight
+
+The [reviewable canary and activation packet](plans/a5-crustdata-sourcing/canary-and-activation.md) is the release checklist for current source. It includes exact commands/checksums, per-request Crust and model ceilings, restricted retention, proposed operational alerts and the A6/B handoff. Two free metadata requests on 2026-09-10 established dated selected-key endpoint grants only. Paid Search/model/import acceptance, URL total-cost bounds, sparse-cohort usefulness and hosted Inngest allowance remain external blockers. No hosted capability or prompt has been activated.
+
+New Search is refused before paid admission unless its exact active scorer/template/schema and 176 milli-USD-per-candidate reservation are usable. Expansion and feedback have separate immutable complete-envelope policies: 40 milli-USD for the seeded mini prompt, 304 milli-USD for a reviewed Terra prompt. Unknown usage remains null; initial and replacement reservations are retained separately. The visible **Authorize one replacement proposal** action checks the exact failed first-generation proposal/AI run and server price; its new generation cannot be settled or dead-lettered by the original event. A successful replacement is still only a proposal requiring normal Member confirmation and Strategy approval.
+
+Use **Check indexed values** only for the exact saved categorical Strategy. It checks at most five values, shares the physical Crust rate gate, and changes no Strategy. An empty response is unverified, a differing suggestion requires Member review, and unexpected free-endpoint billing latches the shared stop. Durable attempt rows preserve late metadata after a cache refresh. The 24-hour vocabulary cache still requires fresh account proof on every use. For credential/account replacement, quiesce the route, invalidate cached settled observations in the reviewed migration-owner change, retain attempts and refresh account proof before re-enabling; REST metadata cannot prove account sameness automatically.
+
+An ambiguous import's **Use selected candidate** reuses the exact stored profile and makes no lookup. A Member repair may then buy at most one additional bounded lookup when still eligible. Non-dispatched receipt history does not consume or manufacture paid allowance. Lost acknowledgement recovery reads the existing row totals/receipt; it must not buy a new profile or create another selected-evidence receipt.

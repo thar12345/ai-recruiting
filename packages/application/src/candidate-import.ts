@@ -11,6 +11,7 @@ import {
   type RepairCandidateImportRowRequest,
   type SourcingProfessionalProfileSnapshot,
 } from "@provena/contracts";
+import { normalizeSuppressionLinkedInUrl } from "@provena/domain";
 
 export type {
   CandidateImportNormalizedRow,
@@ -197,6 +198,9 @@ export async function repairCandidateImportRow(
       normalized: command.normalized,
       reason: command.reason,
       roleId: command.roleId,
+      ...(command.selection === undefined
+        ? {}
+        : { selection: command.selection }),
     }).success
   )
     return Object.freeze({ outcome: "invalid_input", schemaVersion: 1 });
@@ -411,8 +415,16 @@ export function decideCandidateImportLookup(
   const [profile] = observation.candidates;
   if (profile === undefined) return Object.freeze({ outcome: "ambiguous" });
   const profileName = profile.fullName.value;
-  const profileCompany =
-    profile.currentEmployment[0]?.companyName.value ?? null;
+  if (row.linkedInUrl !== null) {
+    const returnedUrl = normalizeSuppressionLinkedInUrl(
+      profile.professionalNetworkProfileUrl.value,
+    );
+    if (
+      !returnedUrl.ok ||
+      returnedUrl.value.normalizedValue !== row.linkedInUrl
+    )
+      return Object.freeze({ outcome: "identity_conflict" });
+  }
   if (
     row.fullName !== null &&
     (profileName === null ||
@@ -421,8 +433,12 @@ export function decideCandidateImportLookup(
     return Object.freeze({ outcome: "identity_conflict" });
   if (
     row.company !== null &&
-    (profileCompany === null ||
-      comparable(profileCompany) !== comparable(row.company))
+    !profile.currentEmployment.some(
+      (employment) =>
+        employment.companyName.availability === "present" &&
+        employment.companyName.value !== null &&
+        comparable(employment.companyName.value) === comparable(row.company!),
+    )
   )
     return Object.freeze({ outcome: "identity_conflict" });
   return Object.freeze({ outcome: "matched", profile });
@@ -432,6 +448,13 @@ export const candidateImportNameLookupLimit = 2 as const;
 export const candidateImportNameLookupMaximumCreditsMilli = 60 as const;
 
 export type CandidateImportLookupReceipt = Readonly<{
+  sourceReceiptId?: string;
+  attemptId?: string;
+  claimToken?: string;
+  retryAfterMs?: number | null;
+  rateRemaining?: number | null;
+  providerErrorCode?: string | null;
+  providerOutcome?: "accepted" | "failed" | "ambiguous";
   creditsUsedMilli: number | null;
   cursorState: "more_available" | "provider_exhausted" | "unreported" | null;
   endpoint: "profile" | "search";
@@ -565,12 +588,21 @@ export async function resolveCandidateImportRow(
       maximumCreditsMilli: candidateImportNameLookupMaximumCreditsMilli,
     });
   } catch {
-    result = await unavailableCandidateImportLookup.lookupExactNameAndCompany({
-      company: row.company,
-      fullName: row.fullName,
-      limit: candidateImportNameLookupLimit,
-      maximumCreditsMilli: candidateImportNameLookupMaximumCreditsMilli,
-    });
+    const unavailable =
+      await unavailableCandidateImportLookup.lookupExactNameAndCompany({
+        company: row.company,
+        fullName: row.fullName,
+        limit: candidateImportNameLookupLimit,
+        maximumCreditsMilli: candidateImportNameLookupMaximumCreditsMilli,
+      });
+    result = {
+      ...unavailable,
+      receipt: {
+        ...unavailable.receipt,
+        providerDispatched: true,
+        usageOutcome: "unknown",
+      },
+    };
   }
   const decision = decideCandidateImportLookup(row, result.observation);
   const profile = decision.profile ?? null;
@@ -585,4 +617,12 @@ export async function resolveCandidateImportRow(
     receipt: result.receipt,
     resolution: decision.outcome,
   });
+}
+
+/** The stored selected profile crosses a protected read, never a browser payload. */
+export function parseCandidateImportSelectedProfile(
+  value: unknown,
+): SourcingProfessionalProfileSnapshot | null {
+  const parsed = sourcingProfessionalProfileSnapshotSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }

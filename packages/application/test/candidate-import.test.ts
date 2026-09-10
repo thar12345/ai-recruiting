@@ -152,6 +152,40 @@ describe("candidate import application boundary", () => {
       ),
     ).toEqual({ outcome: "identity_conflict" });
   });
+  it("refuses a supplied LinkedIn identity that differs from or is absent in the returned profile", () => {
+    const profile = buildSuppliedCandidateImportProfile(row);
+    if (profile === null) throw new Error("fixture failed");
+    for (const value of ["https://linkedin.com/in/a-different-person", null]) {
+      expect(
+        decideCandidateImportLookup(row, {
+          outcome: "found",
+          totalCount: 1,
+          cursorState: "provider_exhausted",
+          candidates: [
+            {
+              ...profile,
+              professionalNetworkProfileUrl:
+                value === null
+                  ? {
+                      availability: "absent",
+                      sourceFieldId:
+                        profile.professionalNetworkProfileUrl.sourceFieldId,
+                      truncation: null,
+                      value: null,
+                    }
+                  : {
+                      availability: "present",
+                      sourceFieldId:
+                        profile.professionalNetworkProfileUrl.sourceFieldId,
+                      truncation: null,
+                      value,
+                    },
+            },
+          ],
+        }),
+      ).toEqual({ outcome: "identity_conflict" });
+    }
+  });
 
   it("distinguishes not-found fallback, URL repair and provider failure", () => {
     expect(
@@ -233,9 +267,9 @@ describe("candidate import application boundary", () => {
       receipt: {
         endpoint: "search",
         maximumCreditsMilli: 60,
-        providerDispatched: false,
+        providerDispatched: true,
         requestCardinality: 2,
-        usageOutcome: "not_dispatched",
+        usageOutcome: "unknown",
       },
       resolution: "provider_unavailable",
     });

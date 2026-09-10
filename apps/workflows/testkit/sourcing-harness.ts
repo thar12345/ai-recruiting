@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
 import { InngestTestEngine, mockCtx } from "@inngest/test";
 import { Inngest } from "inngest";
 
 import type {
-  CandidateImportLookupPort,
   CandidateScorer,
   StrategyExpansionAgent,
   StrategyFeedbackReviewAgent,
@@ -24,11 +23,13 @@ import {
 } from "@provena/contracts";
 import type { Database } from "@provena/database";
 import {
-  canonicalStrategyJson,
   evaluateSourcingAssessment,
   type SourcingEvaluationInput,
 } from "@provena/domain";
-import { createCrustProfessionalSearch } from "@provena/integrations/crust";
+import {
+  createCrustCandidateImportLookup,
+  createCrustProfessionalSearch,
+} from "@provena/integrations/crust";
 
 import { createRecoverA5Sourcing } from "../src/inngest/a5-sourcing-recovery";
 import { createA5SourcingOutboxDispatcher } from "../src/inngest/a5-sourcing-outbox-dispatcher";
@@ -70,6 +71,7 @@ export function createSourcingTestHarness(
   let searchCallCount = 0;
   let importLookupCalls = 0;
   let proposalCalls = 0;
+  let selectedImportAcknowledgmentsLost = 0;
   let loseSearchSettlementAcknowledgment = false;
   let loseChildAcknowledgment = false;
   let searchSettlementAcknowledgmentsLost = 0;
@@ -197,42 +199,69 @@ export function createSourcingTestHarness(
     },
   };
 
-  const importLookup: CandidateImportLookupPort = {
-    async lookupExactNameAndCompany(input) {
+  const importLookup = createCrustCandidateImportLookup({
+    apiKey: credentialSentinel,
+    fetchApi: async (_url, init) => {
       importLookupCalls += 1;
+      const input = JSON.parse(String(init?.body)) as {
+        limit: number;
+        filters: { conditions: { field: string; value: string }[] };
+      };
       assert.equal(input.limit, 2);
-      assert.equal(input.maximumCreditsMilli, 60);
-      const receiptEvidence = {
-        profiles: [],
-        total_count: 0,
-        next_cursor: null,
-      };
-      const checksum = (value: unknown) =>
-        createHash("sha256").update(canonicalStrategyJson(value)).digest("hex");
-      return {
-        observation: {
-          outcome: "found",
-          candidates: [],
-          totalCount: 0,
-          cursorState: "provider_exhausted",
+      const fullName = input.filters.conditions.find(
+        (item) => item.field === "basic_profile.name",
+      )?.value;
+      const company = input.filters.conditions.find(
+        (item) =>
+          item.field === "experience.employment_details.current.company_name",
+      )?.value;
+      const ambiguous = fullName === "Synthetic A5 Ambiguous Person";
+      const profiles = ambiguous
+        ? [0, 1].map((ordinal) => ({
+            crustdata_person_id:
+              Number.parseInt(options.identityPrefix.slice(0, 8), 16) * 1000 +
+              801 +
+              ordinal,
+            basic_profile: {
+              name: fullName,
+              headline: `${sourcingPrivateSentinel} qualified ambiguous match ${ordinal}: built outbound pipeline systems in small companies.`,
+            },
+            social_handles: {
+              professional_network_identifier: {
+                profile_url: `https://www.linkedin.com/in/a5-${options.identityPrefix}-ambiguous-${ordinal}`,
+              },
+            },
+            experience: {
+              employment_details: {
+                current: [
+                  {
+                    name: company,
+                    title: ordinal === 0 ? "SDR" : "Founding SDR",
+                    start_date: "2024-01-01",
+                    is_primary: true,
+                  },
+                ],
+                past: [],
+              },
+            },
+          }))
+        : [];
+      return new Response(
+        JSON.stringify({
+          profiles,
+          total_count: profiles.length,
+          next_cursor: null,
+        }),
+        {
+          headers: {
+            "content-type": "application/json",
+            "x-credits-used": (profiles.length * 0.03).toFixed(3),
+            "x-request-id": requestIdSentinel,
+          },
         },
-        receipt: {
-          creditsUsedMilli: 0,
-          cursorState: "provider_exhausted",
-          endpoint: "search",
-          evidence: receiptEvidence,
-          evidenceChecksum: checksum(receiptEvidence),
-          maximumCreditsMilli: 60,
-          providerDispatched: true,
-          providerRequestId: requestIdSentinel,
-          requestCardinality: 2,
-          requestHash: checksum(input),
-          totalCount: 0,
-          usageOutcome: "known",
-        },
-      };
+      );
     },
-  };
+  });
   const expansionAgent: StrategyExpansionAgent = {
     async generate(input) {
       proposalCalls += 1;
@@ -337,9 +366,24 @@ export function createSourcingTestHarness(
           sourcingRunId: result.sourcingRunId,
         });
         assert(
-          progress.outcome === "stale",
-          "Reconciliation must preserve an import before row resolution.",
+          progress.outcome === "stale" ||
+            (selectedImportAcknowledgmentsLost > 0 &&
+              progress.outcome === "reconciled" &&
+              progress.status === "evaluating"),
+          "Reconciliation must preserve an import before row resolution or recover its committed selection.",
         );
+      }
+      return result;
+    },
+    async settleCandidateImportRow(command) {
+      const result = await database.settleCandidateImportRow(command);
+      if (
+        command.receipt.sourceReceiptId !== undefined &&
+        selectedImportAcknowledgmentsLost === 0 &&
+        result.outcome === "settled"
+      ) {
+        selectedImportAcknowledgmentsLost += 1;
+        throw new Error("synthetic_selected_import_commit_ack_lost");
       }
       return result;
     },
@@ -433,6 +477,9 @@ export function createSourcingTestHarness(
   return {
     events,
     scoredInputCounts,
+    get selectedImportAcknowledgmentsLost() {
+      return selectedImportAcknowledgmentsLost;
+    },
     get importLookupCalls() {
       return importLookupCalls;
     },
@@ -543,8 +590,8 @@ export function createSourcingTestHarness(
             store,
             importLookup,
           );
-          const result: Readonly<{ error?: unknown; result?: unknown }> =
-            await new InngestTestEngine({
+          const executeImport = () =>
+            new InngestTestEngine({
               function: worker,
               transformCtx: (context) => {
                 const mocked = captureContext(context);
@@ -564,6 +611,27 @@ export function createSourcingTestHarness(
                 };
               },
             }).execute({ events: [{ name: eventName, data }] });
+          const acknowledgmentsLostBefore = selectedImportAcknowledgmentsLost;
+          let result: Readonly<{ error?: unknown; result?: unknown }> =
+            await executeImport();
+          if (
+            result.error !== undefined &&
+            acknowledgmentsLostBefore === 0 &&
+            selectedImportAcknowledgmentsLost === 1
+          ) {
+            assert.equal(
+              (result.error as { message?: unknown }).message,
+              "synthetic_selected_import_commit_ack_lost",
+              "Only the injected selected-row acknowledgement failure may recover.",
+            );
+            const lookupCount = importLookupCalls;
+            result = await executeImport();
+            assert.equal(
+              importLookupCalls,
+              lookupCount,
+              "Lost selected-row acknowledgement cannot buy another lookup.",
+            );
+          }
           assert.equal(result.error, undefined, "Import worker failed.");
           publicResults.push(result.result);
         } else if (kind === "expansion") {

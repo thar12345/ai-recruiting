@@ -387,10 +387,10 @@ The five A5 event names above are the version-1 contract locked by A5-01. The
 Run-execute event is now produced by the protected A5-05 command, claimed only
 by the dedicated A5 dispatcher, and consumed by the registered A5-06 worker.
 The result-evaluation, Candidate-import, Strategy-expansion, and feedback-review
-events now have database-reserved producers and registered consumers. The
-registered Search executor is still provider-disabled in
-production composition, so no paid Crustdata Search request is reachable from
-product runtime before A5-14/A5-15.
+events now have database-reserved producers and registered consumers. The registered Search executor selects its reviewed provider only with the
+workflows-only exact-`1` `A5_SOURCING_SEARCH_ENABLED` gate and Crust key;
+database account, prompt, budget and paid-call fences remain authoritative.
+No hosted gate has been enabled.
 
 ## Function policy
 
@@ -674,10 +674,10 @@ at most 50 and idempotently converges Person, identifier, immutable snapshot and
 Run-reference rows. A pre-dispatch crash can wait out its lease and recover; a
 possibly dispatched or consumed attempt cannot call again without the one
 server-priced, active-Member-authorized replacement. Step results carry only
-IDs, counts and closed outcomes. Production composition deliberately injects
-the unavailable Professional Search port regardless of configuration until
-A5-14/A5-15; only provider-free tests inject the adapter, and A5-06 made no
-provider call.
+IDs, counts and closed outcomes. Production composition selects the reviewed Professional Search port only
+with exact-`1` `A5_SOURCING_SEARCH_ENABLED` and the workflows Crust key.
+Otherwise it injects the unavailable port. A5-06 made no provider call; the
+A15 free account observation and blocked live acceptance are recorded separately.
 
 The discovery reservation consumes the first credentialed read and stages an
 exact, expiring discovery permit on the aggregate token row. While that permit
@@ -927,8 +927,10 @@ request IDs, cursors, and lookup receipts do not enter Inngest history or logs.
 
 Name-and-Company lookup is the only shaped provider operation in A5-11:
 structured Search, `limit: 2`, professional fields only, and at most 60
-milli-credits. Production composition deliberately injects the unavailable
-port until the A5-15 account gate is authorized and passes. URL-only work emits
+milli-credits. Production composition selects the reviewed bounded adapter only with
+`A5_SOURCING_SEARCH_ENABLED=1` and the workflows Crust key. Admission commits
+one exact row-revision calling attempt before HTTP, shares Search/token gates,
+and retains measured billing/cooldown or unknown liability. URL-only work emits
 a durable zero-dispatch `/person/enrich` blocker because that endpoint's total
 cardinality/cost contract is not proven. A retry re-enters only an unsettled
 successor row revision; it cannot overwrite a successful profile reference or
@@ -998,3 +1000,13 @@ connections. Its requirement and fault mapping is in
 [the A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-evidence.md).
 This suite uses explicit test-only providers. Actual account acceptance and
 hosted activation remain separate A5-15 gates.
+
+### A5 indexed-value preflight and import recovery
+
+`POST /api/internal/strategy-preflight` accepts a shared-service bearer token and a bounded IDs-only request from the authenticated web server. The database rechecks the active Member pair and exact approved Strategy; literals never arrive from the browser. One explicit Member action checks at most five saved categorical values through the documented free autocomplete endpoint, with one five-second HTTP deadline per admitted request, 45 RPM endpoint pacing and the existing global token gate. Field aliases have their own reviewed allowlist. Free-text phrase/negation queries are not whole indexed labels and do not require exhaustive autocomplete proof. Empty/short suggestions remain unverified; a differing label is a suggestion, never a Strategy rewrite or a candidate count estimate.
+
+`strategy_indexed_value_checks` caches exact/mismatch/unverified vocabulary observations for 24 hours under the provider connection and supported API mapping. Fresh account proof and billing stops are checked independently each time. Routine balance/grant refresh therefore does not prevent a large valid Strategy from completing. Account observation timestamps retain provenance; credential/account replacement requires operator cache invalidation. `strategy_indexed_value_attempts` preserves each claim and bounded observation, so a delayed billed/cooldown receipt still stops the account after cache replacement without validating a stale literal. Both are private default-deny tables with backup coverage. The authoritative Run command compares the exact fresh observation set and freezes it in its immutable envelope; a caller cannot invent or omit categorical checks.
+
+A Member resolving an ambiguous import posts only the current row/receipt and selected provider ID. The protected command reloads that exact immutable receipt, refuses a mismatched existing LinkedIn identity, and appends a selected revision. The worker reuses its stored professional profile with zero additional lookup. Ordinary repair rechecks the current repair author's membership rather than requiring a revoked original importer. Durable failed/success/pending totals survive a lost final row acknowledgement. Receipt ordinals include non-dispatched observations; only dispatched attempts consume the two-call lifetime budget. URL-only lookup remains a zero-dispatch release blocker. These operations add no Inngest event or function and widen no B-owned contact/publication/sending lane.
+
+M15 separately pins full-schema expansion/feedback prompt V2, complete-envelope pricing and one invocation per AI run. The expansion replacement command allows only one explicitly priced generation-2 successor, preserves the original AI run/reservation and rejects stale original main/failure events even if correlation IDs are reused. See the [account acceptance packet](plans/a5-crustdata-sourcing/canary-and-activation.md) for remaining actual-account and hosted gates.

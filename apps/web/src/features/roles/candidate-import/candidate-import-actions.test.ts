@@ -43,7 +43,10 @@ vi.mock("@/server/candidate-import-storage", () => ({
 }));
 
 import { idleCandidateImportActionState } from "./candidate-import-state";
-import { candidateImportAction } from "./candidate-import-actions";
+import {
+  candidateImportAction,
+  repairCandidateImportRowAction,
+} from "./candidate-import-actions";
 
 const ids = Object.freeze({
   artifact: "11111111-1111-4111-8111-111111111111",
@@ -106,6 +109,42 @@ describe("Candidate Import Server Action", () => {
       },
       ok: true,
     });
+  });
+
+  it("carries only the selected receipt and identity to the protected repair command with the authenticated Member", async () => {
+    mocks.repair.mockResolvedValueOnce({ outcome: "queued" });
+    const form = new FormData();
+    for (const [name, value] of Object.entries({
+      roleId: ids.role,
+      importId: ids.import,
+      importRowId: ids.run,
+      idempotencyKey: ids.idempotency,
+      expectedRevision: "2",
+      sourceReceiptId: ids.artifact,
+      providerPersonId: "42",
+      fullName: "Synthetic Person",
+      company: "Synthetic Company",
+      reason: "Selected a stored match",
+      actorMemberId: "browser-cannot-choose-member",
+      profile: "browser-cannot-supply-selected-evidence",
+    }))
+      form.set(name, value);
+    await repairCandidateImportRowAction(form);
+    expect(mocks.repair).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        actorMemberId: ids.member,
+        actorAuthUserId: ids.auth,
+        selection: { receiptId: ids.artifact, providerPersonId: "42" },
+        expectedRevision: 2,
+      }),
+    );
+    expect(JSON.stringify(mocks.repair.mock.calls[0]?.[1])).not.toMatch(
+      /browser-cannot/,
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith(
+      `/roles/${ids.role}/sourcing`,
+    );
   });
 
   it("authorizes, parses and uploads a private preview before confirmation", async () => {

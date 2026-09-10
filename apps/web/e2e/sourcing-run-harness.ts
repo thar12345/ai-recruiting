@@ -1,16 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  assessStrategyExecutionReadiness,
+  checkStrategyIndexedValues,
   generateStrategyFeedbackReview,
   requestSourcingRun,
-  type SourcingRunCommandStore,
   type StrategyFeedbackReviewAgent,
   type StrategyFeedbackReviewAgentInput,
-  type StrategyIndexedValueCheck,
 } from "@provena/application";
 import { createDatabase } from "@provena/database";
 import { Client } from "pg";
+import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 
 import {
   localWebDatabaseUrl,
@@ -151,7 +150,7 @@ async function settleSyntheticStrategyFeedbackReview(
   }
 }
 
-/** Real request use case with one explicit, test-only available policy. */
+/** Real request use case with a scoped, executable synthetic scoring prerequisite. */
 async function createSyntheticPendingSourcingRun(
   request: Extract<HarnessRequest, { kind: "create" }>,
 ) {
@@ -162,7 +161,29 @@ async function createSyntheticPendingSourcingRun(
       throw new HarnessError("database");
     }
   })();
+  const worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
+  const owner = new Client({
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+  });
+  let ownerConnected = false;
+  let scoringPrompt:
+    { activated_at: Date | null; retired_at: Date | null } | undefined;
   try {
+    await owner.connect();
+    ownerConnected = true;
+    const lifecycle = await owner.query<{
+      activated_at: Date | null;
+      retired_at: Date | null;
+    }>(
+      "select activated_at,retired_at from app.ai_prompt_versions where id='a5080000-0000-4000-8000-000000000001'::uuid",
+    );
+    scoringPrompt = lifecycle.rows[0];
+    if (scoringPrompt === undefined || scoringPrompt.retired_at !== null)
+      throw new HarnessError("preparation");
+    await owner.query("set role provena_migrator");
+    await owner.query(
+      "update app.ai_prompt_versions set activated_at=coalesce(activated_at,clock_timestamp()) where id='a5080000-0000-4000-8000-000000000001'::uuid",
+    );
     const command = Object.freeze({
       actorAuthUserId: request.authUserId,
       actorMemberId: request.memberId,
@@ -188,48 +209,34 @@ async function createSyntheticPendingSourcingRun(
         await diagnostic.end().catch(() => undefined);
       }
     }
-    const preparation = loaded.preparation;
-    const readiness = await assessStrategyExecutionReadiness({
-      accountContext: preparation.accountContext,
-      approved: preparation.approved,
-      asOfDateUtc: preparation.asOfDateUtc,
-      content: preparation.strategy.content,
-      exactVersionId: preparation.strategy.identity.strategyVersionId,
-      filtersSchemaVersion: preparation.strategy.identity.filtersSchemaVersion,
-      indexedValueChecks: preparation.indexedValueChecks,
-      mappingContractId: preparation.strategy.identity.mappingContractId,
-      roleActive: preparation.roleActive,
-      upstreamCurrent: preparation.upstreamCurrent,
-    });
-    if (
-      readiness.outcome !== "supported" &&
-      readiness.outcome !== "value_check_required"
-    ) {
-      throw new HarnessError("value-check");
-    }
-    const exactChecks: readonly StrategyIndexedValueCheck[] =
-      readiness.outcome === "value_check_required"
-        ? readiness.checks.map((check) =>
-            Object.freeze({ ...check, status: "exact" as const }),
-          )
-        : preparation.indexedValueChecks;
-    const store: SourcingRunCommandStore = Object.freeze({
-      loadSourcingRunPreparation: async () =>
-        Object.freeze({
-          outcome: "loaded" as const,
-          preparation: Object.freeze({
-            ...preparation,
-            executionPolicy: Object.freeze({
-              outcome: "available" as const,
-              scoringCostPolicyId: "synthetic-browser-scoring-v1",
-              scoringReservationMilliUsdPerCandidate: 140,
-            }),
-            indexedValueChecks: Object.freeze([...exactChecks]),
+    const checked = await checkStrategyIndexedValues(
+      {
+        ...command,
+        strategyVersionId:
+          loaded.preparation.strategy.identity.strategyVersionId,
+        correlationId: randomUUID(),
+      },
+      {
+        store: worker,
+        provider: {
+          check: async ({ requestedValue }) => ({
+            outcome: "answered",
+            suggestions: [requestedValue],
+            creditsUsedMilli: 0,
+            retryAfterMs: null,
           }),
-        }),
-      startSourcingRun: database.startSourcingRun,
-    });
-    const result = await requestSourcingRun(store, {
+        },
+        newClaimToken: randomUUID,
+        wait: (milliseconds) =>
+          new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      },
+    );
+    if (checked.outcome !== "complete" && checked.outcome !== "checked")
+      throw new HarnessError("value-check");
+    const reloaded = await database.loadSourcingRunPreparation(command);
+    if (reloaded.outcome !== "loaded") throw new HarnessError("preparation");
+    const preparation = reloaded.preparation;
+    const result = await requestSourcingRun(database, {
       ...command,
       correlationId: randomUUID(),
       expectedRoleLockVersion: preparation.roleLockVersion,
@@ -247,6 +254,24 @@ async function createSyntheticPendingSourcingRun(
     });
   } finally {
     await database.close().catch(() => undefined);
+    await worker.close().catch(() => undefined);
+    if (ownerConnected) {
+      try {
+        if (scoringPrompt !== undefined) {
+          await owner.query("reset role");
+          await owner.query("begin");
+          await owner.query("set local session_replication_role=replica");
+          await owner.query("set local role provena_migrator");
+          await owner.query(
+            "update app.ai_prompt_versions set activated_at=$1::timestamptz,retired_at=$2::timestamptz where id='a5080000-0000-4000-8000-000000000001'::uuid",
+            [scoringPrompt.activated_at, scoringPrompt.retired_at],
+          );
+          await owner.query("commit");
+        }
+      } finally {
+        await owner.end().catch(() => undefined);
+      }
+    }
   }
 }
 

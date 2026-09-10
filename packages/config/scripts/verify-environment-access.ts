@@ -72,6 +72,7 @@ const REVIEWED_WHOLE_ENVIRONMENT_DEFAULTS = new Map<
 ]);
 
 const CONFIG_BOOTSTRAP_PATHS = new Set([
+  "packages/config/src/a5-scoring-probe.ts",
   "packages/config/src/crust-probe.ts",
   "packages/config/src/backup.ts",
   "packages/config/src/release.ts",
@@ -85,8 +86,20 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/providers/a5-import-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
+    "scripts/providers/a5-scoring-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
+    "scripts/providers/a5-search-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
     "scripts/providers/a5-crustdata-probe.ts",
-    new Set(["argv", "exitCode", "stdout"]),
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
   ["scripts/providers/a5-crustdata-probe.test.ts", new Set(["execPath"])],
   [
@@ -336,6 +349,7 @@ function expectedNames(
 }
 
 const expectedDirectReads = new Map<string, ReadonlySet<string>>([
+  ["packages/config/src/a5-scoring-probe.ts", new Set(["OPENAI_API_KEY"])],
   ["packages/config/src/crust-probe.ts", new Set(["CRUSTDATA_API_KEY"])],
   ["apps/web/playwright.shared.ts", new Set(["CI"])],
   [

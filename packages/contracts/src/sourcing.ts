@@ -395,11 +395,12 @@ const projectionSchema = z
       });
   });
 
-export const sourcingCrustSearchRequestSchema = z
+/** Fixed transport shape also supports separately bounded operator canaries. */
+export const sourcingCrustSearchTransportRequestSchema = z
   .object({
     filters: strategyCrustdataWireFilterSchema,
     fields: projectionSchema,
-    limit: z.number().int().min(100).max(500),
+    limit: z.number().int().min(1).max(500),
     sorts: z.tuple([
       z
         .object({
@@ -414,6 +415,12 @@ export const sourcingCrustSearchRequestSchema = z
       .optional(),
   })
   .strict();
+
+/** Product Run intent continues to require a normal 100–500 batch. */
+export const sourcingCrustSearchRequestSchema =
+  sourcingCrustSearchTransportRequestSchema.extend({
+    limit: z.number().int().min(100).max(500),
+  });
 
 export const sourcingCrustSearchResponseEnvelopeSchema = z
   .object({

@@ -690,6 +690,7 @@ export function StrategyPanel({
               workspace={workspace}
             />
             <StrategyExecutionPanel
+              roleId={workspace.role.id}
               idempotencyKey={
                 compatibilityIdempotencyKey ?? initialIdempotencyKey
               }

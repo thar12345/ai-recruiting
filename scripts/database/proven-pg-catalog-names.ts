@@ -86,6 +86,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "pg_extension",
   "pg_get_functiondef",
   "pg_namespace",
+  "pg_proc",
   "pg_roles",
   "pg_timezone_names",
   "power",

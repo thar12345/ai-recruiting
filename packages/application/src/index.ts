@@ -6,6 +6,12 @@ export {
   type ReplyHandoffRecoveryStorePort,
 } from "./sending/reply-handoff-recovery.ts";
 export {
+  sourcingStrategyAiPolicyV1,
+  sourcingStrategyAiUsage,
+  sourcingStrategyAiRequestIsBounded,
+  type SourcingStrategyAiUsage,
+} from "./sourcing-strategy-ai-policy.ts";
+export {
   acceptStrategyFeedbackReview,
   generateStrategyFeedbackReview,
   loadStrategyFeedbackReview,
@@ -1689,3 +1695,13 @@ export {
   type PreparedSendingDayControl,
   type EnsureSendingDayAuthorizationResult,
 } from "./sending-day-authorization.ts";
+export {
+  checkStrategyIndexedValues,
+  parseStrategyIndexedPreflightAdmission,
+  parseStrategyIndexedValueChecks,
+  unavailableStrategyAutocomplete,
+  type StrategyAutocompletePort,
+  type StrategyIndexedPreflightStore,
+} from "./strategy-indexed-preflight.ts";
+
+export { parseCandidateImportSelectedProfile } from "./candidate-import.ts";

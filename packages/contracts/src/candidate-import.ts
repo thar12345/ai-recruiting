@@ -94,6 +94,13 @@ export const repairCandidateImportRowRequestSchema = z
     importRowId: z.uuid(),
     normalized: candidateImportNormalizedRowSchema,
     reason: z.string().trim().min(1).max(1000),
+    selection: z
+      .object({
+        receiptId: z.uuid(),
+        providerPersonId: z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/u),
+      })
+      .strict()
+      .optional(),
     roleId: z.uuid(),
   })
   .strict();
@@ -127,6 +134,20 @@ export const candidateImportWorkspaceRowSchema = z
     resolution: candidateImportRowResolutionSchema,
     revision: z.number().int().positive(),
     rowNumber: z.number().int().positive().max(51),
+    selectionChoices: z
+      .array(
+        z
+          .object({
+            receiptId: z.uuid(),
+            providerPersonId: z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/u),
+            fullName: z.string().min(1).max(500),
+            company: z.string().max(500).nullable(),
+            title: z.string().max(500).nullable(),
+          })
+          .strict(),
+      )
+      .max(2)
+      .optional(),
   })
   .strict();
 

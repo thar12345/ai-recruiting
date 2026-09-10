@@ -1,3 +1,9 @@
+import {
+  strategyExpansionSourceKinds,
+  strategyExpansionWarningCodes,
+  strategyFeedbackReviewWarningCodes,
+} from "@provena/domain";
+
 type JsonSchema = Record<string, unknown>;
 
 function reference(name: string): JsonSchema {
@@ -614,5 +620,74 @@ export const strategyAgentOpenAIJsonSchemaV2: Readonly<JsonSchema> =
           sources: reference("agent_sources"),
         }),
       ),
+    }),
+  });
+
+/** A5 proposals share the already-reviewed compact Filters V2 wire grammar. */
+export const strategyExpansionOpenAIJsonSchema: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV2,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceReferences: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: strictObject({
+          sourceKey: { type: "string" },
+          sourceKind: {
+            type: "string",
+            enum: [...strategyExpansionSourceKinds],
+          },
+        }),
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: { type: "string", enum: [...strategyExpansionWarningCodes] },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+export const strategyFeedbackReviewOpenAIJsonSchema: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV2,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceFeedbackEventIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string", format: "uuid" },
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: {
+            type: "string",
+            enum: [...strategyFeedbackReviewWarningCodes],
+          },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
     }),
   });

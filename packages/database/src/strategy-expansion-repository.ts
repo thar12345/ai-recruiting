@@ -107,12 +107,13 @@ export function createStrategyExpansionRepository(
     ) {
       return commandResult(
         one(
-          await execute`select private.request_strategy_expansion(
+          await execute`select private.request_strategy_expansion_v2(
             ${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,
             ${command.roleId}::uuid,${command.sourcingRunId}::uuid,
             ${command.completionRevisionId}::uuid,${command.countsChecksum}::text,
             ${command.baseStrategyVersionId}::uuid,${command.strategyRootLockVersion}::bigint,
-            ${command.idempotencyKey}::uuid,${command.correlationId}::uuid
+            ${command.idempotencyKey}::uuid,${command.correlationId}::uuid,
+            ${command.retry === undefined ? null : JSON.stringify(command.retry)}::jsonb
           ) as result`,
           createError,
         ),

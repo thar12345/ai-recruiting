@@ -118,6 +118,7 @@ export type ReserveSourcingSearchAttemptResult =
         | "cancelled"
         | "inactive"
         | "capability_unavailable"
+        | "scoring_policy_unavailable"
         | "billing_stopped"
         | "insufficient_credit"
         | "rate_wait"
@@ -259,6 +260,7 @@ const reserveTerminalOutcomes = new Set<
   "cancelled",
   "inactive",
   "capability_unavailable",
+  "scoring_policy_unavailable",
   "billing_stopped",
   "insufficient_credit",
   "rate_wait",

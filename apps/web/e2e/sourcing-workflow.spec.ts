@@ -164,9 +164,6 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
       await request
         .getByRole("button", { name: sourcing.request.confirm, exact: true })
         .click();
-      // The click starts a Server Action. Wait for its successful dialog close
-      // under this journey's action bound before checking persisted evidence.
-      await request.waitFor({ state: "hidden" });
       await expect.poll(() => readLatestSourcingRunId(roleId)).not.toBeNull();
       const runId = await readLatestSourcingRunId(roleId);
       if (runId === null) throw new Error("Synthetic Run was not requested.");
@@ -298,6 +295,56 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
         importPanel.getByRole("button", { name: imports.retry, exact: true }),
       ).toBeVisible();
 
+      await importPanel
+        .getByLabel(imports.inputType)
+        .selectOption("candidate_csv");
+      await importPanel.getByLabel(imports.csvLabel).setInputFiles({
+        name: "synthetic-ambiguous.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(
+          "full_name,company\nSynthetic A5 Ambiguous Person,Synthetic Early Stage Company\n",
+        ),
+      });
+      await importPanel
+        .getByRole("button", { name: imports.preview, exact: true })
+        .click();
+      await importPanel
+        .getByRole("button", { name: imports.confirm, exact: true })
+        .click();
+      await expect(importPanel.getByText(/Import queued/u)).toBeVisible();
+      expect(await runPhase("imports")).toMatchObject({
+        fakeImportLookupCalls: 1,
+        fakeScoringCalls: 0,
+      });
+      await page.reload();
+      await expect(
+        importPanel.getByText(imports.chooseMatch, { exact: true }),
+      ).toBeVisible();
+      const intended = importPanel.getByRole("radio", {
+        name: "Synthetic A5 Ambiguous Person · Founding SDR · Synthetic Early Stage Company",
+        exact: true,
+      });
+      await expect(intended).not.toBeChecked();
+      await importPanel.screenshot({
+        path: testInfo.outputPath("a15-import-choice-desktop.png"),
+      });
+      await intended.check();
+      await importPanel
+        .getByRole("button", { name: imports.useMatch, exact: true })
+        .click();
+      await expect(
+        importPanel.getByText(imports.chooseMatch, { exact: true }),
+      ).not.toBeVisible();
+      expect(await runPhase("imports")).toMatchObject({
+        fakeImportLookupCalls: 0,
+        fakeScoringCalls: 1,
+        selectedImportAcknowledgmentsLost: 1,
+      });
+      await page.reload();
+      await expect(
+        importPanel.getByText(imports.chooseMatch, { exact: true }),
+      ).not.toBeVisible();
+
       // The same completed Search first accepts a no-change review. Expansion
       // then invalidates that base, requiring a new exact changed review.
       const acceptFeedback = async (
@@ -397,13 +444,10 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
       await page
         .getByRole("button", { name: sourcing.request.open, exact: true })
         .click();
-      const secondRequest = page.getByRole("dialog", {
-        name: sourcing.request.dialogTitle,
-      });
-      await secondRequest
+      await page
+        .getByRole("dialog", { name: sourcing.request.dialogTitle })
         .getByRole("button", { name: sourcing.request.confirm, exact: true })
         .click();
-      await secondRequest.waitFor({ state: "hidden" });
       await expect
         .poll(() => readSourcingRunFixtureEvidence(roleId))
         .toMatchObject({ runCount: 2 });

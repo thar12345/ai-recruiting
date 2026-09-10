@@ -1232,10 +1232,12 @@ model candidate_import_row_revisions {
   selected_provider_person_id         String?
   created_by_member_id                String?                               @db.Uuid
   created_at                          DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  selected_lookup_receipt_id          String?                               @db.Uuid
   candidate_import_lookup_receipts    candidate_import_lookup_receipts[]
   candidate_import_profile_references candidate_import_profile_references[]
   members                             members?                              @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   import_rows                         import_rows                           @relation(fields: [import_row_id], references: [id], onUpdate: NoAction)
+  selected_lookup_receipt             candidate_import_lookup_receipts?     @relation("candidate_import_selected_receipt", fields: [selected_lookup_receipt_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@unique([import_row_id, revision], map: "candidate_import_row_revisions_row_revision_key")
   @@unique([id, import_row_id], map: "candidate_import_row_revisions_id_row_key")
@@ -1244,9 +1246,9 @@ model candidate_import_row_revisions {
 }
 
 model candidate_import_lookup_receipts {
-  id                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  import_row_id                  String                         @db.Uuid
-  row_revision_id                String                         @db.Uuid
+  id                             String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  import_row_id                  String                           @db.Uuid
+  row_revision_id                String                           @db.Uuid
   attempt_number                 Int
   endpoint                       String
   outcome                        String
@@ -1261,9 +1263,14 @@ model candidate_import_lookup_receipts {
   provider_request_id            String?
   credits_used_milli             BigInt?
   usage_outcome                  String
-  created_at                     DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  import_rows                    import_rows                    @relation(fields: [import_row_id], references: [id], onUpdate: NoAction)
-  candidate_import_row_revisions candidate_import_row_revisions @relation(fields: [row_revision_id, import_row_id], references: [id, import_row_id], onUpdate: NoAction, map: "candidate_import_lookup_receipts_revision_fkey")
+  created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  retry_after_ms                 BigInt?
+  rate_remaining                 BigInt?
+  provider_error_code            String?
+  provider_outcome               String?
+  import_rows                    import_rows                      @relation(fields: [import_row_id], references: [id], onUpdate: NoAction)
+  candidate_import_row_revisions candidate_import_row_revisions   @relation(fields: [row_revision_id, import_row_id], references: [id, import_row_id], onUpdate: NoAction, map: "candidate_import_lookup_receipts_revision_fkey")
+  selected_revisions             candidate_import_row_revisions[] @relation("candidate_import_selected_receipt")
 
   @@unique([import_row_id, attempt_number], map: "candidate_import_lookup_receipts_attempt_key")
   @@schema("app")
@@ -1547,6 +1554,7 @@ model members {
   strategy_feedback_reviews                                                                 strategy_feedback_reviews[]                      @relation("strategy_feedback_reviews_acted_by")
   strategy_feedback_reviews_requested                                                       strategy_feedback_reviews[]                      @relation("strategy_feedback_reviews_requested_by")
   strategy_generation_jobs                                                                  strategy_generation_jobs[]
+  strategy_indexed_value_attempts                                                           strategy_indexed_value_attempts[]
   strategy_messages                                                                         strategy_messages[]
   strategy_versions                                                                         strategy_versions[]
   strategy_versions_strategy_versions_initiated_by_member_idTomembers                       strategy_versions[]                              @relation("strategy_versions_initiated_by_member_idTomembers")
@@ -1978,6 +1986,8 @@ model provider_connections {
   sequence_enrollments                                                                      sequence_enrollments[]
   slack_installations                                                                       slack_installations[]
   sourcing_provider_attempts                                                                sourcing_provider_attempts[]
+  strategy_indexed_value_attempts                                                           strategy_indexed_value_attempts[]
+  strategy_indexed_value_checks                                                             strategy_indexed_value_checks[]
   submission_decisions                                                                      submission_decisions[]
   suppression_events                                                                        suppression_events[]
   webhook_dedupe_keys                                                                       webhook_dedupe_keys[]
@@ -3011,67 +3021,68 @@ model strategy_feedback_reviews {
 }
 
 model strategy_versions {
-  id                                                                                                                                                            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  strategy_id                                                                                                                                                   String                         @db.Uuid
+  id                                                                                                                                                            String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  strategy_id                                                                                                                                                   String                          @db.Uuid
   version_number                                                                                                                                                Int
-  parent_version_id                                                                                                                                             String?                        @db.Uuid
+  parent_version_id                                                                                                                                             String?                         @db.Uuid
   source                                                                                                                                                        strategy_version_source
-  role_brain_version_id                                                                                                                                         String                         @db.Uuid
-  company_brain_version_id                                                                                                                                      String?                        @db.Uuid
+  role_brain_version_id                                                                                                                                         String                          @db.Uuid
+  company_brain_version_id                                                                                                                                      String?                         @db.Uuid
   filters_json                                                                                                                                                  Json
   filters_display_text                                                                                                                                          String
   criteria_display_text                                                                                                                                         String
   generation_prompt                                                                                                                                             String?
   change_reason                                                                                                                                                 String?
   readable_diff_json                                                                                                                                            Json?
-  ai_run_id                                                                                                                                                     String?                        @unique(map: "strategy_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
-  created_by_member_id                                                                                                                                          String?                        @db.Uuid
-  created_at                                                                                                                                                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  ai_run_id                                                                                                                                                     String?                         @unique(map: "strategy_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
+  created_by_member_id                                                                                                                                          String?                         @db.Uuid
+  created_at                                                                                                                                                    DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   schema_version                                                                                                                                                Int
   filters_schema_version                                                                                                                                        Int?
   criteria_schema_version                                                                                                                                       Int?
   mapping_contract_id                                                                                                                                           String?
-  role_id                                                                                                                                                       String?                        @db.Uuid
-  company_id                                                                                                                                                    String?                        @db.Uuid
-  role_brain_id                                                                                                                                                 String?                        @db.Uuid
-  company_brain_id                                                                                                                                              String?                        @db.Uuid
+  role_id                                                                                                                                                       String?                         @db.Uuid
+  company_id                                                                                                                                                    String?                         @db.Uuid
+  role_brain_id                                                                                                                                                 String?                         @db.Uuid
+  company_brain_id                                                                                                                                              String?                         @db.Uuid
   content_checksum                                                                                                                                              String?
   grounding_checksum                                                                                                                                            String?
   creation_channel                                                                                                                                              String?
-  initiated_by_member_id                                                                                                                                        String?                        @db.Uuid
+  initiated_by_member_id                                                                                                                                        String?                         @db.Uuid
   candidate_evaluations                                                                                                                                         candidate_evaluations[]
   feedback_events                                                                                                                                               feedback_events?
   sourcing_run_jobs                                                                                                                                             sourcing_run_jobs[]
   sourcing_runs                                                                                                                                                 sourcing_runs[]
-  strategies_strategies_current_version_id_idTostrategy_versions                                                                                                strategies[]                   @relation("strategies_current_version_id_idTostrategy_versions")
-  strategies_strategies_latest_approved_version_id_idTostrategy_versions                                                                                        strategies[]                   @relation("strategies_latest_approved_version_id_idTostrategy_versions")
+  strategies_strategies_current_version_id_idTostrategy_versions                                                                                                strategies[]                    @relation("strategies_current_version_id_idTostrategy_versions")
+  strategies_strategies_latest_approved_version_id_idTostrategy_versions                                                                                        strategies[]                    @relation("strategies_latest_approved_version_id_idTostrategy_versions")
   strategy_agent_turns                                                                                                                                          strategy_agent_turns[]
-  strategy_approvals_strategy_approvals_strategy_version_id_strategy_id_role_id_company_id_strategy_content_checksumTostrategy_versions                         strategy_approvals?            @relation("strategy_approvals_strategy_version_id_strategy_id_role_id_company_id_strategy_content_checksumTostrategy_versions")
+  strategy_approvals_strategy_approvals_strategy_version_id_strategy_id_role_id_company_id_strategy_content_checksumTostrategy_versions                         strategy_approvals?             @relation("strategy_approvals_strategy_version_id_strategy_id_role_id_company_id_strategy_content_checksumTostrategy_versions")
   strategy_approvals                                                                                                                                            strategy_approvals?
-  strategy_change_proposals_strategy_change_proposals_applied_strategy_version_idTostrategy_versions                                                            strategy_change_proposals[]    @relation("strategy_change_proposals_applied_strategy_version_idTostrategy_versions")
-  strategy_change_proposals_strategy_change_proposals_base_strategy_version_id_strategy_id_role_id_company_id_base_strategy_content_checksumTostrategy_versions strategy_change_proposals[]    @relation("strategy_change_proposals_base_strategy_version_id_strategy_id_role_id_company_id_base_strategy_content_checksumTostrategy_versions")
+  strategy_change_proposals_strategy_change_proposals_applied_strategy_version_idTostrategy_versions                                                            strategy_change_proposals[]     @relation("strategy_change_proposals_applied_strategy_version_idTostrategy_versions")
+  strategy_change_proposals_strategy_change_proposals_base_strategy_version_id_strategy_id_role_id_company_id_base_strategy_content_checksumTostrategy_versions strategy_change_proposals[]     @relation("strategy_change_proposals_base_strategy_version_id_strategy_id_role_id_company_id_base_strategy_content_checksumTostrategy_versions")
   strategy_content_sources                                                                                                                                      strategy_content_sources[]
   strategy_criteria                                                                                                                                             strategy_criteria[]
-  strategy_expansion_proposals_strategy_expansion_proposals_base_strategy_version_idTostrategy_versions                                                         strategy_expansion_proposals[] @relation("strategy_expansion_proposals_base_strategy_version_idTostrategy_versions")
-  strategy_expansion_proposals_strategy_expansion_proposals_result_strategy_version_idTostrategy_versions                                                       strategy_expansion_proposals[] @relation("strategy_expansion_proposals_result_strategy_version_idTostrategy_versions")
-  strategy_feedback_reviews_strategy_feedback_reviews_base_strategy_version_idTostrategy_versions                                                               strategy_feedback_reviews[]    @relation("strategy_feedback_reviews_base_strategy_version_idTostrategy_versions")
-  strategy_feedback_reviews_strategy_feedback_reviews_result_strategy_version_idTostrategy_versions                                                             strategy_feedback_reviews[]    @relation("strategy_feedback_reviews_result_strategy_version_idTostrategy_versions")
-  strategy_generation_jobs_strategy_generation_jobs_base_strategy_version_id_strategy_idTostrategy_versions                                                     strategy_generation_jobs[]     @relation("strategy_generation_jobs_base_strategy_version_id_strategy_idTostrategy_versions")
-  strategy_generation_jobs_strategy_generation_jobs_result_strategy_version_id_strategy_idTostrategy_versions                                                   strategy_generation_jobs[]     @relation("strategy_generation_jobs_result_strategy_version_id_strategy_idTostrategy_versions")
+  strategy_expansion_proposals_strategy_expansion_proposals_base_strategy_version_idTostrategy_versions                                                         strategy_expansion_proposals[]  @relation("strategy_expansion_proposals_base_strategy_version_idTostrategy_versions")
+  strategy_expansion_proposals_strategy_expansion_proposals_result_strategy_version_idTostrategy_versions                                                       strategy_expansion_proposals[]  @relation("strategy_expansion_proposals_result_strategy_version_idTostrategy_versions")
+  strategy_feedback_reviews_strategy_feedback_reviews_base_strategy_version_idTostrategy_versions                                                               strategy_feedback_reviews[]     @relation("strategy_feedback_reviews_base_strategy_version_idTostrategy_versions")
+  strategy_feedback_reviews_strategy_feedback_reviews_result_strategy_version_idTostrategy_versions                                                             strategy_feedback_reviews[]     @relation("strategy_feedback_reviews_result_strategy_version_idTostrategy_versions")
+  strategy_generation_jobs_strategy_generation_jobs_base_strategy_version_id_strategy_idTostrategy_versions                                                     strategy_generation_jobs[]      @relation("strategy_generation_jobs_base_strategy_version_id_strategy_idTostrategy_versions")
+  strategy_generation_jobs_strategy_generation_jobs_result_strategy_version_id_strategy_idTostrategy_versions                                                   strategy_generation_jobs[]      @relation("strategy_generation_jobs_result_strategy_version_id_strategy_idTostrategy_versions")
+  strategy_indexed_value_checks                                                                                                                                 strategy_indexed_value_checks[]
   strategy_message_sources                                                                                                                                      strategy_message_sources[]
-  ai_runs                                                                                                                                                       ai_runs?                       @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  company_brains                                                                                                                                                company_brains?                @relation(fields: [company_brain_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_company_brain_scope_fkey")
-  company_brain_versions                                                                                                                                        company_brain_versions?        @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  company_brain_versions_strategy_versions_company_brain_version_id_company_brain_idTocompany_brain_versions                                                    company_brain_versions?        @relation("strategy_versions_company_brain_version_id_company_brain_idTocompany_brain_versions", fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_company_brain_version_scope_fkey")
-  members                                                                                                                                                       members?                       @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members_strategy_versions_initiated_by_member_idTomembers                                                                                                     members?                       @relation("strategy_versions_initiated_by_member_idTomembers", fields: [initiated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_initiated_by_member_fkey")
-  strategy_versions                                                                                                                                             strategy_versions?             @relation("strategy_versionsTostrategy_versions", fields: [parent_version_id, strategy_id], references: [id, strategy_id], onUpdate: NoAction, map: "strategy_versions_parent_version_fkey")
-  other_strategy_versions                                                                                                                                       strategy_versions[]            @relation("strategy_versionsTostrategy_versions")
-  role_brains                                                                                                                                                   role_brains?                   @relation(fields: [role_brain_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_role_brain_scope_fkey")
-  role_brain_versions                                                                                                                                           role_brain_versions            @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
-  role_brain_versions_strategy_versions_role_brain_version_id_role_brain_idTorole_brain_versions                                                                role_brain_versions?           @relation("strategy_versions_role_brain_version_id_role_brain_idTorole_brain_versions", fields: [role_brain_version_id, role_brain_id], references: [id, role_brain_id], onUpdate: NoAction, map: "strategy_versions_role_brain_version_scope_fkey")
-  strategies_strategy_versions_strategy_idTostrategies                                                                                                          strategies                     @relation("strategy_versions_strategy_idTostrategies", fields: [strategy_id], references: [id], onUpdate: NoAction)
-  strategies_strategy_versions_strategy_id_role_id_company_idTostrategies                                                                                       strategies?                    @relation("strategy_versions_strategy_id_role_id_company_idTostrategies", fields: [strategy_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "strategy_versions_strategy_scope_fkey")
+  ai_runs                                                                                                                                                       ai_runs?                        @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  company_brains                                                                                                                                                company_brains?                 @relation(fields: [company_brain_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_company_brain_scope_fkey")
+  company_brain_versions                                                                                                                                        company_brain_versions?         @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  company_brain_versions_strategy_versions_company_brain_version_id_company_brain_idTocompany_brain_versions                                                    company_brain_versions?         @relation("strategy_versions_company_brain_version_id_company_brain_idTocompany_brain_versions", fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_company_brain_version_scope_fkey")
+  members                                                                                                                                                       members?                        @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members_strategy_versions_initiated_by_member_idTomembers                                                                                                     members?                        @relation("strategy_versions_initiated_by_member_idTomembers", fields: [initiated_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_initiated_by_member_fkey")
+  strategy_versions                                                                                                                                             strategy_versions?              @relation("strategy_versionsTostrategy_versions", fields: [parent_version_id, strategy_id], references: [id, strategy_id], onUpdate: NoAction, map: "strategy_versions_parent_version_fkey")
+  other_strategy_versions                                                                                                                                       strategy_versions[]             @relation("strategy_versionsTostrategy_versions")
+  role_brains                                                                                                                                                   role_brains?                    @relation(fields: [role_brain_id, role_id], references: [id, role_id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_role_brain_scope_fkey")
+  role_brain_versions                                                                                                                                           role_brain_versions             @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction)
+  role_brain_versions_strategy_versions_role_brain_version_id_role_brain_idTorole_brain_versions                                                                role_brain_versions?            @relation("strategy_versions_role_brain_version_id_role_brain_idTorole_brain_versions", fields: [role_brain_version_id, role_brain_id], references: [id, role_brain_id], onUpdate: NoAction, map: "strategy_versions_role_brain_version_scope_fkey")
+  strategies_strategy_versions_strategy_idTostrategies                                                                                                          strategies                      @relation("strategy_versions_strategy_idTostrategies", fields: [strategy_id], references: [id], onUpdate: NoAction)
+  strategies_strategy_versions_strategy_id_role_id_company_idTostrategies                                                                                       strategies?                     @relation("strategy_versions_strategy_id_role_id_company_idTostrategies", fields: [strategy_id, role_id, company_id], references: [id, role_id, company_id], onUpdate: NoAction, map: "strategy_versions_strategy_scope_fkey")
 
   @@unique([id, strategy_id], map: "strategy_versions_id_strategy_key")
   @@unique([strategy_id, version_number], map: "strategy_versions_strategy_version_key")
@@ -4694,6 +4705,52 @@ model sourcing_run_terminal_actions {
 
   @@unique([actor_member_id, idempotency_key], map: "sourcing_run_terminal_actions_idempotency_key")
   @@unique([sourcing_run_id, action], map: "sourcing_run_terminal_actions_one_action_key")
+  @@schema("app")
+}
+
+model strategy_indexed_value_checks {
+  id                              String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  strategy_version_id             String                            @db.Uuid
+  filter_id                       String
+  field                           String
+  requested_value                 String
+  provider_connection_id          String                            @db.Uuid
+  account_observed_at             DateTime                          @db.Timestamptz(6)
+  status                          String
+  suggestions_json                Json                              @default("[]")
+  claim_token                     String?                           @db.Uuid
+  claim_expires_at                DateTime?                         @db.Timestamptz(6)
+  observed_at                     DateTime?                         @db.Timestamptz(6)
+  expires_at                      DateTime?                         @db.Timestamptz(6)
+  credits_used_milli              BigInt?
+  correlation_id                  String                            @db.Uuid
+  created_at                      DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                      DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  strategy_indexed_value_attempts strategy_indexed_value_attempts[]
+  provider_connections            provider_connections              @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  strategy_versions               strategy_versions                 @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
+
+  @@unique([strategy_version_id, filter_id, field, requested_value], map: "strategy_indexed_value_checks_exact_key")
+  @@index([provider_connection_id], map: "strategy_indexed_value_checks_connection_idx")
+  @@schema("app")
+}
+
+model strategy_indexed_value_attempts {
+  id                              String                        @id @db.Uuid
+  strategy_indexed_value_check_id String                        @db.Uuid
+  provider_connection_id          String                        @db.Uuid
+  requested_by_member_id          String                        @db.Uuid
+  admitted_at                     DateTime                      @db.Timestamptz(6)
+  claim_expires_at                DateTime                      @db.Timestamptz(6)
+  settled_at                      DateTime?                     @db.Timestamptz(6)
+  observation_json                Json?
+  strategy_indexed_value_checks   strategy_indexed_value_checks @relation(fields: [strategy_indexed_value_check_id], references: [id], onUpdate: NoAction, map: "strategy_indexed_value_attemp_strategy_indexed_value_check_fkey")
+  provider_connections            provider_connections          @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  members                         members                       @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
+
+  @@index([strategy_indexed_value_check_id], map: "strategy_indexed_value_attempts_check_idx")
+  @@index([provider_connection_id], map: "strategy_indexed_value_attempts_connection_idx")
+  @@index([requested_by_member_id], map: "strategy_indexed_value_attempts_member_idx")
   @@schema("app")
 }
 

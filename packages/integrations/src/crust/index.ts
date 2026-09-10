@@ -1,4 +1,8 @@
 export {
+  createCrustCandidateImportLookup,
+  parseCrustImportNameSearchRequest,
+} from "./candidate-import-lookup.ts";
+export {
   createCrustCapabilityDiscovery,
   type CrustCapabilityDiscoveryOptions,
 } from "./account.ts";
@@ -32,3 +36,4 @@ export {
   parseCrustProfessionalSearchResponse,
   type ProfessionalSearchContractResult,
 } from "./professional-search-contract.ts";
+export { createCrustStrategyAutocomplete } from "./strategy-autocomplete.ts";

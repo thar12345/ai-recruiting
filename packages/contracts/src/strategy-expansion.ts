@@ -58,8 +58,18 @@ export const strategyExpansionProviderOutputJsonSchema = z.toJSONSchema(
   strategyExpansionProviderOutputSchema,
 );
 
+const strategyExpansionRetrySchema = z
+  .object({
+    aiRunId: z.uuid(),
+    generation: z.literal(1),
+    proposalId: z.uuid(),
+    reservationMilliUsd: z.number().int().positive().max(304),
+  })
+  .strict();
+
 export const requestStrategyExpansionSchema = z
   .object({
+    retry: strategyExpansionRetrySchema.optional(),
     baseStrategyVersionId: z.uuid(),
     completionRevisionId: z.uuid(),
     correlationId: z.uuid(),
@@ -113,6 +123,7 @@ export type RejectStrategyExpansion = z.output<
 
 export const strategyExpansionProposalViewSchema = z
   .object({
+    retry: strategyExpansionRetrySchema.nullable().optional(),
     afterState: strategyContentV2Schema.nullable(),
     baseState: strategyContentV2Schema.nullable(),
     baseStrategyVersionId: z.uuid(),

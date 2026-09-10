@@ -209,3 +209,64 @@ describe("StrategyExpansionPanel", () => {
     ).toBeEnabled();
   });
 });
+
+it("shows the exact replacement reservation and only the stored failed-attempt identity", () => {
+  renderWithIntl(
+    <StrategyExpansionPanel
+      roleId={id(2)}
+      requestIdempotencyKey={id(1)}
+      actionIdempotencyKeys={{}}
+      workspace={{
+        schemaVersion: 1,
+        currentStrategyVersionId: id(3),
+        strategyRootLockVersion: 7,
+        eligible: true,
+        reason: "ready",
+        latestCompletion: {
+          completionRevisionId: id(4),
+          countsChecksum: "a".repeat(64),
+          medianEvidenceCoverage: 0.8,
+          qualifiedCount: 19,
+          sourcingRunId: id(5),
+        },
+        proposals: [
+          {
+            proposalId: id(6),
+            baseStrategyVersionId: id(3),
+            completionRevisionId: id(4),
+            countsChecksum: "a".repeat(64),
+            afterState: null,
+            baseState: base,
+            changedBlocks: [],
+            createdAt: "2026-09-09T12:00:00.000Z",
+            explanation: "The proposal could not finish.",
+            firmConstraintWarning: false,
+            outcome: "generation_failed",
+            proposalChecksum: null,
+            qualifiedCount: 19,
+            resultStrategyVersionId: null,
+            status: "failed",
+            warnings: [],
+            retry: {
+              proposalId: id(6),
+              aiRunId: id(7),
+              generation: 1,
+              reservationMilliUsd: 40,
+            },
+          },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByText(/adds up to US\$0\.040/)).toBeVisible();
+  const button = screen.getByRole("button", {
+    name: "Authorize one replacement proposal",
+  });
+  const form = button.closest("form");
+  expect(form).not.toBeNull();
+  expect(new FormData(form!).get("retryAiRunId")).toBe(id(7));
+  expect(new FormData(form!).get("retryReservationMilliUsd")).toBe("40");
+  expect(
+    screen.queryByRole("button", { name: "Propose expansion" }),
+  ).not.toBeInTheDocument();
+});

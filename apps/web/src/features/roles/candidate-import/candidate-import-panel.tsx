@@ -224,74 +224,162 @@ export function CandidateImportPanel({
                     ),
                   )
                   .map((row) => (
-                    <form
-                      action={repairCandidateImportRowAction}
-                      className="grid gap-2 rounded bg-muted/40 p-2 md:grid-cols-2"
-                      key={row.id}
-                    >
-                      <input
-                        name="expectedRevision"
-                        type="hidden"
-                        value={row.revision}
-                      />
-                      <input
-                        name="idempotencyKey"
-                        type="hidden"
-                        value={repairIdempotencyKeys[row.id]}
-                      />
-                      <input name="importId" type="hidden" value={item.id} />
-                      <input name="importRowId" type="hidden" value={row.id} />
-                      <input
-                        name="linkedInUrl"
-                        type="hidden"
-                        value={row.normalized.linkedInUrl ?? ""}
-                      />
-                      <input
-                        name="location"
-                        type="hidden"
-                        value={row.normalized.location ?? ""}
-                      />
-                      <label className="text-xs">
-                        {t("fullName")}
-                        <Input
-                          defaultValue={row.normalized.fullName ?? ""}
-                          name="fullName"
-                        />
-                      </label>
-                      <label className="text-xs">
-                        {t("company")}
-                        <Input
-                          defaultValue={row.normalized.company ?? ""}
-                          name="company"
-                        />
-                      </label>
-                      <label className="text-xs">
-                        {t("titleField")}
-                        <Input
-                          defaultValue={row.normalized.title ?? ""}
-                          name="title"
-                        />
-                      </label>
-                      <label className="text-xs">
-                        {t("evidence")}
-                        <Input
-                          defaultValue={row.normalized.profileText ?? ""}
-                          name="profileText"
-                        />
-                      </label>
-                      <label className="text-xs md:col-span-2">
-                        {t("reason")}
-                        <Input maxLength={1000} name="reason" required />
-                      </label>
-                      <input name="roleId" type="hidden" value={roleId} />
-                      <Button
-                        className="md:col-span-2"
-                        type="submit"
-                        variant="outline"
+                    <div className="space-y-2" key={row.id}>
+                      {(row.selectionChoices?.length ?? 0) > 0 ? (
+                        <form
+                          action={repairCandidateImportRowAction}
+                          className="space-y-2 rounded border p-3"
+                        >
+                          <p className="text-sm font-medium">
+                            {t("chooseMatch")}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {t("chooseMatchDescription")}
+                          </p>
+                          <input type="hidden" name="roleId" value={roleId} />
+                          <input
+                            type="hidden"
+                            name="importId"
+                            value={item.id}
+                          />
+                          <input
+                            type="hidden"
+                            name="importRowId"
+                            value={row.id}
+                          />
+                          <input
+                            type="hidden"
+                            name="expectedRevision"
+                            value={row.revision}
+                          />
+                          <input
+                            type="hidden"
+                            name="idempotencyKey"
+                            value={repairIdempotencyKeys[row.id]}
+                          />
+                          <input
+                            type="hidden"
+                            name="sourceReceiptId"
+                            value={row.selectionChoices?.[0]?.receiptId}
+                          />
+                          <input
+                            type="hidden"
+                            name="reason"
+                            value="Selected the intended candidate from stored matches."
+                          />
+                          {Object.entries(row.normalized).map(
+                            ([name, value]) => (
+                              <input
+                                key={name}
+                                type="hidden"
+                                name={name}
+                                value={value ?? ""}
+                              />
+                            ),
+                          )}
+                          {row.selectionChoices?.map((choice) => (
+                            <label
+                              className="flex items-start gap-2 text-sm"
+                              key={choice.providerPersonId}
+                            >
+                              <input
+                                type="radio"
+                                name="providerPersonId"
+                                value={choice.providerPersonId}
+                                required
+                              />
+                              <span>
+                                {t("matchLabel", {
+                                  name: choice.fullName,
+                                  title:
+                                    choice.title ?? t("matchFieldUnavailable"),
+                                  company:
+                                    choice.company ??
+                                    t("matchFieldUnavailable"),
+                                })}
+                              </span>
+                            </label>
+                          ))}
+                          <Button type="submit" variant="outline">
+                            {t("useMatch")}
+                          </Button>
+                        </form>
+                      ) : null}
+                      <form
+                        action={repairCandidateImportRowAction}
+                        className="grid gap-2 rounded bg-muted/40 p-2 md:grid-cols-2"
+                        key={row.id}
                       >
-                        {t("retry")}
-                      </Button>
-                    </form>
+                        <input
+                          name="expectedRevision"
+                          type="hidden"
+                          value={row.revision}
+                        />
+                        <input
+                          name="idempotencyKey"
+                          type="hidden"
+                          value={repairIdempotencyKeys[row.id]}
+                        />
+                        <input name="importId" type="hidden" value={item.id} />
+                        <input
+                          name="importRowId"
+                          type="hidden"
+                          value={row.id}
+                        />
+                        <label className="text-xs">
+                          {t("linkedInUrl")}
+                          <Input
+                            name="linkedInUrl"
+                            defaultValue={row.normalized.linkedInUrl ?? ""}
+                          />
+                        </label>
+                        <input
+                          name="location"
+                          type="hidden"
+                          value={row.normalized.location ?? ""}
+                        />
+                        <label className="text-xs">
+                          {t("fullName")}
+                          <Input
+                            defaultValue={row.normalized.fullName ?? ""}
+                            name="fullName"
+                          />
+                        </label>
+                        <label className="text-xs">
+                          {t("company")}
+                          <Input
+                            defaultValue={row.normalized.company ?? ""}
+                            name="company"
+                          />
+                        </label>
+                        <label className="text-xs">
+                          {t("titleField")}
+                          <Input
+                            defaultValue={row.normalized.title ?? ""}
+                            name="title"
+                          />
+                        </label>
+                        <label className="text-xs">
+                          {t("evidence")}
+                          <Input
+                            defaultValue={row.normalized.profileText ?? ""}
+                            name="profileText"
+                          />
+                        </label>
+                        <label className="text-xs md:col-span-2">
+                          {t("reason")}
+                          <Input maxLength={1000} name="reason" required />
+                        </label>
+                        <input name="roleId" type="hidden" value={roleId} />
+                        <Button
+                          className="md:col-span-2"
+                          type="submit"
+                          variant="outline"
+                        >
+                          {t("retry")}
+                        </Button>
+                      </form>
+                    </div>
                   ))}
               </div>
             ))

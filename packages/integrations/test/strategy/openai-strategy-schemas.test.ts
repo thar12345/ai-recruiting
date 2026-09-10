@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { canonicalStrategyJson } from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
 import {
+  strategyExpansionOpenAIJsonSchema,
+  strategyFeedbackReviewOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
@@ -106,6 +110,8 @@ function maximumObjectDepth(
 
 describe("reviewed OpenAI Strategy schemas", () => {
   it.each([
+    ["expansion", strategyExpansionOpenAIJsonSchema],
+    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
     ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
     ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
     ["agent V1", strategyAgentOpenAIJsonSchemaV1],
@@ -121,6 +127,8 @@ describe("reviewed OpenAI Strategy schemas", () => {
 
       visitJson(schema, (node) => {
         expect(node).not.toHaveProperty("uniqueItems");
+        expect(node).not.toHaveProperty("oneOf");
+        expect(node).not.toHaveProperty("allOf");
         expect(node).not.toHaveProperty("minLength");
         expect(node).not.toHaveProperty("maxLength");
         if (node.type === "object" && node.properties !== undefined) {
@@ -181,6 +189,14 @@ describe("reviewed OpenAI Strategy schemas", () => {
   });
 
   it("stays within the provider's ten-level schema depth limit", () => {
+    for (const schema of [
+      strategyExpansionOpenAIJsonSchema,
+      strategyFeedbackReviewOpenAIJsonSchema,
+    ]) {
+      expect(maximumObjectDepth(schema, false)).toBeLessThanOrEqual(10);
+      expect(maximumObjectDepth(schema, true)).toBeLessThanOrEqual(10);
+    }
+
     expect(
       maximumObjectDepth(strategyGenerationOpenAIJsonSchema, false),
     ).toBeLessThanOrEqual(10);
@@ -211,6 +227,8 @@ describe("reviewed OpenAI Strategy schemas", () => {
   });
 
   it.each([
+    ["expansion", strategyExpansionOpenAIJsonSchema],
+    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
     ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
     ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
     ["agent V1", strategyAgentOpenAIJsonSchemaV1],
@@ -227,4 +245,28 @@ describe("reviewed OpenAI Strategy schemas", () => {
       );
     },
   );
+});
+
+it("pins the exact compact A5 wire schemas in inactive M15 prompt versions", () => {
+  const migration = readFileSync(
+    new URL(
+      "../../../../supabase/migrations/20260909180000_sourcing_account_acceptance.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  for (const [prefix, schema] of [
+    ["a512", strategyExpansionOpenAIJsonSchema],
+    ["a513", strategyFeedbackReviewOpenAIJsonSchema],
+  ] as const) {
+    const start = migration.indexOf(
+      `select '${prefix}0000-0000-4000-8000-000000000002'`,
+    );
+    const end = migration.indexOf(";", start);
+    const statement = migration.slice(start, end);
+    expect(statement).toContain(
+      `prompt_template,'${canonicalStrategyJson(schema).replaceAll("'", "''")}'::jsonb`,
+    );
+    expect(statement).toContain("pg_catalog.transaction_timestamp(),null,null");
+  }
 });

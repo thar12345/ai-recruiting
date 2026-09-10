@@ -28,6 +28,7 @@ const baseConfig = Object.freeze({
   a4StrategyGenerationAiEnabled: false,
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
+  a5SourcingSearchEnabled: false,
   a5CandidateScoringAiEnabled: false,
   a5StrategyExpansionAiEnabled: false,
   a5StrategyFeedbackReviewAiEnabled: false,

@@ -1,3 +1,4 @@
+import { parseStrategyIndexedValueChecks } from "@provena/application";
 import {
   assessStrategyExecutionReadiness,
   type StrategyExecutionReadiness,
@@ -51,10 +52,7 @@ function uuid(value: unknown): string | null {
 function indexedValueChecks(
   value: unknown,
 ): readonly StrategyIndexedValueCheck[] | null {
-  if (!Array.isArray(value)) return null;
-  // The A5-04 read is intentionally provider-free. A later autocomplete slice
-  // may persist exact checks; accepting none makes that absence explicit.
-  return value.length === 0 ? Object.freeze([]) : null;
+  return parseStrategyIndexedValueChecks(value);
 }
 
 async function mapReadiness(

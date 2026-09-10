@@ -481,6 +481,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "A4_STRATEGY_AGENT_AI_ENABLED",
     "A4_STRATEGY_GENERATION_AI_ENABLED",
     "A5_CANDIDATE_SCORING_AI_ENABLED",
+    "A5_SOURCING_SEARCH_ENABLED",
     "A5_STRATEGY_EXPANSION_AI_ENABLED",
     "A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED",
     "APP_ENV",
@@ -541,6 +542,10 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.match(
     deployment,
     /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /A5_SOURCING_SEARCH_ENABLED: \$\{\{ vars[.]A5_SOURCING_SEARCH_ENABLED \}\}/u,
   );
   assert.match(
     deployment,
@@ -770,6 +775,10 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   assert.match(
     preflight,
     /A4_STRATEGY_AGENT_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_AGENT_AI_ENABLED \}\}/u,
+  );
+  assert.match(
+    preflight,
+    /A5_SOURCING_SEARCH_ENABLED: \$\{\{ vars[.]A5_SOURCING_SEARCH_ENABLED \}\}/u,
   );
   assert.match(
     preflight,

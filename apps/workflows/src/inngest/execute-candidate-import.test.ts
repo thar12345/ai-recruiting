@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildSuppliedCandidateImportProfile,
+  unavailableCandidateImportLookup,
   type CandidateImportLookupPort,
 } from "@provena/application";
 import { testUuid } from "@provena/testkit";
@@ -50,12 +51,25 @@ function store(
   overrides: Partial<CandidateImportExecutionStore> = {},
 ): CandidateImportExecutionStore {
   return {
+    admitCandidateImportLookup: vi.fn(async (input) =>
+      input.importRowId === testUuid(9)
+        ? { outcome: "no_lookup" as const }
+        : {
+            outcome: "calling" as const,
+            attemptId: testUuid(20),
+            claimToken: testUuid(21),
+            requestHash: "a".repeat(64),
+          },
+    ),
     registerCandidateImportWorkflow: vi.fn(async () => ({
       generation: 1,
       outcome: "registered" as const,
       sourcingRunId: testUuid(6),
     })),
     loadCandidateImportWorkPage: vi.fn(async () => ({
+      failedCount: 0,
+      pendingCount: 2,
+      succeededCount: 0,
       outcome: "ready" as const,
       roleId: event.data.roleId,
       rows: [
@@ -168,6 +182,149 @@ function workflow(
 }
 
 describe("candidate import executor", () => {
+  it("uses a Member-selected stored match without another provider operation", async () => {
+    const profile = buildSuppliedCandidateImportProfile(namedRow);
+    if (profile === null) throw new Error("Invalid fixture");
+    const executionStore = store({
+      admitCandidateImportLookup: vi.fn(async (input) =>
+        input.importRowId === testUuid(9)
+          ? { outcome: "no_lookup" as const }
+          : {
+              outcome: "selected" as const,
+              profile: { ...profile, evidenceScope: "search" as const },
+              profileChecksum: "d".repeat(64),
+              sourceReceiptId: testUuid(30),
+              requestHash: "a".repeat(64),
+            },
+      ),
+    });
+    const lookup = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, lookup),
+    }).execute({ events: [event] });
+    expect(result.error).toBeUndefined();
+    expect(lookup.lookupExactNameAndCompany).not.toHaveBeenCalled();
+    expect(executionStore.settleCandidateImportRow).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        resolution: "matched",
+        profile: expect.objectContaining({ evidenceScope: "search" }),
+        receipt: expect.objectContaining({
+          sourceReceiptId: testUuid(30),
+          providerDispatched: false,
+          usageOutcome: "not_dispatched",
+        }),
+      }),
+    );
+  });
+  it("resumes surfacing after all lookup settlements committed but their step acknowledgment was lost", async () => {
+    const executionStore = store({
+      loadCandidateImportWorkPage: vi.fn(async () => ({
+        outcome: "ready" as const,
+        roleId: event.data.roleId,
+        sourcingRunId: testUuid(6),
+        rows: [],
+        failedCount: 1,
+        pendingCount: 0,
+        succeededCount: 1,
+      })),
+    });
+    const lookup = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, lookup),
+    }).execute({ events: [event] });
+    expect(result.error).toBeUndefined();
+    expect(lookup.lookupExactNameAndCompany).not.toHaveBeenCalled();
+    expect(executionStore.settleCandidateImportRow).not.toHaveBeenCalled();
+    expect(executionStore.surfaceCandidateImportResults).toHaveBeenCalledOnce();
+    expect(result.result).toMatchObject({ succeededCount: 1, failedCount: 1 });
+  });
+  it("settles an expired calling fence as unknown without buying a replacement", async () => {
+    const unavailable =
+      await unavailableCandidateImportLookup.lookupExactNameAndCompany({
+        company: namedRow.company,
+        fullName: namedRow.fullName,
+        limit: 2,
+        maximumCreditsMilli: 60,
+      });
+    const executionStore = store({
+      admitCandidateImportLookup: vi.fn(async (input) =>
+        input.importRowId === testUuid(9)
+          ? { outcome: "no_lookup" as const }
+          : {
+              outcome: "uncertain" as const,
+              attemptId: testUuid(20),
+              claimToken: testUuid(21),
+              requestHash: unavailable.receipt.requestHash,
+            },
+      ),
+    });
+    const lookup = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, lookup),
+    }).execute({ events: [event] });
+    expect(result.error).toBeUndefined();
+    expect(lookup.lookupExactNameAndCompany).not.toHaveBeenCalled();
+    expect(executionStore.settleCandidateImportRow).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        resolution: "provider_unavailable",
+        profile: null,
+        receipt: expect.objectContaining({
+          attemptId: testUuid(20),
+          claimToken: testUuid(21),
+          providerDispatched: true,
+          usageOutcome: "unknown",
+          creditsUsedMilli: null,
+        }),
+      }),
+    );
+  });
+
+  it.each(["inactive", "stale", "retry_exhausted"] as const)(
+    "does not invoke or settle a refused %s admission",
+    async (outcome) => {
+      const executionStore = store({
+        admitCandidateImportLookup: vi.fn(async () => ({ outcome })),
+      });
+      const lookup = provider();
+      const result = await new InngestTestEngine({
+        function: workflow(executionStore, lookup),
+      }).execute({ events: [event] });
+      expect(result.error).toBeDefined();
+      expect(lookup.lookupExactNameAndCompany).not.toHaveBeenCalled();
+      expect(executionStore.settleCandidateImportRow).not.toHaveBeenCalled();
+      expect(
+        executionStore.surfaceCandidateImportResults,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it("records a missing capability as non-dispatch and never falls back to a supplied identity", async () => {
+    const executionStore = store({
+      admitCandidateImportLookup: vi.fn(async () => ({
+        outcome: "capability_unavailable" as const,
+      })),
+    });
+    const lookup = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, lookup),
+    }).execute({ events: [event] });
+    expect(result.error).toBeUndefined();
+    expect(lookup.lookupExactNameAndCompany).not.toHaveBeenCalled();
+    expect(executionStore.settleCandidateImportRow).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        resolution: "provider_unavailable",
+        profile: null,
+        receipt: expect.objectContaining({
+          providerDispatched: false,
+          usageOutcome: "not_dispatched",
+        }),
+      }),
+    );
+  });
+
   it("resolves selected rows, leaves URL-only input repairable and shares evaluation delivery", async () => {
     const executionStore = store();
     const lookup = provider();

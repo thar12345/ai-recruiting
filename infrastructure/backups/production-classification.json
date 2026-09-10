@@ -566,6 +566,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.strategy_indexed_value_attempts",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_indexed_value_checks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategy_message_sources",
       "disposition": "exported"
     },

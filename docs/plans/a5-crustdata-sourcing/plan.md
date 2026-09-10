@@ -1,15 +1,15 @@
 # Engineer A: Crustdata sourcing runs and scoring
 
-| Field                  | Value                                                                                                                                                        |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Status                 | `In progress` — A5-01–13 are published and green; A5-14 local integration and 180 browser tests passed; final CI and A5-15 account acceptance remain pending |
-| Owner                  | Engineer A / Shivam; Engineer B reviews the shared Crust and contact-safety seams                                                                            |
-| Tracking               | Local ticket IDs `A5-01` through `A5-15`; published PRs and exact heads are linked in the execution ledger                                                   |
-| Target                 | Complete BUILD_PLAN A5, including imports and Expand, with a narrow A8 prerequisite and an honest A6 handoff                                                 |
-| Target branch          | `main`                                                                                                                                                       |
-| Original planning base | `15152c5d6797e972de5e3e0d079eb39c8793f9a0`                                                                                                                   |
-| Last verified          | `2026-09-10` (UTC)                                                                                                                                           |
-| Reverification         | Before A5-01, before each dependent PR, and after any change to A4, contact enrichment, schema revision, or provider permissions                             |
+| Field                  | Value                                                                                                                                                                                                                                                                      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                 | `In progress` — A5-01–14 are published with all 28 exact-head CI/Database checks green; A5-15 source and activation packet are implemented; local validation is complete; publication checks and external acceptance, including unproved account isolation, remain pending |
+| Owner                  | Engineer A / Shivam; Engineer B reviews the shared Crust and contact-safety seams                                                                                                                                                                                          |
+| Tracking               | Local ticket IDs `A5-01` through `A5-15`; published PRs and exact heads are linked in the execution ledger                                                                                                                                                                 |
+| Target                 | Complete BUILD_PLAN A5, including imports and Expand, with a narrow A8 prerequisite and an honest A6 handoff                                                                                                                                                               |
+| Target branch          | `main`                                                                                                                                                                                                                                                                     |
+| Original planning base | `15152c5d6797e972de5e3e0d079eb39c8793f9a0`                                                                                                                                                                                                                                 |
+| Last verified          | `2026-09-10` (UTC)                                                                                                                                                                                                                                                         |
+| Reverification         | Before A5-01, before each dependent PR, and after any change to A4, contact enrichment, schema revision, or provider permissions                                                                                                                                           |
 
 ## Outcome
 

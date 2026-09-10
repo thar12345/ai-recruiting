@@ -253,14 +253,15 @@ export function StrategyExpansionPanel({
     idleStrategyExpansionActionState,
   );
   const completion = workspace.latestCompletion;
-  const activeProposal = workspace.proposals.some(
+  const currentProposal = workspace.proposals.find(
     (proposal) =>
       completion !== null &&
       proposal.completionRevisionId === completion.completionRevisionId &&
       proposal.countsChecksum === completion.countsChecksum &&
-      proposal.baseStrategyVersionId === workspace.currentStrategyVersionId &&
-      ["generating", "pending"].includes(proposal.status),
+      proposal.baseStrategyVersionId === workspace.currentStrategyVersionId,
   );
+  const retry =
+    currentProposal?.status === "failed" ? currentProposal.retry : null;
   const alertVariant = workspace.eligible
     ? ("warning" as const)
     : ("default" as const);
@@ -292,7 +293,9 @@ export function StrategyExpansionPanel({
             </AlertDescription>
           </Alert>
         )}
-        {workspace.eligible && completion !== null && !activeProposal ? (
+        {workspace.eligible &&
+        completion !== null &&
+        (currentProposal === undefined || retry != null) ? (
           <form action={requestAction} className="space-y-3">
             <input name="roleId" type="hidden" value={roleId} />
             <input
@@ -325,8 +328,36 @@ export function StrategyExpansionPanel({
               type="hidden"
               value={requestIdempotencyKey}
             />
+            {retry != null ? (
+              <>
+                <input
+                  type="hidden"
+                  name="retryProposalId"
+                  value={retry.proposalId}
+                />
+                <input
+                  type="hidden"
+                  name="retryAiRunId"
+                  value={retry.aiRunId}
+                />
+                <input
+                  type="hidden"
+                  name="retryReservationMilliUsd"
+                  value={retry.reservationMilliUsd}
+                />
+                <p className="text-sm text-muted-foreground">
+                  {t("retryBudget", {
+                    amount: (retry.reservationMilliUsd / 1000).toFixed(3),
+                  })}
+                </p>
+              </>
+            ) : null}
             <Button disabled={requestPending} type="submit">
-              {requestPending ? t("requesting") : t("request")}
+              {requestPending
+                ? t("requesting")
+                : retry != null
+                  ? t("retry")
+                  : t("request")}
             </Button>
             <ResultMessage {...requestState} />
           </form>

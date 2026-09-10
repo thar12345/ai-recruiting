@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { strategyExpansionProviderOutputJsonSchema } from "@provena/contracts";
+import { strategyExpansionOpenAIJsonSchema } from "../../src/strategy/openai-strategy-schemas.ts";
 
 import { createOpenAIStrategyExpansionAgentFromSender } from "../../src/strategy/openai-strategy-expansion.ts";
 import { openAIResponse } from "./openai-support.ts";
@@ -105,7 +105,7 @@ describe("OpenAI Strategy expansion adapter", () => {
     ).resolves.toEqual({
       output,
       status: "succeeded",
-      usage: { estimatedCostMilliUsd: 0, inputTokens: 31, outputTokens: 47 },
+      usage: { estimatedCostMilliUsd: 1, inputTokens: 31, outputTokens: 47 },
     });
     expect(sender.create).toHaveBeenCalledOnce();
     expect(sender.create).toHaveBeenCalledWith(
@@ -117,7 +117,7 @@ describe("OpenAI Strategy expansion adapter", () => {
         text: {
           format: {
             name: "strategy_expansion_v1",
-            schema: strategyExpansionProviderOutputJsonSchema,
+            schema: strategyExpansionOpenAIJsonSchema,
             strict: true,
             type: "json_schema",
           },
@@ -142,7 +142,11 @@ describe("OpenAI Strategy expansion adapter", () => {
         promptTemplate: "Return one complete bounded after-state.",
         timeoutMilliseconds: 30_000,
       }),
-    ).resolves.toEqual({ errorCode: "invalid_output", status: "failed" });
+    ).resolves.toEqual({
+      errorCode: "invalid_output",
+      status: "failed",
+      usage: { estimatedCostMilliUsd: 1, inputTokens: 31, outputTokens: 47 },
+    });
     const result = await createOpenAIStrategyExpansionAgentFromSender({
       create: vi.fn().mockRejectedValue("private provider detail"),
     }).generate(input, {
@@ -154,7 +158,58 @@ describe("OpenAI Strategy expansion adapter", () => {
     expect(result).toEqual({
       errorCode: "unknown_provider_failure",
       status: "failed",
+      usage: null,
     });
     expect(JSON.stringify(result)).not.toContain("private provider detail");
+  });
+  it("preserves unknown usage on valid output and billed usage on a refusal", async () => {
+    const settings = {
+      maximumOutputTokens: 4000,
+      model: "gpt-5-mini",
+      promptTemplate: "Return one grounded bounded result.",
+      timeoutMilliseconds: 30000,
+    };
+    const missing = await createOpenAIStrategyExpansionAgentFromSender({
+      create: vi
+        .fn()
+        .mockResolvedValue(openAIResponse(output, { usage: undefined })),
+    }).generate(input, settings);
+    expect(missing).toMatchObject({ status: "succeeded", usage: null });
+    const refused = await createOpenAIStrategyExpansionAgentFromSender({
+      create: vi
+        .fn()
+        .mockResolvedValue(openAIResponse(output, { status: "incomplete" })),
+    }).generate(input, settings);
+    expect(refused).toMatchObject({
+      status: "failed",
+      usage: { inputTokens: 31, outputTokens: 47, estimatedCostMilliUsd: 1 },
+    });
+  });
+  it("refuses an unbounded envelope or changed output limit before a provider call", async () => {
+    const create = vi.fn();
+    const adapter = createOpenAIStrategyExpansionAgentFromSender({ create });
+    await expect(
+      adapter.generate(input, {
+        maximumOutputTokens: 4001,
+        model: "gpt-5-mini",
+        promptTemplate: "Bounded result",
+        timeoutMilliseconds: 30000,
+      }),
+    ).resolves.toMatchObject({
+      status: "failed",
+      errorCode: "configuration_unavailable",
+    });
+    await expect(
+      adapter.generate(input, {
+        maximumOutputTokens: 4000,
+        model: "gpt-5-mini",
+        promptTemplate: "x".repeat(128000),
+        timeoutMilliseconds: 30000,
+      }),
+    ).resolves.toMatchObject({
+      status: "failed",
+      errorCode: "configuration_unavailable",
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 });

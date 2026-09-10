@@ -1,3 +1,4 @@
+import { parseStrategyIndexedValueChecks } from "@provena/application";
 import type {
   LoadSourcingRunPreparationCommand,
   LoadSourcingRunPreparationResult,
@@ -104,30 +105,7 @@ function singleResult(rows: unknown): Record<string, unknown> {
 function indexedChecks(
   value: unknown,
 ): readonly StrategyIndexedValueCheck[] | null {
-  if (!Array.isArray(value)) return null;
-  const checks: StrategyIndexedValueCheck[] = [];
-  for (const candidate of value) {
-    const item = record(candidate);
-    if (
-      item === null ||
-      typeof item.field !== "string" ||
-      typeof item.filterId !== "string" ||
-      typeof item.requestedValue !== "string" ||
-      !["exact", "mismatch", "unverified"].includes(String(item.status)) ||
-      !Array.isArray(item.suggestions) ||
-      item.suggestions.some((suggestion) => typeof suggestion !== "string")
-    ) {
-      return null;
-    }
-    checks.push({
-      field: item.field as StrategyIndexedValueCheck["field"],
-      filterId: item.filterId,
-      requestedValue: item.requestedValue,
-      status: item.status as StrategyIndexedValueCheck["status"],
-      suggestions: Object.freeze([...(item.suggestions as string[])]),
-    });
-  }
-  return Object.freeze(checks);
+  return parseStrategyIndexedValueChecks(value);
 }
 
 function mapActivation(

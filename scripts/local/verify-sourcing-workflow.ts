@@ -136,6 +136,8 @@ export async function verifySourcingWorkflowRun(
         runId: input.runId,
         phase: input.phase,
         fakeImportLookupCalls: continuation.importLookupCalls,
+        selectedImportAcknowledgmentsLost:
+          continuation.selectedImportAcknowledgmentsLost,
         fakeProposalCalls: continuation.proposalCalls,
         fakeScoringCalls: continuation.scoringCallCount,
       });

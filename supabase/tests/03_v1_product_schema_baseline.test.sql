@@ -149,6 +149,8 @@ values
   ('strategy_feedback_review_inputs'),
   ('strategy_feedback_reviews'),
   ('strategy_generation_jobs'),
+  ('strategy_indexed_value_attempts'),
+  ('strategy_indexed_value_checks'),
   ('strategy_message_sources'),
   ('strategy_messages'),
   ('strategy_versions'),

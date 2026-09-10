@@ -1275,3 +1275,11 @@ connections. Its requirement and fault mapping is in
 [the A5 acceptance evidence](docs/plans/a5-crustdata-sourcing/acceptance-evidence.md).
 This suite uses explicit test-only providers. Actual account acceptance and
 hosted activation remain separate A5-15 gates.
+
+### A5 M15 account acceptance boundary
+
+A5 Search, bounded name/company import lookup and the authenticated internal indexed-value preflight now select their reviewed Crust adapters only behind workflows-only `A5_SOURCING_SEARCH_ENABLED=1` plus the key. Defaults remain unavailable. New Search requires an exact active usable scorer and its stored reservation before spending. Explicit categorical preflight uses a closed autocomplete allowlist, at most five free calls per Member action, shared token/endpoint pacing, fresh account proof and a 24-hour vocabulary cache. Separate durable attempt rows retain late billed/cooldown evidence after cache replacement. It changes no Strategy and estimates no candidate count. Free-text query matching does not require exact-label autocomplete.
+
+Name/company lookup commits a two-match/60-milli-credit calling fence before HTTP. A Member can select an exact stored ambiguous profile without another lookup; repair uses the current author's active membership and preserves source receipt/LinkedIn identity. Non-dispatched observations remain receipt history without consuming paid retry allowance. Expansion/feedback use inactive full-schema prompt V2 and purpose-specific 128k/4k cost pins; unknown usage remains null. An explicitly priced expansion replacement creates at most generation 2 and preserves the first AI run and reservation. The original event cannot claim, settle or dead-letter its successor.
+
+Exactly two selected-workflows free account metadata requests were performed on 2026-09-10. No paid Search/model/import call, hosted activation, URL lookup or outreach occurred. Actual-account semantics, sparse-profile usefulness, URL total-match/cost bounds and hosted Inngest allowance remain release blockers in `docs/plans/a5-crustdata-sourcing/canary-and-activation.md`; source and synthetic tests do not close them.

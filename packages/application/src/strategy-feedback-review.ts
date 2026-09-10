@@ -1,3 +1,4 @@
+import type { SourcingStrategyAiUsage } from "./sourcing-strategy-ai-policy.ts";
 import {
   requestStrategyFeedbackReviewSchema,
   resolveStrategyFeedbackReviewSchema,
@@ -162,11 +163,7 @@ export type StrategyFeedbackReviewAgentOutcome =
   | Readonly<{
       output: StrategyFeedbackReviewProviderOutput;
       status: "succeeded";
-      usage: Readonly<{
-        estimatedCostMilliUsd: number;
-        inputTokens: number;
-        outputTokens: number;
-      }>;
+      usage: SourcingStrategyAiUsage | null;
     }>
   | Readonly<{
       errorCode:
@@ -177,6 +174,7 @@ export type StrategyFeedbackReviewAgentOutcome =
         | "timeout"
         | "unknown_provider_failure";
       status: "failed";
+      usage?: SourcingStrategyAiUsage | null;
     }>;
 
 export interface StrategyFeedbackReviewAgent {
@@ -294,7 +292,7 @@ export async function generateStrategyFeedbackReview(
       generation: claim.generation,
       output: null,
       reviewId: command.reviewId,
-      usage: null,
+      usage: invocation.usage ?? null,
     });
   }
   const validation = validateStrategyFeedbackReviewProposal(

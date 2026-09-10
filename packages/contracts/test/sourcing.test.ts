@@ -4,6 +4,7 @@ import {
   sourcingCriterionAssessmentContractSchema,
   sourcingCrustResponseAliasManifestV1,
   sourcingCrustSearchRequestSchema,
+  sourcingCrustSearchTransportRequestSchema,
   sourcingCrustSearchResponseEnvelopeSchema,
   sourcingProfessionalSearchProjectionV1,
   sourcingProfileCanonicalizationV1,
@@ -33,6 +34,22 @@ describe("A5 sourcing request contract", () => {
       expect(
         sourcingCrustSearchRequestSchema.parse({ ...request(), limit }),
       ).toEqual({ ...request(), limit });
+    },
+  );
+
+  it.each([1, 2, 5, 99])(
+    "supports bounded transport limit %i without permitting a product Run",
+    (limit) => {
+      expect(
+        sourcingCrustSearchTransportRequestSchema.safeParse({
+          ...request(),
+          limit,
+        }).success,
+      ).toBe(true);
+      expect(
+        sourcingCrustSearchRequestSchema.safeParse({ ...request(), limit })
+          .success,
+      ).toBe(false);
     },
   );
 

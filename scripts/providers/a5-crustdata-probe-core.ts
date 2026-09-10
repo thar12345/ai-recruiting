@@ -1,7 +1,7 @@
 import type {
-  ContactEnrichmentDiscoveryContext,
-  ContactEnrichmentDiscoveryOutcome,
-  ContactEnrichmentDiscoveryPort,
+  CrustCapabilityDiscoveryContext,
+  CrustCapabilityDiscoveryOutcome,
+  CrustCapabilityDiscoveryPort,
 } from "@provena/application";
 
 export type A5CrustProbeRequest = Readonly<{
@@ -10,7 +10,7 @@ export type A5CrustProbeRequest = Readonly<{
 }>;
 
 export type A5CrustProbeDependencies = Readonly<{
-  createDiscovery: (apiKey: string) => ContactEnrichmentDiscoveryPort;
+  createDiscovery: (apiKey: string) => CrustCapabilityDiscoveryPort;
   loadConfig: () =>
     Readonly<{ apiKey?: string }> | Promise<Readonly<{ apiKey?: string }>>;
   now: () => number;
@@ -53,24 +53,40 @@ export function parseA5CrustProbeArguments(
   }
 }
 
-function safeDiscovery(outcome: ContactEnrichmentDiscoveryOutcome) {
+function safeDiscovery(outcome: CrustCapabilityDiscoveryOutcome) {
+  const inventory =
+    outcome.outcome === "available"
+      ? outcome.value.inventory
+      : outcome.observedInventory;
+  const credits =
+    outcome.outcome === "available"
+      ? outcome.value.creditsRemaining
+      : outcome.creditsRemaining;
   return {
     outcome: outcome.outcome,
     errorCode: outcome.outcome === "failed" ? outcome.errorCode : null,
     apiVersion: "2025-11-01",
-    contact:
-      outcome.outcome === "available"
-        ? {
-            endpointStatus: "enabled",
-            effectiveRateLimitRpm: outcome.value.effectiveRateLimitRpm,
-            tokenLimitRpm: outcome.value.tokenLimitRpm,
-            requiredResponseFields: "enabled",
-          }
-        : null,
-    credits:
-      outcome.outcome === "available"
-        ? outcome.value.creditsRemaining
-        : outcome.creditsRemaining,
+    tokenLimitRpm: inventory?.tokenLimitRpm ?? null,
+    endpoints:
+      inventory === null
+        ? null
+        : Object.fromEntries(
+            Object.entries(inventory.endpoints).map(([name, value]) => [
+              name,
+              {
+                capability: value.capability,
+                access: value.access,
+                effectiveRateLimitRpm: value.effectiveRateLimitRpm,
+                fields: value.fields.map((field) => ({
+                  field: field.field,
+                  availability: field.availability,
+                })),
+              },
+            ]),
+          ),
+    balance: credits === null ? "unknown" : "known",
+    // A grant is account evidence, not proof that this is the MCP account.
+    planningMcpAccountAssociation: "unproved",
     receipts: outcome.receipts.map((receipt) => ({
       endpoint: receipt.endpoint,
       httpStatus: receipt.httpStatus,
@@ -120,7 +136,7 @@ export async function runA5CrustProbe(
   }
   if (!apiKey?.trim())
     return { exitCode: 2, report: report("provider_not_configured") };
-  const context: ContactEnrichmentDiscoveryContext = {
+  const context: CrustCapabilityDiscoveryContext = {
     correlationId: "manual-a5-crust-capability-probe",
     deadline: new Date(dependencies.now() + 30_000),
     tokenLimitRpm: null,
@@ -131,12 +147,10 @@ export async function runA5CrustProbe(
     exitCode: observed.outcome === "available" ? 0 : 2,
     report: report(
       observed.outcome === "available"
-        ? "free_contact_discovery_complete_search_profile_pending_a5_02"
+        ? "free_capability_discovery_complete"
         : observed.errorCode,
       {
         discovery: safe,
-        search: "not_observed_by_contact_specific_discovery_v1",
-        profile: "not_observed_by_contact_specific_discovery_v1",
       },
     ),
   };

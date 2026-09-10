@@ -64,10 +64,35 @@ test("free mode uses the existing account discovery port and sanitizes receipts"
           discover: async () => ({
             outcome: "available" as const,
             value: {
-              personalEmailGranted: true,
-              personalEmailStatusGranted: true,
-              effectiveRateLimitRpm: 15,
-              tokenLimitRpm: null,
+              inventory: {
+                apiVersion: "2025-11-01",
+                tokenLimitRpm: 120,
+                endpoints: {
+                  search: {
+                    capability: "search",
+                    path: "/person/search",
+                    access: "granted",
+                    effectiveRateLimitRpm: 30,
+                    fields: [
+                      { field: "basic_profile.name", availability: "enabled" },
+                    ],
+                  },
+                  profileEnrich: {
+                    capability: "profile_enrich",
+                    path: "/person/enrich",
+                    access: "denied",
+                    effectiveRateLimitRpm: null,
+                    fields: [],
+                  },
+                  contactEnrichment: {
+                    capability: "contact_enrichment",
+                    path: "/person/contact/enrich",
+                    access: "unknown",
+                    effectiveRateLimitRpm: null,
+                    fields: [],
+                  },
+                },
+              },
               creditsRemaining: 350,
             },
             receipts: [
@@ -89,14 +114,17 @@ test("free mode uses the existing account discovery port and sanitizes receipts"
     },
   );
   assert.deepEqual(apiKeys, ["synthetic-secret-value"]);
-  assert.equal(
-    result.report.code,
-    "free_contact_discovery_complete_search_profile_pending_a5_02",
-  );
+  assert.equal(result.report.code, "free_capability_discovery_complete");
   const output = JSON.stringify(result.report);
   assert.equal(output.includes("synthetic-secret-value"), false);
   assert.equal(output.includes("synthetic-private-request-id"), false);
   assert.match(output, /requestIdPresent/);
+  assert.match(output, /"access":"granted"/);
+  assert.match(output, /"access":"denied"/);
+  assert.match(output, /"access":"unknown"/);
+  assert.match(output, /"balance":"known"/);
+  assert.match(output, /"planningMcpAccountAssociation":"unproved"/);
+  assert.equal(output.includes("350"), false);
   assert.equal(result.report.paidRequestCount, 0);
 });
 

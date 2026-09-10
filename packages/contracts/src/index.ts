@@ -323,6 +323,7 @@ export {
   sourcingCriterionAssessmentContractSchema,
   sourcingCrustResponseAliasManifestV1,
   sourcingCrustSearchRequestSchema,
+  sourcingCrustSearchTransportRequestSchema,
   sourcingCrustSearchResponseEnvelopeSchema,
   sourcingEducationEvidenceSchema,
   sourcingEmploymentEvidenceSchema,
@@ -430,3 +431,15 @@ export {
   type SourcingSurfaceResult,
   type SourcingSurfaceSnapshot,
 } from "./sourcing-surface.ts";
+export {
+  strategyAutocompleteFields,
+  strategyIndexedValueCheckSchema,
+  strategyIndexedPreflightRequestSchema,
+  strategyIndexedPreflightResponseSchema,
+  strategyIndexedPreflightAdmissionSchema,
+  strategyAutocompleteObservationSchema,
+  type StrategyIndexedPreflightRequest,
+  type StrategyIndexedPreflightResponse,
+  type StrategyIndexedPreflightAdmission,
+  type StrategyAutocompleteObservation,
+} from "./strategy-indexed-preflight.ts";

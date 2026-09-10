@@ -1,5 +1,6 @@
 import {
   parseCandidateImportWorkspace,
+  parseCandidateImportSelectedProfile,
   type CandidateImportNormalizedRow,
   type CandidateImportWorkspace,
   type CandidateImportCommandStore,
@@ -64,6 +65,9 @@ export type CandidateImportWorkRow = Readonly<{
 
 export type LoadCandidateImportWorkPageResult =
   | Readonly<{
+      failedCount: number;
+      pendingCount: number;
+      succeededCount: number;
       outcome: "ready";
       roleId: string;
       rows: readonly CandidateImportWorkRow[];
@@ -94,7 +98,40 @@ export type SurfaceCandidateImportResultsResult =
     }>
   | Readonly<{ outcome: "inactive" | "not_found" | "stale" | "unavailable" }>;
 
+export type CandidateImportLookupAdmission =
+  | Readonly<{
+      outcome: "selected";
+      profile: SourcingProfessionalProfileSnapshot;
+      profileChecksum: string;
+      sourceReceiptId: string;
+      requestHash: string;
+    }>
+  | Readonly<{
+      outcome: "calling" | "uncertain";
+      attemptId: string;
+      claimToken: string;
+      requestHash: string;
+    }>
+  | Readonly<{ outcome: "wait"; retryAfterMs: number }>
+  | Readonly<{
+      outcome:
+        | "no_lookup"
+        | "stale"
+        | "inactive"
+        | "retry_exhausted"
+        | "capability_unavailable";
+    }>;
+
 export interface CandidateImportWorkerRepository {
+  readonly admitCandidateImportLookup: (
+    input: Readonly<{
+      importId: string;
+      importRowId: string;
+      rowRevisionId: string;
+      expectedGeneration: number;
+      correlationId: string;
+    }>,
+  ) => Promise<CandidateImportLookupAdmission>;
   readonly loadCandidateImportWorkPage: (
     input: Readonly<{
       correlationId: string;
@@ -154,6 +191,65 @@ export function createCandidateImportRepository(
     new Error("Invalid Candidate Import database result."),
 ): CandidateImportRepository {
   return Object.freeze({
+    async admitCandidateImportLookup(
+      input: Parameters<
+        CandidateImportWorkerRepository["admitCandidateImportLookup"]
+      >[0],
+    ): Promise<CandidateImportLookupAdmission> {
+      const value = result(
+        await execute`select private.admit_candidate_import_lookup(
+        ${input.importId}::uuid,${input.importRowId}::uuid,${input.rowRevisionId}::uuid,
+        ${input.expectedGeneration}::bigint,${input.correlationId}::uuid
+      ) as result`,
+        createError,
+      );
+      if (value.outcome === "selected") {
+        const profile = parseCandidateImportSelectedProfile(value.profile);
+        if (
+          profile === null ||
+          typeof value.profileChecksum !== "string" ||
+          !/^[0-9a-f]{64}$/u.test(value.profileChecksum) ||
+          typeof value.sourceReceiptId !== "string" ||
+          !uuid.test(value.sourceReceiptId) ||
+          typeof value.requestHash !== "string" ||
+          !/^[0-9a-f]{64}$/u.test(value.requestHash)
+        )
+          throw createError();
+        return Object.freeze({
+          outcome: "selected",
+          profile,
+          profileChecksum: value.profileChecksum,
+          sourceReceiptId: value.sourceReceiptId,
+          requestHash: value.requestHash,
+        });
+      }
+      if (
+        (value.outcome === "calling" || value.outcome === "uncertain") &&
+        typeof value.attemptId === "string" &&
+        uuid.test(value.attemptId) &&
+        typeof value.claimToken === "string" &&
+        uuid.test(value.claimToken) &&
+        typeof value.requestHash === "string" &&
+        /^[0-9a-f]{64}$/u.test(value.requestHash)
+      )
+        return Object.freeze({
+          outcome: value.outcome,
+          attemptId: value.attemptId,
+          claimToken: value.claimToken,
+          requestHash: value.requestHash,
+        });
+      if (value.outcome === "wait" && value.retryAfterMs === 2000)
+        return Object.freeze({ outcome: "wait", retryAfterMs: 2000 });
+      const refusal = outcome(value.outcome, [
+        "no_lookup",
+        "stale",
+        "inactive",
+        "retry_exhausted",
+        "capability_unavailable",
+      ] as const);
+      if (refusal !== null) return Object.freeze({ outcome: refusal });
+      throw createError();
+    },
     async commitCandidateImport(command: CommitCandidateImportCommand) {
       const value = result(
         await execute`select private.commit_candidate_import(
@@ -201,11 +297,12 @@ export function createCandidateImportRepository(
 
     async repairCandidateImportRow(command: RepairCandidateImportRowCommand) {
       const value = result(
-        await execute`select private.repair_candidate_import_row(
+        await execute`select private.repair_candidate_import_row_v2(
           ${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,
           ${command.importId}::uuid,${command.importRowId}::uuid,${command.expectedRevision}::integer,
           ${JSON.stringify(command.normalized)}::jsonb,${command.reason}::text,
-          ${command.idempotencyKey}::uuid,${command.correlationId}::uuid
+          ${command.idempotencyKey}::uuid,${command.correlationId}::uuid,
+          ${command.selection === undefined ? null : JSON.stringify(command.selection)}::jsonb
         ) as result`,
         createError,
       );
@@ -317,11 +414,17 @@ export function createCandidateImportRepository(
       if (
         value.outcome !== "ready" ||
         !Array.isArray(value.rows) ||
+        integer(value.failedCount) === null ||
+        integer(value.pendingCount) === null ||
+        integer(value.succeededCount) === null ||
         typeof value.sourcingRunId !== "string" ||
         typeof value.roleId !== "string"
       )
         throw createError();
       return Object.freeze({
+        failedCount: value.failedCount as number,
+        pendingCount: value.pendingCount as number,
+        succeededCount: value.succeededCount as number,
         outcome: "ready" as const,
         roleId: value.roleId,
         rows: value.rows as readonly CandidateImportWorkRow[],

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { strategyFeedbackReviewProviderOutputJsonSchema } from "@provena/contracts";
+import { strategyFeedbackReviewOpenAIJsonSchema } from "../../src/strategy/openai-strategy-schemas.ts";
 
 import { createOpenAIStrategyFeedbackReviewAgentFromSender } from "../../src/strategy/openai-strategy-feedback-review.ts";
 import { openAIResponse } from "./openai-support.ts";
@@ -90,7 +90,7 @@ describe("OpenAI Strategy feedback review adapter", () => {
     ).resolves.toEqual({
       output,
       status: "succeeded",
-      usage: { estimatedCostMilliUsd: 0, inputTokens: 31, outputTokens: 47 },
+      usage: { estimatedCostMilliUsd: 1, inputTokens: 31, outputTokens: 47 },
     });
     expect(sender.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -101,7 +101,7 @@ describe("OpenAI Strategy feedback review adapter", () => {
         text: {
           format: {
             name: "strategy_feedback_review_v1",
-            schema: strategyFeedbackReviewProviderOutputJsonSchema,
+            schema: strategyFeedbackReviewOpenAIJsonSchema,
             strict: true,
             type: "json_schema",
           },
@@ -121,14 +121,71 @@ describe("OpenAI Strategy feedback review adapter", () => {
           .fn()
           .mockResolvedValue(openAIResponse({ changedBlocks: [] })),
       }).generate(input, metadata),
-    ).resolves.toEqual({ errorCode: "invalid_output", status: "failed" });
+    ).resolves.toEqual({
+      errorCode: "invalid_output",
+      status: "failed",
+      usage: { estimatedCostMilliUsd: 1, inputTokens: 31, outputTokens: 47 },
+    });
     const result = await createOpenAIStrategyFeedbackReviewAgentFromSender({
       create: vi.fn().mockRejectedValue("private provider detail"),
     }).generate(input, metadata);
     expect(result).toEqual({
       errorCode: "unknown_provider_failure",
       status: "failed",
+      usage: null,
     });
     expect(JSON.stringify(result)).not.toContain("private provider detail");
+  });
+  it("preserves unknown usage on valid output and billed usage on a refusal", async () => {
+    const settings = {
+      maximumOutputTokens: 4000,
+      model: "gpt-5-mini",
+      promptTemplate: "Return one grounded bounded result.",
+      timeoutMilliseconds: 30000,
+    };
+    const missing = await createOpenAIStrategyFeedbackReviewAgentFromSender({
+      create: vi
+        .fn()
+        .mockResolvedValue(openAIResponse(output, { usage: undefined })),
+    }).generate(input, settings);
+    expect(missing).toMatchObject({ status: "succeeded", usage: null });
+    const refused = await createOpenAIStrategyFeedbackReviewAgentFromSender({
+      create: vi
+        .fn()
+        .mockResolvedValue(openAIResponse(output, { status: "incomplete" })),
+    }).generate(input, settings);
+    expect(refused).toMatchObject({
+      status: "failed",
+      usage: { inputTokens: 31, outputTokens: 47, estimatedCostMilliUsd: 1 },
+    });
+  });
+  it("refuses an unbounded envelope or changed output limit before a provider call", async () => {
+    const create = vi.fn();
+    const adapter = createOpenAIStrategyFeedbackReviewAgentFromSender({
+      create,
+    });
+    await expect(
+      adapter.generate(input, {
+        maximumOutputTokens: 4001,
+        model: "gpt-5-mini",
+        promptTemplate: "Bounded result",
+        timeoutMilliseconds: 30000,
+      }),
+    ).resolves.toMatchObject({
+      status: "failed",
+      errorCode: "configuration_unavailable",
+    });
+    await expect(
+      adapter.generate(input, {
+        maximumOutputTokens: 4000,
+        model: "gpt-5-mini",
+        promptTemplate: "x".repeat(128000),
+        timeoutMilliseconds: 30000,
+      }),
+    ).resolves.toMatchObject({
+      status: "failed",
+      errorCode: "configuration_unavailable",
+    });
+    expect(create).not.toHaveBeenCalled();
   });
 });

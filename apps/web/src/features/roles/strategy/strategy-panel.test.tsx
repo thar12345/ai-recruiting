@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   confirmCompatibility: vi.fn(),
+  checkIndexedValues: vi.fn(),
   edit: vi.fn(),
   refresh: vi.fn(),
   request: vi.fn(),
@@ -35,6 +36,10 @@ vi.mock("@/features/roles/strategy/strategy-review-actions", () => ({
 
 vi.mock("@/features/roles/strategy/strategy-compatibility-actions", () => ({
   confirmStrategyCompatibilityAction: mocks.confirmCompatibility,
+}));
+
+vi.mock("@/features/roles/strategy/strategy-indexed-preflight-actions", () => ({
+  checkStrategyIndexedValuesAction: mocks.checkIndexedValues,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";

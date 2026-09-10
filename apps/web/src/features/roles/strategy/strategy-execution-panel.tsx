@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { checkStrategyIndexedValuesAction } from "./strategy-indexed-preflight-actions";
 import { confirmStrategyCompatibilityAction } from "@/features/roles/strategy/strategy-compatibility-actions";
 import {
   idleStrategyCompatibilityActionState,
@@ -364,11 +365,39 @@ function CompatibilityDialog({
   );
 }
 
+function IndexedPreflightForm({
+  roleId,
+  strategyVersionId,
+}: Readonly<{ roleId: string; strategyVersionId: string }>) {
+  const t = useTranslations("Product.Role.sourcing.strategy.execution.checks");
+  const [state, action, pending] = useActionState(
+    checkStrategyIndexedValuesAction,
+    null,
+  );
+  return (
+    <form action={action} className="mt-3 flex flex-col items-start gap-2">
+      <input name="roleId" type="hidden" value={roleId} />
+      <input name="strategyVersionId" type="hidden" value={strategyVersionId} />
+      <Button disabled={pending} variant="outline" type="submit">
+        {pending ? t("checking") : t("check")}
+      </Button>
+      <p className="type-caption text-muted-foreground">{t("bound")}</p>
+      {state === null ? null : (
+        <p role="status" className="type-caption">
+          {t(`results.${state.outcome}`, { count: String(state.checkedCount) })}
+        </p>
+      )}
+    </form>
+  );
+}
+
 export function StrategyExecutionPanel({
+  roleId,
   idempotencyKey,
   state,
 }: Readonly<{
   idempotencyKey: string;
+  roleId?: string;
   state: StrategyExecutionPanelState;
 }>) {
   const t = useTranslations("Product.Role.sourcing.strategy.execution");
@@ -494,6 +523,12 @@ export function StrategyExecutionPanel({
                 </li>
               ))}
             </ul>
+            {roleId === undefined ? null : (
+              <IndexedPreflightForm
+                roleId={roleId}
+                strategyVersionId={state.readiness.exactVersionId}
+              />
+            )}
           </AlertDescription>
         </Alert>
       ) : null}

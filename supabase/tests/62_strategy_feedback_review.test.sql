@@ -297,7 +297,7 @@ insert into app.feedback_events(
   'manual_note',pg_temp.a513_id(3100)
 );
 update app.ai_prompt_versions set activated_at=now()
-where id='a5130000-0000-4000-8000-000000000001';
+where id='a5130000-0000-4000-8000-000000000002';
 
 reset role;
 set local role provena_web;

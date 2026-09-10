@@ -1,5 +1,5 @@
 import {
-  sourcingCrustSearchRequestSchema,
+  sourcingCrustSearchTransportRequestSchema,
   sourcingCrustSearchResponseEnvelopeSchema,
   sourcingProfessionalSearchProjectionV1,
   type SourcingCrustSearchRequest,
@@ -40,7 +40,7 @@ function structurallyBounded(value: unknown): boolean {
 export function parseCrustProfessionalSearchRequest(
   input: unknown,
 ): ProfessionalSearchContractResult<SourcingCrustSearchRequest> {
-  const parsed = sourcingCrustSearchRequestSchema.safeParse(input);
+  const parsed = sourcingCrustSearchTransportRequestSchema.safeParse(input);
   if (!parsed.success)
     return { ok: false, errorCode: "provider_invalid_request" };
   if (

@@ -156,6 +156,7 @@ const reserveFailures = [
   "cancelled",
   "inactive",
   "capability_unavailable",
+  "scoring_policy_unavailable",
   "billing_stopped",
   "insufficient_credit",
   "rate_wait",

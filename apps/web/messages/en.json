@@ -656,16 +656,22 @@
           "sourceSummary": "{source} · {count, number}",
           "counts": "{accepted, number} accepted · {failed, number} need attention",
           "fullName": "Full name",
+          "linkedInUrl": "LinkedIn profile URL",
           "company": "Company",
           "titleField": "Title",
           "evidence": "Professional evidence",
           "reason": "Repair reason",
+          "chooseMatch": "Choose the intended candidate",
+          "chooseMatchDescription": "These matches were already returned. Selecting one uses its stored professional evidence and makes no additional lookup.",
+          "useMatch": "Use selected candidate",
           "retry": "Save repair and retry",
           "loading": "Candidate imports loading",
           "unavailable": "Candidate imports are unavailable.",
           "boundaryTitle": "Candidate imports couldn't be loaded",
           "boundaryDescription": "The Strategy workspace and other sourcing runs remain available.",
-          "boundaryRetry": "Try again"
+          "boundaryRetry": "Try again",
+          "matchLabel": "{name} · {title} · {company}",
+          "matchFieldUnavailable": "Unavailable"
         },
         "expansion": {
           "title": "Expand a thin sourcing run",
@@ -682,6 +688,8 @@
           "coverageUnknown": "Evidence coverage is unavailable.",
           "manualReview": "Evidence is too sparse to justify automatic filter relaxation. Review the results and Strategy manually.",
           "request": "Propose expansion",
+          "retry": "Authorize one replacement proposal",
+          "retryBudget": "This adds up to US${amount} for one replacement attempt. Earlier usage or reservations remain recorded. No further replacement is allowed for this proposal.",
           "requesting": "Requesting proposal…",
           "history": "Expansion history",
           "empty": "No expansion proposals have been recorded.",
@@ -1461,9 +1469,20 @@
             "fieldReference": " ({field})",
             "filterReference": " ({field} · {filterId})",
             "requestedValue": "Requested: {value}.",
-            "suggestions": "Available exact values: {values}.",
+            "suggestions": "Provider suggestions: {values}.",
             "checks": {
               "title": "Indexed values awaiting a bounded check",
+              "check": "Check indexed values",
+              "checking": "Checking indexed values…",
+              "bound": "Checks up to five values against provider suggestions. Suggestions never change your Strategy automatically.",
+              "results": {
+                "checked": "Checked {count} values. Continue if more remain.",
+                "complete": "Finished checking the current values. Review any remaining unavailable or differing suggestions.",
+                "waiting": "The provider rate limit is occupied. Readiness has refreshed; try again shortly.",
+                "forbidden": "An active Member is required.",
+                "stale": "The Strategy changed. Readiness has refreshed.",
+                "unavailable": "The checks could not finish. Readiness has refreshed; manual editing remains available."
+              },
               "item": "<reference>{field} · {filterId}</reference> — {requestedValue}"
             },
             "evidence": {
@@ -2754,24 +2773,24 @@
           "titleMember": "Export one candidate",
           "description": "Write a CSV of candidates for a HeyReach campaign you run by hand.",
           "loading": "Reading who is in this export",
-          "previewUnavailable": "Who is in this export could not be read. Close the sheet and open it again \u2014 nothing was exported.",
+          "previewUnavailable": "Who is in this export could not be read. Close the sheet and open it again — nothing was exported.",
           "scope": {
             "campaign": "{count, plural, one {# LinkedIn-only member not yet exported} other {# LinkedIn-only members not yet exported}}",
             "batch": "{count, number} from the batch of {date}",
             "member": "This export covers {name}.",
             "bouncedNote": "This person was emailed once and the address bounced. Exporting adds them to a HeyReach campaign you run by hand.",
-            "noUrl": "{name} \u2014 no LinkedIn URL on record"
+            "noUrl": "{name} — no LinkedIn URL on record"
           },
           "alreadyExported": "Everyone LinkedIn-only has already been exported",
           "noneWithUrl": "No one here has a LinkedIn URL on record, so there is nothing to export.",
-          "formatNote": "Format v1 \u00b7 first_name, last_name, linkedin_url, company, position, location. HeyReach maps columns by hand at import; the order is what you will recognise.",
+          "formatNote": "Format v1 · first_name, last_name, linkedin_url, company, position, location. HeyReach maps columns by hand at import; the order is what you will recognise.",
           "movesNobody": "Exporting records who went to HeyReach. It does not mark anyone as contacted; replies match on the LinkedIn URL.",
           "submit": "Export {count, number} to HeyReach",
-          "submitting": "Exporting\u2026",
+          "submitting": "Exporting…",
           "retryUnconfirmed": "Retry to check",
           "result": {
-            "counts": "Exported {exported, number} \u00b7 Skipped {skipped, number}",
-            "skipped": "{name} \u2014 no LinkedIn URL on record",
+            "counts": "Exported {exported, number} · Skipped {skipped, number}",
+            "skipped": "{name} — no LinkedIn URL on record",
             "skipsStay": "Skipped people stay awaiting export.",
             "download": "Download this export"
           },
@@ -2795,8 +2814,8 @@
             "title": "Past exports",
             "empty": "No exports yet",
             "unavailable": "Past exports could not be loaded",
-            "line": "{date} UTC \u00b7 {name} \u00b7 {count, plural, one {# row} other {# rows}}",
-            "lineUnattributed": "{date} UTC \u00b7 Member name unavailable \u00b7 {count, plural, one {# row} other {# rows}}",
+            "line": "{date} UTC · {name} · {count, plural, one {# row} other {# rows}}",
+            "lineUnattributed": "{date} UTC · Member name unavailable · {count, plural, one {# row} other {# rows}}",
             "downloadLabel": "Download",
             "download": "Download the export of {date}"
           }

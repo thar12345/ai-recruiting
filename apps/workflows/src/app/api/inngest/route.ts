@@ -170,8 +170,12 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
-  const sourcingSearch = createSourcingProfessionalSearchProvider();
-  const candidateImportLookup = createCandidateImportLookupProvider();
+  const sourcingSearch = createSourcingProfessionalSearchProvider(config, {
+    fetchApi: fetch,
+  });
+  const candidateImportLookup = createCandidateImportLookupProvider(config, {
+    fetchApi: fetch,
+  });
   const sourcingAi = createSourcingAiPorts(config);
   const strategyExpansionAi = createStrategyExpansionAiPort(config);
   const strategyFeedbackReviewAi = createStrategyFeedbackReviewAiPort(config);

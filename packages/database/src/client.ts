@@ -92,6 +92,7 @@ import type {
   StrategyExpansionCommandStore,
   StrategyExpansionReadStore,
   StrategyExpansionWorkerStore,
+  StrategyIndexedPreflightStore,
   StrategyFeedbackReviewCommandStore,
   StrategyFeedbackReviewReadStore,
   StrategyFeedbackReviewWorkerStore,
@@ -123,6 +124,7 @@ import {
   createEnrichmentConnectionRepository,
   createEnrichmentDiscoveryProbeRepository,
 } from "./enrichment-connection-repository.ts";
+import { createStrategyIndexedPreflightRepository } from "./strategy-indexed-preflight-repository.ts";
 import { createCrustCapabilityRepository } from "./crust-capability-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
@@ -375,6 +377,7 @@ export interface Database
     StrategyExpansionCommandStore,
     StrategyExpansionReadStore,
     StrategyExpansionWorkerStore,
+    StrategyIndexedPreflightStore,
     StrategyFeedbackReviewCommandStore,
     StrategyFeedbackReviewReadStore,
     StrategyFeedbackReviewWorkerStore,
@@ -728,6 +731,9 @@ export function createDatabase(
   const strategyCompatibility = createStrategyCompatibilityRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+  );
+  const strategyIndexedPreflight = createStrategyIndexedPreflightRepository(
+    executeMemberAccessQuery,
   );
   const strategyExecution = createStrategyExecutionRepository(
     executeMemberAccessQuery,
@@ -2707,6 +2713,16 @@ export function createDatabase(
       }
       return sourcingBatch.reconcileSourcingRun(...arguments_);
     },
+    admitStrategyIndexedPreflight: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyIndexedPreflight.admitStrategyIndexedPreflight(input);
+    },
+    settleStrategyIndexedPreflight: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyIndexedPreflight.settleStrategyIndexedPreflight(input);
+    },
     loadStrategyExecutionReadiness: async (
       ...arguments_: Parameters<
         StrategyExecutionReadinessStore["loadStrategyExecutionReadiness"]
@@ -2810,6 +2826,15 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateImports.loadCandidateImports(...arguments_);
+    },
+    admitCandidateImportLookup: async (
+      ...arguments_: Parameters<
+        CandidateImportWorkerRepository["admitCandidateImportLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateImports.admitCandidateImportLookup(...arguments_);
     },
     registerCandidateImportWorkflow: async (
       ...arguments_: Parameters<

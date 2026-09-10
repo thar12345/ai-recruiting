@@ -1,13 +1,17 @@
+import { strategyFeedbackReviewOpenAIJsonSchema } from "./openai-strategy-schemas.ts";
 import "server-only";
+
+import {
+  sourcingStrategyAiRequestIsBounded,
+  sourcingStrategyAiUsage,
+  type SourcingStrategyAiUsage,
+} from "@provena/application";
 
 import type {
   StrategyFeedbackReviewAgent,
   StrategyFeedbackReviewAgentOutcome,
 } from "@provena/application";
-import {
-  strategyFeedbackReviewProviderOutputJsonSchema,
-  strategyFeedbackReviewProviderOutputSchema,
-} from "@provena/contracts";
+import { strategyFeedbackReviewProviderOutputSchema } from "@provena/contracts";
 import { canonicalStrategyJson } from "@provena/domain";
 import OpenAI from "openai";
 import type {
@@ -36,6 +40,7 @@ function failed(
     | ReturnType<typeof classifyOpenAIThrownError>["errorCode"]
     | "refusal"
     | "invalid",
+  usage: SourcingStrategyAiUsage | null = null,
 ): StrategyFeedbackReviewAgentOutcome {
   const errorCode =
     code === "provider_credits_exhausted"
@@ -47,19 +52,23 @@ function failed(
           : code === "invalid"
             ? "invalid_output"
             : "unknown_provider_failure";
-  return Object.freeze({ errorCode, status: "failed" as const });
+  return Object.freeze({ errorCode, status: "failed" as const, usage });
 }
 
-function responseDisposition(response: Response) {
+function responseDisposition(
+  response: Response,
+  usage: SourcingStrategyAiUsage | null,
+) {
   if (response.error !== null && response.error !== undefined)
-    return failed(classifyOpenAIResponseError(response.error).errorCode);
-  if (response.status === "incomplete") return failed("provider_timeout");
+    return failed(classifyOpenAIResponseError(response.error).errorCode, usage);
+  if (response.status === "incomplete")
+    return failed("provider_timeout", usage);
   if (response.status !== "completed")
-    return failed("provider_unknown_failure");
+    return failed("provider_unknown_failure", usage);
   for (const item of response.output ?? []) {
     if (item.type !== "message") continue;
     for (const content of item.content ?? []) {
-      if (content.type === "refusal") return failed("refusal");
+      if (content.type === "refusal") return failed("refusal", usage);
     }
   }
   return null;
@@ -74,6 +83,18 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
       input: Parameters<StrategyFeedbackReviewAgent["generate"]>[0],
       metadata: Parameters<StrategyFeedbackReviewAgent["generate"]>[1],
     ) {
+      if (
+        !sourcingStrategyAiRequestIsBounded(
+          input,
+          strategyFeedbackReviewOpenAIJsonSchema,
+          metadata,
+        )
+      )
+        return Object.freeze({
+          errorCode: "configuration_unavailable" as const,
+          status: "failed" as const,
+          usage: null,
+        });
       let response: Response;
       try {
         response = await sender.create(
@@ -89,7 +110,7 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
             text: {
               format: {
                 name: "strategy_feedback_review_v1",
-                schema: strategyFeedbackReviewProviderOutputJsonSchema,
+                schema: strategyFeedbackReviewOpenAIJsonSchema,
                 strict: true,
                 type: "json_schema",
               },
@@ -107,34 +128,27 @@ export function createOpenAIStrategyFeedbackReviewAgentFromSender(
       } catch (error) {
         return failed(classifyOpenAIThrownError(error).errorCode);
       }
-      const failure = responseDisposition(response);
+      const usage = sourcingStrategyAiUsage(
+        metadata.model,
+        response.usage?.input_tokens,
+        response.usage?.output_tokens,
+      );
+      const failure = responseDisposition(response, usage);
       if (failure !== null) return failure;
       let output: unknown;
       try {
         output = JSON.parse(response.output_text);
       } catch {
-        return failed("invalid");
+        return failed("invalid", usage);
       }
       const parsed =
         strategyFeedbackReviewProviderOutputSchema.safeParse(output);
-      if (!parsed.success) return failed("invalid");
-      const inputTokens = response.usage?.input_tokens;
-      const outputTokens = response.usage?.output_tokens;
-      if (
-        !Number.isSafeInteger(inputTokens) ||
-        (inputTokens ?? -1) < 0 ||
-        !Number.isSafeInteger(outputTokens) ||
-        (outputTokens ?? -1) < 0
-      )
-        return failed("invalid");
+      if (!parsed.success) return failed("invalid", usage);
+
       return Object.freeze({
         output: parsed.data,
         status: "succeeded" as const,
-        usage: Object.freeze({
-          estimatedCostMilliUsd: 0,
-          inputTokens: inputTokens ?? 0,
-          outputTokens: outputTokens ?? 0,
-        }),
+        usage,
       });
     },
   });

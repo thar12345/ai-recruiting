@@ -1,5 +1,5 @@
 import {
-  sourcingCrustSearchRequestSchema,
+  sourcingCrustSearchTransportRequestSchema,
   sourcingProfessionalSearchProjectionV1,
 } from "@provena/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ import {
 vi.mock("server-only", () => ({}));
 
 function request(limit = 300) {
-  return sourcingCrustSearchRequestSchema.parse({
+  return sourcingCrustSearchTransportRequestSchema.parse({
     filters: {
       op: "and",
       conditions: [
@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe("Crust Professional Search", () => {
-  it.each([100, 300, 499, 500])(
+  it.each([1, 2, 5, 100, 300, 499, 500])(
     "posts one exact %i-row request to the fixed versioned endpoint",
     async (limit) => {
       const fetchApi = vi.fn<typeof fetch>().mockResolvedValue(

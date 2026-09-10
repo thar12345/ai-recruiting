@@ -78,10 +78,10 @@ export async function withSourcingRunCapabilityFixture<T>(
     const promptIds = options.scoring
       ? [
           "a5080000-0000-4000-8000-000000000001",
-          "a5120000-0000-4000-8000-000000000001",
-          "a5130000-0000-4000-8000-000000000001",
+          "a5120000-0000-4000-8000-000000000002",
+          "a5130000-0000-4000-8000-000000000002",
         ]
-      : ["a5130000-0000-4000-8000-000000000001"];
+      : ["a5130000-0000-4000-8000-000000000002"];
     const lifecycles = await owner.query<{
       id: string;
       activated_at: Date | null;
@@ -205,6 +205,14 @@ export async function withSourcingRunCapabilityFixture<T>(
             [prompt.activated_at, prompt.retired_at, prompt.id],
           );
         }
+        await owner.query(
+          "delete from app.strategy_indexed_value_attempts where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
+        await owner.query(
+          "delete from app.strategy_indexed_value_checks where provider_connection_id=$1::uuid",
+          [connectionId],
+        );
         await owner.query(
           "delete from app.provider_connections where id=$1::uuid",
           [connectionId],

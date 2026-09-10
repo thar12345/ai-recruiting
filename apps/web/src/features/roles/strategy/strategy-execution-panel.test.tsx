@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
+  preflight: vi.fn(),
   refresh: vi.fn(),
 }));
 
@@ -11,6 +12,10 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/features/roles/strategy/strategy-compatibility-actions", () => ({
   confirmStrategyCompatibilityAction: mocks.confirm,
+}));
+
+vi.mock("@/features/roles/strategy/strategy-indexed-preflight-actions", () => ({
+  checkStrategyIndexedValuesAction: mocks.preflight,
 }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
@@ -73,10 +78,29 @@ describe("StrategyExecutionPanel", () => {
       status: "ready",
     });
     renderWithIntl(
-      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+      <StrategyExecutionPanel
+        roleId={ids.role}
+        idempotencyKey={ids.idempotency}
+        state={state}
+      />,
     );
 
     expect(screen.getByText("Value check needed")).toBeInTheDocument();
+    const preflight = screen.getByRole("button", {
+      name: "Check indexed values",
+    });
+    const preflightForm = preflight.closest("form");
+    expect(
+      Array.from(
+        preflightForm?.querySelectorAll("input") ?? [],
+        (item) => item.name,
+      ).sort(),
+    ).toEqual(["roleId", "strategyVersionId"]);
+    expect(
+      preflightForm?.querySelector('[name="strategyVersionId"]'),
+    ).toHaveValue(ids.version);
+    expect(mocks.preflight).not.toHaveBeenCalled();
+
     expect(screen.getByText(/current_title · current_titles/u)).toBeVisible();
     expect(screen.getByText(/Revenue leader/u)).toBeVisible();
     expect(mocks.confirm).not.toHaveBeenCalled();

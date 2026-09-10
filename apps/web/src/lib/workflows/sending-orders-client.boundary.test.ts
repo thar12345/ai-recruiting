@@ -7,13 +7,18 @@ import { describe, expect, it } from "vitest";
 
 /**
  * The web deployable must never hold the provider key, and the internal
- * service token it does hold may be read in exactly one server-only module.
+ * service token it does hold may be read only in the two reviewed server-only
+ * clients for sending orders and Strategy indexed-value preflight.
  * These assertions run over the source rather than the build so they fail in
  * the same test run as the code that would break them.
  */
 
 const sourceRoot = path.resolve(__dirname, "../..");
 const clientModule = "lib/workflows/sending-orders-client.ts";
+const clientModules = [
+  clientModule,
+  "lib/workflows/strategy-preflight-client.ts",
+];
 const testFilePattern = /\.(?:test|spec)\.tsx?$/u;
 
 function productionSources(directory: string): string[] {
@@ -57,20 +62,23 @@ describe("the sending-orders boundary", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("reads the internal service token only in the server-only client", () => {
+  it("reads the internal service token only in the reviewed server-only clients", () => {
     const readers = sources
       .filter((source) =>
         /internalServiceToken|INTERNAL_SERVICE_TOKEN/u.test(source.text),
       )
       .map((source) => source.path);
 
-    expect(readers).toEqual([clientModule]);
+    expect(readers).toEqual(clientModules);
   });
 
-  it("guards the client with the server-only import", () => {
-    const client = sources.find((source) => source.path === clientModule);
-
-    expect(client?.text.startsWith('import "server-only";')).toBe(true);
+  it("guards both clients with the server-only import", () => {
+    for (const clientPath of clientModules) {
+      const client = sources.find((source) => source.path === clientPath);
+      expect(client?.text.startsWith('import "server-only";'), clientPath).toBe(
+        true,
+      );
+    }
   });
 
   it("is never imported from a Client Component", () => {
@@ -78,7 +86,9 @@ describe("the sending-orders boundary", () => {
       .filter(
         (source) =>
           /^\s*["']use client["']/mu.test(source.text) &&
-          source.text.includes("sending-orders-client"),
+          clientModules.some((clientPath) =>
+            source.text.includes(path.basename(clientPath, ".ts")),
+          ),
       )
       .map((source) => source.path);
 

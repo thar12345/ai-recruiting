@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import {
   assessStrategyExecutionReadiness,
+  checkStrategyIndexedValues,
   crustContactCapabilityFields,
   crustKnownResponseFields,
   crustSearchCapabilityFields,
@@ -14,7 +15,6 @@ import {
   reconcileSourcingRun,
   retrySourcingRunMissing,
   type PreparedSourcingRunIntent,
-  type StrategyIndexedValueCheck,
 } from "@provena/application";
 import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
 import { Client } from "pg";
@@ -23,6 +23,7 @@ import {
   createSourcingRunRepository,
   type SourcingRunQueryExecutor,
 } from "../../packages/database/src/sourcing-run-repository.js";
+import { createStrategyIndexedPreflightRepository } from "../../packages/database/src/strategy-indexed-preflight-repository.js";
 import { createSourcingBatchRepository } from "../../packages/database/src/sourcing-batch-repository.js";
 import { createSourcingSearchRepository } from "../../packages/database/src/sourcing-search-repository.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
@@ -522,6 +523,11 @@ async function createFixture(
        returning id::text`,
     );
     if (activatedPrompt.rows.length !== 1) fail();
+    const scoringPrompt = await owner.query(`update app.ai_prompt_versions
+      set activated_at=pg_catalog.transaction_timestamp()
+      where id='a5080000-0000-4000-8000-000000000001'::uuid
+        and activated_at is null and retired_at is null returning id`);
+    if (scoringPrompt.rows.length !== 1) fail();
 
     fixtureStage = "compute generated checksums";
     const checksumResult = await owner.query<{
@@ -822,6 +828,8 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
   try {
     await owner.query("set local session_replication_role=replica");
     await owner.query("set local role provena_migrator");
+    await owner.query(`update app.ai_prompt_versions set activated_at=null,retired_at=null
+      where id='a5080000-0000-4000-8000-000000000001'::uuid`);
     await owner.query(
       `delete from app.idempotency_records where scope=any($1::text[])`,
       [
@@ -1006,6 +1014,14 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
          select id from app.strategy_versions where strategy_id=$1::uuid
        )`,
       [fixtureIds.strategyId],
+    );
+    await owner.query(
+      "delete from app.strategy_indexed_value_attempts where provider_connection_id=$1::uuid",
+      [fixtureIds.connectionId],
+    );
+    await owner.query(
+      "delete from app.strategy_indexed_value_checks where provider_connection_id=$1::uuid",
+      [fixtureIds.connectionId],
     );
     await owner.query(
       "delete from app.strategy_versions where strategy_id=$1::uuid",
@@ -2122,18 +2138,7 @@ async function prepareIntent(
     roleActive: preparation.roleActive,
     upstreamCurrent: preparation.upstreamCurrent,
   });
-  if (
-    readiness.outcome !== "supported" &&
-    readiness.outcome !== "value_check_required"
-  ) {
-    fail();
-  }
-  const indexedValueChecks: readonly StrategyIndexedValueCheck[] =
-    readiness.outcome === "value_check_required"
-      ? readiness.checks.map((check) =>
-          Object.freeze({ ...check, status: "exact" as const }),
-        )
-      : preparation.indexedValueChecks;
+  if (readiness.outcome !== "supported") fail();
   const result = await prepareSourcingRunRequest({
     command: {
       actorAuthUserId: fixture.ids.authUserId,
@@ -2149,15 +2154,7 @@ async function prepareIntent(
           ? preparation.feedbackReadiness.strategyFeedbackReviewId
           : null,
     },
-    preparation: Object.freeze({
-      ...preparation,
-      executionPolicy: Object.freeze({
-        outcome: "available" as const,
-        scoringCostPolicyId: "synthetic-concurrency-scoring-v1",
-        scoringReservationMilliUsdPerCandidate: 140,
-      }),
-      indexedValueChecks: Object.freeze([...indexedValueChecks]),
-    }),
+    preparation,
   });
   if (!result.ok) fail();
   return result.intent;
@@ -2336,6 +2333,48 @@ async function verify(target: VerificationTarget): Promise<void> {
       outbox_count: 0,
       run_count: 0,
     });
+
+    stage = "persist exact synthetic indexed preflight";
+    const indexed = createStrategyIndexedPreflightRepository(
+      queryExecutor(worker),
+    );
+    const checked = await checkStrategyIndexedValues(
+      {
+        actorAuthUserId: fixtureIds.authUserId,
+        actorMemberId: fixtureIds.memberId,
+        roleId: fixtureIds.roleId,
+        strategyVersionId: fixture.ids.strategyVersionId,
+        correlationId: randomUUID(),
+      },
+      {
+        store: {
+          admitStrategyIndexedPreflight: (input) =>
+            workerTransaction(
+              worker,
+              () => indexed.admitStrategyIndexedPreflight(input),
+              target.switchRuntimeRole,
+            ),
+          settleStrategyIndexedPreflight: (input) =>
+            workerTransaction(
+              worker,
+              () => indexed.settleStrategyIndexedPreflight(input),
+              target.switchRuntimeRole,
+            ),
+        },
+        provider: {
+          check: async (input) => ({
+            outcome: "answered",
+            suggestions: [input.requestedValue],
+            creditsUsedMilli: null,
+            retryAfterMs: null,
+          }),
+        },
+        newClaimToken: randomUUID,
+        wait: (milliseconds) =>
+          new Promise((done) => setTimeout(done, milliseconds)),
+      },
+    );
+    if (checked.outcome !== "complete" || checked.checkedCount !== 1) fail();
 
     stage = "prepare start intent";
     const intent = await prepareIntent(

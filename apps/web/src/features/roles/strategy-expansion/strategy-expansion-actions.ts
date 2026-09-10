@@ -58,6 +58,16 @@ export async function requestStrategyExpansionAction(
       roleId,
       sourcingRunId: String(form.get("sourcingRunId") ?? ""),
       strategyRootLockVersion: Number(form.get("strategyRootLockVersion")),
+      ...(form.get("retryProposalId") === null
+        ? {}
+        : {
+            retry: {
+              proposalId: String(form.get("retryProposalId") ?? ""),
+              aiRunId: String(form.get("retryAiRunId") ?? ""),
+              generation: 1 as const,
+              reservationMilliUsd: Number(form.get("retryReservationMilliUsd")),
+            },
+          }),
     }),
   );
   if (result === null) return error("unavailable");
