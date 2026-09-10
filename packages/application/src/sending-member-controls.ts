@@ -4,6 +4,7 @@ const uuidPattern =
 export type StopEnrollmentCommand = Readonly<{
   actorMemberId: string;
   actorAuthUserId: string;
+  roleId: string;
   enrollmentId: string;
   correlationId: string;
 }>;
@@ -36,7 +37,7 @@ export interface ResumeEnrollmentPort {
     command: StopEnrollmentCommand,
   ): Promise<ResumeEnrollmentResult>;
 }
-export type ReassignEnrollmentCommand = StopEnrollmentCommand &
+export type ReassignEnrollmentCommand = Omit<StopEnrollmentCommand, "roleId"> &
   Readonly<{ targetInboxId: string; acknowledged: boolean }>;
 export type ReassignEnrollmentResult = Readonly<{
   outcome:
@@ -98,11 +99,13 @@ export function parseStopEnrollmentCommand(
     !exact(item, [
       "actorMemberId",
       "actorAuthUserId",
+      "roleId",
       "enrollmentId",
       "correlationId",
     ]) ||
     !uuid(item.actorMemberId) ||
     !uuid(item.actorAuthUserId) ||
+    !uuid(item.roleId) ||
     !uuid(item.enrollmentId) ||
     !uuid(item.correlationId)
   )
@@ -110,6 +113,7 @@ export function parseStopEnrollmentCommand(
   return Object.freeze({
     actorMemberId: item.actorMemberId,
     actorAuthUserId: item.actorAuthUserId,
+    roleId: item.roleId,
     enrollmentId: item.enrollmentId,
     correlationId: item.correlationId,
   });

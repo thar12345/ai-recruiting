@@ -136,6 +136,32 @@ describe("persisted Members card", () => {
     expect(screen.queryByText(/email hit rate/i)).not.toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "all_mailboxes_halted",
+      "Not sending — every mailbox on this Role is paused.",
+    ],
+    [
+      "provider_disconnected",
+      "Not sending — the Instantly connection is disconnected.",
+    ],
+  ] as const)(
+    "renders persisted whole-Role Sending reason %s",
+    (reason, copy) => {
+      renderWithIntl(
+        <MembersCard
+          data={data({
+            preLaunch: false,
+            sendingAvailable: true,
+            notSendingReason: reason,
+          })}
+          gate="open"
+        />,
+      );
+      expect(screen.getByText(copy)).toBeVisible();
+    },
+  );
+
   it("renders PS0 no-sequence and PS3 exact review copy without duplicating the Sequence pill", () => {
     const empty = {
       ...view(),

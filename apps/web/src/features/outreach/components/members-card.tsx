@@ -143,6 +143,11 @@ function MembersBody({
               {t("sendingUnavailable")}
             </p>
           ) : null}
+          {!view.preLaunch && view.notSendingReason !== null ? (
+            <p className="type-caption text-muted-foreground">
+              {t(`notSending.${view.notSendingReason}`)}
+            </p>
+          ) : null}
           {view.unmatchedReplies !== null && view.unmatchedReplies > 0 ? (
             <p className="type-caption text-muted-foreground">
               {t("unmatchedReplies", { count: view.unmatchedReplies })}

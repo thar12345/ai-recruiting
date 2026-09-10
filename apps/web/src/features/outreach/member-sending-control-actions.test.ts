@@ -89,6 +89,7 @@ describe("Sending Member control actions", () => {
       expect(mocks[method]).toHaveBeenCalledExactlyOnceWith({
         actorAuthUserId: actor.authUserId,
         actorMemberId: actor.id,
+        roleId,
         enrollmentId,
         correlationId: expect.stringMatching(
           /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
@@ -100,6 +101,25 @@ describe("Sending Member control actions", () => {
       expect(mocks.close).toHaveBeenCalledOnce();
     },
   );
+
+  it("binds a crafted Role route identity to the protected enrollment command", async () => {
+    const craftedRoleId = "10000000-0000-4000-8000-000000000099";
+    const posted = form();
+    posted.set("roleId", craftedRoleId);
+    mocks.stopEnrollment.mockResolvedValue({ outcome: "not_found" });
+
+    await expect(
+      stopEnrollmentAction(idleStopEnrollmentActionState, posted),
+    ).resolves.toEqual({ status: "error", code: "not_found" });
+    expect(mocks.stopEnrollment).toHaveBeenCalledExactlyOnceWith({
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      roleId: craftedRoleId,
+      enrollmentId,
+      correlationId: expect.any(String),
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
 
   it.each(["extra", "duplicate", "invalid_uuid", "file"])(
     "refuses %s input before opening the database",

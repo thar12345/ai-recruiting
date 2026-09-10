@@ -215,7 +215,11 @@ mailbox-unusable enrollment and opens an explicit unavailable explanation becaus
 provider continuation from the next unsent step is not proven. SND-17 still owns
 the remaining Role-level Outreach controls.
 
-Protected commands persist exact, mailbox-scoped Stop and Resume intent. Resume
+Protected commands persist exact Role-and-enrollment-bound, mailbox-scoped Stop
+and Resume intent. A crafted Role route cannot authorize or refresh a control
+for another Role. The same full facet carries a persisted whole-Role Not sending
+reason when the global provider is disconnected or every live mailbox is halted;
+the Members page never infers that state from its current page. Resume
 is available only for an enrollment paused by an unusable mailbox and is not
 projected successful until current provider readback settles it. Resume sends is
 mailbox-wide: it clears only the health cause, never campaign, reply, suppression

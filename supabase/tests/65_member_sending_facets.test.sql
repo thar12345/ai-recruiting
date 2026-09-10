@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(113);
+select plan(122);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -11,10 +11,10 @@ select has_function('private','load_role_contact_counts',
   array['uuid','uuid','uuid'],
   'the Role count seam has one exact protected signature');
 select has_function('private','stop_enrollment',
-  array['uuid','uuid','uuid','uuid'],
+  array['uuid','uuid','uuid','uuid','uuid'],
   'Stop has one exact protected command signature');
 select has_function('private','resume_enrollment',
-  array['uuid','uuid','uuid','uuid'],
+  array['uuid','uuid','uuid','uuid','uuid'],
   'Resume has one exact protected command signature');
 select has_function('private','reassign_enrollment',
   array['uuid','uuid','uuid','uuid','boolean','uuid'],
@@ -56,22 +56,22 @@ select ok(not pg_catalog.has_function_privilege('provena_worker',
   'private.load_role_contact_counts(uuid,uuid,uuid)','EXECUTE'),
   'worker and generic service roles cannot load CPL Role counts');
 select ok(pg_catalog.has_function_privilege('provena_web',
-  'private.stop_enrollment(uuid,uuid,uuid,uuid)','EXECUTE'),
+  'private.stop_enrollment(uuid,uuid,uuid,uuid,uuid)','EXECUTE'),
   'the web runtime can request an exact enrollment Stop');
 select ok(not pg_catalog.has_function_privilege('provena_worker',
-  'private.stop_enrollment(uuid,uuid,uuid,uuid)','EXECUTE')
+  'private.stop_enrollment(uuid,uuid,uuid,uuid,uuid)','EXECUTE')
   and not pg_catalog.has_function_privilege('service_role',
-  'private.stop_enrollment(uuid,uuid,uuid,uuid)','EXECUTE'),
+  'private.stop_enrollment(uuid,uuid,uuid,uuid,uuid)','EXECUTE'),
   'worker and generic service roles cannot impersonate a CPL Stop');
 select ok(pg_catalog.has_function_privilege('provena_web',
-  'private.resume_enrollment(uuid,uuid,uuid,uuid)','EXECUTE')
+  'private.resume_enrollment(uuid,uuid,uuid,uuid,uuid)','EXECUTE')
   and pg_catalog.has_function_privilege('provena_web',
   'private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid)','EXECUTE')
   and pg_catalog.has_function_privilege('provena_web',
   'private.resume_mailbox_sends(uuid,uuid,uuid,uuid)','EXECUTE'),
   'the web runtime alone can execute the remaining CPL controls');
 select ok(not pg_catalog.has_function_privilege('provena_worker',
-  'private.resume_enrollment(uuid,uuid,uuid,uuid)','EXECUTE')
+  'private.resume_enrollment(uuid,uuid,uuid,uuid,uuid)','EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker',
   'private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid)','EXECUTE')
   and not pg_catalog.has_function_privilege('provena_worker',
@@ -115,13 +115,15 @@ select is(private.stop_enrollment(
   '65000000-0000-4000-8000-000000000001',
   '65000000-0000-4000-8000-000000000002',
   '65000000-0000-4000-8000-000000000003',
-  '65000000-0000-4000-8000-000000000004')->>'outcome',
+  '65000000-0000-4000-8000-000000000004',
+  '65000000-0000-4000-8000-000000000005')->>'outcome',
   'not_found','an unknown actor pair cannot probe enrollment existence');
 select is(private.resume_enrollment(
   '65000000-0000-4000-8000-000000000001',
   '65000000-0000-4000-8000-000000000002',
   '65000000-0000-4000-8000-000000000003',
-  '65000000-0000-4000-8000-000000000004')->>'outcome',
+  '65000000-0000-4000-8000-000000000004',
+  '65000000-0000-4000-8000-000000000005')->>'outcome',
   'not_found','an unknown actor pair cannot probe Resume eligibility');
 select is(private.reassign_enrollment(
   '65000000-0000-4000-8000-000000000001',
@@ -292,11 +294,25 @@ select ok(not exists(select 1 from m13_health_page_one where sending_inbox_id=pg
 create temporary table m13_results(name text primary key,value jsonb) on commit drop;
 grant select,insert on m13_results to provena_web,provena_worker;
 set local role provena_web;
+insert into m13_results values('stop-wrong-role',private.stop_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(1099),pg_temp.m13(262),pg_temp.m13(300)));
+insert into m13_results values('resume-wrong-role',private.resume_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(1099),pg_temp.m13(262),pg_temp.m13(300)));
 insert into m13_results values('stop-first',private.stop_enrollment(
-  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(262),pg_temp.m13(301)));
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(131),pg_temp.m13(262),pg_temp.m13(301)));
 insert into m13_results values('stop-replay',private.stop_enrollment(
-  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(262),pg_temp.m13(302)));
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(131),pg_temp.m13(262),pg_temp.m13(302)));
 reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='stop-wrong-role'),
+  'not_found','Stop binds the exact Role and enrollment without leaking cross-Role truth');
+select is((select value->>'outcome' from m13_results where name='resume-wrong-role'),
+  'not_found','Resume binds the exact Role and enrollment without leaking cross-Role truth');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(262)),1,
+  'crafted cross-Role controls add no transition before the accepted Stop');
+select is((select count(*)::integer from app.enrollment_holds
+  where sequence_enrollment_id=pg_temp.m13(262) and cause='manual'),1,
+  'crafted cross-Role controls add no hold before the accepted Stop');
 select is((select value->>'outcome' from m13_results where name='stop-first'),
   'stop_requested','Stop creates durable intent for an exact enrollment');
 select is((select value->>'transitionId' from m13_results where name='stop-first'),
@@ -695,20 +711,20 @@ values(pg_temp.m13(264),pg_temp.m13(121),pg_temp.m13(254),
 update app.provider_campaigns set launch_state='queued' where id=pg_temp.m13(192);
 set local role provena_web;
 insert into m13_results values('other-role-not-live',private.resume_enrollment(
-  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(311)));
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(131),pg_temp.m13(264),pg_temp.m13(311)));
 reset role; set local role provena_migrator;
 update app.provider_campaigns set launch_state='live' where id=pg_temp.m13(192);
 update app.provider_connections set status='disconnected',revoked_at=now(),
   last_error_code='provider_unauthorized' where id=pg_temp.m13(141);
 set local role provena_web;
 insert into m13_results values('other-role-provider-revoked',private.resume_enrollment(
-  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(312)));
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(131),pg_temp.m13(264),pg_temp.m13(312)));
 reset role; set local role provena_migrator;
 update app.provider_connections set status='connected',revoked_at=null,
   last_error_code=null,last_health_check_at=now() where id=pg_temp.m13(141);
 set local role provena_web;
 insert into m13_results values('other-role-resume',private.resume_enrollment(
-  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(307)));
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(131),pg_temp.m13(264),pg_temp.m13(307)));
 reset role; set local role provena_migrator;
 select is((select value->>'outcome' from m13_results where name='other-role-not-live'),
   'mailbox_not_releasable','Resume refuses a provider campaign not confirmed live');
@@ -743,7 +759,7 @@ select is((select count(*)::integer from app.enrollment_holds
     and cleared_at is null),1,'a failed Resume restores the exact cleared hold');
 set local role provena_web;
 insert into m13_results values('other-role-retry',private.resume_enrollment(
-  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(309)));
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(131),pg_temp.m13(264),pg_temp.m13(309)));
 reset role; set local role provena_migrator;
 select is((select value->>'outcome' from m13_results where name='other-role-retry'),
   'resume_requested','the restored hold permits an explicit safe retry');
@@ -832,6 +848,32 @@ select is((select value#>>'{members,0,enrollment,mailboxReleasable}' from m13_re
 select is((select value#>>'{members,0,enrollment,repliedOnOtherRoleTitle}' from m13_results
   where name='facet'),'Senior SDR','the facet names the persisted other Role reply');
 
+update app.provider_connections set status='disconnected',
+  last_error_code='provider_unauthorized' where id=pg_temp.m13(141);
+set local role provena_web;
+insert into m13_results values('disconnected-summary',private.load_member_sending_facets(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),'{}'::uuid[]));
+reset role; set local role provena_migrator;
+update app.provider_connections set status='connected',last_error_code=null
+where id=pg_temp.m13(141);
+update app.sending_inboxes set halted_at=now(),halt_reason='bounce_rate',
+  halt_rate=0.03,halt_window_sent_count=100,
+  halt_evidence_hash=pg_catalog.repeat('a',64)
+where sending_domain_id=pg_temp.m13(151) and retired_at is null;
+set local role provena_web;
+insert into m13_results values('halted-summary',private.load_member_sending_facets(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),'{}'::uuid[]));
+reset role; set local role provena_migrator;
+select is((select value#>>'{summary,notSendingReason}' from m13_results
+  where name='disconnected-summary'),'provider_disconnected',
+  'the whole-Role summary persists a disconnected provider independently of page rows');
+select is((select value#>>'{summary,notSendingReason}' from m13_results
+  where name='halted-summary'),'all_mailboxes_halted',
+  'the whole-Role summary persists that every live mailbox is halted');
+update app.sending_inboxes set halted_at=null,halt_reason=null,halt_rate=null,
+  halt_window_sent_count=null,halt_evidence_hash=null
+where sending_domain_id=pg_temp.m13(151) and retired_at is null;
+
 update app.sequence_enrollments set status='stopped',completed_at=now()
 where id=pg_temp.m13(261);
 insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
@@ -853,6 +895,37 @@ select ok((select pg_catalog.jsonb_array_length(value->'members')=0
     and (value#>>'{summary,unmatchedReplyCount}')::integer=0
     from m13_results where name='empty-facet'),
   'an empty page still returns the complete Role-scoped summary');
+
+update app.campaign_memberships set status='blocked',blocked_reason='suppressed'
+where id=pg_temp.m13(251);
+update app.sequence_enrollments set status='suppressed',completed_at=now()
+where id=pg_temp.m13(266);
+set local role provena_web;
+insert into m13_results values('suppressed-facet',private.load_member_sending_facets(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),array[pg_temp.m13(251)]));
+reset role; set local role provena_migrator;
+update app.campaign_memberships set blocked_reason='lead_rejected'
+where id=pg_temp.m13(251);
+set local role provena_web;
+insert into m13_results values('lead-rejected-facet',private.load_member_sending_facets(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),array[pg_temp.m13(251)]));
+reset role; set local role provena_migrator;
+update app.campaign_memberships set blocked_reason='email_bounced',
+  selected_contact_method_id=null where id=pg_temp.m13(251);
+update app.sequence_enrollments set status='bounced' where id=pg_temp.m13(266);
+set local role provena_web;
+insert into m13_results values('bounced-facet',private.load_member_sending_facets(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),array[pg_temp.m13(251)]));
+reset role; set local role provena_migrator;
+select is((select value#>'{members,0,summary}' from m13_results
+  where name='suppressed-facet'),'null'::jsonb,
+  'a real suppressed membership leaves Publish blocked truth authoritative');
+select is((select value#>'{members,0,summary}' from m13_results
+  where name='lead-rejected-facet'),'null'::jsonb,
+  'a real lead-rejected membership leaves Publish blocked truth authoritative');
+select is((select value#>'{members,0,summary}' from m13_results
+  where name='bounced-facet'),'null'::jsonb,
+  'a real hard bounce leaves Publish bounced truth authoritative');
 update app.members set status='revoked',revoked_at=now()
 where id=pg_temp.m13(111);
 set local role provena_web;

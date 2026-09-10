@@ -7,6 +7,7 @@ import {
   memberFixture,
   membersNow,
   membersSnapshot,
+  sendingEnrollmentFixture,
   sendingFacetRowFixture,
   sendingFacetsFixture,
 } from "@/test/members-fixture";
@@ -252,6 +253,73 @@ describe("persisted Members projection", () => {
         },
       ],
     });
+  });
+
+  it.each([
+    ["suppressed", "blocked", "suppressed"],
+    ["send_check_blocked", "blocked", "active"],
+    ["email_bounced", "bounced", "bounced"],
+  ] as const)(
+    "keeps Publish's %s truth dominant over a real M13 enrollment",
+    (blockedReason, bucket, enrollmentState) => {
+      const row = memberFixture(1, {
+        status: "blocked",
+        blockedReason,
+      });
+      const facetRow = sendingFacetRowFixture(row.membershipId, {
+        baseStatus: row.status,
+        summary: null,
+        enrollment: sendingEnrollmentFixture({
+          state: { kind: "known", value: enrollmentState },
+        }),
+      });
+      const sending = sendingFacetsFixture([facetRow]);
+      const original = membersSnapshot([row], {
+        sending: { kind: "available", value: sending },
+      });
+      const view = toMembersView(
+        {
+          ...original,
+          base: { ...original.base, campaignStatus: "launched" },
+        },
+        unavailablePool,
+        membersNow,
+        null,
+        sending,
+      );
+      expect(view.rows[0]?.bucket).toBe(bucket);
+      expect(view.totals).toContainEqual({ bucket, count: 1 });
+      if (bucket === "blocked" || bucket === "bounced")
+        expect(view.rows[0]?.sending).toEqual({ kind: "unavailable" });
+    },
+  );
+
+  it("carries the persisted whole-Role Not sending reason without page inference", () => {
+    const original = membersSnapshot([], {
+      sending: {
+        kind: "available",
+        value: sendingFacetsFixture([], {
+          summary: {
+            unmatchedReplyCount: 0,
+            pendingAttributionCount: 0,
+            pendingHandoffCount: 0,
+            identityConflictCount: 0,
+            notSendingReason: "all_mailboxes_halted",
+          },
+        }),
+      },
+    });
+    const sending =
+      original.sending.kind === "available" ? original.sending.value : null;
+    expect(
+      toMembersView(
+        { ...original, base: { ...original.base, campaignStatus: "launched" } },
+        unavailablePool,
+        membersNow,
+        null,
+        sending as never,
+      ).notSendingReason,
+    ).toBe("all_mailboxes_halted");
   });
 
   it("uses a matching sibling summary but does not invent its detailed reason or action", () => {

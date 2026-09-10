@@ -53,6 +53,7 @@ export async function stopEnrollmentAction(
     result = await database.stopEnrollment({
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
+      roleId: input.roleId,
       enrollmentId: input.enrollmentId,
       correlationId: randomUUID(),
     });
@@ -92,6 +93,7 @@ export async function resumeEnrollmentAction(
     result = await database.resumeEnrollment({
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
+      roleId: input.roleId,
       enrollmentId: input.enrollmentId,
       correlationId: randomUUID(),
     });

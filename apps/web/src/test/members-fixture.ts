@@ -226,6 +226,7 @@ export function sendingFacetsFixture(
       pendingAttributionCount: 0,
       pendingHandoffCount: 0,
       identityConflictCount: 0,
+      notSendingReason: null,
     },
     ...overrides,
   };

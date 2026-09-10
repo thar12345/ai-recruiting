@@ -764,8 +764,8 @@ async function main(): Promise<void> {
       [ids.connection],
     );
     const racedResume = webA.query<{ outcome: string }>(
-      `select private.resume_enrollment($1,$2,$3,$4)->>'outcome' outcome`,
-      [ids.member, ids.auth, healthEnrollment, randomUUID()],
+      `select private.resume_enrollment($1,$2,$3,$4,$5)->>'outcome' outcome`,
+      [ids.member, ids.auth, ids.roleB, healthEnrollment, randomUUID()],
     );
     const blockedResume = expectBlocked(
       racedResume,
@@ -797,8 +797,8 @@ async function main(): Promise<void> {
       transitionId: string;
     }>(
       `select result->>'outcome' as outcome,result->>'transitionId' as "transitionId"
-       from (select private.resume_enrollment($1,$2,$3,$4) result) invoked`,
-      [ids.member, ids.auth, healthEnrollment, randomUUID()],
+       from (select private.resume_enrollment($1,$2,$3,$4,$5) result) invoked`,
+      [ids.member, ids.auth, ids.roleB, healthEnrollment, randomUUID()],
     );
     assert.equal(resumeBeforeHealth.rows[0]?.outcome, "resume_requested");
     const firstHealthTransition = resumeBeforeHealth.rows[0]?.transitionId;
@@ -897,8 +897,8 @@ async function main(): Promise<void> {
       transitionId: string;
     }>(
       `select result->>'outcome' outcome,result->>'transitionId' as "transitionId"
-       from (select private.resume_enrollment($1,$2,$3,$4) result) invoked`,
-      [ids.member, ids.auth, healthEnrollment, randomUUID()],
+       from (select private.resume_enrollment($1,$2,$3,$4,$5) result) invoked`,
+      [ids.member, ids.auth, ids.roleB, healthEnrollment, randomUUID()],
     );
     assert.equal(releaseResume.rows[0]?.outcome, "resume_requested");
     const healthTransition = releaseResume.rows[0]?.transitionId;

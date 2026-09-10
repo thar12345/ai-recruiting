@@ -199,6 +199,7 @@ describe("Publish's read of the Sending facet", () => {
         pendingAttributionCount: 0,
         pendingHandoffCount: 0,
         identityConflictCount: 0,
+        notSendingReason: null,
       },
     });
     mocks.loadCampaignMembersSnapshot.mockResolvedValue({

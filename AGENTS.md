@@ -110,7 +110,7 @@ only for an exact mailbox-unusable enrollment and opens an explicit unavailable
 explanation because next-unsent-step continuation is not proven. SND-17 still
 owns the remaining Role-level Outreach controls.
 
-An active Member can request an exact enrollment Stop or resume an enrollment
+An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
 lead-control intent and wait for provider readback rather than projecting success
 from request acceptance. A mailbox-health Resume sends request clears only the

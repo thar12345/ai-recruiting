@@ -187,4 +187,29 @@ describe("PUB-11 Sending row binding", () => {
     );
     expect(within(row).queryByRole("button")).toBeNull();
   });
+
+  it("fails closed for an unsupported latest control without leaking its raw code", () => {
+    renderWithIntl(
+      <MembersTable
+        view={view(
+          sendingEnrollmentFixture({
+            latestControl: {
+              transitionId: "00000000-0000-4000-8000-000000000099",
+              kind: { kind: "unknown", raw: "halt" },
+              cause: { kind: "known", value: "mailbox_health" },
+              state: { kind: "known", value: "pending" },
+              failureCode: null,
+              createdAt: "2026-09-10T10:00:00.000Z",
+              settledAt: null,
+              actorDisplayName: null,
+            },
+          }),
+        )}
+      />,
+    );
+    const row = screen.getByRole("row", { name: /Synthetic candidate 1/u });
+    expect(row).toHaveTextContent("Sending details unavailable");
+    expect(row).not.toHaveTextContent("halt");
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
 });

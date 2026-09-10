@@ -15,6 +15,7 @@ const id = (n: number) =>
 const command = {
   actorMemberId: id(1),
   actorAuthUserId: id(2),
+  roleId: id(5),
   enrollmentId: id(3),
   correlationId: id(4),
 };
@@ -27,6 +28,9 @@ describe("protected Stop enrollment contract", () => {
     ).toBeNull();
     expect(
       parseStopEnrollmentCommand({ ...command, enrollmentId: "bad" }),
+    ).toBeNull();
+    expect(
+      parseStopEnrollmentCommand({ ...command, roleId: "bad" }),
     ).toBeNull();
   });
 
@@ -54,7 +58,10 @@ describe("protected Stop enrollment contract", () => {
     expect(parseResumeEnrollmentResult({ outcome: "resumed" })).toBeNull();
     expect(
       parseReassignEnrollmentCommand({
-        ...command,
+        actorMemberId: command.actorMemberId,
+        actorAuthUserId: command.actorAuthUserId,
+        enrollmentId: command.enrollmentId,
+        correlationId: command.correlationId,
         targetInboxId: id(6),
         acknowledged: true,
       }),

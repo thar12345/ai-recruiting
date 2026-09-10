@@ -129,6 +129,8 @@ export type MembersView = Readonly<{
   rows: readonly MemberView[];
   enrichmentAvailable: boolean;
   sendingAvailable: boolean;
+  /** Whole-Role persisted Sending reason; never inferred from this page. */
+  notSendingReason: "all_mailboxes_halted" | "provider_disconnected" | null;
   unmatchedReplies: number | null;
   /** Whole-campaign protected operand; never derived from a visible page. */
   unexportedLinkedinOnlyCount: number;
@@ -204,6 +206,13 @@ export function toMembersView(
             findingMinutes,
           )
         : null;
+    const sendingView =
+      !preLaunch &&
+      sendingReadable &&
+      sendingRow !== undefined &&
+      !["blocked", "bounced"].includes(projection.bucket)
+        ? projectSendingMember(sendingRow)
+        : ({ kind: "unavailable" } as const);
     return {
       id: row.membershipId,
       fullName: row.fullName,
@@ -219,7 +228,9 @@ export function toMembersView(
           : "enrichment"
         : !preLaunch &&
             ["email_eligible", "enrolled", "completed"].includes(row.status)
-          ? sendingReadable && sendingRow !== undefined
+          ? sendingReadable &&
+            sendingRow !== undefined &&
+            sendingView.kind !== "unavailable"
             ? null
             : "sending"
           : null,
@@ -234,10 +245,7 @@ export function toMembersView(
           : null,
       exportId: row.exportId,
       exportedAt: row.exportedAt?.toISOString() ?? null,
-      sending:
-        !preLaunch && sendingReadable && sendingRow !== undefined
-          ? projectSendingMember(sendingRow)
-          : { kind: "unavailable" },
+      sending: sendingView,
     };
   });
   const summary: MembersSummary = base.roleArchived
@@ -291,6 +299,10 @@ export function toMembersView(
     rows,
     enrichmentAvailable: enrichmentReadable,
     sendingAvailable: sendingReadable,
+    notSendingReason:
+      sendingReadable && sendingFacet !== null
+        ? sendingFacet.summary.notSendingReason
+        : null,
     unmatchedReplies:
       sendingReadable && sendingFacet !== null
         ? sendingFacet.summary.unmatchedReplyCount

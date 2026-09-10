@@ -295,7 +295,8 @@ its reason/selection constraints; every blocked reason has one typed meaning.
 **Depends on:** PUB-01; exclusive M1 DDL/catalogue/fixture lease.
 
 **Base branch/PR:** PUB-01 or the recorded integration tip containing it.
-**Base SHA:** `58c96eb083b6b7750080184ccb0f2f0aadeefd12`.
+**Base SHA:** `c8caeee4003eb0e53da458661257d749bc744648` (recorded
+PUB-02 assignment base; merged outcome `a14ed0b0845ab9aadccbefc8fa23ca8c9ae11af4`).
 
 **Owned paths and resources:** M1 migration and pgTAP 37; membership domain
 mirror; `schema.prisma` projection and required catalogue/classification/revision
@@ -712,7 +713,8 @@ reply availability from the one full M13 facet, without implementing sending.
 contracts. M9/M11 replacements must preserve Publish M3/M1/M2 assertions.
 
 **Base branch/PR:** Recorded tip through M13 and accepted Sending contracts.
-**Base SHA:** Record at assignment.
+**Base SHA:** `58c96eb083b6b7750080184ccb0f2f0aadeefd12` (accepted SND-16
+handoff; PUB-11 implementation commit `c349e6a5a705ae4eb52c5d91fdd995e3d1cdb4c2`).
 
 **Owned paths and resources:** Publish's Sending facet binding, Members status/
 summary/table composition and sibling component slots. Sending owns `sending-*`

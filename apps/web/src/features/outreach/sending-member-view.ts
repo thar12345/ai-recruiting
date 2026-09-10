@@ -138,6 +138,17 @@ function hasOpenControl(row: SendingMemberFacetRow): boolean {
   );
 }
 
+function hasUnsupportedControl(row: SendingMemberFacetRow): boolean {
+  const control = row.enrollment?.latestControl;
+  return (
+    control !== null &&
+    control !== undefined &&
+    (control.kind.kind !== "known" ||
+      control.cause.kind !== "known" ||
+      control.state.kind !== "known")
+  );
+}
+
 /**
  * Project the reviewed M13 DTO without deriving provider facts or dates. The
  * database-selected current/successor enrollment is already authoritative;
@@ -161,6 +172,11 @@ export function projectSendingMember(
     };
   }
 
+  // M13 intentionally preserves future transition values. Publish cannot
+  // interpret a provider-level halt or any other future control as a Member
+  // action, and must not leak its raw persistence code into product copy.
+  if (hasUnsupportedControl(row)) return { kind: "unavailable" };
+
   const enrollment = row.enrollment;
   if (enrollment.state.kind === "unknown") {
     return {
@@ -177,26 +193,7 @@ export function projectSendingMember(
     control.kind.value === "stop"
   )
     return { ...facts(row, noActions)!, kind: "stopping" };
-  if (
-    hasOpenControl(row) &&
-    control?.kind.kind === "known" &&
-    control.kind.value === "resume"
-  )
-    return { ...facts(row, noActions)!, kind: "resuming" };
 
-  if (state === "pending") {
-    return {
-      ...facts(row, noActions)!,
-      kind: "starting",
-      detail: enrollment.identityConflict
-        ? "operator"
-        : enrollment.pendingAttribution || hasOpenControl(row)
-          ? "provider_checking"
-          : null,
-    };
-  }
-  if (state === "stopping")
-    return { ...facts(row, noActions)!, kind: "stopping" };
   if (state === "replied") {
     const handoff = enrollment.reply?.handoffState;
     return {
@@ -238,6 +235,25 @@ export function projectSendingMember(
       campaignPaused: true,
     };
   }
+  if (
+    hasOpenControl(row) &&
+    control?.kind.kind === "known" &&
+    control.kind.value === "resume"
+  )
+    return { ...facts(row, noActions)!, kind: "resuming" };
+  if (state === "pending") {
+    return {
+      ...facts(row, noActions)!,
+      kind: "starting",
+      detail: enrollment.identityConflict
+        ? "operator"
+        : enrollment.pendingAttribution || hasOpenControl(row)
+          ? "provider_checking"
+          : null,
+    };
+  }
+  if (state === "stopping")
+    return { ...facts(row, noActions)!, kind: "stopping" };
   if (state === "active") {
     return {
       ...facts(row, {

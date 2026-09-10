@@ -2091,6 +2091,10 @@
         "noMembers": "No candidates have been published into this campaign.",
         "enrichmentUnavailable": "Enrichment details could not be loaded. Stored membership states remain visible; no failure or retry is inferred.",
         "sendingUnavailable": "Sending details could not be loaded. Sequence progress and reply outcomes are unavailable.",
+        "notSending": {
+          "all_mailboxes_halted": "Not sending — every mailbox on this Role is paused.",
+          "provider_disconnected": "Not sending — the Instantly connection is disconnected."
+        },
         "unmatchedReplies": "{count, plural, one {# email reply awaits a match.} other {# email replies await a match.}} Reply matching is not available here yet.",
         "publish": {
           "open": "Publish candidates",

@@ -24,6 +24,20 @@ const hold = (index: number, cause: string) => ({
   appliedAt: "2026-09-10T10:00:00.000Z",
 });
 
+const control = (kind: "stop" | "resume" | "halt", state = "pending") => ({
+  transitionId: "00000000-0000-4000-8000-000000000099",
+  kind:
+    kind === "halt"
+      ? ({ kind: "unknown", raw: kind } as const)
+      : ({ kind: "known", value: kind } as const),
+  cause: { kind: "known", value: "manual" } as const,
+  state: { kind: "known", value: state } as never,
+  failureCode: null,
+  createdAt: "2026-09-10T10:00:00.000Z",
+  settledAt: null,
+  actorDisplayName: null,
+});
+
 describe("Sending member row projection", () => {
   it.each([
     [
@@ -92,6 +106,47 @@ describe("Sending member row projection", () => {
       campaignPaused: true,
       actions: { stop: false, resume: null, reassignUnavailable: false },
     });
+  });
+
+  it("lets campaign pause dominate pending Resume while an explicit pending Stop remains visible", () => {
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          campaignPaused: true,
+          enrollment: sendingEnrollmentFixture({
+            campaignPaused: true,
+            latestControl: control("resume"),
+          }),
+        }),
+      ),
+    ).toMatchObject({
+      kind: "in_sequence",
+      campaignPaused: true,
+      actions: { stop: false, resume: null, reassignUnavailable: false },
+    });
+    expect(
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          campaignPaused: true,
+          enrollment: sendingEnrollmentFixture({
+            campaignPaused: true,
+            latestControl: control("stop"),
+          }),
+        }),
+      ),
+    ).toMatchObject({ kind: "stopping" });
+  });
+
+  it("fails closed for a real halt or any unsupported latest control without leaking its raw code", () => {
+    const projected = projectSendingMember(
+      sendingFacetRowFixture(undefined, {
+        enrollment: sendingEnrollmentFixture({
+          latestControl: control("halt"),
+        }),
+      }),
+    );
+    expect(projected).toEqual({ kind: "unavailable" });
+    expect(JSON.stringify(projected)).not.toContain("halt");
   });
 
   it("offers eligible mailbox recovery, but preserves and fences multiple holds", () => {

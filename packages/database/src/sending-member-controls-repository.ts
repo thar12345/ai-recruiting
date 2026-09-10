@@ -24,7 +24,8 @@ export function createStopEnrollmentRepository(
       try {
         const rows = await execute`select private.stop_enrollment(
           ${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,
-          ${command.enrollmentId}::uuid,${command.correlationId}::uuid
+          ${command.roleId}::uuid,${command.enrollmentId}::uuid,
+          ${command.correlationId}::uuid
         ) as result`;
         if (!Array.isArray(rows) || rows.length !== 1)
           return { outcome: "unavailable" };
@@ -57,7 +58,8 @@ export function createResumeEnrollmentRepository(
       try {
         const rows = await execute`select private.resume_enrollment(
           ${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,
-          ${command.enrollmentId}::uuid,${command.correlationId}::uuid
+          ${command.roleId}::uuid,${command.enrollmentId}::uuid,
+          ${command.correlationId}::uuid
         ) as result`;
         const row: unknown =
           Array.isArray(rows) && rows.length === 1 ? rows[0] : null;

@@ -100,6 +100,7 @@ export type SendingMemberFacets = CampaignMemberSendingFacetRead &
       pendingAttributionCount: number;
       pendingHandoffCount: number;
       identityConflictCount: number;
+      notSendingReason: "all_mailboxes_halted" | "provider_disconnected" | null;
     }>;
   }>;
 export type SendingMemberFacetsQuery = CampaignMembersFacetQuery &
@@ -525,12 +526,16 @@ export function parseSendingMemberFacets(
       "pendingAttributionCount",
       "pendingHandoffCount",
       "identityConflictCount",
+      "notSendingReason",
     ]) ||
     (summary.unmatchedReplyCount !== null &&
       !natural(summary.unmatchedReplyCount)) ||
     !natural(summary.pendingAttributionCount) ||
     !natural(summary.pendingHandoffCount) ||
-    !natural(summary.identityConflictCount)
+    !natural(summary.identityConflictCount) ||
+    ![null, "all_mailboxes_halted", "provider_disconnected"].includes(
+      summary.notSendingReason as string | null,
+    )
   )
     return null;
   return Object.freeze({
@@ -546,6 +551,8 @@ export function parseSendingMemberFacets(
       pendingAttributionCount: summary.pendingAttributionCount,
       pendingHandoffCount: summary.pendingHandoffCount,
       identityConflictCount: summary.identityConflictCount,
+      notSendingReason: summary.notSendingReason as
+        "all_mailboxes_halted" | "provider_disconnected" | null,
     }),
   });
 }

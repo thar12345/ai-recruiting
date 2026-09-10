@@ -13,6 +13,7 @@ const id = (n: number) =>
 const command = {
   actorMemberId: id(1),
   actorAuthUserId: id(2),
+  roleId: id(9),
   enrollmentId: id(3),
   correlationId: id(4),
 };
@@ -37,6 +38,7 @@ describe("Stop enrollment repository", () => {
     expect(vi.mocked(execute).mock.calls[0]?.slice(1)).toEqual([
       id(1),
       id(2),
+      id(9),
       id(3),
       id(4),
     ]);
@@ -74,6 +76,7 @@ describe("remaining protected Sending commands", () => {
     expect(vi.mocked(execute).mock.calls[0]?.slice(1)).toEqual([
       id(1),
       id(2),
+      id(9),
       id(3),
       id(4),
     ]);
@@ -87,7 +90,10 @@ describe("remaining protected Sending commands", () => {
     ]);
     await expect(
       createReassignEnrollmentRepository(execute).reassignEnrollment({
-        ...command,
+        actorMemberId: command.actorMemberId,
+        actorAuthUserId: command.actorAuthUserId,
+        enrollmentId: command.enrollmentId,
+        correlationId: command.correlationId,
         targetInboxId: id(6),
         acknowledged: true,
       }),

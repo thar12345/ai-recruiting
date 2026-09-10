@@ -694,6 +694,7 @@ declare
   pending_attribution_count integer;
   pending_handoff_count integer;
   identity_conflict_count integer;
+  not_sending_reason text;
 begin
   if p_actor_member_id is null or p_actor_auth_user_id is null
     or p_campaign_id is null or p_page_membership_ids is null
@@ -977,6 +978,28 @@ begin
   join app.messages as message on message.id=handoff.message_id
   where message.role_id=role_id_value and handoff.state<>'accepted';
 
+  -- Whole-Role stop truth must not be inferred from the requested page. A
+  -- disconnected/revoked global connection dominates a Role whose own live
+  -- mailboxes are all halted.
+  if exists(select 1 from app.provider_connections connection
+    where connection.provider='instantly' and connection.scope_type='global'
+      and connection.scope_key='global' and connection.company_id is null
+      and (connection.status in ('disconnected','revoked')
+        or connection.revoked_at is not null)) then
+    not_sending_reason:='provider_disconnected';
+  elsif exists(select 1 from app.sending_domains domain
+      join app.sending_inboxes inbox on inbox.sending_domain_id=domain.id
+      where domain.role_id=role_id_value and domain.retired_at is null
+        and inbox.retired_at is null)
+    and not exists(select 1 from app.sending_domains domain
+      join app.sending_inboxes inbox on inbox.sending_domain_id=domain.id
+      where domain.role_id=role_id_value and domain.retired_at is null
+        and inbox.retired_at is null and inbox.halted_at is null) then
+    not_sending_reason:='all_mailboxes_halted';
+  else
+    not_sending_reason:=null;
+  end if;
+
   return pg_catalog.jsonb_build_object(
     'outcome','loaded','schemaVersion',1,
     'companyId',company_id_value,'roleId',role_id_value,
@@ -987,7 +1010,8 @@ begin
       'unmatchedReplyCount',unmatched_count,
       'pendingAttributionCount',pending_attribution_count,
       'pendingHandoffCount',pending_handoff_count,
-      'identityConflictCount',identity_conflict_count));
+      'identityConflictCount',identity_conflict_count,
+      'notSendingReason',not_sending_reason));
 end
 $function$;
 
@@ -1028,8 +1052,8 @@ $function$;
 -- exact enrollment is locked, an existing Stop replays, and an already-
 -- dispatched Resume is not guessed safe to supersede.
 create function private.stop_enrollment(
-  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_enrollment_id uuid,
-  p_correlation_id uuid
+  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_role_id uuid,
+  p_enrollment_id uuid,p_correlation_id uuid
 )
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare
@@ -1047,7 +1071,7 @@ begin
       and actor.status='active'::app.member_status) then
     return pg_catalog.jsonb_build_object('outcome','not_found');
   end if;
-  if p_enrollment_id is null or p_correlation_id is null then
+  if p_role_id is null or p_enrollment_id is null or p_correlation_id is null then
     return pg_catalog.jsonb_build_object('outcome','not_found');
   end if;
 
@@ -1077,6 +1101,9 @@ begin
   join app.campaigns campaign on campaign.id=membership.campaign_id
   where enrollment.id=p_enrollment_id for update of enrollment;
   if enrollment_row.id is null then
+    return pg_catalog.jsonb_build_object('outcome','not_found');
+  end if;
+  if enrollment_row.role_id<>p_role_id then
     return pg_catalog.jsonb_build_object('outcome','not_found');
   end if;
   if enrollment_row.status not in ('pending','active','stopping','paused')
@@ -1149,8 +1176,8 @@ end
 $function$;
 
 create function private.resume_enrollment(
-  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_enrollment_id uuid,
-  p_correlation_id uuid
+  p_actor_member_id uuid,p_actor_auth_user_id uuid,p_role_id uuid,
+  p_enrollment_id uuid,p_correlation_id uuid
 )
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare enrollment_row record; inbox_row app.sending_inboxes%rowtype;
@@ -1163,7 +1190,7 @@ begin
   if not exists(select 1 from app.members actor where actor.id=p_actor_member_id
     and actor.auth_user_id=p_actor_auth_user_id
     and actor.status='active'::app.member_status)
-    or p_enrollment_id is null or p_correlation_id is null then
+    or p_role_id is null or p_enrollment_id is null or p_correlation_id is null then
     return pg_catalog.jsonb_build_object('outcome','not_found');
   end if;
   select membership.campaign_id,enrollment.sending_inbox_id
@@ -1192,6 +1219,9 @@ begin
     on membership.id=enrollment.campaign_membership_id
   where enrollment.id=p_enrollment_id for update of enrollment;
   if enrollment_row.id is null then return pg_catalog.jsonb_build_object('outcome','not_found'); end if;
+  if campaign_row.role_id<>p_role_id then
+    return pg_catalog.jsonb_build_object('outcome','not_found');
+  end if;
   if enrollment_row.status<>'paused' or exists(select 1 from app.sequence_enrollments
     where reassigned_from_enrollment_id=enrollment_row.id) then
     return pg_catalog.jsonb_build_object('outcome','not_paused');
@@ -1636,8 +1666,8 @@ $function$;
 revoke all privileges on function
   private.load_member_sending_facets(uuid,uuid,uuid,uuid[]),
   private.load_role_contact_counts(uuid,uuid,uuid),
-  private.stop_enrollment(uuid,uuid,uuid,uuid),
-  private.resume_enrollment(uuid,uuid,uuid,uuid),
+  private.stop_enrollment(uuid,uuid,uuid,uuid,uuid),
+  private.resume_enrollment(uuid,uuid,uuid,uuid,uuid),
   private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
   private.resume_mailbox_sends(uuid,uuid,uuid,uuid),
   private.resume_campaign(uuid,uuid,uuid,bigint,uuid,jsonb,uuid),
@@ -1670,8 +1700,8 @@ from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,
 grant execute on function
   private.load_member_sending_facets(uuid,uuid,uuid,uuid[]),
   private.load_role_contact_counts(uuid,uuid,uuid),
-  private.stop_enrollment(uuid,uuid,uuid,uuid),
-  private.resume_enrollment(uuid,uuid,uuid,uuid),
+  private.stop_enrollment(uuid,uuid,uuid,uuid,uuid),
+  private.resume_enrollment(uuid,uuid,uuid,uuid,uuid),
   private.reassign_enrollment(uuid,uuid,uuid,uuid,boolean,uuid),
   private.resume_mailbox_sends(uuid,uuid,uuid,uuid),
   private.resume_campaign(uuid,uuid,uuid,bigint,uuid,jsonb,uuid),

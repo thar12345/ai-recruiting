@@ -81,6 +81,7 @@ const facet = {
     pendingAttributionCount: 1,
     pendingHandoffCount: 1,
     identityConflictCount: 0,
+    notSendingReason: null,
   },
 };
 
@@ -130,6 +131,18 @@ describe("Sending member facet boundary", () => {
     });
     expect(Object.isFrozen(parsed)).toBe(true);
   });
+
+  it.each(["all_mailboxes_halted", "provider_disconnected"] as const)(
+    "parses the persisted whole-Role Not sending reason %s",
+    (notSendingReason) => {
+      expect(
+        parseSendingMemberFacets(
+          { ...facet, summary: { ...facet.summary, notSendingReason } },
+          query,
+        )?.summary.notSendingReason,
+      ).toBe(notSendingReason);
+    },
+  );
 
   it("preserves future stored states as explicit unknowns", () => {
     const future = structuredClone(facet);
@@ -181,6 +194,10 @@ describe("Sending member facet boundary", () => {
     {
       ...facet,
       members: [facet.members[0], facet.members[0]],
+    },
+    {
+      ...facet,
+      summary: { ...facet.summary, notSendingReason: "page_inferred" },
     },
     {
       ...facet,
