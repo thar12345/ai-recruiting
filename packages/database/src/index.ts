@@ -1,6 +1,11 @@
 import "server-only";
 
 export {
+  createCampaignSendingStateRepository,
+  type CampaignSendingStateQueryExecutor,
+} from "./campaign-sending-state-repository.ts";
+
+export {
   createCompanyBrainEditRepository,
   type CompanyBrainEditQueryExecutor,
 } from "./company-brain-edit-repository.ts";

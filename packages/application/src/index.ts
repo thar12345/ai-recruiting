@@ -1319,3 +1319,4 @@ export {
   type PreparedSendingDayControl,
   type EnsureSendingDayAuthorizationResult,
 } from "./sending-day-authorization.ts";
+export * from "./campaign-sending-state.ts";

@@ -17,6 +17,7 @@ import type {
   CampaignCopyDraftPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
+  CampaignSendingStatePort,
   PublishCampaignMembersPort,
   ReadyPoolPort,
   PublicationBatchDismissalPort,
@@ -111,6 +112,7 @@ import {
   createCampaignCopyDraftStateRepository,
 } from "./campaign-copy-draft-repository.ts";
 import { createCampaignReviewRepository } from "./campaign-review-repository.ts";
+import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -243,6 +245,7 @@ export interface Database
     CampaignCopyDraftPort,
     CampaignCopyDraftStatePort,
     CampaignReviewPort,
+    CampaignSendingStatePort,
     PublishCampaignMembersPort,
     ReadyPoolPort,
     PublicationBatchDismissalPort,
@@ -515,6 +518,9 @@ export function createDatabase(
   const campaignReview = createCampaignReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+  );
+  const campaignSendingState = createCampaignSendingStateRepository(
+    executeMemberAccessQuery,
   );
   const outreachSending = createOutreachSendingRepository(
     executeMemberAccessQuery,
@@ -2098,6 +2104,14 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingConnection.loadSendingConnectionSummary(...arguments_);
+    },
+    loadCampaignSendingState: async (
+      ...arguments_: Parameters<
+        CampaignSendingStatePort["loadCampaignSendingState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return campaignSendingState.loadCampaignSendingState(...arguments_);
     },
     loadMailboxSendingBlock: async (
       ...arguments_: Parameters<
