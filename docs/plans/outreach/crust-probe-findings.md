@@ -30,3 +30,28 @@ Report (redacted): scratchpad `crust-probe-report.json`. Phase B (one enrich cal
   account; ask for the status vocabulary, verifier TTL, per-miss billing, and data-rights terms
   in writing (Enrichment §7 checklist).
 - Then re-run Phase A (expect `enabled` + rpm) and Phase B once with an operator-chosen URL.
+
+## Contact Enrich observation (2026-09-10, operator-approved, one owned profile)
+
+The earlier disabled result above remains the historical 2026-09-06 account
+state. After the provider entitlement changed, the operator authorized one
+bounded contact request against their own profile. No provider retry, hosted
+database write or product batch ran.
+
+- `POST /person/contact/enrich` returned HTTP 200 for the selected account.
+- The requested and returned profile associated exactly; the response contained
+  one match with confidence `1`.
+- The one personal-email entry carried the status `deliverable`.
+- The requested projection returned no business-email or phone arrays.
+- `X-Credits-Used` reported `2`.
+- Rate headers reported limit `15`, remaining `14` and reset `60` seconds.
+- The request-ID header was present; its value was not retained.
+
+The canonical checked artifact is the
+[sanitized observed projection](../../../packages/integrations/test/fixtures/crust/observed/2026-09-10-contact-enrich.json).
+It contains only a fixed synthetic profile and `example.test` address. This
+single observation closes endpoint entitlement and the successful response-shape
+question for the selected account. It does not establish verifier freshness,
+miss billing, URL-variant behavior, cohort precision/fill, reusable-data rights,
+or a durable pre-dispatch price ceiling. A new paid call still requires new
+authorization.

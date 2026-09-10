@@ -21,6 +21,10 @@ export type CrustProbeFixture = Readonly<{
   schemaVersion: 1;
   kind: "sanitized_projection";
   request: Readonly<{ profileUrl: string }>;
+  responseMetadata: Readonly<{
+    /** Allowlisted names only; response values and request identifiers are discarded. */
+    headerNames: readonly string[];
+  }>;
   response: readonly Readonly<{
     matched_on: string;
     match_type: "professional_network_profile_url";
@@ -134,6 +138,7 @@ export function summarizeCrustProbeResponse(
       schemaVersion: 1,
       kind: "sanitized_projection",
       request: { profileUrl: replacementUrl },
+      responseMetadata: { headerNames },
       response: [
         {
           matched_on: replacementUrl,

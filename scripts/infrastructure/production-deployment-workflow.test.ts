@@ -409,6 +409,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "CRUSTDATA_API_KEY",
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
     "INNGEST_SIGNING_KEY",
@@ -442,6 +443,10 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.match(
     deployment,
     /OPENAI_API_KEY: \$\{\{ secrets[.]OPENAI_API_KEY \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,
   );
   assert.match(
     deployment,
@@ -649,6 +654,10 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   );
   assert.match(preflight, /parseWebServerEnv/u);
   assert.match(preflight, /parseWorkflowsEnv/u);
+  assert.match(
+    preflight,
+    /CRUSTDATA_API_KEY: \$\{\{ secrets[.]CRUSTDATA_API_KEY \}\}/u,
+  );
   assert.match(
     preflight,
     /A4_STRATEGY_GENERATION_AI_ENABLED: \$\{\{ vars[.]A4_STRATEGY_GENERATION_AI_ENABLED \}\}/u,

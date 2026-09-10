@@ -23,14 +23,17 @@ The product rules remain signed off as above. Technical clarifications on
 implementable. The owner subsequently accepted the [revision-4 architecture](./architecture.md)
 as the delivery-planning baseline; provider proof remains a separate gate.
 
-Nothing described here is built. The default-deny baseline has the relational
-objects but no enrichment workflow. There is an unused generic enrichment port
-and test fake, and the existing operator spike script; no production Crust
-contact adapter or enrichment writer is wired. The dated
-[Phase A probe](../outreach/crust-probe-findings.md) observed disabled contact
-entitlement and the presence of a per-address `status` field on 2026-09-06.
-Phase B has not run. Other provider claims are Documented, not observed; §7
-keeps the remaining checks explicit.
+The provider-free vertical slice described here is implemented: Publish creates
+durable enrichment work, the workflows runtime composes the strict Crust adapter
+when its workflows-only key is present, and persisted progress is visible in the
+product. Local and CI acceptance use injected synthetic responses. The dated
+[Crust probe](../outreach/crust-probe-findings.md) preserves the disabled contact
+entitlement observed on 2026-09-06 and records one operator-authorized successful
+Phase B call on 2026-09-10. That call proved selected-account entitlement, one
+successful response shape and retrospective billing/rate metadata. No hosted
+credential is set by the repository; the durable pre-dispatch billing bound,
+credential rotation, hosted activation, representative cohort and live product
+acceptance remain explicit release gates in §7.
 
 Vocabulary follows the shared table in the round-1 review: a row in
 `campaign_memberships` is a **member**; a Crust `deliverable` address is
@@ -657,40 +660,39 @@ mapping to what is observed. Any difference between the documentation and the
 live provider is confined to that mapping layer; nothing upstream of the adapter
 changes.
 
-- [ ] **Entitlement.** `POST /person/contact/enrich` returns data, not `403`, for
-      the account's key. **Observed 2026-09-06: disabled.** Holds the closing
-      steps only (H5); the build proceeds from the documented contract.
+- [x] **Entitlement.** `POST /person/contact/enrich` returned data, not `403`, for
+      the selected account on 2026-09-10. The disabled 2026-09-06 observation is
+      retained as historical account state.
 - [x] **Discovery.** `GET /account/endpoints` lists per-endpoint entitlement with
       an `effective_rate_limit_rpm` each, and `GET /account/credits` reports
       remaining credits (350); neither returned `X-Credits-Used`, so both are free.
       H2, K4 and E13's cadence hold. Observed 2026-09-06.
-- [ ] **Response shape.** The synchronous envelope (`matched_on`, `match_type`,
+- [x] **Response shape.** The synchronous envelope (`matched_on`, `match_type`,
       `matches[].confidence_score`, `person_data.contact.personal_emails[].email/status`)
-      matches the documented synthetic example; the readiness doc records
-      contradictions between guide and schema. Needs Phase B.
+      matched the documented shape for the one authorized call.
 - [ ] **Status vocabulary.** Part-answered 2026-09-06: the account's schema lists
       a per-address `status` field on `contact.personal_emails[]` (and
       `business_emails[]`) beside `last_updated`, so C7's "no status field" case
       is not expected and the design holds once entitled. Its **values** are still
-      unobserved; `deliverable`, `catch_all`, `unknown`, `invalid` remain the
-      documented set until Phase B shows them.
+      only `deliverable` has now been observed; `catch_all`, `unknown` and
+      `invalid` remain documented rather than observed.
 - [ ] **Confidence scale.** What `confidence_score` values look like in practice and
       whether multiple matches for one URL occur (C4).
-- [ ] **Projection honoured.** Requesting `contact.personal_emails` alone returns no
-      business addresses or phones and is billed only for personal emails.
+- [x] **Projection honoured.** The one request for the personal-email projection
+      returned no business-email or phone arrays. This does not establish miss
+      billing or behavior for every response shape.
 - [ ] **Billing for a miss.** Whether an identity match with no personal email is
       billed — the readiness doc says this is not explicit. Changes the cost of a
       low hit rate and the credits-per-verified-email figure, not the behaviour.
-- [ ] **`X-Credits-Used` and a request id.** Part-answered 2026-09-06: the
+- [x] **`X-Credits-Used` and a request id.** Part-answered 2026-09-06: the
       request-id header is `x-request-id`, present on both account calls (E8, E2).
-      `X-Credits-Used` on a billed enrich call, and on which failures, still needs
-      Phase B.
-- [ ] **Rate-limit scope.** Part-answered 2026-09-06: limits are **per endpoint**
+      The 2026-09-10 billed call reported two credits and a request-ID header;
+      the identifier value was discarded. Failure billing remains unknown.
+- [x] **Rate-limit scope.** Part-answered 2026-09-06: limits are **per endpoint**
       (`effective_rate_limit_rpm` on each; `token_limit_rpm` null), not one
       account bucket, so contact-enrich pacing need not share with sourcing's
-      `/person/search` at 30 rpm. E10's ten per minute stays the default until the
-      contact-enrich rpm is observed once enabled; then B7 is revisited. The
-      `x-ratelimit-*` response headers are still unobserved on the enrich call.
+      `/person/search`. The contact call reported limit `15`, remaining `14` and
+      reset `60` seconds. E10's lower ten-per-minute policy remains conservative.
 - [ ] **`404` versus empty `200`.** Which the endpoint returns for an unknown URL;
       both are mapped to `not_found` (B5), but the fixture must show the real one.
 - [ ] **URL form.** Which LinkedIn URL forms Crust accepts and whether it

@@ -388,7 +388,9 @@ describe("persisted Members card", () => {
         screen.queryByRole("complementary", { name: "Latest batch" }),
       ).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("heading", { name: "Members" })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Members" })).toHaveFocus(),
+    );
     expect(screen.getByRole("status")).toHaveTextContent(
       "Summary dismissed. The batch and its exclusions remain in Batches.",
     );

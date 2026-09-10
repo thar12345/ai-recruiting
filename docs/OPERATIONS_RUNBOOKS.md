@@ -997,6 +997,11 @@ outbox event, invoke no workflow or provider, and start no Sourcing Run.
 
 ### OpenAI safe failure classification
 
+Campaign-copy drafting uses the workflows-only `OPENAI_API_KEY`; follow the
+[local operator configuration procedure](./LOCAL_DEVELOPMENT_AND_TESTING.md#current-automated-database-setup).
+Without that credential, `draft-campaign-copy-v1` fails closed as
+`configuration_unavailable`.
+
 The Role Brain, Company Brain, Strategy generation, and Strategy agent adapters
 share one sanitized status/code classifier. It follows the current
 [OpenAI API error guide](https://developers.openai.com/api/docs/guides/error-codes):
