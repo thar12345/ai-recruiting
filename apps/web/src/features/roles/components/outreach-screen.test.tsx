@@ -20,6 +20,11 @@ const reviewActions = vi.hoisted(() => ({
 }));
 vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
 
+vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
+  idleResumeMailboxSendsActionState: { status: "idle" },
+  resumeMailboxSendsAction: vi.fn(),
+}));
+
 const sequenceActions = vi.hoisted(() => ({
   loadCampaignSequenceHistoryAction: vi.fn(),
   requestCampaignCopyDraftAction: vi.fn(),

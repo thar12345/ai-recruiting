@@ -91,6 +91,16 @@ export type ProviderCampaignLaunchProgress = Readonly<{
   observedGeneration: number | null;
   observedState: KnownOrUnknown<(typeof observedStates)[number]> | null;
   lastReconciledAt: string | null;
+  mailboxHealthHalt: Readonly<{
+    haltedAt: string;
+    reason: "bounce_rate" | "complaint_rate";
+    waitingCandidateCount: number;
+  }> | null;
+  currentEvidence: Readonly<{
+    generation: boolean;
+    serializedVersion: boolean;
+    authorizationWindow: boolean;
+  }>;
   authorization: Readonly<{
     state: KnownOrUnknown<(typeof authorizationStates)[number]>;
     ledgerDay: string | null;
@@ -107,6 +117,8 @@ export type CampaignSendingState = Readonly<{
   roleId: string;
   campaignId: string | null;
   campaignStatus: KnownOrUnknown<(typeof campaignStatuses)[number]> | null;
+  currentVersionId: string | null;
+  launchedVersionId: string | null;
   observedAt: string;
   providerCampaigns: readonly ProviderCampaignLaunchProgress[];
 }>;
@@ -241,6 +253,8 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
       "observedGeneration",
       "observedState",
       "lastReconciledAt",
+      "mailboxHealthHalt",
+      "currentEvidence",
       "authorization",
       "latestTransition",
     ]) ||
@@ -263,6 +277,9 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
   const serialized =
     item.serializedVersion === null ? null : record(item.serializedVersion);
   const authorization = record(item.authorization);
+  const halt =
+    item.mailboxHealthHalt === null ? null : record(item.mailboxHealthHalt);
+  const currentEvidence = record(item.currentEvidence);
   const transition =
     item.latestTransition === null
       ? null
@@ -276,6 +293,23 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
         !uuid(serialized.id) ||
         !positive(serialized.number))) ||
     authorization === null ||
+    currentEvidence === null ||
+    (item.mailboxHealthHalt !== null &&
+      (halt === null ||
+        !exact(halt, ["haltedAt", "reason", "waitingCandidateCount"]) ||
+        !timestamp(halt.haltedAt) ||
+        !["bounce_rate", "complaint_rate"].includes(halt.reason as string) ||
+        typeof halt.waitingCandidateCount !== "number" ||
+        !Number.isSafeInteger(halt.waitingCandidateCount) ||
+        halt.waitingCandidateCount < 0)) ||
+    !exact(currentEvidence, [
+      "generation",
+      "serializedVersion",
+      "authorizationWindow",
+    ]) ||
+    !Object.values(currentEvidence).every(
+      (value) => typeof value === "boolean",
+    ) ||
     !exact(authorization, [
       "state",
       "ledgerDay",
@@ -312,7 +346,17 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
     ].some((v) => v !== null && !timestamp(v)) ||
     (authState.kind === "known" &&
       ((confirmed && !completeConfirmation) ||
-        (!confirmed && authorization.confirmedAt !== null)))
+        (!confirmed && authorization.confirmedAt !== null))) ||
+    (authorization.windowStartAt !== null &&
+      authorization.windowEndAt !== null &&
+      Date.parse(authorization.windowStartAt as string) >=
+        Date.parse(authorization.windowEndAt as string)) ||
+    (item.observedGeneration === null) !== (item.observedState === null) ||
+    (item.observedGeneration !== null &&
+      (item.observedGeneration as number) > item.desiredGeneration) ||
+    (currentEvidence.generation &&
+      item.observedGeneration !== item.desiredGeneration) ||
+    (currentEvidence.authorizationWindow && !confirmed)
   )
     return null;
   return Object.freeze({
@@ -332,6 +376,19 @@ function parseProvider(value: unknown): ProviderCampaignLaunchProgress | null {
     observedGeneration: item.observedGeneration as number | null,
     observedState,
     lastReconciledAt: item.lastReconciledAt as string | null,
+    mailboxHealthHalt:
+      halt === null
+        ? null
+        : Object.freeze({
+            haltedAt: halt.haltedAt as string,
+            reason: halt.reason as "bounce_rate" | "complaint_rate",
+            waitingCandidateCount: halt.waitingCandidateCount as number,
+          }),
+    currentEvidence: Object.freeze({
+      generation: currentEvidence.generation as boolean,
+      serializedVersion: currentEvidence.serializedVersion as boolean,
+      authorizationWindow: currentEvidence.authorizationWindow as boolean,
+    }),
     authorization: Object.freeze({
       state: authState,
       ledgerDay: authorization.ledgerDay as string | null,
@@ -363,6 +420,8 @@ export function parseCampaignSendingState(
       "roleId",
       "campaignId",
       "campaignStatus",
+      "currentVersionId",
+      "launchedVersionId",
       "observedAt",
       "providerCampaigns",
     ]) ||
@@ -370,6 +429,8 @@ export function parseCampaignSendingState(
     item.roleId !== query.roleId ||
     !timestamp(item.observedAt) ||
     (item.campaignId !== null && !uuid(item.campaignId)) ||
+    (item.currentVersionId !== null && !uuid(item.currentVersionId)) ||
+    (item.launchedVersionId !== null && !uuid(item.launchedVersionId)) ||
     !Array.isArray(item.providerCampaigns)
   )
     return Object.freeze({ kind: "unavailable" });
@@ -382,6 +443,8 @@ export function parseCampaignSendingState(
     (item.campaignStatus !== null && campaignStatus === null) ||
     providers.some((provider) => provider === null) ||
     (item.campaignId === null) !== (item.campaignStatus === null) ||
+    (item.campaignId === null &&
+      (item.currentVersionId !== null || item.launchedVersionId !== null)) ||
     new Set(providers.map((provider) => provider?.id)).size !==
       providers.length ||
     new Set(providers.map((provider) => provider?.sendingInboxId)).size !==
@@ -394,6 +457,8 @@ export function parseCampaignSendingState(
       roleId: query.roleId,
       campaignId: item.campaignId as string | null,
       campaignStatus,
+      currentVersionId: item.currentVersionId as string | null,
+      launchedVersionId: item.launchedVersionId as string | null,
       observedAt: item.observedAt,
       providerCampaigns: Object.freeze(
         providers as ProviderCampaignLaunchProgress[],

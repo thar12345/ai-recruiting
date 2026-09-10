@@ -1,0 +1,175 @@
+"use client";
+
+import { CircleAlertIcon, CircleHelpIcon, PauseIcon } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import type { CampaignSendingStateView } from "../campaign-sending-state-view-model";
+import { ResumeMailboxSendsControl } from "./resume-mailbox-sends-control";
+
+function known(
+  value:
+    { kind: "known"; value: string } | { kind: "unknown"; raw: string } | null,
+) {
+  return value?.kind === "known" ? value.value : null;
+}
+
+function transitionBadgeVariant(state: string | null) {
+  return state === "failed" ? ("destructive" as const) : ("outline" as const);
+}
+
+export function CampaignSendingProgress({
+  runtimeAvailable,
+  view,
+}: Readonly<{
+  runtimeAvailable: boolean;
+  view: CampaignSendingStateView;
+}>) {
+  const t = useTranslations("Product.Outreach.sending.progress");
+  const format = useFormatter();
+  const halted = view.providerCampaigns.filter(
+    (provider) => provider.mailboxHealthHalt !== null,
+  );
+
+  return (
+    <section
+      aria-labelledby="campaign-sending-progress-title"
+      className="flex flex-col gap-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3
+          id="campaign-sending-progress-title"
+          className="text-sm font-medium"
+        >
+          {t("title")}
+        </h3>
+        <Badge
+          variant={view.aggregateState === "live" ? "success" : "secondary"}
+        >
+          {t(`states.${view.aggregateState}`)}
+        </Badge>
+      </div>
+
+      {halted.length > 0 ? (
+        <Alert variant="warning" role="status" aria-live="polite">
+          <PauseIcon aria-hidden="true" />
+          <AlertTitle>{t("halt.title")}</AlertTitle>
+          <AlertDescription className="flex flex-col gap-3">
+            <p>{t("halt.description")}</p>
+            {halted.map((provider) => (
+              <div
+                key={provider.id}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>{provider.mailboxEmail}</span>
+                <ResumeMailboxSendsControl
+                  mailbox={provider.mailboxEmail}
+                  roleId={view.roleId}
+                  runtimeAvailable={runtimeAvailable}
+                  sendingInboxId={provider.sendingInboxId}
+                  waitingCandidateCount={
+                    provider.mailboxHealthHalt?.waitingCandidateCount ?? 0
+                  }
+                />
+              </div>
+            ))}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {view.aggregateState === "unknown" ||
+      view.aggregateState === "waiting_for_evidence" ? (
+        <Alert variant="warning" role="alert" aria-live="assertive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertTitle>{t("uncertain.title")}</AlertTitle>
+          <AlertDescription>{t("uncertain.description")}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <ul
+        className="grid gap-2 sm:grid-cols-2"
+        aria-label={t("mailboxesLabel")}
+      >
+        {view.mailboxes.map((mailbox) => {
+          if (mailbox.kind === "setup") {
+            return (
+              <li key={mailbox.value.id} className="rounded-md border p-3">
+                <p className="font-medium wrap-anywhere">
+                  {mailbox.value.email}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t("setup", { state: mailbox.value.warmupStatus })}
+                </p>
+                {mailbox.value.safeToSendAt ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t("safeAt", {
+                      date: format.dateTime(
+                        new Date(mailbox.value.safeToSendAt),
+                        "shortDate",
+                      ),
+                    })}
+                  </p>
+                ) : null}
+              </li>
+            );
+          }
+          const provider = mailbox.value;
+          const transitionState = known(
+            provider.latestTransition?.state ?? null,
+          );
+          const transitionStep = known(provider.latestTransition?.step ?? null);
+          return (
+            <li key={provider.id} className="rounded-md border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium wrap-anywhere">
+                  {provider.mailboxEmail}
+                </p>
+                <Badge variant={transitionBadgeVariant(transitionState)}>
+                  {known(provider.launchState) ?? t("unknown")}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {transitionStep
+                  ? t("transition", {
+                      step: transitionStep,
+                      state: transitionState ?? t("unknown"),
+                    })
+                  : t("generation", {
+                      desired: String(provider.desiredGeneration),
+                      observed: String(
+                        provider.observedGeneration ?? t("unknown"),
+                      ),
+                    })}
+              </p>
+              {provider.latestTransition?.failureCode ? (
+                <Alert variant="destructive" role="alert" className="mt-2">
+                  <CircleAlertIcon aria-hidden="true" />
+                  <AlertDescription>
+                    {t("failure", {
+                      code: provider.latestTransition.failureCode,
+                    })}
+                  </AlertDescription>
+                </Alert>
+              ) : provider.lastReconciledAt ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("checkedAt", {
+                    date: format.dateTime(
+                      new Date(provider.lastReconciledAt),
+                      "shortDate",
+                    ),
+                  })}
+                </p>
+              ) : (
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <CircleHelpIcon aria-hidden="true" className="size-3" />
+                  {t("notChecked")}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

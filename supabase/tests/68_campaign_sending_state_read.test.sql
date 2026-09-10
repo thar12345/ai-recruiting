@@ -1,6 +1,6 @@
 -- SND-17: protected, exact provider-campaign launch progress read.
 begin;
-select plan(24);
+select plan(28);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 select has_function('private','load_campaign_sending_state',array['uuid','uuid','uuid'],
@@ -141,9 +141,22 @@ select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_t
   '2026-09-10','the exact authorized ledger day is projected');
 select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>>'{providerCampaigns,0,authorization,windowEndAt}',
   '2026-09-10T14:00:00+00:00','the bounded provider window is projected');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>>'{providerCampaigns,0,currentEvidence,generation}',
+  'false','stale observed generation is explicit');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>>'{providerCampaigns,0,currentEvidence,serializedVersion}',
+  'true','serialization evidence is bound to the currently launched version');
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>>'{providerCampaigns,0,currentEvidence,authorizationWindow}',
+  'false','a waiting or out-of-window authorization cannot be reported current');
 select ok((private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))::text !~ 'secret-provider-id'),
   'the provider external object id is never exposed');
 
+set local role provena_migrator;
+update app.sending_inboxes set halted_at=now(),halt_reason='bounce_rate',halt_rate=0.2,
+  halt_window_sent_count=20,halt_evidence_hash=pg_catalog.repeat('e',64)
+where id=pg_temp.s17(8);
+set local role provena_web;
+select is(private.load_campaign_sending_state(pg_temp.s17(2),pg_temp.s17(1),pg_temp.s17(4))#>>'{providerCampaigns,0,mailboxHealthHalt,reason}',
+  'bounce_rate','mailbox-scoped health halt is distinct from local campaign status');
 set local role provena_migrator;
 update app.provider_campaigns set retired_at=now() where id=pg_temp.s17(17);
 set local role provena_web;

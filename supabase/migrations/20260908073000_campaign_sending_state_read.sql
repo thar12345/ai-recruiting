@@ -45,7 +45,8 @@ begin
   if campaign_row.id is null then
     return pg_catalog.jsonb_build_object(
       'outcome', 'loaded', 'roleId', role_row.id, 'campaignId', null,
-      'campaignStatus', null, 'observedAt', observed_at_value,
+      'campaignStatus', null, 'currentVersionId', null, 'launchedVersionId', null,
+      'observedAt', observed_at_value,
       'providerCampaigns', '[]'::jsonb
     );
   end if;
@@ -66,6 +67,35 @@ begin
         'observedGeneration', provider.observed_generation,
         'observedState', provider.observed_state,
         'lastReconciledAt', provider.last_reconciled_at,
+        'mailboxHealthHalt', case when inbox.halted_at is null then null else
+          pg_catalog.jsonb_build_object(
+            'haltedAt', inbox.halted_at,
+            'reason', inbox.halt_reason,
+            'waitingCandidateCount', (
+              select pg_catalog.count(*)::integer
+              from app.sequence_enrollments enrollment
+              join app.enrollment_holds hold
+                on hold.sequence_enrollment_id = enrollment.id
+               and hold.cause = 'mailbox_health'
+               and hold.cleared_at is null
+              where enrollment.sending_inbox_id = inbox.id
+            )
+          ) end,
+        'currentEvidence', pg_catalog.jsonb_build_object(
+          'generation', provider.observed_generation = provider.desired_generation,
+          'serializedVersion', provider.serialized_version_id is not distinct from campaign_row.launched_version_id,
+          'authorizationWindow', provider.authorization_state = 'confirmed'
+            and provider.authorized_ledger_day is not null
+            and observed_at_value >= provider.confirmed_window_start_at
+            and observed_at_value < provider.confirmed_window_end_at
+            and exists (
+              select 1 from app.provider_campaign_transitions authorized
+              where authorized.id = provider.authorized_transition_id
+                and authorized.provider_campaign_id = provider.id
+                and authorized.desired_generation = provider.desired_generation
+                and authorized.state = 'done'
+            )
+        ),
         'authorization', pg_catalog.jsonb_build_object(
           'state', provider.authorization_state,
           'ledgerDay', provider.authorized_ledger_day,
@@ -89,6 +119,7 @@ begin
       ) value
       from app.provider_campaign_transitions item
       where item.provider_campaign_id = provider.id
+        and item.desired_generation = provider.desired_generation
       order by item.created_at desc, item.id desc
       limit 1
     ) transition on true
@@ -98,6 +129,8 @@ begin
   return pg_catalog.jsonb_build_object(
     'outcome', 'loaded', 'roleId', role_row.id,
     'campaignId', campaign_row.id, 'campaignStatus', campaign_row.status,
+    'currentVersionId', campaign_row.current_version_id,
+    'launchedVersionId', campaign_row.launched_version_id,
     'observedAt', observed_at_value, 'providerCampaigns', providers_value
   );
 end

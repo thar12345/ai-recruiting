@@ -212,8 +212,18 @@ destination, and exposes protected per-enrollment Stop/Resume controls only in
 their signed states. A Role-level campaign pause never offers per-member Resume;
 mailbox-health rows offer Stop only. Reassign appears only for an exact
 mailbox-unusable enrollment and opens an explicit unavailable explanation because
-provider continuation from the next unsent step is not proven. SND-17 still owns
-the remaining Role-level Outreach controls.
+provider continuation from the next unsent step is not proven. The Role Outreach
+Launch card now mounts the campaign Pause/Resume controls and the mailbox-health
+Resume sends handoff.
+
+That Launch card reads provider progress through the protected
+`private.load_campaign_sending_state` projection. It shows one row per current
+provider campaign, keeps joining or warming setup mailboxes visible before a
+provider campaign exists, and treats generation, serialized version and the
+database-observed authorization window as independent evidence. Unknown,
+ambiguous, failed, missing and health-halted states never become Live by
+inference. The release runtime gate remains checked default-off, so controls
+stay visibly unavailable until the reviewed runtime is deployed.
 
 Protected commands persist exact Role-and-enrollment-bound, mailbox-scoped Stop
 and Resume intent. A crafted Role route cannot authorize or refresh a control

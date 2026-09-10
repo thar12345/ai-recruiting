@@ -41,6 +41,8 @@ import {
   type CampaignSequenceData,
 } from "@/features/outreach/sequence-view-model";
 import type { OutreachSendingData } from "@/features/outreach/sending-view-model";
+import type { CampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
+import { withSendingSetupMailboxes } from "@/features/outreach/campaign-sending-state-view-model";
 import type { RoleLifecycleStatus } from "@provena/domain";
 
 export type OutreachDialog = "order";
@@ -57,6 +59,7 @@ export type OutreachScreenProps = {
   roleTitle: string;
   sequence: CampaignSequenceData;
   sending: OutreachSendingData;
+  campaignSending?: CampaignSendingStateData;
   members: ReactNode;
 };
 
@@ -81,10 +84,12 @@ function SendingSetup({
 }
 
 function Launch({
+  campaignSending,
   control,
   roleArchived,
   sending,
 }: {
+  campaignSending: CampaignSendingStateData;
   control: CampaignControlTarget | null;
   roleArchived: boolean;
   sending: OutreachSendingData;
@@ -94,7 +99,13 @@ function Launch({
   // gets the truthful card rather than the "could not be checked" one.
   if (roleArchived) return <LaunchStoppedCard />;
   if (sending.status !== "ready") return <LaunchUnavailableCard />;
-  return <LaunchCard control={control} view={sending.view} />;
+  const progress =
+    campaignSending.status === "ready"
+      ? withSendingSetupMailboxes(campaignSending.view, sending.view.inboxes)
+      : null;
+  return (
+    <LaunchCard control={control} progress={progress} view={sending.view} />
+  );
 }
 
 // The two halves of the tab are loaded and refused independently: a sequence
@@ -169,6 +180,7 @@ export function OutreachScreen({
   roleTitle,
   sequence,
   sending,
+  campaignSending = Object.freeze({ status: "unavailable" }),
 }: OutreachScreenProps) {
   const t = useTranslations("Product.Outreach");
   const roleArchived = roleStatus === "archived";
@@ -207,6 +219,7 @@ export function OutreachScreen({
         <Sequence preview={preview} sequence={sequence} />
         {members}
         <Launch
+          campaignSending={campaignSending}
           control={control}
           roleArchived={roleArchived}
           sending={sending}

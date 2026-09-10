@@ -3001,10 +3001,48 @@
           "pending": "Resuming sends…",
           "cancel": "Cancel",
           "close": "Close the Resume sends dialog",
+          "accepted": "Resume requested. Provena will confirm the mailbox before candidates continue.",
+          "runtimeUnavailable": "Resume sends is unavailable until the sending runtime is deployed. Nothing has been changed.",
           "refusals": {
             "mailboxNotHalted": "This mailbox is no longer paused for health.",
             "campaignChanged": "The campaign changed while this was open.",
             "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
+          }
+        },
+        "progress": {
+          "title": "Sending progress",
+          "mailboxesLabel": "Mailbox sending progress",
+          "unknown": "Unknown",
+          "setup": "Preparing mailbox · {state}",
+          "safeAt": "Earliest send date {date}",
+          "transition": "{step} · {state}",
+          "generation": "Desired generation {desired}; observed {observed}",
+          "failure": "Provider transition failed ({code}). Retry is unavailable until the reviewed recovery command is published.",
+          "checkedAt": "Provider evidence checked {date}",
+          "notChecked": "No provider observation has been recorded yet.",
+          "halt": {
+            "title": "Mailbox paused for sending health",
+            "description": "The Role campaign remains launched, but the affected mailbox is not sending. Resume only after the mailbox is healthy."
+          },
+          "uncertain": {
+            "title": "Provider state needs confirmation",
+            "description": "Provena cannot prove the provider is on the current campaign generation and sending window. No success is inferred."
+          },
+          "states": {
+            "not_launched": "Not launched",
+            "launching": "Launching",
+            "scheduled": "Scheduled",
+            "live": "Live",
+            "partially_live": "Partially live",
+            "pausing": "Pausing",
+            "paused": "Paused",
+            "resuming": "Resuming",
+            "stopped": "Stopped",
+            "not_sending": "Not sending",
+            "failed": "Failed",
+            "missing": "Missing at provider",
+            "waiting_for_evidence": "Waiting for evidence",
+            "unknown": "Unknown"
           }
         },
         "archivedTitle": "This role is archived",

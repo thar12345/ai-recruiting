@@ -29,6 +29,11 @@ const reviewActions = vi.hoisted(() => ({
 
 vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
 
+vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
+  idleResumeMailboxSendsActionState: { status: "idle" },
+  resumeMailboxSendsAction: vi.fn(),
+}));
+
 vi.mock("@/features/outreach/sending-actions", () => ({
   addRoleSendingMailboxAction: mocks.addRoleSendingMailboxAction,
   checkSendingDomainAction: mocks.checkSendingDomainAction,

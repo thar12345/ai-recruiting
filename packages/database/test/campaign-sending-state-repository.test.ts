@@ -14,6 +14,8 @@ describe("campaign Sending state repository", () => {
           roleId: id(3),
           campaignId: null,
           campaignStatus: null,
+          currentVersionId: null,
+          launchedVersionId: null,
           observedAt: "2026-09-10T12:00:00.000Z",
           providerCampaigns: [],
         },

@@ -2,6 +2,11 @@ import type {
   CampaignSendingState,
   ProviderCampaignLaunchProgress,
 } from "@provena/application";
+import type { OutreachInboxView } from "./sending-view-model";
+
+export type CampaignMailboxProgress =
+  | Readonly<{ kind: "provider"; value: ProviderCampaignLaunchProgress }>
+  | Readonly<{ kind: "setup"; value: OutreachInboxView }>;
 
 export type CampaignSendingAggregateState =
   | "not_launched"
@@ -13,6 +18,7 @@ export type CampaignSendingAggregateState =
   | "paused"
   | "resuming"
   | "stopped"
+  | "not_sending"
   | "failed"
   | "missing"
   | "waiting_for_evidence"
@@ -22,9 +28,12 @@ export type CampaignSendingStateView = Readonly<{
   roleId: string;
   campaignId: string | null;
   campaignStatus: CampaignSendingState["campaignStatus"];
+  currentVersionId: string | null;
+  launchedVersionId: string | null;
   observedAt: string;
   aggregateState: CampaignSendingAggregateState;
   providerCampaigns: CampaignSendingState["providerCampaigns"];
+  mailboxes: readonly CampaignMailboxProgress[];
 }>;
 
 function known(
@@ -38,7 +47,10 @@ function isLive(row: ProviderCampaignLaunchProgress) {
     known(row.launchState) === "live" &&
     known(row.desiredState) === "active" &&
     known(row.observedState) === "active" &&
-    known(row.authorization.state) === "confirmed"
+    known(row.authorization.state) === "confirmed" &&
+    row.currentEvidence.generation &&
+    row.currentEvidence.serializedVersion &&
+    row.currentEvidence.authorizationWindow
   );
 }
 
@@ -46,8 +58,13 @@ export function aggregateCampaignSendingState(
   state: CampaignSendingState,
 ): CampaignSendingAggregateState {
   if (state.campaignId === null) return "not_launched";
+  const campaignStatus = known(state.campaignStatus);
+  if (campaignStatus === null) return "unknown";
   const rows = state.providerCampaigns;
-  if (rows.length === 0) return "missing";
+  if (["draft", "ready"].includes(campaignStatus))
+    return rows.length === 0 ? "not_launched" : "unknown";
+  if (rows.length === 0)
+    return campaignStatus === "archived" ? "stopped" : "missing";
   if (
     rows.some(
       (row) =>
@@ -55,6 +72,8 @@ export function aggregateCampaignSendingState(
         row.desiredState.kind === "unknown" ||
         row.observedState?.kind === "unknown" ||
         row.authorization.state.kind === "unknown" ||
+        row.latestTransition?.kind.kind === "unknown" ||
+        row.latestTransition?.step.kind === "unknown" ||
         row.latestTransition?.state.kind === "unknown",
     )
   )
@@ -65,6 +84,26 @@ export function aggregateCampaignSendingState(
     )
   )
     return "waiting_for_evidence";
+  if (campaignStatus === "paused") {
+    return rows.every(
+      (row) =>
+        known(row.launchState) === "paused" &&
+        known(row.observedState) === "paused" &&
+        row.currentEvidence.generation,
+    )
+      ? "paused"
+      : "pausing";
+  }
+  if (campaignStatus === "archived") {
+    return rows.every(
+      (row) =>
+        known(row.launchState) === "stopped" &&
+        known(row.observedState) === "stopped" &&
+        row.currentEvidence.generation,
+    )
+      ? "stopped"
+      : "pausing";
+  }
   const liveCount = rows.filter(isLive).length;
   if (liveCount === rows.length) return "live";
   if (liveCount > 0) return "partially_live";
@@ -95,7 +134,7 @@ export function aggregateCampaignSendingState(
         known(row.observedState) === "paused",
     )
   )
-    return "paused";
+    return "not_sending";
   if (rows.every((row) => known(row.launchState) === "stopped"))
     return "stopped";
   if (
@@ -113,9 +152,41 @@ export function aggregateCampaignSendingState(
 
 export function toCampaignSendingStateView(
   state: CampaignSendingState,
+  setupInboxes: readonly OutreachInboxView[] = [],
 ): CampaignSendingStateView {
+  const providerInboxIds = new Set(
+    state.providerCampaigns.map((provider) => provider.sendingInboxId),
+  );
   return Object.freeze({
     ...state,
     aggregateState: aggregateCampaignSendingState(state),
+    mailboxes: Object.freeze([
+      ...state.providerCampaigns.map((value) =>
+        Object.freeze({ kind: "provider" as const, value }),
+      ),
+      ...setupInboxes
+        .filter((inbox) => !providerInboxIds.has(inbox.id))
+        .map((value) => Object.freeze({ kind: "setup" as const, value })),
+    ]),
+  });
+}
+
+export function withSendingSetupMailboxes(
+  view: CampaignSendingStateView,
+  setupInboxes: readonly OutreachInboxView[],
+): CampaignSendingStateView {
+  const providerInboxIds = new Set(
+    view.providerCampaigns.map((provider) => provider.sendingInboxId),
+  );
+  return Object.freeze({
+    ...view,
+    mailboxes: Object.freeze([
+      ...view.providerCampaigns.map((value) =>
+        Object.freeze({ kind: "provider" as const, value }),
+      ),
+      ...setupInboxes
+        .filter((inbox) => !providerInboxIds.has(inbox.id))
+        .map((value) => Object.freeze({ kind: "setup" as const, value })),
+    ]),
   });
 }

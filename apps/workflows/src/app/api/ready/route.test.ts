@@ -280,6 +280,9 @@ function databaseHandle(
     loadCampaignSequenceVersion: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadCampaignSendingState: vi.fn().mockResolvedValue({
+      kind: "unavailable",
+    }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     loadApprovedForSourcing: vi
       .fn()

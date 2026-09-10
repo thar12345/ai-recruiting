@@ -107,8 +107,13 @@ does not invent a Triage destination. Exact eligible rows expose the protected
 Stop and Resume controls, but a Role-level campaign pause never offers
 per-member Resume and mailbox-health rows offer Stop only. Reassign is shown
 only for an exact mailbox-unusable enrollment and opens an explicit unavailable
-explanation because next-unsent-step continuation is not proven. SND-17 still
-owns the remaining Role-level Outreach controls.
+explanation because next-unsent-step continuation is not proven. The Role
+Outreach Launch card mounts campaign Pause/Resume and mailbox-health Resume
+sends; per-member controls remain on Publish's persisted Members-table seam.
+Its protected provider-progress read requires current generation, current
+serialized version and a database-observed authorization window before saying
+Live, and composes setup-only warming/joining mailboxes without inventing a
+provider row. Runtime-dependent mutations remain default-off.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable

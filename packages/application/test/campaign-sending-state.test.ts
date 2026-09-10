@@ -18,6 +18,12 @@ const provider = {
   observedGeneration: 4,
   observedState: "active",
   lastReconciledAt: "2026-09-10T12:00:00.000Z",
+  mailboxHealthHalt: null,
+  currentEvidence: {
+    generation: true,
+    serializedVersion: true,
+    authorizationWindow: true,
+  },
   authorization: {
     state: "confirmed",
     ledgerDay: "2026-09-10",
@@ -43,6 +49,8 @@ const loaded = {
   roleId: id(3),
   campaignId: id(4),
   campaignStatus: "launched",
+  currentVersionId: id(7),
+  launchedVersionId: id(7),
   observedAt: "2026-09-10T12:00:00.000Z",
   providerCampaigns: [provider],
 };
@@ -140,6 +148,8 @@ describe("campaign Sending state contract", () => {
           ...loaded,
           campaignId: null,
           campaignStatus: null,
+          currentVersionId: null,
+          launchedVersionId: null,
           providerCampaigns: [],
         },
         query,
@@ -154,6 +164,35 @@ describe("campaign Sending state contract", () => {
     { ...loaded, roleId: id(99) },
     { ...loaded, extra: true },
     { ...loaded, providerCampaigns: [{ ...provider, observedGeneration: 0 }] },
+    {
+      ...loaded,
+      providerCampaigns: [
+        { ...provider, observedGeneration: null, observedState: "active" },
+      ],
+    },
+    {
+      ...loaded,
+      providerCampaigns: [
+        {
+          ...provider,
+          currentEvidence: { ...provider.currentEvidence, generation: true },
+          observedGeneration: 3,
+        },
+      ],
+    },
+    {
+      ...loaded,
+      providerCampaigns: [
+        {
+          ...provider,
+          mailboxHealthHalt: {
+            haltedAt: "not-a-time",
+            reason: "bounce_rate",
+            waitingCandidateCount: 1,
+          },
+        },
+      ],
+    },
     {
       ...loaded,
       providerCampaigns: [
