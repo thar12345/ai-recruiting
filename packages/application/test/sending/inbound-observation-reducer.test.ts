@@ -39,6 +39,7 @@ function input(
     evidenceSha256: "a".repeat(64),
     now: NOW,
     providerConnectionId: CONNECTION,
+    providerLeadId: "lead-1",
     providerResourceId: "provider-resource",
     providerResourceType: "email",
     providerWorkspaceId: null,
@@ -102,8 +103,10 @@ function harness(): InboundObservationReducerPorts & {
     store: {
       recordInboundObservation: vi.fn(async () => ({
         applicationState: "pending" as const,
+        kind: "reply" as const,
         observationId: OBSERVATION,
         outcome: "recorded" as const,
+        sequenceEnrollmentId: ENROLLMENT,
       })),
       recordUnattributedInbound: recordUnattributed,
     },
@@ -163,5 +166,65 @@ describe("reduceInboundObservation", () => {
       outcome: "incomplete",
     });
     expect(ports.alerts.raise).not.toHaveBeenCalled();
+  });
+
+  it("durably routes a provider lead identity conflict to unmatched Triage", async () => {
+    const ports = harness();
+
+    await expect(
+      reduceInboundObservation(ports, input({ providerLeadId: "other-lead" })),
+    ).resolves.toMatchObject({
+      outcome: "durably_unresolved",
+      reasonCode: "sending_identity_conflict",
+    });
+    expect(ports.recordReply).not.toHaveBeenCalled();
+    expect(ports.store.recordInboundObservation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conflictReason: "sending_identity_conflict",
+        kind: "unattributed_inbound",
+        sequenceEnrollmentId: null,
+      }),
+    );
+    expect(ports.recordUnattributed).toHaveBeenCalledOnce();
+  });
+
+  it("pins a duplicate retry to its persisted enrollment when the first resolution changes", async () => {
+    const ports = harness();
+    vi.mocked(ports.identity.findEnrollment)
+      .mockResolvedValueOnce({ state: "unmatched" })
+      .mockResolvedValueOnce({
+        match: {
+          campaignMembershipId: "99999999-9999-4999-8999-999999999999",
+          channel: "email",
+          companyId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          leadEmail: "candidate@example.invalid",
+          mailboxAddress: "sender@example.invalid",
+          personId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          providerCampaignId: CAMPAIGN,
+          providerCampaignInternalId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          providerConnectionId: CONNECTION,
+          providerLeadId: "lead-1",
+          sendingInboxId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          sequenceEnrollmentId: ENROLLMENT,
+        },
+        state: "matched",
+      });
+    vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+      applicationState: "pending",
+      kind: "reply",
+      observationId: OBSERVATION,
+      outcome: "duplicate",
+      sequenceEnrollmentId: ENROLLMENT,
+    });
+
+    await expect(
+      reduceInboundObservation(ports, input()),
+    ).resolves.toMatchObject({ outcome: "applied" });
+    expect(ports.identity.findEnrollment).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ provenaEnrollmentId: ENROLLMENT }),
+    );
+    expect(ports.recordUnattributed).not.toHaveBeenCalled();
+    expect(ports.recordReply).toHaveBeenCalledOnce();
   });
 });

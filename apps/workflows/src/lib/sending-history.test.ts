@@ -111,8 +111,10 @@ describe("SND-15 provider history composition", () => {
       store: {
         recordInboundObservation: vi.fn(async () => ({
           applicationState: "pending" as const,
+          kind: "reply" as const,
           observationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
           outcome: "recorded" as const,
+          sequenceEnrollmentId: enrollmentId,
         })),
         recordUnattributedInbound: vi.fn(async () => "recorded" as const),
       },
@@ -159,7 +161,7 @@ describe("SND-15 provider history composition", () => {
     expect(recordReply).toHaveBeenCalledWith(
       expect.objectContaining({
         deliveryId: null,
-        externalMessageId: "message-1",
+        externalMessageId: "provider-resource-1",
         sequenceEnrollmentId: enrollmentId,
       }),
     );

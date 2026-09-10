@@ -15,8 +15,10 @@ import {
 
 export type InboundObservationRecord = Readonly<{
   applicationState: "applied" | "not_applicable" | "pending";
+  kind: SendingObservationKind;
   observationId: string;
   outcome: "attribution_pending" | "conflict" | "duplicate" | "recorded";
+  sequenceEnrollmentId: string | null;
 }>;
 
 export interface InboundObservationStorePort {
@@ -92,6 +94,7 @@ export type InboundObservationReductionInput = Readonly<{
   evidenceSha256: string;
   now: Date;
   providerConnectionId: string;
+  providerLeadId: string | null;
   providerResourceId: string | null;
   providerResourceType: "campaign" | "email" | null;
   providerWorkspaceId: string | null;
@@ -119,15 +122,14 @@ export async function reduceInboundObservation(
   if (input.envelope.eventType !== "reply_received") {
     throw new Error("inbound_observation_event_invalid");
   }
-  const route = await createSendingObservationRouter(ports.identity).route(
-    input.envelope,
-    {
-      providerConnectionId: input.providerConnectionId,
-      providerWorkspaceId: input.providerWorkspaceId,
-    },
-  );
+  const router = createSendingObservationRouter(ports.identity);
+  const route = await router.route(input.envelope, {
+    providerConnectionId: input.providerConnectionId,
+    providerWorkspaceId: input.providerWorkspaceId,
+  });
 
   let addressDiffers = false;
+  let attributionConflict = false;
   if (route.kind === "reply" && route.match !== null) {
     const attribution = evaluateReplyAttribution(
       {
@@ -135,7 +137,7 @@ export async function reduceInboundObservation(
         leadEmail: input.envelope.leadEmail,
         mailboxAddress: input.envelope.mailboxAddress,
         providerCampaignId: input.envelope.providerCampaignId,
-        providerLeadId: null,
+        providerLeadId: input.providerLeadId,
         provenaEnrollmentId: input.envelope.provenaEnrollmentId,
       },
       {
@@ -148,16 +150,27 @@ export async function reduceInboundObservation(
     );
     if (attribution.decision === "attribute") {
       addressDiffers = attribution.addressDiffers;
+    } else {
+      attributionConflict = true;
     }
   }
 
+  const recordedKind = attributionConflict
+    ? "unattributed_inbound"
+    : route.kind;
+  const recordedEnrollmentId = attributionConflict
+    ? null
+    : route.sequenceEnrollmentId;
+
   const observation = await ports.store.recordInboundObservation({
     conflictReason:
-      route.associationState === "conflict" ? route.reasonCode : null,
+      route.associationState === "conflict" || attributionConflict
+        ? "sending_identity_conflict"
+        : null,
     correlationId: input.correlationId,
     deliveryId: input.deliveryId,
     evidenceSha256: input.evidenceSha256,
-    kind: route.kind,
+    kind: recordedKind,
     observedLeadEmail: input.envelope.leadEmail,
     observedMailboxAddress: input.envelope.mailboxAddress,
     observedProviderCampaignId: input.envelope.providerCampaignId,
@@ -177,15 +190,35 @@ export async function reduceInboundObservation(
       replySenderAddress: input.envelope.replySenderEmail,
       subject: input.reply.subject,
     },
-    sequenceEnrollmentId: route.sequenceEnrollmentId,
+    sequenceEnrollmentId: recordedEnrollmentId,
     source: input.source,
     stepOrdinal: input.envelope.stepOrdinal,
   });
   const observationPersisted = observation.outcome !== "duplicate";
 
-  if (route.kind === "unattributed_inbound") {
+  if (
+    observation.outcome === "duplicate" &&
+    observation.applicationState === "applied"
+  ) {
+    return Object.freeze({
+      observationPersisted,
+      outcome: "applied" as const,
+      reasonCode: null,
+    });
+  }
+
+  const persistedKind =
+    observation.outcome === "duplicate" ? observation.kind : recordedKind;
+
+  if (persistedKind === "unattributed_inbound") {
+    // An unresolved observation was originally recorded without an attributed
+    // owner's address comparison. Keep that persisted meaning if a later retry
+    // can resolve an owner; changing this bit would fail the immutable content
+    // hash instead of replaying the durable unmatched reduction.
+    const persistedAddressDiffers =
+      observation.outcome === "duplicate" ? false : addressDiffers;
     const reduced = await ports.store.recordUnattributedInbound({
-      addressDiffers,
+      addressDiffers: persistedAddressDiffers,
       bodyText: input.reply.bodyText ?? "",
       contentUnavailable:
         input.reply.contentUnavailable ?? input.reply.bodyText === null,
@@ -217,11 +250,37 @@ export async function reduceInboundObservation(
     return Object.freeze({
       observationPersisted,
       outcome: "durably_unresolved" as const,
-      reasonCode: route.reasonCode,
+      reasonCode: attributionConflict
+        ? "sending_identity_conflict"
+        : (route.reasonCode ?? "sending_identity_unmatched"),
     });
   }
 
-  if (route.kind !== "reply" || route.match === null) {
+  let match = route.kind === "reply" ? route.match : null;
+  const persistedEnrollmentId =
+    observation.outcome === "duplicate"
+      ? (observation.sequenceEnrollmentId ?? null)
+      : route.sequenceEnrollmentId;
+  if (
+    persistedKind === "reply" &&
+    persistedEnrollmentId !== null &&
+    match?.sequenceEnrollmentId !== persistedEnrollmentId
+  ) {
+    const pinned = await router.route(
+      { ...input.envelope, provenaEnrollmentId: persistedEnrollmentId },
+      {
+        providerConnectionId: input.providerConnectionId,
+        providerWorkspaceId: input.providerWorkspaceId,
+      },
+    );
+    match =
+      pinned.kind === "reply" &&
+      pinned.match?.sequenceEnrollmentId === persistedEnrollmentId
+        ? pinned.match
+        : null;
+  }
+
+  if (persistedKind !== "reply" || match === null) {
     return Object.freeze({
       errorCode: "reply_route_invalid",
       observationPersisted,
@@ -239,15 +298,15 @@ export async function reduceInboundObservation(
         leadEmail: input.envelope.leadEmail,
         mailboxAddress: input.envelope.mailboxAddress,
         providerCampaignId: input.envelope.providerCampaignId,
-        providerLeadId: null,
+        providerLeadId: input.providerLeadId,
         provenaEnrollmentId: input.envelope.provenaEnrollmentId,
       },
       facts: {
-        channel: route.match.channel === "email" ? "email" : "linkedin",
-        mailboxAddress: route.match.mailboxAddress,
-        providerCampaignInternalId: route.match.providerCampaignInternalId,
-        providerLeadId: route.match.providerLeadId,
-        sequenceEnrollmentId: route.match.sequenceEnrollmentId,
+        channel: match.channel === "email" ? "email" : "linkedin",
+        mailboxAddress: match.mailboxAddress,
+        providerCampaignInternalId: match.providerCampaignInternalId,
+        providerLeadId: match.providerLeadId,
+        sequenceEnrollmentId: match.sequenceEnrollmentId,
       },
       now: input.now,
       observationId: observation.observationId,

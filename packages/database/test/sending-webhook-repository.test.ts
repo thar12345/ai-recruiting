@@ -70,8 +70,10 @@ function executor() {
       return [
         {
           applicationState: "pending",
+          kind: "send",
           observationId,
           outcome: "recorded",
+          sequenceEnrollmentId: enrollmentId,
         },
       ];
     }
@@ -222,10 +224,15 @@ describe("sending webhook repository", () => {
       }),
     ).resolves.toMatchObject({
       applicationState: "pending",
+      kind: "send",
       outcome: "recorded",
+      sequenceEnrollmentId: enrollmentId,
     });
     const observationCall = execute.mock.calls.find(([strings]) =>
       strings.join("?").includes("private.record_sending_observation"),
+    );
+    expect(observationCall?.[0].join("?")).toContain(
+      "private.load_sending_observation_route",
     );
     expect(observationCall?.slice(12, 17)).toEqual([
       2,

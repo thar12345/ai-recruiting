@@ -212,6 +212,7 @@ async function processOne(
         evidenceSha256,
         now,
         providerConnectionId: delivery.providerConnectionId,
+        providerLeadId: null,
         providerResourceId: providerResource.id,
         providerResourceType: providerResource.type,
         providerWorkspaceId: delivery.providerWorkspaceId,
