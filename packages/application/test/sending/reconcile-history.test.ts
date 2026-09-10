@@ -1,0 +1,244 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  reconcileSendingHistory,
+  type SendingHistoryCursorStore,
+  type SendingHistoryPageProcessor,
+  type SendingHistoryResourceClaim,
+} from "../../src/sending/reconcile-history.ts";
+
+function claim(
+  cursorId: string,
+  kind: SendingHistoryResourceClaim["kind"],
+  cursor: string | null = null,
+): SendingHistoryResourceClaim {
+  return {
+    cursor,
+    cursorId,
+    kind,
+    scanUpperBound: new Date("2026-09-09T12:00:00.000Z"),
+    watermarkAt: new Date("2026-09-09T11:00:00.000Z"),
+  };
+}
+
+function harness(
+  claims: readonly SendingHistoryResourceClaim[],
+  process: SendingHistoryPageProcessor["processPage"],
+) {
+  let index = 0;
+  const store: SendingHistoryCursorStore = {
+    claimNext: vi.fn(async () => {
+      const next = claims[index++];
+      return next === undefined ? null : next;
+    }),
+    settle: vi.fn(async () => "settled" as const),
+  };
+  const processor = { processPage: vi.fn(process) };
+  return {
+    processor,
+    store,
+    run: () =>
+      reconcileSendingHistory(
+        {
+          processors: {
+            attribution: processor,
+            inbound: processor,
+            outbound: processor,
+          },
+          store,
+        },
+        {
+          deadlineMs: 200_000,
+          emailEndpointBudget: 20,
+          leaseSeconds: 120,
+          now: () => new Date("2026-09-09T12:00:00.000Z"),
+          overlapMs: 15 * 60_000,
+          pageSize: 100,
+          token: () => `token-${index}`,
+          workerId: "reconcile-sending-v1",
+        },
+      ),
+  };
+}
+
+describe("reconcileSendingHistory", () => {
+  it("shares one endpoint allowance across inbound, outbound, and attribution", async () => {
+    const resources = Array.from({ length: 30 }, (_, index) =>
+      claim(
+        `cursor-${index}`,
+        (["inbound", "outbound", "attribution"] as const)[index % 3]!,
+      ),
+    );
+    const target = harness(resources, async () => ({
+      nextCursor: null,
+      observationsPersisted: 1,
+      outcome: "committed",
+      pagination: "exhausted",
+      watermarkAt: new Date("2026-09-09T12:00:00.000Z"),
+    }));
+
+    const result = await target.run();
+
+    expect(result).toMatchObject({
+      endpointCalls: 20,
+      observationsPersisted: 20,
+      pagesCommitted: 20,
+      resourcesClaimed: 20,
+    });
+    expect(target.processor.processPage).toHaveBeenCalledTimes(20);
+  });
+
+  it("commits the next page token under the original fixed upper bound", async () => {
+    const target = harness(
+      [claim("cursor-a", "inbound", "page-1")],
+      async () => ({
+        nextCursor: "page-2",
+        observationsPersisted: 100,
+        outcome: "committed",
+        pagination: "more",
+        watermarkAt: new Date("2026-09-09T11:30:00.000Z"),
+      }),
+    );
+
+    await target.run();
+
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cursorId: "cursor-a",
+        errorCode: null,
+        progress: {
+          cursor: "page-2",
+          scanUpperBound: new Date("2026-09-09T12:00:00.000Z"),
+          watermarkAt: null,
+        },
+        retryAt: null,
+      }),
+    );
+  });
+
+  it("does not advance cursor or watermark after a crash mid-page", async () => {
+    const target = harness(
+      [claim("cursor-a", "outbound", "page-7")],
+      async () => {
+        throw new Error("database outage after partial normalization");
+      },
+    );
+
+    const result = await target.run();
+
+    expect(result.pagesIncomplete).toBe(1);
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cursorId: "cursor-a",
+        errorCode: "history_page_failed",
+        progress: null,
+        retryAt: null,
+      }),
+    );
+  });
+
+  it("stops all email consumers after the first rate-limit response", async () => {
+    const target = harness(
+      [claim("cursor-a", "inbound"), claim("cursor-b", "outbound")],
+      async () => ({
+        errorCode: "email_endpoint_rate_limited",
+        outcome: "rate_limited",
+        retryAt: new Date("2026-09-09T12:01:00.000Z"),
+      }),
+    );
+
+    const result = await target.run();
+
+    expect(result).toMatchObject({
+      endpointCalls: 1,
+      pagesIncomplete: 1,
+      rateLimited: true,
+      resourcesClaimed: 1,
+    });
+    expect(target.store.claimNext).toHaveBeenCalledTimes(1);
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        progress: null,
+        retryAt: new Date("2026-09-09T12:01:00.000Z"),
+      }),
+    );
+  });
+
+  it("uses watermark overlap without replacing the durable cursor", async () => {
+    const target = harness(
+      [claim("cursor-a", "attribution", "page-4")],
+      async () => ({
+        nextCursor: null,
+        observationsPersisted: 0,
+        outcome: "committed",
+        pagination: "exhausted",
+        watermarkAt: null,
+      }),
+    );
+
+    await target.run();
+
+    expect(target.processor.processPage).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: "page-4" }),
+      expect.objectContaining({
+        overlapFrom: new Date("2026-09-09T10:45:00.000Z"),
+      }),
+    );
+  });
+
+  it("refuses a nonterminal page that has no continuation token", async () => {
+    const target = harness([claim("cursor-a", "inbound")], async () => ({
+      nextCursor: null,
+      observationsPersisted: 100,
+      outcome: "committed",
+      pagination: "more",
+      watermarkAt: new Date("2026-09-09T11:30:00.000Z"),
+    }));
+
+    const result = await target.run();
+
+    expect(result).toMatchObject({
+      observationsPersisted: 0,
+      pagesCommitted: 0,
+      pagesIncomplete: 1,
+    });
+    expect(target.store.settle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: "history_page_missing_cursor",
+        progress: null,
+      }),
+    );
+  });
+
+  it("does not claim durable work while provider composition is unavailable", async () => {
+    const store: SendingHistoryCursorStore = {
+      claimNext: vi.fn(),
+      settle: vi.fn(),
+    };
+
+    const result = await reconcileSendingHistory(
+      { processors: null, store },
+      {
+        deadlineMs: 200_000,
+        emailEndpointBudget: 20,
+        leaseSeconds: 120,
+        now: () => new Date("2026-09-09T12:00:00.000Z"),
+        overlapMs: 15 * 60_000,
+        pageSize: 100,
+        token: () => "token-1",
+        workerId: "reconcile-sending-v1",
+      },
+    );
+
+    expect(result).toEqual({
+      endpointCalls: 0,
+      leaseLost: 0,
+      observationsPersisted: 0,
+      pagesCommitted: 0,
+      pagesIncomplete: 0,
+      rateLimited: false,
+      resourcesClaimed: 0,
+    });
+    expect(store.claimNext).not.toHaveBeenCalled();
+  });
+});

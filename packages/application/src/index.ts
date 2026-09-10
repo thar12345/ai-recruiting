@@ -494,6 +494,17 @@ export {
   type ReplySyncPort,
 } from "./outreach-ports.ts";
 export {
+  reconcileSendingHistory,
+  sendingHistoryResourceKinds,
+  type ReconcileSendingHistoryOptions,
+  type ReconcileSendingHistorySummary,
+  type SendingHistoryCursorStore,
+  type SendingHistoryPageProcessor,
+  type SendingHistoryPageResult,
+  type SendingHistoryResourceClaim,
+  type SendingHistoryResourceKind,
+} from "./sending/reconcile-history.ts";
+export {
   describeSendingInfrastructureCall,
   sendingInfrastructureCallNames,
   type BackgroundJobLookup,
