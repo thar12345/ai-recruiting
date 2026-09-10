@@ -707,12 +707,31 @@ synthetic coverage for campaign/day configuration, scoped lead control, webhook
 metadata and mail pages. Production SND-06 campaign creation exposes only
 create/read/list behind `SND06_INACTIVE_CAMPAIGN_ENABLED=1`; the shared key alone
 does not enable campaign creation. M11 separately projects only the scoped
-lead-control methods when the key is configured. Activation and bulk lead-add
-operations have no caller. Rich mail observations keep nullable provider links
+lead-control methods when the key is configured. Bulk lead-add operations have
+no caller. Rich mail observations keep nullable provider links
 explicit; the compatibility reply-sync factory is also unused in production.
 These tests do not establish physical pacing, complete history or complaint
 capability. Hosted Google Auth and A3 provider-account
 activation remain inactive until separately approved.
+
+The workflow registry includes `execute-provider-command-v1` and
+`renew-sending-days-v1` with the durable SND-07 database runner. Missing
+Instantly configuration selects the unavailable provider and fails closed. The
+runner receives one idempotent IDs-only event from every authorized Launch,
+ready-mailbox Join, Pause, Resume and Resume-sends transition. Renewal opens or
+reuses one inbox-owned ledger for the exact database timestamp before requesting
+current-day authorization. Ledger history is bounded to the stored restart
+horizon, requires complete daily evidence and advances only from confirmed
+sends. A dedicated `sending_day_renewal` integration cursor rotates discovery
+fairly without changing provider-observation freshness. A control executes only
+after its exact transition and current
+generation, lifecycle, review, hold, connection and day/window checks pass;
+settlement repeats those checks after HTTP and records stale or ambiguous
+observations as evidence-only. Provider cap/window/reset/expiry/reopening
+capability proof is still absent, so activation remains blocked pending SND-20.
+A prior-day active readback returns a named proof-required block and allocates
+no next-day provider effect. Release remains
+separately gated, and this does not send email.
 
 | Route                              | Current surface                                            |
 | ---------------------------------- | ---------------------------------------------------------- |

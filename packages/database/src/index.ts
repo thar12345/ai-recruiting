@@ -123,6 +123,15 @@ export {
   type SendingLaunchQueryExecutor,
 } from "./sending-launch-repository.ts";
 export {
+  createSendingDayAuthorizationRepository,
+  sendingDayAuthorizationPortsFor,
+  sendingDayAuthorizationStoreFor,
+  type SendingDayAuthorizationDatabaseStore,
+  type SendingDayAuthorizationQueryExecutor,
+  type PauseSendingDayControlLoad,
+  type PauseSendingDayControlRequest,
+} from "./sending-day-authorization-repository.ts";
+export {
   createDatabase,
   RuntimeDatabaseError,
   type CreateDatabaseOptions,
