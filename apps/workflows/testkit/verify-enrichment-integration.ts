@@ -685,6 +685,34 @@ async function exercise(
     ...retried,
     outcome: "replayed",
   });
+  const staleRetry = await web.retryEnrichmentBatch({
+    ...retryCommand,
+    idempotencyKey: randomUUID(),
+  });
+  assert.deepEqual(staleRetry, { outcome: "stale_generation" });
+  const retryLineage = await owner.query<{
+    generation: number;
+    outbox_count: number;
+    request_outbox_id: string;
+  }>(
+    `select batch.enrichment_generation::integer as generation,
+      batch.enrichment_request_outbox_id::text as request_outbox_id,
+      (select pg_catalog.count(*)::integer
+         from app.outbox_events as event
+        where event.aggregate_type = 'campaign_publication_batch'
+          and event.aggregate_id = batch.id
+          and event.event_type = 'provena/publication.enrich.requested.v1') as outbox_count
+     from app.campaign_publication_batches as batch
+     where batch.id = $1::uuid`,
+    [left.batchId],
+  );
+  assert.deepEqual(retryLineage.rows, [
+    {
+      generation: 1,
+      outbox_count: 2,
+      request_outbox_id: retried.requestOutboxId,
+    },
+  ]);
   const newGeneration = await fanout(database, {
     ...left,
     requestId: retried.requestOutboxId,
