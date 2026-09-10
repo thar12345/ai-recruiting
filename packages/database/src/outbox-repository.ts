@@ -43,6 +43,7 @@ const registeredEventNamePattern =
 const maximumDedupeKeyLength = 200;
 const operatorAlertSubjectTypes = new Set([
   "outbox_event",
+  "provider_connection",
   "provider_effect",
   "sending_domain",
   "sending_inbox",

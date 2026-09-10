@@ -913,6 +913,7 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
+          VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
         run: |
           deployment_url="$(pnpm dlx vercel@${VERCEL_CLI_VERSION} deploy \
@@ -939,6 +940,7 @@ jobs:
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
+            --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
             --env="INTERNAL_SERVICE_TOKEN=${INTERNAL_SERVICE_TOKEN}" \
             --env="HEALTHCHECK_TOKEN=${HEALTHCHECK_TOKEN}" \
             --meta="githubCommitSha=${APP_VERSION}" \

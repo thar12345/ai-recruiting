@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createSendingWebhookStateRepository } from "../src/sending-webhook-state-repository.ts";
 
 const connectionId = "11111111-1111-4111-8111-111111111111";
+const publicId = "22222222-2222-4222-8222-222222222222";
+const transitionId = "33333333-3333-4333-8333-333333333333";
 const checkedAt = new Date("2026-09-10T12:00:00.000Z");
 const subscription = Object.freeze({
   eventType: "all_events" as const,
@@ -13,6 +15,45 @@ const subscription = Object.freeze({
 });
 
 describe("sending webhook state repository", () => {
+  it("loads routing identity and consumes only an exact resume transition", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          providerConnectionId: connectionId,
+          publicId,
+          resumeTransitionId: transitionId,
+        },
+      ])
+      .mockResolvedValueOnce([{ outcome: "completed" }]);
+    const repository = createSendingWebhookStateRepository(
+      execute,
+      undefined,
+      () => checkedAt,
+    );
+    await expect(repository.listConnections(100)).resolves.toEqual([
+      {
+        providerConnectionId: connectionId,
+        publicId,
+        resumeTransitionId: transitionId,
+      },
+    ]);
+    await expect(
+      repository.completeResume({
+        expected: { ...subscription, lifecycle: "disabled" },
+        providerConnectionId: connectionId,
+        resumeTransitionId: transitionId,
+      }),
+    ).resolves.toBe("completed");
+    expect(execute.mock.calls[1]?.slice(1)).toEqual([
+      connectionId,
+      transitionId,
+      "webhook-1",
+      subscription.targetUrl,
+      checkedAt,
+    ]);
+  });
+
   it("loads and adopts the exact subscription contract", async () => {
     const execute = vi
       .fn()

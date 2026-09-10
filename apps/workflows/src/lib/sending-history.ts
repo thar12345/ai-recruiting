@@ -9,6 +9,7 @@ import {
   type SendingMailHistoryStore,
   type SendingWebhookDeliveryProvider,
   type SendingWebhookSubscriptionProvider,
+  type SendingWebhookMutationProvider,
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
 import { deriveInstantlyDeliveryKey } from "@provena/domain";
@@ -28,6 +29,44 @@ export type SendingHistoryReadRuntime = Readonly<{
   }>;
   subscriptionProvider: SendingWebhookSubscriptionProvider;
 }>;
+
+export type SendingWebhookRecoveryRuntime = Readonly<{
+  bearerSecret: string;
+  provider: SendingWebhookMutationProvider;
+  workflowsOrigin: string;
+}>;
+
+export function createSendingWebhookRecoveryRuntime(
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "instantlyWebhookSecret" | "workflowsOrigin"
+  >,
+  fetchApi: InstantlyFetch,
+): SendingWebhookRecoveryRuntime | null {
+  if (
+    config.instantlyApiKey === undefined ||
+    config.instantlyWebhookSecret === undefined ||
+    config.workflowsOrigin === undefined
+  )
+    return null;
+  const adapter = createInstantlySendingCampaign({
+    apiKey: config.instantlyApiKey,
+    fetchApi,
+    telemetry: {
+      record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
+    },
+  });
+  return Object.freeze({
+    bearerSecret: config.instantlyWebhookSecret,
+    provider: Object.freeze({
+      createWebhook: adapter.createWebhook,
+      listWebhooks: adapter.listWebhooks,
+      readWebhook: adapter.readWebhook,
+      resumeWebhook: adapter.resumeWebhook,
+    }),
+    workflowsOrigin: config.workflowsOrigin,
+  });
+}
 
 function stepOrdinal(value: string | null): number | null {
   if (value === null || !/^\d{1,5}$/u.test(value)) return null;

@@ -500,7 +500,16 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "SENTRY_DSN",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "WORKER_DATABASE_URL",
+    "WORKFLOWS_ORIGIN",
   ]);
+  assert.match(
+    deployment,
+    /VERCEL_WORKFLOWS_ORIGIN: \$\{\{ vars[.]VERCEL_WORKFLOWS_ORIGIN \}\}/u,
+  );
+  assert.match(
+    deployment,
+    /--env="WORKFLOWS_ORIGIN=\$\{VERCEL_WORKFLOWS_ORIGIN%\/\}"/u,
+  );
   assert.match(
     deployment,
     /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WORKFLOWS_DSN \}\}/u,

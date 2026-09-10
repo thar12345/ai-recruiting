@@ -1,5 +1,6 @@
 import type {
   SendingWebhookDeliveryHealthStore,
+  SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionRecord,
   SendingWebhookSubscriptionStore,
 } from "@provena/application";
@@ -103,8 +104,83 @@ export function createSendingWebhookStateRepository(
   execute: SendingWebhookStateQueryExecutor,
   createError: ErrorFactory = () => new SendingWebhookStateRepositoryError(),
   now: () => Date = () => new Date(),
-): SendingWebhookSubscriptionStore & SendingWebhookDeliveryHealthStore {
+): SendingWebhookRecoveryStore & SendingWebhookDeliveryHealthStore {
   return Object.freeze({
+    async listConnections(limit: number) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw createError();
+      }
+      const rows = await safely(
+        () => execute`
+        select
+          candidate.provider_connection_id::text as "providerConnectionId",
+          candidate.public_id::text as "publicId",
+          candidate.resume_transition_id::text as "resumeTransitionId"
+        from private.list_sending_webhook_recovery_candidates(
+          ${limit}::pg_catalog.int4
+        ) as candidate
+      `,
+        createError,
+      );
+      if (!Array.isArray(rows) || rows.length > limit) throw createError();
+      return Object.freeze(
+        rows.map((value) => {
+          if (
+            !record(value) ||
+            !exactKeys(value, [
+              "providerConnectionId",
+              "publicId",
+              "resumeTransitionId",
+            ])
+          )
+            throw createError();
+          if (
+            !uuidPattern.test(String(value.providerConnectionId)) ||
+            !uuidPattern.test(String(value.publicId)) ||
+            (value.resumeTransitionId !== null &&
+              !uuidPattern.test(String(value.resumeTransitionId)))
+          )
+            throw createError();
+          return Object.freeze({
+            providerConnectionId: String(
+              value.providerConnectionId,
+            ).toLowerCase(),
+            publicId: String(value.publicId).toLowerCase(),
+            resumeTransitionId:
+              value.resumeTransitionId === null
+                ? null
+                : String(value.resumeTransitionId).toLowerCase(),
+          });
+        }),
+      );
+    },
+
+    async completeResume(
+      request: Parameters<SendingWebhookRecoveryStore["completeResume"]>[0],
+    ) {
+      if (
+        !uuidPattern.test(request.providerConnectionId) ||
+        !uuidPattern.test(request.resumeTransitionId) ||
+        !validSubscription(request.expected)
+      )
+        throw createError();
+      const rows = await safely(
+        () => execute`
+        select completed.outcome
+        from private.complete_sending_webhook_resume(
+          ${request.providerConnectionId}::pg_catalog.uuid,
+          ${request.resumeTransitionId}::pg_catalog.uuid,
+          ${request.expected.providerWebhookId}::pg_catalog.text,
+          ${request.expected.targetUrl}::pg_catalog.text,
+          ${now()}::pg_catalog.timestamptz
+        ) as completed
+      `,
+        createError,
+      );
+      return outcome(rows, ["completed", "conflict"], createError) as
+        "completed" | "conflict";
+    },
+
     async adopt(
       request: Parameters<SendingWebhookSubscriptionStore["adopt"]>[0],
     ) {
@@ -238,5 +314,37 @@ export function createSendingWebhookStateRepository(
       return outcome(rows, ["merged", "conflict"], createError) as
         "merged" | "conflict";
     },
+  });
+}
+
+/** Re-expose optional Database members as one worker-only recovery port. */
+export function sendingWebhookRecoveryStoreFor(
+  store: Partial<SendingWebhookRecoveryStore>,
+): SendingWebhookRecoveryStore {
+  const methods = [
+    "adopt",
+    "completeResume",
+    "listConnections",
+    "load",
+    "refreshLifecycle",
+  ] as const;
+  if (methods.some((method) => typeof store[method] !== "function")) {
+    throw new SendingWebhookStateRepositoryError();
+  }
+  return Object.freeze({
+    adopt: (request: Parameters<SendingWebhookRecoveryStore["adopt"]>[0]) =>
+      store.adopt!(request),
+    completeResume: (
+      request: Parameters<SendingWebhookRecoveryStore["completeResume"]>[0],
+    ) => store.completeResume!(request),
+    listConnections: (
+      limit: Parameters<SendingWebhookRecoveryStore["listConnections"]>[0],
+    ) => store.listConnections!(limit),
+    load: (
+      providerConnectionId: Parameters<SendingWebhookRecoveryStore["load"]>[0],
+    ) => store.load!(providerConnectionId),
+    refreshLifecycle: (
+      request: Parameters<SendingWebhookRecoveryStore["refreshLifecycle"]>[0],
+    ) => store.refreshLifecycle!(request),
   });
 }

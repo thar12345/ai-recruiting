@@ -9,8 +9,11 @@ vi.mock("../observability", () => ({
 }));
 
 import type {
+  OperatorAlertPort,
+  ProviderIdempotencyPort,
   SendingHistoryPageProcessor,
   SendingHistoryResourceKind,
+  SendingWebhookRecoveryStore,
 } from "@provena/application";
 
 import { inngestCheckpoints } from "../test/inngest-checkpoints";
@@ -18,7 +21,9 @@ import {
   createReconcileSending,
   type ReconcileSendingDatabase,
   type ReconcileSendingRecoveryDatabase,
+  type ReconcileSendingWebhookPorts,
 } from "./reconcile-sending";
+import type { SendingWebhookRecoveryRuntime } from "../lib/sending-history";
 
 const now = new Date("2026-09-09T12:00:00.000Z");
 
@@ -160,5 +165,105 @@ describe("reconcile-sending-v1", () => {
     });
     expect(database.claimNext).not.toHaveBeenCalled();
     expect(database.settle).not.toHaveBeenCalled();
+  });
+
+  it("runs webhook recovery with the exact public callback route and injected ports", async () => {
+    const connectionId = "11111111-1111-4111-8111-111111111111";
+    const publicId = "22222222-2222-4222-8222-222222222222";
+    const webhookId = "provider-hook-1";
+    const targetUrl = `https://workflows.example.test/api/webhooks/instantly/${publicId}`;
+    const database: ReconcileSendingDatabase = {
+      claimNext: vi.fn().mockResolvedValue(null),
+      settle: vi.fn(),
+    };
+    const store: SendingWebhookRecoveryStore = {
+      adopt: vi.fn(async () => "adopted" as const),
+      completeResume: vi.fn(async () => "completed" as const),
+      listConnections: vi.fn(async () => [
+        {
+          providerConnectionId: connectionId,
+          publicId,
+          resumeTransitionId: null,
+        },
+      ]),
+      load: vi.fn(async () => null),
+      refreshLifecycle: vi.fn(async () => "refreshed" as const),
+    };
+    const alerts: OperatorAlertPort = { raise: vi.fn(async () => undefined) };
+    const idempotency: ProviderIdempotencyPort = {
+      claim: vi.fn(async () => ({ outcome: "claimed" as const })),
+      complete: vi.fn(async () => undefined),
+      fail: vi.fn(async () => undefined),
+      markAmbiguous: vi.fn(async () => undefined),
+      release: vi.fn(async () => undefined),
+    };
+    const createWebhook = vi.fn(async () => ({
+      outcome: "accepted" as const,
+      value: {
+        campaignId: null,
+        eventType: "all_events" as const,
+        id: webhookId,
+        lifecycle: "active" as const,
+        rawStatus: 200,
+        targetUrl,
+      },
+    }));
+    const runtime: SendingWebhookRecoveryRuntime = {
+      bearerSecret: "synthetic-secret",
+      provider: {
+        createWebhook,
+        listWebhooks: vi.fn(async () => ({
+          outcome: "accepted" as const,
+          value: {
+            items: [],
+            nextCursor: null,
+            pagination: "exhausted" as const,
+          },
+        })),
+        readWebhook: vi.fn(async () => ({
+          outcome: "accepted" as const,
+          value: {
+            campaignId: null,
+            eventType: "all_events" as const,
+            id: webhookId,
+            lifecycle: "active" as const,
+            rawStatus: 200,
+            targetUrl,
+          },
+        })),
+        resumeWebhook: vi.fn(),
+      },
+      workflowsOrigin: "https://workflows.example.test",
+    };
+    const ports: ReconcileSendingWebhookPorts = { alerts, idempotency, store };
+    const function_ = createReconcileSending(
+      new Inngest({ id: "reconcile-sending-test", isDev: true }),
+      database,
+      null,
+      null,
+      {
+        now: () => now,
+        token: () => "33333333-3333-4333-8333-333333333333",
+      },
+      runtime,
+      ports,
+    );
+
+    const result = await inngestCheckpoints({
+      function: function_,
+      events: [
+        { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    }).run();
+
+    expect(result.error).toBeUndefined();
+    expect(store.listConnections).toHaveBeenCalledWith(100);
+    expect(createWebhook).toHaveBeenCalledWith(
+      { bearerSecret: "synthetic-secret", campaignId: null, targetUrl },
+      expect.objectContaining({ providerConnectionId: connectionId }),
+    );
+    expect(store.adopt).toHaveBeenCalledWith(
+      expect.objectContaining({ providerConnectionId: connectionId }),
+    );
   });
 });
