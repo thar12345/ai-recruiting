@@ -422,6 +422,17 @@ select is((select outcome from private.approve_strategy(
 -- cannot consume the same review.
 reset role;
 set local role provena_migrator;
+savepoint missing_completion;
+update app.strategy_feedback_reviews set completion_revision_id=null
+where id=:'review_id'::uuid;
+select throws_ok(pg_catalog.format(
+  'insert into app.sourcing_runs(id,role_id,run_number,source,strategy_version_id,strategy_feedback_review_id,role_brain_version_id,company_brain_version_id,requested_batch_size,status,requested_by_member_id) values(%L::uuid,%L::uuid,2,''crust_search'',%L::uuid,%L::uuid,%L::uuid,%L::uuid,100,''queued'',%L::uuid)',
+  pg_temp.a513_id(140),pg_temp.a513_id(30),:'result_version_id',:'review_id',
+  pg_temp.a513_id(41),pg_temp.a513_id(43),pg_temp.a513_id(10)
+),'23514','feedback_review_required',
+  'a legacy accepted review without exact completion lineage cannot authorize paid work');
+rollback to savepoint missing_completion;
+
 savepoint exact_repeat;
 select lives_ok(pg_catalog.format(
   'insert into app.sourcing_runs(id,role_id,run_number,source,strategy_version_id,strategy_feedback_review_id,role_brain_version_id,company_brain_version_id,requested_batch_size,status,requested_by_member_id) values(%L::uuid,%L::uuid,2,''crust_search'',%L::uuid,%L::uuid,%L::uuid,%L::uuid,100,''queued'',%L::uuid)',

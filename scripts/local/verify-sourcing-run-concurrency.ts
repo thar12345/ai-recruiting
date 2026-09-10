@@ -2455,22 +2455,55 @@ async function verify(target: VerificationTarget): Promise<void> {
          where id=$1::uuid and status='evaluating'`,
         [created.sourcingRunId],
       );
+      // This request-concurrency fixture supplies an explicit historical
+      // completion; A5-14 independently proves real scoring completion.
       await owner.query(
-        `insert into app.strategy_feedback_reviews(
-           role_id,after_sourcing_run_id,base_strategy_version_id,
-           feedback_cutoff_at,input_count,outcome,status,acted_by_member_id,
-           acted_at
-         ) values(
-           $1::uuid,$2::uuid,$3::uuid,pg_catalog.transaction_timestamp(),0,
-           'no_change','accepted',$4::uuid,pg_catalog.transaction_timestamp()
-         )`,
+        "select private.insert_sourcing_run_completion_revision($1::uuid,'completed'::app.run_status,null,null)",
+        [created.sourcingRunId],
+      );
+      const reviewRequest = await owner.query<{
+        result: { outcome: string; reviewId: string };
+      }>(
+        `select private.request_strategy_feedback_review(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,completion.id,
+           completion.counts_checksum,strategy_row.current_version_id,
+           strategy_row.lock_version,$5::uuid,$6::uuid
+         ) as result
+         from app.sourcing_run_completion_revisions completion
+         join app.strategies strategy_row on strategy_row.role_id=completion.role_id
+         where completion.sourcing_run_id=$4::uuid
+         order by completion.completion_revision desc limit 1`,
         [
+          fixtureIds.memberId,
+          fixtureIds.authUserId,
           fixtureIds.roleId,
           created.sourcingRunId,
-          fixture.ids.strategyVersionId,
-          fixtureIds.memberId,
+          randomUUID(),
+          randomUUID(),
         ],
       );
+      const review = reviewRequest.rows[0]?.result;
+      if (review?.outcome !== "no_change") fail();
+      const acceptance = await owner.query<{ result: { outcome: string } }>(
+        `select private.accept_strategy_feedback_review(
+           $1::uuid,$2::uuid,$3::uuid,review.id,review.base_strategy_version_id,
+           review.completion_revision_id,review.counts_checksum,
+           strategy_row.lock_version,review.proposal_checksum,
+           'Accept the unchanged Strategy for this isolated concurrency scenario.',
+           false,$5::uuid,$6::uuid
+         ) as result from app.strategy_feedback_reviews review
+         join app.strategies strategy_row on strategy_row.role_id=review.role_id
+         where review.id=$4::uuid`,
+        [
+          fixtureIds.memberId,
+          fixtureIds.authUserId,
+          fixtureIds.roleId,
+          review.reviewId,
+          randomUUID(),
+          randomUUID(),
+        ],
+      );
+      if (acceptance.rows[0]?.result.outcome !== "accepted") fail();
       await owner.query(
         `update app.sourcing_endpoint_call_gates
          set next_allowed_at=pg_catalog.clock_timestamp()-interval '1 second',

@@ -1209,6 +1209,9 @@ begin
   select * into completion from app.sourcing_run_completion_revisions row_value
     where row_value.id=review_row.completion_revision_id;
   if review_row.id is null or review_row.status<>'accepted'
+    or completion.id is null or review_row.completion_revision is null
+    or review_row.counts_checksum is null or review_row.basis_invalidated_at is not null
+    or review_row.role_id<>new.role_id
     or review_row.after_sourcing_run_id<>prior_run.id
     or completion.sourcing_run_id<>prior_run.id
     or completion.terminal_status<>'completed'::app.run_status
