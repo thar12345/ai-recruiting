@@ -70,7 +70,11 @@ async function withCrustFixture(
                 status: "enabled",
                 effective_rate_limit_rpm: 30,
                 fields: {
-                  enabled: [...crustSearchCapabilityFields],
+                  enabled: crustSearchCapabilityFields.map((field) =>
+                    field === "professional_network.profile_picture_permalink"
+                      ? "basic_profile.profile_picture_permalink"
+                      : field,
+                  ),
                   disabled: [],
                 },
               },

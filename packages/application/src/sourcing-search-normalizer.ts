@@ -516,7 +516,11 @@ export async function normalizeProfessionalSearchProfile(
     );
     const pastEmployment = employment(pastRaw, "past", 100);
     const educationRows = education(educationRaw);
-    const photoUrl = httpsUrl(networkRecord.profile_picture_permalink);
+    // Current Search returns this in basic_profile; retain older receipt support.
+    const photoUrl = httpsUrl(
+      basicRecord.profile_picture_permalink ??
+        networkRecord.profile_picture_permalink,
+    );
     const snapshotCandidate = {
       schemaVersion: 1,
       apiVersion: "2025-11-01",

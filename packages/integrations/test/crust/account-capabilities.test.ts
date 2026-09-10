@@ -19,12 +19,13 @@ function endpoint(
   effectiveRateLimitRpm: number | null,
   enabled: readonly string[],
   status: "enabled" | "disabled" = "enabled",
+  disabled: readonly string[] = [],
 ) {
   return {
     path,
     status,
     effective_rate_limit_rpm: effectiveRateLimitRpm,
-    fields: { enabled: [...enabled], disabled: [] },
+    fields: { enabled: [...enabled], disabled: [...disabled] },
   };
 }
 
@@ -33,7 +34,15 @@ function permissions(tokenLimitRpm: number | null = null) {
     api_version: "2025-11-01",
     token_limit_rpm: tokenLimitRpm,
     endpoints: [
-      endpoint("/person/search", 30, crustSearchCapabilityFields),
+      endpoint(
+        "/person/search",
+        30,
+        crustSearchCapabilityFields.map((field) =>
+          field === "professional_network.profile_picture_permalink"
+            ? "basic_profile.profile_picture_permalink"
+            : field,
+        ),
+      ),
       endpoint("/person/enrich", 15, crustKnownResponseFields),
       endpoint("/person/contact/enrich", 10, crustContactCapabilityFields),
     ],
@@ -53,6 +62,51 @@ const context = () => ({
 });
 
 describe("neutral Crust account inventory", () => {
+  it.each([
+    {
+      enabled: ["basic_profile.profile_picture_permalink"],
+      disabled: [],
+      expected: "enabled",
+    },
+    {
+      enabled: ["professional_network.profile_picture_permalink"],
+      disabled: [],
+      expected: "unknown",
+    },
+    { enabled: ["basic_profile"], disabled: [], expected: "unknown" },
+    {
+      enabled: ["basic_profile.profile_picture_permalink"],
+      disabled: ["basic_profile"],
+      expected: "disabled",
+    },
+    {
+      enabled: ["basic_profile.profile_picture_permalink"],
+      disabled: ["basic_profile.profile_picture_permalink"],
+      expected: "disabled",
+    },
+  ])(
+    "maps the exact Search photo grant with $expected evidence",
+    ({ enabled, disabled, expected }) => {
+      const body = permissions();
+      body.endpoints[0]!.fields = { enabled, disabled };
+      const parsed = parseCrustAccountCapabilityInventory(body);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(
+        parsed.value.endpoints.search.fields.find(
+          (entry) =>
+            entry.field === "professional_network.profile_picture_permalink",
+        )?.availability,
+      ).toBe(expected);
+      expect(
+        parsed.value.endpoints.profileEnrich.fields.find(
+          (entry) =>
+            entry.field === "professional_network.profile_picture_permalink",
+        )?.availability,
+      ).toBe("enabled");
+    },
+  );
+
   it("projects three independent endpoint grants and strips unknown fields", () => {
     const body = permissions();
     body.endpoints[0]?.fields.enabled.push("private.unknown_provider_field");
