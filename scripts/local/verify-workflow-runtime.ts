@@ -47,7 +47,7 @@ const strategyCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 35;
+export const workflowRuntimeFunctionCount = 34;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -99,7 +99,6 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["provision-role-sending-v1", 2],
     ["reconcile-provider-v1", 2],
     ["reconcile-sending-v1", 2],
-    ["recover-enrollment-controls-v1", 1],
     ["redact-webhook-payloads-v1", 1],
     ["release-sends-v1", 1],
     ["renew-sending-days-v1", 1],

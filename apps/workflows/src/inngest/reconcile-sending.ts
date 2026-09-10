@@ -3,8 +3,12 @@ import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
 import {
+  processEnrollmentControl,
+  recoverSendingProviderState,
   recoverReplyHandoffs,
   ensureSendingWebhookSubscription,
+  type EnrollmentControlProvider,
+  type EnrollmentControlStore,
   type OperatorAlertPort,
   type ProviderIdempotencyPort,
   reconcileSendingHistory,
@@ -14,6 +18,9 @@ import {
   type SendingHistoryCursorStore,
   type SendingHistoryPageProcessor,
   type SendingHistoryResourceKind,
+  type SendingProviderStateRecoveryStore,
+  type SendingProviderStateRecoverySummary,
+  type SendingCampaignPort,
   type SendingWebhookRecoveryStore,
 } from "@provena/application";
 
@@ -29,6 +36,9 @@ const emailEndpointBudget = 20;
 const leaseSeconds = 240;
 const overlapMilliseconds = 15 * 60_000;
 const pageSize = 100;
+const controlRecoveryScanLimit = 25;
+const historyReserveMilliseconds = 20_000;
+const controlAttemptMaximumMilliseconds = 30_000;
 
 export type ReconcileSendingDatabase = SendingHistoryCursorStore;
 export type ReconcileSendingWebhookPorts = Readonly<{
@@ -37,12 +47,28 @@ export type ReconcileSendingWebhookPorts = Readonly<{
   store: SendingWebhookRecoveryStore;
 }>;
 export type ReconcileSendingRecoveryDatabase = ReplyHandoffRecoveryStorePort;
+export type ReconcileSendingControlDatabase = EnrollmentControlStore;
+export type ReconcileSendingProviderStateRuntime = Readonly<{
+  provider: Pick<SendingCampaignPort, "listLeads" | "readCampaign"> | null;
+  store: SendingProviderStateRecoveryStore;
+}>;
 
 export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
   Readonly<{
     replyHandoffsExhausted: number;
     replyHandoffsQueued: number;
     replyHandoffsScanned: number;
+    controlCandidates: number;
+    controlOperatorRequired: number;
+    controlProcessed: number;
+    controlRetries: number;
+    providerCampaignDrifts: number;
+    providerCampaignsExamined: number;
+    providerCampaignsMissing: number;
+    providerLeadGroupsExamined: number;
+    providerLeadsExamined: number;
+    providerStateRetries: number;
+    suppressedStopsQueued: number;
   }>;
 
 export interface ReconcileSendingDependencies {
@@ -67,9 +93,12 @@ export function createReconcileSending(
     Record<SendingHistoryResourceKind, SendingHistoryPageProcessor>
   > | null,
   recoveryDatabase: ReconcileSendingRecoveryDatabase | null,
+  controlDatabase: ReconcileSendingControlDatabase | null,
+  controlProvider: EnrollmentControlProvider | null,
   dependencies: ReconcileSendingDependencies = productionDependencies,
   webhookRuntime: SendingWebhookRecoveryRuntime | null = null,
   webhookPorts: ReconcileSendingWebhookPorts | null = null,
+  providerStateRuntime: ReconcileSendingProviderStateRuntime | null = null,
 ) {
   return inngest.createFunction(
     {
@@ -80,6 +109,11 @@ export function createReconcileSending(
       triggers: [reconcileRequestedTrigger, cron("*/5 * * * *")],
     },
     async ({ step }) => {
+      // This checkpoint is part of the run's durable history. A replay after
+      // completed recovery must retain the original wall-clock budget.
+      const runStartedAt = await step.run("capture-reconcile-run-start", () =>
+        dependencies.now().valueOf(),
+      );
       const webhookSummary = await step.run(
         "ensure-instantly-webhooks",
         async () => {
@@ -113,6 +147,76 @@ export function createReconcileSending(
           return Object.freeze({ examined: candidates.length, incomplete });
         },
       );
+      // M11's transition is the durable safety intent. Recover it before any
+      // history work, but isolate every bounded candidate so one unavailable
+      // provider read cannot starve the oldest history resource indefinitely.
+      const controls = await step.run(
+        "recover-enrollment-controls",
+        async () => {
+          let candidates = 0;
+          let operatorRequired = 0;
+          let processed = 0;
+          let retries = 0;
+          if (controlDatabase === null)
+            return { candidates, operatorRequired, processed, retries };
+
+          try {
+            operatorRequired = (
+              await controlDatabase.listEnrollmentControlOperatorAttention(25)
+            ).length;
+          } catch {
+            retries += 1;
+          }
+
+          let recovery: Awaited<
+            ReturnType<EnrollmentControlStore["listEnrollmentControlRecovery"]>
+          > = [];
+          try {
+            // Scan a wider bounded inventory than one provider-timeout window.
+            // Normal failures persist backoff in M11; immediate exceptional
+            // failures are skipped for this run so they cannot hide row six.
+            recovery = await controlDatabase.listEnrollmentControlRecovery(
+              controlRecoveryScanLimit,
+            );
+            candidates = recovery.length;
+          } catch {
+            retries += 1;
+          }
+
+          for (const candidate of recovery) {
+            if (
+              dependencies.now().valueOf() + controlAttemptMaximumMilliseconds >
+              runStartedAt + runBudgetMilliseconds - historyReserveMilliseconds
+            )
+              break;
+            try {
+              const result = await processEnrollmentControl(
+                {
+                  clock: { now: dependencies.now },
+                  provider: controlProvider,
+                  store: controlDatabase,
+                },
+                {
+                  claimToken: dependencies.token(),
+                  effectToken: dependencies.token(),
+                  now: dependencies.now(),
+                  transitionId: candidate.transitionId,
+                  workerId: "reconcile-sending-v1",
+                },
+              );
+              if (result.outcome === "settled") processed += 1;
+              else if (
+                result.outcome === "retry" ||
+                result.outcome === "unavailable"
+              )
+                retries += 1;
+            } catch {
+              retries += 1;
+            }
+          }
+          return { candidates, operatorRequired, processed, retries };
+        },
+      );
       const replyHandoffs = await step.run(
         "recover-pending-reply-handoffs",
         async (): Promise<RecoverReplyHandoffsResult> =>
@@ -122,13 +226,47 @@ export function createReconcileSending(
                 now: dependencies.now(),
               }),
       );
+      const providerState = await step.run(
+        "recover-provider-campaigns-and-leads",
+        async (): Promise<SendingProviderStateRecoverySummary> =>
+          providerStateRuntime === null
+            ? Object.freeze({
+                campaignDrifts: 0,
+                campaignsExamined: 0,
+                campaignsMissing: 0,
+                leadGroupsExamined: 0,
+                leadsExamined: 0,
+                retries: 0,
+                stopsQueued: 0,
+              })
+            : recoverSendingProviderState(providerStateRuntime, {
+                deadline: new Date(
+                  runStartedAt +
+                    runBudgetMilliseconds -
+                    historyReserveMilliseconds,
+                ),
+                now: dependencies.now,
+                token: dependencies.token,
+              }),
+      );
+      const elapsedMilliseconds = Math.max(
+        0,
+        dependencies.now().valueOf() - runStartedAt,
+      );
+      const remainingBudgetMilliseconds = Math.max(
+        0,
+        runBudgetMilliseconds - elapsedMilliseconds,
+      );
       const summary = await step.run(
         "reconcile-complete-history",
         async (): Promise<ReconcileSendingHistorySummary> =>
           reconcileSendingHistory(
-            { processors, store: database },
             {
-              deadlineMs: runBudgetMilliseconds,
+              processors: remainingBudgetMilliseconds === 0 ? null : processors,
+              store: database,
+            },
+            {
+              deadlineMs: Math.max(1, remainingBudgetMilliseconds),
               emailEndpointBudget,
               leaseSeconds,
               now: dependencies.now,
@@ -152,6 +290,18 @@ export function createReconcileSending(
             reply_handoffs_exhausted_count: replyHandoffs.exhausted,
             reply_handoffs_queued_count: replyHandoffs.queued,
             reply_handoffs_scanned_count: replyHandoffs.scanned,
+            control_candidates_count: controls.candidates,
+            control_operator_required_count: controls.operatorRequired,
+            control_processed_count: controls.processed,
+            control_retry_count: controls.retries,
+            provider_campaign_drift_count: providerState.campaignDrifts,
+            provider_campaign_examined_count: providerState.campaignsExamined,
+            provider_campaign_missing_count: providerState.campaignsMissing,
+            provider_lead_group_examined_count:
+              providerState.leadGroupsExamined,
+            provider_lead_examined_count: providerState.leadsExamined,
+            provider_state_retry_count: providerState.retries,
+            suppressed_stop_queued_count: providerState.stopsQueued,
             resources_claimed_count: summary.resourcesClaimed,
             webhook_connection_count: webhookSummary.examined,
             webhook_incomplete: webhookSummary.incomplete,
@@ -165,6 +315,17 @@ export function createReconcileSending(
         replyHandoffsExhausted: replyHandoffs.exhausted,
         replyHandoffsQueued: replyHandoffs.queued,
         replyHandoffsScanned: replyHandoffs.scanned,
+        controlCandidates: controls.candidates,
+        controlOperatorRequired: controls.operatorRequired,
+        controlProcessed: controls.processed,
+        controlRetries: controls.retries,
+        providerCampaignDrifts: providerState.campaignDrifts,
+        providerCampaignsExamined: providerState.campaignsExamined,
+        providerCampaignsMissing: providerState.campaignsMissing,
+        providerLeadGroupsExamined: providerState.leadGroupsExamined,
+        providerLeadsExamined: providerState.leadsExamined,
+        providerStateRetries: providerState.retries,
+        suppressedStopsQueued: providerState.stopsQueued,
       }) satisfies ReconcileSendingSummary;
     },
   );

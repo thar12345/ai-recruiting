@@ -4,8 +4,10 @@ vi.mock("server-only", () => ({}));
 
 import type {
   InboundObservationReducerPorts,
+  OutboundEvidenceAcknowledgementPort,
+  ProvisionalSendPort,
+  SendingFactStore,
   SendingHistoryResourceClaim,
-  SendingInboundHistoryReducer,
   SendingMailHistoryStore,
   SendingMailObservation,
 } from "@provena/application";
@@ -13,6 +15,7 @@ import type {
 import {
   createSendingHistoryReadRuntime,
   createSendingInboundHistoryReducer,
+  createSendingProviderStateReadRuntime,
   createSendingWebhookRecoveryRuntime,
 } from "./sending-history";
 
@@ -23,14 +26,30 @@ const enrollmentId = "33333333-3333-4333-8333-333333333333";
 const store: SendingMailHistoryStore = {
   commitPage: vi.fn(),
 };
-const inboundReducer: SendingInboundHistoryReducer = {
-  reduce: vi.fn(async () => ({
-    observationPersisted: true,
-    outcome: "applied" as const,
-  })),
+const compositionDependencies = {
+  evidence: {} as OutboundEvidenceAcknowledgementPort,
+  facts: {} as SendingFactStore,
+  fetchApi: vi.fn(),
+  inboundPorts: {} as InboundObservationReducerPorts,
+  mailStore: store,
+  provisional: {} as ProvisionalSendPort,
 };
 
 describe("SND-15 provider history composition", () => {
+  it("keeps campaign and lead readback unavailable without the API key", () => {
+    const fetchApi = vi.fn();
+    expect(createSendingProviderStateReadRuntime({}, fetchApi)).toBeNull();
+    expect(
+      Object.keys(
+        createSendingProviderStateReadRuntime(
+          { instantlyApiKey: "synthetic-key" },
+          fetchApi,
+        ) ?? {},
+      ).sort(),
+    ).toEqual(["listLeads", "readCampaign"]);
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
   it("composes webhook mutations only with API key, secret, and worker origin", () => {
     const fetchApi = vi.fn();
     expect(createSendingWebhookRecoveryRuntime({}, fetchApi)).toBeNull();
@@ -66,7 +85,7 @@ describe("SND-15 provider history composition", () => {
 
   it.each([
     [{}, null],
-    [{}, { fetchApi: vi.fn(), inboundReducer, mailStore: store }],
+    [{}, compositionDependencies],
     [{ instantlyApiKey: "synthetic-key" }, null],
   ] as const)(
     "stays unavailable without both provider and persistence boundaries",
@@ -79,11 +98,12 @@ describe("SND-15 provider history composition", () => {
     const fetchApi = vi.fn();
     const runtime = createSendingHistoryReadRuntime(
       { instantlyApiKey: "synthetic-key" },
-      { fetchApi, inboundReducer, mailStore: store },
+      { ...compositionDependencies, fetchApi },
     );
 
     expect(runtime).not.toBeNull();
-    expect(Object.keys(runtime?.mailProcessors ?? {}).sort()).toEqual([
+    expect(Object.keys(runtime?.processors ?? {}).sort()).toEqual([
+      "attribution",
       "inbound",
       "outbound",
     ]);
@@ -98,7 +118,7 @@ describe("SND-15 provider history composition", () => {
     expect(runtime?.subscriptionProvider).not.toHaveProperty("resumeWebhook");
     expect(runtime?.subscriptionProvider).not.toHaveProperty("updateWebhook");
     expect(Object.isFrozen(runtime)).toBe(true);
-    expect(Object.isFrozen(runtime?.mailProcessors)).toBe(true);
+    expect(Object.isFrozen(runtime?.processors)).toBe(true);
     expect(Object.isFrozen(runtime?.deliveryProvider)).toBe(true);
     expect(Object.isFrozen(runtime?.subscriptionProvider)).toBe(true);
     expect(fetchApi).not.toHaveBeenCalled();

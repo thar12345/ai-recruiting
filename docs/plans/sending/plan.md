@@ -180,6 +180,33 @@ subject. Do not derive or persist an ad hoc secret hash. A later reviewed slice
 must define that identity and its operator transition before rotation can call
 the provider.
 
+The provider-state recovery amendment allocates the worker-only forward
+correction `20260908072000` and pgTAP suite 67, strictly after webhook recovery
+at `071000`. It blocks release and appends an ordered Pause when a provider
+campaign's confirmed daily limit or window drifts, and marks a definitely
+missing campaign unusable with durable holds and operator work without creating
+a replacement. It also scans every DB-known lead under a durable suppression
+hold, including rows with no open control, so a late accepted active lead gets a
+fresh fenced Stop. The canonical five-minute worker composes inbound, outbound
+and attribution processors together; configuration absence remains fail closed.
+The scan includes canonical `suppressed` rows after a confirmed Stop. Under the
+provider-campaign lock, missing/retired mappings are refused and an open Stop is
+reused only for the exact current campaign. A drift readback already proving
+Paused still advances the desired generation and records a terminal ordered
+Pause, so an older Activate or Resume cannot project current state.
+Suppression now enters Company then every scoped provider-campaign lane before
+its existing Person/safety/descendant cascade, so the transition foreign key
+cannot invert recovery. Suppressed-lead settlement enters that same
+provider-campaign lane before locking the enrollment and rechecks email
+eligibility, membership/campaign/mailbox identity,
+the live suppression hold, terminal state, and absence of a newer enrollment;
+a reply, completion, or successor that wins before record makes the read stale
+without changing provider identity or creating work.
+SND-16's independently reserved `20260908065000` migration is numerically before
+Publish `070000`, webhook `071000`, and this `072000` correction. Integration
+must retain that timestamp order; this amendment does not renumber or silently
+move SND-16 even though the ticket manifest's feature handoff remains later.
+
 MAX moves with every migration. In the original M1–M13 positions WEB_MIN moves
 only at M3, M6, M13 and WORKER_MIN only at M4, M7, M12. Alignment 3.3 additionally
 moves the correction floors exactly as its cumulative table specifies. Fixed

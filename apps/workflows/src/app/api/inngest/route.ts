@@ -54,7 +54,6 @@ import {
   createRenewSendingDays,
 } from "../../../inngest/provider-campaign-control";
 import { createStopEnrollment } from "../../../inngest/stop-enrollment";
-import { createRecoverEnrollmentControls } from "../../../inngest/recover-enrollment-controls";
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
@@ -71,7 +70,11 @@ import {
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSendingDayControlRunner } from "../../../lib/sending-day-control";
-import { createSendingWebhookRecoveryRuntime } from "../../../lib/sending-history";
+import {
+  createSendingHistoryReadRuntime,
+  createSendingProviderStateReadRuntime,
+  createSendingWebhookRecoveryRuntime,
+} from "../../../lib/sending-history";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -135,6 +138,26 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
+  const sendingHistory = createSendingHistoryReadRuntime(config, {
+    evidence: database,
+    facts: database,
+    fetchApi: fetch,
+    inboundPorts: {
+      alerts: database,
+      identity: { findEnrollment: database.findSendingEnrollment },
+      replies: database,
+      store: {
+        recordInboundObservation: database.recordInboundObservation,
+        recordUnattributedInbound: database.recordUnattributedInbound,
+      },
+    },
+    mailStore: database,
+    provisional: database,
+  });
+  const sendingProviderState = createSendingProviderStateReadRuntime(
+    config,
+    fetch,
+  );
   return {
     database,
     handlers: serve({
@@ -163,8 +186,10 @@ function createHandlers(config: WorkflowsConfig) {
         createReconcileSending(
           client,
           database,
-          null,
+          sendingHistory?.processors ?? null,
           database,
+          database,
+          sendingEnrollmentControl,
           undefined,
           sendingWebhookRecovery,
           {
@@ -172,6 +197,7 @@ function createHandlers(config: WorkflowsConfig) {
             idempotency: providerIdempotencyFor(database),
             store: sendingWebhookRecoveryStoreFor(database),
           },
+          { provider: sendingProviderState, store: database },
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(
@@ -187,11 +213,6 @@ function createHandlers(config: WorkflowsConfig) {
           sendingReleaseCampaign,
         ),
         createStopEnrollment(client, database, sendingEnrollmentControl),
-        createRecoverEnrollmentControls(
-          client,
-          database,
-          sendingEnrollmentControl,
-        ),
         createProcessWebhookInbox(client, database),
         createRedactWebhookPayloads(client, database),
         createProviderCampaignControl(client, sendingDayControl),

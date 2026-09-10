@@ -313,16 +313,36 @@ by address, configures a newly set-up mailbox exactly once, and carries an
 unsent mailbox's edited identity to the provider; without a key the connection
 row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
 The separately registered `reconcile-sending-v1` wakes every five minutes and
-on `provena/sending.reconcile.requested.v1`, but its current production
-history composition is deliberately inert: provisional attribution discovery
-and inbound content persistence are not yet complete enough to compose, so it claims no
-history work and calls no provider. Its database-only step does recover due
+on `provena/sending.reconcile.requested.v1`. Its canonical worker composes the
+inbound, outbound and attribution history processors together when
+`INSTANTLY_API_KEY` is configured; without the key provider reads remain
+unavailable and it claims no history work. Its database-only step recovers due
 pending Triage handoffs through the existing durable retry-generation command.
+The same reconciler now owns the bounded enrollment-control recovery sweep
+before history: it scans at most 25 durable Stop/Resume liabilities inside the
+shared run budget, and an immediate candidate failure cannot hide later rows.
+The older standalone recovery worker has been removed, so there is one scheduled
+owner.
+The same ordered worker reads mapped provider campaigns and suppressed leads.
+Confirmed daily-limit or policy-window drift blocks release and appends a
+durable Pause. Definite provider absence marks the campaign missing, holds its
+enrollments and raises operator work without creating a replacement. A
+suppressed lead still active at the provider receives a fresh fenced Stop,
+including from canonical `suppressed` state after a terminal earlier Stop and
+after a campaign replacement. A drift readback already proving Paused advances
+the desired generation and records terminal ordered Pause truth, fencing an
+older Activate or Resume. Provider failures advance a durable observation
+checkpoint without being mistaken for absence.
+Suppression enters Company and the scoped provider-campaign lanes before its
+Person/safety/descendant cascade. Suppressed-lead recovery locks the same
+provider campaign before the enrollment and
+revalidates terminal replies/completions and newer successor enrollments; a
+scan-to-record race becomes a side-effect-free stale result.
 The checked database adapter now leases exact
 resource cursors, durably freezes a scan before provider access, checkpoints
 opaque page history, advances a watermark only on exhaustion, and records a
-mail page through one source-neutral atomic statement. Its candidate source is
-deliberately unwired while the remaining processors cannot be composed together.
+mail page through one source-neutral atomic statement. Its candidate source and
+all three processors are wired through the sole reconciler.
 The protected database API now lists mapped campaign/mailbox resources in durable
 oldest-incomplete order. Failed pages retain
 their frozen bounds and cursor; a provider retry time is stored with that cursor,
@@ -331,7 +351,7 @@ Instantly read adapter carries a bounded numeric `Retry-After` through the mail
 processor, and the orchestrator anchors it to the post-call settlement time;
 absent or unsafe timing is not invented.
 Concrete bounded inbound/outbound page processors and a read-only
-subscription inspector are checked but not wired into that production route. A
+subscription inspector are wired into that production route. A
 bounded outbound-attribution processor shares the cursor allowance, preserves
 provider retry timing, and refuses to checkpoint until each provider row is
 durably attributed or acknowledged unresolved. A worker-only database port now
@@ -339,8 +359,8 @@ acknowledges exact outbound evidence into a default-deny private-personal-conten
 table keyed by connection and provider resource. It returns only a closed outcome;
 backup is the only direct reader, and the hourly redaction worker removes mailbox
 address, recipient address, subject, and body after ninety days while retaining
-the evidence digest and disposition. The provisional-candidate read is still
-absent, so the processor remains uncomposed. The five-minute Sending reconciler
+the evidence digest and disposition. The provisional-candidate read and exact
+acknowledgement store are composed by the attribution processor. The five-minute Sending reconciler
 now owns first webhook creation as a durable provider effect keyed by the
 provider connection, adopts one exact callback URL, and leaves duplicate or
 previously deleted registrations for operator work. A disabled registration is
@@ -351,10 +371,9 @@ checked adapters read subscription identity and compare-and-merge lifecycle unde
 `config_json.webhook` without granting table access or changing the warm-up
 probe-owned connection status. The inspector classifies a
 fresh identified provider read, and its store contract requires an exact-identity
-lifecycle merge before a changed status is reported. Reconciled inbound content can
-be hashed by the observation command, but has no protected durable payload owner
-equivalent to webhook inbox storage yet; the inert route therefore cannot lose a
-reply body by pretending metadata persistence is complete recovery.
+lifecycle merge before a changed status is reported. Reconciled inbound content
+is reduced through the source-neutral observation command and protected reply
+store before its cursor advances.
 Webhook secret rotation remains unavailable: its signed architecture requires a
 separately identified immutable update, and no durable secret-version identity or
 rotation command is checked yet.

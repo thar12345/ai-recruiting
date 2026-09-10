@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type {
+  InboundObservationStorePort,
   SendingHistoryCursorStore,
   SendingHistoryResourceClaim,
   SendingHistoryResourceKind,
@@ -111,6 +112,7 @@ const resourceKinds = new Set<SendingHistoryResourceKind>([
   "inbound",
   "outbound",
 ]);
+const observationKinds = new Set(["bounce", "reply", "send", "unsubscribe"]);
 
 type CursorState = Readonly<{
   cursor: string | null;
@@ -423,7 +425,9 @@ export function createSendingHistoryRepository(
   execute: SendingHistoryQueryExecutor,
   listCandidates: SendingHistoryCandidateSource,
   createError: ErrorFactory = defaultErrorFactory,
-): SendingHistoryCursorStore & SendingMailHistoryStore {
+): SendingHistoryCursorStore &
+  SendingMailHistoryStore &
+  Pick<InboundObservationStorePort, "recordInboundObservation"> {
   const activeClaims = new Map<string, ActiveClaim>();
 
   const claimExact = async (
@@ -667,6 +671,107 @@ export function createSendingHistoryRepository(
       );
       activeClaims.delete(request.cursorId);
       return outcome;
+    },
+
+    async recordInboundObservation(
+      input: Parameters<
+        InboundObservationStorePort["recordInboundObservation"]
+      >[0],
+    ) {
+      if (
+        !uuidPattern.test(input.providerConnectionId) ||
+        !uuidPattern.test(input.correlationId) ||
+        (input.deliveryId !== null && !uuidPattern.test(input.deliveryId)) ||
+        !observationKinds.has(input.kind) ||
+        !/^[0-9a-f]{64}$/u.test(input.evidenceSha256) ||
+        !validDate(input.occurredAt) ||
+        !validDate(input.resourceCreatedAt) ||
+        input.source !== "reconcile" ||
+        input.replyContent === null
+      ) {
+        throw createError("invalid_input");
+      }
+      const row = oneRow(
+        await query(
+          execute,
+          createError,
+          () => execute`
+          select recorded.outcome,
+            recorded.observation_id::text as "observationId",
+            recorded.application_state as "applicationState",
+            route.kind,
+            route.sequence_enrollment_id::text as "sequenceEnrollmentId"
+          from private.record_sending_observation(
+            ${input.providerConnectionId}::pg_catalog.uuid,
+            ${input.kind}::pg_catalog.text,
+            'reconcile'::pg_catalog.text,
+            ${null}::pg_catalog.uuid,
+            ${input.providerResourceType}::pg_catalog.text,
+            ${input.providerResourceId}::pg_catalog.text,
+            ${input.occurredAt}::pg_catalog.timestamptz,
+            ${input.resourceCreatedAt}::pg_catalog.timestamptz,
+            ${input.evidenceSha256}::pg_catalog.text,
+            ${input.sequenceEnrollmentId}::pg_catalog.uuid,
+            ${input.conflictReason}::pg_catalog.text,
+            ${input.correlationId}::pg_catalog.uuid,
+            ${input.stepOrdinal}::pg_catalog.int4,
+            ${input.observedProviderCampaignId}::pg_catalog.text,
+            ${input.observedMailboxAddress}::pg_catalog.text,
+            ${input.observedLeadEmail}::pg_catalog.text,
+            ${input.observedProvenaEnrollmentId}::pg_catalog.uuid,
+            ${input.replyContent.externalMessageId}::pg_catalog.text,
+            ${input.replyContent.externalThreadId}::pg_catalog.text,
+            ${input.replyContent.bodyText}::pg_catalog.text,
+            ${input.replyContent.contentUnavailable}::pg_catalog.bool,
+            ${input.replyContent.subject}::pg_catalog.text,
+            ${input.replyContent.replySenderAddress}::pg_catalog.text,
+            ${input.replyContent.addressDiffers}::pg_catalog.bool
+          ) as recorded
+          cross join lateral private.load_sending_observation_route(
+            recorded.observation_id
+          ) as route
+        `,
+        ),
+        createError,
+      );
+      if (
+        !exactKeys(row, [
+          "applicationState",
+          "kind",
+          "observationId",
+          "outcome",
+          "sequenceEnrollmentId",
+        ]) ||
+        typeof row.observationId !== "string" ||
+        !uuidPattern.test(row.observationId) ||
+        !["applied", "not_applicable", "pending"].includes(
+          String(row.applicationState),
+        ) ||
+        !["attribution_pending", "conflict", "duplicate", "recorded"].includes(
+          String(row.outcome),
+        ) ||
+        typeof row.kind !== "string" ||
+        !observationKinds.has(row.kind) ||
+        (row.sequenceEnrollmentId !== null &&
+          (typeof row.sequenceEnrollmentId !== "string" ||
+            !uuidPattern.test(row.sequenceEnrollmentId)))
+      ) {
+        throw createError("invalid_result");
+      }
+      return Object.freeze({
+        applicationState: row.applicationState as
+          "applied" | "not_applicable" | "pending",
+        kind: row.kind as Parameters<
+          InboundObservationStorePort["recordInboundObservation"]
+        >[0]["kind"],
+        observationId: row.observationId.toLowerCase(),
+        outcome: row.outcome as
+          "attribution_pending" | "conflict" | "duplicate" | "recorded",
+        sequenceEnrollmentId:
+          row.sequenceEnrollmentId === null
+            ? null
+            : row.sequenceEnrollmentId.toLowerCase(),
+      });
     },
 
     async commitPage(

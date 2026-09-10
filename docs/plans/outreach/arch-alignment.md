@@ -62,6 +62,17 @@ and may not enter the integrated chain before `070000`. Its worker-only
 `authorize_sending_webhook_resume` command is the default-deny manual operator
 transition; provider mutation remains in reconciliation.
 
+SND-15's provider-state recovery follows at `20260908072000` with suite 67. It
+adds no provider creation door: confirmed limit/window drift becomes a blocked
+authorization plus an ordered Pause, definite absence becomes an unusable hold
+and operator task, and active leads under durable suppression receive fresh Stop
+intent, including canonical suppressed rows and replacement-campaign fencing.
+A Paused drift readback advances the desired generation and records terminal
+Pause truth so an older Activate/Resume cannot settle current. SND-16's
+separately reserved `20260908065000` file sorts before 070/071/
+072 when the branches compose; its later feature handoff position is not license
+to reorder that already allocated migration.
+
 **Depends on** tracks object dependencies only. Where one migration replaces a
 function another migration also replaces — 7 replaces the reader 6 replaced —
 the composition requirement is recorded in

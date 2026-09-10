@@ -510,6 +510,13 @@ export {
   type SendingHistoryResourceKind,
 } from "./sending/reconcile-history.ts";
 export {
+  recoverSendingProviderState,
+  type ProviderCampaignRecoveryCandidate,
+  type SendingProviderStateRecoveryStore,
+  type SendingProviderStateRecoverySummary,
+  type SuppressedLeadRecoveryCandidate,
+} from "./sending/provider-state-recovery.ts";
+export {
   createSendingMailHistoryPageProcessor,
   ensureSendingWebhookSubscription,
   inspectSendingWebhookSubscription,
