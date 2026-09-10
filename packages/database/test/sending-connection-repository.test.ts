@@ -18,6 +18,7 @@ const actor: OutreachActor = Object.freeze({
 });
 
 const summaryRow = Object.freeze({
+  globalUnmatchedReplyCount: 4,
   lastErrorCode: null,
   lastHealthCheckAt: checkedAt,
   mailboxesFailed: 0,
@@ -26,6 +27,7 @@ const summaryRow = Object.freeze({
   mailboxesReady: 2,
   mailboxesWarming: 3,
   status: "connected",
+  webhookState: "lagging",
 });
 
 function executorReturning(
@@ -53,6 +55,7 @@ describe("sending connection repository", () => {
     await expect(
       repository(execute).loadSendingConnectionSummary(actor, "instantly"),
     ).resolves.toStrictEqual({
+      globalUnmatchedReplyCount: 4,
       lastErrorCode: null,
       lastHealthCheckAt: checkedAt,
       mailboxes: {
@@ -64,6 +67,7 @@ describe("sending connection repository", () => {
       },
       provider: "instantly",
       status: "connected",
+      webhookState: "lagging",
     });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(
@@ -148,6 +152,19 @@ describe("sending connection repository", () => {
     await expect(
       repository(
         executorReturning([{ ...summaryRow, mailboxesReady: 1.5 }]),
+      ).loadSendingConnectionSummary(actor, "instantly"),
+    ).rejects.toThrow(safeDatabaseError);
+  });
+
+  it("refuses webhook state or unmatched counts outside the closed contract", async () => {
+    await expect(
+      repository(
+        executorReturning([{ ...summaryRow, webhookState: "active" }]),
+      ).loadSendingConnectionSummary(actor, "instantly"),
+    ).rejects.toThrow(safeDatabaseError);
+    await expect(
+      repository(
+        executorReturning([{ ...summaryRow, globalUnmatchedReplyCount: -1 }]),
       ).loadSendingConnectionSummary(actor, "instantly"),
     ).rejects.toThrow(safeDatabaseError);
   });

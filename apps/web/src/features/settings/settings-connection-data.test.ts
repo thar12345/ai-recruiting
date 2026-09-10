@@ -60,19 +60,23 @@ describe("loadSettingsConnectionData", () => {
   it("projects the stored summary with an ISO check time", async () => {
     mocks.loadSendingConnectionSummary.mockResolvedValue(
       Object.freeze({
+        globalUnmatchedReplyCount: 4,
         lastErrorCode: null,
         lastHealthCheckAt: checkedAt,
         mailboxes,
         provider: "instantly",
         status: "connected",
+        webhookState: "lagging",
       }),
     );
 
     await expect(loadSettingsConnectionData()).resolves.toStrictEqual({
+      globalUnmatchedReplyCount: 4,
       lastCheckedAt: "2026-09-04T11:45:00.000Z",
       lastErrorCode: null,
       mailboxes,
       status: "connected",
+      webhookState: "lagging",
     });
     expect(mocks.loadSendingConnectionSummary).toHaveBeenCalledWith(
       database,
@@ -85,19 +89,23 @@ describe("loadSettingsConnectionData", () => {
   it("projects an unprobed connection as pending with no check time", async () => {
     mocks.loadSendingConnectionSummary.mockResolvedValue(
       Object.freeze({
+        globalUnmatchedReplyCount: 0,
         lastErrorCode: null,
         lastHealthCheckAt: null,
         mailboxes,
         provider: "instantly",
         status: "pending",
+        webhookState: "missing",
       }),
     );
 
     await expect(loadSettingsConnectionData()).resolves.toStrictEqual({
+      globalUnmatchedReplyCount: 0,
       lastCheckedAt: null,
       lastErrorCode: null,
       mailboxes,
       status: "pending",
+      webhookState: "missing",
     });
   });
 

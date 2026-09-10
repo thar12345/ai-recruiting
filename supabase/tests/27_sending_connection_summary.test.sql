@@ -40,7 +40,8 @@ select is(
   'TABLE(status text, last_health_check_at timestamp with time zone, '
   || 'last_error_code text, mailboxes_not_started integer, '
   || 'mailboxes_warming integer, mailboxes_ready integer, '
-  || 'mailboxes_paused integer, mailboxes_failed integer)',
+  || 'mailboxes_paused integer, mailboxes_failed integer, webhook_state text, '
+  || 'global_unmatched_reply_count integer)',
   'the summary returns the probe facts beside the warm-up counts'
 );
 

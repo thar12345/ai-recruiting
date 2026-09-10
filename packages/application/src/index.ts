@@ -586,8 +586,18 @@ export {
   type SendingConnectionPort,
   type SendingConnectionProvider,
   type SendingConnectionStatus,
+  type SendingWebhookState,
   type SendingMailboxCounts,
 } from "./sending-connection.ts";
+export {
+  loadMailboxSendingBlock,
+  parseMailboxSendingBlock,
+  type MailboxRateWindow,
+  type MailboxSendingBlock,
+  type MailboxSendingHealth,
+  type MailboxSendingHealthPort,
+  type MailboxToday,
+} from "./sending-mailbox-health.ts";
 export {
   connectionStatuses,
   describeSyncWrite,

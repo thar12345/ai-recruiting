@@ -15,6 +15,7 @@ const actor: OutreachActor = Object.freeze({
 });
 
 const summary: ConnectionSummary = Object.freeze({
+  globalUnmatchedReplyCount: 4,
   lastErrorCode: null,
   lastHealthCheckAt: new Date("2026-09-04T12:00:00.000Z"),
   mailboxes: Object.freeze({
@@ -26,6 +27,7 @@ const summary: ConnectionSummary = Object.freeze({
   }),
   provider: "instantly",
   status: "connected",
+  webhookState: "lagging",
 });
 
 function port(

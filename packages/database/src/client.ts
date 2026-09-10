@@ -51,6 +51,7 @@ import type {
   ReplyHandoffRecoveryStorePort,
   SendingFactStore,
   SendingConnectionPort,
+  MailboxSendingHealthPort,
   SendingHistoryCursorStore,
   SendingMailHistoryStore,
   SendingProviderStateRecoveryStore,
@@ -129,6 +130,7 @@ import {
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createSendingConnectionRepository } from "./sending-connection-repository.ts";
+import { createMailboxSendingHealthRepository } from "./sending-mailbox-health-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
 import { createRoleBrainDiffRepository } from "./role-brain-diff-repository.ts";
@@ -256,6 +258,7 @@ export interface Database
     OutreachSendingPort,
     OperatorAlertPort,
     SendingConnectionPort,
+    MailboxSendingHealthPort,
     OutboxDispatchPort,
     ProviderEffectStore,
     ProvisioningDatabaseStore,
@@ -513,6 +516,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingConnection = createSendingConnectionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const mailboxSendingHealth = createMailboxSendingHealthRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2083,6 +2090,11 @@ export function createDatabase(
       }
       return sendingConnection.loadSendingConnectionSummary(...arguments_);
     },
+    loadMailboxSendingBlock: async (
+      ...arguments_: Parameters<
+        MailboxSendingHealthPort["loadMailboxSendingBlock"]
+      >
+    ) => mailboxSendingHealth.loadMailboxSendingBlock(...arguments_),
     loadRoleActivity: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleActivity"]>
     ) => {

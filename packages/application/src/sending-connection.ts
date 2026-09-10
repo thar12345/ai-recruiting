@@ -32,6 +32,10 @@ export function isSendingConnectionProvider(
 export type SendingConnectionStatus =
   "connected" | "degraded" | "disconnected" | "pending";
 
+/** Stored webhook evidence; `unknown` is never promoted to healthy. */
+export type SendingWebhookState =
+  "disabled" | "healthy" | "lagging" | "missing" | "unknown";
+
 /** Live mailboxes by warm-up position, across every Role. */
 export type SendingMailboxCounts = Readonly<{
   failed: number;
@@ -42,6 +46,8 @@ export type SendingMailboxCounts = Readonly<{
 }>;
 
 export type ConnectionSummary = Readonly<{
+  /** Replies that could not be attributed, across every Role. */
+  globalUnmatchedReplyCount: number;
   /**
    * The code the last probe recorded, or null when the last probe succeeded.
    * A lowercase label such as `rate_limited`; never provider prose.
@@ -52,6 +58,8 @@ export type ConnectionSummary = Readonly<{
   mailboxes: SendingMailboxCounts;
   provider: SendingConnectionProvider;
   status: SendingConnectionStatus;
+  /** Lifecycle and lag evidence read from the connection's merged config. */
+  webhookState: SendingWebhookState;
 }>;
 
 export interface SendingConnectionPort {

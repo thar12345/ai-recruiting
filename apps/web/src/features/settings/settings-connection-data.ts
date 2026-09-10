@@ -15,10 +15,12 @@ import { requireActiveMember } from "@/lib/auth/require-member";
  * dates cross to the client as ISO strings.
  */
 export type SettingsConnectionView = Readonly<{
+  globalUnmatchedReplyCount: number;
   lastCheckedAt: string | null;
   lastErrorCode: string | null;
   mailboxes: ConnectionSummary["mailboxes"];
   status: ConnectionSummary["status"];
+  webhookState: ConnectionSummary["webhookState"];
 }>;
 
 /**
@@ -45,10 +47,12 @@ export async function loadSettingsConnectionData(): Promise<SettingsConnectionVi
     await database.close();
     if (summary === null) return null;
     return Object.freeze({
+      globalUnmatchedReplyCount: summary.globalUnmatchedReplyCount,
       lastCheckedAt: summary.lastHealthCheckAt?.toISOString() ?? null,
       lastErrorCode: summary.lastErrorCode,
       mailboxes: summary.mailboxes,
       status: summary.status,
+      webhookState: summary.webhookState,
     });
   } catch {
     await database?.close().catch(() => undefined);

@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(25);
+select plan(31);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -22,6 +22,12 @@ select has_function('private','reassign_enrollment',
 select has_function('private','resume_mailbox_sends',
   array['uuid','uuid','uuid','uuid'],
   'Resume sends has one exact protected command signature');
+select has_function('private','load_sending_connection_summary',
+  array['uuid','uuid','text'],
+  'M13 preserves the one protected Settings connection signature');
+select has_function('private','load_mailbox_sending_block',
+  array['uuid','uuid','uuid','timestamp with time zone'],
+  'mailbox health has one exact protected Role-scoped signature');
 
 select ok(pg_catalog.has_function_privilege('provena_web',
   'private.load_member_sending_facets(uuid,uuid,uuid,uuid[])','EXECUTE'),
@@ -66,6 +72,16 @@ select ok(not pg_catalog.has_function_privilege('provena_worker',
   and not pg_catalog.has_function_privilege('provena_worker',
   'private.resume_mailbox_sends(uuid,uuid,uuid,uuid)','EXECUTE'),
   'the worker cannot impersonate the remaining CPL controls');
+select ok(pg_catalog.has_function_privilege('provena_web',
+  'private.load_sending_connection_summary(uuid,uuid,text)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker',
+  'private.load_sending_connection_summary(uuid,uuid,text)','EXECUTE'),
+  'only the web runtime can read the widened Settings connection summary');
+select ok(pg_catalog.has_function_privilege('provena_web',
+  'private.load_mailbox_sending_block(uuid,uuid,uuid,timestamp with time zone)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_worker',
+  'private.load_mailbox_sending_block(uuid,uuid,uuid,timestamp with time zone)','EXECUTE'),
+  'only the web runtime can read protected mailbox health');
 
 set local role provena_web;
 select is(private.load_member_sending_facets(null,null,null,null)->>'outcome',
@@ -105,6 +121,16 @@ select is(private.resume_mailbox_sends(
   '65000000-0000-4000-8000-000000000003',
   '65000000-0000-4000-8000-000000000004')->>'outcome',
   'not_found','an unknown actor pair cannot probe a mailbox halt');
+select is((select pg_catalog.count(*)::integer
+  from private.load_sending_connection_summary(
+    '65000000-0000-4000-8000-000000000001',
+    '65000000-0000-4000-8000-000000000002','instantly')),0,
+  'an unknown actor pair cannot read global connection or reply counts');
+select is(private.load_mailbox_sending_block(
+  '65000000-0000-4000-8000-000000000001',
+  '65000000-0000-4000-8000-000000000002',
+  '65000000-0000-4000-8000-000000000003',pg_catalog.transaction_timestamp())->>'outcome',
+  'unavailable','an unknown actor pair cannot probe Role mailbox health');
 
 set local role provena_migrator;
 select is((select minimum_runtime_revision from app.schema_revisions
