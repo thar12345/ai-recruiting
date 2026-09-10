@@ -429,14 +429,15 @@ separate default-off gate; no worker in this boundary directly sends email. The 
 worker/recovery boundary is in
 [the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
 `reconcile-sending-v1` is separately registered on its five-minute/event
-schedule. Its history path remains deliberately inert: its cursor store is the
-unavailable sentinel and its provider processors are null until the remaining
-SND-15 candidate and attribution repositories land, so it claims no history work
+schedule. Its history path remains deliberately inert: its real durable cursor
+store is composed, but its provider processors are null until the remaining
+SND-15 attribution and inbound-content repositories land, so it claims no history work
 and calls no provider. Its database-only step does recover due pending Triage
 handoffs. The checked partial composition projects bounded mail reads, exact
 outbound-attribution processing, webhook list/read and delivery-log reads; it
-exposes no subscription mutation. Delivery-log inspection is checked as bounded
-lag metadata only, but its health path-merge store is not implemented or composed.
+exposes no subscription mutation. Worker-only checked adapters persist exact
+subscription lifecycle and bounded delivery-lag metadata by JSON path merge, but
+those reads are not invoked until all history processors compose together.
 
 ### Roles home and the Role overview
 

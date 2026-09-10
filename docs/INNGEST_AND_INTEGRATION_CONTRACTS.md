@@ -621,10 +621,11 @@ preserve the frozen scan and optional provider retry time in versioned cursor JS
 not-yet-due claims are released without returning provider work. The reviewed
 Instantly campaign runner carries a bounded numeric `Retry-After` on rejected
 reads, and the orchestrator anchors it to the post-call settlement time before
-the repository stores it. It is not production-composed: no worker-granted read
-currently supplies all eligible mail resources in durable oldest-incomplete order,
-and no worker-granted function reads or path-merges the subscription identity under
-`provider_connections.config_json.webhook`. The outbound-attribution processor
+the repository stores it. M12.C1 and its checked database adapter supply eligible
+mail resources in durable oldest-incomplete order. M12.C1 also supplies
+worker-granted, identity-fenced subscription reads and path merges under
+`provider_connections.config_json.webhook`. These ports are not route-composed
+until every history processor can be composed together. The outbound-attribution processor
 uses the same durable cursor allowance, advances only after every exact provider
 row is attributed or durably acknowledged unresolved, and retains typed rate-limit
 timing. It is also uncomposed because the checked schema exposes neither the
@@ -647,8 +648,10 @@ The partial read runtime also projects `listWebhookDeliveries`. The checked lag
 inspector exhausts bounded opaque pages and merges only lag metadata after a
 complete scan; an unresolved retry group becomes lagging at sixty minutes and a
 later successful delivery clears that group's open failure. It never recovers
-content or writes provider connection status. No durable health path-merge adapter
-is checked, so production does not invoke this read.
+content or writes provider connection status. The checked database health adapter
+path-merges lag evidence without writing the probe-owned connection status;
+production does not invoke this read until the all-or-nothing reconcile composition
+is complete.
 
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |

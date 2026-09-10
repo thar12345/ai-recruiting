@@ -4,7 +4,6 @@ import {
 } from "@provena/config/workflows";
 import type { NextRequest } from "next/server";
 import { serve } from "inngest/next";
-import { unavailableSendingHistoryCursorStore } from "@provena/application";
 import {
   createDatabase,
   sendingDayAuthorizationStoreFor,
@@ -154,12 +153,7 @@ function createHandlers(config: WorkflowsConfig) {
           undefined,
           enrichmentDiscovery,
         ),
-        createReconcileSending(
-          client,
-          unavailableSendingHistoryCursorStore,
-          null,
-          database,
-        ),
+        createReconcileSending(client, database, null, database),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(
           client,

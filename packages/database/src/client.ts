@@ -48,7 +48,11 @@ import type {
   ReplyHandoffRecoveryStorePort,
   SendingFactStore,
   SendingConnectionPort,
+  SendingHistoryCursorStore,
+  SendingMailHistoryStore,
   SendingSyncStore,
+  SendingWebhookDeliveryHealthStore,
+  SendingWebhookSubscriptionStore,
   StrategyAgentCommandStore,
   StrategyAgentProposalCommandStore,
   StrategyAgentStore,
@@ -127,6 +131,11 @@ import {
   type ProvisioningDatabaseStore,
 } from "./provisioning-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
+import {
+  createSendingHistoryCandidateSource,
+  createSendingHistoryRepository,
+} from "./sending-history-repository.ts";
+import { createSendingWebhookStateRepository } from "./sending-webhook-state-repository.ts";
 import {
   createSendingWebhookRepository,
   type SendingWebhookMaintenanceStore,
@@ -239,6 +248,10 @@ export interface Database
     ReplyHandoffRecoveryStorePort,
     SendingWebhookStore,
     SendingWebhookMaintenanceStore,
+    SendingHistoryCursorStore,
+    SendingMailHistoryStore,
+    SendingWebhookSubscriptionStore,
+    SendingWebhookDeliveryHealthStore,
     SendingReplyStore,
     SendingFactStore,
     SendingReleaseDatabaseStore,
@@ -541,6 +554,18 @@ export function createDatabase(
     },
   );
   const sendingWebhooks = createSendingWebhookRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sendingHistory = createSendingHistoryRepository(
+    executeMemberAccessQuery,
+    createSendingHistoryCandidateSource(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    ),
+    () => new RuntimeDatabaseError(),
+  );
+  const sendingWebhookState = createSendingWebhookStateRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -1196,6 +1221,59 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sendingWebhooks.hasInstantlyWebhookConnection(...arguments_);
+    },
+    claimNext: async (
+      ...arguments_: Parameters<SendingHistoryCursorStore["claimNext"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingHistory.claimNext(...arguments_);
+    },
+    settle: async (
+      ...arguments_: Parameters<SendingHistoryCursorStore["settle"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingHistory.settle(...arguments_);
+    },
+    commitPage: async (
+      ...arguments_: Parameters<SendingMailHistoryStore["commitPage"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingHistory.commitPage(...arguments_);
+    },
+    adopt: async (
+      ...arguments_: Parameters<SendingWebhookSubscriptionStore["adopt"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhookState.adopt(...arguments_);
+    },
+    load: async (
+      ...arguments_: Parameters<SendingWebhookSubscriptionStore["load"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhookState.load(...arguments_);
+    },
+    refreshLifecycle: async (
+      ...arguments_: Parameters<
+        SendingWebhookSubscriptionStore["refreshLifecycle"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhookState.refreshLifecycle(...arguments_);
+    },
+    mergeDeliveryLag: async (
+      ...arguments_: Parameters<
+        SendingWebhookDeliveryHealthStore["mergeDeliveryLag"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingWebhookState.mergeDeliveryLag(...arguments_);
     },
     acceptInstantlyWebhook: async (
       ...arguments_: Parameters<SendingWebhookStore["acceptInstantlyWebhook"]>

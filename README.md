@@ -322,8 +322,9 @@ The checked database adapter now leases exact
 resource cursors, durably freezes a scan before provider access, checkpoints
 opaque page history, advances a watermark only on exhaustion, and records a
 mail page through one source-neutral atomic statement. Its candidate source is
-deliberately unwired because the existing protected database API cannot list
-mail-history resources in durable oldest-incomplete order. Failed pages retain
+deliberately unwired while the remaining processors cannot be composed together.
+The protected database API now lists mapped campaign/mailbox resources in durable
+oldest-incomplete order. Failed pages retain
 their frozen bounds and cursor; a provider retry time is stored with that cursor,
 and a claim releases without returning provider work until the retry is due. The
 Instantly read adapter carries a bounded numeric `Retry-After` through the mail
@@ -336,10 +337,9 @@ provider retry timing, and refuses to checkpoint until each provider row is
 durably attributed or acknowledged unresolved; the schema does not yet expose
 its provisional-candidate read and exact evidence-acknowledgement ports, so that
 processor remains uncomposed. Subscription creation, recreation and resume remain
-unavailable without their durable effect ownership. The current worker-granted
-schema also has no function
-that reads or path-merges `config_json.webhook`, so subscription state is not
-silently read or written through table privileges. The inspector classifies a
+unavailable without their durable effect ownership. Worker-only functions and
+checked adapters read subscription identity and compare-and-merge lifecycle under
+`config_json.webhook` without granting table access. The inspector classifies a
 fresh identified provider read, and its store contract requires an exact-identity
 lifecycle merge before a changed status is reported. Reconciled inbound content can
 be hashed by the observation command, but has no protected durable payload owner
@@ -348,8 +348,9 @@ reply body by pretending metadata persistence is complete recovery.
 The checked delivery-log inspector exhausts bounded opaque pages before merging
 lag metadata, tracks unresolved retry groups across later success, and marks lag
 only after sixty minutes. It never treats delivery metadata as content or writes
-the probe-owned connection status. Its health path-merge store remains unimplemented,
-so the route does not invoke it.
+the probe-owned connection status. Its checked health store path-merges against
+the exact subscription identity, but the route does not invoke it until the
+all-or-nothing reconcile composition is complete.
 The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or

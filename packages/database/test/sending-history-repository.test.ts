@@ -6,6 +6,7 @@ import { createSendingMailHistoryPageProcessor } from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createSendingHistoryCandidateSource,
   createSendingHistoryRepository,
   SendingHistoryRepositoryError,
   type SendingHistoryQueryExecutor,
@@ -68,6 +69,50 @@ async function expectCode(promise: Promise<unknown>, code: string) {
 }
 
 describe("sending history cursor repository", () => {
+  it("loads bounded database-authored candidates and normalizes identities", async () => {
+    const execute = vi.fn<SendingHistoryQueryExecutor>().mockResolvedValue([
+      {
+        kind: "outbound",
+        mailboxEmail: "Sender@Example.com",
+        providerCampaignId: campaignId.toUpperCase(),
+        providerConnectionId: connectionId.toUpperCase(),
+        resourceInceptionAt: inception,
+      },
+    ]);
+
+    await expect(
+      createSendingHistoryCandidateSource(execute)({
+        kinds: ["outbound"],
+        now,
+      }),
+    ).resolves.toEqual([
+      { ...candidate, kind: "outbound", mailboxEmail: "sender@example.com" },
+    ]);
+    expect(sqlText(execute.mock.calls[0])).toContain(
+      "private.list_sending_history_resources",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([["outbound"], 150, now]);
+  });
+
+  it("rejects malformed database-authored candidates", async () => {
+    const execute = vi.fn<SendingHistoryQueryExecutor>().mockResolvedValue([
+      {
+        kind: "outbound",
+        mailboxEmail: "sender@example.com",
+        providerCampaignId: "not-a-uuid",
+        providerConnectionId: connectionId,
+        resourceInceptionAt: inception,
+      },
+    ]);
+    await expectCode(
+      createSendingHistoryCandidateSource(execute)({
+        kinds: ["outbound"],
+        now,
+      }),
+      "invalid_result",
+    );
+  });
+
   it("durably freezes a first full-history scan before returning its claim", async () => {
     let frozen: unknown = null;
     let claims = 0;

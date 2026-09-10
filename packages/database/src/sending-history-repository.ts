@@ -29,6 +29,62 @@ export type SendingHistoryCandidateSource = (
   }>,
 ) => Promise<readonly SendingHistoryResourceCandidate[]>;
 
+export function createSendingHistoryCandidateSource(
+  execute: SendingHistoryQueryExecutor,
+  createError: ErrorFactory = defaultErrorFactory,
+): SendingHistoryCandidateSource {
+  return async (request) => {
+    if (
+      !validDate(request.now) ||
+      request.kinds.length < 1 ||
+      request.kinds.some((kind) => !resourceKinds.has(kind))
+    ) {
+      throw createError("invalid_input");
+    }
+    const rows = await query(
+      execute,
+      createError,
+      () => execute`
+      select resource.kind,
+        resource.mailbox_email as "mailboxEmail",
+        resource.provider_campaign_id as "providerCampaignId",
+        resource.provider_connection_id::text as "providerConnectionId",
+        resource.resource_inception_at as "resourceInceptionAt"
+      from private.list_sending_history_resources(
+        ${request.kinds}::pg_catalog.text[],
+        ${150}::pg_catalog.int4,
+        ${request.now}::pg_catalog.timestamptz
+      ) as resource
+    `,
+    );
+    if (!Array.isArray(rows)) throw createError("invalid_result");
+    const candidates = rows.map((row) => {
+      if (
+        !record(row) ||
+        !exactKeys(row, [
+          "kind",
+          "mailboxEmail",
+          "providerCampaignId",
+          "providerConnectionId",
+          "resourceInceptionAt",
+        ])
+      ) {
+        throw createError("invalid_result");
+      }
+      const candidate = {
+        kind: row.kind,
+        mailboxEmail: row.mailboxEmail,
+        providerCampaignId: row.providerCampaignId,
+        providerConnectionId: row.providerConnectionId,
+        resourceInceptionAt: parseDate(row.resourceInceptionAt),
+      } as SendingHistoryResourceCandidate;
+      if (!validCandidate(candidate)) throw createError("invalid_result");
+      return normalizedCandidate(candidate);
+    });
+    return Object.freeze(candidates);
+  };
+}
+
 export type SendingHistoryRepositoryErrorCode =
   "invalid_input" | "invalid_result" | "query_failed";
 

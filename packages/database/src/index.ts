@@ -97,6 +97,11 @@ export {
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
 export {
+  createSendingWebhookStateRepository,
+  SendingWebhookStateRepositoryError,
+  type SendingWebhookStateQueryExecutor,
+} from "./sending-webhook-state-repository.ts";
+export {
   createSendingReplyRepository,
   type SendingReplyQueryExecutor,
   type SendingReplyStore,
@@ -111,6 +116,7 @@ export {
   type SendingSyncRepositoryErrorCode,
 } from "./sending-sync-repository.ts";
 export {
+  createSendingHistoryCandidateSource,
   createSendingHistoryRepository,
   SendingHistoryRepositoryError,
   type SendingHistoryCandidateSource,
