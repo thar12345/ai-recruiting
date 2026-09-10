@@ -836,7 +836,11 @@ uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
 behavior, and the Instantly connection card reads the stored connection row and
 mailbox warm-up counts through `private.load_sending_connection_summary`; a card
-with no probed row reads "Not configured". The HeyReach and Slack cards stay
+with no probed row reads "Not configured". Its independent protected health read
+shows persisted webhook condition, actual-day totals, complete-or-unknown
+mailbox bounce rates, stored limits and halts, unmatched replies and operator
+attention. Complaint rates remain unavailable rather than zero until a supported
+source is proven. The HeyReach and Slack cards stay
 explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
@@ -898,7 +902,7 @@ separately gated, and this does not send email.
 | `/triage`                          | grouped reply list and thread workspace                    |
 | `/companies`                       | non-navigable deterministic Company preview                |
 | `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations       |
-| `/settings`                        | live member allowlist + stored Instantly connection        |
+| `/settings`                        | live member allowlist + stored provider health evidence    |
 | `/dev/design-system` (development) | colour, typography, and component reference                |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand

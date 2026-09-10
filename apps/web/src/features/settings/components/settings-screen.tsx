@@ -29,6 +29,8 @@ import {
   type SettingsMember,
 } from "@/features/settings/components/member-allowlist";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
+import type { SettingsSendingHealthView } from "@/features/settings/settings-sending-health-data";
+import { SendingHealth } from "@/features/settings/components/sending-health";
 import type { SettingsEnrichmentView } from "@/features/settings/settings-enrichment-data";
 import { EnrichmentFigures } from "./enrichment-figures";
 
@@ -180,7 +182,11 @@ function ConnectionCard({
 
 function ConnectionHealth({
   connection,
-}: Readonly<{ connection: SettingsConnectionView }>) {
+  sendingHealth,
+}: Readonly<{
+  connection: SettingsConnectionView;
+  sendingHealth: SettingsSendingHealthView | undefined;
+}>) {
   const t = useTranslations("Product.Settings.connections");
   const format = useFormatter();
   const counted = mailboxOrder.filter((key) => connection.mailboxes[key] > 0);
@@ -246,6 +252,12 @@ function ConnectionHealth({
           </dl>
         )}
       </div>
+      {sendingHealth === undefined ? null : (
+        <>
+          <Separator />
+          <SendingHealth connection={connection} health={sendingHealth} />
+        </>
+      )}
     </div>
   );
 }
@@ -348,11 +360,13 @@ export function SettingsScreen({
   enrichment,
   currentMemberId,
   members,
+  sendingHealth,
 }: Readonly<{
   connection: SettingsConnectionView | null;
   enrichment?: SettingsEnrichmentView;
   currentMemberId: string;
   members: readonly SettingsMember[] | null;
+  sendingHealth?: SettingsSendingHealthView;
 }>) {
   const t = useTranslations("Product.Settings");
 
@@ -396,7 +410,10 @@ export function SettingsScreen({
                 </AlertDescription>
               </Alert>
             ) : (
-              <ConnectionHealth connection={connection} />
+              <ConnectionHealth
+                connection={connection}
+                sendingHealth={sendingHealth}
+              />
             )}
           </ConnectionCard>
           {enrichment === undefined ? null : (

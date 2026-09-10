@@ -91,6 +91,10 @@ export {
   type ProvisioningRepositoryErrorCode,
 } from "./provisioning-repository.ts";
 export {
+  createSettingsSendingHealthRepository,
+  type SettingsSendingHealthQueryExecutor,
+} from "./sending-settings-health-repository.ts";
+export {
   createSendingWebhookRepository,
   SendingWebhookRepositoryError,
   type AcceptedSendingWebhook,

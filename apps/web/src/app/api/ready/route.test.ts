@@ -449,6 +449,7 @@ function databaseHandle(
     loadCampaignSendingState: vi.fn().mockResolvedValue({
       kind: "unavailable",
     }),
+    loadSettingsSendingHealth: vi.fn(),
     listMailboxHealthEvaluationCandidates: vi.fn().mockResolvedValue([]),
     evaluateMailboxHealth: vi.fn(),
     stopEnrollment: vi.fn(),

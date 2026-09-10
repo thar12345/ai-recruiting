@@ -53,6 +53,7 @@ import type {
   SendingFactStore,
   SendingConnectionPort,
   MailboxSendingHealthPort,
+  SettingsSendingHealthPort,
   MailboxHealthEvaluationPort,
   SendingHistoryCursorStore,
   SendingMailHistoryStore,
@@ -174,6 +175,7 @@ import {
   type SendingWebhookMaintenanceStore,
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
+import { createSettingsSendingHealthRepository } from "./sending-settings-health-repository.ts";
 import {
   createSendingReplyRepository,
   type SendingReplyStore,
@@ -269,6 +271,7 @@ export interface Database
     OperatorAlertPort,
     SendingConnectionPort,
     MailboxSendingHealthPort,
+    SettingsSendingHealthPort,
     MailboxHealthEvaluationPort,
     OutboxDispatchPort,
     ProviderEffectStore,
@@ -534,6 +537,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const mailboxSendingHealth = createMailboxSendingHealthRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const settingsSendingHealth = createSettingsSendingHealthRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2125,6 +2132,14 @@ export function createDatabase(
         MailboxSendingHealthPort["loadMailboxSendingBlock"]
       >
     ) => mailboxSendingHealth.loadMailboxSendingBlock(...arguments_),
+    loadSettingsSendingHealth: async (
+      ...arguments_: Parameters<
+        SettingsSendingHealthPort["loadSettingsSendingHealth"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return settingsSendingHealth.loadSettingsSendingHealth(...arguments_);
+    },
     listMailboxHealthEvaluationCandidates: async (
       ...arguments_: Parameters<
         MailboxHealthEvaluationPort["listMailboxHealthEvaluationCandidates"]

@@ -782,7 +782,14 @@ connection row's status, last check time and error code, plus mailbox counts by
 warm-up state across every Role, through
 `private.load_sending_connection_summary`. The first probe creates that row, so
 an environment that has never probed has none and the card reads "Not
-configured" rather than claiming a connection. Settings also loads Crust health
+configured" rather than claiming a connection. A second independently failing
+active-pair read, `private.load_settings_sending_health`, supplies its persisted
+webhook state, complete-or-unknown actual-day totals, per-mailbox seven-day and
+all-time bounce evidence, stored limits, health halts, unmatched reply truth and
+bounded operator-attention count. Complaint measurement stays explicitly
+unavailable until an attributable provider source is proven. The matching Role
+mailbox-health component is an unmounted SND-17 handoff; it does not add a second
+Resume command. Settings also loads Crust health
 and known or unknown credits through the active-pair protected
 `private.load_enrichment_connection_summary`. Missing reads stay unavailable,
 while persisted first-100/latest-100, cost and non-call figures render only when
