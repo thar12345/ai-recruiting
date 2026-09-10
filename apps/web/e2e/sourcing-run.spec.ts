@@ -7,13 +7,19 @@ import {
 } from "./strategy-fixture";
 import { settleLatestStrategyJob } from "./strategy-harness-client";
 import {
+  completeSyntheticSourcingRun,
   readSourcingRunFixtureEvidence,
+  readStrategyFeedbackReviewFixtureEvidence,
   seedSourcingResultEvidence,
   withSourcingRunCapabilityFixture,
 } from "./sourcing-run-fixture";
-import { createSyntheticPendingSourcingRun } from "./sourcing-run-harness-client";
+import {
+  createSyntheticPendingSourcingRun,
+  settleSyntheticStrategyFeedbackReview,
+} from "./sourcing-run-harness-client";
 
 const strategy = englishMessages.Product.Role.sourcing.strategy;
+const feedbackReview = englishMessages.Product.Role.sourcing.feedbackReview;
 const sourcing = englishMessages.Product.Role.sourcing.live;
 const surface = englishMessages.Product.Role.sourcing.surface;
 
@@ -258,3 +264,211 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     );
   });
 });
+
+for (const scenario of ["no_change", "changed"] as const) {
+  test(`accepts a grounded ${scenario} feedback review before a second Crust Run`, async ({
+    page,
+    syntheticSession,
+  }) => {
+    test.slow();
+    await withSourcingRunCapabilityFixture(async () => {
+      const fixture = await createStrategyFixture(syntheticSession.ids, {
+        prerequisite: "approved",
+        roleStatus: "active",
+      });
+      await page.goto(`/roles/${fixture.roleId}/sourcing`);
+      await page
+        .getByRole("button", { name: strategy.actions.generate, exact: true })
+        .click();
+      await settleLatestStrategyJob(fixture.roleId, "success");
+      await page.reload();
+      await expect(
+        page.getByRole("heading", { level: 2, name: "Strategy v1" }),
+      ).toBeVisible();
+
+      const execution = page.getByRole("region", {
+        name: strategy.execution.title,
+      });
+      await execution
+        .getByRole("button", { name: strategy.execution.repair.open })
+        .click();
+      const repairDialog = page.getByRole("dialog", {
+        name: strategy.execution.repair.title,
+      });
+      await repairDialog
+        .getByLabel(strategy.execution.repair.reasonLabel)
+        .fill("Use the exact executable Filters contract before the first Run");
+      await repairDialog
+        .getByRole("button", { name: strategy.execution.repair.confirm })
+        .click();
+      await expect(
+        page.getByRole("heading", { level: 2, name: "Strategy v2" }),
+      ).toBeVisible();
+
+      await page
+        .getByRole("button", { name: "Approve Strategy v2", exact: true })
+        .click();
+      const approvalDialog = page.getByRole("dialog", {
+        name: "Approve Strategy v2",
+      });
+      await approvalDialog
+        .getByLabel(
+          "I reviewed Filters and Criteria and approve exact Strategy v2.",
+        )
+        .check();
+      await approvalDialog
+        .getByRole("button", { name: strategy.review.approval.approve })
+        .click();
+      await expect
+        .poll(
+          async () =>
+            (await readStrategyFixtureEvidence(fixture)).approvalCount,
+        )
+        .toBe(1);
+
+      const first = await createSyntheticPendingSourcingRun(
+        syntheticSession.ids,
+        fixture.roleId,
+      );
+      expect(first.runNumber).toBe(1);
+      await completeSyntheticSourcingRun(fixture.roleId, first.runId);
+
+      await page.reload();
+      await expect(
+        page.getByRole("heading", {
+          level: 2,
+          name: feedbackReview.title,
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(feedbackReview.readiness.ready, { exact: true }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: feedbackReview.request, exact: true })
+        .click();
+      await expect
+        .poll(() => readStrategyFeedbackReviewFixtureEvidence(fixture.roleId))
+        .toMatchObject({ inputCount: 1, status: "generating" });
+
+      const pendingReview = await readStrategyFeedbackReviewFixtureEvidence(
+        fixture.roleId,
+      );
+      if (pendingReview === null || pendingReview.outboxEventId === null)
+        throw new Error("Feedback review worker fixture unavailable");
+      await settleSyntheticStrategyFeedbackReview({
+        correlationId: pendingReview.correlationId,
+        outboxEventId: pendingReview.outboxEventId,
+        reviewId: pendingReview.reviewId,
+        scenario,
+      });
+      await expect
+        .poll(() => readStrategyFeedbackReviewFixtureEvidence(fixture.roleId))
+        .toMatchObject({ inputCount: 1, status: "pending" });
+
+      await page.reload();
+      await expect(
+        page.getByText("Strategy edit", { exact: true }),
+      ).toBeVisible();
+      if (scenario === "no_change") {
+        await expect(
+          page.getByText(feedbackReview.noChange, { exact: true }),
+        ).toBeVisible();
+      } else {
+        await expect(
+          page.getByRole("heading", {
+            name: feedbackReview.diffTitle,
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("link", { name: "Feedback 1" }),
+        ).toBeVisible();
+        const reviewCard = page.locator(
+          '[aria-labelledby="strategy-feedback-review-title"]',
+        );
+        await reviewCard.screenshot({
+          path: test.info().outputPath("feedback-review-desktop.png"),
+        });
+        const viewport = page.viewportSize();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(
+          page.getByRole("button", {
+            name: feedbackReview.acceptOpen,
+            exact: true,
+          }),
+        ).toBeVisible();
+        await reviewCard.screenshot({
+          path: test.info().outputPath("feedback-review-mobile.png"),
+        });
+        if (viewport) await page.setViewportSize(viewport);
+      }
+      await page
+        .getByRole("button", { name: feedbackReview.acceptOpen, exact: true })
+        .click();
+      const acceptDialog = page.getByRole("dialog", {
+        name: feedbackReview.acceptTitle,
+      });
+      await acceptDialog
+        .getByLabel(feedbackReview.reasonLabel)
+        .fill("Reviewed the exact grounded feedback set before continuing");
+      await acceptDialog
+        .getByRole("button", { name: feedbackReview.accept, exact: true })
+        .click();
+      await expect
+        .poll(() => readStrategyFeedbackReviewFixtureEvidence(fixture.roleId))
+        .toMatchObject({ inputCount: 1, status: "accepted" });
+
+      if (scenario === "changed") {
+        await page.reload();
+        await expect(
+          page.getByRole("heading", { level: 2, name: "Strategy v3" }),
+        ).toBeVisible();
+        await expect(
+          page.getByText("Confirmed feedback review", { exact: true }),
+        ).toBeVisible();
+        await page
+          .getByRole("button", { name: "Approve Strategy v3", exact: true })
+          .click();
+        const changedApproval = page.getByRole("dialog", {
+          name: "Approve Strategy v3",
+        });
+        await changedApproval
+          .getByLabel(
+            "I reviewed Filters and Criteria and approve exact Strategy v3.",
+          )
+          .check();
+        await changedApproval
+          .getByRole("button", { name: strategy.review.approval.approve })
+          .click();
+        await expect
+          .poll(
+            async () =>
+              (await readStrategyFixtureEvidence(fixture)).approvalCount,
+          )
+          .toBe(2);
+      }
+
+      const review = await readStrategyFeedbackReviewFixtureEvidence(
+        fixture.roleId,
+      );
+      if (review === null)
+        throw new Error("Feedback review fixture unavailable");
+      const second = await createSyntheticPendingSourcingRun(
+        syntheticSession.ids,
+        fixture.roleId,
+        review.reviewId,
+      );
+      expect(second.runNumber).toBe(2);
+      await expect(
+        readSourcingRunFixtureEvidence(fixture.roleId),
+      ).resolves.toMatchObject({ runCount: 2 });
+
+      await page.reload();
+      const runPanel = page.locator('[data-slot="sourcing-run-panel"]');
+      await expect(runPanel.getByText("Run 2", { exact: true })).toBeVisible();
+      await expect(
+        runPanel.getByText(sourcing.statuses.queued, { exact: true }),
+      ).toBeVisible();
+    });
+  });
+}

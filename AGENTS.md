@@ -661,9 +661,8 @@ confirmation appends one immutable version and one Feedback Event, while reject,
 replay, stale, and no-op paths append neither. Confirmation preserves unchanged
 item provenance, including prior direct-edit reasons, and attributes only new or
 changed items to the originating Member message. Candidate scoring, Run
-progress/lifecycle, imports and Strategy expansion are the live A5 exceptions
-below. Recent-feedback review remains absent until A5-13; no sample control
-mutates or navigates.
+progress/lifecycle, imports, Strategy expansion and recent-feedback review are
+the live A5 exceptions below. No sample control mutates or navigates.
 
 ### Sourcing Run request, bounded Search and safe surfacing (A5)
 
@@ -674,7 +673,7 @@ inputs. The protected command freezes the compiler output, exclusion snapshot,
 as-of date, API/mapping/policy versions and cost ceilings, then commits the Run,
 job, IDs-only outbox intent, idempotency and audit together. The page reads the
 persisted Run summary and refreshes active state. Repeat Runs remain gated by
-the accepted-review contract; the future review UI cannot be bypassed.
+the exact accepted-review contract exposed by the live review UI.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
@@ -792,6 +791,32 @@ expansion action starts another Run. The next-run order is optional expansion,
 approve the current Strategy, complete A5-13's recent-feedback review, approve
 any resulting Strategy change, then explicitly request the Run. The prompt and runtime gate are inactive by default, tests
 inject fakes, and A5-12 made no provider request or hosted activation.
+
+A5-13 implements the narrow mandatory review before another Crust Run. An
+active Member prepares at most two attempts against the exact latest completed
+Crust Run/completion revision and exact approved schema-v2 Strategy. Each
+attempt freezes a clock cutoff and the deterministic latest fifty eligible Role
+Feedback Events ordered by recorded time and immutable ID. Candidate-review,
+client-pass and supported structured Strategy-edit events are eligible; copy
+complaints, manual notes, messages and Slack text are not. Empty input becomes a
+durable no-change proposal without an AI run or outbox event and still requires
+explicit acceptance. Nonempty input uses the dedicated A5 event and
+`generate-strategy-feedback-review-v1`, which reloads the bounded private corpus
+inside one two-minute claimed step and validates a complete compiler-ready
+after-state, exact source event IDs and visible warnings. Its prompt and
+`A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` gate are independently inactive/off by
+default, so applying this slice makes no provider call.
+
+The Sourcing page shows the cutoff, count, protected source reasons, readable
+Filters/Criteria diff, warnings, pending/failure/retry/stale states, and explicit
+accept/reject controls. A required firm-constraint warning must be acknowledged.
+Changed acceptance appends one unapproved `feedback_confirmed` Strategy and one
+schema-v2 Feedback Event while preserving unchanged item provenance; no-change
+acceptance appends neither. The review stores that exact causal event so only it
+is exempt from post-cutoff invalidation. A later eligible event, completion
+revision or unrelated Strategy change closes the gate. The exact accepted result
+must then be approved before the separate repeat-Run request; imports neither
+satisfy nor consume this prerequisite.
 
 The Professional Search adapter itself is fixed to Crustdata API `2025-11-01`,
 one `POST /person/search`, a 30-second deadline, 20 MiB and 500-row bounds, and

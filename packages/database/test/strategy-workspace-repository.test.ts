@@ -248,45 +248,52 @@ describe("Strategy workspace repository", () => {
     );
   });
 
-  it("maps an exact V2/V2 compatibility-review version", async () => {
-    const compatibilityWorkspace = {
-      ...workspace,
-      currentVersion: {
-        ...workspace.currentVersion,
-        aiRun: null,
-        content: contentV2,
-        contentChecksum: strategyContentChecksumV2,
-        creationChannel: "compatibility_review",
-        filtersDisplayText: renderStrategyFiltersV2(contentV2.filters),
-        filtersSchemaVersion: 2,
-        mappingContractId: strategyCrustdataMappingContractIdV2,
-        reason: "Upgrade the reviewed Strategy to Filters V2.",
-        snapshotChecksum: strategyContentChecksumV2,
-        versionNumber: 2,
-      },
-      state: "changed_unreviewed",
-    };
-    await expect(
-      createStrategyWorkspaceRepository(
-        vi
-          .fn()
-          .mockResolvedValue([
-            { outcome: "ready", workspaceJson: compatibilityWorkspace },
-          ]),
-      ).loadWorkspace(input),
-    ).resolves.toMatchObject({
-      outcome: "ready",
-      workspace: {
+  it.each([
+    "compatibility_review",
+    "expansion_confirmed",
+    "feedback_confirmed",
+  ])(
+    "maps an exact V2/V2 %s version for subsequent approval",
+    async (creationChannel) => {
+      const compatibilityWorkspace = {
+        ...workspace,
         currentVersion: {
-          content: { filters: { schemaVersion: 2 } },
-          creationChannel: "compatibility_review",
+          ...workspace.currentVersion,
+          aiRun: null,
+          content: contentV2,
+          contentChecksum: strategyContentChecksumV2,
+          creationChannel,
+          filtersDisplayText: renderStrategyFiltersV2(contentV2.filters),
           filtersSchemaVersion: 2,
           mappingContractId: strategyCrustdataMappingContractIdV2,
+          reason: "Upgrade the reviewed Strategy to Filters V2.",
+          snapshotChecksum: strategyContentChecksumV2,
+          versionNumber: 2,
         },
         state: "changed_unreviewed",
-      },
-    });
-  });
+      };
+      await expect(
+        createStrategyWorkspaceRepository(
+          vi
+            .fn()
+            .mockResolvedValue([
+              { outcome: "ready", workspaceJson: compatibilityWorkspace },
+            ]),
+        ).loadWorkspace(input),
+      ).resolves.toMatchObject({
+        outcome: "ready",
+        workspace: {
+          currentVersion: {
+            content: { filters: { schemaVersion: 2 } },
+            creationChannel,
+            filtersSchemaVersion: 2,
+            mappingContractId: strategyCrustdataMappingContractIdV2,
+          },
+          state: "changed_unreviewed",
+        },
+      });
+    },
+  );
 
   it("distinguishes fresh queued work from a scheduled execution retry", async () => {
     const fresh = await createStrategyWorkspaceRepository(

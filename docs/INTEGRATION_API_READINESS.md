@@ -96,10 +96,10 @@ uses injected fakes. No hosted A3 rollout or live OpenAI call was performed by
 the implementation stack.
 
 The generic, A2, A3, A4, and A5 dispatchers are mutually exclusive. The complete
-checked Inngest route registers 32 functions: the five dispatchers; the two Role
+checked Inngest route registers 34 functions: the five dispatchers; the two Role
 Brain generators; Company Brain, Strategy, Strategy-agent, campaign-copy,
 enrichment, bounded Search, Candidate-import, Candidate-scoring,
-Strategy-expansion and A5-recovery workers; ten derived failure handlers; the
+Strategy-expansion, feedback-review and A5-recovery workers; eleven derived failure handlers; the
 Company refresh scheduler; Instantly reconciler and sending provisioner; and the
 infrastructure canary. A4 owns
 exactly two IDs-only events: Strategy generation and agent response. Its workers
@@ -563,6 +563,20 @@ retry exhaustion. `A5_STRATEGY_EXPANSION_AI_ENABLED=1`, `OPENAI_API_KEY`, and an
 active pinned prompt are all required before a request can reach the adapter.
 The checked prompt and gate remain inactive, tests inject fakes, and A5-12 made
 no provider request.
+
+A5 feedback review uses a separate inactive prompt and exact-`1` runtime gate.
+The protected request freezes the exact preceding Crust completion and latest
+at most fifty eligible Feedback Event IDs before any worker runs; an empty set
+produces a stored explicit no-change review without a model call. The adapter
+receives only the exact approved compiler-ready Strategy plus the bounded
+private feedback records reloaded inside its two-minute claimed step. It makes
+one foreground, tool-free Responses request with `store: false`, no SDK retry,
+a 30-second deadline and 4,000 maximum output tokens. Output must cite only the
+persisted event IDs, carry a complete supported after-state, match its actual
+changed blocks, and show an acknowledgement warning for any firm-constraint
+change. `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=1`, `OPENAI_API_KEY`, and the
+active pinned prompt are all required. The checked prompt/gate remain inactive,
+tests inject fakes, and A5-13 made no provider request.
 
 The supported A4 subset is deliberately closed:
 

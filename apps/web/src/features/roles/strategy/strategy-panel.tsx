@@ -111,6 +111,7 @@ const creationChannelMessageKeys = Object.freeze({
   compatibility_review: "compatibilityReview",
   direct_edit: "directEdit",
   expansion_confirmed: "expansionConfirmed",
+  feedback_confirmed: "feedbackConfirmed",
 } as const satisfies Record<
   NonNullable<
     NonNullable<StrategyWorkspaceSnapshot["currentVersion"]>["creationChannel"]

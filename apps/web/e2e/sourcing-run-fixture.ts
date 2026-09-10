@@ -29,6 +29,19 @@ export type SourcingResultEvidenceFixture = Readonly<{
   tierOneName: string;
 }>;
 
+export type CompletedSourcingRunFixture = Readonly<{
+  completionRevisionId: string;
+  countsChecksum: string;
+}>;
+
+export type StrategyFeedbackReviewFixtureEvidence = Readonly<{
+  correlationId: string;
+  inputCount: number;
+  outboxEventId: string | null;
+  reviewId: string;
+  status: string;
+}>;
+
 function failFixture(): never {
   throw new Error(fixtureFailureMessage);
 }
@@ -56,6 +69,13 @@ export async function withSourcingRunCapabilityFixture<T>(
       "select id from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global'",
     );
     if (existing.rows.length !== 0) failFixture();
+    const feedbackPrompt = await owner.query(
+      `update app.ai_prompt_versions
+       set activated_at=coalesce(activated_at,now())
+       where id='a5130000-0000-4000-8000-000000000001'::uuid
+         and capability='strategy_feedback_review' and retired_at is null`,
+    );
+    if (feedbackPrompt.rowCount !== 1) failFixture();
 
     const fake = new FakeCrustCapabilityDiscovery();
     fake.respondWith("permissions", {
@@ -197,6 +217,79 @@ export async function readSourcingRunFixtureEvidence(
     const row = result.rows[0];
     if (row === undefined) failFixture();
     return Object.freeze(row);
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+/** Complete one synthetic first Run through the production reconciliation command. */
+export async function completeSyntheticSourcingRun(
+  roleId: string,
+  runId: string,
+): Promise<CompletedSourcingRunFixture> {
+  const owner = new Client({
+    application_name: "provena_e2e_complete_sourcing_run",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    const reconciled = await owner.query<{ value: unknown }>(
+      `select private.reconcile_sourcing_run(
+         $1::uuid,$2::uuid
+       ) as value`,
+      [runId, randomUUID()],
+    );
+    if (reconciled.rows.length !== 1) failFixture();
+    const completion = await owner.query<CompletedSourcingRunFixture>(
+      `select id::text as "completionRevisionId",
+         counts_checksum as "countsChecksum"
+       from app.sourcing_run_completion_revisions
+       where sourcing_run_id=$1::uuid and role_id=$2::uuid
+       order by completion_revision desc limit 1`,
+      [runId, roleId],
+    );
+    const result = completion.rows[0];
+    if (result === undefined) failFixture();
+    await owner.query("commit");
+    return Object.freeze(result);
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw new Error(fixtureFailureMessage, { cause: error });
+  } finally {
+    await owner.end().catch(() => undefined);
+  }
+}
+
+export async function readStrategyFeedbackReviewFixtureEvidence(
+  roleId: string,
+): Promise<StrategyFeedbackReviewFixtureEvidence | null> {
+  const owner = new Client({
+    application_name: "provena_e2e_strategy_feedback_review_evidence",
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 10_000,
+  });
+  try {
+    await owner.connect();
+    await owner.query("begin transaction read only");
+    await owner.query("set local role provena_migrator");
+    const result = await owner.query<StrategyFeedbackReviewFixtureEvidence>(
+      `select id::text as "reviewId",input_count::integer as "inputCount",
+         correlation_id::text as "correlationId",
+         outbox_event_id::text as "outboxEventId",status
+       from app.strategy_feedback_reviews
+       where role_id=$1::uuid order by created_at desc,id desc limit 1`,
+      [roleId],
+    );
+    await owner.query("commit");
+    return result.rows[0] === undefined ? null : Object.freeze(result.rows[0]);
   } catch (error) {
     await owner.query("rollback").catch(() => undefined);
     throw new Error(fixtureFailureMessage, { cause: error });

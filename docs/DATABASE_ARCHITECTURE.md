@@ -892,6 +892,29 @@ the old proposal stale. The migration seeds prompt
 `strategy_expansion`, provider `openai`, model `gpt-5-mini`, but leaves it
 inactive. Applying the migration makes no provider request.
 
+Revision `20260909160000_strategy_feedback_review` activates the precreated
+review/input ledger for A5-13. `private.request_strategy_feedback_review` locks
+the latest completed Crust Run, exact immutable completion revision/checksum,
+current approved schema-v2 Strategy/lock and pinned Brain versions. It persists
+one cutoff and the latest at most fifty eligible Feedback Event IDs ordered by
+`(recorded_at desc, id desc)`. Unsupported feedback categories never enter the
+input table. Zero inputs become a pending no-change review without AI work;
+nonempty input creates one dedicated prompt/job/AI/outbox lineage. At most two
+review attempts are allowed for the same preceding Run.
+
+Worker-only claim/settle/dead-letter functions reload private feedback text and
+the exact Strategy inside one leased operation. Settlement requires a complete
+supported after-state, exact persisted source IDs, exact changed blocks and an
+acknowledgement warning for any firm-constraint change. Web-only acceptance is
+exact-checksum/idempotency fenced. A changed acceptance appends one immutable
+unapproved `feedback_confirmed` Strategy and one schema-v2 Strategy Feedback
+Event; the review records both IDs before the event insert, so the freshness
+trigger exempts only that causal event. Newer eligible feedback or completion
+revision marks the review stale. The repeat-Run insert trigger rechecks the
+accepted review, preceding Crust Run/completion and exact result/base Strategy;
+imports return before this gate and cannot satisfy it. Direct table access stays
+default-deny, and the seeded prompt remains inactive.
+
 Revision `20260908020500_share_crust_capability_controls` materializes only the
 shared capability/control foundation. `sourcing_provider_attempts` is immutable,
 owner- and generation-fenced evidence for future Search/Profile calls;

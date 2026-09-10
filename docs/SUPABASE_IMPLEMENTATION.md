@@ -1,6 +1,6 @@
 # Provena OS Supabase Implementation
 
-**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, and feature-owned protected slices through A5's Run request, bounded Search, safe surfacing, batch scoring/recovery, results, Candidate imports, and human-confirmed Strategy expansion are checked. Search, import lookup, scoring, and expansion provider execution remain unavailable by default; hosted Auth/provider activation, production/recovery projects, and the first hosted recovery drill are not available.<br>
+**Status:** Accepted design contract; the local database foundation, default-deny V1 relational baseline, and feature-owned protected slices through A5's Run request, bounded Search, safe surfacing, batch scoring/recovery, results, Candidate imports, human-confirmed Strategy expansion, and exact pre-run feedback review are checked. Search, import lookup, scoring, expansion, and feedback-review provider execution remain unavailable by default; hosted Auth/provider activation, production/recovery projects, and the first hosted recovery drill are not available.<br>
 **Last updated:** September 9, 2026<br>
 **Decisions:** [ADR 0001](./adr/0001-supabase-sql-migrations.md) makes Supabase SQL the sole migration authority; [ADR 0006](./adr/0006-precreated-v1-schema-baseline.md) precreates the dormant V1 relational baseline
 
@@ -33,7 +33,10 @@ with their owning full-stack feature.
 
 A5 now owns immutable Run requests and completion revisions, bounded
 Search/identity/safety/evaluation state, protected progress and result reads,
-Candidate imports, and Strategy expansion. Revision `20260909150000` derives
+Candidate imports, Strategy expansion, and pre-run feedback review. Revision
+`20260909160000` extends the exact completion/Strategy foundation with a bounded
+feedback-review ledger, dedicated worker lineage, explicit Member resolution,
+and repeat-Run freshness enforcement. Revision `20260909150000` derives
 expansion eligibility from one immutable completion revision, extends the
 precreated proposal table with exact completion/Strategy/Brain/prompt pins and
 claim/action fences, and grants only seven protected web/worker functions. A
@@ -70,8 +73,8 @@ output quality; applying this migration does not make a provider request.
 
 ## Checked-in layout
 
-The current checked inventory contains 87 uniquely versioned migrations through
-`20260909150000`; the interleaved September 4 sending, A4, campaign, Role Brain
+The current checked inventory contains 88 uniquely versioned migrations through
+`20260909160000`; the interleaved September 4 sending, A4, campaign, Role Brain
 recovery and September 8–9 A5 migrations retain their distinct revision rows.
 
 ```text
@@ -181,7 +184,8 @@ supabase/
 │   ├── 20260909120000_finish_sourcing_batches.sql
 │   ├── 20260909130000_show_sourcing_run_results.sql
 │   ├── 20260909140000_candidate_imports.sql
-│   └── 20260909150000_strategy_expansion.sql
+│   ├── 20260909150000_strategy_expansion.sql
+│   └── 20260909160000_strategy_feedback_review.sql
 ├── seeds/
 │   ├── 00_reference.sql              # empty until a feature owns reference data
 │   └── 90_development.sql            # empty until a feature owns synthetic fixtures
@@ -523,12 +527,15 @@ schema/release tooling. Each runtime is ready only when its own window
 requires the exact checked head and floor after `db push`; runtime overlap does
 not weaken release verification.
 
-The checked maximum is `20260909150000`. Both the web and worker runtime minima
+The checked maximum is `20260909160000`. Both the web and worker runtime minima
 advance to that revision because this application build calls the new protected
-Strategy-expansion functions and registers its worker. The database compatibility
+feedback-review functions and registers its worker. The database compatibility
 floor remains `20260908022000`, the campaign-sequence audit revision; the
 A5 migrations are additive and do not prohibit an older compatible runtime.
-Revision `20260909150000` adds the exact completion-pinned proposal contract,
+Revision `20260909160000` adds the exact bounded feedback-review contract,
+protected request/read/accept/reject functions, worker claim/settle/dead-letter
+functions, inactive prompt, and `feedback_confirmed` Strategy provenance.
+Revision `20260909150000` adds the exact completion-pinned expansion contract,
 protected web request/read/confirm/reject functions, worker claim/settle/dead-letter
 functions, inactive prompt, and `expansion_confirmed` Strategy provenance. Role
 Brain diff claims, completion, and failure still require a stored UUID fence and
@@ -1451,6 +1458,19 @@ Create the reusable infrastructure foundation in this order:
     Strategy version plus one Feedback Event. MAX, web minimum, and worker
     minimum advance to this revision; the database runtime floor remains the campaign-sequence audit revision.
     Its OpenAI prompt is inactive and no hosted/provider state changes.
+
+46. the Strategy feedback-review revision `20260909160000`, activating a
+    deterministic latest-fifty eligible feedback snapshot for the exact prior
+    Crust completion and approved Strategy, a zero-spend explicit no-change
+    path, at most two review attempts, and fenced worker
+    claim/settle/dead-letter plus active-Member request/read/accept/reject
+    functions. Changed acceptance appends one unapproved
+    `feedback_confirmed` Strategy and records its exact causal schema-v2
+    Feedback Event so only that event is freshness-exempt. Newer feedback or
+    completion lineage invalidates the review, and the repeat-Run trigger
+    requires the exact approved result/base. MAX, web minimum, and worker
+    minimum advance; the database runtime floor remains M7. The prompt and
+    exact runtime gate are inactive/off by default, and no provider is called.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

@@ -26,6 +26,17 @@ function isCreated(
   );
 }
 
+function isSettled(
+  value: unknown,
+): value is Readonly<{ kind: "settled"; outcome: "no_change" | "proposed" }> {
+  return (
+    isRecord(value) &&
+    Object.keys(value).sort().join(",") === "kind,outcome" &&
+    value.kind === "settled" &&
+    (value.outcome === "no_change" || value.outcome === "proposed")
+  );
+}
+
 function stopChild(child: ChildProcess): void {
   if (!child.killed) child.kill("SIGTERM");
 }
@@ -34,6 +45,7 @@ function stopChild(child: ChildProcess): void {
 export function createSyntheticPendingSourcingRun(
   actor: Readonly<{ authUserId: string; memberId: string }>,
   roleId: string,
+  strategyFeedbackReviewId: string | null = null,
 ): Promise<Readonly<{ runId: string; runNumber: number }>> {
   return new Promise((resolve, reject) => {
     const child = fork(
@@ -69,7 +81,11 @@ export function createSyntheticPendingSourcingRun(
         ) {
           cleanup();
           stopChild(child);
-          reject(new Error(`${harnessFailureMessage} (${message.stage})`));
+          const detail =
+            typeof message.detail === "string" ? `:${message.detail}` : "";
+          reject(
+            new Error(`${harnessFailureMessage} (${message.stage}${detail})`),
+          );
           return;
         }
         fail();
@@ -90,6 +106,65 @@ export function createSyntheticPendingSourcingRun(
         kind: "create",
         memberId: actor.memberId,
         roleId,
+        strategyFeedbackReviewId,
+      },
+      (error) => {
+        if (error !== null) fail();
+      },
+    );
+  });
+}
+
+/** Settle the dedicated feedback-review worker through an explicit local fake. */
+export function settleSyntheticStrategyFeedbackReview(
+  input: Readonly<{
+    correlationId: string;
+    outboxEventId: string;
+    reviewId: string;
+    scenario?: "no_change" | "changed";
+  }>,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = fork(
+      path.resolve(process.cwd(), "e2e/sourcing-run-harness.ts"),
+      [],
+      {
+        cwd: path.resolve(process.cwd(), "../.."),
+        env: providerFreeTestEnvironment(),
+        execArgv: ["--conditions=react-server", "--import", "tsx"],
+        stdio: ["ignore", "ignore", "ignore", "ipc"],
+      },
+    );
+    const timeout = setTimeout(() => fail(), 30_000);
+    const cleanup = () => {
+      clearTimeout(timeout);
+      child.off("error", fail);
+      child.off("exit", handleExit);
+      child.off("message", handleMessage);
+    };
+    const fail = () => {
+      cleanup();
+      stopChild(child);
+      reject(new Error(harnessFailureMessage));
+    };
+    const handleExit = () => fail();
+    const handleMessage = (message: unknown) => {
+      if (!isSettled(message)) {
+        fail();
+        return;
+      }
+      cleanup();
+      resolve();
+    };
+
+    child.once("error", fail);
+    child.once("exit", handleExit);
+    child.once("message", handleMessage);
+    child.send(
+      {
+        ...input,
+        scenario: input.scenario ?? "no_change",
+        kind: "settle-feedback",
       },
       (error) => {
         if (error !== null) fail();

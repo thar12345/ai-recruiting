@@ -95,6 +95,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "regexp_split_to_array",
   "regexp_split_to_table",
   "regprocedure",
+  "repeat",
   "replace",
   "right",
   "round",

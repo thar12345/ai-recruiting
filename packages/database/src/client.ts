@@ -92,6 +92,9 @@ import type {
   StrategyExpansionCommandStore,
   StrategyExpansionReadStore,
   StrategyExpansionWorkerStore,
+  StrategyFeedbackReviewCommandStore,
+  StrategyFeedbackReviewReadStore,
+  StrategyFeedbackReviewWorkerStore,
   StrategyCompatibilityReviewStore,
   StrategyGenerationCommandStore,
   StrategyGenerationStore,
@@ -228,6 +231,7 @@ import { createStrategyReadinessRepository } from "./strategy-readiness-reposito
 import { createStrategyReviewRepository } from "./strategy-review-repository.ts";
 import { createStrategyWorkspaceRepository } from "./strategy-workspace-repository.ts";
 import { createStrategyExpansionRepository } from "./strategy-expansion-repository.ts";
+import { createStrategyFeedbackReviewRepository } from "./strategy-feedback-review-repository.ts";
 import { createSourcingRunRepository } from "./sourcing-run-repository.ts";
 import { createSourcingEvaluationRepository } from "./sourcing-evaluation-repository.ts";
 import { createSourcingBatchRepository } from "./sourcing-batch-repository.ts";
@@ -371,6 +375,9 @@ export interface Database
     StrategyExpansionCommandStore,
     StrategyExpansionReadStore,
     StrategyExpansionWorkerStore,
+    StrategyFeedbackReviewCommandStore,
+    StrategyFeedbackReviewReadStore,
+    StrategyFeedbackReviewWorkerStore,
     StrategyCompatibilityReviewStore,
     StrategyExecutionReadinessStore,
     StrategyGenerationCommandStore,
@@ -742,6 +749,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const strategyFeedbackReview = createStrategyFeedbackReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const sourcingRuns = createSourcingRunRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -952,6 +963,15 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       return strategyExpansion.settleStrategyExpansion(...arguments_);
     },
+    settleStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewWorkerStore["settleStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.settleStrategyFeedbackReview(...arguments_);
+    },
     deadLetterStrategyExpansion: async (
       ...arguments_: Parameters<
         StrategyExpansionWorkerStore["deadLetterStrategyExpansion"]
@@ -960,6 +980,17 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return strategyExpansion.deadLetterStrategyExpansion(...arguments_);
+    },
+    deadLetterStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewWorkerStore["deadLetterStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.deadLetterStrategyFeedbackReview(
+        ...arguments_,
+      );
     },
     confirm: async (
       ...arguments_: Parameters<StrategyAgentProposalCommandStore["confirm"]>
@@ -977,6 +1008,14 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return strategyExpansion.confirmStrategyExpansion(...arguments_);
     },
+    acceptStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewCommandStore["acceptStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.acceptStrategyFeedbackReview(...arguments_);
+    },
     claimStrategyExpansion: async (
       ...arguments_: Parameters<
         StrategyExpansionWorkerStore["claimStrategyExpansion"]
@@ -985,6 +1024,15 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return strategyExpansion.claimStrategyExpansion(...arguments_);
+    },
+    claimStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewWorkerStore["claimStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.claimStrategyFeedbackReview(...arguments_);
     },
     deadLetterStrategyGeneration: async (
       ...arguments_: Parameters<
@@ -2901,6 +2949,14 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return strategyExpansion.loadStrategyExpansion(...arguments_);
     },
+    loadStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewReadStore["loadStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.loadStrategyFeedbackReview(...arguments_);
+    },
     startCompanyBrainGeneration: async (
       ...arguments_: Parameters<
         CompanyBrainRecoveryPort["startCompanyBrainGeneration"]
@@ -2990,6 +3046,16 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return strategyExpansion.requestStrategyExpansion(...arguments_);
     },
+    requestStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewCommandStore["requestStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.requestStrategyFeedbackReview(
+        ...arguments_,
+      );
+    },
     reject: async (
       ...arguments_: Parameters<StrategyAgentProposalCommandStore["reject"]>
     ) => {
@@ -3005,6 +3071,14 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return strategyExpansion.rejectStrategyExpansion(...arguments_);
+    },
+    rejectStrategyFeedbackReview: async (
+      ...arguments_: Parameters<
+        StrategyFeedbackReviewCommandStore["rejectStrategyFeedbackReview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyFeedbackReview.rejectStrategyFeedbackReview(...arguments_);
     },
     retryTurn: async (
       ...arguments_: Parameters<StrategyAgentCommandStore["retryTurn"]>

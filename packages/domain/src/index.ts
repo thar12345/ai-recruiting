@@ -1,4 +1,13 @@
 export {
+  strategyFeedbackReviewMaximumInputs,
+  strategyFeedbackReviewWarningCodes,
+  validateStrategyFeedbackReviewProposal,
+  type StrategyFeedbackReviewInput,
+  type StrategyFeedbackReviewProviderOutput,
+  type StrategyFeedbackReviewValidation,
+  type StrategyFeedbackReviewWarningCode,
+} from "./strategy-feedback-review.ts";
+export {
   compareCompanyBrainEdit,
   normalizeCompanyBrainEditSnapshot,
   type CompanyBrainEditComparison,

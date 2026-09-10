@@ -272,6 +272,7 @@ jobs:
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           A5_CANDIDATE_SCORING_AI_ENABLED: ${{ vars.A5_CANDIDATE_SCORING_AI_ENABLED }}
           A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
+          A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -855,6 +856,7 @@ jobs:
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           A5_CANDIDATE_SCORING_AI_ENABLED: ${{ vars.A5_CANDIDATE_SCORING_AI_ENABLED }}
           A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
+          A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
           INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
@@ -892,6 +894,7 @@ jobs:
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="A5_CANDIDATE_SCORING_AI_ENABLED=${A5_CANDIDATE_SCORING_AI_ENABLED}" \
             --env="A5_STRATEGY_EXPANSION_AI_ENABLED=${A5_STRATEGY_EXPANSION_AI_ENABLED}" \
+            --env="A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=${A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
@@ -1004,7 +1007,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 43 and
+            .function_count == 45 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1170,7 +1173,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 43 and
+            .function_count == 45 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1224,7 +1227,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 43 and
+            .data.functionCount == 45 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1243,9 +1246,9 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --header "X-Inngest-Env: ${INNGEST_ENVIRONMENT}" \
             --output "${functions_file}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=43"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=45"
           jq --exit-status '
-            (.data | length) == 43 and
+            (.data | length) == 45 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1277,6 +1280,8 @@ jobs:
               "generate-role-brain-v1-failure",
               "generate-strategy-expansion-v1",
               "generate-strategy-expansion-v1-failure",
+              "generate-strategy-feedback-review-v1",
+              "generate-strategy-feedback-review-v1-failure",
               "generate-strategy-v1",
               "generate-strategy-v1-failure",
               "infrastructure-canary",
@@ -1322,6 +1327,8 @@ jobs:
               ["generate-role-brain-v1-failure", 1],
               ["generate-strategy-expansion-v1", 1],
               ["generate-strategy-expansion-v1-failure", 1],
+              ["generate-strategy-feedback-review-v1", 1],
+              ["generate-strategy-feedback-review-v1-failure", 1],
               ["generate-strategy-v1", 1],
               ["generate-strategy-v1-failure", 1],
               ["infrastructure-canary", 0],

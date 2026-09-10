@@ -216,7 +216,16 @@ Where CPL hours go; CPL-minutes-per-approved-candidate is a North-Star metric. P
 | Req · Screen         | Build                                                                                                                                                                                                                                                                | Done when                                                                                       |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | V1-SRC-11, 12 · `2f` | Before each run, the agent reads the role's last ~50 Feedback Events and proposes strategy adjustments as plain-English diffs ("Tightened: now excluding prior-AE titles — 4 rejections cited this"). Confirm applies via the A4 edit path; dismiss changes nothing. | Four "too senior" rejections produce a visible proposed tightening; nothing applies unconfirmed |
-| V1-PLT-7 · `2l`      | Allowlist management in Settings: add/remove by Google email; removal signs the account out everywhere immediately.                                                                                                                                                  | Removal locks out on next request; the last member can't remove themself                        |
+
+Implemented in A5-13 as an exact pre-repeat-Run prerequisite: a stored cutoff
+selects at most fifty eligible Feedback Events deterministically, zero input
+produces an explicitly accepted no-op without AI spend, and nonempty input uses
+a dedicated default-off worker. Changed proposals append an unapproved
+`feedback_confirmed` Strategy only after Member acceptance and require exact
+approval before the next Run. Only the review's own recorded edit event is
+freshness-exempt; unrelated feedback, completion changes and later edits stale
+the review. Broader conversational diagnosis remains outside this slice.
+| V1-PLT-7 · `2l` | Allowlist management in Settings: add/remove by Google email; removal signs the account out everywhere immediately. | Removal locks out on next request; the last member can't remove themself |
 
 The checked Settings slice implements the row's next-request application
 lockout, including self-revocation when another active Member remains. It does

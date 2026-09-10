@@ -50,6 +50,7 @@ describe("outbox event registry", () => {
       "provena/sourcing-run.execute.requested.v1",
       "provena/strategy-agent.respond.requested.v1",
       "provena/strategy-expansion.generate.requested.v1",
+      "provena/strategy-feedback-review.generate.requested.v1",
       "provena/strategy.generate.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
@@ -290,6 +291,7 @@ describe("outbox event registry", () => {
       "provena/candidate-import.execute.requested.v1",
       name,
       "provena/strategy-expansion.generate.requested.v1",
+      "provena/strategy-feedback-review.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).not.toContain(name);
     for (const invalid of [
@@ -303,6 +305,23 @@ describe("outbox event registry", () => {
     ]) {
       expect(validateOutboxEvent(name, 1, invalid).ok).toBe(false);
     }
+  });
+
+  it("registers feedback review as an IDs-only A5 event", () => {
+    const name = "provena/strategy-feedback-review.generate.requested.v1";
+    const payload = envelope({
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+      ok: true,
+      value: { lane: "bulk" },
+    });
+    expect(
+      validateOutboxEvent(name, 1, {
+        ...payload,
+        feedback: "private rejection text",
+      }).ok,
+    ).toBe(false);
   });
 
   it("registers Candidate Import execution as a distinct IDs-only A5 event", () => {
@@ -424,6 +443,7 @@ describe("outbox event registry", () => {
       "provena/candidate-import.execute.requested.v1",
       "provena/sourcing-run.execute.requested.v1",
       "provena/strategy-expansion.generate.requested.v1",
+      "provena/strategy-feedback-review.generate.requested.v1",
     ]);
     expect(genericOutboxEventNames).toEqual([
       "provena/campaign-copy.draft.requested.v1",

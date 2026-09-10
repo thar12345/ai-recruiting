@@ -20,6 +20,7 @@ type SourcingBoundaryFallbackProps = Readonly<{
   kind:
     | "agent"
     | "expansion"
+    | "feedback"
     | "history"
     | "import"
     | "preview"
@@ -64,6 +65,7 @@ function SourcingFailureCard({
   const surface = useTranslations("Product.Role.sourcing.surface");
   const history = useTranslations("Product.Role.sourcing.history");
   const expansion = useTranslations("Product.Role.sourcing.expansion");
+  const feedback = useTranslations("Product.Role.sourcing.feedbackReview");
   const headingId = useId();
   const isStrategy = kind === "strategy";
   const isAgent = kind === "agent";
@@ -72,6 +74,7 @@ function SourcingFailureCard({
   const isHistory = kind === "history";
   const isImport = kind === "import";
   const isExpansion = kind === "expansion";
+  const isFeedback = kind === "feedback";
 
   return (
     <Card aria-labelledby={headingId}>
@@ -80,37 +83,41 @@ function SourcingFailureCard({
           <h2 id={headingId}>
             {isHistory
               ? history("title")
-              : isExpansion
-                ? expansion("title")
-                : isSurface
-                  ? surface("title")
-                  : isImport
-                    ? candidateImport("title")
-                    : isRun
-                      ? run("title")
-                      : isAgent
-                        ? agent("title")
-                        : isStrategy
-                          ? strategy("title")
-                          : preview("title")}
+              : isFeedback
+                ? feedback("title")
+                : isExpansion
+                  ? expansion("title")
+                  : isSurface
+                    ? surface("title")
+                    : isImport
+                      ? candidateImport("title")
+                      : isRun
+                        ? run("title")
+                        : isAgent
+                          ? agent("title")
+                          : isStrategy
+                            ? strategy("title")
+                            : preview("title")}
           </h2>
         </CardTitle>
         <CardDescription>
           {isHistory
             ? history("description")
-            : isExpansion
-              ? expansion("description")
-              : isSurface
-                ? surface("description")
-                : isImport
-                  ? candidateImport("description")
-                  : isRun
-                    ? run("description")
-                    : isAgent
-                      ? agent("description")
-                      : isStrategy
-                        ? strategy("summary")
-                        : preview("description")}
+            : isFeedback
+              ? feedback("description")
+              : isExpansion
+                ? expansion("description")
+                : isSurface
+                  ? surface("description")
+                  : isImport
+                    ? candidateImport("description")
+                    : isRun
+                      ? run("description")
+                      : isAgent
+                        ? agent("description")
+                        : isStrategy
+                          ? strategy("summary")
+                          : preview("description")}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -119,37 +126,41 @@ function SourcingFailureCard({
           <AlertTitle>
             {isHistory
               ? history("boundary.title")
-              : isExpansion
-                ? expansion("boundaryTitle")
-                : isSurface
-                  ? surface("boundary.title")
-                  : isImport
-                    ? candidateImport("boundaryTitle")
-                    : isRun
-                      ? run("boundary.title")
-                      : isAgent
-                        ? agent("boundary.title")
-                        : isStrategy
-                          ? strategy("boundary.title")
-                          : preview("boundaryTitle")}
+              : isFeedback
+                ? feedback("boundaryTitle")
+                : isExpansion
+                  ? expansion("boundaryTitle")
+                  : isSurface
+                    ? surface("boundary.title")
+                    : isImport
+                      ? candidateImport("boundaryTitle")
+                      : isRun
+                        ? run("boundary.title")
+                        : isAgent
+                          ? agent("boundary.title")
+                          : isStrategy
+                            ? strategy("boundary.title")
+                            : preview("boundaryTitle")}
           </AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3">
             <span>
               {isHistory
                 ? history("boundary.description")
-                : isExpansion
-                  ? expansion("boundaryDescription")
-                  : isSurface
-                    ? surface("boundary.description")
-                    : isImport
-                      ? candidateImport("boundaryDescription")
-                      : isRun
-                        ? run("boundary.description")
-                        : isAgent
-                          ? agent("boundary.description")
-                          : isStrategy
-                            ? strategy("boundary.description")
-                            : preview("boundaryDescription")}
+                : isFeedback
+                  ? feedback("boundaryDescription")
+                  : isExpansion
+                    ? expansion("boundaryDescription")
+                    : isSurface
+                      ? surface("boundary.description")
+                      : isImport
+                        ? candidateImport("boundaryDescription")
+                        : isRun
+                          ? run("boundary.description")
+                          : isAgent
+                            ? agent("boundary.description")
+                            : isStrategy
+                              ? strategy("boundary.description")
+                              : preview("boundaryDescription")}
             </span>
             {reference === null ? null : (
               <span className="font-mono type-caption break-all">
@@ -174,19 +185,21 @@ function SourcingFailureCard({
               <RefreshCwIcon aria-hidden="true" data-icon="inline-start" />
               {isHistory
                 ? history("boundary.retry")
-                : isExpansion
-                  ? expansion("boundaryRetry")
-                  : isSurface
-                    ? surface("boundary.retry")
-                    : isImport
-                      ? candidateImport("boundaryRetry")
-                      : isRun
-                        ? run("boundary.retry")
-                        : isAgent
-                          ? agent("boundary.retry")
-                          : isStrategy
-                            ? strategy("boundary.retry")
-                            : preview("boundaryRetry")}
+                : isFeedback
+                  ? feedback("boundaryRetry")
+                  : isExpansion
+                    ? expansion("boundaryRetry")
+                    : isSurface
+                      ? surface("boundary.retry")
+                      : isImport
+                        ? candidateImport("boundaryRetry")
+                        : isRun
+                          ? run("boundary.retry")
+                          : isAgent
+                            ? agent("boundary.retry")
+                            : isStrategy
+                              ? strategy("boundary.retry")
+                              : preview("boundaryRetry")}
             </Button>
           </AlertDescription>
         </Alert>
@@ -219,6 +232,7 @@ export function SourcingBoundary({
   kind:
     | "agent"
     | "expansion"
+    | "feedback"
     | "history"
     | "import"
     | "preview"

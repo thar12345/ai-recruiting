@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   agentSlot: vi.fn(),
   expansionSlot: vi.fn(),
+  feedbackSlot: vi.fn(),
   historySlot: vi.fn(),
   importSlot: vi.fn(),
   requireMember: vi.fn(),
@@ -41,6 +42,23 @@ vi.mock("@/features/roles/strategy-expansion/strategy-expansion-slot", () => ({
     return <div>persisted strategy expansion</div>;
   },
 }));
+vi.mock(
+  "@/features/roles/strategy-feedback-review/strategy-feedback-review-panel",
+  () => ({
+    StrategyFeedbackReviewPanelSkeleton: () => (
+      <div>feedback review loading</div>
+    ),
+  }),
+);
+vi.mock(
+  "@/features/roles/strategy-feedback-review/strategy-feedback-review-slot",
+  () => ({
+    StrategyFeedbackReviewSlot: (props: Readonly<{ roleId: string }>) => {
+      mocks.feedbackSlot(props);
+      return <div>persisted feedback review</div>;
+    },
+  }),
+);
 vi.mock("@/features/roles/sourcing-run/sourcing-run-slot", () => ({
   SourcingRunSlot: (props: Readonly<{ roleId: string }>) => {
     mocks.runSlot(props);
@@ -91,6 +109,7 @@ vi.mock("@/features/roles/strategy/sourcing-boundaries", () => ({
     kind:
       | "agent"
       | "expansion"
+      | "feedback"
       | "history"
       | "import"
       | "preview"
@@ -107,6 +126,7 @@ describe("RoleSourcingPage", () => {
     mocks.requireMember.mockReset().mockResolvedValue({});
     mocks.importSlot.mockReset();
     mocks.expansionSlot.mockReset();
+    mocks.feedbackSlot.mockReset();
     mocks.runSlot.mockReset();
     mocks.historySlot.mockReset();
     mocks.resultsSlot.mockReset();
@@ -127,6 +147,7 @@ describe("RoleSourcingPage", () => {
     expect(mocks.requireMember).toHaveBeenCalledOnce();
     expect(mocks.strategySlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.agentSlot).toHaveBeenCalledWith({ roleId });
+    expect(mocks.feedbackSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.runSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.importSlot).toHaveBeenCalledWith({ roleId });
     expect(mocks.expansionSlot).toHaveBeenCalledWith({ roleId });

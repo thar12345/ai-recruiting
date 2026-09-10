@@ -375,7 +375,8 @@ export type StrategyCreationChannel =
   | "brain_generation"
   | "compatibility_review"
   | "direct_edit"
-  | "expansion_confirmed";
+  | "expansion_confirmed"
+  | "feedback_confirmed";
 
 export type StrategyValidationErrorCode =
   | "strategy_agent_history_invalid"

@@ -156,12 +156,23 @@ export const sourcingRunExecuteRequestedEventName =
 export const strategyExpansionGenerateRequestedEventName =
   "provena/strategy-expansion.generate.requested.v1" as const;
 
+export const strategyFeedbackReviewGenerateRequestedEventName =
+  "provena/strategy-feedback-review.generate.requested.v1" as const;
+
 /** Expansion events carry proposal identity only; private strategy input reloads under claim. */
 export const strategyExpansionGenerateRequestedEnvelopeSchema =
   strategyGenerationRequestedEnvelopeSchema;
 
+/** Feedback-review events carry identifiers only; private text reloads under claim. */
+export const strategyFeedbackReviewGenerateRequestedEnvelopeSchema =
+  strategyGenerationRequestedEnvelopeSchema;
+
 export type StrategyExpansionGenerateRequestedEnvelope = z.infer<
   typeof strategyExpansionGenerateRequestedEnvelopeSchema
+>;
+
+export type StrategyFeedbackReviewGenerateRequestedEnvelope = z.infer<
+  typeof strategyFeedbackReviewGenerateRequestedEnvelopeSchema
 >;
 
 /**
@@ -369,6 +380,7 @@ export type OutboxEventName =
   | "provena/sending.reconcile.requested.v1"
   | typeof sourcingRunExecuteRequestedEventName
   | typeof strategyExpansionGenerateRequestedEventName
+  | typeof strategyFeedbackReviewGenerateRequestedEventName
   | "provena/strategy-agent.respond.requested.v1"
   | "provena/strategy.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
@@ -478,6 +490,11 @@ export const outboxEventRegistry: Readonly<
     schema: strategyExpansionGenerateRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
+  [strategyFeedbackReviewGenerateRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: strategyFeedbackReviewGenerateRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/strategy-agent.respond.requested.v1": Object.freeze({
     lane: "interactive",
     schema: strategyAgentRequestedEnvelopeSchema,
@@ -518,6 +535,7 @@ export const a5SourcingOutboxEventNames = Object.freeze([
   candidateImportExecuteRequestedEventName,
   sourcingRunExecuteRequestedEventName,
   strategyExpansionGenerateRequestedEventName,
+  strategyFeedbackReviewGenerateRequestedEventName,
 ] as const satisfies readonly OutboxEventName[]);
 
 const separatelyOwnedEventNames = new Set<OutboxEventName>([

@@ -567,6 +567,13 @@ function databaseHandle(
     rejectStrategyExpansion: vi.fn(),
     requestStrategyExpansion: vi.fn(),
     settleStrategyExpansion: vi.fn(),
+    acceptStrategyFeedbackReview: vi.fn(),
+    claimStrategyFeedbackReview: vi.fn(),
+    deadLetterStrategyFeedbackReview: vi.fn(),
+    loadStrategyFeedbackReview: vi.fn(),
+    rejectStrategyFeedbackReview: vi.fn(),
+    requestStrategyFeedbackReview: vi.fn(),
+    settleStrategyFeedbackReview: vi.fn(),
   } satisfies Database;
 }
 

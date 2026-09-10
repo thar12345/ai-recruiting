@@ -340,6 +340,8 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
     creationChannel !== "agent_confirmed" &&
     creationChannel !== "brain_generation" &&
     creationChannel !== "compatibility_review" &&
+    creationChannel !== "expansion_confirmed" &&
+    creationChannel !== "feedback_confirmed" &&
     creationChannel !== "direct_edit"
   ) {
     throw new Error("Invalid Strategy workspace creation channel.");
@@ -396,7 +398,10 @@ function mapVersion(value: unknown): StrategyWorkspaceVersionSnapshot | null {
         : renderStrategyFiltersV2(parsedContent.content.filters)) ||
     criteriaDisplayText !==
       renderStrategyCriteriaV1(parsedContent.content.criteria) ||
-    (creationChannel === "compatibility_review" && !pairIsV2) ||
+    ((creationChannel === "compatibility_review" ||
+      creationChannel === "expansion_confirmed" ||
+      creationChannel === "feedback_confirmed") &&
+      !pairIsV2) ||
     (creationChannel === "brain_generation" &&
       (aiRun === null || reason !== null)) ||
     (creationChannel !== "brain_generation" && reason === null)

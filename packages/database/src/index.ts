@@ -1,6 +1,11 @@
 import "server-only";
 
 export {
+  createStrategyFeedbackReviewRepository,
+  type StrategyFeedbackReviewQueryExecutor,
+  type StrategyFeedbackReviewRepository,
+} from "./strategy-feedback-review-repository.ts";
+export {
   createCompanyBrainEditRepository,
   type CompanyBrainEditQueryExecutor,
 } from "./company-brain-edit-repository.ts";

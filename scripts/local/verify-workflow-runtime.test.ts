@@ -14,7 +14,7 @@ import {
 } from "./verify-workflow-runtime.js";
 
 test("local workflow smoke expects the current function registry", () => {
-  assert.equal(workflowRuntimeFunctionCount, 43);
+  assert.equal(workflowRuntimeFunctionCount, 45);
   assert.equal(
     workflowRuntimeExpectedFunctions.length,
     workflowRuntimeFunctionCount,

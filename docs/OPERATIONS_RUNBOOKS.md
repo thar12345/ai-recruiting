@@ -1,6 +1,6 @@
 # Provena OS Operations and Runbooks
 
-**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact 32-function generic/A2/A3/A4/A5/Instantly registry contract, provider-safe A5 Search/scoring/import/Strategy-expansion recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Reviewed A4 and A5 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent. No hosted A5 provider was activated or called. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
+**Status:** Target V1 operating contract; web/workflow readiness, local Auth/Member checks, local workflow verification, the exact 34-function generic/A2/A3/A4/A5/Instantly registry contract, provider-safe A5 Search/scoring/import/Strategy-expansion/feedback-review recovery guidance, a prior credentialed staging canary, observability, protected release paths, and backup/recovery automation are checked. Reviewed A4 and A5 OpenAI adapters exist behind independent default-off gates, while inactive prompts still block new intent. No hosted A5 provider was activated or called. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, production resources, live telemetry/backup resources, and the first hosted recovery execution remain pending.<br>
 **Last updated:** September 9, 2026
 
 This document defines what “healthy” means and the first response to common failures. It does not replace provider-specific status pages or legal/security incident procedures.
@@ -530,7 +530,7 @@ releases with compatible predecessors.
    dispatcher in the Inngest dashboard if partial availability makes its runs
    fail noisily.
 4. Do not call providers directly from web as a workaround.
-5. When service returns, sync the exact 32-function registry: five mutually
+5. When service returns, sync the exact 34-function registry: five mutually
    exclusive dispatchers; the canary; two Role Brain generators; Company Brain,
    Strategy, Strategy-agent and campaign-copy workers; enrichment parent/child;
    bounded Search, Candidate-import, Candidate-scoring, Strategy-expansion and
@@ -1074,8 +1074,44 @@ cannot reach OpenAI in the checked configuration.
    the exact base, checksum, reason and any required firm-constraint warning
    acknowledgement. A stale proposal must be reloaded. Confirmation creates an
    unapproved Strategy version; it never starts a Run. Then require exact-current
-   Strategy approval, the future A5-13 feedback review, approval of any resulting
+   Strategy approval, the A5-13 feedback review, approval of any resulting
    Strategy change, and a separate explicit Run request.
+
+### Strategy feedback-review safe-state triage
+
+A5-13 makes an accepted exact review mandatory before every repeat Crust Run.
+The version-1 prompt is inactive and
+`A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` is unset by default, so the checked
+runtime cannot reach OpenAI.
+
+1. An inactive prompt or `configuration_unavailable` is the expected safe
+   state until an approved release activates both prompt and exact gate. Never
+   activate them to repair a stuck review.
+2. Inspect only protected review status, opaque review/run/completion IDs,
+   cutoff, input count, checksums, and controlled failure codes. Feedback text,
+   Strategy payloads, prompts, claim tokens, provider output and raw errors must
+   not enter logs, alerts or tickets.
+3. Zero eligible inputs correctly creates a pending no-change review with no AI
+   run or outbox row. A Member must still accept it. Nonempty input is fixed at
+   the stored latest-fifty ID set; never widen or rewrite that input table.
+4. The claim lease is two minutes. A live claim makes transport retry return to
+   admission; an expired processing claim fails closed as
+   `provider_call_ambiguous`. Never clear its claim to authorize another call.
+5. `generate-strategy-feedback-review-v1-failure` accepts only the failed main
+   run's exact event/workflow IDs and records `workflow_retries_exhausted`.
+   Preserve review, AI/job/outbox lineage and use the visible bounded retry if
+   still eligible.
+6. Acceptance requires the exact base/completion/checksum, Member reason, and
+   explicit acknowledgement of any firm-constraint warning. A changed result
+   is unapproved and cannot authorize a Run until exact-current approval.
+7. A newer eligible feedback event, completion revision, expansion or direct
+   edit makes the review stale. Only the exact Feedback Event stored as that
+   review's own generated event is exempt; same actor/category/time is never a
+   substitute.
+8. To stop new AI work, clear `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED`, pause
+   `generate-strategy-feedback-review-v1`, and pause only the A5 dispatcher if
+   committed event publication must also stop. Preserve all accepted Strategy
+   and review lineage; do not weaken the repeat-Run gate as a workaround.
 
 ### Candidate Import safe-state triage
 

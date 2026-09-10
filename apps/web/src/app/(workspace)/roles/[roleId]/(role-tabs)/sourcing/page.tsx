@@ -6,6 +6,8 @@ import { CandidateImportPanelSkeleton } from "@/features/roles/candidate-import/
 import { CandidateImportSlot } from "@/features/roles/candidate-import/candidate-import-slot";
 import { StrategyExpansionPanelSkeleton } from "@/features/roles/strategy-expansion/strategy-expansion-panel";
 import { StrategyExpansionSlot } from "@/features/roles/strategy-expansion/strategy-expansion-slot";
+import { StrategyFeedbackReviewPanelSkeleton } from "@/features/roles/strategy-feedback-review/strategy-feedback-review-panel";
+import { StrategyFeedbackReviewSlot } from "@/features/roles/strategy-feedback-review/strategy-feedback-review-slot";
 import { SourcingResultsPanelSkeleton } from "@/features/roles/sourcing-results/sourcing-results-panel";
 import { SourcingResultsSlot } from "@/features/roles/sourcing-results/sourcing-results-slot";
 import { SourcingRunHistorySkeleton } from "@/features/roles/sourcing-results/sourcing-run-history-panel";
@@ -63,6 +65,11 @@ export default async function RoleSourcingPage(
       <SourcingBoundary kind="expansion">
         <Suspense fallback={<StrategyExpansionPanelSkeleton />}>
           <StrategyExpansionSlot roleId={roleId} />
+        </Suspense>
+      </SourcingBoundary>
+      <SourcingBoundary kind="feedback">
+        <Suspense fallback={<StrategyFeedbackReviewPanelSkeleton />}>
+          <StrategyFeedbackReviewSlot roleId={roleId} />
         </Suspense>
       </SourcingBoundary>
       <SourcingBoundary kind="surface">

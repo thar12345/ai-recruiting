@@ -105,6 +105,18 @@ A quick example. Warp needs a Sr SDR; the intake call said “hungry, been at a 
 - **V1-SRC-10:** Anti-patterns become hard filters where the data allows it, and score penalties where it doesn’t.
 - **V1-SRC-11 (AI):** Before each new run, the agent reads the role’s most recent ~50 Feedback Events and adjusts the Strategy.
 - **V1-SRC-12 (AI):** The adjustment is shown as a readable diff, e.g. “Tightened: now excluding candidates with a prior AE title — 4 rejections cited this.” (This is the cheap version of the learning loop; the full version is V2.)
+
+A5-13 implements V1-SRC-11/12 for repeat Crust Runs. The review is bound to the
+preceding completed Crust Run, its exact completion revision, the current
+approved Strategy and a stored cutoff over at most fifty deterministic eligible
+Feedback Events. It excludes copy complaints and conversation text. Empty input
+is an explicit no-change decision with no model call. A changed proposal is a
+complete readable Strategy after-state supported by exact feedback IDs, creates
+an unapproved version only after Member acceptance, and requires approval before
+the next Run. Only its exact causally generated edit event is exempt from
+freshness; any unrelated newer feedback or changed completion/base requires a
+new review. This does not turn A4 chat into a feedback diagnostic agent.
+
 - **V1-SRC-13:** When a fully successful Crust run completes with fewer than 20 distinct, eligible, net-new candidates whose accepted evaluation is Tier 1 or Tier 2, the OS shows an “Expand?” prompt. Partial, failed, cancelled and import runs do not trigger it.
 - **V1-SRC-14 (AI):** The Expand prompt proposes specific relaxations (e.g. widen geography, extend tenure band by 2 years) that the CPL approves or edits. The system never loosens constraints silently.
 - **V1-SRC-15 (CPL):** The CPL can import candidates manually via CSV.

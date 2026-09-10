@@ -1,6 +1,6 @@
 # Provena OS Environments, Secrets, and Deployment
 
-**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations through A5 Strategy expansion, guarded Auth/Member behavior, the 32-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. A5 scoring and Strategy expansion have separate default-off workflows gates and inactive prompts. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, hosted telemetry verification, production/recovery resources, the live AWS backup stack, and the first production dispatch/recovery drill remain pending.<br>
+**Status:** Accepted target implementation contract; local/hosted database tooling, checked feature migrations through A5 pre-run feedback review, guarded Auth/Member behavior, the 34-function workflow registry, observability, backup/recovery automation, staging Vercel projects, prior staging evidence, and protected release paths are available. A5 scoring, Strategy expansion, and feedback review have separate default-off workflows gates and inactive prompts. Hosted Auth/provider activation, deployment of the current A3/A4/A5 stack, live AI smoke tests, hosted telemetry verification, production/recovery resources, the live AWS backup stack, and the first production dispatch/recovery drill remain pending.<br>
 **Last updated:** September 9, 2026<br>
 **Decision:** [ADR 0002](./adr/0002-vercel-deployment-topology.md) defines two Vercel deployables
 
@@ -97,25 +97,26 @@ exposing an error.
 
 ### Shared non-secret variables
 
-| Variable                               | Values/purpose                                                                                           | Consumers                |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------ |
-| `APP_ENV`                              | `local`, `test`, `staging`, or `production`                                                              | both apps                |
-| `APP_VERSION`                          | immutable Git SHA injected by release                                                                    | both apps                |
-| `APP_ORIGIN`                           | canonical absolute web origin, no trailing slash                                                         | web; workflows for links |
-| `WORKFLOWS_ORIGIN`                     | canonical absolute workflow origin; required by workflows when Instantly webhook auth is configured      | both apps; release/smoke |
-| `WORKFLOWS_INTERNAL_BASE_URL`          | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally     | web                      |
-| `LOG_LEVEL`                            | `debug` local; `info` hosted; `warn` emergency only                                                      | both apps                |
-| `OTEL_SERVICE_NAME`                    | `provena-web` or `provena-workflows`                                                                     | matching app             |
-| `NEXT_PUBLIC_APP_ENV`                  | safe environment label for browser diagnostics                                                           | web                      |
-| `NEXT_PUBLIC_SUPABASE_URL`             | environment Supabase project URL                                                                         | web browser/server       |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | publishable Auth/Storage key                                                                             | web browser/server       |
-| `A4_STRATEGY_GENERATION_AI_ENABLED`    | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off   | workflows                |
-| `A4_STRATEGY_AGENT_AI_ENABLED`         | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off       | workflows                |
-| `SENDING_RELEASE_ENABLED`              | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off | workflows                |
-| `FEATURE_CLAY_FALLBACK`                | `false` until measured activation decision                                                               | workflows                |
-| `FEATURE_HEYREACH_REPLY_SEND`          | `false` until provider gate passes                                                                       | workflows                |
-| `A5_CANDIDATE_SCORING_AI_ENABLED`      | exact `1` selects the A5 scorer only when the shared key is also present; absent/blank defaults off      | workflows                |
-| `A5_STRATEGY_EXPANSION_AI_ENABLED`     | exact `1` selects the A5 expansion agent only with the shared key; absent/blank defaults off             | workflows                |
+| Variable                                 | Values/purpose                                                                                           | Consumers                |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `APP_ENV`                                | `local`, `test`, `staging`, or `production`                                                              | both apps                |
+| `APP_VERSION`                            | immutable Git SHA injected by release                                                                    | both apps                |
+| `APP_ORIGIN`                             | canonical absolute web origin, no trailing slash                                                         | web; workflows for links |
+| `WORKFLOWS_ORIGIN`                       | canonical absolute workflow origin; required by workflows when Instantly webhook auth is configured      | both apps; release/smoke |
+| `WORKFLOWS_INTERNAL_BASE_URL`            | origin the web app calls for internal workflow routes; HTTPS hosted, `http://127.0.0.1:3001` locally     | web                      |
+| `LOG_LEVEL`                              | `debug` local; `info` hosted; `warn` emergency only                                                      | both apps                |
+| `OTEL_SERVICE_NAME`                      | `provena-web` or `provena-workflows`                                                                     | matching app             |
+| `NEXT_PUBLIC_APP_ENV`                    | safe environment label for browser diagnostics                                                           | web                      |
+| `NEXT_PUBLIC_SUPABASE_URL`               | environment Supabase project URL                                                                         | web browser/server       |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`   | publishable Auth/Storage key                                                                             | web browser/server       |
+| `A4_STRATEGY_GENERATION_AI_ENABLED`      | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off   | workflows                |
+| `A4_STRATEGY_AGENT_AI_ENABLED`           | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off       | workflows                |
+| `SENDING_RELEASE_ENABLED`                | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off | workflows                |
+| `FEATURE_CLAY_FALLBACK`                  | `false` until measured activation decision                                                               | workflows                |
+| `FEATURE_HEYREACH_REPLY_SEND`            | `false` until provider gate passes                                                                       | workflows                |
+| `A5_CANDIDATE_SCORING_AI_ENABLED`        | exact `1` selects the A5 scorer only when the shared key is also present; absent/blank defaults off      | workflows                |
+| `A5_STRATEGY_EXPANSION_AI_ENABLED`       | exact `1` selects the A5 expansion agent only with the shared key; absent/blank defaults off             | workflows                |
+| `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` | exact `1` selects the A5 feedback-review agent only with the shared key; absent/blank defaults off       | workflows                |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 
@@ -213,6 +214,16 @@ deadline, and a 4,000-token output ceiling. Prompt activation, provider account
 approval, rate/cost evidence, and a bounded synthetic quality run belong to the
 A5-15 release decision. This repository change sets no hosted variable,
 activates no prompt, and makes no provider request.
+
+A5 feedback review has its own independently default-off gate. Exact
+`A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=1` and `OPENAI_API_KEY` select only the
+feedback-review adapter. Database admission separately requires the active
+version-1 `strategy_feedback_review` prompt, seeded inactive with ID
+`a5130000-0000-4000-8000-000000000001`, provider `openai`, and model
+`gpt-5-mini`. The adapter makes one foreground, tool-free, `store: false`
+Responses request with no SDK retry, a 30-second deadline, and a 4,000-token
+output ceiling. The checked repository sets no hosted value, activates no
+prompt, and makes no provider request.
 
 `CRUSTDATA_API_KEY` is optional and appears only in the workflows runtime
 projection as `crustDataApiKey`; it is excluded from web and browser projections.
@@ -735,11 +746,11 @@ forward-applied. Contract/drop migration automation and authenticated product
 smoke remain deferred to their owning capabilities.
 
 The current release checks require the canonical Inngest route to expose the
-exact 32-function generic/A2/A3/A4/A5/Instantly registry and expected trigger
+exact 34-function generic/A2/A3/A4/A5/Instantly registry and expected trigger
 counts before cutover. That static release support does not mean the current
 A3/A4/A5 stack was synced to a hosted Inngest environment: no hosted Company
-Brain research, Strategy, scoring, Candidate-import lookup, or Strategy-
-expansion path was invoked.
+Brain research, Strategy, scoring, Candidate-import lookup, Strategy-expansion,
+or feedback-review path was invoked.
 
 ## Rollback
 

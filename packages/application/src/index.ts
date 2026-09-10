@@ -6,6 +6,25 @@ export {
   type ReplyHandoffRecoveryStorePort,
 } from "./sending/reply-handoff-recovery.ts";
 export {
+  acceptStrategyFeedbackReview,
+  generateStrategyFeedbackReview,
+  loadStrategyFeedbackReview,
+  parseStrategyFeedbackReviewContentV2,
+  parseStrategyFeedbackReviewWorkspace,
+  rejectStrategyFeedbackReview,
+  requestStrategyFeedbackReview,
+  unavailableStrategyFeedbackReviewAgent,
+  type StrategyFeedbackReviewActor,
+  type StrategyFeedbackReviewAgent,
+  type StrategyFeedbackReviewAgentInput,
+  type StrategyFeedbackReviewAgentOutcome,
+  type StrategyFeedbackReviewClaimResult,
+  type StrategyFeedbackReviewCommandResult,
+  type StrategyFeedbackReviewCommandStore,
+  type StrategyFeedbackReviewReadStore,
+  type StrategyFeedbackReviewWorkerStore,
+} from "./strategy-feedback-review.ts";
+export {
   confirmStrategyExpansion,
   generateStrategyExpansion,
   loadStrategyExpansion,

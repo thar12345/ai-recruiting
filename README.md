@@ -593,6 +593,16 @@ the current Strategy, A5-13 feedback review, approval of any resulting change,
 then an explicit Run request. Tests use fakes; no A5 provider call or hosted
 activation was made.
 
+The Sourcing page also loads a protected, bounded review of the latest fifty
+eligible feedback events before another Crust Run. A Member explicitly accepts
+an unchanged result or a readable grounded proposal. Changed acceptance appends
+an unapproved `feedback_confirmed` Strategy; that exact version remains readable
+and must be approved before the next Run. Empty feedback creates a free no-change
+review. Paid retry allowance is scoped to the exact completion, approved Strategy
+and frozen input corpus; free outcomes do not consume it. The dedicated feedback
+worker is registered, with an inactive prompt and default-off workflows gate.
+Proposal cost-policy activation and actual account acceptance remain A5-15 gates.
+
 Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
 B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
 suppression persists through active-Member-pair-checked protected functions for
@@ -678,7 +688,7 @@ server. It also exercises transcript storage, initial Role Brain generation and
 approval, weekly Role Brain diff, Company Brain retry, Strategy generation,
 direct edit, confirmation-only agent application, exact-current approval, and
 content-bearing readiness through the real local database with test-only fakes.
-Its exact registry assertion includes the A5 Search, import, scoring, expansion,
+Its exact registry assertion includes the A5 Search, import, scoring, expansion, feedback review,
 and recovery functions; focused suites exercise those workers with injected
 providers.
 Duplicate deliveries add no Role Brain version, and the non-ready Strategy
@@ -905,22 +915,22 @@ A prior-day active readback returns a named proof-required block and allocates
 no next-day provider effect. Release remains
 separately gated, and this does not send email.
 
-| Route                              | Current surface                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `/`                                | redirects to the Roles workspace                                                                 |
-| `/login`                           | sole public human product entry                                                                  |
-| `/not-authorized`                  | generic Auth denial transition with logout                                                       |
-| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                           |
-| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                             |
-| `/roles/[roleId]/sourcing`         | live Strategy, A5 Run/results/imports, lifecycle controls and human-confirmed thin-Run expansion |
-| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                         |
-| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                |
-| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                              |
-| `/triage`                          | grouped reply list and thread workspace                                                          |
-| `/companies`                       | non-navigable deterministic Company preview                                                      |
-| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                             |
-| `/settings`                        | live member allowlist + stored Instantly connection                                              |
-| `/dev/design-system` (development) | colour, typography, and component reference                                                      |
+| Route                              | Current surface                                                                                           |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `/`                                | redirects to the Roles workspace                                                                          |
+| `/login`                           | sole public human product entry                                                                           |
+| `/not-authorized`                  | generic Auth denial transition with logout                                                                |
+| `/roles`                           | live lifecycle dashboard + atomic Draft/Company intake                                                    |
+| `/roles/[roleId]`                  | live transcript intake + versioned Role Brain review                                                      |
+| `/roles/[roleId]/sourcing`         | live Strategy, A5 Run/results/imports, lifecycle controls, thin-Run expansion and pre-run feedback review |
+| `/roles/[roleId]/review`           | live Role identity + fixture-backed focused review queue                                                  |
+| `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                         |
+| `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                       |
+| `/triage`                          | grouped reply list and thread workspace                                                                   |
+| `/companies`                       | non-navigable deterministic Company preview                                                               |
+| `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                      |
+| `/settings`                        | live member allowlist + stored Instantly connection                                                       |
+| `/dev/design-system` (development) | colour, typography, and component reference                                                               |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
 composition lives in `apps/web/src/components/product`, shadcn/ui primitives
