@@ -40,6 +40,26 @@ function MemberExportAction({
     !view.archived &&
     member.exportedAt === null &&
     (member.bucket === "linkedin_only" || member.bucket === "bounced");
+  if (
+    member.bucket === "linkedin_only" &&
+    member.exportedAt !== null &&
+    member.exportId !== null
+  )
+    return (
+      <Button
+        variant="link"
+        size="sm"
+        nativeButton={false}
+        role="link"
+        render={
+          <a
+            href={`/roles/${view.roleId}/outreach/exports/${member.exportId}`}
+          />
+        }
+      >
+        {exportT("downloadMember")}
+      </Button>
+    );
   if (!exportable)
     return <span className="text-muted-foreground">{t("noAction")}</span>;
   return (
