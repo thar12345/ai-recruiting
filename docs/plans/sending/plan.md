@@ -169,7 +169,9 @@ be authored concurrently. It adds connection/public-id discovery and consumes
 only a completed exact operator task as the immutable resume-effect subject;
 it does not amend M12.C1, change the probe-owned connection status, or raise
 WEB_MIN. MAX and WORKER_MIN move to `20260908071000` only after `070000` is in
-the integrated migration chain.
+the integrated migration chain. The same migration exposes the worker-only,
+exact-task `authorize_sending_webhook_resume` operator door documented in the
+operations runbook; it completes no provider effect itself.
 
 This slice does **not** complete §3.9.0 secret rotation. Rotation remains an
 open SND-15 architecture gap: the checked configuration has neither a durable

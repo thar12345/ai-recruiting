@@ -1266,7 +1266,7 @@ Treat any send after a newer suppression, send from a non-warmed mailbox, or sen
 1. Revoke/rotate immediately; do not wait for proof of use. Identify whether it is static platform, runtime DB, Inngest, Slack/Vault, or provider credential.
 2. Pause the affected integration/deployable and preserve evidence from audit/platform logs without copying the secret.
 3. Update the source secret store, redeploy/reprovision consumers, validate the replacement, then invalidate overlap/fallback values.
-4. For a database credential, provision the inactive blue/green login slot, deploy and verify consumers on it, then terminate/disable the compromised slot; for Inngest signing keys use fallback rotation; for Vault provider credentials atomically swap then revoke old. For `INTERNAL_SERVICE_TOKEN`, generate a new 32-byte value, replace it in the GitHub environment, and release both deployables from that one run so web and workflows never hold different tokens. For `INSTANTLY_API_KEY`, issue a new key in the Instantly workspace, replace the GitHub environment secret, release workflows, then delete the old key.
+4. For a database credential, provision the inactive blue/green login slot, deploy and verify consumers on it, then terminate/disable the compromised slot; for Inngest signing keys use fallback rotation; for Vault provider credentials atomically swap then revoke old. For `INTERNAL_SERVICE_TOKEN`, generate a new 32-byte value, replace it in the GitHub environment, and release both deployables from that one run so web and workflows never hold different tokens. For `INSTANTLY_API_KEY`, issue a new key in the Instantly workspace, replace the GitHub environment secret, release workflows, then delete the old key. `INSTANTLY_WEBHOOK_SECRET` is an explicit exception: checked SND-15 has no durable secret-version identity or provider update command, so do not silently replace it and claim rotation. Disable the affected provider webhook, contain sending, keep bounded history polling active, and escalate until the separately reviewed rotation slice exists.
 5. Search Git history/build artifacts/logs/issues for exposure. If committed, treat history as permanently compromised even after removal.
 6. Review access/audit/provider actions during the exposure window and follow security notification policy.
 
@@ -1294,7 +1294,24 @@ Treat any send after a newer suppression, send from a non-warmed mailbox, or sen
 1. Separate isolated malicious/invalid traffic from all valid provider traffic failing after a secret/config change.
 2. Check server clock, raw-body handling, content type, provider timestamp window, endpoint URL, and current/fallback secret.
 3. Do not disable signature/replay verification. If provider cannot deliver, use reconciliation polling while fixing ingress.
-4. Rotate a suspected secret, deploy overlap if provider supports it, and verify with a signed sandbox fixture.
+4. For a provider with a reviewed versioned-secret update command, rotate with overlap and verify a signed sandbox fixture. Instantly webhook-secret rotation is not yet available; disable the affected subscription, contain sending, and rely on bounded polling while escalating instead of changing the secret out of band.
+
+### Authorize an Instantly webhook resume
+
+Provider observation may open `sending_webhook:resume_required:<provider-connection-id>` but never resumes automatically. After a human has verified the exact disabled subscription and callback URL in Instantly:
+
+1. Record the provider connection UUID and the exact open operator-task UUID from the incident evidence. Do not use the public route UUID in place of the connection UUID.
+2. From the repository-managed operator shell using the worker database login, execute only the narrow security-definer command (never update `app.operator_tasks` directly):
+
+   ```sql
+   select * from private.authorize_sending_webhook_resume(
+     '<provider-connection-uuid>'::uuid,
+     '<operator-task-uuid>'::uuid,
+     pg_catalog.transaction_timestamp());
+   ```
+
+3. Require outcome `completed`. `conflict` means the task, connection, scope, lifecycle, or prior transition no longer matches; stop and re-inspect rather than substituting another identifier.
+4. Run the normal reconciliation workflow. It will use the completed task as the immutable resume-effect subject, verify the provider readback, and consume that exact transition. Confirm the task is no longer offered and webhook lifecycle is active before lifting containment.
 
 ## Restore and incident exercises
 

@@ -772,9 +772,6 @@ export async function ensureSendingWebhookSubscription(
     providerConnectionId: request.candidate.providerConnectionId,
     reconciliationTag: request.correlationId,
   });
-  const subscriptionBeforeInspection = await ports.store.load(
-    request.candidate.providerConnectionId,
-  );
   const inspection = await inspectSendingWebhookSubscription(
     { provider: ports.provider, store: ports.store },
     {
@@ -789,8 +786,7 @@ export async function ensureSendingWebhookSubscription(
   if (inspection.outcome === "verified" || inspection.outcome === "adopted") {
     if (
       inspection.outcome === "verified" &&
-      request.candidate.resumeTransitionId !== null &&
-      subscriptionBeforeInspection?.lifecycle === "disabled"
+      request.candidate.resumeTransitionId !== null
     ) {
       const current = await ports.store.load(
         request.candidate.providerConnectionId,
@@ -804,6 +800,10 @@ export async function ensureSendingWebhookSubscription(
           resumeTransitionId: request.candidate.resumeTransitionId,
         })) !== "completed"
       ) {
+        await raiseSubscriptionTask(ports.alerts, {
+          providerConnectionId: request.candidate.providerConnectionId,
+          reasonCode: "subscription_conflict",
+        });
         return Object.freeze({
           outcome: "action_required",
           reasonCode: "subscription_conflict",

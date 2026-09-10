@@ -1,6 +1,6 @@
 -- SND-15: provider-free durable webhook discovery and operator-authorized resume.
 begin;
-select plan(17);
+select plan(23);
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
 create function pg_temp.s66(n integer) returns uuid language sql immutable as $fn$
@@ -25,12 +25,22 @@ values (
       'eventType','all_events','lifecycle','disabled','createdAt','2026-09-10T10:00:00Z',
       'health',pg_catalog.jsonb_build_object('lagging',false))),
   '{}'::jsonb,'2026-09-10T09:00:00Z',pg_temp.s66(2));
+insert into app.provider_connections(
+  id,public_id,provider,scope_type,scope_key,display_name,status,config_json,
+  capabilities_json,connected_at,created_by_member_id,created_at)
+values
+  (pg_temp.s66(7),pg_temp.s66(8),'instantly','workspace','wrong-a',
+   'Wrong scoped Instantly A','connected','{}'::jsonb,'{}'::jsonb,
+   '2026-09-10T08:00:00Z',pg_temp.s66(2),'2026-09-09T08:00:00Z'),
+  (pg_temp.s66(9),pg_temp.s66(10),'instantly','workspace','wrong-b',
+   'Wrong scoped Instantly B','connected','{}'::jsonb,'{}'::jsonb,
+   '2026-09-10T08:00:00Z',pg_temp.s66(2),'2026-09-09T08:01:00Z');
 insert into app.operator_tasks(
   id,type,status,dedupe_key,created_at,completed_at)
 values (
-  pg_temp.s66(5),'provider_failure','completed',
+  pg_temp.s66(5),'provider_failure','open',
   'sending_webhook:resume_required:' || pg_temp.s66(3)::text,
-  '2026-09-10T10:05:00Z','2026-09-10T10:06:00Z');
+  '2026-09-10T10:05:00Z',null);
 reset role;
 
 select ok(has_function_privilege('provena_worker',
@@ -48,10 +58,24 @@ select ok(has_function_privilege('provena_worker',
 select ok(not has_function_privilege('provena_web',
   'private.complete_sending_webhook_resume(uuid,uuid,text,text,timestamptz)','EXECUTE'),
   'web cannot complete a resume transition');
+select ok(has_function_privilege('provena_worker',
+  'private.authorize_sending_webhook_resume(uuid,uuid,timestamptz)','EXECUTE'),
+  'worker has the narrow operator authorization door');
+select ok(not has_function_privilege('provena_web',
+  'private.authorize_sending_webhook_resume(uuid,uuid,timestamptz)','EXECUTE'),
+  'web cannot authorize a resume transition');
 
 set local role provena_worker;
+select is((select outcome from private.authorize_sending_webhook_resume(
+  pg_temp.s66(3),pg_temp.s66(6),'2026-09-10T10:06:00Z')),'conflict',
+  'authorization is fenced to the exact open task');
+select is((select outcome from private.authorize_sending_webhook_resume(
+  pg_temp.s66(3),pg_temp.s66(5),'2026-09-10T10:06:00Z')),'completed',
+  'operator authorization completes the exact durable transition');
 create temporary table s66_candidate as
-select * from private.list_sending_webhook_recovery_candidates(100);
+select * from private.list_sending_webhook_recovery_candidates(1);
+select is((select pg_catalog.count(*)::integer from s66_candidate),1,
+  'wrong-scope Instantly rows cannot consume the bounded candidate window');
 select is((select provider_connection_id from s66_candidate),pg_temp.s66(3),
   'candidate carries internal connection identity');
 select is((select public_id from s66_candidate),pg_temp.s66(4),
@@ -100,6 +124,10 @@ select is((select outcome from private.complete_sending_webhook_resume(
   '2026-09-10T10:08:00Z')),'conflict',
   'resume completion replay cannot consume the transition twice');
 reset role;
+
+select is((select action from app.audit_events
+  where resource_id=pg_temp.s66(5)),'sending.webhook_resume_authorized',
+  'manual authorization leaves a redacted audit record');
 
 select * from finish();
 rollback;

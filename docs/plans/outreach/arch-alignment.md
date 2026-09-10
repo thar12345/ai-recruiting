@@ -58,7 +58,9 @@ SND-15's `20260908071000` worker-only webhook recovery with suite 66. The last
 position discovers the connection's public route id, retains webhook identity
 under `config_json.webhook`, and accepts a completed exact operator task as the
 only resume transition subject. It raises MAX/WORKER_MIN, preserves WEB_MIN,
-and may not enter the integrated chain before `070000`.
+and may not enter the integrated chain before `070000`. Its worker-only
+`authorize_sending_webhook_resume` command is the default-deny manual operator
+transition; provider mutation remains in reconciliation.
 
 **Depends on** tracks object dependencies only. Where one migration replaces a
 function another migration also replaces — 7 replaces the reader 6 replaced —

@@ -954,7 +954,6 @@ describe("Sending webhook subscription recovery", () => {
     const h = recoveryHarness(disabled, CAMPAIGN);
     vi.mocked(h.store.load)
       .mockResolvedValueOnce(disabled)
-      .mockResolvedValueOnce(disabled)
       .mockResolvedValueOnce(active);
     vi.mocked(h.provider.readWebhook).mockResolvedValue({
       outcome: "accepted",
@@ -977,6 +976,155 @@ describe("Sending webhook subscription recovery", () => {
       providerConnectionId: CONNECTION,
       resumeTransitionId: CAMPAIGN,
     });
+  });
+
+  it("consumes an offered transition after a crash left the stored subscription active", async () => {
+    const active = subscription();
+    const h = recoveryHarness(active, CAMPAIGN);
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook(),
+    });
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "active", reasonCode: null });
+    expect(h.provider.resumeWebhook).not.toHaveBeenCalled();
+    expect(h.store.completeResume).toHaveBeenCalledWith({
+      expected: active,
+      providerConnectionId: CONNECTION,
+      resumeTransitionId: CAMPAIGN,
+    });
+  });
+
+  it("raises durable work when initial create is confirmed but adoption conflicts", async () => {
+    const h = recoveryHarness();
+    vi.mocked(h.provider.listWebhooks).mockResolvedValue({
+      outcome: "accepted",
+      value: { items: [], nextCursor: null, pagination: "exhausted" },
+    });
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook(),
+    });
+    vi.mocked(h.store.adopt).mockResolvedValue("conflict");
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({
+      outcome: "action_required",
+      reasonCode: "subscription_conflict",
+    });
+    expect(h.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: CONNECTION }),
+    );
+  });
+
+  it("raises durable work when resume is confirmed but transition consumption conflicts", async () => {
+    const h = recoveryHarness(
+      subscription({ lifecycle: "disabled" }),
+      CAMPAIGN,
+    );
+    vi.mocked(h.provider.readWebhook)
+      .mockResolvedValueOnce({
+        outcome: "accepted",
+        value: webhook({ lifecycle: "disabled" }),
+      })
+      .mockResolvedValueOnce({ outcome: "accepted", value: webhook() });
+    vi.mocked(h.store.completeResume).mockResolvedValue("conflict");
+
+    await expect(
+      ensureSendingWebhookSubscription(
+        {
+          alerts: h.alerts,
+          idempotency: h.idempotency,
+          provider: h.provider,
+          store: h.store,
+        },
+        h.request,
+      ),
+    ).resolves.toEqual({
+      outcome: "action_required",
+      reasonCode: "subscription_conflict",
+    });
+    expect(h.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: CONNECTION }),
+    );
+  });
+
+  it("fails closed when callback-origin drift conflicts with durable create intent", async () => {
+    const original = recoveryHarness();
+    const drifted = recoveryHarness();
+    for (const h of [original, drifted]) {
+      vi.mocked(h.provider.listWebhooks).mockResolvedValue({
+        outcome: "accepted",
+        value: { items: [], nextCursor: null, pagination: "exhausted" },
+      });
+      vi.mocked(h.idempotency.claim).mockResolvedValue({
+        outcome: "fingerprint_conflict",
+      });
+    }
+
+    const originalResult = await ensureSendingWebhookSubscription(
+      {
+        alerts: original.alerts,
+        idempotency: original.idempotency,
+        provider: original.provider,
+        store: original.store,
+      },
+      original.request,
+    );
+    const driftedResult = await ensureSendingWebhookSubscription(
+      {
+        alerts: drifted.alerts,
+        idempotency: drifted.idempotency,
+        provider: drifted.provider,
+        store: drifted.store,
+      },
+      {
+        ...drifted.request,
+        targetUrl:
+          "https://replacement.example.invalid/api/webhooks/instantly/public-id",
+      },
+    );
+
+    expect(originalResult).toEqual({
+      outcome: "action_required",
+      reasonCode: "fingerprint_conflict",
+    });
+    expect(driftedResult).toEqual(originalResult);
+    const originalClaim = vi.mocked(original.idempotency.claim).mock
+      .calls[0]?.[0];
+    const driftedClaim = vi.mocked(drifted.idempotency.claim).mock
+      .calls[0]?.[0];
+    expect(originalClaim?.idempotencyKey).toBe(
+      `v1|instantly_webhook_create|${CONNECTION}`,
+    );
+    expect(driftedClaim?.idempotencyKey).toBe(originalClaim?.idempotencyKey);
+    expect(driftedClaim?.requestFingerprint).not.toBe(
+      originalClaim?.requestFingerprint,
+    );
+    expect(original.provider.createWebhook).not.toHaveBeenCalled();
+    expect(drifted.provider.createWebhook).not.toHaveBeenCalled();
+    expect(drifted.alerts.raise).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: CONNECTION }),
+    );
   });
 
   it("composes no provider call when credentials are unavailable", async () => {

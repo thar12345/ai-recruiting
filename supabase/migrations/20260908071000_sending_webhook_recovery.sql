@@ -33,9 +33,67 @@ begin
      limit 1)
   from app.provider_connections as connection
   where connection.provider = 'instantly'
+    and connection.scope_type = 'global'
+    and connection.scope_key = 'global'
     and connection.revoked_at is null
   order by connection.created_at, connection.id
   limit p_limit;
+end
+$function$;
+
+-- This is the deliberately narrow operator door used after a human has
+-- confirmed that the disabled subscription may be resumed. It changes only
+-- the exact open task; the worker still owns provider mutation and consumption
+-- of the completed transition. Keeping this worker-only also avoids exposing a
+-- general operator-task mutation surface to the web role.
+create function private.authorize_sending_webhook_resume(
+  p_provider_connection_id uuid,
+  p_operator_task_id uuid,
+  p_now timestamptz)
+returns table (outcome text)
+language plpgsql security definer set search_path = '' as $function$
+declare
+  updated_count integer;
+begin
+  if p_provider_connection_id is null or p_operator_task_id is null
+    or p_now is null then
+    raise exception using errcode = '22023',
+      message = 'Sending webhook resume authorization input is invalid.';
+  end if;
+
+  update app.operator_tasks as task
+  set status = 'completed', completed_at = p_now
+  where task.id = p_operator_task_id
+    and task.type = 'provider_failure'
+    and task.status = 'open'
+    and task.dedupe_key =
+      'sending_webhook:resume_required:' || p_provider_connection_id::text
+    and exists (
+      select 1 from app.provider_connections as connection
+      where connection.id = p_provider_connection_id
+        and connection.provider = 'instantly'
+        and connection.scope_type = 'global'
+        and connection.scope_key = 'global'
+        and connection.revoked_at is null
+        and connection.config_json #>> '{webhook,lifecycle}' = 'disabled');
+  get diagnostics updated_count = row_count;
+
+  if updated_count = 1 then
+    insert into app.audit_events(
+      action, resource_type, resource_id, actor_kind, correlation_id,
+      before_json, after_json, occurred_at)
+    values(
+      'sending.webhook_resume_authorized', 'operator_task', p_operator_task_id,
+      'system'::app.actor_kind, p_operator_task_id,
+      pg_catalog.jsonb_build_object('status','open'),
+      pg_catalog.jsonb_build_object(
+        'status','completed',
+        'providerConnectionId',p_provider_connection_id),
+      p_now);
+  end if;
+
+  return query select case when updated_count = 1
+    then 'completed' else 'conflict' end;
 end
 $function$;
 
@@ -93,11 +151,13 @@ $function$;
 
 revoke all privileges on function
   private.list_sending_webhook_recovery_candidates(integer),
+  private.authorize_sending_webhook_resume(uuid,uuid,timestamptz),
   private.complete_sending_webhook_resume(uuid,uuid,text,text,timestamptz)
 from public, anon, authenticated, service_role, authenticator,
   supabase_auth_admin, provena_web, provena_worker, provena_backup;
 grant execute on function
   private.list_sending_webhook_recovery_candidates(integer),
+  private.authorize_sending_webhook_resume(uuid,uuid,timestamptz),
   private.complete_sending_webhook_resume(uuid,uuid,text,text,timestamptz)
 to provena_worker;
 
