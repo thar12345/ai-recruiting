@@ -459,6 +459,7 @@ function databaseHandle(
     recordSendConfirmed: vi.fn(),
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
+    listRelevant: vi.fn().mockResolvedValue([]),
   } satisfies Database;
 }
 

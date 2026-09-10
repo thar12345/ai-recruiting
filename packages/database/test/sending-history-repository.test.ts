@@ -507,28 +507,31 @@ describe("sending history page repository", () => {
       .mockRejectedValue(new Error("simulated outcome guard"));
     const repository = createSendingHistoryRepository(execute, async () => []);
     const provider = {
-      fetchInboundPage: vi.fn(async () => ({
+      fetchInboundPage: vi.fn(),
+      fetchOutboundPage: vi.fn(async () => ({
         outcome: "accepted" as const,
         value: {
-          items: [mail()],
+          items: [mail({ direction: "outbound" })],
           nextCursor: null,
           pagination: "exhausted" as const,
         },
       })),
-      fetchOutboundPage: vi.fn(),
     };
 
     await expect(
       createSendingMailHistoryPageProcessor(
         provider,
         repository,
-        "inbound",
-      ).processPage(claim, {
-        deadlineAt: new Date(now.valueOf() + 60_000),
-        now,
-        overlapFrom: claim.scanLowerBound,
-        pageSize: 100,
-      }),
+        "outbound",
+      ).processPage(
+        { ...claim, kind: "outbound" },
+        {
+          deadlineAt: new Date(now.valueOf() + 60_000),
+          now,
+          overlapFrom: claim.scanLowerBound,
+          pageSize: 100,
+        },
+      ),
     ).resolves.toEqual({
       errorCode: "history_page_persist_failed",
       outcome: "incomplete",
