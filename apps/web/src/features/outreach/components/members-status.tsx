@@ -9,6 +9,7 @@ import type {
   EnrichmentMissReason,
 } from "../enrichment-facet";
 import type { MemberView, MembersCount } from "../members-view-model";
+import type { SendingMemberView } from "../sending-member-view";
 
 const statusKeys = {
   email_eligible: "status.emailEligible",
@@ -52,7 +53,35 @@ export function MembersCounts({ counts }: { counts: readonly MembersCount[] }) {
 
 export function MemberStatus({ member }: { member: MemberView }) {
   const t = useTranslations("Product.Outreach.members");
+  const sendingT = useTranslations("Product.Outreach.sending.memberRows");
   const format = useFormatter();
+  if (member.sending.kind !== "unavailable") {
+    const status =
+      member.sending.kind === "queued"
+        ? member.sending.reason === "no_first_name"
+          ? sendingT("status.needsAttention")
+          : sendingT("status.queued")
+        : member.sending.kind === "resuming"
+          ? sendingT("status.starting")
+          : sendingT(`status.${member.sending.kind}`);
+    const warning =
+      member.sending.kind === "waiting" ||
+      member.sending.kind === "unknown" ||
+      (member.sending.kind === "queued" &&
+        member.sending.reason === "no_first_name");
+    return (
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <Badge
+          variant={warning ? "warning" : "secondary"}
+          className="h-auto max-w-full shrink break-words whitespace-normal motion-reduce:transition-none"
+        >
+          <span className="min-w-0 break-words whitespace-normal">
+            {status}
+          </span>
+        </Badge>
+      </div>
+    );
+  }
   const variant =
     member.bucket === "blocked" ||
     member.bucket === "bounced" ||
@@ -104,6 +133,174 @@ export function MemberStatus({ member }: { member: MemberView }) {
   );
 }
 
+const holdKeys = {
+  suppression: "holds.suppression",
+  manual: "holds.manual",
+  archive: "holds.archive",
+  mailbox_unusable: "holds.mailboxUnusable",
+  mailbox_health: "holds.mailboxHealth",
+  replied_on_other_role: "holds.repliedOnOtherRole",
+} as const;
+
+function knownHoldKey(code: string) {
+  return Object.hasOwn(holdKeys, code)
+    ? holdKeys[code as keyof typeof holdKeys]
+    : null;
+}
+
+function SendingDetail({ sending }: { sending: SendingMemberView }) {
+  const t = useTranslations("Product.Outreach.sending.memberRows");
+  const format = useFormatter();
+  if (sending.kind === "unavailable") return null;
+  if (sending.kind === "queued") return <p>{t(`queued.${sending.reason}`)}</p>;
+  if (sending.kind === "starting")
+    return (
+      <>
+        <p>
+          {sending.mailbox === null
+            ? t("starting.mailboxUnavailable")
+            : t("starting.adding", { mailbox: sending.mailbox })}
+        </p>
+        {sending.detail !== null ? (
+          <p>{t(`starting.${sending.detail}`)}</p>
+        ) : null}
+      </>
+    );
+  if (sending.kind === "in_sequence")
+    return (
+      <>
+        <p>
+          {sending.stepPosition !== null && sending.stepCount !== null
+            ? sending.mailbox === null
+              ? t("sequence.step", {
+                  position: sending.stepPosition,
+                  count: sending.stepCount,
+                })
+              : t("sequence.stepFrom", {
+                  position: sending.stepPosition,
+                  count: sending.stepCount,
+                  mailbox: sending.mailbox,
+                })
+            : sending.mailbox === null
+              ? t("sequence.progressUnavailable")
+              : t("sequence.from", { mailbox: sending.mailbox })}
+        </p>
+        {sending.campaignPaused ? <p>{t("sequence.campaignPaused")}</p> : null}
+      </>
+    );
+  if (sending.kind === "waiting") {
+    const reason =
+      sending.reason === "mailbox_unusable"
+        ? sending.mailbox === null
+          ? t("waiting.mailboxUnavailable")
+          : t("waiting.mailboxUnusable", { mailbox: sending.mailbox })
+        : sending.reason === "mailbox_health"
+          ? sending.mailbox === null
+            ? t("waiting.healthUnavailable")
+            : t("waiting.health", { mailbox: sending.mailbox })
+          : sending.reason === "replied_on_other_role"
+            ? sending.otherRoleTitle === null
+              ? t("waiting.replyRoleUnavailable")
+              : t("waiting.replyRole", { role: sending.otherRoleTitle })
+            : t("waiting.other");
+    return (
+      <>
+        <p>{reason}</p>
+        {sending.holdCodes.length > 1 ? (
+          <p>
+            {t("waiting.multipleHolds", { count: sending.holdCodes.length })}
+          </p>
+        ) : null}
+        {sending.holdCodes.map((code) => {
+          const key = knownHoldKey(code);
+          return (
+            <p key={code}>
+              {key === null ? t("unknownHold", { code }) : t(key)}
+            </p>
+          );
+        })}
+        {sending.unknownCodes.map((code) => (
+          <p key={`unknown-${code}`}>{t("unknownCode", { code })}</p>
+        ))}
+      </>
+    );
+  }
+  if (sending.kind === "stopping") return <p>{t("stopping.detail")}</p>;
+  if (sending.kind === "resuming")
+    return (
+      <p>
+        {sending.mailbox === null
+          ? t("resuming.mailboxUnavailable")
+          : t("resuming.detail", { mailbox: sending.mailbox })}
+      </p>
+    );
+  if (sending.kind === "replied")
+    return (
+      <>
+        {sending.receivedAt !== null ? (
+          <p>
+            {t("reply.received", {
+              date: format.dateTime(new Date(sending.receivedAt), {
+                dateStyle: "medium",
+                timeStyle: "short",
+                timeZone: "UTC",
+              }),
+            })}
+          </p>
+        ) : null}
+        <p>
+          {sending.triage === "pending"
+            ? t("reply.triagePending")
+            : t("reply.triageUnavailable")}
+        </p>
+        {sending.unknownCodes.map((code) => (
+          <p key={code}>{t("unknownCode", { code })}</p>
+        ))}
+      </>
+    );
+  if (sending.kind === "completed") return <p>{t("completed.detail")}</p>;
+  if (sending.kind === "stopped")
+    return (
+      <>
+        <p>
+          {sending.actorName !== null && sending.settledAt !== null
+            ? t("stopped.byAt", {
+                name: sending.actorName,
+                date: format.dateTime(new Date(sending.settledAt), {
+                  dateStyle: "medium",
+                  timeZone: "UTC",
+                }),
+              })
+            : sending.actorName !== null
+              ? t("stopped.by", { name: sending.actorName })
+              : sending.cause === "archive"
+                ? t("stopped.archived")
+                : t("stopped.detail")}
+        </p>
+        {sending.unknownCodes.map((code) => (
+          <p key={code}>{t("unknownCode", { code })}</p>
+        ))}
+      </>
+    );
+  return (
+    <>
+      <p>{t("unknownState", { code: sending.rawCode })}</p>
+      {sending.unknownCodes
+        .filter((code) => code !== sending.rawCode)
+        .map((code) => (
+          <p key={code}>{t("unknownCode", { code })}</p>
+        ))}
+    </>
+  );
+}
+
+function SendingEvidenceDetail({ sending }: { sending: SendingMemberView }) {
+  const t = useTranslations("Product.Outreach.sending.memberRows");
+  return "evidence" in sending && sending.evidence !== null ? (
+    <p>{t(`evidence.${sending.evidence}`)}</p>
+  ) : null;
+}
+
 /** Enrichment's failure vocabulary, shared by the row line and the batch halt line. */
 export const failureKeys = {
   provider_not_configured: "reason.providerNotConfigured",
@@ -143,6 +340,8 @@ export function MemberDetail({ member }: { member: MemberView }) {
   const enrichmentT = useTranslations("Product.Outreach.enrichment");
   return (
     <div className="space-y-1 type-caption text-muted-foreground">
+      <SendingDetail sending={member.sending} />
+      <SendingEvidenceDetail sending={member.sending} />
       {member.blockedReason !== null ? (
         <p>{t(blockedKeys[member.blockedReason])}</p>
       ) : null}
@@ -166,7 +365,10 @@ export function MemberDetail({ member }: { member: MemberView }) {
       {member.detailUnavailable === "sending" ? (
         <p>{t("sendingDetailUnavailable")}</p>
       ) : null}
-      {member.bucket === "email_eligible" ? <p>{t("eligibleDetail")}</p> : null}
+      {member.bucket === "email_eligible" &&
+      member.sending.kind === "unavailable" ? (
+        <p>{t("eligibleDetail")}</p>
+      ) : null}
       {member.otherRoleTitle !== null ? (
         <p>{t("otherRole", { role: member.otherRoleTitle })}</p>
       ) : null}

@@ -100,10 +100,15 @@ superseded row. Mailbox identity, independent holds, pending provider controls,
 reply attribution and Triage handoff remain separate evidence; missing future
 capabilities return explicit unavailable states. The Roles-home contacted count
 uses the first confirmed email send, while in-sequence counts non-terminal
-enrollments. Publish can compose these reads with its sibling facets on one
-read-only repeatable-read database handle, but final Members-table binding still
-belongs to Publish. The checked row-action/dialog modules remain an unmounted
-handoff until PUB-11 binds the Members table and SND-17 mounts Outreach controls.
+enrollments. Publish composes these reads with its sibling facets on one
+read-only repeatable-read database handle and binds the result to the persisted
+Members table. Unknown states and multiple holds remain visible; reply evidence
+does not invent a Triage destination. Exact eligible rows expose the protected
+Stop and Resume controls, but a Role-level campaign pause never offers
+per-member Resume and mailbox-health rows offer Stop only. Reassign is shown
+only for an exact mailbox-unusable enrollment and opens an explicit unavailable
+explanation because next-unsent-step continuation is not proven. SND-17 still
+owns the remaining Role-level Outreach controls.
 
 An active Member can request an exact enrollment Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable

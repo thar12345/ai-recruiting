@@ -6,6 +6,7 @@ import { test } from "./authenticated-test";
 import {
   createMembersFixture,
   readMembersDismissals,
+  seedMemberSendingEnrollments,
   settlePendingMembers,
 } from "./outreach-members-fixture";
 
@@ -251,6 +252,97 @@ test.describe("stored Outreach Members", () => {
       .getByRole("button", { name: members.batches, exact: true })
       .click();
     await expect(card.getByText(/Published 1 · Not published 0/)).toBeVisible();
+  });
+
+  test("binds persisted Sending facets and exact member actions without a provider", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [
+        { name: "Synthetic active sending", status: "enrolled" },
+        { name: "Synthetic unusable mailbox", status: "enrolled" },
+        { name: "Synthetic health hold", status: "enrolled" },
+        { name: "Synthetic completed sending", status: "completed" },
+      ],
+      { launched: true },
+    );
+    await seedMemberSendingEnrollments(fixture.roleId, [
+      { membershipId: fixture.membershipIds[0]!, state: "active" },
+      {
+        membershipId: fixture.membershipIds[1]!,
+        state: "paused",
+        holds: ["mailbox_unusable"],
+      },
+      {
+        membershipId: fixture.membershipIds[2]!,
+        state: "paused",
+        holds: ["mailbox_health"],
+      },
+      {
+        membershipId: fixture.membershipIds[3]!,
+        state: "completed_no_response",
+      },
+    ]);
+
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    const active = card.getByRole("row", { name: /Synthetic active sending/u });
+    await expect(active).toContainText("In sequence");
+    await expect(active.getByRole("button", { name: "Stop" })).toBeVisible();
+    await expect(active.getByRole("button", { name: "Resume" })).toHaveCount(0);
+
+    const unusable = card.getByRole("row", {
+      name: /Synthetic unusable mailbox/u,
+    });
+    await expect(unusable).toContainText("Waiting");
+    await expect(
+      unusable.getByRole("button", { name: "Resume" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await expect(unusable.getByRole("button", { name: "Stop" })).toBeVisible();
+    await unusable.getByRole("button", { name: "Reassign" }).click();
+    const dialog = page.getByRole("dialog", {
+      name: "Move Synthetic unusable mailbox to another mailbox",
+    });
+    await expect(dialog).toContainText(
+      englishMessages.Product.Outreach.sending.reassign.capabilityUnavailable,
+    );
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "Move and resume" }),
+    ).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    const health = card.getByRole("row", { name: /Synthetic health hold/u });
+    await expect(health).toContainText("mailbox health");
+    await expect(health.getByRole("button", { name: "Stop" })).toBeVisible();
+    await expect(health.getByRole("button", { name: "Resume" })).toHaveCount(0);
+    await expect(health.getByRole("button", { name: "Reassign" })).toHaveCount(
+      0,
+    );
+
+    const completed = card.getByRole("row", {
+      name: /Synthetic completed sending/u,
+    });
+    await expect(completed).toContainText("Completed · no response");
+    await expect(completed.getByRole("button")).toHaveCount(0);
+
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await expect
+      .poll(() =>
+        card.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+      )
+      .toBe(true);
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      include: '[data-testid="members-card"]',
+      attachmentName: "pub11-sending-member-controls-320-axe",
+    });
   });
 
   test("refreshes pending members without changing page/focus/disclosures and pauses behind the History sheet", async ({

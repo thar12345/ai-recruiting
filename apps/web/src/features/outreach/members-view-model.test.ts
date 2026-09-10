@@ -7,6 +7,8 @@ import {
   memberFixture,
   membersNow,
   membersSnapshot,
+  sendingFacetRowFixture,
+  sendingFacetsFixture,
 } from "@/test/members-fixture";
 import { projectEnrichmentFacet } from "./enrichment-facet";
 import {
@@ -219,6 +221,37 @@ describe("persisted Members projection", () => {
     expect(view.rows.every((row) => row.detailUnavailable === "sending")).toBe(
       true,
     );
+  });
+
+  it("uses only the separately validated rich Sending facet", () => {
+    const row = memberFixture(1, { status: "enrolled" });
+    const sending = sendingFacetsFixture([
+      sendingFacetRowFixture(row.membershipId),
+    ]);
+    const initial = membersSnapshot([row], {
+      sending: { kind: "available", value: sending },
+    });
+    const view = toMembersView(
+      { ...initial, base: { ...initial.base, campaignStatus: "launched" } },
+      unavailablePool,
+      membersNow,
+      null,
+      sending,
+    );
+    expect(view).toMatchObject({
+      sendingAvailable: true,
+      unmatchedReplies: 0,
+      rows: [
+        {
+          bucket: "in_sequence",
+          detailUnavailable: null,
+          sending: {
+            kind: "in_sequence",
+            actions: { stop: true, resume: null },
+          },
+        },
+      ],
+    });
   });
 
   it("uses a matching sibling summary but does not invent its detailed reason or action", () => {

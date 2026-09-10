@@ -1957,9 +1957,9 @@
         },
         "detail": {
           "suppressed": "Suppressed at this Company",
-          "sendCheckBlocked": "Blocked by the pre-send check",
-          "sendCheckUnavailable": "The pre-send check could not be completed",
-          "leadRejected": "The provider refused this lead",
+          "sendCheckBlocked": "Suppressed before sending",
+          "sendCheckUnavailable": "Suppression check unavailable at send",
+          "leadRejected": "The sending provider refused this lead",
           "bounced": "The selected email bounced"
         },
         "findingDuration": "{minutes, number} min",
@@ -2908,6 +2908,85 @@
               "notFound": "This candidate's sequence could not be found.",
               "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
             }
+          }
+        },
+        "memberRows": {
+          "status": {
+            "queued": "Queued",
+            "needsAttention": "Needs attention",
+            "starting": "Starting",
+            "in_sequence": "In sequence",
+            "waiting": "Waiting",
+            "stopping": "Stopping…",
+            "replied": "Replied",
+            "completed": "Completed · no response",
+            "stopped": "Stopped",
+            "unknown": "Status unavailable"
+          },
+          "queued": {
+            "allowance": "Waiting for today's allowance.",
+            "campaign_paused": "The campaign is paused.",
+            "no_mailbox": "No mailbox can send.",
+            "no_first_name": "No first name. Nothing is sent until the name is supplied."
+          },
+          "starting": {
+            "adding": "Adding to {mailbox}.",
+            "mailboxUnavailable": "Mailbox identity is unavailable.",
+            "provider_checking": "Waiting for Instantly to confirm; Provena is checking.",
+            "operator": "Waiting on Provena."
+          },
+          "sequence": {
+            "stepFrom": "Step {position, number} of {count, number} · from {mailbox}",
+            "step": "Step {position, number} of {count, number}",
+            "from": "From {mailbox}",
+            "progressUnavailable": "Sequence position and mailbox are unavailable.",
+            "campaignPaused": "Paused with the campaign. Continues when the Role campaign resumes."
+          },
+          "waiting": {
+            "mailboxUnusable": "{mailbox} cannot send. Instantly reports a problem with this mailbox.",
+            "mailboxUnavailable": "The assigned mailbox cannot send; its identity is unavailable.",
+            "health": "{mailbox} is paused for mailbox health. Sending resumes through the mailbox control.",
+            "healthUnavailable": "The mailbox is paused for health; its identity is unavailable.",
+            "replyRole": "Replied on {role}. Reply recorded; Triage unavailable.",
+            "replyRoleUnavailable": "Replied on another Role. Reply recorded; Triage unavailable.",
+            "other": "Sending is held for a reason this view cannot classify.",
+            "multipleHolds": "{count, plural, one {# active hold} other {# active holds}} apply. Resume cannot clear them together."
+          },
+          "holds": {
+            "suppression": "Suppression hold.",
+            "manual": "Manual stop hold.",
+            "archive": "Role archive hold.",
+            "mailboxUnusable": "Mailbox unavailable hold.",
+            "mailboxHealth": "Mailbox health hold.",
+            "repliedOnOtherRole": "Reply on another Role hold."
+          },
+          "unknownHold": "Stored Sending hold code: {code}",
+          "unknownCode": "Stored Sending detail code: {code}",
+          "unknownState": "Stored Sending state is not supported here: {code}",
+          "stopping": {
+            "detail": "Waiting for Instantly to confirm the stop."
+          },
+          "resuming": {
+            "detail": "Releasing to {mailbox}. Waiting for Instantly to confirm.",
+            "mailboxUnavailable": "Resume is pending. Mailbox identity is unavailable."
+          },
+          "evidence": {
+            "pending_attribution": "Sending evidence is still being attributed. Provena is checking.",
+            "identity_conflict": "Sending identity conflicts with stored evidence. Waiting on Provena."
+          },
+          "reply": {
+            "received": "Reply recorded {date} UTC.",
+            "triagePending": "Waiting for Triage.",
+            "triageUnavailable": "Reply recorded; Triage unavailable."
+          },
+          "completed": {
+            "detail": "No response was recorded."
+          },
+          "stopped": {
+            "detail": "The sequence is stopped.",
+            "archived": "Stopped because the Role was archived.",
+            "by": "Stopped by {name}.",
+            "byAt": "Stopped by {name} · {date} UTC."
           }
         },
         "resumeSends": {

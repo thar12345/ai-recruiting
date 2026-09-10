@@ -1,6 +1,8 @@
 import type {
   CampaignMembersSnapshot,
   ReadyPoolResult,
+  SendingMemberFacetRow,
+  SendingMemberFacets,
 } from "@provena/application";
 import {
   campaignMemberSummaryBuckets,
@@ -19,6 +21,10 @@ import {
   type EnrichmentProjection,
 } from "./enrichment-facet";
 import type { CampaignSequenceData } from "./sequence-view-model";
+import {
+  projectSendingMember,
+  type SendingMemberView,
+} from "./sending-member-view";
 
 export const membersPageSize = 50;
 
@@ -69,6 +75,8 @@ export type MemberView = Readonly<{
   missReason: EnrichmentMissReason | null;
   exportId: string | null;
   exportedAt: string | null;
+  /** Sending's rich, exact-page projection; unavailable never borrows base state. */
+  sending: SendingMemberView;
 }>;
 export type MembersBatchView = Readonly<{
   id: string;
@@ -145,12 +153,15 @@ export function toMembersView(
   readyPool: ReadyPoolResult,
   now: Date,
   enrichmentFacet: EnrichmentProjection | null,
+  sendingFacet: SendingMemberFacets | null = null,
 ): MembersView {
   const { base } = snapshot;
   // A facet the snapshot published but Publish cannot read is unavailable to
   // Publish. Buckets stay as the validated reader computed them.
   const enrichmentReadable =
     snapshot.enrichment.kind === "available" && enrichmentFacet !== null;
+  const sendingReadable =
+    snapshot.sending.kind === "available" && sendingFacet !== null;
   const preLaunch =
     base.campaignStatus === "draft" || base.campaignStatus === "ready";
   const enrichment = new Map(
@@ -158,11 +169,11 @@ export function toMembersView(
       ? snapshot.enrichment.value.members.map((row) => [row.membershipId, row])
       : [],
   );
-  const sending = new Map(
-    snapshot.sending.kind === "available"
-      ? snapshot.sending.value.members.map((row) => [row.membershipId, row])
-      : [],
-  );
+  const sendingRows =
+    sendingFacet === null
+      ? []
+      : (sendingFacet.members as readonly SendingMemberFacetRow[]);
+  const sending = new Map(sendingRows.map((row) => [row.membershipId, row]));
   const counts = positiveCounts(snapshot.buckets);
   const rows = base.rows.map((row): MemberView => {
     const enrichmentRow = enrichment.get(row.membershipId);
@@ -208,7 +219,9 @@ export function toMembersView(
           : "enrichment"
         : !preLaunch &&
             ["email_eligible", "enrolled", "completed"].includes(row.status)
-          ? "sending"
+          ? sendingReadable && sendingRow !== undefined
+            ? null
+            : "sending"
           : null,
       findingMinutes,
       slowPending: member?.slowPending ?? false,
@@ -221,6 +234,10 @@ export function toMembersView(
           : null,
       exportId: row.exportId,
       exportedAt: row.exportedAt?.toISOString() ?? null,
+      sending:
+        !preLaunch && sendingReadable && sendingRow !== undefined
+          ? projectSendingMember(sendingRow)
+          : { kind: "unavailable" },
     };
   });
   const summary: MembersSummary = base.roleArchived
@@ -273,10 +290,10 @@ export function toMembersView(
       .map((bucket) => ({ bucket, count: snapshot.buckets[bucket] })),
     rows,
     enrichmentAvailable: enrichmentReadable,
-    sendingAvailable: snapshot.sending.kind === "available",
+    sendingAvailable: sendingReadable,
     unmatchedReplies:
-      snapshot.sending.kind === "available"
-        ? snapshot.sending.value.summary.unmatchedReplyCount
+      sendingReadable && sendingFacet !== null
+        ? sendingFacet.summary.unmatchedReplyCount
         : null,
     unexportedLinkedinOnlyCount: base.summary.unexportedLinkedinOnlyCount,
     batches:

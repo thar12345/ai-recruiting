@@ -39,6 +39,10 @@ vi.mock("@/features/outreach/heyreach-export-preview-actions", () => ({
 vi.mock("@/features/outreach/enrichment-actions", () => ({
   retryEnrichmentBatchAction: mocks.retryEnrichmentBatchAction,
 }));
+vi.mock("@/features/outreach/member-sending-control-actions", () => ({
+  stopEnrollmentAction: vi.fn(),
+  resumeEnrollmentAction: vi.fn(),
+}));
 
 import {
   membersBatchId,
@@ -821,6 +825,7 @@ describe("Enrichment's words on the row", () => {
       missReason: null,
       exportId: null,
       exportedAt: null,
+      sending: { kind: "unavailable" },
       ...overrides,
     };
   }

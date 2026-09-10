@@ -188,8 +188,11 @@ export async function createMembersFixture(
         ],
       );
       for (const person of batchPeople) {
-        const contactId =
-          person.status === "email_eligible" ? randomUUID() : null;
+        const contactId = ["email_eligible", "enrolled", "completed"].includes(
+          person.status,
+        )
+          ? randomUUID()
+          : null;
         if (contactId !== null)
           await owner.query(
             "insert into app.contact_methods(id,person_id,kind,classification,value,normalized_value,verification_status,verified_at,first_seen_at,last_seen_at) values($1::uuid,$2::uuid,'email','personal','synthetic-member@example.test','synthetic-member@example.test','verified',now(),now(),now())",
@@ -238,6 +241,97 @@ export async function createMembersFixture(
     };
   });
   return { ...fixture, ...result };
+}
+
+export async function seedMemberSendingEnrollments(
+  roleId: string,
+  rows: readonly Readonly<{
+    membershipId: string;
+    state: "active" | "paused" | "completed_no_response";
+    holds?: readonly ("mailbox_unusable" | "mailbox_health" | "manual")[];
+  }>[],
+): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      for (const [index, row] of rows.entries()) {
+        const scope = await owner.query<{
+          campaign_version_id: string;
+          candidacy_id: string;
+          company_id: string;
+          contact_method_id: string;
+          person_id: string;
+          provider_connection_id: string;
+          sending_inbox_id: string;
+        }>(
+          `select membership.campaign_version_id, membership.candidacy_id,
+                  membership.person_id, membership.selected_contact_method_id as contact_method_id,
+                  campaign.company_id, inbox.id as sending_inbox_id,
+                  provider.provider_connection_id
+             from app.campaign_memberships as membership
+             join app.campaigns as campaign on campaign.id=membership.campaign_id
+             join app.provider_campaigns as provider on provider.campaign_id=campaign.id
+              and provider.retired_at is null
+             join app.sending_inboxes as inbox on inbox.id=provider.sending_inbox_id
+            where campaign.role_id=$1::uuid and membership.id=$2::uuid
+            order by provider.created_at,provider.id limit 1`,
+          [roleId, row.membershipId],
+        );
+        const item = scope.rows[0];
+        if (item === undefined || item.contact_method_id === null)
+          throw new Error("Synthetic Sending enrollment prerequisites missing");
+        await owner.query(
+          `update app.people set first_name='Synthetic',last_name=$2::text
+            where id=$1::uuid`,
+          [item.person_id, `Candidate ${String(index + 1)}`],
+        );
+        const enrollmentId = randomUUID();
+        await owner.query(
+          `insert into app.sequence_enrollments(
+             id,campaign_membership_id,campaign_version_id,candidacy_id,person_id,
+             channel,contact_method_id,status,provider_connection_id,company_id,
+             sending_inbox_id,enrolled_at,paused_at,completed_at,idempotency_key
+           ) values(
+             $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,'email',$6::uuid,
+             $7::app.sequence_status,$8::uuid,$9::uuid,$10::uuid,
+             now()-interval '2 days',
+             case when $7='paused' then now()-interval '1 hour' end,
+             case when $7 in ('completed_no_response','replied','bounced','suppressed','stopped','failed')
+               then now()-interval '1 hour' end,
+             $11::text
+           )`,
+          [
+            enrollmentId,
+            row.membershipId,
+            item.campaign_version_id,
+            item.candidacy_id,
+            item.person_id,
+            item.contact_method_id,
+            row.state,
+            item.provider_connection_id,
+            item.company_id,
+            item.sending_inbox_id,
+            `pub11:${enrollmentId}`,
+          ],
+        );
+        for (const cause of row.holds ?? [])
+          await owner.query(
+            `insert into app.enrollment_holds(
+               sequence_enrollment_id,company_id,campaign_membership_id,cause,
+               applied_by_actor_kind
+             ) values($1::uuid,$2::uuid,$3::uuid,$4::text,'system')`,
+            [enrollmentId, item.company_id, row.membershipId, cause],
+          );
+      }
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw new Error("Synthetic Sending member fixture failed", {
+        cause: error,
+      });
+    }
+  });
 }
 
 export async function readMembersDismissals(

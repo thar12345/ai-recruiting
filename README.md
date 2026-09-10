@@ -204,11 +204,16 @@ shown, so reassignment history cannot displace its successor. The projection
 keeps mailbox identity, independent holds, pending provider control, reply
 attribution and Triage handoff explicit, with unavailable unions instead of
 invented state. The companion Roles-home read defines Contacted as the first
-confirmed email send and In sequence as a non-terminal enrollment. Publish owns
-the final Members-table binding and can read these facets with its sibling ports
-through one read-only repeatable-read database handle. The checked row-action
-and dialog modules are an unmounted handoff: PUB-11 owns the Members-table
-binding and SND-17 owns Outreach controls, so no current route exposes them.
+confirmed email send and In sequence as a non-terminal enrollment. Publish now
+binds these facets to the persisted Members table with its sibling ports through
+one read-only repeatable-read database handle. The route preserves unknown state
+and multiple holds, shows reply attribution without inventing a Triage
+destination, and exposes protected per-enrollment Stop/Resume controls only in
+their signed states. A Role-level campaign pause never offers per-member Resume;
+mailbox-health rows offer Stop only. Reassign appears only for an exact
+mailbox-unusable enrollment and opens an explicit unavailable explanation because
+provider continuation from the next unsent step is not proven. SND-17 still owns
+the remaining Role-level Outreach controls.
 
 Protected commands persist exact, mailbox-scoped Stop and Resume intent. Resume
 is available only for an enrollment paused by an unusable mailbox and is not

@@ -16,7 +16,12 @@ import {
 } from "@/components/ui/table";
 import type { MemberView, MembersView } from "../members-view-model";
 import { HeyReachExportSheet } from "./heyreach-export-sheet";
+import {
+  ResumeEnrollmentControl,
+  StopEnrollmentDialog,
+} from "./member-sending-controls";
 import { MemberDetail, MemberStatus } from "./members-status";
+import { ReassignDialog } from "./reassign-dialog";
 
 /**
  * `screens.md` PS26/PS32/PS33a. One person, one decision.
@@ -78,6 +83,82 @@ function MemberExportAction({
           : exportT("openMember")
       }
     />
+  );
+}
+
+function MemberSendingActions({
+  member,
+  view,
+}: {
+  member: MemberView;
+  view: MembersView;
+}) {
+  const sending = member.sending;
+  if (
+    view.archived ||
+    sending.kind === "unavailable" ||
+    sending.kind === "queued" ||
+    (!sending.actions.stop &&
+      sending.actions.resume === null &&
+      !sending.actions.reassignUnavailable)
+  )
+    return null;
+  const canDescribeReassignment =
+    sending.kind === "waiting" &&
+    sending.actions.reassignUnavailable &&
+    sending.mailbox !== null &&
+    sending.senderName !== null &&
+    sending.stepPosition !== null &&
+    sending.stepCount !== null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
+      {sending.actions.resume !== null ? (
+        <ResumeEnrollmentControl
+          disabledReason={sending.actions.resume.disabledReason}
+          enrollmentId={sending.enrollmentId}
+          roleId={view.roleId}
+        />
+      ) : null}
+      {canDescribeReassignment ? (
+        <ReassignDialog
+          candidateName={member.fullName}
+          currentMailbox={sending.mailbox!}
+          currentSenderName={sending.senderName!}
+          deliveredSteps={Math.max(0, sending.stepPosition! - 1)}
+          totalSteps={sending.stepCount!}
+          mode="unavailable"
+        />
+      ) : null}
+      {sending.actions.stop ? (
+        <StopEnrollmentDialog
+          candidateName={member.fullName}
+          enrollmentId={sending.enrollmentId}
+          roleId={view.roleId}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function MemberActions({
+  member,
+  view,
+}: {
+  member: MemberView;
+  view: MembersView;
+}) {
+  const sending = <MemberSendingActions member={member} view={view} />;
+  const hasSendingActions =
+    !view.archived &&
+    member.sending.kind !== "unavailable" &&
+    member.sending.kind !== "queued" &&
+    (member.sending.actions.stop ||
+      member.sending.actions.resume !== null ||
+      member.sending.actions.reassignUnavailable);
+  return hasSendingActions ? (
+    sending
+  ) : (
+    <MemberExportAction member={member} view={view} />
   );
 }
 
@@ -168,7 +249,7 @@ export function MembersTable({ view }: { view: MembersView }) {
                 <span className="sr-only @2xl/members:hidden">
                   {t("columns.whatNow")}
                 </span>
-                <MemberExportAction member={member} view={view} />
+                <MemberActions member={member} view={view} />
               </TableCell>
             </TableRow>
           ))}
