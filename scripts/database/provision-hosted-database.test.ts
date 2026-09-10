@@ -589,21 +589,27 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260908064000",
   }),
   Object.freeze({
+    filename: "20260908065000_member_sending_facets.sql",
+    name: "member_sending_facets",
+    statements: Object.freeze(["select 88"]),
+    version: "20260908065000",
+  }),
+  Object.freeze({
     filename: "20260908070000_publish_member_export_lineage.sql",
     name: "publish_member_export_lineage",
-    statements: Object.freeze(["select 88"]),
+    statements: Object.freeze(["select 89"]),
     version: "20260908070000",
   }),
   Object.freeze({
     filename: "20260908071000_sending_webhook_recovery.sql",
     name: "sending_webhook_recovery",
-    statements: Object.freeze(["select 89"]),
+    statements: Object.freeze(["select 90"]),
     version: "20260908071000",
   }),
   Object.freeze({
     filename: "20260908072000_sending_provider_state_recovery.sql",
     name: "sending_provider_state_recovery",
-    statements: Object.freeze(["select 90"]),
+    statements: Object.freeze(["select 91"]),
     version: "20260908072000",
   }),
 ]);
