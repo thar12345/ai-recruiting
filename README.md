@@ -315,11 +315,22 @@ row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
 The separately registered `reconcile-sending-v1` wakes every five minutes and
 on `provena/sending.reconcile.requested.v1`, but its current production
 composition is deliberately inert: the cursor repository and inbound/outbound
-attribution persistence have not landed, so it claims no work and calls no
-provider. Concrete bounded inbound/outbound page processors and a read-only
+attribution persistence are not yet complete enough to compose, so it claims no
+work and calls no provider. The checked database adapter now leases exact
+resource cursors, durably freezes a scan before provider access, checkpoints
+opaque page history, advances a watermark only on exhaustion, and records a
+mail page through one source-neutral atomic statement. Its candidate source is
+deliberately unwired because the existing protected database API cannot list
+mail-history resources in durable oldest-incomplete order or persist endpoint
+retry scheduling. Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are checked but not wired into that production route;
 subscription creation, recreation and resume remain unavailable without their
-durable effect ownership.
+durable effect ownership. The current worker-granted schema also has no function
+that reads or path-merges `config_json.webhook`, so subscription state is not
+silently read or written through table privileges. Reconciled inbound content can
+be hashed by the observation command, but has no protected durable payload owner
+equivalent to webhook inbox storage yet; the inert route therefore cannot lose a
+reply body by pretending metadata persistence is complete recovery.
 The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or

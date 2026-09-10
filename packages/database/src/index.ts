@@ -111,6 +111,14 @@ export {
   type SendingSyncRepositoryErrorCode,
 } from "./sending-sync-repository.ts";
 export {
+  createSendingHistoryRepository,
+  SendingHistoryRepositoryError,
+  type SendingHistoryCandidateSource,
+  type SendingHistoryQueryExecutor,
+  type SendingHistoryRepositoryErrorCode,
+  type SendingHistoryResourceCandidate,
+} from "./sending-history-repository.ts";
+export {
   createSendingReleaseRepository,
   SendingReleaseRepositoryError,
   sendingReleaseStoreFor,

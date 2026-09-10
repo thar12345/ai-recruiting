@@ -610,6 +610,18 @@ SND-15's checked mail-history processor passes each durable claim's campaign,
 mailbox, opaque cursor history, overlap and frozen upper bound to those reviewed
 mail-page methods. It rejects cross-scope rows and cursor cycles, and certifies a
 watermark only after an injected store atomically commits an exhausted page.
+The checked database repository implements exact-resource leases over
+`private.claim_sending_resource_cursor`, checkpoints a newly frozen bound before
+returning the claim, persists continuation tokens and exhausted watermarks through
+the fenced settlement function, and records each full mail page in one statement
+through `private.record_sending_observation` with source `reconcile`. It is not
+production-composed: no worker-granted read currently supplies all eligible mail
+resources in durable oldest-incomplete order, the cursor contract has no durable
+endpoint retry time, and no worker-granted function reads or path-merges the
+subscription identity under `provider_connections.config_json.webhook`. The
+source-neutral observation command retains a reply-content digest but not the
+reconciled body; a protected body owner plus reduction is still required before
+inbound history may be composed.
 The partial workflows composition returns null without both a provider key and
 that store, exposes only inbound/outbound mail reads plus webhook list/read, and
 is not consumed by the production route. Subscription inspection exhausts a
