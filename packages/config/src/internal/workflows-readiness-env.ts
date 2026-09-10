@@ -26,6 +26,7 @@ export const WORKFLOWS_READINESS_ENVIRONMENT_NAMES = [
   "WORKER_DATABASE_URL",
   "HEALTHCHECK_TOKEN",
   "SENDING_RELEASE_ENABLED",
+  "CONTACT_ENRICHMENT_ENABLED",
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -38,6 +39,10 @@ const workflowsReadinessSchema = z.object({
   WORKER_DATABASE_URL: nonEmptyStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   SENDING_RELEASE_ENABLED: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.literal("1").optional(),
+  ),
+  CONTACT_ENRICHMENT_ENABLED: z.preprocess(
     (value) => (value === "" ? undefined : value),
     z.literal("1").optional(),
   ),
@@ -56,6 +61,7 @@ export interface WorkflowsReadinessConfig {
   readonly databaseUrl: string;
   readonly healthcheckToken: string;
   readonly sendingReleaseEnabled: boolean;
+  readonly contactEnrichmentEnabled: boolean;
   readonly snd06InactiveCampaignEnabled: boolean;
 }
 
@@ -69,6 +75,7 @@ export function parseWorkflowsReadinessEnv(
     WORKER_DATABASE_URL: environment.WORKER_DATABASE_URL,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
+    CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
     SND06_INACTIVE_CAMPAIGN_ENABLED:
       environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
@@ -109,6 +116,7 @@ export function parseWorkflowsReadinessEnv(
     databaseUrl: parsed.WORKER_DATABASE_URL,
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
+    contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
     snd06InactiveCampaignEnabled:
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
   });

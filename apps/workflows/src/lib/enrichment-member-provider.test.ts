@@ -7,7 +7,10 @@ vi.mock("server-only", () => ({}));
 describe("member enrichment provider composition", () => {
   it("keeps missing configuration unavailable without constructing or calling a provider", async () => {
     const fetchApi = vi.fn<typeof fetch>();
-    const provider = createEnrichmentMemberProvider({}, { fetchApi });
+    const provider = createEnrichmentMemberProvider(
+      { contactEnrichmentEnabled: false },
+      { fetchApi },
+    );
     expect(provider).toBe(unavailableContactEnrichment);
     expect(
       await provider.enrich(
@@ -22,12 +25,40 @@ describe("member enrichment provider composition", () => {
     expect(fetchApi).not.toHaveBeenCalled();
   });
 
+  it("keeps a configured key unavailable while the paid execution gate is off", async () => {
+    const fetchApi = vi.fn<typeof fetch>();
+    const provider = createEnrichmentMemberProvider(
+      {
+        contactEnrichmentEnabled: false,
+        crustDataApiKey: "synthetic-crust-key",
+      },
+      { fetchApi },
+    );
+
+    expect(provider).toBe(unavailableContactEnrichment);
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
+  it("keeps an enabled gate unavailable without the provider key", () => {
+    const fetchApi = vi.fn<typeof fetch>();
+    const provider = createEnrichmentMemberProvider(
+      { contactEnrichmentEnabled: true },
+      { fetchApi },
+    );
+
+    expect(provider).toBe(unavailableContactEnrichment);
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
   it("constructs inertly and makes only the requested bounded member call", async () => {
     const fetchApi = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response(null, { status: 401 }));
     const provider = createEnrichmentMemberProvider(
-      { crustDataApiKey: "synthetic-crust-key" },
+      {
+        contactEnrichmentEnabled: true,
+        crustDataApiKey: "synthetic-crust-key",
+      },
       { fetchApi },
     );
     expect(fetchApi).not.toHaveBeenCalled();

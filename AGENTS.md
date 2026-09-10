@@ -982,7 +982,9 @@ the no-order Instantly verification/simulation route,
 `reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
 lead Stop/Resume controls, and the member-enrichment Crust
 adapter selected by `lib/enrichment-member-provider.ts` only when the existing
-workflows key is configured. Its registered child still requires M4 admission;
+workflows key is configured and `CONTACT_ENRICHMENT_ENABLED=1`. The key alone
+still permits bounded account discovery but selects the unavailable paid member
+port. Its registered child still requires M4 admission;
 missing proof waits without a call, and missing configuration selects the
 unavailable port. Enrollment controls share the provider campaign's ordinal
 control lane and a one-minute recovery scan re-drives queued, expired and open

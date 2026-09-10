@@ -4,9 +4,10 @@
 
 **Repository:** `provena-eng/provena-os`
 
-**Objective:** finish Publish, Contact Enrichment and Sending to the strongest
-provider-free production boundary, then close the separately authorized hosted
-and provider gates without overstating what has been proven.
+**Objective:** finish Publish, Contact Enrichment and Sending so a CPL can run
+the whole persisted UI flow from a seeded Ready Pool through real Crustdata,
+domain/mailbox ordering, sequence approval and controlled Instantly sending.
+Prove the flow locally first, then repeat the same release candidate in staging.
 
 This is a resume aid, not completion evidence. Re-read the repository
 `AGENTS.md`, refresh GitHub, and verify the current worktree before acting.
@@ -29,28 +30,23 @@ print or test provider credentials during provider-free work.
 - Work only in `/private/tmp/provena-sending-final` for this integration train.
   The ordinary repository checkout contains unrelated/stale work and must not be
   reset or used as a merge source.
-- Branch: `integrate/sending-production-final`.
-- Pull request: [#386](https://github.com/provena-eng/provena-os/pull/386),
-  `Complete provider-free Sending runtime and Publish readiness`.
-- Live `origin/main` last verified at
-  `c70b622d0bcf5e3e39e783abda1c4a44bce95ae6`.
-- Local committed head is `9c6868aee622fdcaa7cb365ebc653b748380bb83`, a
-  merge of PR head `29f6e95e58d3a25c4d40f1cf6f28aac7b907308d`
-  with that `main` tip. The final cleanup/handoff changes are not committed at
-  the time of this update; refresh `git status` rather than trusting this SHA.
-- At the last live refresh, the remote PR still pointed to `29f6e95e`, reported
-  `DIRTY`/`CONFLICTING`, and had no check rollup, comments, reviews or unresolved
-  threads. That is expected until the resolved local merge and final diff are
-  pushed; it is not merge evidence.
-- PRs #369 and #379–#385 were already merged under the exact-head gate.
+- Branch: `feat/live-local-outreach-acceptance`, based on the merge of #386.
+- PR [#386](https://github.com/provena-eng/provena-os/pull/386) merged at
+  `0bc3ebe7de8fd592ee60be74749d8a86b92566c5` after exact-head Verify and
+  Database both passed on `698b656e5f2a1348b1a3eeb6b337cbc89d5dad58`.
+- The `main` push CI and Database runs for `0bc3ebe7` were still in progress at
+  this update with no failing step; refresh them before relying on that state.
+- The current branch contains uncommitted live-local safety work. Always inspect
+  `git status`, the diff and GitHub rather than trusting a recorded local SHA.
+- PRs #369 and #379–#386 were merged under the exact-head gate.
 - GitHub CLI authentication was verified as the intended repository owner.
   Never record account email addresses or credentials in this file.
 
-## What the candidate contains
+## What is on main
 
 ### Publish
 
-PUB-01–12 are composed in the candidate: protected persisted publication,
+PUB-01–12 are composed on `main`: protected persisted publication,
 membership-sourced pipeline changes, suppression/replay safety, stored Members
 reads, durable Enrichment handoff and Retry, immutable private HeyReach CSV
 exports/download/history, truthful Sending facets, and integrated recovery plus
@@ -66,7 +62,7 @@ CE-GATE remains external.
 
 ### Sending
 
-SND-01–16 are on `main`; #386 composes SND-17–19. The candidate includes
+SND-01–19 are on `main`. The merged implementation includes
 persisted Outreach controls/facets, Settings health, release/control/recovery
 ports, webhooks and factual observations, and a real PostgreSQL provider-free
 Publish → Enrichment → Sending journey that stops truthfully at
@@ -74,27 +70,31 @@ Publish → Enrichment → Sending journey that stops truthfully at
 15-minute reconciliation path, concurrency 1, maximum 100 mailboxes per run.
 Provider and release gates remain default-off. SND-20 remains external.
 
-## Final integration fixes in progress
+## Live-local safety work in progress
 
-The current diff intentionally touches these areas; inspect the actual status
-because this list may become committed:
+The owner clarified that the acceptance target is a normal CPL UI journey using
+three seeded Ready Pool people, real paid Crustdata, a real domain/mailbox order,
+sequence/campaign setup and sends only to controlled test inboxes. Shivam owns
+production Sourcing/Review Queue and will provide the real Ready Pool contract;
+do not absorb that lane.
 
-- `apps/web/e2e/sourcing-run-fixture.ts`: owns and removes only transient Crust
-  token/endpoint pacing state after quiescence, with empty preflight and residue
-  proof.
-- `apps/web/e2e/sourcing-run.spec.ts` and `sourcing-workflow.spec.ts`: retire the
-  exact browser-owned synthetic Strategy prompts.
-- `apps/workflows/testkit/verify-outreach-production-journey.ts`: owns and proves
-  cleanup of the shared Crust token gate as well as the Enrichment call gate.
-- `scripts/local/verify-workflow-runtime.ts`: provider-reconcile cleanup checks
-  active permit liability rather than refusing historical settled attempts.
-- `apps/workflows/testkit/verify-company-brain-retry-dispatch-integration.ts`:
-  drains older retained valid A3 outbox events through the real dispatcher in
-  bounded batches, fails on any non-published outcome, and validates its own
-  exact event/publication. It must not delete retained Company Brain intent.
+The current uncommitted slice adds exact-`1`, default-off
+`CONTACT_ENRICHMENT_ENABLED`. The Crust key alone may perform bounded account
+discovery but cannot select the paid member adapter. Hosted workflows forward
+and report the nonsecret gate without activating it. It also adds provider-inert
+`local:outreach-live:preview` and `:snapshot` commands: exact three-person
+private input, a zero-authority local/quiescent/exact-scope snapshot, redacted
+output and all effect budgets fixed at zero. `authorize` deliberately refuses
+because no signed, effect-enforced permit exists yet.
 
-An independent review found and closed one P1 destructive-history issue and one
-P2 silent-drain issue. Re-run review if this logic changes.
+Do not replace that refusal with a URL toggle or unsigned manifest. Review found
+that a safe UI-assisted live run needs server-configured signed claims binding
+the database, Role, Campaign, mailbox, exact people/recipients, expiry,
+capabilities and limits, plus enforcement at the immediate provider boundary.
+Keep global cron scanners stopped for the live-local run; build exact one-shot
+permit-scoped runners around the production application/provider ports instead.
+The CPL still performs product decisions in the UI while the operator runner
+advances only the exact durable work created by those decisions.
 
 ## Verification already obtained
 
@@ -115,12 +115,19 @@ P2 silent-drain issue. Re-run review if this logic changes.
 - Transient provider connections/gates/Members/active fixture prompts were zero;
   retained A3 history had no dangling outbox-to-job reference.
 
+The current live-local branch also passed full `pnpm check`: 1,320 script tests,
+all package/application tests, formatting, lint, architecture/environment
+checks, every typecheck and both production builds. This is not provider or
+database-foundation evidence. Independent review found three snapshot issues;
+the exact corrected diff then received a no-additional-findings re-review.
+
 Use Node `24.19.0` and pnpm `11.24.0`, normally through
-`fnm exec --using 24.19.0 ...`. Local Supabase was running and responsive when
-this entry was written on DB port 54322. No web, workflows or Inngest development
-server was running. Other long-lived database rigs on the machine are not owned
-by this handoff; do not stop or remove them. Serialize ownership and stop only
-the canonical owned Supabase stack after final validation, preserving volumes.
+`fnm exec --using 24.19.0 ...`. No web, workflows or Inngest development server
+was running when this entry was written. Verify local Supabase rather than
+assuming it is running. Other long-lived database rigs on the machine are not
+owned by this handoff; do not stop or remove them. Serialize ownership and stop
+only the canonical owned Supabase stack after final validation, preserving
+volumes.
 
 Several checked planning ledgers contain historical SHAs/statuses (notably
 `docs/plans/outreach/execution-state.md`, `implementation-state.json`, and the
@@ -130,34 +137,36 @@ is also not durable evidence until it is committed.
 
 ## Immediate resume sequence
 
-1. Read `AGENTS.md`, this digest, `git status --short --branch`, and the six-file
-   diff. Confirm no diagnostics such as `workflow_runtime_stage` remain.
-2. Format and typecheck the final assertion; run the focused A3 retry integration.
-   If logic changed materially, repeat the two-run integration proof.
-3. Obtain an independent no-findings review of the exact final diff.
-4. Run `pnpm check` on the final bytes and confirm the worktree contains only
-   intended files (including this digest).
-5. Fetch `origin/main`. If it moved, merge it without force-push, resolve both
-   lanes, and repeat proportionate checks.
-6. Commit the final changes. Push `integrate/sending-production-final` without
-   force.
-7. Refresh #386. Resolve conflicts/comments first, then wait for fresh **Verify**
-   and **Database** checks on the exact new head. Never reuse checks from an old
-   SHA or merge a missing/skipped/cancelled check.
-8. Merge #386 only when both checks are green and the PR is mergeable. The owner
-   explicitly authorized this merge despite the generic autopilot skill's
-   default handoff convention.
-9. Verify the resulting `main` merge SHA and its push checks. Update this digest
-   and the checked execution/evidence records if their status is stale.
-10. Stop the owned local Supabase stack without deleting its volumes.
+1. Read `AGENTS.md`, this digest, `git status --short --branch`, and the complete
+   diff on `feat/live-local-outreach-acceptance`.
+2. Refresh the `main` push checks for merge `0bc3ebe7`; investigate only a real
+   terminal failure.
+3. Obtain an independent no-findings review of the exact current diff. Address
+   findings, then rerun the affected tests and full `pnpm check` if bytes change.
+4. Confirm the local preview/snapshot grants zero provider authority and that
+   hosted CE forwarding remains default-off. Do not claim it enables the live
+   run.
+5. Fetch `origin/main`; integrate it without force if it moved. Commit, push and
+   open a focused PR. Merge only after exact-head Verify and Database pass.
+6. Next, implement a signed, short-lived, server-configured live-local permit and
+   exact one-shot workers. Required claims include run/database/Company/Role/
+   Campaign/mailbox identity, the three-person and recipient allowlists, expiry,
+   capabilities and effect/send/order bounds. Enforce counters immediately
+   before provider HTTP, not only in a CLI preflight.
+7. Add the private local seed/setup flow and phase-specific UI-assisted runner:
+   provisioning, CE, campaign control, release, observation/recovery. Global
+   scheduled scanners remain stopped during the bounded live run.
+8. Only when the runner and provider proof packets are ready, ask the owner for
+   private LinkedIn URLs, desired domain/sender identity, controlled inboxes,
+   credentials and exact paid/order/send authorization.
 
 Useful read-only GitHub commands:
 
 ```sh
-gh pr view 386 --json headRefOid,mergeable,mergeStateStatus,statusCheckRollup,comments,reviews
-gh pr checks 386 --watch
+gh run list --branch main --event push --limit 8
 git fetch origin main
-git rev-parse HEAD origin/main
+git status --short --branch
+git diff --check
 ```
 
 ## Staging and live gates after merge
@@ -179,8 +188,9 @@ No current approval permits these actions.
    maximum two-credit request bound despite plural matches, data licence/DPA and
    reuse/retention rights, price/currency and miss/failure billing, explicitly
    approved bounded staging batch, quality/freshness evidence, spend/health/dead
-   letter alerts. Installing `CRUSTDATA_API_KEY` can enable scheduled discovery
-   and paid admitted work; quiesce and inspect first.
+   letter alerts. Installing `CRUSTDATA_API_KEY` permits account discovery; paid
+   member enrichment also requires `CONTACT_ENRICHMENT_ENABLED=1`. Quiesce and
+   inspect before enabling either live path.
 4. **SND-20:** prove Instantly daily/window/reset/carry-over/reopening controls,
    complete outbound history/body/step recovery, supported complaint source,
    pause/stop/resume/threading/webhook/reply behavior. A paid domain/mailbox pilot

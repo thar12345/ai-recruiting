@@ -59,13 +59,18 @@ function assertSignedRegistryProbe(source: string): void {
 function assertCurrentWorkflowReadinessContract(source: string): void {
   assert.match(
     source,
-    /"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
+    /"contactEnrichmentEnabled",\s+"minimumRuntimeSchemaRevision",[\s\S]*"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
   );
+  assert.match(source, /[.]contactEnrichmentEnabled \| type == "boolean"/u);
   assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
   assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
 }
 
 function assertExpectedSendingGateValues(source: string): void {
+  assert.match(
+    source,
+    /EXPECTED_CONTACT_ENRICHMENT_ENABLED: \$\{\{ vars[.]CONTACT_ENRICHMENT_ENABLED \}\}/u,
+  );
   assert.match(
     source,
     /EXPECTED_SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
@@ -76,7 +81,15 @@ function assertExpectedSendingGateValues(source: string): void {
   );
   assert.match(
     source,
+    /--arg expected_contact_enrichment_enabled "\$\{EXPECTED_CONTACT_ENRICHMENT_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
     /--arg expected_sending_release_enabled "\$\{EXPECTED_SENDING_RELEASE_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /[.]contactEnrichmentEnabled == \(\$expected_contact_enrichment_enabled == "1"\)/u,
   );
   assert.match(
     source,
@@ -267,7 +280,10 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
     ],
     ["Check canonical production web readiness", "Record deployment evidence"],
   ] as const) {
-    assert.doesNotMatch(step(name, nextName), /sendingReleaseEnabled/u);
+    assert.doesNotMatch(
+      step(name, nextName),
+      /contactEnrichmentEnabled|sendingReleaseEnabled/u,
+    );
   }
 });
 
@@ -413,6 +429,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "APP_ENV",
     "APP_ORIGIN",
     "APP_VERSION",
+    "CONTACT_ENRICHMENT_ENABLED",
     "CRUSTDATA_API_KEY",
     "HEALTHCHECK_TOKEN",
     "INNGEST_EVENT_KEY",
@@ -432,6 +449,14 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "WORKER_DATABASE_URL",
     "WORKFLOWS_ORIGIN",
   ]);
+  assert.match(
+    deployment,
+    /CONTACT_ENRICHMENT_ENABLED: \$\{\{ vars[.]CONTACT_ENRICHMENT_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    deployment,
+    /CONTACT_ENRICHMENT_ENABLED: \$\{\{ secrets[.]/u,
+  );
   assert.match(
     deployment,
     /VERCEL_WORKFLOWS_ORIGIN: \$\{\{ vars[.]VERCEL_WORKFLOWS_ORIGIN \}\}/u,
@@ -691,6 +716,14 @@ test("preflights hosted credentials and restores exact deployments on failure", 
   const preflight = step(
     "Preflight production release configuration",
     "Preflight production Inngest API",
+  );
+  assert.match(
+    preflight,
+    /CONTACT_ENRICHMENT_ENABLED: \$\{\{ vars[.]CONTACT_ENRICHMENT_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(
+    preflight,
+    /CONTACT_ENRICHMENT_ENABLED: \$\{\{ secrets[.]/u,
   );
   assert.match(
     preflight,
