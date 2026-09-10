@@ -52,6 +52,7 @@ function failFixture(): never {
  */
 export async function withSourcingRunCapabilityFixture<T>(
   operation: () => Promise<T>,
+  options: Readonly<{ scoring?: boolean }> = {},
 ): Promise<T> {
   const connectionId = randomUUID();
   const owner = new Client({
@@ -61,6 +62,11 @@ export async function withSourcingRunCapabilityFixture<T>(
     query_timeout: 10_000,
   });
   let connected = false;
+  let promptLifecycles: {
+    id: string;
+    activated_at: Date | null;
+    retired_at: Date | null;
+  }[] = [];
   try {
     await owner.connect();
     connected = true;
@@ -69,13 +75,31 @@ export async function withSourcingRunCapabilityFixture<T>(
       "select id from app.provider_connections where provider='crust' and scope_type='global' and scope_key='global'",
     );
     if (existing.rows.length !== 0) failFixture();
-    const feedbackPrompt = await owner.query(
-      `update app.ai_prompt_versions
-       set activated_at=coalesce(activated_at,now())
-       where id='a5130000-0000-4000-8000-000000000001'::uuid
-         and capability='strategy_feedback_review' and retired_at is null`,
+    const promptIds = options.scoring
+      ? [
+          "a5080000-0000-4000-8000-000000000001",
+          "a5120000-0000-4000-8000-000000000001",
+          "a5130000-0000-4000-8000-000000000001",
+        ]
+      : ["a5130000-0000-4000-8000-000000000001"];
+    const lifecycles = await owner.query<{
+      id: string;
+      activated_at: Date | null;
+      retired_at: Date | null;
+    }>(
+      "select id::text,activated_at,retired_at from app.ai_prompt_versions where id=any($1::uuid[])",
+      [promptIds],
     );
-    if (feedbackPrompt.rowCount !== 1) failFixture();
+    promptLifecycles = lifecycles.rows;
+    if (
+      promptLifecycles.length !== promptIds.length ||
+      promptLifecycles.some((row) => row.retired_at !== null)
+    )
+      failFixture();
+    await owner.query(
+      "update app.ai_prompt_versions set activated_at=coalesce(activated_at,now()) where id=any($1::uuid[])",
+      [promptIds],
+    );
 
     const fake = new FakeCrustCapabilityDiscovery();
     fake.respondWith("permissions", {
@@ -168,10 +192,24 @@ export async function withSourcingRunCapabilityFixture<T>(
   } finally {
     if (connected) {
       try {
+        // This runs only after acceptance assertions. Browser fixtures retain
+        // their synthetic history; release the global test connection and restore
+        // the prompt lifecycle without rewriting any accepted product evidence.
+        await owner.query("reset role");
+        await owner.query("begin");
+        await owner.query("set local session_replication_role=replica");
+        await owner.query("set local role provena_migrator");
+        for (const prompt of promptLifecycles) {
+          await owner.query(
+            "update app.ai_prompt_versions set activated_at=$1::timestamptz,retired_at=$2::timestamptz where id=$3::uuid",
+            [prompt.activated_at, prompt.retired_at, prompt.id],
+          );
+        }
         await owner.query(
           "delete from app.provider_connections where id=$1::uuid",
           [connectionId],
         );
+        await owner.query("commit");
       } finally {
         await owner.end().catch(() => undefined);
       }
@@ -503,5 +541,24 @@ export async function seedSourcingResultEvidence(
     throw new Error(fixtureFailureMessage, { cause: error });
   } finally {
     await owner.end().catch(() => undefined);
+  }
+}
+
+export async function readLatestSourcingRunId(
+  roleId: string,
+): Promise<string | null> {
+  const owner = new Client({
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+  });
+  try {
+    await owner.connect();
+    await owner.query("set role provena_migrator");
+    const result = await owner.query<{ id: string }>(
+      "select id::text from app.sourcing_runs where role_id=$1::uuid and source='crust_search' order by run_number desc limit 1",
+      [roleId],
+    );
+    return result.rows[0]?.id ?? null;
+  } finally {
+    await owner.end();
   }
 }

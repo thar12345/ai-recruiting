@@ -79,14 +79,26 @@ jobs:
       - name: Verify Sourcing Run concurrency
         run: pnpm test:sourcing-run-foundation
 
+      - name: Verify Sourcing surface concurrency
+        run: pnpm test:sourcing-surface-foundation
+
       - name: Verify database drift
         run: pnpm db:drift
 
-      - name: Smoke-test the local workflow runtime
-        run: pnpm test:integration
+      - name: Prepare a clean recovery source
+        run: pnpm local:setup
 
       - name: Smoke-test isolated backup recovery
         run: pnpm backup:recovery:smoke
+
+      - name: Reprovision runtime logins after recovery
+        run: pnpm local:setup
+
+      - name: Install the acceptance browser
+        run: pnpm --filter @provena/web exec playwright install --with-deps chromium
+
+      - name: Smoke-test the local workflow runtime
+        run: pnpm test:integration
 
       - name: Verify enrollment-control concurrency
         run: pnpm test:enrollment-control-concurrency

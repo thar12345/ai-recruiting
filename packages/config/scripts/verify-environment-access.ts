@@ -106,6 +106,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "apps/web/e2e/outreach-enrichment-worker-fixture.ts",
     new Set(["exit", "kill", "once", "pid", "send"]),
   ],
+  ["apps/web/e2e/sourcing-workflow-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/sourcing-run-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/sourcing-run-harness.ts", new Set(["exit", "once", "send"])],
   ["apps/web/e2e/strategy-harness-client.ts", new Set(["cwd"])],
@@ -241,6 +242,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
     "scripts/local/verify-worker-database-access.ts",
     new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-sourcing-workflow.ts",
+    new Set(["argv", "exitCode", "once", "send", "disconnect"]),
   ],
   [
     "scripts/local/verify-workflow-runtime.ts",

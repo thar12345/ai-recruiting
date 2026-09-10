@@ -288,7 +288,7 @@ export function buildSuppliedCandidateImportProfile(
   const profile = {
     apiVersion: "2025-11-01" as const,
     certifications: unavailable(
-      "professional_network.certifications",
+      "basic_profile.certifications",
       "not_requested",
     ),
     collectionEvidence: {
@@ -309,7 +309,7 @@ export function buildSuppliedCandidateImportProfile(
       row.title === null
         ? unavailable("basic_profile.headline", "absent")
         : present("basic_profile.headline", row.title),
-    honors: unavailable("professional_network.honors", "not_requested"),
+    honors: unavailable("basic_profile.honors", "not_requested"),
     lastName: unavailable("basic_profile.last_name", "not_requested"),
     location: {
       city: unavailable("basic_profile.location_city", "not_requested"),
@@ -341,7 +341,7 @@ export function buildSuppliedCandidateImportProfile(
       "not_requested",
     ),
     schemaVersion: 1 as const,
-    skills: unavailable("professional_network.skills", "not_requested"),
+    skills: unavailable("basic_profile.skills", "not_requested"),
   };
   const parsed = sourcingProfessionalProfileSnapshotSchema.safeParse(profile);
   return parsed.success ? parsed.data : null;

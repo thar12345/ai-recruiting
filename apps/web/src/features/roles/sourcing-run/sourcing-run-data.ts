@@ -134,6 +134,11 @@ function controlView(
     exactStrategy: result.preparation.strategy.identity,
     executionAvailable:
       result.preparation.executionPolicy.outcome === "available",
+    scoringReservationMilliUsdPerCandidate:
+      result.preparation.executionPolicy.outcome === "available"
+        ? result.preparation.executionPolicy
+            .scoringReservationMilliUsdPerCandidate
+        : null,
     feedback: result.preparation.feedbackReadiness,
     roleActive: result.preparation.roleActive,
     roleLockVersion: result.preparation.roleLockVersion,

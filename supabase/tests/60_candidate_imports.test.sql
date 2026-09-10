@@ -14,6 +14,10 @@ $function$;
 insert into auth.users(id) values(pg_temp.a511_id(1));
 set local role provena_migrator;
 
+select ok((select procedure_row.prosecdef from pg_catalog.pg_proc procedure_row
+  where procedure_row.oid='private.enforce_candidate_import_run_link()'::regprocedure
+),'deferred import linkage can inspect protected final rows at runtime commit');
+
 select ok(exists(
   select 1 from app.schema_revisions
   where revision='20260909140000'
@@ -202,6 +206,36 @@ select is((select pg_catalog.count(*)::integer from app.imports
 select is((select pg_catalog.count(*)::integer from app.outbox_events
   where event_type='provena/candidate-import.execute.requested.v1'),0,
   'fail-closed calls append no Candidate Import outbox event');
+reset role;
+
+-- Isolate the deferred link contract. The Run is synthetic source setup for
+-- this constraint test; the browser acceptance separately creates real work.
+reset role;
+set local session_replication_role=replica;
+set local role provena_migrator;
+insert into app.sourcing_runs(id,role_id,run_number,source,source_import_id,
+  strategy_version_id,role_brain_version_id,requested_batch_size,status,requested_by_member_id)
+values(pg_temp.a511_id(61),pg_temp.a511_id(30),1,'linkedin_url_import',pg_temp.a511_id(60),
+  pg_temp.a511_id(62),pg_temp.a511_id(63),1,'queued',pg_temp.a511_id(10));
+reset role;
+reset session_replication_role;
+set local role provena_migrator;
+insert into app.imports(id,type,company_id,role_id,status,row_count,
+  created_by_member_id,input_checksum,selection_checksum,idempotency_key,correlation_id)
+values(pg_temp.a511_id(60),'linkedin_urls',pg_temp.a511_id(20),pg_temp.a511_id(30),
+  'pending',1,pg_temp.a511_id(10),repeat('a',64),repeat('b',64),pg_temp.a511_id(64),pg_temp.a511_id(65));
+update app.imports set sourcing_run_id=pg_temp.a511_id(61) where id=pg_temp.a511_id(60);
+set local role provena_web;
+select lives_ok('set constraints app.imports_candidate_run_link_check immediate',
+  'the deferred insert observes the final linked row under the runtime role');
+set local role provena_migrator;
+select throws_ok($test$
+  insert into app.imports(id,type,company_id,role_id,status,row_count,
+    created_by_member_id,input_checksum,selection_checksum,idempotency_key,correlation_id)
+  values(pg_temp.a511_id(66),'linkedin_urls',pg_temp.a511_id(20),pg_temp.a511_id(30),
+    'pending',1,pg_temp.a511_id(10),repeat('a',64),repeat('b',64),pg_temp.a511_id(67),pg_temp.a511_id(68))
+$test$,'23514','Candidate import Run link is required.',
+  'an import without a final Run link remains refused');
 reset role;
 
 select * from finish();

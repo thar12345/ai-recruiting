@@ -818,3 +818,10 @@ Environment/deployment infrastructure is ready for product code when:
 - no pull-request job can access production credentials or perform live provider side effects;
 - secret rotation for database, Inngest, Slack/Vault, and one provider has been rehearsed without downtime;
 - release and rollback evidence is retained and linked to the Git SHA/schema revision.
+
+A5-14 adds provider-free durable acceptance to the existing integration command.
+Database CI installs Chromium, runs backup recovery before browser fixtures, then
+reprovisions local runtime logins and executes integration. The synthetic journey
+uses explicit injected adapters, the real stored scoring reservation and a
+compatible additive schema; it grants no production account proof or hosted
+activation. See [A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-evidence.md).

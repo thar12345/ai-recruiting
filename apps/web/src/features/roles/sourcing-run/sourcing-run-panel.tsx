@@ -514,6 +514,7 @@ export function SourcingRunPanel({
   runIdempotencyKey: string;
 }>) {
   const t = useTranslations("Product.Role.sourcing.live");
+  const format = useFormatter();
   const router = useRouter();
   const cancelReasonId = useId();
   const closeReasonId = useId();
@@ -625,6 +626,12 @@ export function SourcingRunPanel({
   const milliCredits = initialState.policy.searchMilliCreditsPerProfile * batch;
   const estimatedCredits = milliCredits / 1_000;
   const controls = initialState.controls;
+  const scoringEstimate =
+    controls.status === "loaded" &&
+    controls.executionAvailable &&
+    controls.scoringReservationMilliUsdPerCandidate !== null
+      ? (controls.scoringReservationMilliUsdPerCandidate * batch) / 1_000
+      : null;
   const feedbackBlocked =
     controls.status === "loaded" &&
     (controls.feedback.outcome === "required" ||
@@ -740,7 +747,14 @@ export function SourcingRunPanel({
                 })}
               </p>
               <p className="text-muted-foreground">
-                {t("request.scoringUnavailable")}
+                {scoringEstimate === null
+                  ? t("request.scoringUnavailable")
+                  : t("request.scoringEstimate", {
+                      amount: format.number(scoringEstimate, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      }),
+                    })}
               </p>
             </div>
             <Button
@@ -967,7 +981,14 @@ export function SourcingRunPanel({
                 })}
               </p>
               <p className="text-muted-foreground">
-                {t("request.scoringUnavailable")}
+                {scoringEstimate === null
+                  ? t("request.scoringUnavailable")
+                  : t("request.scoringEstimate", {
+                      amount: format.number(scoringEstimate, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      }),
+                    })}
               </p>
             </div>
             <form action={runAction} className="flex flex-col gap-4">

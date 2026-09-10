@@ -338,6 +338,39 @@ select is(((private.load_strategy_expansion_workspace(
 reset role;
 rollback to savepoint company_brain_stale;
 
+-- A later imported completion is independent of the Crust expansion basis.
+-- Focused fixture history only; all protected operations below run normally.
+savepoint later_import_completion;
+set local session_replication_role=replica;
+set local role provena_migrator;
+update app.sourcing_runs set source='candidate_csv',source_import_id=pg_temp.a512_id(199),
+  role_id=pg_temp.a512_id(30),run_number=2
+  where id=pg_temp.a512_id(61);
+update app.sourcing_run_completion_revisions
+  set role_id=pg_temp.a512_id(30),completed_at=now()
+  where sourcing_run_id=pg_temp.a512_id(61);
+reset role;
+reset session_replication_role;
+set local role provena_web;
+select is(private.load_strategy_expansion_workspace(
+  pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30)
+)#>>'{workspace,latestCompletion,sourcingRunId}',pg_temp.a512_id(60)::text,
+  'a later import cannot hide the latest Crust expansion completion');
+select private.request_strategy_expansion(
+  pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),
+  pg_temp.a512_id(60),pg_temp.a512_id(72),repeat('3',64),
+  pg_temp.a512_id(51),0,pg_temp.a512_id(184),pg_temp.a512_id(185)
+) as after_import_request \gset
+select is((:'after_import_request'::jsonb)->>'outcome','queued',
+  'a later import cannot refuse a request on the exact Crust completion');
+reset role;
+set local role provena_migrator;
+select ok(private.strategy_expansion_basis_is_current(
+  ((:'after_import_request'::jsonb)->>'proposalId')::uuid),
+  'a later import cannot invalidate the exact Crust claim or confirmation basis');
+reset role;
+rollback to savepoint later_import_completion;
+
 set local role provena_web;
 select private.request_strategy_expansion(
   pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30),
@@ -382,6 +415,25 @@ select ok(not (:'claim_result'::jsonb)::text~
 select is((:'claim_result'::jsonb)#>>'{input,companyBrain,0,key}',
   'what_they_do:developer_infrastructure',
   'the private worker input exposes the stable Company Brain key used for grounding');
+
+savepoint unknown_expansion_usage;
+select private.settle_strategy_expansion(
+  :'proposal_id'::uuid,1,pg_temp.a512_id(86),null,
+  'provider_timeout',null,null,null,pg_temp.a512_id(85)
+) as unknown_usage_result \gset
+select is((:'unknown_usage_result'::jsonb)->>'outcome','failed',
+  'an unmeasured provider failure settles without inventing token counts');
+reset role;
+set local role provena_migrator;
+select ok((select usage_measurement_status='unknown'
+    and input_token_count is null and output_token_count is null
+    and cost_minor is null
+  from app.ai_runs where id=(select ai_run_id
+    from app.strategy_expansion_proposals where id=:'proposal_id'::uuid)),
+  'missing expansion usage remains unknown and unpriced');
+reset role;
+rollback to savepoint unknown_expansion_usage;
+set local role provena_worker;
 
 savepoint invalid_source;
 select private.settle_strategy_expansion(
@@ -494,6 +546,15 @@ select is((select pg_catalog.count(*)::integer from app.feedback_events
   where source_type='strategy_expansion_confirmation'
     and source_id=:'proposal_id'::uuid),1,
   'confirmation appends exactly one causally linked Feedback Event');
+
+select is((select usage_measurement_status from app.ai_runs
+  where id=(select ai_run_id from app.strategy_expansion_proposals
+    where id=:'proposal_id'::uuid)),'reported',
+  'settled expansion token counts retain the Strategy reader usage contract');
+select is((select workspace_json#>>'{currentVersion,aiRun,usageMeasurementStatus}'
+  from private.load_role_strategy_workspace(
+    pg_temp.a512_id(10),pg_temp.a512_id(1),pg_temp.a512_id(30)
+  )),'reported','confirmed expansion remains readable through the protected Strategy workspace');
 
 -- A separate pending proposal proves decline mutates neither Strategy nor Run.
 reset role;

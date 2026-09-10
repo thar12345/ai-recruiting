@@ -146,9 +146,20 @@ describe("Sourcing Run repository", () => {
     expect(execute.mock.calls[0]?.[5]).toBe("America/Toronto");
   });
 
-  it.each(["ready", "account_unavailable"] as const)(
+  it.each([
+    { outcome: "ready", policy: { outcome: "unavailable" } },
+    { outcome: "account_unavailable", policy: { outcome: "unavailable" } },
+    {
+      outcome: "ready",
+      policy: {
+        outcome: "available",
+        scoringCostPolicyId: "openai-gpt-5.6-terra-2026-09-09-v1",
+        scoringReservationMilliUsdPerCandidate: 176,
+      },
+    },
+  ] as const)(
     "maps a %s server snapshot without inventing an execution policy",
-    async (outcome) => {
+    async ({ outcome, policy }) => {
       const execute = vi.fn<SourcingRunQueryExecutor>().mockResolvedValue([
         {
           result: {
@@ -159,7 +170,7 @@ describe("Sourcing Run repository", () => {
             content: { criteria: { items: [], schemaVersion: 1 }, filters: {} },
             criteriaSchemaVersion: 1,
             excludedLinkedInProfileUrls: [],
-            executionPolicy: { outcome: "unavailable" },
+            executionPolicy: policy,
             feedbackReadiness: { outcome: "first_crust_run" },
             filtersSchemaVersion: 2,
             indexedValueChecks: [],
@@ -186,7 +197,7 @@ describe("Sourcing Run repository", () => {
       ).resolves.toMatchObject({
         outcome: "loaded",
         preparation: {
-          executionPolicy: { outcome: "unavailable" },
+          executionPolicy: policy,
           roleActive: false,
         },
       });

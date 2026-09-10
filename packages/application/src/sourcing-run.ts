@@ -266,7 +266,7 @@ export type SourcingRunExecutionPolicy =
   | Readonly<{
       outcome: "available";
       scoringCostPolicyId: string;
-      scoringMaximumMilliCredits: number;
+      scoringReservationMilliUsdPerCandidate: number;
     }>;
 
 export const unavailableSourcingRunExecutionPolicy: SourcingRunExecutionPolicy =
@@ -544,8 +544,12 @@ export async function prepareSourcingRunRequest(
   const policy = input.preparation.executionPolicy;
   if (
     !policyIdPattern.test(policy.scoringCostPolicyId) ||
-    !Number.isSafeInteger(policy.scoringMaximumMilliCredits) ||
-    policy.scoringMaximumMilliCredits < 0
+    !Number.isSafeInteger(policy.scoringReservationMilliUsdPerCandidate) ||
+    policy.scoringReservationMilliUsdPerCandidate <= 0 ||
+    !Number.isSafeInteger(
+      policy.scoringReservationMilliUsdPerCandidate *
+        request.requestedBatchSize,
+    )
   ) {
     return preparationError(
       "sourcing_run_execution_unavailable",
@@ -659,7 +663,9 @@ export async function prepareSourcingRunRequest(
         request.requestedBatchSize,
       roleId: request.roleId,
       scoringCostPolicyId: policy.scoringCostPolicyId,
-      scoringMaximumMilliCredits: policy.scoringMaximumMilliCredits,
+      scoringMaximumMilliCredits:
+        policy.scoringReservationMilliUsdPerCandidate *
+        request.requestedBatchSize,
       scoringPolicyVersion: sourcingScoringPolicyVersion,
       searchAdmissionProof,
       sourcingContractVersion,

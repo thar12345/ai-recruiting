@@ -802,7 +802,7 @@
           "cancel": "Cancel",
           "boundary": {
             "title": "Sourcing runs couldn't be loaded",
-            "description": "The Strategy workspace and future result preview are unaffected.",
+            "description": "The Strategy workspace and sourcing results load independently.",
             "retry": "Try again"
           },
           "readUnavailable": {
@@ -832,6 +832,7 @@
             "batchLabel": "Requested batch",
             "batchOption": "{count, number} profiles",
             "searchEstimate": "Search reservation: up to {credits, number} Crust credits.",
+            "scoringEstimate": "Maximum scoring reservation: {amount} USD. Actual and unknown spend are recorded separately.",
             "scoringUnavailable": "Scoring-credit ceiling is unavailable until the scoring executor and policy are enabled.",
             "open": "Review run request",
             "active": "Run already pending",
@@ -1288,7 +1289,7 @@
             "approved": {
               "label": "Approved",
               "title": "Strategy approved",
-              "description": "This exact Strategy version is approved. Sourcing runs remain unavailable until A5."
+              "description": "This exact Strategy version is approved. Run preparation checks the current inputs and account readiness."
             },
             "stale": {
               "label": "Stale",

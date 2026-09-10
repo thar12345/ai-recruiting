@@ -1154,7 +1154,7 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   states at relevant viewport sizes.
 - For database objects or background jobs, run `pnpm check:foundation`.
 - For backup/recovery tooling, also run `pnpm backup:recovery:smoke`. Run it
-  before `pnpm test:e2e` or after a reset: the browser fixtures leave companies
+  before `pnpm test:integration` and `pnpm test:e2e` or after a reset: the browser fixtures leave companies
   owned by synthetic Members whose auth identities the restore clears, and the
   drill then fails on a foreign key rather than on anything the change did.
 - Run `pnpm local:setup` again before `pnpm test:e2e` whenever that drill has
@@ -1167,7 +1167,9 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
   `git diff --check`, and verify changed links, paths, commands, and status claims.
 
 `pnpm check` does not include Playwright, the local database/workflow lane, or
-backup recovery. `pnpm check:foundation` resets local Supabase data.
+backup recovery. `pnpm check:foundation` resets local Supabase data. `pnpm test:integration`
+now also runs the A5 browser journey, so it requires Chromium and leaves synthetic
+browser history; reset before subsequent database contracts or backup recovery.
 `pnpm db:reset` is not an equivalent reset: it replays migrations and seeds but
 does not provision the local web and worker logins, so the web app has no role
 to connect as and no authenticated page renders. That presents as a broad,
@@ -1263,3 +1265,13 @@ are tested at the appropriate layer, architecture and product contracts still
 hold, relevant docs/status are updated, the final diff contains only intended
 work, and all applicable local and remote checks are green. Report anything not
 run, any remaining uncertainty, and any follow-up explicitly.
+
+### A5 workflow acceptance
+
+The A5 provider-free acceptance journey is wired into `pnpm test:integration`
+and the production browser suite. It creates a Role, generates durable Search
+and scoring work, and resumes from 200 committed evaluations using fresh worker
+connections. Its requirement and fault mapping is in
+[the A5 acceptance evidence](docs/plans/a5-crustdata-sourcing/acceptance-evidence.md).
+This suite uses explicit test-only providers. Actual account acceptance and
+hosted activation remain separate A5-15 gates.

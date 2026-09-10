@@ -303,9 +303,9 @@ export function createStrategyExpansionRepository(
           ${input.proposalId}::uuid,${input.generation}::integer,
           ${input.claimToken}::uuid,
           ${input.output === null ? null : JSON.stringify(input.output)}::jsonb,
-          ${input.errorCode}::text,${input.usage?.inputTokens ?? 0}::integer,
-          ${input.usage?.outputTokens ?? 0}::integer,
-          ${input.usage?.estimatedCostMilliUsd ?? 0}::bigint,
+          ${input.errorCode}::text,${input.usage?.inputTokens ?? null}::integer,
+          ${input.usage?.outputTokens ?? null}::integer,
+          ${input.usage?.estimatedCostMilliUsd ?? null}::bigint,
           ${input.correlationId}::uuid
         ) as result`,
         createError,

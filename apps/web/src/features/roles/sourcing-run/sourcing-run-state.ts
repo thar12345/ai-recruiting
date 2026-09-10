@@ -8,6 +8,7 @@ export type SourcingRunControlView =
   | Readonly<{
       exactStrategy: ExactSourcingStrategyIdentity;
       executionAvailable: boolean;
+      scoringReservationMilliUsdPerCandidate: number | null;
       feedback:
         | Readonly<{ outcome: "first_crust_run" }>
         | Readonly<{ outcome: "required" | "stale" }>

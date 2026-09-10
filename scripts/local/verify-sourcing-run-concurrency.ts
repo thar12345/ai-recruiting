@@ -29,6 +29,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
 import { localWebDatabaseUrl, localWorkerDatabaseUrl } from "./environment.js";
+import { verifySourcingSurfaceConcurrency } from "./verify-sourcing-surface-concurrency.js";
 
 const failureMessage = "Local Sourcing Run concurrency verification failed.";
 const sharedLocalDatabasePort = "54322";
@@ -2153,7 +2154,7 @@ async function prepareIntent(
       executionPolicy: Object.freeze({
         outcome: "available" as const,
         scoringCostPolicyId: "synthetic-concurrency-scoring-v1",
-        scoringMaximumMilliCredits: 42_000,
+        scoringReservationMilliUsdPerCandidate: 140,
       }),
       indexedValueChecks: Object.freeze([...indexedValueChecks]),
     }),
@@ -2584,7 +2585,10 @@ async function verify(target: VerificationTarget): Promise<void> {
 export async function runLocalSourcingRunConcurrencyCli(
   arguments_: readonly string[],
 ): Promise<number> {
-  const target = await verificationTarget(arguments_);
+  const surfaceOnly = arguments_[0] === "--surface";
+  const target = await verificationTarget(
+    surfaceOnly ? arguments_.slice(1) : arguments_,
+  );
   if (target === null) {
     console.error(
       "Usage: pnpm test:sourcing-run-foundation [--database-url=<isolated-loopback-url>]",
@@ -2592,8 +2596,20 @@ export async function runLocalSourcingRunConcurrencyCli(
     return 2;
   }
   try {
-    await verify(target);
-    console.log("Local Sourcing Run concurrency verification passed.");
+    if (surfaceOnly) {
+      try {
+        if (!(await target.verify())) fail();
+        await verifySourcingSurfaceConcurrency(target.databaseUrl);
+        if (!(await target.verify())) fail();
+      } finally {
+        if (!target.dispose()) fail();
+      }
+    } else await verify(target);
+    console.log(
+      surfaceOnly
+        ? "Local Sourcing surface concurrency verification passed."
+        : "Local Sourcing Run concurrency verification passed.",
+    );
     return 0;
   } catch {
     console.error(failureMessage);

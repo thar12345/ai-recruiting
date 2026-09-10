@@ -988,3 +988,13 @@ integration behavior:
 - recovery alerts trigger from synthetic aging/dead-letter rows;
 - the Slack Connect compatibility gate passes before any live client;
 - every live provider capability gate is recorded without leaking provider-specific state into the domain model.
+
+### A5 workflow acceptance
+
+The A5 provider-free acceptance journey is wired into `pnpm test:integration`
+and the production browser suite. It creates a Role, generates durable Search
+and scoring work, and resumes from 200 committed evaluations using fresh worker
+connections. Its requirement and fault mapping is in
+[the A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-evidence.md).
+This suite uses explicit test-only providers. Actual account acceptance and
+hosted activation remain separate A5-15 gates.

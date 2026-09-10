@@ -477,3 +477,13 @@ Nothing else.
 - **V1-PLT-6:** Every page and every backend route requires a signed-in, allowlisted user. The only public page is login.
 - **V1-PLT-7 (CPL):** The member allowlist is editable in Settings — add or remove a member by their Google email.
 - **V1-PLT-2:** Every candidate state change is timestamped and written to an event log. (V2’s analytics is a view over this log, not a new system.)
+
+A5 implementation evidence is tracked in the
+[acceptance matrix](plans/a5-crustdata-sourcing/acceptance-evidence.md).
+The provider-free integrated journey creates a Role through the UI, executes a
+300-profile Search and scoring workflow on PostgreSQL with injected external
+providers, reloads the results/review surface, and exercises imports, recent-contact
+override, expansion and exact feedback before a second Run. This test boundary
+does not establish real account grants, URL-lookup cardinality, ranking quality or
+hosted activation; those remain the A5-15 release gates. A6 candidate decisions and
+Engineer B publication/outreach remain their separately owned workflows.

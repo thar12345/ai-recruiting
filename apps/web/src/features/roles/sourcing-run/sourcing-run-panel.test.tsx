@@ -57,6 +57,7 @@ function state(
     controls: Object.freeze({
       exactStrategy,
       executionAvailable: true,
+      scoringReservationMilliUsdPerCandidate: 176,
       feedback: { outcome: "first_crust_run" as const },
       roleActive: true,
       roleLockVersion: 3,
@@ -234,7 +235,7 @@ describe("SourcingRunPanel", () => {
       screen.getByText("Search reservation: up to 9 Crust credits."),
     ).toBeVisible();
     expect(
-      screen.getByText(/Scoring-credit ceiling is unavailable/u),
+      screen.getByText(/Maximum scoring reservation: 52\.80 USD/u),
     ).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Review run request" }));

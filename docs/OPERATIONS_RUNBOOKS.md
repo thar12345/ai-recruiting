@@ -1535,3 +1535,25 @@ never rewritten to adjust a figure.
 The M7 source changes are subject to local SQL, concurrency, drift and backup
 acceptance before release. No provider is called and no hosted row has been
 inspected or changed.
+
+### A5 durable workflow acceptance
+
+`pnpm test:integration` includes `sourcing-workflow.spec.ts` after the existing
+workflow/registry smoke closes its owned servers. It creates one synthetic Role
+through the browser and executes committed A5 intent with real PostgreSQL and
+registered worker factories; external Search, scoring and proposal ports are
+explicit test injections. Its retained evidence proves receipt/child acknowledgement
+recovery and a restart after evaluation 200, followed by imports, recent-contact
+override, expansion, exact feedback review and a second Run. It never activates a
+hosted prompt or calls a provider. The tests leave synthetic browser history.
+
+Run foundation and backup recovery before browser fixtures. After a recovery
+smoke, `pnpm local:setup` restores local runtime credentials; install Chromium
+before integration. Reset locally before rerunning empty-database contract tests.
+Do not run these fixed-port/database suites concurrently. Requirement ownership,
+execution results and remaining account blockers are recorded in the
+[A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-evidence.md).
+
+### A5 M14 canonical identity preflight
+
+Migration `20260909170000_sourcing_workflow_acceptance.sql` makes Search and import writers use the shared LinkedIn normal form. It retains source URLs and normalizes only existing valid global identifier keys. Before applying, the environment owner must resolve any duplicate canonical key reported by the migration's `A5 canonical LinkedIn identity collision requires operator reconciliation` failure. The migration neither picks a Person nor merges history. Inspect affected identities only in the restricted database environment; do not paste candidate identifiers in CI or PR logs. No hosted migration was applied by the provider-free acceptance suite.

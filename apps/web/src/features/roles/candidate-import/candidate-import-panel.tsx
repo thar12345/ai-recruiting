@@ -68,7 +68,14 @@ export function CandidateImportPanel({
         >
           {t("template")}
         </a>
-        <form action={action} className="space-y-4">
+        <form
+          action={action}
+          className="space-y-4"
+          // Preview is the first half of one submission. React's successful
+          // action reset would erase the URL bytes and change the native select
+          // before confirmation can revalidate their exact preview checksum.
+          onReset={(event) => event.preventDefault()}
+        >
           <input
             name="idempotencyKey"
             type="hidden"

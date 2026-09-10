@@ -6,6 +6,7 @@ import {
   type StrategyGenerationOutputV1,
 } from "@provena/contracts";
 import { describe, expect, it } from "vitest";
+import { normalizeStrategyGenerationProviderOutput } from "@provena/application";
 
 import {
   createStrategyGeneratorFake,
@@ -61,6 +62,22 @@ describe("Strategy synthetic fixtures", () => {
     expect(
       strategyGenerationOutputV1Schema.parse(syntheticStrategyGenerationOutput),
     ).toEqual(syntheticStrategyGenerationOutput);
+  });
+
+  it("produces canonical integer-only sourcing acceptance copy", async () => {
+    const generator = createStrategyGeneratorFake({
+      scenario: "sourcing_acceptance",
+    });
+    const output = await generator.generate(exactInput as never);
+    expect(output.outcome).toBe("succeeded");
+    if (output.outcome !== "succeeded")
+      throw new Error("Expected synthetic success");
+    expect(
+      strategyGenerationOutputV1Schema.safeParse(output.output).success,
+    ).toBe(true);
+    expect(
+      normalizeStrategyGenerationProviderOutput(output.output),
+    ).toMatchObject({ ok: true });
   });
 
   it("exports each mutually exclusive agent outcome", () => {

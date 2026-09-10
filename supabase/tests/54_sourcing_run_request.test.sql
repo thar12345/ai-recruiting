@@ -364,7 +364,7 @@ select ok(
   (
     select pg_catalog.strpos(
       pg_catalog.pg_get_functiondef(function_row.oid),
-      $needle$'executionPolicy',pg_catalog.jsonb_build_object($needle$
+      $needle$prompt_row.activated_at is not null and prompt_row.retired_at is null$needle$
     ) > 0
       and pg_catalog.strpos(
         pg_catalog.pg_get_functiondef(function_row.oid),
@@ -374,7 +374,7 @@ select ok(
     where function_row.oid =
       'private.load_sourcing_run_preparation(uuid,uuid,uuid)'::regprocedure
   ),
-  'preparation truthfully withholds production execution until a consumer lands'
+  'preparation withholds the scoring reservation without an active reviewed prompt'
 );
 
 select ok(

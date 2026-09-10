@@ -1,15 +1,15 @@
 # Engineer A: Crustdata sourcing runs and scoring
 
-| Field                    | Value                                                                                                                            |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| Status                   | `In progress` — A5-01 is the active contract-only ticket; no A5 production path is active                                        |
-| Owner                    | Engineer A / Shivam; Engineer B reviews the shared Crust and contact-safety seams                                                |
-| Tracking                 | Local ticket IDs `A5-01` through `A5-15`; GitHub/Linear issues have not been created                                             |
-| Target                   | Complete BUILD_PLAN A5, including imports and Expand, with a narrow A8 prerequisite and an honest A6 handoff                     |
-| Target branch            | `main`                                                                                                                           |
-| Verified repository base | `15152c5d6797e972de5e3e0d079eb39c8793f9a0`                                                                                       |
-| Last verified            | `2026-09-07`                                                                                                                     |
-| Reverification           | Before A5-01, before each dependent PR, and after any change to A4, contact enrichment, schema revision, or provider permissions |
+| Field                  | Value                                                                                                                                                        |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Status                 | `In progress` — A5-01–13 are published and green; A5-14 local integration and 180 browser tests passed; final CI and A5-15 account acceptance remain pending |
+| Owner                  | Engineer A / Shivam; Engineer B reviews the shared Crust and contact-safety seams                                                                            |
+| Tracking               | Local ticket IDs `A5-01` through `A5-15`; published PRs and exact heads are linked in the execution ledger                                                   |
+| Target                 | Complete BUILD_PLAN A5, including imports and Expand, with a narrow A8 prerequisite and an honest A6 handoff                                                 |
+| Target branch          | `main`                                                                                                                                                       |
+| Original planning base | `15152c5d6797e972de5e3e0d079eb39c8793f9a0`                                                                                                                   |
+| Last verified          | `2026-09-10` (UTC)                                                                                                                                           |
+| Reverification         | Before A5-01, before each dependent PR, and after any change to A4, contact enrichment, schema revision, or provider permissions                             |
 
 ## Outcome
 
@@ -81,7 +81,7 @@ The implementation contract selects concrete defaults where the PRD is silent. A
 | Account rates              | Endpoint-specific pacing; honor an aggregate token cap only when explicitly reported, preserving B's own contact permit                                                                                                                      |
 | Filter capability evidence | Published supported field/operator registry and fresh selected-key endpoint evidence are separate from response-field grants; no invented per-filter grant API                                                                               |
 
-External dependencies have a resolution ticket: the selected workflows account's grants and semantics are reverified in A5-01 and A5-15, staging concurrency is verified in A5-14, and the scorer model/rate card is pinned before A5-08 is activated. Nothing depends on an undocumented placeholder command or a secret pasted into an issue.
+External dependencies have a resolution ticket: the selected workflows account's grants and semantics are reverified in A5-01 and A5-15, local SDK/concurrency is verified in A5-14 while the hosted account plan remains an explicit A5-15 proof, and the scorer model/rate card is pinned before A5-08 is activated. Nothing depends on an undocumented placeholder command or a secret pasted into an issue.
 
 ## Delivery graph and GitHub stack
 
@@ -91,24 +91,24 @@ main → A5-01 → A5-02 → A5-03 → A5-04 → A5-05
      → A5-11 → A5-12 → A5-13 → A5-14 → A5-15
 ```
 
-All tickets are owned by Engineer A and start as `Planned`. The first base SHA is the verified SHA above. Future predecessor SHAs cannot exist yet: the developer must replace `record predecessor HEAD` with the actual forty-character SHA before beginning that ticket. No branch/PR numbers are fabricated here.
+All tickets are owned by Engineer A. Their current state and validation evidence are in the execution ledger. Published predecessor bases are recorded below; the remaining unpublished base is filled when that ticket is published. The original planning base above is retained as historical context; A5-01 was subsequently rebased as recorded below.
 
 | Ticket / PR title                                                                      | Branch                               | Immediate Git base                   | Base SHA                                   |
 | -------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------ | ------------------------------------------ |
-| [A5-01 — Lock sourcing contracts against Crustdata](./tickets/A5-01.md)                | `codex/a5-01-sourcing-contracts`     | `main`                               | `15152c5d6797e972de5e3e0d079eb39c8793f9a0` |
-| [A5-02 — Share Crust capability discovery and pace sourcing calls](./tickets/A5-02.md) | `codex/a5-02-crust-capabilities`     | `codex/a5-01-sourcing-contracts`     | record predecessor HEAD                    |
-| [A5-03 — Compile reviewed Strategy filters exactly](./tickets/A5-03.md)                | `codex/a5-03-strategy-compiler`      | `codex/a5-02-crust-capabilities`     | record predecessor HEAD                    |
-| [A5-04 — Make Strategy creation and review executable on Crust](./tickets/A5-04.md)    | `codex/a5-04-strategy-compatibility` | `codex/a5-03-strategy-compiler`      | record predecessor HEAD                    |
-| [A5-05 — Activate a Role and request a durable sourcing run](./tickets/A5-05.md)       | `codex/a5-05-request-sourcing-run`   | `codex/a5-04-strategy-compatibility` | record predecessor HEAD                    |
-| [A5-06 — Retrieve and retain a bounded candidate batch](./tickets/A5-06.md)            | `codex/a5-06-search-retrieval`       | `codex/a5-05-request-sourcing-run`   | record predecessor HEAD                    |
-| [A5-07 — Surface unique candidates with contact-safety evidence](./tickets/A5-07.md)   | `codex/a5-07-safe-surfacing`         | `codex/a5-06-search-retrieval`       | record predecessor HEAD                    |
-| [A5-08 — Score a candidate against the pinned rubric](./tickets/A5-08.md)              | `codex/a5-08-candidate-scoring`      | `codex/a5-07-safe-surfacing`         | record predecessor HEAD                    |
-| [A5-09 — Finish and recover scored batches under budget](./tickets/A5-09.md)           | `codex/a5-09-batch-recovery`         | `codex/a5-08-candidate-scoring`      | record predecessor HEAD                    |
-| [A5-10 — Show persisted run results and review evidence](./tickets/A5-10.md)           | `codex/a5-10-run-results`            | `codex/a5-09-batch-recovery`         | record predecessor HEAD                    |
-| [A5-11 — Import candidates through the sourcing pipeline](./tickets/A5-11.md)          | `codex/a5-11-candidate-imports`      | `codex/a5-10-run-results`            | record predecessor HEAD                    |
-| [A5-12 — Propose and confirm expansion of thin runs](./tickets/A5-12.md)               | `codex/a5-12-expansion`              | `codex/a5-11-candidate-imports`      | record predecessor HEAD                    |
-| [A5-13 — Review recent feedback before another search](./tickets/A5-13.md)             | `codex/a5-13-feedback-review`        | `codex/a5-12-expansion`              | record predecessor HEAD                    |
-| [A5-14 — Prove the complete sourcing workflow without providers](./tickets/A5-14.md)   | `codex/a5-14-workflow-acceptance`    | `codex/a5-13-feedback-review`        | record predecessor HEAD                    |
+| [A5-01 — Lock sourcing contracts against Crustdata](./tickets/A5-01.md)                | `codex/a5-01-sourcing-contracts`     | `main`                               | `64edd0cd2b6bf1c853035ab7c96aa742b2de64ed` |
+| [A5-02 — Share Crust capability discovery and pace sourcing calls](./tickets/A5-02.md) | `codex/a5-02-crust-capabilities`     | `codex/a5-01-sourcing-contracts`     | `10962e9f660ddaa0fe57d4d3728c2b99a2207044` |
+| [A5-03 — Compile reviewed Strategy filters exactly](./tickets/A5-03.md)                | `codex/a5-03-strategy-compiler`      | `codex/a5-02-crust-capabilities`     | `4de5ba7b60c2dc4555455144dd89c4c117daf26d` |
+| [A5-04 — Make Strategy creation and review executable on Crust](./tickets/A5-04.md)    | `codex/a5-04-strategy-compatibility` | `codex/a5-03-strategy-compiler`      | `28ac5644b95c1bfc864ab90782953fb15574adaa` |
+| [A5-05 — Activate a Role and request a durable sourcing run](./tickets/A5-05.md)       | `codex/a5-05-request-sourcing-run`   | `codex/a5-04-strategy-compatibility` | `3d3d87f5a228140b4830ee2ecc51ebb0a0cbe564` |
+| [A5-06 — Retrieve and retain a bounded candidate batch](./tickets/A5-06.md)            | `codex/a5-06-search-retrieval`       | `codex/a5-05-request-sourcing-run`   | `57cf398806cd79c0ae4ad259f0c8ad87c7586219` |
+| [A5-07 — Surface unique candidates with contact-safety evidence](./tickets/A5-07.md)   | `codex/a5-07-safe-surfacing`         | `codex/a5-06-search-retrieval`       | `af1ed6fd0b34eec10713d75918f93b43dff00682` |
+| [A5-08 — Score a candidate against the pinned rubric](./tickets/A5-08.md)              | `codex/a5-08-candidate-scoring`      | `codex/a5-07-safe-surfacing`         | `04d66d5011902a5fb11a13406c79dab903fd52b5` |
+| [A5-09 — Finish and recover scored batches under budget](./tickets/A5-09.md)           | `codex/a5-09-batch-recovery`         | `codex/a5-08-candidate-scoring`      | `977f3ad8cba377a5a6ad7eda3023f2b6a39d5110` |
+| [A5-10 — Show persisted run results and review evidence](./tickets/A5-10.md)           | `codex/a5-10-run-results`            | `codex/a5-09-batch-recovery`         | `4db13e6925b3b4ed2270a170b93a5338630ca51a` |
+| [A5-11 — Import candidates through the sourcing pipeline](./tickets/A5-11.md)          | `codex/a5-11-candidate-imports`      | `codex/a5-10-run-results`            | `bff89caa49e6a88944f725c02c5bb3ddb9f02338` |
+| [A5-12 — Propose and confirm expansion of thin runs](./tickets/A5-12.md)               | `codex/a5-12-expansion`              | `codex/a5-11-candidate-imports`      | `e5f03d8c95d702d779a8bc544f72f45baffdf2a4` |
+| [A5-13 — Review recent feedback before another search](./tickets/A5-13.md)             | `codex/a5-13-feedback-review`        | `codex/a5-12-expansion`              | `23fa7dc7f8fcb31b355347ffab28f9ee59faeac0` |
+| [A5-14 — Prove the complete sourcing workflow without providers](./tickets/A5-14.md)   | `codex/a5-14-workflow-acceptance`    | `codex/a5-13-feedback-review`        | `f8d6856c5de614c34b249d09e2dd1127ed93a66e` |
 | [A5-15 — Verify the real account and prepare sourcing activation](./tickets/A5-15.md)  | `codex/a5-15-account-acceptance`     | `codex/a5-14-workflow-acceptance`    | record predecessor HEAD                    |
 
 Each PR targets its immediate predecessor. A reviewer must be able to examine that incremental diff alone. Record its issue, PR URL, head SHA, actual base SHA and CI run links in this table as work proceeds. Use the repository PR template and an outcome-focused title above; include the plan/ticket link, dependency, exact validation, provider spend, migration compatibility and rollback. Push/open actions occur when assigned to implement/publish the ticket; this planning task has created no GitHub issues or PRs.

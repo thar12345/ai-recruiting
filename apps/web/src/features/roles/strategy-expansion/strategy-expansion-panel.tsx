@@ -114,7 +114,7 @@ function ProposalCard({
       {proposal.status === "stale" ? (
         <p className="text-sm text-muted-foreground">{t("stale")}</p>
       ) : null}
-      <Dialog onOpenChange={setOpen} open={open}>
+      <Dialog onOpenChange={setOpen} open={open && actionable}>
         <DialogContent
           className="max-h-[90vh] overflow-y-auto sm:max-w-4xl"
           closeDisabled={confirmPending || rejectPending}

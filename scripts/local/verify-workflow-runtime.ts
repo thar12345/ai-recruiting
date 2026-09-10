@@ -1443,6 +1443,24 @@ export async function runLocalWorkflowRuntimeCli(
   }
   try {
     await verifyLocalWorkflowRuntime();
+    // The A5 journey creates its Role through the browser, then executes the
+    // registered workers against PostgreSQL in an isolated provider-free child.
+    // Run after the dev server shuts down so its cron cannot claim that intent.
+    await requireAvailableLocalPorts([3_100]);
+    const sourcingJourney = startPnpm([
+      "--filter",
+      "@provena/web",
+      "exec",
+      "playwright",
+      "test",
+      "sourcing-workflow.spec.ts",
+    ]);
+    try {
+      const exit = await waitForChildExit(sourcingJourney, 600_000);
+      if (exit?.[0] !== 0) throw new Error(failureMessage);
+    } finally {
+      await stopChild(sourcingJourney);
+    }
     console.log("Local workflow runtime smoke test passed.");
     return 0;
   } catch {

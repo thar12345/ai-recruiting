@@ -1,0 +1,17 @@
+{
+  "kind": "completed",
+  "runId": "522bc4c5-5c5d-42df-813d-169f199092bb",
+  "checkpointEvaluations": 200,
+  "committedEvaluationsRetained": 200,
+  "fakeSearchCalls": 1,
+  "fakeScoringCalls": 300,
+  "resumedFakeSearchCalls": 0,
+  "resumedFakeScoringCalls": 100,
+  "status": "completed",
+  "qualified": 19,
+  "receipts": 1,
+  "returned": 300,
+  "surfaced": 300,
+  "evaluated": 300,
+  "attempts": 300
+}

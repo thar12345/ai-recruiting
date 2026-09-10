@@ -56,6 +56,7 @@ type PendingJob = Readonly<{
 }>;
 
 export type StrategyHarnessScenario =
+  | "sourcing_acceptance"
   | "success"
   | Readonly<{
       errorCode: "provider_refused";
@@ -113,6 +114,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isScenario(value: unknown): value is StrategyHarnessScenario {
   return (
     value === "success" ||
+    value === "sourcing_acceptance" ||
     (isRecord(value) &&
       Object.keys(value).sort().join(",") === "errorCode,kind" &&
       value.kind === "failure" &&
@@ -320,8 +322,8 @@ export async function settleLatestStrategyJob(
     }
   })();
   const generatorOptions: StrategyGeneratorFakeOptions =
-    scenario === "success"
-      ? Object.freeze({})
+    typeof scenario === "string"
+      ? Object.freeze(scenario === "sourcing_acceptance" ? { scenario } : {})
       : Object.freeze({
           failure: Object.freeze({ errorCode: scenario.errorCode }),
         });

@@ -222,7 +222,7 @@ async function createSyntheticPendingSourcingRun(
             executionPolicy: Object.freeze({
               outcome: "available" as const,
               scoringCostPolicyId: "synthetic-browser-scoring-v1",
-              scoringMaximumMilliCredits: 42_000,
+              scoringReservationMilliUsdPerCandidate: 140,
             }),
             indexedValueChecks: Object.freeze([...exactChecks]),
           }),

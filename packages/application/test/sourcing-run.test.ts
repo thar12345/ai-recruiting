@@ -159,7 +159,7 @@ function preparation(
     executionPolicy: {
       outcome: "available",
       scoringCostPolicyId: "openai-scoring-cost-v1",
-      scoringMaximumMilliCredits: 42_000,
+      scoringReservationMilliUsdPerCandidate: 140,
     },
     feedbackReadiness: { outcome: "first_crust_run" },
     indexedValueChecks: [
@@ -265,6 +265,49 @@ describe("Role sourcing activation", () => {
 });
 
 describe("canonical sourcing Run preparation", () => {
+  it.each([100, 300, 499, 500])(
+    "reserves scoring for exactly %i requested candidates",
+    async (requestedBatchSize) => {
+      const result = await prepareSourcingRunRequest({
+        command: { ...startCommand(), requestedBatchSize },
+        preparation: preparation({
+          executionPolicy: {
+            outcome: "available",
+            scoringCostPolicyId: "reviewed-scoring-policy",
+            scoringReservationMilliUsdPerCandidate: 176,
+          },
+        }),
+      });
+      expect(result).toMatchObject({
+        ok: true,
+        intent: {
+          scoringMaximumMilliCredits: requestedBatchSize * 176,
+          reservedSearchMilliCredits: requestedBatchSize * 30,
+        },
+      });
+    },
+  );
+
+  it.each([0, -1, 0.5, Number.MAX_SAFE_INTEGER, Number.NaN])(
+    "refuses invalid scoring reservation %s before intent",
+    async (reservation) => {
+      const result = await prepareSourcingRunRequest({
+        command: startCommand(),
+        preparation: preparation({
+          executionPolicy: {
+            outcome: "available",
+            scoringCostPolicyId: "reviewed-scoring-policy",
+            scoringReservationMilliUsdPerCandidate: reservation,
+          },
+        }),
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        error: { code: "sourcing_run_execution_unavailable" },
+      });
+    },
+  );
+
   it("pins request, capability and cost identities without I/O or a clock", async () => {
     const fetch = vi.fn(() => {
       throw new Error("unexpected provider call");

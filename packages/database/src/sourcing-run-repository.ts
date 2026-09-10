@@ -10,6 +10,7 @@ import type {
   SourcingRunCommandPortResult,
   SourcingRunCommandStore,
   SourcingRunReadStore,
+  SourcingRunExecutionPolicy,
   StrategyIndexedValueCheck,
 } from "@provena/application";
 
@@ -51,6 +52,28 @@ function safeInteger(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
     ? value
     : null;
+}
+
+function executionPolicy(value: unknown): SourcingRunExecutionPolicy | null {
+  const policy = record(value);
+  if (policy?.outcome === "unavailable") {
+    return Object.freeze({ outcome: "unavailable" });
+  }
+  if (
+    policy?.outcome !== "available" ||
+    typeof policy.scoringCostPolicyId !== "string" ||
+    !/^[a-z0-9][a-z0-9._:-]{0,127}$/u.test(policy.scoringCostPolicyId) ||
+    safeInteger(policy.scoringReservationMilliUsdPerCandidate) === null ||
+    (policy.scoringReservationMilliUsdPerCandidate as number) <= 0
+  ) {
+    return null;
+  }
+  return Object.freeze({
+    outcome: "available",
+    scoringCostPolicyId: policy.scoringCostPolicyId,
+    scoringReservationMilliUsdPerCandidate:
+      policy.scoringReservationMilliUsdPerCandidate as number,
+  });
 }
 
 function date(value: unknown): Date | null {
@@ -183,7 +206,7 @@ function mapPreparation(
   const contentChecksum = checksum(value.strategyContentChecksum);
   const groundingChecksum = checksum(value.strategyGroundingChecksum);
   const checks = indexedChecks(value.indexedValueChecks);
-  const executionPolicy = record(value.executionPolicy);
+  const policy = executionPolicy(value.executionPolicy);
   const feedbackReadiness = record(value.feedbackReadiness);
   const maximumExclusions = safeInteger(value.maximumExclusions);
   if (
@@ -209,7 +232,7 @@ function mapPreparation(
     value.excludedLinkedInProfileUrls.some(
       (item) => typeof item !== "string",
     ) ||
-    executionPolicy?.outcome !== "unavailable" ||
+    policy === null ||
     feedbackReadiness === null ||
     maximumExclusions === null ||
     maximumExclusions > 5_000
@@ -243,7 +266,7 @@ function mapPreparation(
       excludedLinkedInProfileUrls: Object.freeze([
         ...(value.excludedLinkedInProfileUrls as string[]),
       ]),
-      executionPolicy: Object.freeze({ outcome: "unavailable" as const }),
+      executionPolicy: policy,
       feedbackReadiness: Object.freeze(feedback),
       indexedValueChecks: checks,
       maximumExclusions,

@@ -14,6 +14,25 @@ $function$;
 insert into auth.users(id) values(pg_temp.a508_id(1));
 set local role provena_migrator;
 
+select ok(private.sourcing_scoring_truncated_value_matches(
+  pg_catalog.to_jsonb(repeat('🚀',2001)),
+  private.strategy_canonical_json(pg_catalog.to_jsonb(repeat('🚀',2000)))
+),'long text preserves exactly the first 2,000 Unicode code points');
+select ok(not private.sourcing_scoring_truncated_value_matches(
+  pg_catalog.to_jsonb(repeat('🚀',2001)),
+  private.strategy_canonical_json(pg_catalog.to_jsonb(repeat('🚀',1999)))
+),'a fabricated shorter prefix is refused');
+select ok(not private.sourcing_scoring_truncated_value_matches(
+  pg_catalog.to_jsonb(repeat('x',2000)),
+  private.strategy_canonical_json(pg_catalog.to_jsonb(repeat('x',2000)))
+),'an untruncated string cannot claim input truncation');
+select ok(not private.sourcing_scoring_truncated_value_matches(
+  '[1,2,3]'::jsonb,'[1,2]'
+),'non-string evidence cannot invent a truncated value');
+select ok(not pg_catalog.has_function_privilege(
+  'provena_worker','private.sourcing_scoring_truncated_value_matches(jsonb,text)','EXECUTE'
+),'truncation helper is not a worker command');
+
 select ok(exists(
   select 1 from app.schema_revisions
   where revision='20260909010000'
@@ -197,6 +216,14 @@ select ok(pg_catalog.pg_get_functiondef(
   'private.settle_sourcing_candidate_evaluation_a508(uuid,uuid,text,jsonb,text,jsonb,text,text)'::regprocedure
   ) like '%actual_currency_minor:=(actual_micro+9999)/10000%',
   'the retained settlement body rounds generic ai_runs cost to USD cents');
+
+select is((select truncation from private.sourcing_snapshot_field_rows(
+  '{"headline":{"sourceFieldId":"basic_profile.headline","availability":"present","value":"Synthetic","truncation":null}}'::jsonb
+)),null::jsonb,'an untruncated canonical snapshot field projects SQL NULL, not the JSON null value');
+select is((select truncation from private.sourcing_snapshot_field_rows(
+  '{"headline":{"sourceFieldId":"basic_profile.headline","availability":"present","value":"Synthetic","truncation":{"retainedCodePoints":9,"originalCodePoints":20}}}'::jsonb
+)), '{"retainedCodePoints":9,"originalCodePoints":20}'::jsonb,
+  'actual source truncation evidence is retained');
 
 reset role;
 set local session_replication_role=replica;

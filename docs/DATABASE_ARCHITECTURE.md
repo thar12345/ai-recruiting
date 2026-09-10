@@ -2087,3 +2087,25 @@ The database can retain the facts for each option, but these semantics cannot be
 - [Prisma: Database connections](https://docs.prisma.io/docs/orm/prisma-client/setup-and-configuration/databases-connections)
 - [Prisma: Multi-schema databases](https://docs.prisma.io/docs/orm/prisma-schema/data-model/multi-schema)
 - [Prisma: Unsupported database features and custom migrations](https://docs.prisma.io/docs/orm/prisma-migrate/workflows/unsupported-database-features)
+
+### Sourcing preparation cost policy (A5-14)
+
+Revision `20260909170000` preserves the runtime floor `20260907221500` and the
+existing protected preparation signature. It projects a per-candidate scoring
+reservation only when the stored cost policy and its exact schema/provider/model
+prompt are both active. The application multiplies it by the requested batch
+size using safe integer arithmetic; the dialog displays the same USD reservation.
+Missing/retired prompts remain unavailable. No prompt or provider is activated by
+this migration. The worker still rechecks the pinned policy before admission.
+
+The revision also corrects `private.sourcing_snapshot_field_rows`: a JSON `null`
+truncation marker becomes SQL NULL, while an actual truncation object is retained.
+This keeps the database scoring-manifest backstop consistent with the typed
+snapshot and domain input builder; no provenance check is relaxed.
+
+The A5-14 deferred import link check reads the final stored import and reciprocal
+Run under a security-definer function. This permits the protected command's
+atomic insert-then-link sequence while continuing to refuse a missing or wrong
+link at commit. It does not trust the insert trigger's earlier `NEW` snapshot.
+The scoring manifest accepts long text only as the exact first 2,000 Unicode
+code points produced by the domain; no arbitrary truncated prefix is accepted.

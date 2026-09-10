@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { buildSourcingEvaluationInput } from "@provena/domain";
 
 import {
   buildSuppliedCandidateImportProfile,
@@ -40,6 +41,69 @@ describe("candidate import application boundary", () => {
       },
       providerPersonId: { availability: "not_requested", value: null },
     });
+  });
+
+  it("feeds supplied import evidence through the same closed scoring projection", () => {
+    const profile = buildSuppliedCandidateImportProfile(row);
+    if (profile === null) throw new Error("fixture failed");
+    expect(
+      profile.currentEmployment.every((item) => item.scope === "current"),
+    ).toBe(true);
+    expect(profile.pastEmployment.every((item) => item.scope === "past")).toBe(
+      true,
+    );
+    const built = buildSourcingEvaluationInput(
+      {
+        ...profile,
+        currentEmployment: profile.currentEmployment.map((item) => ({
+          ...item,
+          scope: "current" as const,
+        })),
+        pastEmployment: profile.pastEmployment.map((item) => ({
+          ...item,
+          scope: "past" as const,
+        })),
+      },
+      {
+        schemaVersion: 1,
+        items: [
+          {
+            id: "professional_evidence",
+            ordinal: 0,
+            effect: "positive",
+            magnitude: 3,
+            weightLabel: "high",
+            hardConstraintFilterIds: [],
+            label: "Professional evidence",
+            description: "Evidence of relevant professional work.",
+          },
+        ],
+      },
+      { promptUtf8ByteCount: 100, manifestUtf8ByteCount: 100 },
+    );
+    expect(built.ok).toBe(true);
+    if (!built.ok) throw new Error("Supplied import must be scoreable");
+    expect(built.value.input.professionalEvidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fieldId: "basic_profile.skills",
+          availability: "not_requested",
+          valueJson: null,
+        }),
+        expect.objectContaining({
+          fieldId: "basic_profile.honors",
+          availability: "not_requested",
+          valueJson: null,
+        }),
+        expect.objectContaining({
+          fieldId: "basic_profile.certifications",
+          availability: "not_requested",
+          valueJson: null,
+        }),
+      ]),
+    );
+    expect(built.value.canonicalJson).not.toContain(row.fullName);
+    expect(built.value.canonicalJson).not.toContain(row.linkedInUrl);
   });
 
   it("never creates fallback evidence for a URL alone", () => {

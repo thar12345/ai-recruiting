@@ -156,7 +156,7 @@ describe("loadSourcingRunPanelData", () => {
         executionPolicy: {
           outcome: "available",
           scoringCostPolicyId: "a5-test",
-          scoringMaximumMilliCredits: 0,
+          scoringReservationMilliUsdPerCandidate: 176,
         },
         feedbackReadiness: { outcome: "first_crust_run" },
         indexedValueChecks: [],

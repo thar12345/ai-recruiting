@@ -451,7 +451,7 @@ async function createFixture(owner: Client, ids: Fixture): Promise<void> {
            indexed_value_checks_checksum,scoring_cost_policy_id,
            scoring_maximum_milli_credits,initial_search_credit_ceiling_milli,
            authorized_search_credit_ceiling_milli,automatic_replacement_requests,
-           member_replacement_requests_maximum,work_generation
+           member_replacement_requests_maximum,work_generation,authorized_scoring_ceiling_milli_usd
          ) values(
            $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
            repeat('a',64),repeat('b',64),0,$8::uuid,$9::uuid,repeat('c',64),0,
@@ -461,7 +461,7 @@ async function createFixture(owner: Client, ids: Fixture): Promise<void> {
            'crust-person-search-2025-11-01.strategy-filters-v2',
            repeat('e',64),repeat('f',64),repeat('1',64),repeat('2',64),0,5000,
            100,1,'{}',repeat('3',64),'{}',repeat('4',64),'[]',repeat('5',64),
-           'a507-scoring-v1',100000,1000,1000,0,1,1
+           'openai-gpt-5.6-terra-2026-09-09-v1',17600,1000,1000,0,1,1,17600
          )`,
         [
           run.jobId,
@@ -1069,7 +1069,7 @@ async function verifyOverrideContinuationRace(
     ],
   );
   assert.deepEqual(evidence.rows[0], {
-    allowance: "1000",
+    allowance: "176",
     candidacy_count: "1",
     continuation_count: "1",
     eligibility: "eligible",

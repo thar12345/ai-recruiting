@@ -72,7 +72,7 @@ describe("SourcingBoundary", () => {
     },
     {
       description:
-        "The Strategy workspace and future result preview are unaffected.",
+        "The Strategy workspace and sourcing results load independently.",
       kind: "run" as const,
       retry: "Try again",
       title: "Sourcing runs couldn't be loaded",
