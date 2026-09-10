@@ -75,6 +75,12 @@ declare settled record; transition_row app.enrollment_control_transitions%rowtyp
   enrollment_row app.sequence_enrollments%rowtype; next_generation bigint;
   compensating_id uuid;
 begin
+  select * into transition_row from app.enrollment_control_transitions
+    where id=p_transition_id;
+  if transition_row.id is not null then
+    perform 1 from app.provider_campaigns
+      where id=transition_row.provider_campaign_id for no key update;
+  end if;
   select * into settled from private.record_enrollment_control_readback_pre_m13(
     p_transition_id,p_claim_token,p_control_generation,p_scoped_readback,p_expected_kind);
   if settled.outcome in ('resumed','stale_generation') then
@@ -124,6 +130,12 @@ returns text language plpgsql volatile security definer set search_path = '' as 
 declare result_value text; transition_row app.enrollment_control_transitions%rowtype;
   enrollment_row app.sequence_enrollments%rowtype;
 begin
+  select * into transition_row from app.enrollment_control_transitions
+    where id=p_transition_id;
+  if transition_row.id is not null then
+    perform 1 from app.provider_campaigns
+      where id=transition_row.provider_campaign_id for no key update;
+  end if;
   result_value:=private.record_enrollment_control_failure_pre_m13(
     p_transition_id,p_claim_token,p_error_code,p_permanent);
   if result_value='operator_required' then
@@ -1095,8 +1107,15 @@ begin
     or not private.inbox_warmup_is_ready(inbox_row.warmup_started_at,
       inbox_row.warmup_health_score,policy_row.minimum_warmup_hours,
       policy_row.minimum_health_score,pg_catalog.transaction_timestamp())
-    or provider_row.id is null or provider_row.desired_state<>'active'
-    or provider_row.observed_state<>'active' then
+    or provider_row.id is null or provider_row.launch_state<>'live'
+    or provider_row.desired_state<>'active' or provider_row.observed_state<>'active'
+    or not exists(select 1 from app.provider_connections connection
+      where connection.id=provider_row.provider_connection_id
+        and connection.provider='instantly' and connection.scope_type='global'
+        and connection.scope_key='global' and connection.company_id is null
+        and connection.status='connected' and connection.connected_at is not null
+        and connection.last_health_check_at is not null
+        and connection.last_error_code is null and connection.revoked_at is null) then
     return pg_catalog.jsonb_build_object('outcome','mailbox_not_releasable');
   end if;
   if exists(select 1 from app.enrollment_control_transitions where

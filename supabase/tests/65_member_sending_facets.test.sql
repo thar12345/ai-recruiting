@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(109);
+select plan(113);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -692,10 +692,28 @@ insert into app.enrollment_holds(sequence_enrollment_id,company_id,
   campaign_membership_id,cause,applied_by_actor_kind)
 values(pg_temp.m13(264),pg_temp.m13(121),pg_temp.m13(254),
   'replied_on_other_role','system');
+update app.provider_campaigns set launch_state='queued' where id=pg_temp.m13(192);
+set local role provena_web;
+insert into m13_results values('other-role-not-live',private.resume_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(311)));
+reset role; set local role provena_migrator;
+update app.provider_campaigns set launch_state='live' where id=pg_temp.m13(192);
+update app.provider_connections set status='disconnected',revoked_at=now(),
+  last_error_code='provider_unauthorized' where id=pg_temp.m13(141);
+set local role provena_web;
+insert into m13_results values('other-role-provider-revoked',private.resume_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(312)));
+reset role; set local role provena_migrator;
+update app.provider_connections set status='connected',revoked_at=null,
+  last_error_code=null,last_health_check_at=now() where id=pg_temp.m13(141);
 set local role provena_web;
 insert into m13_results values('other-role-resume',private.resume_enrollment(
   pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(264),pg_temp.m13(307)));
 reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='other-role-not-live'),
+  'mailbox_not_releasable','Resume refuses a provider campaign not confirmed live');
+select is((select value->>'outcome' from m13_results where name='other-role-provider-revoked'),
+  'mailbox_not_releasable','Resume refuses a revoked or disconnected global provider');
 select is((select value->>'outcome' from m13_results where name='other-role-resume'),
   'resume_requested','Resume positively supports replied_on_other_role');
 select is((select cause from app.enrollment_control_transitions
@@ -733,6 +751,31 @@ select is((select count(*)::integer from app.enrollment_control_transitions
   where sequence_enrollment_id=pg_temp.m13(264) and kind='resume'
     and cause='replied_on_other_role'),2,
   'failure and retry remain distinct immutable Resume generations');
+set local role provena_worker;
+insert into m13_results select 'other-role-retry-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_enrollment_control_request(
+  ((select value->>'transitionId' from m13_results where name='other-role-retry')::uuid),
+  'm13-other-role-retry',pg_temp.m13(409),pg_temp.m13(410),120) claimed;
+insert into m13_results values('other-role-retry-dispatched',pg_catalog.jsonb_build_object(
+  'outcome',private.mark_enrollment_control_request_dispatched(
+    ((select value->>'transitionId' from m13_results where name='other-role-retry')::uuid),
+    pg_temp.m13(409))));
+insert into m13_results select 'other-role-retry-readback',pg_catalog.to_jsonb(readback)
+from private.record_enrollment_resumed(
+  ((select value->>'transitionId' from m13_results where name='other-role-retry')::uuid),
+  pg_temp.m13(409),2,pg_catalog.jsonb_build_object(
+    'providerCampaignId',pg_temp.m13(192),'scope','lead',
+    'observedAt',pg_catalog.clock_timestamp()+interval '1 second',
+    'leadState','active','leadInterestStatus',null)) readback;
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results
+  where name='other-role-retry-readback'),'resumed',
+  'provider-confirmed positive Resume settles through exact lead readback');
+select ok((select status='active' and resumed_at is not null
+    from app.sequence_enrollments where id=pg_temp.m13(264))
+  and not exists(select 1 from app.enrollment_holds
+    where sequence_enrollment_id=pg_temp.m13(264) and cleared_at is null),
+  'confirmed Resume activates the enrollment and leaves no causal hold');
 
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
   (pg_temp.m13(132),pg_temp.m13(121),'Senior SDR','active','UTC',pg_temp.m13(111));

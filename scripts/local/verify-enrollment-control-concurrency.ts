@@ -105,6 +105,7 @@ function client(port: number, applicationName: string): Client {
     connectionString: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres`,
     connectionTimeoutMillis: 10_000,
     query_timeout: 10_000,
+    options: "-c statement_timeout=10s",
   });
 }
 
@@ -141,8 +142,9 @@ async function seed(owner: Client, ids: Ids): Promise<void> {
   );
   await owner.query(
     `insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,
-      status,config_json,capabilities_json,connected_at,created_by_member_id)
-     values($1,'instantly','global','global','M11 isolated','connected','{}','{}',now(),$2)
+      status,config_json,capabilities_json,connected_at,last_health_check_at,
+      created_by_member_id)
+     values($1,'instantly','global','global','M11 isolated','connected','{}','{}',now(),now(),$2)
      on conflict(provider,scope_type,scope_key) do nothing`,
     [ids.connection, ids.member],
   );
@@ -677,6 +679,15 @@ async function main(): Promise<void> {
   const clients = [owner, webA, webB, workerA, workerB];
   try {
     await Promise.all(clients.map((target) => target.connect()));
+    const deadlockBound = await owner.query<{ milliseconds: number }>(
+      `select setting::integer milliseconds from pg_settings
+       where name='deadlock_timeout'`,
+    );
+    assert.ok(
+      (deadlockBound.rows[0]?.milliseconds ?? Number.POSITIVE_INFINITY) <=
+        1_000,
+      "local deadlock_timeout must detect a lock cycle within one second",
+    );
     const existingConnection = await owner.query<{ id: string }>(
       "select id from app.provider_connections where provider='instantly' and scope_type='global' and scope_key='global'",
     );
@@ -769,36 +780,35 @@ async function main(): Promise<void> {
       ).rows[0]?.result,
       "dispatched",
     );
-    const healthAfterResume = await workerB.query<{ outcome: string }>(
-      `select private.evaluate_mailbox_health($1,clock_timestamp())->>'outcome' outcome`,
-      [ids.inboxB],
+    // Reproduce the former deadlock edge with genuinely overlapping sessions.
+    // The evaluator owns the provider parent. Readback must wait on that parent
+    // before it can lock the enrollment child, leaving the evaluator free to
+    // record owed safety work and commit without forming a lock cycle.
+    await owner.query("begin");
+    await owner.query(
+      "select 1 from app.provider_campaigns where id=$1 for update",
+      [ids.providerB],
     );
-    assert.equal(healthAfterResume.rows[0]?.outcome, "halted");
-    const owed = await one<{
-      status: string;
-      owed: boolean;
-      open_resume: string;
-    }>(
-      owner,
-      `select enrollment.status::text status,
-       enrollment.mailbox_health_stop_owed_at is not null owed,
-       count(transition.id) filter(where transition.kind='resume'
-         and transition.state not in ('done','failed','superseded'))::text open_resume
-       from app.sequence_enrollments enrollment
-       left join app.enrollment_control_transitions transition
-         on transition.sequence_enrollment_id=enrollment.id
-       where enrollment.id=$1 group by enrollment.id`,
-      [healthEnrollment],
-    );
-    assert.equal(owed?.status, "paused");
-    assert.equal(owed?.owed, true);
-    assert.equal(owed?.open_resume, "1");
-    const compensated = await workerA.query<{ outcome: string }>(
+    await workerA.query("begin");
+    const concurrentReadback = workerA.query<{ outcome: string }>(
       `select outcome from private.record_enrollment_resumed($1,$2,1,
        jsonb_build_object('providerCampaignId',$3::uuid,'scope','lead',
        'observedAt',clock_timestamp(),'leadState','active','leadInterestStatus',null))`,
       [healthTransition, healthOwnerToken, ids.providerB],
     );
+    const blockedReadback = expectBlocked(
+      concurrentReadback,
+      "provider-first health/readback ordering",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const healthAfterResume = await owner.query<{ outcome: string }>(
+      `select private.evaluate_mailbox_health($1,clock_timestamp())->>'outcome' outcome`,
+      [ids.inboxB],
+    );
+    assert.equal(healthAfterResume.rows[0]?.outcome, "halted");
+    await owner.query("commit");
+    const compensated = await blockedReadback;
+    await workerA.query("commit");
     assert.ok(
       ["resumed", "stale_generation"].includes(
         compensated.rows[0]?.outcome ?? "",
