@@ -1023,6 +1023,15 @@ content and previously pinned work remain immutable. Verify
 `private.sourcing_scoring_policy_is_ready` before requesting another Search.
 Retired work cannot silently switch prompts or gain another paid attempt.
 
+Migration `20260910205356` preserves acknowledged scoring deliveries while they
+queue behind the two-per-Role limit. Their frozen watchdog allowance covers one
+claim lease per registered candidate over those two slots, plus the normal
+recovery interval. Unacknowledged handoffs and expired admitted calls retain
+their existing recovery rules. This migration does not rewrite failed delivery
+history. Retry missing prices failed admitted attempts; a delivery that exhausted
+recovery before admission has no paid attempt to replace. Close that Run with
+its retained results, review its completion, then request a new Run.
+
 Migrations `20260910202116` and `20260910202602` let feedback review use the exact immutable terminal
 completion of a completed, failed or cancelled Run. Cancellation no longer
 strands a Role behind “awaiting completion.” The active-Member review request

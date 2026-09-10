@@ -100,6 +100,13 @@ only; its sensitive step re-enters the A5-08 admission fence, so a duplicate,
 retry or lost acknowledgement cannot buy another model call. Each child path
 reconciles its Run after a controlled settlement or failure.
 
+An acknowledged, not-yet-claimed delivery receives a frozen queue allowance:
+the cohort's registered work count divided by the two Role slots, rounded up,
+times the stored claim lease, plus the normal recovery interval. This prevents
+the watchdog from replacing healthy queued deliveries while earlier candidates
+are scoring. A replay cannot extend the allowance. Unacknowledged handoffs keep
+the short recovery interval, and admitted calls keep their exact claim lease.
+
 `recover-a5-sourcing-v1` runs every two minutes with concurrency one. Each pass
 examines at most one hundred Run/work rows and resumes only persisted receipt,
 surface, unacknowledged-delivery, expired-claim and reconciliation evidence.
