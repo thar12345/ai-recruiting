@@ -1,15 +1,15 @@
 # Publish delivery plan
 
-| Field                    | Value                                                                                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Status                   | `Active` — PUB-01–11 are present in the exact integrated candidate; PUB-12 local proof is implemented and awaiting review            |
-| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                  |
-| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json) |
-| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                      |
-| Target branch            | `main` after recorded predecessors; historical proposed branches below are not current execution evidence                            |
-| Verified repository base | PUB-12 evidence base `931947c018f27f0d46ed9e5c4a2d18d731db603b`; composed onto SND-17/SND-19 base `19dfd6a8`                         |
-| Last verified            | `2026-09-10`; provider-free acceptance completed at the evidence base and non-database composition checks completed after SND-17/19  |
-| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                     |
+| Field                    | Value                                                                                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active` — PUB-01–12 provider-free implementation and review are complete in the local integrated candidate; external gates remain                        |
+| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                                       |
+| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json)                      |
+| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                                           |
+| Target branch            | `main` after recorded predecessors; historical proposed branches below are not current execution evidence                                                 |
+| Verified repository base | Current `origin/main` `1998700e`; local Publish/SND-17–19 candidate parent `b03dcd0d92ad46ba64b49d6511f46dac4c05a03c`                                     |
+| Last verified            | `2026-09-10`; provider-free implementation, independent review and persisted route/browser acceptance completed; exact-head rerun follows this checkpoint |
+| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                                          |
 
 The user approved the reviewed Publish 4, Contact Enrichment 4 and Sending 4.1
 architectures as the implementation-planning baseline. The S2 amendment is
@@ -852,12 +852,12 @@ logins; use the QA runbook's full setup/health path. On a runtime without proven
 local Docker support, record the blocker and obtain attributable CI evidence;
 never substitute a hosted database or bypass topology/guard checks.
 
-| Scope                                       | Evidence status                                                                                                                                                                                                | Owner / location                                                   |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Current-state verification                  | Exact integrated base `931947c018f27f0d46ed9e5c4a2d18d731db603b` inspected and exercised locally on 2026-09-10; provider-free database, workflow, backup and browser evidence is indexed separately            | Publish owner; [PUB-12 evidence](./pub12-evidence.md)              |
-| Plan formatting, whitespace and local links | Passed on 2026-09-06: installed Prettier, whitespace check, 13 local links and twelve consecutive ticket headings/required fields                                                                              | Publish owner; no implementation acceptance implied                |
-| PUB phase acceptance                        | The exact integrated candidate includes PUB-01–11 and their correction frontier. PUB-12 local automated proof is implemented; independent computer-use, review, CI and root operational acceptance remain open | [PUB-12 evidence](./pub12-evidence.md) and shared execution ledger |
-| External provider/upstream/drawer gates     | Not exercised by this planning task                                                                                                                                                                            | Named owner in execution-state                                     |
+| Scope                                       | Evidence status                                                                                                                                                                                                          | Owner / location                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Current-state verification                  | Current main `1998700e` and local candidate parent `b03dcd0d` inspected on 2026-09-10; provider-free database, workflow, backup and persisted route/browser evidence is indexed separately                               | Publish owner; [PUB-12 evidence](./pub12-evidence.md)              |
+| Plan formatting, whitespace and local links | Passed on 2026-09-06: installed Prettier, whitespace check, 13 local links and twelve consecutive ticket headings/required fields                                                                                        | Publish owner; no implementation acceptance implied                |
+| PUB phase acceptance                        | The integrated candidate includes PUB-01–12 and accepted corrections. Provider-free recovery plus persisted route/action/browser acceptance are complete locally; final exact-head automation is rerun after composition | [PUB-12 evidence](./pub12-evidence.md) and shared execution ledger |
+| External provider/upstream/drawer gates     | CE-GATE/provider release, upstream production candidates, Owner-A archive behavior, durable Triage and root hosted rollout remain explicitly unexercised                                                                 | Named owners in execution-state                                    |
 
 Before compaction, handoff, interruption or phase exit, update the canonical
 execution-state record with:
@@ -890,12 +890,12 @@ conversation was compacted.
 
 ## Progress and completion
 
-| Date       | Change                                                                                                                                                                                                                                                                                           | Next action                                                                                                   |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| 2026-09-06 | Drafted and document-checked twelve Publish delivery phases; preserved serial M1/M2/M3/M6 ownership and consumer-gated public exposure after main integration                                                                                                                                    | Drafting-stage next action: reconcile Linear IDs and integrated review; implementation unstarted.             |
-| 2026-09-10 | Implemented PUB-11 on `feat/pub11-sending-member-binding` from accepted SND16 `58c96eb`: strict same-snapshot facet binding, truthful states/action matrix, and provider-free production-route acceptance at 320px/200%                                                                          | Independent review and integration; PUB-12 still owns the combined release proof.                             |
-| 2026-09-10 | Implemented PUB-12's remaining provider-free recovery proof from exact integrated base `931947c0`: actual stale-generation Retry lineage, genuine committed-but-unanswered export recovery, immutable bytes/history, predecessor pgTAP/runtime/backup and focused browser accessibility evidence | Independent review, pinned-runtime CI, fresh computer-use walkthrough and root operational acceptance remain. |
-| 2026-09-10 | Composed the exact PUB-12 delta onto SND-17/SND-19 base `19dfd6a8`; retained SND-17's `073000` migration head/web floor and reran targeted non-database checks                                                                                                                                   | Re-run the database evidence after serialized fan-in; no database lease was used for composition.             |
+| Date       | Change                                                                                                                                                                                                                                                                                           | Next action                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-06 | Drafted and document-checked twelve Publish delivery phases; preserved serial M1/M2/M3/M6 ownership and consumer-gated public exposure after main integration                                                                                                                                    | Drafting-stage next action: reconcile Linear IDs and integrated review; implementation unstarted.                               |
+| 2026-09-10 | Implemented PUB-11 on `feat/pub11-sending-member-binding` from accepted SND16 `58c96eb`: strict same-snapshot facet binding, truthful states/action matrix, and provider-free production-route acceptance at 320px/200%                                                                          | Independent review and integration; PUB-12 still owns the combined release proof.                                               |
+| 2026-09-10 | Implemented PUB-12's remaining provider-free recovery proof from exact integrated base `931947c0`: actual stale-generation Retry lineage, genuine committed-but-unanswered export recovery, immutable bytes/history, predecessor pgTAP/runtime/backup and focused browser accessibility evidence | Independent review accepted the composed local candidate; external rollout gates remain separately owned.                       |
+| 2026-09-10 | Composed PUB-12 with SND-17–19, SND-18 health, the persisted production-route browser case and current main in local candidate parent `b03dcd0d`; retained migrations through `074000` and default-off release behavior                                                                          | Run the serialized exact-head provider-free gate matrix; do not infer CE-GATE, Triage, Owner-A archive or hosted authorization. |
 
 Integrated review is complete and the finalized Linear issues are indexed below.
 Record executable bases, owners and resource leases before assigning each phase.
@@ -907,11 +907,12 @@ link the successor; do not retain this as a competing architecture authority.
 ## Linear ticket index
 
 Finalized issue links come from the [shared Linear map](../outreach/linear-map.json).
-The exact `931947c0` candidate contains PUB-01–11, including M9.C4, exact export
-lineage and PUB-11's accepted corrections. PUB-12's local automated proof is
-implemented on an unpushed branch; independent review, CI, computer-use and root
-operational acceptance remain open. The ticket index does not prove merge,
-deployment or provider activation.
+The current local integrated candidate contains PUB-01–12, including M9.C4,
+exact export lineage and PUB-11's accepted corrections. Its provider-free
+implementation and independent review are complete; the final exact-head gate
+matrix is recorded separately from CE-GATE/provider release, upstream candidate
+production, Owner-A archive behavior, durable Triage and hosted rollout. The
+ticket index does not prove merge, deployment or provider activation.
 
 | Stable key | Linear issue                                                                                                             | Phase title                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |

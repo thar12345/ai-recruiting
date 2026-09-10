@@ -1,15 +1,15 @@
 # Sending implementation plan
 
-| Field                    | Value                                                                                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Status                   | `Active` — implementation is tracked in the shared ledger; M9.C3/M10/M11 remain pending integration                                  |
-| Owner                    | Tharsihan (Engineer B); execution lead assigns one writer per ticket                                                                 |
-| Tracking                 | [Outreach — Sending](https://linear.app/provena-os/project/outreach-sending-524fd0686679); [ticket map](../outreach/linear-map.json) |
-| Target                   | V1 stored, recoverable sending and truthful Outreach/Settings controls                                                               |
-| Target branch            | `main` after recorded predecessor merges; a stack uses an explicitly recorded assignment base                                        |
-| Verified repository base | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                              |
-| Last verified            | `2026-09-08`; correction ownership, M10/M11 admission and compatibility floors reconciled                                            |
-| Review cadence           | Before ticket assignment, after a material base change, at each migration handoff and release gate                                   |
+| Field                    | Value                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active` — SND-01–19 are composed in the local candidate; SND-20 capability/release authority remains external                        |
+| Owner                    | Tharsihan (Engineer B); execution lead assigns one writer per ticket                                                                  |
+| Tracking                 | [Outreach — Sending](https://linear.app/provena-os/project/outreach-sending-524fd0686679); [ticket map](../outreach/linear-map.json)  |
+| Target                   | V1 stored, recoverable sending and truthful Outreach/Settings controls                                                                |
+| Target branch            | `main` after recorded predecessor merges; a stack uses an explicitly recorded assignment base                                         |
+| Verified repository base | Current `origin/main` `1998700e`; local SND-01–19 candidate parent `b03dcd0d92ad46ba64b49d6511f46dac4c05a03c`                         |
+| Last verified            | `2026-09-10`; independent review accepted the provider-free candidate; exact-head final gates run after this documentation checkpoint |
+| Review cadence           | Before ticket assignment, after a material base change, at each migration handoff and release gate                                    |
 
 ## Outcome and authority
 
@@ -767,7 +767,7 @@ QA with race, failure, accessibility and recovery evidence attached to the stack
 **Base branch/PR:** I containing SND-01–18. **Depends on:** Sibling integration including PUB-11 and SEQ-DIFF;
 OWNER-A-ARCHIVE/B-A1 contracts where applicable. **Tracking:** See the shared Linear ticket map.
 
-**Integrated foundation progress (2026-09-10):** The production Roles-home
+**Integrated foundation result (2026-09-10):** The production Roles-home
 composition now obtains Contacted/In-sequence through the reviewed M13
 `private.load_role_contact_counts` adapter, with activity failure isolated from
 the A-owned dashboard read. `pnpm check:foundation` and Database CI now name the
@@ -776,10 +776,12 @@ worker-foundation executor already runs the synchronized sequence-release suite,
 including both orderings of contact invalidation versus release. Launch recovery
 remains a separate destructive lane against an explicitly disposable alternate
 local database; its guard correctly rejects the canonical `54322` database. The
-nearby repository test is labelled as a mock-only projection seam; it is not
-full-stack SND-19 evidence. The remaining integrated journey, launch-recovery
-execution, external OWNER-A-ARCHIVE evidence, browser/accessibility proof and
-release gates stay open.
+nearby repository test is labelled as a mock-only projection seam. The composed
+provider-free runtime now adds the actual-PostgreSQL production-port journey
+described below, while the launch-recovery executor remains its own destructive
+lane. External OWNER-A-ARCHIVE behavior, CE-GATE capability proof, SND-20 release
+authority and Triage readiness remain open; local evidence does not substitute
+for any of them.
 
 **Production-route browser increment (2026-09-10):** Provider-free Chromium now
 drives the persisted Outreach route through real protected per-Member Stop and
@@ -787,8 +789,9 @@ Resume Server Actions and verifies the resulting durable control intent. The
 same narrow, reduced-motion case proves a persisted reply has no invented Triage
 link, and a real mailbox-health halt renders Sending progress with its polite
 live status while the default-off Resume-sends control remains focusable and
-truthfully unavailable. Axe passes at 320px. This is bounded route/action proof,
-not the still-open complete SND-19 journey or authority to activate sending.
+truthfully unavailable. Axe passes at 320px. Together with the checked-boundary
+journey below, this closes the locally feasible SND-19 route/action proof. It
+does not authorize provider activation, release, real sends or candidate use.
 **Owned paths:** Shared QA scenario contributions under lead lease, cross-project
 synthetic fixtures and regression tests, current-behavior documentation updates.
 
