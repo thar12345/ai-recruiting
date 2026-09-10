@@ -11,6 +11,12 @@ export type SendingHistoryResourceClaim = Readonly<{
   cursor: string | null;
   cursorId: string;
   kind: SendingHistoryResourceKind;
+  previousCursors: readonly string[];
+  providerCampaignId: string;
+  providerConnectionId: string;
+  mailboxEmail: string;
+  /** Frozen resource inception or committed-watermark overlap for this scan. */
+  scanLowerBound: Date;
   /** Frozen when a scan starts and retained until every page is committed. */
   scanUpperBound: Date;
   watermarkAt: Date | null;
@@ -42,6 +48,7 @@ export interface SendingHistoryCursorStore {
       kinds: readonly SendingHistoryResourceKind[];
       leaseSeconds: number;
       now: Date;
+      overlapMs: number;
       workerId: string;
     }>,
   ): Promise<SendingHistoryResourceClaim | null>;
@@ -53,6 +60,7 @@ export interface SendingHistoryCursorStore {
       now: Date;
       progress: Readonly<{
         cursor: string | null;
+        scanLowerBound: Date | null;
         scanUpperBound: Date | null;
         watermarkAt: Date | null;
       }> | null;
@@ -72,6 +80,7 @@ export interface SendingHistoryPageProcessor {
   processPage(
     claim: SendingHistoryResourceClaim,
     request: Readonly<{
+      deadlineAt: Date;
       overlapFrom: Date;
       pageSize: number;
       now: Date;
@@ -110,6 +119,8 @@ const emptySummary: ReconcileSendingHistorySummary = Object.freeze({
   resourcesClaimed: 0,
 });
 
+export const sendingHistoryMaximumPageSize = 100;
+
 function validateOptions(options: ReconcileSendingHistoryOptions): void {
   for (const [name, value] of [
     ["deadlineMs", options.deadlineMs],
@@ -121,6 +132,9 @@ function validateOptions(options: ReconcileSendingHistoryOptions): void {
     if (!Number.isInteger(value) || value < 1) {
       throw new Error(`sending_history_invalid_${name}`);
     }
+  }
+  if (options.pageSize > sendingHistoryMaximumPageSize) {
+    throw new Error("sending_history_invalid_pageSize");
   }
 }
 
@@ -145,6 +159,7 @@ export async function reconcileSendingHistory(
   validateOptions(options);
   if (ports.processors === null) return emptySummary;
   const startedAt = options.now().valueOf();
+  const deadlineAt = new Date(startedAt + options.deadlineMs);
   const expired = () =>
     options.now().valueOf() - startedAt >= options.deadlineMs;
   let summary = emptySummary;
@@ -157,6 +172,7 @@ export async function reconcileSendingHistory(
       kinds: sendingHistoryResourceKinds,
       leaseSeconds: options.leaseSeconds,
       now: claimedAt,
+      overlapMs: options.overlapMs,
       workerId: options.workerId,
     });
     if (claim === null) break;
@@ -170,10 +186,9 @@ export async function reconcileSendingHistory(
     let page: SendingHistoryPageResult;
     try {
       page = await ports.processors[claim.kind].processPage(claim, {
+        deadlineAt,
         now: claimedAt,
-        overlapFrom: new Date(
-          (claim.watermarkAt ?? claimedAt).valueOf() - options.overlapMs,
-        ),
+        overlapFrom: claim.scanLowerBound,
         pageSize: options.pageSize,
       });
     } catch {
@@ -201,6 +216,8 @@ export async function reconcileSendingHistory(
         page.outcome === "committed"
           ? {
               cursor: page.pagination === "more" ? page.nextCursor : null,
+              scanLowerBound:
+                page.pagination === "more" ? claim.scanLowerBound : null,
               scanUpperBound:
                 page.pagination === "more" ? claim.scanUpperBound : null,
               // A high watermark certifies complete coverage through a point.

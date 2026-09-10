@@ -431,7 +431,9 @@ worker/recovery boundary is in
 `reconcile-sending-v1` is separately registered on its five-minute/event
 schedule, but remains deliberately inert: its cursor store is the unavailable
 sentinel and its provider processors are null until the remaining SND-15
-repository and history slices land, so it claims no work and calls no provider.
+repository and attribution slices land, so it claims no work and calls no
+provider. The checked partial composition projects only bounded mail reads and
+webhook list/read; it exposes no subscription mutation.
 
 ### Roles home and the Role overview
 

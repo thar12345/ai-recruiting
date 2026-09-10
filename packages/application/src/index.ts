@@ -495,6 +495,7 @@ export {
 } from "./outreach-ports.ts";
 export {
   reconcileSendingHistory,
+  sendingHistoryMaximumPageSize,
   sendingHistoryResourceKinds,
   unavailableSendingHistoryCursorStore,
   type ReconcileSendingHistoryOptions,
@@ -505,6 +506,16 @@ export {
   type SendingHistoryResourceClaim,
   type SendingHistoryResourceKind,
 } from "./sending/reconcile-history.ts";
+export {
+  createSendingMailHistoryPageProcessor,
+  inspectSendingWebhookSubscription,
+  type SendingMailHistoryProvider,
+  type SendingMailHistoryStore,
+  type SendingWebhookSubscriptionInspection,
+  type SendingWebhookSubscriptionProvider,
+  type SendingWebhookSubscriptionRecord,
+  type SendingWebhookSubscriptionStore,
+} from "./sending/provider-history.ts";
 export {
   describeSendingInfrastructureCall,
   sendingInfrastructureCallNames,

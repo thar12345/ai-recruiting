@@ -315,7 +315,11 @@ row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
 The separately registered `reconcile-sending-v1` wakes every five minutes and
 on `provena/sending.reconcile.requested.v1`, but its current production
 composition is deliberately inert: the cursor repository and inbound/outbound
-history processors have not landed, so it claims no work and calls no provider.
+attribution persistence have not landed, so it claims no work and calls no
+provider. Concrete bounded inbound/outbound page processors and a read-only
+subscription inspector are checked but not wired into that production route;
+subscription creation, recreation and resume remain unavailable without their
+durable effect ownership.
 The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or

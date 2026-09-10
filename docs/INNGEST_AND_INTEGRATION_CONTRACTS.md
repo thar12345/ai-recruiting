@@ -6,8 +6,10 @@
 
 `reconcile-sending-v1` is registered on its five-minute/event schedule but is
 deliberately composed with an unavailable cursor store and no provider
-processors until SND-15's protected repository and concrete history processors
-land. It currently claims no work and makes no provider call.
+processors until SND-15's protected repository and attribution persistence land.
+Concrete bounded mail-page processors and read-only subscription inspection are
+checked but not wired into the route. It currently claims no work and makes no
+provider call.
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
@@ -603,6 +605,19 @@ and is also unused by production. No provider credential, runtime gate, or
 hosted activation accompanies this checked contract. Synthetic tests prove request/response
 handling; physical pacing, continuation, complaint and full-history capabilities
 still require the separately authorized proof worksheet.
+
+SND-15's checked mail-history processor passes each durable claim's campaign,
+mailbox, opaque cursor history, overlap and frozen upper bound to those reviewed
+mail-page methods. It rejects cross-scope rows and cursor cycles, and certifies a
+watermark only after an injected store atomically commits an exhausted page.
+The partial workflows composition returns null without both a provider key and
+that store, exposes only inbound/outbound mail reads plus webhook list/read, and
+is not consumed by the production route. Subscription inspection exhausts a
+bounded workspace list before adopting one exact all-events URL; duplicates,
+missing stored IDs, disabled/unknown status and first creation are explicit
+operator/effect-required results. It never creates, recreates, resumes or updates
+a subscription because those mutations do not yet have their durable effect
+repository.
 
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |

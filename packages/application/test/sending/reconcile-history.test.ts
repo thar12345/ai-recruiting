@@ -16,6 +16,11 @@ function claim(
     cursor,
     cursorId,
     kind,
+    mailboxEmail: "sender@example.invalid",
+    previousCursors: cursor === null ? [] : ["earlier-page"],
+    providerCampaignId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    providerConnectionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    scanLowerBound: new Date("2026-09-09T10:45:00.000Z"),
     scanUpperBound: new Date("2026-09-09T12:00:00.000Z"),
     watermarkAt: new Date("2026-09-09T11:00:00.000Z"),
   };
@@ -108,6 +113,7 @@ describe("reconcileSendingHistory", () => {
         errorCode: null,
         progress: {
           cursor: "page-2",
+          scanLowerBound: new Date("2026-09-09T10:45:00.000Z"),
           scanUpperBound: new Date("2026-09-09T12:00:00.000Z"),
           watermarkAt: null,
         },
@@ -164,7 +170,7 @@ describe("reconcileSendingHistory", () => {
     );
   });
 
-  it("uses watermark overlap without replacing the durable cursor", async () => {
+  it("uses the durable scan lower bound without replacing the cursor", async () => {
     const target = harness(
       [claim("cursor-a", "attribution", "page-4")],
       async () => ({
@@ -181,9 +187,34 @@ describe("reconcileSendingHistory", () => {
     expect(target.processor.processPage).toHaveBeenCalledWith(
       expect.objectContaining({ cursor: "page-4" }),
       expect.objectContaining({
+        deadlineAt: new Date("2026-09-09T12:03:20.000Z"),
         overlapFrom: new Date("2026-09-09T10:45:00.000Z"),
       }),
     );
+    expect(target.store.claimNext).toHaveBeenCalledWith(
+      expect.objectContaining({ overlapMs: 15 * 60_000 }),
+    );
+  });
+
+  it("refuses a page size beyond the reviewed provider contract", async () => {
+    await expect(
+      reconcileSendingHistory(
+        {
+          processors: null,
+          store: { claimNext: vi.fn(), settle: vi.fn() },
+        },
+        {
+          deadlineMs: 200_000,
+          emailEndpointBudget: 20,
+          leaseSeconds: 120,
+          now: () => new Date("2026-09-09T12:00:00.000Z"),
+          overlapMs: 15 * 60_000,
+          pageSize: 101,
+          token: () => "token-1",
+          workerId: "reconcile-sending-v1",
+        },
+      ),
+    ).rejects.toThrow("sending_history_invalid_pageSize");
   });
 
   it("refuses a nonterminal page that has no continuation token", async () => {
