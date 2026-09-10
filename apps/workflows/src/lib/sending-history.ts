@@ -2,16 +2,21 @@ import "server-only";
 
 import {
   createSendingMailHistoryPageProcessor,
+  reduceInboundObservation,
+  type InboundObservationReducerPorts,
   type SendingHistoryPageProcessor,
+  type SendingInboundHistoryReducer,
   type SendingMailHistoryStore,
   type SendingWebhookDeliveryProvider,
   type SendingWebhookSubscriptionProvider,
 } from "@provena/application";
 import type { WorkflowsConfig } from "@provena/config/workflows";
+import { deriveInstantlyDeliveryKey } from "@provena/domain";
 import {
   createInstantlySendingCampaign,
   type InstantlyFetch,
 } from "@provena/integrations/outreach/instantly";
+import { normalizeReplyContent } from "@provena/integrations/outreach/reply-content";
 
 import { workflowsLogger } from "../observability";
 
@@ -24,6 +29,74 @@ export type SendingHistoryReadRuntime = Readonly<{
   subscriptionProvider: SendingWebhookSubscriptionProvider;
 }>;
 
+function stepOrdinal(value: string | null): number | null {
+  if (value === null || !/^\d{1,5}$/u.test(value)) return null;
+  const parsed = Number(value);
+  return parsed <= 10_000 ? parsed : null;
+}
+
+/** Map a polled Instantly email into the same reducer used by webhook intake. */
+export function createSendingInboundHistoryReducer(
+  ports: InboundObservationReducerPorts,
+): SendingInboundHistoryReducer {
+  return Object.freeze({
+    async reduce(
+      request: Parameters<SendingInboundHistoryReducer["reduce"]>[0],
+    ) {
+      const { claim, observation, observedAt } = request;
+      const occurredAt = new Date(observation.occurredAt);
+      const resourceCreatedAt = new Date(observation.createdAt);
+      const ordinal = stepOrdinal(observation.providerStep);
+      const reply = normalizeReplyContent(
+        observation.bodyText,
+        observation.bodyHtml,
+      );
+      return reduceInboundObservation(ports, {
+        correlationId: claim.cursorId,
+        deliveryId: null,
+        envelope: {
+          eventType: "reply_received",
+          leadEmail: observation.leadEmail,
+          mailboxAddress: observation.mailboxEmail,
+          occurredAt,
+          providerCampaignId: observation.campaignId,
+          providerEmailId: observation.externalMessageId,
+          providerThreadId: observation.externalConversationId,
+          provenaEnrollmentId: null,
+          replyHtml: observation.bodyHtml,
+          replySenderEmail: observation.fromEmail,
+          replySubject: observation.subject,
+          replyText: observation.bodyText,
+          stepOrdinal: ordinal,
+          workspaceId: null,
+        },
+        evidenceSha256: await deriveInstantlyDeliveryKey({
+          eventType: "reply_received",
+          leadEmail: observation.leadEmail,
+          occurredAt,
+          providerCampaignId: observation.campaignId,
+          providerEmailId: observation.id,
+          stepOrdinal: ordinal,
+        }),
+        now: observedAt,
+        providerConnectionId: claim.providerConnectionId,
+        providerResourceId: observation.id,
+        providerResourceType: "email",
+        providerWorkspaceId: null,
+        resourceCreatedAt,
+        reply: {
+          bodyText: reply.bodyText,
+          contentUnavailable: reply.contentUnavailable,
+          externalMessageId: observation.externalMessageId,
+          externalThreadId: observation.externalConversationId,
+          subject: observation.subject,
+        },
+        source: "reconcile",
+      });
+    },
+  });
+}
+
 /**
  * Compose only provider reads already reviewed for SND-15. The canonical route
  * deliberately does not consume this partial runtime yet: cursor persistence,
@@ -34,6 +107,7 @@ export function createSendingHistoryReadRuntime(
   config: Pick<WorkflowsConfig, "instantlyApiKey">,
   dependencies: Readonly<{
     fetchApi: InstantlyFetch;
+    inboundReducer: SendingInboundHistoryReducer;
     mailStore: SendingMailHistoryStore;
   }> | null,
 ): SendingHistoryReadRuntime | null {
@@ -59,6 +133,7 @@ export function createSendingHistoryReadRuntime(
         historyProvider,
         dependencies.mailStore,
         "inbound",
+        dependencies.inboundReducer,
       ),
       outbound: createSendingMailHistoryPageProcessor(
         historyProvider,

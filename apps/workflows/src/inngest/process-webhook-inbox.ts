@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import {
   applyHardBounceObservation,
-  captureReply,
   createSendConfirmationHandler,
   createSequenceCompletionHandler,
   createSendingObservationRouter,
+  reduceInboundObservation,
   type ContactInvalidationStore,
   type OperatorAlertPort,
   type ProcessWebhookDeliveryResult,
@@ -20,7 +20,6 @@ import {
 } from "@provena/contracts";
 import {
   deriveInstantlyDeliveryKey,
-  evaluateReplyAttribution,
   planWebhookFailure,
 } from "@provena/domain";
 import { normalizeReplyContent } from "@provena/integrations/outreach/reply-content";
@@ -164,13 +163,6 @@ async function processOne(
     };
   }
 
-  const router = createSendingObservationRouter({
-    findEnrollment: database.findSendingEnrollment,
-  });
-  const route = await router.route(parsed.value, {
-    providerConnectionId: delivery.providerConnectionId,
-    providerWorkspaceId: delivery.providerWorkspaceId,
-  });
   const evidenceSha256 = await deriveInstantlyDeliveryKey(parsed.value);
   const providerResource =
     parsed.value.providerEmailId !== null
@@ -178,34 +170,109 @@ async function processOne(
       : parsed.value.providerCampaignId !== null
         ? { id: parsed.value.providerCampaignId, type: "campaign" as const }
         : { id: null, type: null };
-  const normalizedReply =
-    parsed.value.eventType === "reply_received"
-      ? normalizeReplyContent(parsed.value.replyText, parsed.value.replyHtml)
-      : null;
-  let replyAddressDiffers = false;
-  if (route.kind === "reply" && route.match !== null) {
-    const attribution = evaluateReplyAttribution(
+
+  if (parsed.value.eventType === "reply_received") {
+    const reply = normalizeReplyContent(
+      parsed.value.replyText,
+      parsed.value.replyHtml,
+    );
+    const reduced = await reduceInboundObservation(
       {
-        fromAddress: parsed.value.replySenderEmail,
-        leadEmail: parsed.value.leadEmail,
-        mailboxAddress: parsed.value.mailboxAddress,
-        providerCampaignId: parsed.value.providerCampaignId,
-        providerLeadId: null,
-        provenaEnrollmentId: parsed.value.provenaEnrollmentId,
+        alerts: database,
+        identity: { findEnrollment: database.findSendingEnrollment },
+        replies: {
+          bindConversationThread: database.bindConversationThread,
+          ensureConversation: database.ensureConversation,
+          markObservationApplied: database.markObservationApplied,
+          recordReply: database.recordReply,
+        },
+        store: {
+          recordInboundObservation: ({
+            deliveryId,
+            resourceCreatedAt: _resourceCreatedAt,
+            source: _source,
+            ...request
+          }) => {
+            void _resourceCreatedAt;
+            void _source;
+            if (deliveryId === null)
+              throw new Error("webhook_delivery_id_missing");
+            return database.recordSendingObservation({
+              ...request,
+              webhookInboxId: deliveryId,
+            });
+          },
+          recordUnattributedInbound: database.recordUnattributedInbound,
+        },
       },
       {
-        channel: route.match.channel === "email" ? "email" : "linkedin",
-        mailboxAddress: route.match.mailboxAddress,
-        providerCampaignInternalId: route.match.providerCampaignInternalId,
-        providerLeadId: route.match.providerLeadId,
-        sequenceEnrollmentId: route.match.sequenceEnrollmentId,
+        correlationId: delivery.correlationId,
+        deliveryId: delivery.id,
+        envelope: parsed.value,
+        evidenceSha256,
+        now,
+        providerConnectionId: delivery.providerConnectionId,
+        providerResourceId: providerResource.id,
+        providerResourceType: providerResource.type,
+        providerWorkspaceId: delivery.providerWorkspaceId,
+        resourceCreatedAt: delivery.receivedAt,
+        reply: {
+          bodyText: reply.bodyText,
+          contentUnavailable: reply.contentUnavailable,
+          externalMessageId: parsed.value.providerEmailId,
+          externalThreadId: parsed.value.providerThreadId,
+          subject: parsed.value.replySubject,
+        },
+        source: "webhook",
       },
     );
-    if (attribution.decision === "attribute") {
-      replyAddressDiffers = attribution.addressDiffers;
+    if (reduced.outcome === "rejected") {
+      const failed = await failDelivery(
+        database,
+        delivery,
+        now,
+        reduced.errorCode,
+        reduced.permanent,
+      );
+      return {
+        reasonCode: reduced.errorCode,
+        summary:
+          failed === "claim_lost"
+            ? "claimLost"
+            : failed === "dead_lettered"
+              ? "deadLettered"
+              : "retried",
+      };
     }
+    if (reduced.outcome === "incomplete") {
+      return { reasonCode: reduced.errorCode, summary: "pendingConsumer" };
+    }
+    const inboxOutcome =
+      reduced.outcome === "durably_unresolved" ? "unmatched" : "applied";
+    const finalized = await database.finalizeSendingWebhook({
+      claimToken: delivery.claimToken,
+      id: delivery.id,
+      now,
+      outcome: inboxOutcome,
+    });
+    if (finalized === "claim_lost") {
+      return { reasonCode: "webhook_claim_lost", summary: "claimLost" };
+    }
+    return reduced.outcome === "durably_unresolved"
+      ? {
+          reasonCode: reduced.reasonCode ?? "sending_identity_unmatched",
+          summary: "unmatched",
+        }
+      : { reasonCode: null, summary: "applied" };
   }
 
+  const router = createSendingObservationRouter({
+    findEnrollment: database.findSendingEnrollment,
+  });
+  const route = await router.route(parsed.value, {
+    providerConnectionId: delivery.providerConnectionId,
+    providerWorkspaceId: delivery.providerWorkspaceId,
+  });
   const observation = await database.recordSendingObservation({
     conflictReason:
       route.associationState === "conflict" ? route.reasonCode : null,
@@ -220,126 +287,13 @@ async function processOne(
     providerConnectionId: delivery.providerConnectionId,
     providerResourceId: providerResource.id,
     providerResourceType: providerResource.type,
-    replyContent:
-      normalizedReply === null
-        ? null
-        : {
-            addressDiffers: replyAddressDiffers,
-            bodyText: normalizedReply.bodyText,
-            contentUnavailable: normalizedReply.contentUnavailable,
-            externalMessageId: parsed.value.providerEmailId,
-            externalThreadId: parsed.value.providerThreadId,
-            replySenderAddress: parsed.value.replySenderEmail,
-            subject: parsed.value.replySubject,
-          },
+    replyContent: null,
     sequenceEnrollmentId: route.sequenceEnrollmentId,
     stepOrdinal: parsed.value.stepOrdinal,
     webhookInboxId: delivery.id,
   });
 
-  let replyOutcome: "applied" | "unmatched" | null = null;
-  let replyReasonCode: string | null = null;
   let pendingReason: string | null = null;
-  if (parsed.value.eventType === "reply_received") {
-    if (normalizedReply === null) throw new Error("reply_content_invariant");
-    const content = normalizedReply;
-    if (route.kind === "unattributed_inbound") {
-      const reduced = await database.recordUnattributedInbound({
-        addressDiffers: replyAddressDiffers,
-        bodyText: content.bodyText,
-        correlationId: delivery.correlationId,
-        contentUnavailable: content.contentUnavailable,
-        externalMessageId: parsed.value.providerEmailId,
-        externalThreadId: parsed.value.providerThreadId,
-        mailboxAddress: parsed.value.mailboxAddress,
-        observationId: observation.observationId,
-        occurredAt: parsed.value.occurredAt,
-        senderAddress: parsed.value.replySenderEmail,
-        subject: parsed.value.replySubject,
-      });
-      if (reduced !== "recorded" && reduced !== "duplicate") {
-        replyReasonCode = "reply_observation_mismatch";
-        pendingReason = "reply_observation_mismatch";
-        await database.raise({
-          dedupeKey: `reply_observation_mismatch:${observation.observationId}`,
-          reasonCode: "reply_observation_mismatch",
-          subjectId: delivery.id,
-          subjectType: "webhook_inbox",
-          type: "manual_triage",
-        });
-      }
-      replyReasonCode ??= route.reasonCode;
-      replyOutcome = "unmatched";
-    } else if (route.kind === "reply" && route.match !== null) {
-      const reduced = await captureReply(
-        {
-          alerts: database,
-          store: {
-            bindConversationThread: database.bindConversationThread,
-            ensureConversation: database.ensureConversation,
-            markObservationApplied: database.markObservationApplied,
-            recordReply: database.recordReply,
-          },
-        },
-        {
-          correlationId: delivery.correlationId,
-          deliveryId: delivery.id,
-          evidence: {
-            fromAddress: parsed.value.replySenderEmail,
-            leadEmail: parsed.value.leadEmail,
-            mailboxAddress: parsed.value.mailboxAddress,
-            providerCampaignId: parsed.value.providerCampaignId,
-            providerLeadId: null,
-            provenaEnrollmentId: parsed.value.provenaEnrollmentId,
-          },
-          facts: {
-            channel: route.match.channel === "email" ? "email" : "linkedin",
-            mailboxAddress: route.match.mailboxAddress,
-            providerCampaignInternalId: route.match.providerCampaignInternalId,
-            providerLeadId: route.match.providerLeadId,
-            sequenceEnrollmentId: route.match.sequenceEnrollmentId,
-          },
-          now,
-          observationId: observation.observationId,
-          observationState:
-            observation.applicationState === "applied" ? "applied" : "pending",
-          occurredAt: parsed.value.occurredAt,
-          providerConnectionId: delivery.providerConnectionId,
-          reply: {
-            bodyText: content.bodyText,
-            contentUnavailable: content.contentUnavailable,
-            externalMessageId: parsed.value.providerEmailId,
-            externalThreadId: parsed.value.providerThreadId,
-            subject: parsed.value.replySubject,
-          },
-        },
-      );
-      if (reduced.outcome === "rejected") {
-        const failed = await failDelivery(
-          database,
-          delivery,
-          now,
-          reduced.errorCode,
-          reduced.permanent,
-        );
-        return {
-          reasonCode: reduced.errorCode,
-          summary:
-            failed === "claim_lost"
-              ? "claimLost"
-              : failed === "dead_lettered"
-                ? "deadLettered"
-                : "retried",
-        };
-      }
-      if (reduced.outcome === "pending_consumer") {
-        pendingReason = reduced.reasonCode;
-        replyReasonCode = reduced.reasonCode;
-      } else {
-        replyOutcome = "applied";
-      }
-    }
-  }
 
   const usesDedicatedReducer =
     route.kind === "reply" ||
@@ -470,17 +424,13 @@ async function processOne(
   }
 
   const inboxOutcome =
-    replyOutcome === "unmatched"
-      ? "unmatched"
-      : replyOutcome === "applied"
-        ? "applied"
-        : route.inboxOutcome === "informational"
-          ? "informational"
-          : route.inboxOutcome === "unknown_event"
-            ? "unknown_event"
-            : route.inboxOutcome === "unmatched"
-              ? "unmatched"
-              : "applied";
+    route.inboxOutcome === "informational"
+      ? "informational"
+      : route.inboxOutcome === "unknown_event"
+        ? "unknown_event"
+        : route.inboxOutcome === "unmatched"
+          ? "unmatched"
+          : "applied";
   const finalized = await database.finalizeSendingWebhook({
     claimToken: delivery.claimToken,
     id: delivery.id,
@@ -495,8 +445,7 @@ async function processOne(
     return { reasonCode: "unknown_event", summary: "unknown" };
   if (inboxOutcome === "unmatched")
     return {
-      reasonCode:
-        replyReasonCode ?? route.reasonCode ?? "sending_identity_unmatched",
+      reasonCode: route.reasonCode ?? "sending_identity_unmatched",
       summary: "unmatched",
     };
   return { reasonCode: null, summary: "applied" };

@@ -2,18 +2,37 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import type { SendingMailHistoryStore } from "@provena/application";
+import type {
+  InboundObservationReducerPorts,
+  SendingHistoryResourceClaim,
+  SendingInboundHistoryReducer,
+  SendingMailHistoryStore,
+  SendingMailObservation,
+} from "@provena/application";
 
-import { createSendingHistoryReadRuntime } from "./sending-history";
+import {
+  createSendingHistoryReadRuntime,
+  createSendingInboundHistoryReducer,
+} from "./sending-history";
+
+const connectionId = "11111111-1111-4111-8111-111111111111";
+const campaignId = "22222222-2222-4222-8222-222222222222";
+const enrollmentId = "33333333-3333-4333-8333-333333333333";
 
 const store: SendingMailHistoryStore = {
   commitPage: vi.fn(),
+};
+const inboundReducer: SendingInboundHistoryReducer = {
+  reduce: vi.fn(async () => ({
+    observationPersisted: true,
+    outcome: "applied" as const,
+  })),
 };
 
 describe("SND-15 provider history composition", () => {
   it.each([
     [{}, null],
-    [{}, { fetchApi: vi.fn(), mailStore: store }],
+    [{}, { fetchApi: vi.fn(), inboundReducer, mailStore: store }],
     [{ instantlyApiKey: "synthetic-key" }, null],
   ] as const)(
     "stays unavailable without both provider and persistence boundaries",
@@ -26,7 +45,7 @@ describe("SND-15 provider history composition", () => {
     const fetchApi = vi.fn();
     const runtime = createSendingHistoryReadRuntime(
       { instantlyApiKey: "synthetic-key" },
-      { fetchApi, mailStore: store },
+      { fetchApi, inboundReducer, mailStore: store },
     );
 
     expect(runtime).not.toBeNull();
@@ -49,5 +68,106 @@ describe("SND-15 provider history composition", () => {
     expect(Object.isFrozen(runtime?.deliveryProvider)).toBe(true);
     expect(Object.isFrozen(runtime?.subscriptionProvider)).toBe(true);
     expect(fetchApi).not.toHaveBeenCalled();
+  });
+
+  it("maps history replies into the source-neutral reducer without webhook provenance", async () => {
+    const recordReply = vi.fn(async () => ({
+      handoffState: "pending",
+      messageId: "44444444-4444-4444-8444-444444444444",
+      outboxEventId: "55555555-5555-4555-8555-555555555555",
+      outcome: "recorded" as const,
+      stop: { heldWithoutControlCount: 0, queuedControlCount: 1 },
+    }));
+    const ports: InboundObservationReducerPorts = {
+      alerts: { raise: vi.fn(async () => undefined) },
+      identity: {
+        findEnrollment: vi.fn(async () => ({
+          match: {
+            campaignMembershipId: "66666666-6666-4666-8666-666666666666",
+            channel: "email",
+            companyId: "77777777-7777-4777-8777-777777777777",
+            leadEmail: "candidate@example.invalid",
+            mailboxAddress: "sender@example.invalid",
+            personId: "88888888-8888-4888-8888-888888888888",
+            providerCampaignId: campaignId,
+            providerCampaignInternalId: "99999999-9999-4999-8999-999999999999",
+            providerConnectionId: connectionId,
+            providerLeadId: "lead-1",
+            sendingInboxId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            sequenceEnrollmentId: enrollmentId,
+          },
+          state: "matched" as const,
+        })),
+      },
+      replies: {
+        bindConversationThread: vi.fn(async () => "bound" as const),
+        ensureConversation: vi.fn(async () => ({
+          conversationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          outcome: "created" as const,
+        })),
+        markObservationApplied: vi.fn(async () => "applied" as const),
+        recordReply,
+      },
+      store: {
+        recordInboundObservation: vi.fn(async () => ({
+          applicationState: "pending" as const,
+          observationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          outcome: "recorded" as const,
+        })),
+        recordUnattributedInbound: vi.fn(async () => "recorded" as const),
+      },
+    };
+    const claim: SendingHistoryResourceClaim = {
+      cursor: null,
+      cursorId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      kind: "inbound",
+      mailboxEmail: "sender@example.invalid",
+      previousCursors: [],
+      providerCampaignId: campaignId,
+      providerConnectionId: connectionId,
+      scanLowerBound: new Date("2026-09-10T10:00:00.000Z"),
+      scanUpperBound: new Date("2026-09-10T12:00:00.000Z"),
+      watermarkAt: null,
+    };
+    const observation: SendingMailObservation = {
+      bodyHtml: null,
+      bodyText: "Interested",
+      campaignId,
+      createdAt: "2026-09-10T11:59:01.000Z",
+      direction: "inbound",
+      externalConversationId: "thread-1",
+      externalMessageId: "message-1",
+      fromEmail: "candidate@example.invalid",
+      id: "provider-resource-1",
+      leadEmail: "candidate@example.invalid",
+      leadId: "lead-1",
+      mailboxEmail: "sender@example.invalid",
+      occurredAt: "2026-09-10T11:59:00.000Z",
+      providerStep: "1",
+      rawType: 1,
+      subject: "Re: Role",
+      toEmails: ["sender@example.invalid"],
+    };
+
+    await expect(
+      createSendingInboundHistoryReducer(ports).reduce({
+        claim,
+        observation,
+        observedAt: new Date("2026-09-10T12:00:00.000Z"),
+      }),
+    ).resolves.toMatchObject({ outcome: "applied" });
+    expect(recordReply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveryId: null,
+        externalMessageId: "message-1",
+        sequenceEnrollmentId: enrollmentId,
+      }),
+    );
+    expect(ports.store.recordInboundObservation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerResourceId: "provider-resource-1",
+        source: "reconcile",
+      }),
+    );
   });
 });

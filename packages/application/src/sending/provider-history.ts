@@ -38,6 +38,22 @@ export interface SendingMailHistoryStore {
   ) => Promise<Readonly<{ observationsPersisted: number }>>;
 }
 
+export interface SendingInboundHistoryReducer {
+  readonly reduce: (
+    request: Readonly<{
+      claim: SendingHistoryResourceClaim;
+      observation: SendingMailObservation;
+      observedAt: Date;
+    }>,
+  ) => Promise<
+    | Readonly<{
+        observationPersisted: boolean;
+        outcome: "applied" | "durably_unresolved";
+      }>
+    | Readonly<{ errorCode: string; outcome: "incomplete" | "rejected" }>
+  >;
+}
+
 function incomplete(errorCode: string): SendingHistoryPageResult {
   return Object.freeze({ errorCode, outcome: "incomplete" });
 }
@@ -85,13 +101,15 @@ function validObservation(
 
 /**
  * Adapt one reviewed Instantly email-page capability to the fair reconciliation
- * contract. The provider call is one page and the page advances only after the
- * injected store atomically persists every observation it can deduplicate.
+ * contract. Outbound pages advance only after atomic observation persistence.
+ * Inbound pages advance only after every item is applied or durably classified
+ * unresolved; recording an observation by itself is deliberately insufficient.
  */
 export function createSendingMailHistoryPageProcessor(
   provider: SendingMailHistoryProvider,
   store: SendingMailHistoryStore,
   direction: MailDirection,
+  inboundReducer: SendingInboundHistoryReducer | null = null,
 ): SendingHistoryPageProcessor {
   const fetch =
     direction === "inbound"
@@ -154,6 +172,31 @@ export function createSendingMailHistoryPageProcessor(
         return incomplete("history_page_invalid");
       }
       try {
+        if (direction === "inbound") {
+          if (inboundReducer === null) {
+            return incomplete("history_inbound_reducer_unavailable");
+          }
+          let observationsPersisted = 0;
+          for (const observation of page.items) {
+            const reduced = await inboundReducer.reduce({
+              claim,
+              observation,
+              observedAt: request.now,
+            });
+            if ("errorCode" in reduced) {
+              return incomplete(reduced.errorCode);
+            }
+            if (reduced.observationPersisted) observationsPersisted += 1;
+          }
+          return Object.freeze({
+            nextCursor: page.nextCursor,
+            observationsPersisted,
+            outcome: "committed" as const,
+            pagination: page.pagination,
+            watermarkAt:
+              page.pagination === "exhausted" ? claim.scanUpperBound : null,
+          });
+        }
         const committed = await store.commitPage({
           claim,
           direction,

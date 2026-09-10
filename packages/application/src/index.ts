@@ -512,6 +512,7 @@ export {
 export {
   createSendingMailHistoryPageProcessor,
   inspectSendingWebhookSubscription,
+  type SendingInboundHistoryReducer,
   type SendingMailHistoryProvider,
   type SendingMailHistoryStore,
   type SendingWebhookSubscriptionInspection,
@@ -987,6 +988,14 @@ export {
   type ReplyCaptureStorePort,
   type ReplyFactContext,
 } from "./sending/reply-capture.ts";
+export {
+  reduceInboundObservation,
+  type InboundObservationRecord,
+  type InboundObservationReducerPorts,
+  type InboundObservationReductionInput,
+  type InboundObservationReductionResult,
+  type InboundObservationStorePort,
+} from "./sending/inbound-observation-reducer.ts";
 export {
   acknowledgeReplyHandoff,
   type AcknowledgeReplyHandoffResult,

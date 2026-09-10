@@ -4,6 +4,7 @@ import {
   createSendingMailHistoryPageProcessor,
   inspectSendingWebhookSubscription,
   type SendingHistoryResourceClaim,
+  type SendingInboundHistoryReducer,
   type SendingMailHistoryProvider,
   type SendingMailHistoryStore,
   type SendingMailObservation,
@@ -92,7 +93,13 @@ function mailHarness(
   const store: SendingMailHistoryStore = {
     commitPage: vi.fn(async () => ({ observationsPersisted: 1 })),
   };
-  return { provider, store };
+  const inboundReducer: SendingInboundHistoryReducer = {
+    reduce: vi.fn(async () => ({
+      observationPersisted: true,
+      outcome: "applied" as const,
+    })),
+  };
+  return { inboundReducer, provider, store };
 }
 
 describe("Sending mail history page processor", () => {
@@ -102,6 +109,7 @@ describe("Sending mail history page processor", () => {
       h.provider,
       h.store,
       "inbound",
+      h.inboundReducer,
     ).processPage(claim(), pageRequest());
 
     expect(h.provider.fetchInboundPage).toHaveBeenCalledWith(
@@ -122,12 +130,12 @@ describe("Sending mail history page processor", () => {
         reconciliationTag: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
       },
     );
-    expect(h.store.commitPage).toHaveBeenCalledWith(
+    expect(h.inboundReducer.reduce).toHaveBeenCalledWith(
       expect.objectContaining({
-        direction: "inbound",
-        observations: [observation()],
+        observation: observation(),
       }),
     );
+    expect(h.store.commitPage).not.toHaveBeenCalled();
     expect(result).toEqual({
       nextCursor: null,
       observationsPersisted: 1,
@@ -237,18 +245,37 @@ describe("Sending mail history page processor", () => {
     expect(h.store.commitPage).not.toHaveBeenCalled();
   });
 
-  it("keeps the exact page replayable when atomic persistence fails", async () => {
+  it("keeps the exact inbound page replayable when an item is only observed", async () => {
     const h = mailHarness();
-    vi.mocked(h.store.commitPage).mockRejectedValue(new Error("database down"));
+    vi.mocked(h.inboundReducer.reduce).mockResolvedValue({
+      errorCode: "reply_observation_mismatch",
+      outcome: "incomplete",
+    });
     const result = await createSendingMailHistoryPageProcessor(
       h.provider,
       h.store,
       "inbound",
+      h.inboundReducer,
     ).processPage(claim(), pageRequest());
     expect(result).toEqual({
-      errorCode: "history_page_persist_failed",
+      errorCode: "reply_observation_mismatch",
       outcome: "incomplete",
     });
+  });
+
+  it("fails closed when inbound reduction is not composed", async () => {
+    const h = mailHarness();
+    await expect(
+      createSendingMailHistoryPageProcessor(
+        h.provider,
+        h.store,
+        "inbound",
+      ).processPage(claim(), pageRequest()),
+    ).resolves.toEqual({
+      errorCode: "history_inbound_reducer_unavailable",
+      outcome: "incomplete",
+    });
+    expect(h.store.commitPage).not.toHaveBeenCalled();
   });
 
   it("makes no provider call after the sensitive-step deadline", async () => {
