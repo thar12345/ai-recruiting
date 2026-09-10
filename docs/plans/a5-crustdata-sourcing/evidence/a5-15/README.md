@@ -6,7 +6,8 @@ Branch: `codex/a5-15-account-acceptance`. Immediate base:
 
 Implementation source SHA: `f45fe9bd8dd42adbaf948179f6b508050bac5106`.
 [PR #377](https://github.com/provena-eng/provena-os/pull/377) targets the immediate base
-above. This follow-up changes documentation only; final evidence-head SHA and
+above. The initial documentation-only publication head was
+`f1da1b5bbb4612b8a0cccac92bfd1ec5960114a2`. Later validation corrections and
 exact-head CI/Database results are recorded in the PR, avoiding a commit's own
 SHA in its files.
 
@@ -85,6 +86,35 @@ one development test (15.9 seconds), and 12 publish tests (19.0 seconds),
 updated Run helper cases passed, including changed and no-change feedback.
 The final synthetic screenshot was inspected again and remains readable,
 without clipping or real candidate data.
+
+## Initial GitHub failure and request synchronization
+
+[Database 34441247381](https://github.com/provena-eng/provena-os/actions/runs/34441247381)
+failed at `f1da1b5bbb4612b8a0cccac92bfd1ec5960114a2` after its SQL,
+concurrency, drift and backup stages passed. The full journey reached the second
+Run request, but the five-second persisted-count poll saw one Run instead of
+two. Its captured page still showed the disabled **Requesting…** dialog. This
+establishes that the assertion ran while the Server Action remained pending;
+it does not establish why that action took longer on this runner. Earlier
+journey phases passed, but this CI journey did not complete successfully.
+
+The test now waits for each request dialog to become hidden after its submit,
+using the journey's existing thirty-second action bound. The component closes
+that dialog on successful request state. The same strict persisted Run count,
+new identity and queued-state assertions still follow. No production code,
+request retry, fixed sleep, timeout increase or relaxed assertion was added.
+The first full check after this test change (`check-7`) failed only when the
+existing web catalog-usage scan took 5,465 ms against its 5,000 ms test bound;
+all other 8,054 tests and static/type checks passed. With no catalog source,
+assertion or timeout changes, the isolated catalog suite passed both tests
+(1.82 seconds of test time), and the next complete `pnpm check` (`check-8`)
+passed all 8,055 tests, including 128 web files / 1,836 tests, all static/type
+checks, deterministic Prisma generation and both builds. The earlier timeout
+remains a failed check attempt, not a passing result.
+
+The fresh setup/integration journey and replacement-head GitHub checks remain
+pending. The original failed Database run remains retained; its separate CI
+workflow was still running when this note was prepared.
 
 ## Visual evidence
 

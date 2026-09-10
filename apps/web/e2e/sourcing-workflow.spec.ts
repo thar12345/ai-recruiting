@@ -164,6 +164,9 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
       await request
         .getByRole("button", { name: sourcing.request.confirm, exact: true })
         .click();
+      // The click starts a Server Action. Wait for its successful dialog close
+      // under this journey's action bound before checking persisted evidence.
+      await request.waitFor({ state: "hidden" });
       await expect.poll(() => readLatestSourcingRunId(roleId)).not.toBeNull();
       const runId = await readLatestSourcingRunId(roleId);
       if (runId === null) throw new Error("Synthetic Run was not requested.");
@@ -444,10 +447,13 @@ test("creates a Role and resumes a real 300-profile sourcing workflow after eval
       await page
         .getByRole("button", { name: sourcing.request.open, exact: true })
         .click();
-      await page
-        .getByRole("dialog", { name: sourcing.request.dialogTitle })
+      const secondRequest = page.getByRole("dialog", {
+        name: sourcing.request.dialogTitle,
+      });
+      await secondRequest
         .getByRole("button", { name: sourcing.request.confirm, exact: true })
         .click();
+      await secondRequest.waitFor({ state: "hidden" });
       await expect
         .poll(() => readSourcingRunFixtureEvidence(roleId))
         .toMatchObject({ runCount: 2 });
