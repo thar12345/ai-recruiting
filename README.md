@@ -312,6 +312,10 @@ records the global connection row, observes every live mailbox's warm-up state
 by address, configures a newly set-up mailbox exactly once, and carries an
 unsent mailbox's edited identity to the provider; without a key the connection
 row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
+The separately registered `reconcile-sending-v1` wakes every five minutes and
+on `provena/sending.reconcile.requested.v1`, but its current production
+composition is deliberately inert: the cursor repository and inbound/outbound
+history processors have not landed, so it claims no work and calls no provider.
 The checked Roles workspace slice adds
 active-Member-pair-checked reads for lifecycle tabs, event-derived health, and
 Role route identity, plus atomic Draft intake for an existing active Company or

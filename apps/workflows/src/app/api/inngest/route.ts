@@ -4,6 +4,7 @@ import {
 } from "@provena/config/workflows";
 import type { NextRequest } from "next/server";
 import { serve } from "inngest/next";
+import { unavailableSendingHistoryCursorStore } from "@provena/application";
 import {
   createDatabase,
   sendingDayAuthorizationStoreFor,
@@ -56,6 +57,7 @@ import { createRecoverEnrollmentControls } from "../../../inngest/recover-enroll
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
@@ -151,6 +153,11 @@ function createHandlers(config: WorkflowsConfig) {
           sendingInfrastructure,
           undefined,
           enrichmentDiscovery,
+        ),
+        createReconcileSending(
+          client,
+          unavailableSendingHistoryCursorStore,
+          null,
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(

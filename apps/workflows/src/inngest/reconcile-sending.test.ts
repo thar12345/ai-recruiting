@@ -45,6 +45,15 @@ function reconciler() {
   );
 }
 
+function unavailableReconciler(database: ReconcileSendingDatabase) {
+  return createReconcileSending(
+    new Inngest({ id: "reconcile-sending-test", isDev: true }),
+    database,
+    null,
+    { now: () => now, token: () => "token-1" },
+  );
+}
+
 describe("reconcile-sending-v1", () => {
   it.each([
     { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
@@ -65,5 +74,27 @@ describe("reconcile-sending-v1", () => {
       rateLimited: false,
       resourcesClaimed: 0,
     });
+  });
+
+  it("claims no cursor when runtime composition is unavailable", async () => {
+    const database: ReconcileSendingDatabase = {
+      claimNext: vi.fn(),
+      settle: vi.fn(),
+    };
+
+    const result = await inngestCheckpoints({
+      function: unavailableReconciler(database),
+      events: [
+        { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    }).run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      endpointCalls: 0,
+      resourcesClaimed: 0,
+    });
+    expect(database.claimNext).not.toHaveBeenCalled();
+    expect(database.settle).not.toHaveBeenCalled();
   });
 });

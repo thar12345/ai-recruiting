@@ -44,6 +44,7 @@ describe("outbox event registry", () => {
       "provena/role-brain.generate.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
+      "provena/sending.reconcile.requested.v1",
       "provena/strategy-agent.respond.requested.v1",
       "provena/strategy.generate.requested.v1",
       "provena/webhook.process.requested.v1",
@@ -329,6 +330,30 @@ describe("outbox event registry", () => {
     expect(Object.isFrozen(outboxEventNames)).toBe(true);
   });
 
+  it("registers Sending reconciliation as a strict PII-free integration wake", () => {
+    const name = "provena/sending.reconcile.requested.v1";
+    const payload = envelope({
+      candidacyId: null,
+      companyId: null,
+      roleId: null,
+    });
+
+    expect(validateOutboxEvent(name, 1, payload)).toMatchObject({
+      ok: true,
+      value: { lane: "integration" },
+    });
+    expect(genericOutboxEventNames).toContain(name);
+    for (const invalid of [
+      { ...payload, outboxEventId: null },
+      { ...payload, companyId: payload.recordId },
+      { ...payload, roleId: payload.recordId },
+      { ...payload, candidacyId: payload.recordId },
+      { ...payload, mailboxAddress: "sender@example.invalid" },
+    ]) {
+      expect(validateOutboxEvent(name, 1, invalid).ok).toBe(false);
+    }
+  });
+
   it("partitions production dispatch ownership without overlap", () => {
     expect(a2OutboxEventNames).toEqual([
       "provena/role-brain.diff.requested.v1",
@@ -353,6 +378,7 @@ describe("outbox event registry", () => {
       "provena/reply.classify.requested.v1",
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
+      "provena/sending.reconcile.requested.v1",
       "provena/webhook.process.requested.v1",
     ]);
     expect(

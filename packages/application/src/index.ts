@@ -496,6 +496,7 @@ export {
 export {
   reconcileSendingHistory,
   sendingHistoryResourceKinds,
+  unavailableSendingHistoryCursorStore,
   type ReconcileSendingHistoryOptions,
   type ReconcileSendingHistorySummary,
   type SendingHistoryCursorStore,

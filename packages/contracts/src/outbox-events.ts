@@ -272,6 +272,24 @@ export type EnrollmentControlRequestedEnvelope = z.infer<
   typeof enrollmentControlRequestedEnvelopeSchema
 >;
 
+/**
+ * A Sending history reconciliation wake names only its durable provider
+ * connection/cursor scope. Every campaign, mailbox and page is reloaded by the
+ * worker; none of that potentially identifying provider state enters Inngest.
+ */
+export const sendingReconcileRequestedEnvelopeSchema = outboxEventEnvelopeSchema
+  .extend({
+    candidacyId: z.null(),
+    companyId: z.null(),
+    outboxEventId: z.uuid(),
+    roleId: z.null(),
+  })
+  .strict();
+
+export type SendingReconcileRequestedEnvelope = z.infer<
+  typeof sendingReconcileRequestedEnvelopeSchema
+>;
+
 export type ReplyClassificationRequestedEnvelope = z.infer<
   typeof replyClassificationRequestedEnvelopeSchema
 >;
@@ -291,6 +309,7 @@ export type OutboxEventName =
   | "provena/role-brain.generate.requested.v1"
   | "provena/role-sending.mailbox.requested.v1"
   | "provena/role-sending.setup.requested.v1"
+  | "provena/sending.reconcile.requested.v1"
   | "provena/strategy-agent.respond.requested.v1"
   | "provena/strategy.generate.requested.v1"
   | "provena/webhook.process.requested.v1";
@@ -378,6 +397,11 @@ export const outboxEventRegistry: Readonly<
   "provena/role-sending.setup.requested.v1": Object.freeze({
     lane: "interactive",
     schema: roleSendingSetupRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  "provena/sending.reconcile.requested.v1": Object.freeze({
+    lane: "integration",
+    schema: sendingReconcileRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/strategy-agent.respond.requested.v1": Object.freeze({

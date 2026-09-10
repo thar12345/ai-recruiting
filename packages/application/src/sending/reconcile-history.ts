@@ -61,6 +61,13 @@ export interface SendingHistoryCursorStore {
   ): Promise<"lease_lost" | "settled">;
 }
 
+/** Runtime placeholder until SND-15's protected cursor repository lands. */
+export const unavailableSendingHistoryCursorStore: SendingHistoryCursorStore =
+  Object.freeze({
+    claimNext: async () => null,
+    settle: async (): Promise<"lease_lost"> => "lease_lost",
+  });
+
 export interface SendingHistoryPageProcessor {
   processPage(
     claim: SendingHistoryResourceClaim,

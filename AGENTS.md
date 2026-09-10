@@ -428,6 +428,10 @@ no provider was called for this change. SND-09 can add leads only under its
 separate default-off gate; no worker in this boundary directly sends email. The detailed
 worker/recovery boundary is in
 [the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
+`reconcile-sending-v1` is separately registered on its five-minute/event
+schedule, but remains deliberately inert: its cursor store is the unavailable
+sentinel and its provider processors are null until the remaining SND-15
+repository and history slices land, so it claims no work and calls no provider.
 
 ### Roles home and the Role overview
 
