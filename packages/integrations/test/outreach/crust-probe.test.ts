@@ -44,6 +44,15 @@ describe("manual probe safe projection", () => {
       request: {
         profileUrl: "https://www.linkedin.com/in/provena-synthetic-probe",
       },
+      responseMetadata: {
+        headerNames: [
+          "x-credits-used",
+          "x-request-id",
+          "x-ratelimit-limit",
+          "x-ratelimit-remaining",
+          "x-ratelimit-reset",
+        ],
+      },
       response: [
         {
           matched_on: "https://www.linkedin.com/in/provena-synthetic-probe",
@@ -68,8 +77,15 @@ describe("manual probe safe projection", () => {
       ],
     });
     expect(JSON.stringify(observedFixture)).not.toMatch(
-      /authorization|bearer|request[_-]?id|phone|business_emails/i,
+      /authorization|bearer|phone|business_emails/i,
     );
+    expect(observedFixture.responseMetadata.headerNames).toEqual([
+      "x-credits-used",
+      "x-request-id",
+      "x-ratelimit-limit",
+      "x-ratelimit-remaining",
+      "x-ratelimit-reset",
+    ]);
     expect(
       parseContactEnrichmentResponse(
         observedFixture.response,

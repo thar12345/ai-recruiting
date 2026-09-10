@@ -9,8 +9,9 @@ used, rate limit `15`, remaining `14`, reset `60` seconds, and a request-ID head
 The request-ID value, raw headers, provider person identifier, identity, profile
 URL and address were not retained here.
 
-The checked JSON uses only the fixed synthetic profile URL and unique
-`example.test` address produced by the reviewed safe-projection contract. It is
+The checked JSON uses only the fixed synthetic profile URL, unique `example.test`
+address and allowlisted response-header names produced by the reviewed
+safe-projection contract. Header values and request identifiers are absent. It is
 a schema projection, not a lossless response, reusable contact record, freshness
 claim, cohort-quality result, or authorization for another paid request.
 

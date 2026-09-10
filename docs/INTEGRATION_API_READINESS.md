@@ -683,6 +683,9 @@ limit `15`, remaining `14`, reset `60` seconds, and presence of a request-ID
 header. Its value and all raw identity, URL, address and provider identifiers
 were discarded.
 
+The credential used for this observation must be rotated before production
+activation. No credential value is present in the repository evidence.
+
 The checked
 [sanitized projection](../packages/integrations/test/fixtures/crust/observed/2026-09-10-contact-enrich.json)
 uses fixed synthetic replacements and is the canonical repository evidence.
