@@ -117,9 +117,14 @@ function memberRow(value: unknown): CampaignMemberRow {
     "linkedinOnlyAt",
     "batchId",
     "batchConfirmedAt",
+    "exportId",
     "exportedAt",
     "otherRoleTitle",
   ]);
+  const exportId = publicationNullable(row.exportId, publicationUuid);
+  const exportedAt = publicationNullable(row.exportedAt, publicationDate);
+  if ((exportId === null) !== (exportedAt === null))
+    throw new TypeError("Incoherent publication export lineage.");
   return Object.freeze({
     ...membershipState({
       status: row.status,
@@ -142,7 +147,8 @@ function memberRow(value: unknown): CampaignMemberRow {
     linkedinOnlyAt: publicationNullable(row.linkedinOnlyAt, publicationDate),
     batchId: publicationUuid(row.batchId),
     batchConfirmedAt: publicationDate(row.batchConfirmedAt),
-    exportedAt: publicationNullable(row.exportedAt, publicationDate),
+    exportId,
+    exportedAt,
     otherRoleTitle: publicationNullable(row.otherRoleTitle, publicationString),
   });
 }

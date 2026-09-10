@@ -2028,6 +2028,7 @@
           "openBatch": "Export LinkedIn-only from this batch",
           "openMember": "Export to HeyReach",
           "openBounced": "Add to export",
+          "downloadMember": "Download export",
           "close": "Close",
           "title": "New export",
           "titleMember": "Export one candidate",

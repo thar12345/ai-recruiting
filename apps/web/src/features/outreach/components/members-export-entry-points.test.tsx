@@ -196,9 +196,18 @@ describe("the row entry points", () => {
   });
 
   it("says when a row already has an export rather than offering another", () => {
+    const latestExportId = "00000000-0000-4000-8000-000000000901";
     render([
-      { ...linkedinOnly, exportedAt: new Date("2026-09-04T15:00:00.000Z") },
-      { ...bounced, exportedAt: new Date("2026-09-04T15:00:00.000Z") },
+      {
+        ...linkedinOnly,
+        exportId: latestExportId,
+        exportedAt: new Date("2026-09-04T15:00:00.000Z"),
+      },
+      {
+        ...bounced,
+        exportId: "00000000-0000-4000-8000-000000000902",
+        exportedAt: new Date("2026-09-04T15:00:00.000Z"),
+      },
     ]);
 
     for (const name of ["Dana Fischer", "Ravi Menon"]) {
@@ -209,6 +218,34 @@ describe("the row entry points", () => {
         within(row(name)).queryByRole("button", { name: /Export|Add/u }),
       ).toBeNull();
     }
+    expect(
+      within(row("Dana Fischer")).getByRole("link", {
+        name: copy.downloadMember,
+      }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${membersRoleId}/outreach/exports/${latestExportId}`,
+    );
+    expect(
+      within(row("Ravi Menon")).queryByRole("link", {
+        name: copy.downloadMember,
+      }),
+    ).toBeNull();
+  });
+
+  it("does not render a download without exact persisted export lineage", () => {
+    render([
+      {
+        ...linkedinOnly,
+        exportedAt: new Date("2026-09-04T15:00:00.000Z"),
+      },
+    ]);
+
+    expect(
+      within(row("Dana Fischer")).queryByRole("link", {
+        name: copy.downloadMember,
+      }),
+    ).toBeNull();
   });
 
   // The single-member command is scoped to that one person: a bounced member is

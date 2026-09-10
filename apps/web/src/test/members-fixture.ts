@@ -35,6 +35,7 @@ export function memberFixture(
     linkedinOnlyAt: null,
     batchId: membersBatchId,
     batchConfirmedAt: new Date("2026-09-07T11:40:00.000Z"),
+    exportId: null,
     exportedAt: null,
     otherRoleTitle: null,
     ...overrides,
