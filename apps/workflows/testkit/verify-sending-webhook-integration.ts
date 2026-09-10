@@ -8,10 +8,13 @@ import { Client, types as pgTypes } from "pg";
 import { parseHardBounceEvidenceResult } from "@provena/application";
 import {
   createContactInvalidationRepository,
+  createDatabase,
   createEnrollmentControlRepository,
+  providerIdempotencyFor,
   createSendingHistoryRepository,
   createSendingReplyRepository,
   createSendingWebhookRepository,
+  sendingWebhookRecoveryStoreFor,
   type SendingWebhookQueryExecutor,
 } from "@provena/database";
 
@@ -21,6 +24,8 @@ import { verifyLocalSupabaseTopology } from "../../../scripts/database/local-sup
 import { cleanUpWithoutOutranking } from "../../../scripts/local/cleanup-diagnostics.js";
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createInstantlyWebhookHandler } from "../src/app/api/webhooks/instantly/[connectionPublicId]/handler.js";
+import { createReconcileSending } from "../src/inngest/reconcile-sending.js";
+import { createSendingWebhookRecoveryRuntime } from "../src/lib/sending-history.js";
 import {
   createProcessWebhookInbox,
   type ProcessWebhookInboxDatabase,
@@ -28,6 +33,11 @@ import {
 
 const failureMessage =
   "The local sending-webhook workflow integration check failed.";
+
+// This provider-free runtime proof includes scheduled webhook subscription
+// recovery through the production database/idempotency composition and the
+// reviewed Instantly adapter. Its HTTP fake is stateful so create/adopt and
+// disabled/resume/transition-consumption cross the same boundaries as runtime.
 
 function fail(): never {
   throw new Error(failureMessage);
@@ -722,6 +732,254 @@ async function verifyConcurrentConversationBinding(
   }
 }
 
+interface RecoveryHttpState {
+  lifecycle: "active" | "disabled";
+  providerWebhookId: string;
+  targetUrl: string;
+}
+
+async function verifyWebhookRecoveryRuntime(
+  owner: Client,
+  worker: Client,
+  connectionId: string,
+  publicId: string,
+): Promise<void> {
+  const providerWebhookId = "runtime-hook-" + randomUUID();
+  const resumeTaskId = randomUUID();
+  const workflowsOrigin = "https://workflows.example.invalid";
+  const targetUrl = `${workflowsOrigin}/api/webhooks/instantly/${publicId}`;
+  const requests: Readonly<{ body: unknown; method: string; path: string }>[] =
+    [];
+  let remote: RecoveryHttpState | null = null;
+  const fakeFetch: typeof fetch = async (input, init) => {
+    const url = new URL(
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url,
+    );
+    if (url.hostname !== "api.instantly.ai") fail();
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+    requests.push({ body, method, path: url.pathname });
+    const response = (value: unknown) =>
+      new Response(JSON.stringify(value), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      });
+    const hook = () => {
+      if (remote === null) fail();
+      return {
+        campaign: null,
+        event_type: "all_events",
+        headers: { Authorization: "Bearer synthetic-runtime-secret" },
+        id: remote.providerWebhookId,
+        status: remote.lifecycle === "active" ? 1 : -1,
+        target_hook_url: remote.targetUrl,
+      };
+    };
+
+    if (method === "GET" && url.pathname === "/api/v2/webhooks") {
+      return response({ items: remote === null ? [] : [hook()] });
+    }
+    if (method === "POST" && url.pathname === "/api/v2/webhooks") {
+      if (
+        remote !== null ||
+        typeof body !== "object" ||
+        body === null ||
+        (body as Record<string, unknown>).target_hook_url !== targetUrl ||
+        (body as Record<string, unknown>).event_type !== "all_events"
+      )
+        fail();
+      remote = { lifecycle: "active", providerWebhookId, targetUrl };
+      return response(hook());
+    }
+    if (
+      method === "GET" &&
+      url.pathname === `/api/v2/webhooks/${providerWebhookId}`
+    ) {
+      return response(hook());
+    }
+    if (
+      method === "POST" &&
+      url.pathname === `/api/v2/webhooks/${providerWebhookId}/resume`
+    ) {
+      if (remote === null || remote.lifecycle !== "disabled") fail();
+      remote.lifecycle = "active";
+      return response(hook());
+    }
+    fail();
+  };
+  const runtime = createSendingWebhookRecoveryRuntime(
+    {
+      instantlyApiKey: "synthetic-runtime-api-key",
+      instantlyWebhookSecret: "synthetic-runtime-secret",
+      workflowsOrigin,
+    },
+    fakeFetch,
+  );
+  if (runtime === null) fail();
+  const database = createDatabase(localWorkerDatabaseUrl, {
+    runtime: "worker",
+  });
+  const scheduled = () =>
+    new InngestTestEngine({
+      function: createReconcileSending(
+        inngest(),
+        database,
+        null,
+        database,
+        { now: () => new Date(), token: randomUUID },
+        runtime,
+        {
+          alerts: database,
+          idempotency: providerIdempotencyFor(database),
+          store: sendingWebhookRecoveryStoreFor(database),
+        },
+      ),
+    }).execute({
+      events: [
+        { data: { cron: "*/5 * * * *" }, name: "inngest/scheduled.timer" },
+      ],
+    });
+
+  try {
+    const created = await scheduled();
+    assert.equal(created.error, undefined);
+    const adopted = await owner.query<{
+      lifecycle: string | null;
+      provider_webhook_id: string | null;
+      target_url: string | null;
+    }>(
+      `select config_json #>> '{webhook,lifecycle}' as lifecycle,
+         config_json #>> '{webhook,id}' as provider_webhook_id,
+         config_json #>> '{webhook,url}' as target_url
+       from app.provider_connections where id=$1::uuid`,
+      [connectionId],
+    );
+    assert.deepEqual(adopted.rows[0], {
+      lifecycle: "active",
+      provider_webhook_id: providerWebhookId,
+      target_url: targetUrl,
+    });
+    const createEffect = await owner.query<{
+      external_id: string | null;
+      request_hash: string;
+      status: string;
+    }>(
+      `select external_id,request_hash,status
+       from app.idempotency_records
+       where scope='provider_effect:instantly' and idempotency_key=$1::text`,
+      [`v1|instantly_webhook_create|${connectionId}`],
+    );
+    assert.equal(createEffect.rows[0]?.external_id, providerWebhookId);
+    assert.equal(createEffect.rows[0]?.status, "completed");
+    assert.match(
+      createEffect.rows[0]?.request_hash ?? "",
+      /^[0-9a-f-]{36}\|[0-9a-f-]{36}$/u,
+    );
+    assert.equal(
+      requests.filter(
+        (request) =>
+          request.method === "POST" && request.path === "/api/v2/webhooks",
+      ).length,
+      1,
+    );
+
+    const adoptedRemote = remote as RecoveryHttpState | null;
+    if (adoptedRemote === null) fail();
+    adoptedRemote.lifecycle = "disabled";
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `update app.provider_connections
+       set config_json=pg_catalog.jsonb_set(
+         config_json,'{webhook,lifecycle}','"disabled"'::jsonb,false)
+       where id=$1::uuid`,
+      [connectionId],
+    );
+    await owner.query(
+      `insert into app.operator_tasks(id,type,status,dedupe_key)
+       values($1::uuid,'provider_failure','open',$2::text)`,
+      [resumeTaskId, `sending_webhook:resume_required:${connectionId}`],
+    );
+    await owner.query("commit");
+    const authorization = await worker.query<{ outcome: string }>(
+      `select outcome from private.authorize_sending_webhook_resume(
+         $1::uuid,$2::uuid,pg_catalog.transaction_timestamp())`,
+      [connectionId, resumeTaskId],
+    );
+    assert.equal(authorization.rows[0]?.outcome, "completed");
+
+    const resumed = await scheduled();
+    assert.equal(resumed.error, undefined);
+    const consumed = await owner.query<{
+      last_resume_task_id: string | null;
+      lifecycle: string | null;
+    }>(
+      `select config_json #>> '{webhook,lifecycle}' as lifecycle,
+         config_json #>> '{webhook,lastResumeTaskId}' as last_resume_task_id
+       from app.provider_connections where id=$1::uuid`,
+      [connectionId],
+    );
+    assert.deepEqual(consumed.rows[0], {
+      last_resume_task_id: resumeTaskId,
+      lifecycle: "active",
+    });
+    const resumeEffect = await owner.query<{
+      external_id: string | null;
+      status: string;
+    }>(
+      `select external_id,status from app.idempotency_records
+       where scope='provider_effect:instantly' and idempotency_key=$1::text`,
+      [`v1|instantly_webhook_resume|${resumeTaskId}`],
+    );
+    assert.deepEqual(resumeEffect.rows[0], {
+      external_id: providerWebhookId,
+      status: "completed",
+    });
+    const resumePath = `/api/v2/webhooks/${providerWebhookId}/resume`;
+    assert.equal(
+      requests.filter(
+        (request) => request.method === "POST" && request.path === resumePath,
+      ).length,
+      1,
+    );
+
+    const replay = await scheduled();
+    assert.equal(replay.error, undefined);
+    assert.equal(
+      requests.filter(
+        (request) => request.method === "POST" && request.path === resumePath,
+      ).length,
+      1,
+    );
+  } finally {
+    await database.close();
+    await owner.query("rollback").catch(() => undefined);
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "delete from app.audit_events where resource_id=$1::uuid",
+      [resumeTaskId],
+    );
+    await owner.query("delete from app.operator_tasks where id=$1::uuid", [
+      resumeTaskId,
+    ]);
+    await owner.query(
+      `delete from app.idempotency_records
+       where scope='provider_effect:instantly'
+         and idempotency_key in ($1::text,$2::text)`,
+      [
+        `v1|instantly_webhook_create|${connectionId}`,
+        `v1|instantly_webhook_resume|${resumeTaskId}`,
+      ],
+    );
+    await owner.query("commit");
+  }
+}
+
 export async function verifySendingWebhookIntegration(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
   if (!("session" in prepared)) fail();
@@ -805,6 +1063,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
     );
     await owner.query("commit");
     transactionOpen = false;
+    await verifyWebhookRecoveryRuntime(owner, worker, connectionId, publicId);
     await insertMatchedWebhookFixture(owner, connectionId, matched);
     await insertMatchedWebhookFixture(owner, connectionId, bounced);
     await insertMatchedWebhookFixture(owner, connectionId, invalidationRace);
