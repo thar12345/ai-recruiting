@@ -281,8 +281,8 @@ Provena's own rows: `private.check_sending_domain_availability` exists and has
 an adapter, but nothing calls it, and it must not be described as the check the
 dialog performs.
 
-The protected Publish command now exists in PostgreSQL, but has no public web
-action. `private.publish_campaign_members` locks approval and contact-safety
+The protected Publish command and its public Server Action are mounted on the
+Members card. `private.publish_campaign_members` locks approval and contact-safety
 operands, checks exact-current client review, and writes one immutable batch,
 memberships awaiting enrichment, membership-sourced pipeline events and one IDs-only
 enrichment outbox intent atomically. Exact selection replay returns the prior
@@ -301,9 +301,9 @@ stays labelled unavailable; export history is stored truth. The campaign-wide
 HeyReach entry uses a protected whole-campaign count of current LinkedIn-only
 members with no export-row lineage, independently of the visible page; bounced
 manual exports and repeat exports do not distort it. Archived history is
-readable without mutation controls. No production candidate creation command or
-Publish button is wired yet; the enrichment workers below consume only existing
-canonical publication intent and durable work.
+readable without mutation controls. No production candidate creation command is
+wired; publishing operates only on the persisted Ready pool, and the enrichment
+workers below consume only canonical publication intent and durable work.
 
 HeyReach export persistence is implemented through five active-Member-pair-checked
 functions: replay, eligible snapshot, atomic export commit, history, and committed
@@ -402,8 +402,9 @@ calls a provider.
 The Contact Enrichment database contracts now exist in revision
 `20260907053807`. Canonical publication intent binds generation-scoped work;
 worker-only commands register, admit, settle, acknowledge and recover it. The
-active-Member Retry command creates a fenced successor generation but has no web
-action yet. Admission rechecks suppression, lifecycle, fresh contact reuse,
+active-Member Retry command creates a fenced successor generation, and the
+Members batch history mounts its guarded Server Action only when the exact
+current persisted facet permits a retry. Admission rechecks suppression, lifecycle, fresh contact reuse,
 Membership retry budgets, Person-wide spacing and concurrency, and a durable global call permit. It requires a fresh,
 explicit account-grant proof. The shared parent/cron probe writes that proof
 through M5 after bounded discovery; admission locks the Crust connection after
@@ -425,9 +426,9 @@ recovery cannot create business intent or authorize a paid retry. The parent's
 production discovery uses the same persisted lease and billing stop as the
 scheduled probe. Safe discovery settlement can retry without another HTTP call,
 and Instantly synchronization is independently checkpointed. These workers never
-clear a batch hold. Registration
-is source behavior, not hosted activation or proof of an end-to-end publication;
-no provider was called for this change. SND-09 can add leads only under its
+clear a batch hold. Provider-free integration and browser acceptance exercise
+the registered path from persisted publication through visible result and Retry;
+this is not hosted activation or proof of a live provider batch. SND-09 can add leads only under its
 separate default-off gate; no worker in this boundary directly sends email. The detailed
 worker/recovery boundary is in
 [the integration contract](docs/INNGEST_AND_INTEGRATION_CONTRACTS.md#adapter-ownership).
@@ -697,7 +698,8 @@ an environment that has never probed has none and the card reads "Not
 configured" rather than claiming a connection. Settings also loads Crust health
 and known or unknown credits through the active-pair protected
 `private.load_enrichment_connection_summary`. Missing reads stay unavailable,
-and cohort figures remain unavailable until their own projection lands. The
+while persisted first-100/latest-100, cost and non-call figures render only when
+their independently loaded operands are available. The
 HeyReach and Slack cards remain placeholders until their slices land.
 
 ### What is still inactive
