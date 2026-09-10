@@ -1,12 +1,18 @@
 import "server-only";
 
 import {
+  createOutboundAttributionHistoryPageProcessor,
   createSendingMailHistoryPageProcessor,
   reduceInboundObservation,
   type InboundObservationReducerPorts,
   type SendingHistoryPageProcessor,
   type SendingInboundHistoryReducer,
   type SendingMailHistoryStore,
+  type OutboundEvidenceAcknowledgementPort,
+  type ProvisionalSendPort,
+  type SendingFactStore,
+  type SendingHistoryResourceKind,
+  type SendingCampaignPort,
   type SendingWebhookDeliveryProvider,
   type SendingWebhookSubscriptionProvider,
   type SendingWebhookMutationProvider,
@@ -15,6 +21,7 @@ import type { WorkflowsConfig } from "@provena/config/workflows";
 import { deriveInstantlyDeliveryKey } from "@provena/domain";
 import {
   createInstantlySendingCampaign,
+  createInstantlyOutboundHistory,
   type InstantlyFetch,
 } from "@provena/integrations/outreach/instantly";
 import { normalizeReplyContent } from "@provena/integrations/outreach/reply-content";
@@ -23,10 +30,9 @@ import { workflowsLogger } from "../observability";
 
 export type SendingHistoryReadRuntime = Readonly<{
   deliveryProvider: SendingWebhookDeliveryProvider;
-  mailProcessors: Readonly<{
-    inbound: SendingHistoryPageProcessor;
-    outbound: SendingHistoryPageProcessor;
-  }>;
+  processors: Readonly<
+    Record<SendingHistoryResourceKind, SendingHistoryPageProcessor>
+  >;
   subscriptionProvider: SendingWebhookSubscriptionProvider;
 }>;
 
@@ -35,6 +41,29 @@ export type SendingWebhookRecoveryRuntime = Readonly<{
   provider: SendingWebhookMutationProvider;
   workflowsOrigin: string;
 }>;
+
+export type SendingProviderStateReadRuntime = Pick<
+  SendingCampaignPort,
+  "listLeads" | "readCampaign"
+>;
+
+export function createSendingProviderStateReadRuntime(
+  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  fetchApi: InstantlyFetch,
+): SendingProviderStateReadRuntime | null {
+  if (config.instantlyApiKey === undefined) return null;
+  const adapter = createInstantlySendingCampaign({
+    apiKey: config.instantlyApiKey,
+    fetchApi,
+    telemetry: {
+      record: (event) => workflowsLogger.info(event, "sending_campaign_call"),
+    },
+  });
+  return Object.freeze({
+    listLeads: adapter.listLeads,
+    readCampaign: adapter.readCampaign,
+  });
+}
 
 export function createSendingWebhookRecoveryRuntime(
   config: Pick<
@@ -138,17 +167,18 @@ export function createSendingInboundHistoryReducer(
 }
 
 /**
- * Compose only provider reads already reviewed for SND-15. The canonical route
- * deliberately does not consume this partial runtime yet: cursor persistence,
- * attribution recovery and durable subscription effects must all be present
- * before the all-or-nothing reconciler can claim work.
+ * Compose every provider mail read with its durable cursor/reducer boundary.
+ * No provider call occurs during composition.
  */
 export function createSendingHistoryReadRuntime(
   config: Pick<WorkflowsConfig, "instantlyApiKey">,
   dependencies: Readonly<{
+    evidence: OutboundEvidenceAcknowledgementPort;
     fetchApi: InstantlyFetch;
-    inboundReducer: SendingInboundHistoryReducer;
+    facts: SendingFactStore;
+    inboundPorts: InboundObservationReducerPorts;
     mailStore: SendingMailHistoryStore;
+    provisional: ProvisionalSendPort;
   }> | null,
 ): SendingHistoryReadRuntime | null {
   if (config.instantlyApiKey === undefined || dependencies === null)
@@ -164,16 +194,36 @@ export function createSendingHistoryReadRuntime(
     fetchInboundPage: adapter.fetchInboundPage,
     fetchOutboundPage: adapter.fetchOutboundPage,
   });
+  const inboundReducer = createSendingInboundHistoryReducer(
+    dependencies.inboundPorts,
+  );
   return Object.freeze({
     deliveryProvider: Object.freeze({
       listWebhookDeliveries: adapter.listWebhookDeliveries,
     }),
-    mailProcessors: Object.freeze({
+    processors: Object.freeze({
+      attribution: createOutboundAttributionHistoryPageProcessor({
+        evidence: dependencies.evidence,
+        historyForClaim: (claim, request) =>
+          createInstantlyOutboundHistory(adapter, {
+            campaignId: claim.providerCampaignId,
+            context: {
+              correlationId: claim.cursorId,
+              deadline: request.deadlineAt,
+              idempotencyKey: claim.cursorId,
+              providerConnectionId: claim.providerConnectionId,
+              reconciliationTag: claim.cursorId,
+            },
+            mailboxEmail: claim.mailboxEmail,
+          }),
+        provisional: dependencies.provisional,
+        store: dependencies.facts,
+      }),
       inbound: createSendingMailHistoryPageProcessor(
         historyProvider,
         dependencies.mailStore,
         "inbound",
-        dependencies.inboundReducer,
+        inboundReducer,
       ),
       outbound: createSendingMailHistoryPageProcessor(
         historyProvider,

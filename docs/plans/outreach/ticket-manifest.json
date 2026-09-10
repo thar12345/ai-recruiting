@@ -38,6 +38,7 @@
     "M12.C1",
     "PUB08.PS27",
     "SND15.WEBHOOK",
+    "SND15.STATE",
     "SND-16"
   ],
   "migrationCorrections": [
@@ -108,6 +109,16 @@
       "purpose": "Durable Instantly webhook create and operator-authorized resume recovery",
       "dependsOn": ["PUB08.PS27"],
       "extendsSuites": [66],
+      "raises": ["MAX", "WORKER_MIN"],
+      "state": "allocated_not_merged"
+    },
+    {
+      "key": "SND15.STATE",
+      "timestamp": "20260908072000",
+      "owner": "SND-15",
+      "purpose": "Campaign drift and absence holds, suppression lead discovery, and complete production history composition",
+      "dependsOn": ["SND15.WEBHOOK"],
+      "extendsSuites": [67],
       "raises": ["MAX", "WORKER_MIN"],
       "state": "allocated_not_merged"
     }

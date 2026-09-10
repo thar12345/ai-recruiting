@@ -70,7 +70,11 @@ import {
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSendingDayControlRunner } from "../../../lib/sending-day-control";
-import { createSendingWebhookRecoveryRuntime } from "../../../lib/sending-history";
+import {
+  createSendingHistoryReadRuntime,
+  createSendingProviderStateReadRuntime,
+  createSendingWebhookRecoveryRuntime,
+} from "../../../lib/sending-history";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -134,6 +138,26 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
+  const sendingHistory = createSendingHistoryReadRuntime(config, {
+    evidence: database,
+    facts: database,
+    fetchApi: fetch,
+    inboundPorts: {
+      alerts: database,
+      identity: { findEnrollment: database.findSendingEnrollment },
+      replies: database,
+      store: {
+        recordInboundObservation: database.recordInboundObservation,
+        recordUnattributedInbound: database.recordUnattributedInbound,
+      },
+    },
+    mailStore: database,
+    provisional: database,
+  });
+  const sendingProviderState = createSendingProviderStateReadRuntime(
+    config,
+    fetch,
+  );
   return {
     database,
     handlers: serve({
@@ -162,7 +186,7 @@ function createHandlers(config: WorkflowsConfig) {
         createReconcileSending(
           client,
           database,
-          null,
+          sendingHistory?.processors ?? null,
           database,
           database,
           sendingEnrollmentControl,
@@ -173,6 +197,7 @@ function createHandlers(config: WorkflowsConfig) {
             idempotency: providerIdempotencyFor(database),
             store: sendingWebhookRecoveryStoreFor(database),
           },
+          { provider: sendingProviderState, store: database },
         ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(

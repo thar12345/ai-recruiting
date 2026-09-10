@@ -4,6 +4,7 @@ import { cron, type Inngest } from "inngest";
 
 import {
   processEnrollmentControl,
+  recoverSendingProviderState,
   recoverReplyHandoffs,
   ensureSendingWebhookSubscription,
   type EnrollmentControlProvider,
@@ -17,6 +18,9 @@ import {
   type SendingHistoryCursorStore,
   type SendingHistoryPageProcessor,
   type SendingHistoryResourceKind,
+  type SendingProviderStateRecoveryStore,
+  type SendingProviderStateRecoverySummary,
+  type SendingCampaignPort,
   type SendingWebhookRecoveryStore,
 } from "@provena/application";
 
@@ -44,6 +48,10 @@ export type ReconcileSendingWebhookPorts = Readonly<{
 }>;
 export type ReconcileSendingRecoveryDatabase = ReplyHandoffRecoveryStorePort;
 export type ReconcileSendingControlDatabase = EnrollmentControlStore;
+export type ReconcileSendingProviderStateRuntime = Readonly<{
+  provider: Pick<SendingCampaignPort, "listLeads" | "readCampaign"> | null;
+  store: SendingProviderStateRecoveryStore;
+}>;
 
 export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
   Readonly<{
@@ -54,6 +62,13 @@ export type ReconcileSendingSummary = ReconcileSendingHistorySummary &
     controlOperatorRequired: number;
     controlProcessed: number;
     controlRetries: number;
+    providerCampaignDrifts: number;
+    providerCampaignsExamined: number;
+    providerCampaignsMissing: number;
+    providerLeadGroupsExamined: number;
+    providerLeadsExamined: number;
+    providerStateRetries: number;
+    suppressedStopsQueued: number;
   }>;
 
 export interface ReconcileSendingDependencies {
@@ -83,6 +98,7 @@ export function createReconcileSending(
   dependencies: ReconcileSendingDependencies = productionDependencies,
   webhookRuntime: SendingWebhookRecoveryRuntime | null = null,
   webhookPorts: ReconcileSendingWebhookPorts | null = null,
+  providerStateRuntime: ReconcileSendingProviderStateRuntime | null = null,
 ) {
   return inngest.createFunction(
     {
@@ -210,6 +226,29 @@ export function createReconcileSending(
                 now: dependencies.now(),
               }),
       );
+      const providerState = await step.run(
+        "recover-provider-campaigns-and-leads",
+        async (): Promise<SendingProviderStateRecoverySummary> =>
+          providerStateRuntime === null
+            ? Object.freeze({
+                campaignDrifts: 0,
+                campaignsExamined: 0,
+                campaignsMissing: 0,
+                leadGroupsExamined: 0,
+                leadsExamined: 0,
+                retries: 0,
+                stopsQueued: 0,
+              })
+            : recoverSendingProviderState(providerStateRuntime, {
+                deadline: new Date(
+                  runStartedAt +
+                    runBudgetMilliseconds -
+                    historyReserveMilliseconds,
+                ),
+                now: dependencies.now,
+                token: dependencies.token,
+              }),
+      );
       const elapsedMilliseconds = Math.max(
         0,
         dependencies.now().valueOf() - runStartedAt,
@@ -255,6 +294,14 @@ export function createReconcileSending(
             control_operator_required_count: controls.operatorRequired,
             control_processed_count: controls.processed,
             control_retry_count: controls.retries,
+            provider_campaign_drift_count: providerState.campaignDrifts,
+            provider_campaign_examined_count: providerState.campaignsExamined,
+            provider_campaign_missing_count: providerState.campaignsMissing,
+            provider_lead_group_examined_count:
+              providerState.leadGroupsExamined,
+            provider_lead_examined_count: providerState.leadsExamined,
+            provider_state_retry_count: providerState.retries,
+            suppressed_stop_queued_count: providerState.stopsQueued,
             resources_claimed_count: summary.resourcesClaimed,
             webhook_connection_count: webhookSummary.examined,
             webhook_incomplete: webhookSummary.incomplete,
@@ -272,6 +319,13 @@ export function createReconcileSending(
         controlOperatorRequired: controls.operatorRequired,
         controlProcessed: controls.processed,
         controlRetries: controls.retries,
+        providerCampaignDrifts: providerState.campaignDrifts,
+        providerCampaignsExamined: providerState.campaignsExamined,
+        providerCampaignsMissing: providerState.campaignsMissing,
+        providerLeadGroupsExamined: providerState.leadGroupsExamined,
+        providerLeadsExamined: providerState.leadsExamined,
+        providerStateRetries: providerState.retries,
+        suppressedStopsQueued: providerState.stopsQueued,
       }) satisfies ReconcileSendingSummary;
     },
   );

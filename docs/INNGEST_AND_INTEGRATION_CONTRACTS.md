@@ -4,17 +4,21 @@
 **Last updated:** September 10, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
 
-`reconcile-sending-v1` is registered on its five-minute/event schedule but is
-deliberately composed with its durable cursor store but no provider processors
-until SND-15's complete candidate and attribution composition lands.
-Concrete bounded mail-page and outbound-attribution processors plus read-only
-subscription inspection are checked but not wired into the route. Its separate
+`reconcile-sending-v1` is registered on its five-minute/event schedule with its
+durable cursor store and all three inbound, outbound and attribution provider
+processors composed together when the Instantly key is configured. Concrete
+bounded mail-page, outbound-attribution and read-only subscription processors
+are wired into the canonical route. Its separate
 database-only step recovers due pending Triage handoffs through SND-14's durable
 generation contract. Before that step it scans at most 25 durable enrollment
 Stop/Resume liabilities inside the shared run budget, isolating a failed
 candidate so later rows and history can still run. The former standalone recovery worker has been removed; the
-five-minute reconciler is the sole scheduled owner. With no history processors it claims no history work, and with no
-Instantly key its control provider remains unavailable.
+five-minute reconciler is the sole scheduled owner. It also performs bounded
+mapped-campaign drift/absence reads and provider-wide suppressed-lead discovery:
+confirmed limit/window drift blocks release and appends Pause work, definite
+absence holds instead of recreating, and an active suppressed lead receives a
+fresh fenced Stop. With no Instantly key all provider ports remain unavailable
+and it claims no history work.
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
@@ -93,7 +97,7 @@ apps/workflows/src/
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 35 registered functions contain the triggerless PII-free canary, the
+The 34 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
@@ -101,8 +105,8 @@ Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
 `enrich-publication-v1` without a failure handler, the Company Brain refresh scheduler,
 the merged inactive-campaign launch and ready-mailbox join workers, the release,
 enrollment-control, webhook-processing and redaction workers,
-`reconcile-provider-v1`, the inert registered `reconcile-sending-v1`,
-`provision-role-sending-v1`, and the checked but
+`reconcile-provider-v1`, the complete registered `reconcile-sending-v1`,
+`provision-role-sending-v1`, and the
 `execute-provider-command-v1` and `renew-sending-days-v1` Sending workers. Their
 SND-07 runner uses worker-only database doors and the reviewed Instantly
 campaign adapter; missing provider configuration fails closed. Each provider
@@ -155,7 +159,7 @@ The exact registered function IDs are:
   `respond-to-strategy-message-v1-failure`
 - `enqueue-due-company-brain-refreshes-v1`
 - `reconcile-provider-v1`
-- `reconcile-sending-v1` (registered; controls recover, history provider processors remain fail-closed)
+- `reconcile-sending-v1` (registered; controls, provider state, and complete history recover)
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
@@ -266,7 +270,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                             |
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
-| `reconcile-sending-v1` (registered, inactive)   | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
+| `reconcile-sending-v1` (registered)             | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
 | `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
 
 `process-webhook-inbox-v1` is the exception to the keyed pattern above, and
@@ -626,25 +630,20 @@ reads, and the orchestrator anchors it to the post-call settlement time before
 the repository stores it. M12.C1 and its checked database adapter supply eligible
 mail resources in durable oldest-incomplete order. M12.C1 also supplies
 worker-granted, identity-fenced subscription reads and path merges under
-`provider_connections.config_json.webhook`. These ports are not route-composed
-until every history processor can be composed together. The outbound-attribution processor
+`provider_connections.config_json.webhook`. These ports are route-composed only
+as the complete history processor set. The outbound-attribution processor
 uses the same durable cursor allowance, advances only after every exact provider
 row is attributed or durably acknowledged unresolved, and retains typed rate-limit
-timing. It is also uncomposed because the checked schema exposes neither the
-bounded provisional-candidate read nor exact evidence acknowledgement required by
-that contract. M12.C1 now provides the exact outbound evidence acknowledgement
+timing. M12.C1 provides the bounded provisional-candidate read and exact outbound evidence acknowledgement
 store as a private-personal-content, security-definer-only port: it returns only
 a closed outcome, grants only backup direct reads, and redacts address,
 subject, and body columns after ninety days through bounded worker cleanup.
 Provider-omitted bodies carry an explicit non-content availability marker; SQL
-NULL private content is reserved for the completed redaction state.
-The bounded provisional-candidate read is still absent, so production remains
-uncomposed. The source-neutral observation command retains a reply-content
-digest but not the
-reconciled body; a protected body owner plus reduction is still required before
-inbound history may be composed.
-The complete-history mail processors remain uncomposed, but webhook subscription
-recovery is separately consumed by the production reconcile route. It stays
+NULL private content is reserved for the completed redaction state. The
+production route composes that candidate read, acknowledgement, source-neutral
+observation command, protected reply store and inbound reducer. Complete-history
+mail processors and webhook subscription recovery are consumed by the same
+production reconcile route. Provider access stays
 default-off unless `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, and the
 canonical `WORKFLOWS_ORIGIN` are all configured. When configured, the scheduled
 reconciler exhausts a bounded workspace list before adopting one exact all-events
@@ -657,14 +656,15 @@ and consumes that immutable transition. Configuration absence makes no provider
 call. Secret rotation remains unavailable: there is no reviewed durable
 secret-version identity or update command, so operations must contain delivery
 with polling and follow the runbook rather than changing the secret out of band.
-The partial read runtime also projects `listWebhookDeliveries`. The checked lag
+The complete read runtime also projects `listWebhookDeliveries`. The checked lag
 inspector exhausts bounded opaque pages and merges only lag metadata after a
 complete scan; an unresolved retry group becomes lagging at sixty minutes and a
 later successful delivery clears that group's open failure. It never recovers
 content or writes provider connection status. The checked database health adapter
 path-merges lag evidence without writing the probe-owned connection status;
-production does not invoke this read until the all-or-nothing reconcile composition
-is complete.
+the canonical route projects this read capability but does not yet schedule its
+bounded delivery-log inspection. Transport-lag health therefore remains an
+explicit SND-15 residual rather than an inferred healthy state.
 
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |

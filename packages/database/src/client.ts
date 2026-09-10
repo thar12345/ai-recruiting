@@ -12,6 +12,7 @@ import type {
   EnrichmentRecoveryPort,
   EnrichmentIntentReadPort,
   EnrollmentControlStore,
+  InboundObservationStorePort,
   RetryEnrichmentBatchPort,
   CampaignCopyDraftPort,
   CampaignCopyDraftStatePort,
@@ -52,6 +53,7 @@ import type {
   SendingConnectionPort,
   SendingHistoryCursorStore,
   SendingMailHistoryStore,
+  SendingProviderStateRecoveryStore,
   SendingSyncStore,
   SendingWebhookDeliveryHealthStore,
   SendingWebhookRecoveryStore,
@@ -138,6 +140,7 @@ import {
   createSendingHistoryCandidateSource,
   createSendingHistoryRepository,
 } from "./sending-history-repository.ts";
+import { createSendingProviderStateRepository } from "./sending-provider-state-repository.ts";
 import {
   createSendingOutboundEvidenceRepository,
   type SendingOutboundEvidenceMaintenanceStore,
@@ -258,6 +261,8 @@ export interface Database
     SendingWebhookMaintenanceStore,
     SendingHistoryCursorStore,
     SendingMailHistoryStore,
+    InboundObservationStorePort,
+    SendingProviderStateRecoveryStore,
     ProvisionalSendPort,
     Partial<SendingWebhookRecoveryStore>,
     SendingWebhookDeliveryHealthStore,
@@ -575,6 +580,9 @@ export function createDatabase(
       () => new RuntimeDatabaseError(),
     ),
     () => new RuntimeDatabaseError(),
+  );
+  const sendingProviderState = createSendingProviderStateRepository(
+    executeMemberAccessQuery,
   );
   const sendingWebhookState = createSendingWebhookStateRepository(
     executeMemberAccessQuery,
@@ -1259,6 +1267,55 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingHistory.commitPage(...arguments_);
+    },
+    recordInboundObservation: async (
+      ...arguments_: Parameters<
+        InboundObservationStorePort["recordInboundObservation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingHistory.recordInboundObservation(...arguments_);
+    },
+    listProviderCampaignRecoveryCandidates: async (
+      ...arguments_: Parameters<
+        SendingProviderStateRecoveryStore["listProviderCampaignRecoveryCandidates"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingProviderState.listProviderCampaignRecoveryCandidates(
+        ...arguments_,
+      );
+    },
+    recordProviderCampaignRecovery: async (
+      ...arguments_: Parameters<
+        SendingProviderStateRecoveryStore["recordProviderCampaignRecovery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingProviderState.recordProviderCampaignRecovery(...arguments_);
+    },
+    listSuppressedLeadRecoveryCandidates: async (
+      ...arguments_: Parameters<
+        SendingProviderStateRecoveryStore["listSuppressedLeadRecoveryCandidates"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingProviderState.listSuppressedLeadRecoveryCandidates(
+        ...arguments_,
+      );
+    },
+    recordSuppressedLeadRecovery: async (
+      ...arguments_: Parameters<
+        SendingProviderStateRecoveryStore["recordSuppressedLeadRecovery"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingProviderState.recordSuppressedLeadRecovery(...arguments_);
     },
     listConnections: async (
       ...arguments_: Parameters<SendingWebhookRecoveryStore["listConnections"]>

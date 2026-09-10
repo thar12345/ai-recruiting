@@ -180,6 +180,20 @@ subject. Do not derive or persist an ad hoc secret hash. A later reviewed slice
 must define that identity and its operator transition before rotation can call
 the provider.
 
+The provider-state recovery amendment allocates the worker-only forward
+correction `20260908072000` and pgTAP suite 67, strictly after webhook recovery
+at `071000`. It blocks release and appends an ordered Pause when a provider
+campaign's confirmed daily limit or window drifts, and marks a definitely
+missing campaign unusable with durable holds and operator work without creating
+a replacement. It also scans every DB-known lead under a durable suppression
+hold, including rows with no open control, so a late accepted active lead gets a
+fresh fenced Stop. The canonical five-minute worker composes inbound, outbound
+and attribution processors together; configuration absence remains fail closed.
+SND-16's independently reserved `20260908065000` migration is numerically before
+Publish `070000`, webhook `071000`, and this `072000` correction. Integration
+must retain that timestamp order; this amendment does not renumber or silently
+move SND-16 even though the ticket manifest's feature handoff remains later.
+
 MAX moves with every migration. In the original M1–M13 positions WEB_MIN moves
 only at M3, M6, M13 and WORKER_MIN only at M4, M7, M12. Alignment 3.3 additionally
 moves the correction floors exactly as its cumulative table specifies. Fixed

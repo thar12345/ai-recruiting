@@ -137,6 +137,10 @@ export {
   type SendingHistoryResourceCandidate,
 } from "./sending-history-repository.ts";
 export {
+  createSendingProviderStateRepository,
+  type SendingProviderStateQueryExecutor,
+} from "./sending-provider-state-repository.ts";
+export {
   createSendingReleaseRepository,
   SendingReleaseRepositoryError,
   sendingReleaseStoreFor,

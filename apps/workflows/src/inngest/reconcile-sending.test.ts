@@ -98,10 +98,17 @@ describe("reconcile-sending-v1", () => {
       controlOperatorRequired: 0,
       controlProcessed: 0,
       controlRetries: 0,
+      providerCampaignDrifts: 0,
+      providerCampaignsExamined: 0,
+      providerCampaignsMissing: 0,
+      providerLeadGroupsExamined: 0,
+      providerLeadsExamined: 0,
+      providerStateRetries: 0,
       replyHandoffsExhausted: 0,
       replyHandoffsQueued: 0,
       replyHandoffsScanned: 0,
       resourcesClaimed: 0,
+      suppressedStopsQueued: 0,
     });
   });
 
@@ -200,6 +207,23 @@ describe("reconcile-sending-v1", () => {
         stopLead: vi.fn(),
       },
       { now: () => now, token: () => "token-1" },
+      null,
+      null,
+      {
+        provider: {
+          listLeads: vi.fn(),
+          readCampaign: vi.fn(),
+        },
+        store: {
+          listProviderCampaignRecoveryCandidates: vi.fn(async () => {
+            order.push("provider-state");
+            return [];
+          }),
+          listSuppressedLeadRecoveryCandidates: vi.fn(async () => []),
+          recordProviderCampaignRecovery: vi.fn(),
+          recordSuppressedLeadRecovery: vi.fn(),
+        },
+      },
     );
 
     const result = await inngestCheckpoints({
@@ -210,7 +234,7 @@ describe("reconcile-sending-v1", () => {
     }).run();
 
     expect(result.error).toBeUndefined();
-    expect(order).toEqual(["controls", "history"]);
+    expect(order).toEqual(["controls", "provider-state", "history"]);
     expect(result.result).toMatchObject({
       controlCandidates: 2,
       controlOperatorRequired: 1,

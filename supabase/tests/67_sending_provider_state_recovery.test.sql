@@ -1,0 +1,222 @@
+-- SND-15: provider-free campaign drift/absence and suppressed-lead recovery.
+begin;
+select plan(28);
+grant provena_web, provena_worker, provena_backup to postgres
+  with inherit false, set true;
+
+create function pg_temp.s67(n integer) returns uuid language sql immutable as $fn$
+  select ('67000000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
+$fn$;
+
+select ok(has_function_privilege('provena_worker',
+  'private.list_provider_campaign_recovery_candidates(integer)','EXECUTE'),
+  'worker can list provider campaign recovery candidates');
+select ok(not has_function_privilege('provena_web',
+  'private.list_provider_campaign_recovery_candidates(integer)','EXECUTE'),
+  'web cannot list provider campaign recovery candidates');
+select ok(not has_function_privilege('authenticated',
+  'private.record_provider_campaign_recovery(uuid,text,text,text,integer,integer,date,text,text,text,timestamptz,uuid)','EXECUTE'),
+  'API users cannot record campaign recovery');
+select ok(has_function_privilege('provena_worker',
+  'private.list_suppressed_lead_recovery_candidates(integer)','EXECUTE'),
+  'worker can list suppressed leads');
+select ok(not has_function_privilege('provena_web',
+  'private.record_suppressed_lead_recovery(uuid,uuid,text,text,timestamptz,uuid)','EXECUTE'),
+  'web cannot record suppressed lead readback');
+
+insert into auth.users(id) values (pg_temp.s67(1));
+set local role provena_migrator;
+insert into app.members(id,auth_user_id,email,display_name) values
+  (pg_temp.s67(2),pg_temp.s67(1),'s67@example.test','S67 Operator');
+insert into app.companies(id,name,slug,time_zone,created_by_member_id) values
+  (pg_temp.s67(3),'S67 Company','s67-company','UTC',pg_temp.s67(2));
+insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
+  (pg_temp.s67(4),pg_temp.s67(3),'S67 Role','active','UTC',pg_temp.s67(2));
+insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,
+  status,config_json,capabilities_json,connected_at,created_by_member_id) values
+  (pg_temp.s67(5),'instantly','global','global','Synthetic','connected','{}','{}',
+   '2026-09-10T09:00:00Z',pg_temp.s67(2));
+insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
+  provider_connection_id,created_by_member_id) values
+  (pg_temp.s67(6),pg_temp.s67(3),pg_temp.s67(4),'s67.example'::extensions.citext,
+   'warming','2026-08-01T00:00:00Z',pg_temp.s67(5),pg_temp.s67(2));
+insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+  first_name,last_name,title,warmup_status,warmup_enabled,provider_connection_id,
+  warmup_started_at) values
+  (pg_temp.s67(7),pg_temp.s67(6),pg_temp.s67(3),'sender',
+   'sender@s67.example'::extensions.citext,'Synthetic','Sender','Recruiter',
+   'ready',true,pg_temp.s67(5),'2026-08-02T00:00:00Z');
+insert into app.campaigns(id,company_id,role_id,created_by_member_id,status) values
+  (pg_temp.s67(8),pg_temp.s67(3),pg_temp.s67(4),pg_temp.s67(2),'draft');
+insert into app.campaign_versions(id,campaign_id,company_id,version_number,
+  schema_version,created_by_member_id,origin,content_hash) values
+  (pg_temp.s67(9),pg_temp.s67(8),pg_temp.s67(3),1,1,pg_temp.s67(2),
+   'cpl_edited',repeat('a',64));
+insert into app.campaign_steps(id,campaign_version_id,position,day_offset,
+  subject_template,body_template,template_variables_json) values
+  (pg_temp.s67(10),pg_temp.s67(9),1,0,'Hello','<p>Hello</p>','[]'),
+  (pg_temp.s67(11),pg_temp.s67(9),2,3,null,'<p>Again</p>','[]');
+update app.campaigns set current_version_id=pg_temp.s67(9),
+  launched_version_id=pg_temp.s67(9),client_reviewed_version_id=pg_temp.s67(9),
+  client_reviewed_by_member_id=pg_temp.s67(2),client_reviewed_at='2026-09-10T08:00:00Z',
+  status='launched',launched_at='2026-09-10T08:30:00Z'
+where id=pg_temp.s67(8);
+insert into app.provider_object_mappings(id,provider_connection_id,object_type,
+  internal_type,internal_id,external_id,metadata_json,first_seen_at) values
+  (pg_temp.s67(12),pg_temp.s67(5),'campaign','provider_campaign',pg_temp.s67(13),
+   'provider-campaign-67','{}','2026-09-10T08:00:00Z');
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+  provider_connection_id,provider_mapping_id,launch_state,desired_state,
+  desired_generation,observed_generation,observed_state) values
+  (pg_temp.s67(13),pg_temp.s67(8),pg_temp.s67(4),pg_temp.s67(3),pg_temp.s67(7),
+   pg_temp.s67(5),pg_temp.s67(12),'live','active',1,1,'active');
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+  policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+  ramp_day,sent_count,released_count,projected_followup_count) values
+  (pg_temp.s67(3),pg_temp.s67(7),'2026-09-10',
+   '{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,"minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,"rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"UTC","weekdays":[1,2,3,4,5],"windowStartMinute":540,"windowEndMinute":1020},"releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,"rateMinimumSends":50}',
+   'UTC','2026-09-10T09:00:00Z','2026-09-10T17:00:00Z',10,1,0,0,0);
+insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,
+  role_id,company_id,kind,step,state,desired_generation,request_hash,inputs_json,
+  ledger_day,settled_at) values
+  (pg_temp.s67(14),pg_temp.s67(13),pg_temp.s67(8),pg_temp.s67(4),pg_temp.s67(3),
+   'authorize_day','verify_day','done',1,repeat('b',64),'{}','2026-09-10',
+   '2026-09-10T08:30:00Z');
+update app.provider_campaigns set authorized_ledger_day='2026-09-10',
+  authorized_transition_id=pg_temp.s67(14),authorization_state='confirmed',
+  confirmed_daily_limit=10,confirmed_window_start_at='2026-09-10T09:00:00Z',
+  confirmed_window_end_at='2026-09-10T17:00:00Z',
+  authorization_confirmed_at='2026-09-10T08:30:00Z'
+where id=pg_temp.s67(13);
+
+insert into app.people(id,full_name) values(pg_temp.s67(15),'Synthetic Lead');
+insert into app.contact_methods(id,person_id,classification,value,normalized_value,
+  first_seen_at,last_seen_at) values
+  (pg_temp.s67(16),pg_temp.s67(15),'personal','lead@example.test',
+   'lead@example.test','2026-09-01T00:00:00Z','2026-09-10T00:00:00Z');
+insert into app.candidacies(id,role_id,person_id,current_state_event_id,surfaced_at) values
+  (pg_temp.s67(17),pg_temp.s67(4),pg_temp.s67(15),pg_temp.s67(18),
+   '2026-09-10T07:00:00Z');
+insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,
+  company_id,to_state,actor_kind,source_type,occurred_at) values
+  (pg_temp.s67(18),pg_temp.s67(17),1,pg_temp.s67(4),pg_temp.s67(3),
+   'surfaced','system','manual','2026-09-10T07:00:00Z');
+insert into app.campaign_publication_batches(id,campaign_id,campaign_version_id,
+  published_by_member_id,idempotency_key,confirmed_at,request_hash) values
+  (pg_temp.s67(19),pg_temp.s67(8),pg_temp.s67(9),pg_temp.s67(2),'s67-publish',
+   '2026-09-10T07:10:00Z',repeat('c',64));
+insert into app.campaign_memberships(id,campaign_id,campaign_version_id,
+  publication_batch_id,candidacy_id,role_id,person_id,status,published_at,
+  selected_contact_method_id) values
+  (pg_temp.s67(20),pg_temp.s67(8),pg_temp.s67(9),pg_temp.s67(19),pg_temp.s67(17),
+   pg_temp.s67(4),pg_temp.s67(15),'enrolled','2026-09-10T07:10:00Z',pg_temp.s67(16));
+insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+  candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+  company_id,sending_inbox_id,enrolled_at,idempotency_key) values
+  (pg_temp.s67(21),pg_temp.s67(20),pg_temp.s67(9),pg_temp.s67(17),pg_temp.s67(15),
+   'email',pg_temp.s67(16),'stopping',pg_temp.s67(5),pg_temp.s67(3),pg_temp.s67(7),
+   '2026-09-10T07:20:00Z','s67-enrollment');
+insert into app.enrollment_holds(sequence_enrollment_id,company_id,
+  campaign_membership_id,cause,applied_by_actor_kind) values
+  (pg_temp.s67(21),pg_temp.s67(3),pg_temp.s67(20),'suppression','system');
+insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
+  provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,
+  person_id,contact_method_id,kind,cause,control_generation,desired_target,
+  request_hash,state,resolution,actor_kind,readback_at,observed_scope,
+  observed_lead_state,settled_at) values
+  (pg_temp.s67(22),pg_temp.s67(21),pg_temp.s67(13),pg_temp.s67(8),pg_temp.s67(4),
+   pg_temp.s67(3),pg_temp.s67(20),pg_temp.s67(15),pg_temp.s67(16),'stop',
+   'suppression',1,'stopped',repeat('d',64),'done','confirmed','system',
+   '2026-09-10T07:30:00Z','lead','stopped','2026-09-10T07:30:00Z');
+reset role;
+
+set local role provena_worker;
+select is((select count(*)::integer from
+  private.list_provider_campaign_recovery_candidates(50)),1,
+  'mapped live campaign is discovered');
+select is((select outcome from private.record_provider_campaign_recovery(
+  pg_temp.s67(13),'observed','provider-campaign-67','active',9,30,
+  '2026-09-10','UTC','09:00','17:00','2026-09-10T12:00:00Z',pg_temp.s67(30))),
+  'drift_paused','daily-limit drift queues a pause');
+reset role;
+
+select is((select authorization_state from app.provider_campaigns
+  where id=pg_temp.s67(13)),'blocked','drift blocks release authorization');
+select is((select desired_state from app.provider_campaigns
+  where id=pg_temp.s67(13)),'paused','drift changes desired state to paused');
+select is((select count(*)::integer from app.provider_campaign_transitions
+  where provider_campaign_id=pg_temp.s67(13) and kind='pause'
+    and inputs_json->>'recoveryReason'='authorization_drift'),1,
+  'drift appends one immutable system pause transition');
+select is((select count(*)::integer from app.outbox_events
+  where idempotency_key like 'provider-command.execute.requested.v1:%'),1,
+  'pause transition produces registered command work');
+
+set local role provena_worker;
+select is((select outcome from private.record_provider_campaign_recovery(
+  pg_temp.s67(13),'observed','provider-campaign-67','active',9,30,
+  '2026-09-10','UTC','09:00','17:00','2026-09-10T12:01:00Z',pg_temp.s67(31))),
+  'observed','blocked authorization does not mint repeated pauses');
+reset role;
+select is((select count(*)::integer from app.provider_campaign_transitions
+  where provider_campaign_id=pg_temp.s67(13) and kind='pause'),1,
+  'drift replay is idempotent');
+
+set local role provena_worker;
+select is((select count(*)::integer from
+  private.list_suppressed_lead_recovery_candidates(200)),1,
+  'suppressed lead scan includes a row whose prior Stop is terminal');
+select is((select outcome from private.record_suppressed_lead_recovery(
+  pg_temp.s67(21),pg_temp.s67(13),'late-lead','active',
+  '2026-09-10T12:02:00Z',pg_temp.s67(32))),'stop_queued',
+  'late active readback queues a fresh Stop');
+reset role;
+select is((select max(control_generation) from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.s67(21)),2::bigint,
+  'fresh Stop advances the enrollment control generation');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.s67(21) and state='pending'),1,
+  'fresh Stop remains durable pending work');
+select is((select count(*)::integer from app.outbox_events
+  where aggregate_type='enrollment_control_transition'),1,
+  'fresh Stop has registered dispatch work');
+select is((select provider_lead_id from app.sequence_enrollments
+  where id=pg_temp.s67(21)),'late-lead','late provider lead identity is retained');
+
+set local role provena_worker;
+select is((select outcome from private.record_provider_campaign_recovery(
+  pg_temp.s67(13),'missing','provider-campaign-67',null,null,null,null,null,null,null,
+  '2026-09-10T12:03:00Z',pg_temp.s67(33))),'missing_held',
+  'definite absence enters the missing hold path');
+reset role;
+select is((select launch_state from app.provider_campaigns
+  where id=pg_temp.s67(13)),'missing','provider campaign is durably missing');
+select is((select status::text from app.sequence_enrollments
+  where id=pg_temp.s67(21)),'paused','missing campaign pauses its enrollment');
+select is((select count(*)::integer from app.enrollment_holds
+  where sequence_enrollment_id=pg_temp.s67(21) and cause='mailbox_unusable'
+    and cleared_at is null),1,'missing campaign adds one unusable hold');
+select is((select count(*)::integer from app.operator_tasks
+  where dedupe_key='provider_campaign:missing:'||pg_temp.s67(13)::text),1,
+  'missing campaign raises durable operator work');
+select is((select count(*)::integer from app.provider_campaign_transitions
+  where provider_campaign_id=pg_temp.s67(13) and kind in ('launch','join')
+    and created_at >= '2026-09-10T12:03:00Z'),0,
+  'missing campaign is never recreated automatically');
+
+set local role provena_worker;
+select is((select outcome from private.record_provider_campaign_recovery(
+  pg_temp.s67(13),'unavailable','provider-campaign-67',null,null,null,null,null,null,null,
+  '2026-09-10T12:04:00Z',pg_temp.s67(34))),'deferred',
+  'provider outage advances only the fairness checkpoint');
+reset role;
+select is((select launch_state from app.provider_campaigns
+  where id=pg_temp.s67(13)),'missing','outage checkpoint cannot erase missing state');
+set local role provena_worker;
+select is((select count(*)::integer from
+  private.list_provider_campaign_recovery_candidates(50)),0,
+  'missing campaign leaves the automatic candidate inventory');
+reset role;
+
+select * from finish();
+rollback;

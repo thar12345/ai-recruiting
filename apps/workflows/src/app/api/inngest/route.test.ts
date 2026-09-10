@@ -96,6 +96,18 @@ vi.mock("@provena/integrations/role-brain/openai", () => ({
 }));
 
 vi.mock("@provena/integrations/outreach/instantly", () => ({
+  createInstantlyOutboundHistory: vi.fn(() => ({ listOutbound: vi.fn() })),
+  createInstantlySendingCampaign: vi.fn(() => ({
+    createWebhook: vi.fn(),
+    fetchInboundPage: vi.fn(),
+    fetchOutboundPage: vi.fn(),
+    listLeads: vi.fn(),
+    listWebhookDeliveries: vi.fn(),
+    listWebhooks: vi.fn(),
+    readCampaign: vi.fn(),
+    readWebhook: vi.fn(),
+    resumeWebhook: vi.fn(),
+  })),
   createInstantlySendingInfrastructure: vi.fn(),
 }));
 
