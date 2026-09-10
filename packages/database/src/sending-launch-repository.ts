@@ -112,10 +112,13 @@ export function createSendingLaunchRepository(
         if (providerStep === undefined)
           throw new Error("sending_launch_invalid_serialization_mapping");
         return {
+          body: providerStep.variants[0].body,
           position: index + 1,
           providerDelay: providerStep.delay,
+          providerStep: `0_${index}_0`,
           sourceStepId: sourceStep.sourceStepId,
           sourcePosition: sourceStep.position,
+          subject: providerStep.variants[0].subject,
         };
       });
       const result = value(

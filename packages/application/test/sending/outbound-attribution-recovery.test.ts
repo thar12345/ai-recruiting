@@ -2,13 +2,17 @@ import type { OutboundEvidenceRecord } from "@provena/domain";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createOutboundAttributionHistoryPageProcessor,
   maxAttributionCandidatesPerObservation,
   maxProvisionalCandidatesPerEvidence,
+  OutboundHistoryRateLimitError,
   settleOutboundAttribution,
   type OutboundEvidenceAcknowledgementPort,
+  type OutboundHistoryPort,
   type ProvisionalEvidenceLookup,
   type ProvisionalSendObservation,
   type SendingFactStore,
+  type SendingHistoryResourceClaim,
 } from "../../src/index.ts";
 
 const now = new Date("2026-09-16T12:00:00Z");
@@ -182,7 +186,7 @@ describe("outbound attribution recovery contract", () => {
     });
   });
 
-  it("supports poll-first acknowledgement followed by callback-safe consumed replay", async () => {
+  it("supports poll-first acknowledgement followed by callback attribution promotion", async () => {
     const row = evidence();
     const first = run(
       [row],
@@ -193,22 +197,49 @@ describe("outbound attribution recovery contract", () => {
       pageReadyToCommit: true,
     });
 
+    const promotion = run(
+      [row],
+      [
+        {
+          observation: observation(),
+          providerResourceId: row.providerResourceId,
+          state: "candidate",
+        },
+      ],
+    );
+    await expect(promotion.result).resolves.toMatchObject({
+      pageReadyToCommit: true,
+    });
+    expect(promotion.settleAttribution).toHaveBeenCalledOnce();
+    expect(promotion.acknowledgeEvidence).toHaveBeenCalledWith(
+      expect.objectContaining({ disposition: "attributed", evidence: row }),
+    );
+  });
+
+  it("fails a consumed replay closed when SQL reports immutable evidence conflict", async () => {
+    const row = evidence();
     const replay = run(
       [row],
       [
         {
-          externalMessageId: row.externalMessageId,
-          observationId: "reconcile-observation-1",
           providerResourceId: row.providerResourceId,
-          state: "already_consumed",
+          state: "evidence_conflict",
         },
       ],
+      { acknowledge: async () => ({ outcome: "conflict" }) },
     );
+
     await expect(replay.result).resolves.toMatchObject({
-      pageReadyToCommit: true,
+      pageReadyToCommit: false,
+      unobservedEvidence: [row],
     });
     expect(replay.settleAttribution).not.toHaveBeenCalled();
-    expect(replay.acknowledgeEvidence).not.toHaveBeenCalled();
+    expect(replay.acknowledgeEvidence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        disposition: "unresolved",
+        reasonCode: "consumed_evidence_conflict",
+      }),
+    );
   });
 
   it.each(["ambiguous", "overflow"] as const)(
@@ -340,5 +371,113 @@ describe("outbound attribution recovery contract", () => {
     await expect(run([row, row], []).result).rejects.toThrow(
       "outbound_history_duplicate_resource_id",
     );
+  });
+});
+
+const attributionClaim: SendingHistoryResourceClaim = Object.freeze({
+  cursor: "page-1",
+  cursorId: "cursor-attribution-1",
+  kind: "attribution",
+  mailboxEmail: "sender@example.com",
+  previousCursors: Object.freeze(["page-0"]),
+  providerCampaignId: "campaign-1",
+  providerConnectionId: "connection-1",
+  scanLowerBound: new Date("2026-09-01T00:00:00Z"),
+  scanUpperBound: now,
+  watermarkAt: new Date("2026-08-31T23:45:00Z"),
+});
+
+function attributionProcessor(
+  options: Readonly<{
+    acknowledge?: OutboundEvidenceAcknowledgementPort["acknowledgeEvidence"];
+    listOutbound?: OutboundHistoryPort["listOutbound"];
+  }> = {},
+) {
+  const row = evidence();
+  return createOutboundAttributionHistoryPageProcessor({
+    evidence: {
+      acknowledgeEvidence:
+        options.acknowledge ??
+        (async () => ({ outcome: "acknowledged" as const })),
+    },
+    historyForClaim: () => ({
+      listOutbound:
+        options.listOutbound ??
+        (async () => ({
+          items: [row],
+          nextCursor: null,
+          pagination: "exhausted" as const,
+        })),
+    }),
+    provisional: {
+      listRelevant: async () => [
+        { providerResourceId: row.providerResourceId, state: "unobserved" },
+      ],
+    },
+    store: {
+      settleAttribution: vi.fn(),
+    } as unknown as SendingFactStore,
+  });
+}
+
+const attributionRequest = Object.freeze({
+  deadlineAt: new Date("2026-09-16T12:03:20Z"),
+  now,
+  overlapFrom: attributionClaim.scanLowerBound,
+  pageSize: 100,
+});
+
+describe("outbound attribution history processor", () => {
+  it("certifies the fixed scan bound only after unresolved evidence is durable", async () => {
+    await expect(
+      attributionProcessor().processPage(attributionClaim, attributionRequest),
+    ).resolves.toEqual({
+      nextCursor: null,
+      observationsPersisted: 0,
+      outcome: "committed",
+      pagination: "exhausted",
+      watermarkAt: now,
+    });
+  });
+
+  it("replays the exact page when any evidence acknowledgement is unavailable", async () => {
+    await expect(
+      attributionProcessor({
+        acknowledge: async () => ({ outcome: "failed" }),
+      }).processPage(attributionClaim, attributionRequest),
+    ).resolves.toEqual({
+      errorCode: "outbound_attribution_evidence_not_durable",
+      outcome: "incomplete",
+    });
+  });
+
+  it("turns bounded provider retry timing into durable cursor scheduling", async () => {
+    const retryAfterMs = 45_000;
+    await expect(
+      attributionProcessor({
+        listOutbound: async () => {
+          throw new OutboundHistoryRateLimitError(retryAfterMs);
+        },
+      }).processPage(attributionClaim, attributionRequest),
+    ).resolves.toEqual({
+      errorCode: "email_endpoint_rate_limited",
+      outcome: "rate_limited",
+      retryAfterMs,
+    });
+  });
+
+  it("does not advance after an invalid or replayed provider page token", async () => {
+    await expect(
+      attributionProcessor({
+        listOutbound: async () => ({
+          items: [evidence()],
+          nextCursor: "page-0",
+          pagination: "more",
+        }),
+      }).processPage(attributionClaim, attributionRequest),
+    ).resolves.toEqual({
+      errorCode: "outbound_attribution_page_invalid",
+      outcome: "incomplete",
+    });
   });
 });

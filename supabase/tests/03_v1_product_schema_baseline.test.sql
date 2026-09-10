@@ -102,6 +102,7 @@ values
   ('sending_domains'),
   ('sending_inboxes'),
   ('sending_observations'),
+  ('sending_outbound_evidence_acknowledgements'),
   ('sending_policy'),
   ('sequence_enrollments'),
   ('sequence_step_executions'),

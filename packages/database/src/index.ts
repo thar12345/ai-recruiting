@@ -97,6 +97,22 @@ export {
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
 export {
+  createSendingWebhookStateRepository,
+  SendingWebhookStateRepositoryError,
+  type SendingWebhookStateQueryExecutor,
+} from "./sending-webhook-state-repository.ts";
+export {
+  createSendingOutboundEvidenceRepository,
+  SendingOutboundEvidenceRepositoryError,
+  type SendingOutboundEvidenceMaintenanceStore,
+  type SendingOutboundEvidenceQueryExecutor,
+} from "./sending-outbound-evidence-repository.ts";
+export {
+  createSendingProvisionalSendRepository,
+  SendingProvisionalSendRepositoryError,
+  type SendingProvisionalSendQueryExecutor,
+} from "./sending-provisional-send-repository.ts";
+export {
   createSendingReplyRepository,
   type SendingReplyQueryExecutor,
   type SendingReplyStore,
@@ -110,6 +126,15 @@ export {
   type SendingSyncQueryExecutor,
   type SendingSyncRepositoryErrorCode,
 } from "./sending-sync-repository.ts";
+export {
+  createSendingHistoryCandidateSource,
+  createSendingHistoryRepository,
+  SendingHistoryRepositoryError,
+  type SendingHistoryCandidateSource,
+  type SendingHistoryQueryExecutor,
+  type SendingHistoryRepositoryErrorCode,
+  type SendingHistoryResourceCandidate,
+} from "./sending-history-repository.ts";
 export {
   createSendingReleaseRepository,
   SendingReleaseRepositoryError,

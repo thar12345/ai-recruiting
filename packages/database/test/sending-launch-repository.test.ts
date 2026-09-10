@@ -122,16 +122,22 @@ describe("sending launch repository", () => {
 
     expect(JSON.parse(execute.mock.calls[0]?.[5] as string)).toEqual([
       {
+        body: serialization.sequences[0].steps[0]!.variants[0].body,
         position: 1,
         providerDelay: 3,
+        providerStep: "0_0_0",
         sourceStepId: id(21),
         sourcePosition: 1,
+        subject: serialization.sequences[0].steps[0]!.variants[0].subject,
       },
       {
+        body: serialization.sequences[0].steps[1]!.variants[0].body,
         position: 2,
         providerDelay: 0,
+        providerStep: "0_1_0",
         sourceStepId: id(22),
         sourcePosition: 2,
+        subject: serialization.sequences[0].steps[1]!.variants[0].subject,
       },
     ]);
   });

@@ -833,6 +833,13 @@ chronology. Cursor advancement is per provider resource: a settled or unresolved
 row needs an exact durable resource acknowledgement, and bounded candidate
 overflow or ambiguity is retained for later repair rather than stranding the page.
 
+The acknowledgement copy is private personal content. Runtime roles receive no
+direct table access and worker security-definer commands return only closed
+outcomes; backup is the sole direct reader. Its mailbox address, recipient
+address, subject, and body redact after ninety days through bounded SND-15
+cleanup, while external-resource identity, disposition, observation references,
+and a canonical digest remain to preserve idempotency without projecting content.
+
 **Conversation identity.** Migration 12 owns `app.enrollment_conversations`, an enrollment→provisional conversation
 mapping with a unique enrollment key. `ensure_enrollment_conversation` creates
 one with Company/Role/candidacy/campaign ownership even without a provider thread.

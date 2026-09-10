@@ -6,6 +6,7 @@ import type {
   ProviderCallContext,
   SendingCampaignPort,
 } from "@provena/application";
+import { OutboundHistoryRateLimitError } from "@provena/application";
 
 import { createInstantlyOutboundHistory } from "../../src/outreach/instantly/emails.ts";
 
@@ -179,6 +180,39 @@ describe("Instantly outbound attribution history", () => {
         providerConnectionId: "connection-1",
       }),
     ).rejects.toThrow("instantly_outbound_history_unavailable");
+  });
+
+  it("preserves retry timing for durable attribution scheduling", async () => {
+    const history = createInstantlyOutboundHistory(
+      {
+        fetchOutboundPage: async () => ({
+          errorCode: "provider_rate_limited",
+          kind: "rate_limited",
+          outcome: "rejected",
+          retryable: true,
+          retryAfterMs: 45_000,
+        }),
+      },
+      {
+        campaignId: "campaign-1",
+        context,
+        mailboxEmail: "sender@example.com",
+      },
+    );
+
+    const request = history.listOutbound({
+      createdFrom: new Date("2026-09-01T00:00:00Z"),
+      createdThrough: new Date("2026-09-10T12:00:00Z"),
+      cursor: null,
+      limit: 25,
+      previousCursors: [],
+      providerConnectionId: "connection-1",
+    });
+    await expect(request).rejects.toBeInstanceOf(OutboundHistoryRateLimitError);
+    await expect(request).rejects.toMatchObject({
+      message: "outbound_history_rate_limited",
+      retryAfterMs: 45_000,
+    });
   });
 
   it("refuses a provider-connection scope mismatch before making a call", async () => {

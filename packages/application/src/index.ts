@@ -168,8 +168,10 @@ export {
   type LoadApprovedStrategyForSourcingResult,
 } from "./strategy-readiness.ts";
 export {
+  createOutboundAttributionHistoryPageProcessor,
   maxAttributionCandidatesPerObservation,
   outboundOccurrenceToleranceMs,
+  OutboundHistoryRateLimitError,
   settleOutboundAttribution,
   maxProvisionalCandidatesPerEvidence,
   type OutboundEvidenceAcknowledgementPort,
@@ -177,6 +179,7 @@ export {
   type OutboundAttributionSettlement,
   type OutboundEvidenceIdentity,
   type OutboundHistoryPort,
+  type OutboundAttributionHistoryFactory,
   type ProvisionalSendObservation,
   type ProvisionalEvidenceLookup,
   type ProvisionalSendPort,
@@ -493,6 +496,37 @@ export {
   type ReplySyncPageRequest,
   type ReplySyncPort,
 } from "./outreach-ports.ts";
+export {
+  reconcileSendingHistory,
+  sendingHistoryMaximumPageSize,
+  sendingHistoryResourceKinds,
+  unavailableSendingHistoryCursorStore,
+  type ReconcileSendingHistoryOptions,
+  type ReconcileSendingHistorySummary,
+  type SendingHistoryCursorStore,
+  type SendingHistoryPageProcessor,
+  type SendingHistoryPageResult,
+  type SendingHistoryResourceClaim,
+  type SendingHistoryResourceKind,
+} from "./sending/reconcile-history.ts";
+export {
+  createSendingMailHistoryPageProcessor,
+  inspectSendingWebhookSubscription,
+  type SendingInboundHistoryReducer,
+  type SendingMailHistoryProvider,
+  type SendingMailHistoryStore,
+  type SendingWebhookSubscriptionInspection,
+  type SendingWebhookSubscriptionProvider,
+  type SendingWebhookSubscriptionRecord,
+  type SendingWebhookSubscriptionStore,
+} from "./sending/provider-history.ts";
+export {
+  inspectSendingWebhookDeliveryLag,
+  sendingWebhookLagThresholdMs,
+  type SendingWebhookDeliveryHealthStore,
+  type SendingWebhookDeliveryLagInspection,
+  type SendingWebhookDeliveryProvider,
+} from "./sending/webhook-delivery-lag.ts";
 export {
   describeSendingInfrastructureCall,
   sendingInfrastructureCallNames,
@@ -954,6 +988,14 @@ export {
   type ReplyCaptureStorePort,
   type ReplyFactContext,
 } from "./sending/reply-capture.ts";
+export {
+  reduceInboundObservation,
+  type InboundObservationRecord,
+  type InboundObservationReducerPorts,
+  type InboundObservationReductionInput,
+  type InboundObservationReductionResult,
+  type InboundObservationStorePort,
+} from "./sending/inbound-observation-reducer.ts";
 export {
   acknowledgeReplyHandoff,
   type AcknowledgeReplyHandoffResult,

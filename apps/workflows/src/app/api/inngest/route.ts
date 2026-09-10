@@ -56,6 +56,7 @@ import { createRecoverEnrollmentControls } from "../../../inngest/recover-enroll
 import { createProcessWebhookInbox } from "../../../inngest/process-webhook-inbox";
 import { createRedactWebhookPayloads } from "../../../inngest/redact-webhook-payloads";
 import { createReconcileProvider } from "../../../inngest/reconcile-provider";
+import { createReconcileSending } from "../../../inngest/reconcile-sending";
 import { createReleaseSends } from "../../../inngest/release-sends";
 import { createRespondToStrategyMessage } from "../../../inngest/respond-to-strategy-message";
 import {
@@ -152,6 +153,7 @@ function createHandlers(config: WorkflowsConfig) {
           undefined,
           enrichmentDiscovery,
         ),
+        createReconcileSending(client, database, null, database),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(
           client,

@@ -427,6 +427,14 @@ function databaseHandle(
     settleEnrollmentControl: vi
       .fn()
       .mockResolvedValue({ outcome: "not_found", unconfirmedAttempts: 0 }),
+    claimNext: vi.fn().mockResolvedValue(null),
+    settle: vi.fn().mockResolvedValue("lease_lost"),
+    commitPage: vi.fn(),
+    adopt: vi.fn().mockResolvedValue("conflict"),
+    load: vi.fn().mockResolvedValue(null),
+    refreshLifecycle: vi.fn().mockResolvedValue("conflict"),
+    mergeDeliveryLag: vi.fn().mockResolvedValue("conflict"),
+    acknowledgeEvidence: vi.fn(),
     acceptInstantlyWebhook: vi.fn(),
     claimSendingWebhooks: vi.fn().mockResolvedValue([]),
     finalizeSendingWebhook: vi.fn(),
@@ -437,6 +445,7 @@ function databaseHandle(
     markSendingObservationApplied: vi.fn(),
     recordSendingWebhookFailure: vi.fn(),
     redactExpiredSendingWebhookPayloads: vi.fn().mockResolvedValue(0),
+    redactExpiredSendingOutboundEvidence: vi.fn().mockResolvedValue(0),
     acknowledge: vi.fn(),
     bindConversationThread: vi.fn(),
     ensureConversation: vi.fn(),
@@ -450,6 +459,7 @@ function databaseHandle(
     recordSendConfirmed: vi.fn(),
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
+    listRelevant: vi.fn().mockResolvedValue([]),
   } satisfies Database;
 }
 

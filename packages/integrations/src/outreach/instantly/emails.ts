@@ -1,11 +1,12 @@
 import type { Instantly } from "@instantlyai/sdk";
-import type {
-  OutboundHistoryPort,
-  ProviderCallContext,
-  ReplySyncPort,
-  SendingCampaignPort,
-  SendingMailObservation,
-  SendingMailPageRequest,
+import {
+  OutboundHistoryRateLimitError,
+  type OutboundHistoryPort,
+  type ProviderCallContext,
+  type ReplySyncPort,
+  type SendingCampaignPort,
+  type SendingMailObservation,
+  type SendingMailPageRequest,
 } from "@provena/application";
 import { z } from "zod";
 import { ProviderCallError } from "../execution.ts";
@@ -179,6 +180,9 @@ export function createInstantlyOutboundHistory(
         scope.context,
       );
       if (result.outcome !== "accepted") {
+        if (result.outcome === "rejected" && result.kind === "rate_limited") {
+          throw new OutboundHistoryRateLimitError(result.retryAfterMs ?? null);
+        }
         throw new Error("instantly_outbound_history_unavailable");
       }
       return Object.freeze({

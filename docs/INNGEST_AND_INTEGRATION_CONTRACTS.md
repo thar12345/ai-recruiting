@@ -1,8 +1,17 @@
 # Provena OS Inngest and Integration Contracts
 
 **Status:** Neutral workflow runtime, the B-owned generic dispatcher, A2 Role Brain generation and weekly diffs, the singleton A3 Company Brain lane and monthly refresh scheduler, the A4 Strategy generation/agent lane, campaign copy drafting, the Instantly provider reconciler, and the Instantly sending provisioner are implemented. Outbox callers are mutually exclusive: `dispatch-outbox-v1` claims registered events outside the A2/A3/A4 sets, `dispatch-a2-outbox-v1` claims exactly the two Role Brain requests, `dispatch-a3-company-brain-outbox-v1` claims exactly `provena/company-brain.generate.requested.v1`, and `dispatch-a4-strategy-outbox-v1` claims exactly the Strategy generation and agent-response events. A4 registers fenced generation and agent workers plus reviewed OpenAI adapters selected independently by default-off capability gates and the shared workflows key; missing either operand keeps the unavailable port. Its reviewed prompts remain inactive, only test factories inject deterministic fakes, and no hosted A4 provider was activated or called. Synchronous Strategy edit, approval, readiness, proposal reject, and proposal confirmation make no provider call. A3 registers the fenced `generate-company-brain-v1` worker; its daily 02:17 UTC scheduler persists at most 25 due monthly refresh intents and makes no provider call itself, while the shared generator reloads section ownership and applies only exact-base machine-owned changes. `reconcile-provider-v1` runs every fifteen minutes and on `provena/provider.reconcile.requested.v1`, probes Instantly, records connection health, observes live mailboxes, and applies idempotently fenced mailbox configuration and identity updates. Without `INSTANTLY_API_KEY` it records `disconnected`/`provider_not_configured` and touches no mailbox. `provision-role-sending-v1` consumes Role-sending setup and add-mailbox events through idempotently fenced provider effects; without `INSTANTLY_API_KEY` the order fails closed as `provider_not_configured`. The capability-specific dispatchers cannot claim Outreach or Engineer B events. `provena/campaign-copy.draft.requested.v1` is claimed by the generic dispatcher, because it is neither an A2, A3 nor A4 event, and consumed by `draft-campaign-copy-v1` with five retries and four-total/one-per-Role concurrency. Its whole attempt is one `step.run`, because the prompt it builds carries both Brains, the job description and the CPL's redraft complaint, and Inngest persists step inputs and outputs; the event carries the job id alone and everything else is reloaded inside the claim. It makes one OpenAI Responses request with strict Structured Outputs, `store: false`, `maxRetries: 0`, a thirty-second deadline and no tools, and persists no version when the output fails the schema, the copy policy or the grounding validator. `onFailure` dead-letters the draft as `workflow_retries_exhausted`. Without `OPENAI_API_KEY` it fails closed as `configuration_unavailable` and no request is made. The publication parent, member-enrichment child and child failure handler are also registered against M4 admission, and the existing reconciler consumes bounded enrichment recovery. The parent and reconciler share the M5 persisted discovery lease, proof writer and billing stop; Settings reads the protected Crust summary. Actual combined runtime fault acceptance is still pending. This registration claims no hosted/provider activation or end-to-end publication acceptance. Webhook inbox, Slack, outreach sends, and the remaining business contracts below are still targets.<br>
-**Last updated:** September 7, 2026<br>
+**Last updated:** September 10, 2026<br>
 **Decisions:** [Slack topology](./adr/0004-slack-connect-topology.md), [outbox dispatch](./adr/0005-transactional-outbox-dispatch.md), and [bounded web document extraction](./adr/0007-bounded-web-document-extraction.md)
+
+`reconcile-sending-v1` is registered on its five-minute/event schedule but is
+deliberately composed with an unavailable cursor store and no provider
+processors until SND-15's protected candidate and attribution repositories land.
+Concrete bounded mail-page and outbound-attribution processors plus read-only
+subscription inspection are checked but not wired into the route. Its separate
+database-only step recovers due pending Triage handoffs through SND-14's durable
+generation contract; it otherwise claims no history work and makes no provider
+call.
 
 This document constrains future feature implementations. The separate workflow
 deployable, signed registry, local Inngest tooling, PII-free canary, generic
@@ -74,21 +83,23 @@ apps/workflows/src/
     ├── outbox-publisher.ts
     ├── provision-role-sending.ts
     ├── reconcile-provider.ts
+    ├── reconcile-sending.ts
     └── refresh-company-brains.ts
 ```
 
 `apps/workflows/src/app/api/inngest/route.ts` uses the Node.js runtime and exposes
 `GET`, `POST`, and `PUT`. Each request validates the complete workflow runtime,
 constructs the Inngest client, and delegates to `serve({ client, functions })`.
-The 34 registered functions contain the triggerless PII-free canary, the
+The 35 registered functions contain the triggerless PII-free canary, the
 mutually exclusive generic, A2, A3, and A4 dispatchers, the grounded Role Brain
 generator and weekly-diff generator, the Company Brain generator, the fenced
 Strategy generator and Strategy agent, `draft-campaign-copy-v1`,
-`enrich-campaign-member-v1`, their seven SDK-registered failure handlers,
+`enrich-campaign-member-v1`, the registry's eight SDK-registered failure handlers,
 `enrich-publication-v1` without a failure handler, the Company Brain refresh scheduler,
 the merged inactive-campaign launch and ready-mailbox join workers, the release,
 enrollment-control, webhook-processing and redaction workers,
-`reconcile-provider-v1`, `provision-role-sending-v1`, and the checked but
+`reconcile-provider-v1`, the inert registered `reconcile-sending-v1`,
+`provision-role-sending-v1`, and the checked but
 `execute-provider-command-v1` and `renew-sending-days-v1` Sending workers. Their
 SND-07 runner uses worker-only database doors and the reviewed Instantly
 campaign adapter; missing provider configuration fails closed. Each provider
@@ -141,6 +152,7 @@ The exact registered function IDs are:
   `respond-to-strategy-message-v1-failure`
 - `enqueue-due-company-brain-refreshes-v1`
 - `reconcile-provider-v1`
+- `reconcile-sending-v1` (registered fail-closed; no cursor repository or provider processors)
 - `provision-role-sending-v1`
 - `draft-campaign-copy-v1` and `draft-campaign-copy-v1-failure`
 - `enrich-campaign-member-v1` and `enrich-campaign-member-v1-failure`
@@ -218,6 +230,7 @@ Initial registry:
 | `provena/reply.classify.requested.v1`               | Reply                                     | classifier                  |
 | `provena/message-draft.generate.requested.v1`       | Message Draft                             | drafting workflow           |
 | `provena/provider.reconcile.requested.v1`           | Provider Connection/cursor                | `reconcile-provider-v1`     |
+| `provena/sending.reconcile.requested.v1`            | Provider Connection/cursor                | `reconcile-sending-v1`      |
 | `provena/recovery.scan.requested.v1`                | recovery scan record                      | stale-work recovery         |
 
 Outbox event types map one-to-one to a registry entry in checked-in code. Unknown event names or schema versions are dead-lettered with a safe operator task; they are never guessed or silently discarded.
@@ -251,6 +264,7 @@ Every function has a stable ID, explicit trigger, owner lane, retry count, concu
 | `generate-message-draft-v1`                     | Message Draft event                                 | interactive | 5       | 10 total                             |
 | `provision-role-sending-v1` (live)              | role-sending setup and mailbox events               | interactive | 8       | 4 total; 1 per Role                  |
 | `reconcile-provider-v1` (live)                  | reconcile event plus `*/15 * * * *` cron            | integration | 8       | 1 per environment                    |
+| `reconcile-sending-v1` (registered, inactive)   | Sending reconcile event plus `*/5 * * * *` cron     | integration | 3       | 1 per environment                    |
 | `recover-stale-work-v1`                         | 5-minute cron                                       | recovery    | 5       | 1 per environment                    |
 
 `process-webhook-inbox-v1` is the exception to the keyed pattern above, and
@@ -593,6 +607,58 @@ and is also unused by production. No provider credential, runtime gate, or
 hosted activation accompanies this checked contract. Synthetic tests prove request/response
 handling; physical pacing, continuation, complaint and full-history capabilities
 still require the separately authorized proof worksheet.
+
+SND-15's checked mail-history processor passes each durable claim's campaign,
+mailbox, opaque cursor history, overlap and frozen upper bound to those reviewed
+mail-page methods. It rejects cross-scope rows and cursor cycles, and certifies a
+watermark only after an injected store atomically commits an exhausted page.
+The checked database repository implements exact-resource leases over
+`private.claim_sending_resource_cursor`, checkpoints a newly frozen bound before
+returning the claim, persists continuation tokens and exhausted watermarks through
+the fenced settlement function, and records each full mail page in one statement
+through `private.record_sending_observation` with source `reconcile`. Failed pages
+preserve the frozen scan and optional provider retry time in versioned cursor JSON;
+not-yet-due claims are released without returning provider work. The reviewed
+Instantly campaign runner carries a bounded numeric `Retry-After` on rejected
+reads, and the orchestrator anchors it to the post-call settlement time before
+the repository stores it. M12.C1 and its checked database adapter supply eligible
+mail resources in durable oldest-incomplete order. M12.C1 also supplies
+worker-granted, identity-fenced subscription reads and path merges under
+`provider_connections.config_json.webhook`. These ports are not route-composed
+until every history processor can be composed together. The outbound-attribution processor
+uses the same durable cursor allowance, advances only after every exact provider
+row is attributed or durably acknowledged unresolved, and retains typed rate-limit
+timing. It is also uncomposed because the checked schema exposes neither the
+bounded provisional-candidate read nor exact evidence acknowledgement required by
+that contract. M12.C1 now provides the exact outbound evidence acknowledgement
+store as a private-personal-content, security-definer-only port: it returns only
+a closed outcome, grants only backup direct reads, and redacts address,
+subject, and body columns after ninety days through bounded worker cleanup.
+Provider-omitted bodies carry an explicit non-content availability marker; SQL
+NULL private content is reserved for the completed redaction state.
+The bounded provisional-candidate read is still absent, so production remains
+uncomposed. The source-neutral observation command retains a reply-content
+digest but not the
+reconciled body; a protected body owner plus reduction is still required before
+inbound history may be composed.
+The partial workflows composition returns null without both a provider key and
+that store, exposes only inbound/outbound mail reads plus webhook list/read, and
+is not consumed by the production route. Subscription inspection exhausts a
+bounded workspace list before adopting one exact all-events URL; duplicates,
+missing stored IDs, disabled/unknown status and first creation are explicit
+operator/effect-required results. Fresh identified reads classify normalized
+provider lifecycle and require an exact stored-identity lifecycle merge before a
+changed state is reported. It never creates, recreates, resumes or updates
+a subscription because those mutations do not yet have their durable effect
+repository.
+The partial read runtime also projects `listWebhookDeliveries`. The checked lag
+inspector exhausts bounded opaque pages and merges only lag metadata after a
+complete scan; an unresolved retry group becomes lagging at sixty minutes and a
+later successful delivery clears that group's open failure. It never recovers
+content or writes provider connection status. The checked database health adapter
+path-merges lag evidence without writing the probe-owned connection status;
+production does not invoke this read until the all-or-nothing reconcile composition
+is complete.
 
 | Adapter          | Canonical Provena ownership                                         | Required V1 operations                                                                                              | Capability gate before live use                                               |
 | ---------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |

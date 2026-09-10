@@ -319,6 +319,83 @@ describe("runSendingReleaseSweep", () => {
     expect(store.callsTo("listReleaseCampaigns")).toHaveLength(0);
   });
 
+  it("resumes an outage-held batch before renewing a follow-up-only day", async () => {
+    const store = createFakeReleaseStore({
+      open: [
+        {
+          batchId: "batch-retry",
+          providerCampaignId: "provider-campaign-one",
+          sendingInboxId: "mailbox-one",
+          state: "prepared",
+          unsettledCount: 2,
+        },
+      ],
+      batches: [batch({ batchId: "batch-retry" })],
+      campaigns: [
+        {
+          providerCampaignId: "provider-campaign-one",
+          sendingInboxId: "mailbox-one",
+          desiredGeneration: 4,
+        },
+      ],
+      openings: {
+        "provider-campaign-one": opening({
+          candidateMemberIds: [],
+          dayAuthorized: false,
+          openingState: "day_not_authorized",
+          outstandingFollowUps: 2,
+          queuedEligible: 0,
+          remainingCapacity: 0,
+        }),
+      },
+    });
+    const provider = createFakeSendingCampaign({
+      addLeads: [
+        {
+          interrupt: null,
+          result: {
+            outcome: "rejected",
+            errorCode: "provider_rate_limited",
+            kind: "rate_limited",
+            retryable: true,
+          },
+        },
+        { interrupt: null, result: acceptedAdd(2) },
+      ],
+      listLeads: [{ interrupt: null, result: leadPage(bothLeads) }],
+    });
+
+    const interrupted = await runSendingReleaseSweep(
+      { store: store.store, provider: provider.port },
+      options,
+      tokens,
+      clock,
+    );
+    expect(interrupted.retryableFailures).toBe(1);
+    expect(store.callsTo("requestDayAuthorization")).toHaveLength(0);
+
+    const resumed = await runSendingReleaseSweep(
+      { store: store.store, provider: provider.port },
+      options,
+      tokens,
+      clock,
+    );
+    const secondRunCalls = store.calls.slice(
+      store.calls.findLastIndex(
+        (call) => call.command === "listOpenReleaseBatches",
+      ),
+    );
+    expect(resumed).toMatchObject({ batchesRecovered: 1, daysRenewed: 1 });
+    expect(
+      secondRunCalls.findIndex((call) => call.command === "loadReleaseBatch"),
+    ).toBeLessThan(
+      secondRunCalls.findIndex(
+        (call) => call.command === "requestDayAuthorization",
+      ),
+    );
+    expect(store.callsTo("releaseMembers")).toHaveLength(0);
+  });
+
   it("stops fresh admission after a permanent provider refusal", async () => {
     const store = createFakeReleaseStore({
       campaigns: [
