@@ -98,6 +98,7 @@ export {
 } from "./sending-webhook-repository.ts";
 export {
   createSendingWebhookStateRepository,
+  sendingWebhookRecoveryStoreFor,
   SendingWebhookStateRepositoryError,
   type SendingWebhookStateQueryExecutor,
 } from "./sending-webhook-state-repository.ts";

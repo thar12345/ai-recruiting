@@ -340,15 +340,24 @@ table keyed by connection and provider resource. It returns only a closed outcom
 backup is the only direct reader, and the hourly redaction worker removes mailbox
 address, recipient address, subject, and body after ninety days while retaining
 the evidence digest and disposition. The provisional-candidate read is still
-absent, so the processor remains uncomposed. Subscription creation, recreation and resume remain
-unavailable without their durable effect ownership. Worker-only functions and
+absent, so the processor remains uncomposed. The five-minute Sending reconciler
+now owns first webhook creation as a durable provider effect keyed by the
+provider connection, adopts one exact callback URL, and leaves duplicate or
+previously deleted registrations for operator work. A disabled registration is
+never resumed from observation alone: only a completed exact operator task
+supplies the immutable resume-effect subject. Missing API key, bearer secret, or
+worker-owned origin composes no provider mutation. Worker-only functions and
 checked adapters read subscription identity and compare-and-merge lifecycle under
-`config_json.webhook` without granting table access. The inspector classifies a
+`config_json.webhook` without granting table access or changing the warm-up
+probe-owned connection status. The inspector classifies a
 fresh identified provider read, and its store contract requires an exact-identity
 lifecycle merge before a changed status is reported. Reconciled inbound content can
 be hashed by the observation command, but has no protected durable payload owner
 equivalent to webhook inbox storage yet; the inert route therefore cannot lose a
 reply body by pretending metadata persistence is complete recovery.
+Webhook secret rotation remains unavailable: its signed architecture requires a
+separately identified immutable update, and no durable secret-version identity or
+rotation command is checked yet.
 The checked delivery-log inspector exhausts bounded opaque pages before merging
 lag metadata, tracks unresolved retry groups across later success, and marks lag
 only after sixty minutes. It never treats delivery metadata as content or writes

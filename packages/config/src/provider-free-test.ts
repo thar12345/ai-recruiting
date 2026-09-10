@@ -9,6 +9,7 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   APP_ENV: "preserve",
   APP_VERSION: "preserve",
   APP_ORIGIN: "preserve",
+  WORKFLOWS_ORIGIN: "preserve",
   LOG_LEVEL: "preserve",
   OTEL_SERVICE_NAME: "preserve",
   WORKER_DATABASE_URL: "preserve",

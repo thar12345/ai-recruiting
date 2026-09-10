@@ -53,6 +53,7 @@ vi.mock("@provena/database", () => ({
   sendingDayAuthorizationStoreFor: vi.fn((store) => store),
   sendingSyncStoreFor: vi.fn(),
   sendingReleaseStoreFor: vi.fn(() => ({})),
+  sendingWebhookRecoveryStoreFor: vi.fn(() => ({})),
   createDatabase: vi.fn(() => ({
     claim: vi.fn(),
     claimCampaignCopyDraft: vi.fn(),

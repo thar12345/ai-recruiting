@@ -52,6 +52,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "APP_ENV",
   "APP_VERSION",
   "APP_ORIGIN",
+  "WORKFLOWS_ORIGIN",
   "LOG_LEVEL",
   "OTEL_SERVICE_NAME",
   "WORKER_DATABASE_URL",
@@ -103,6 +104,7 @@ const workflowsSchema = z.object({
   APP_ENV: appEnvSchema,
   APP_VERSION: nonEmptyStringSchema,
   APP_ORIGIN: nonEmptyStringSchema,
+  WORKFLOWS_ORIGIN: optionalStringSchema,
   LOG_LEVEL: logLevelSchema,
   OTEL_SERVICE_NAME: z.literal("provena-workflows"),
   WORKER_DATABASE_URL: nonEmptyStringSchema,
@@ -157,6 +159,7 @@ export interface WorkflowsConfig {
   readonly appEnv: AppEnv;
   readonly appVersion: string;
   readonly appOrigin: string;
+  readonly workflowsOrigin?: string;
   readonly logLevel: "debug" | "info" | "warn";
   readonly otelServiceName: "provena-workflows";
   readonly workerDatabaseUrl: string;
@@ -408,6 +411,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     APP_ENV: environment.APP_ENV,
     APP_VERSION: environment.APP_VERSION,
     APP_ORIGIN: environment.APP_ORIGIN,
+    WORKFLOWS_ORIGIN: environment.WORKFLOWS_ORIGIN,
     LOG_LEVEL: environment.LOG_LEVEL,
     OTEL_SERVICE_NAME: environment.OTEL_SERVICE_NAME,
     WORKER_DATABASE_URL: environment.WORKER_DATABASE_URL,
@@ -532,6 +536,26 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ),
     );
   }
+  if (parsed.INSTANTLY_WEBHOOK_SECRET !== undefined) {
+    if (parsed.WORKFLOWS_ORIGIN === undefined) {
+      issues.push(
+        configIssue(
+          "WORKFLOWS_ORIGIN",
+          "is required with INSTANTLY_WEBHOOK_SECRET",
+        ),
+      );
+    } else {
+      pushIssue(
+        issues,
+        validateEnvironmentUrl(parsed.WORKFLOWS_ORIGIN, {
+          appEnv: parsed.APP_ENV,
+          localPort: "3001",
+          path: "WORKFLOWS_ORIGIN",
+          requireOriginShape: true,
+        }),
+      );
+    }
+  }
   if (parsed.CRUSTDATA_API_KEY !== undefined) {
     pushIssue(
       issues,
@@ -555,6 +579,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     appEnv: parsed.APP_ENV,
     appVersion: parsed.APP_VERSION,
     appOrigin: parsed.APP_ORIGIN,
+    ...(parsed.WORKFLOWS_ORIGIN === undefined
+      ? {}
+      : { workflowsOrigin: parsed.WORKFLOWS_ORIGIN }),
     logLevel: parsed.LOG_LEVEL,
     otelServiceName: parsed.OTEL_SERVICE_NAME,
     workerDatabaseUrl: parsed.WORKER_DATABASE_URL,

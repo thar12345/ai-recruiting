@@ -52,6 +52,14 @@ not executable migration filenames.
 | 12  | `webhook_intake_and_observations` (Sending)               | Connection public routing id; fenced webhook intake/claim/finalization and identity matching; **`sending_observations`**, **`enrollment_conversations`** provisional mapping and thread binding; fact reducers; **`reply_classification_handoffs`**; fair durable resource-cursor progress; **WORKER_MIN**                                                                                                                                                      | 7, 10, 11  | 48, 49          |
 | 13  | `sending_member_controls_and_reads` (Sending)             | Member stop/resume/reassign and mailbox resume; health evaluation; mailbox/Role/B-A1-READ projections; sole full Sending facet with empty-page-safe Role unmatched summary; Settings connection extension; **WEB_MIN**                                                                                                                                                                                                                                          | 12         | 50              |
 
+Forward corrections after M12 include SND-15's `20260908063000` history/state
+ports, Publish PS27's parallel `20260908070000` exact-download slice, then
+SND-15's `20260908071000` worker-only webhook recovery with suite 66. The last
+position discovers the connection's public route id, retains webhook identity
+under `config_json.webhook`, and accepts a completed exact operator task as the
+only resume transition subject. It raises MAX/WORKER_MIN, preserves WEB_MIN,
+and may not enter the integrated chain before `070000`.
+
 **Depends on** tracks object dependencies only. Where one migration replaces a
 function another migration also replaces — 7 replaces the reader 6 replaced —
 the composition requirement is recorded in

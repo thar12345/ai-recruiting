@@ -13,6 +13,7 @@ import type {
 import {
   createSendingHistoryReadRuntime,
   createSendingInboundHistoryReducer,
+  createSendingWebhookRecoveryRuntime,
 } from "./sending-history";
 
 const connectionId = "11111111-1111-4111-8111-111111111111";
@@ -30,6 +31,39 @@ const inboundReducer: SendingInboundHistoryReducer = {
 };
 
 describe("SND-15 provider history composition", () => {
+  it("composes webhook mutations only with API key, secret, and worker origin", () => {
+    const fetchApi = vi.fn();
+    expect(createSendingWebhookRecoveryRuntime({}, fetchApi)).toBeNull();
+    expect(
+      createSendingWebhookRecoveryRuntime(
+        {
+          instantlyApiKey: "synthetic-key",
+          instantlyWebhookSecret: "synthetic-secret",
+        },
+        fetchApi,
+      ),
+    ).toBeNull();
+    const runtime = createSendingWebhookRecoveryRuntime(
+      {
+        instantlyApiKey: "synthetic-key",
+        instantlyWebhookSecret: "synthetic-secret",
+        workflowsOrigin: "https://workflows.example.invalid",
+      },
+      fetchApi,
+    );
+    expect(Object.keys(runtime?.provider ?? {}).sort()).toEqual([
+      "createWebhook",
+      "listWebhooks",
+      "readWebhook",
+      "resumeWebhook",
+    ]);
+    expect(runtime).toMatchObject({
+      bearerSecret: "synthetic-secret",
+      workflowsOrigin: "https://workflows.example.invalid",
+    });
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{}, null],
     [{}, { fetchApi: vi.fn(), inboundReducer, mailStore: store }],

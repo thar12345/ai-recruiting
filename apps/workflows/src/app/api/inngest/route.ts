@@ -8,6 +8,8 @@ import {
   createDatabase,
   sendingDayAuthorizationStoreFor,
   sendingReleaseStoreFor,
+  providerIdempotencyFor,
+  sendingWebhookRecoveryStoreFor,
 } from "@provena/database";
 import {
   createOpenAIRoleBrainExtractor,
@@ -69,6 +71,7 @@ import {
 import { createStrategyAiPorts } from "../../../lib/strategy-ai";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSendingDayControlRunner } from "../../../lib/sending-day-control";
+import { createSendingWebhookRecoveryRuntime } from "../../../lib/sending-history";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -128,6 +131,10 @@ function createHandlers(config: WorkflowsConfig) {
     sanitizer: campaignBodySanitizer,
     store: sendingDayAuthorizationStoreFor(database),
   });
+  const sendingWebhookRecovery = createSendingWebhookRecoveryRuntime(
+    config,
+    fetch,
+  );
   return {
     database,
     handlers: serve({
@@ -153,7 +160,19 @@ function createHandlers(config: WorkflowsConfig) {
           undefined,
           enrichmentDiscovery,
         ),
-        createReconcileSending(client, database, null, database),
+        createReconcileSending(
+          client,
+          database,
+          null,
+          database,
+          undefined,
+          sendingWebhookRecovery,
+          {
+            alerts: database,
+            idempotency: providerIdempotencyFor(database),
+            store: sendingWebhookRecoveryStoreFor(database),
+          },
+        ),
         createProvisionRoleSending(client, database, sendingInfrastructure),
         createLaunchCampaign(
           client,
