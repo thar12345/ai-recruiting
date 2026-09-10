@@ -35,6 +35,9 @@ print or test provider credentials during provider-free work.
   `feat/live-local-outreach-permit`, based directly on #387's exact head. The
   ordinary repository checkout contains unrelated/stale work and must not be
   reset or used as a merge source.
+- Pull request [#388](https://github.com/provena-eng/provena-os/pull/388) was
+  opened from commit `49f00ff2`; refresh its exact head and require Verify plus
+  Database before merge.
 - Pull request: [#387](https://github.com/provena-eng/provena-os/pull/387),
   `Add guarded live outreach activation foundation`.
 - PR [#386](https://github.com/provena-eng/provena-os/pull/386) merged at
@@ -188,9 +191,9 @@ is also not durable evidence until it is committed.
    run.
 5. Fetch `origin/main`; integrate merge `91c02575` into the dependent branch
    without force if required.
-6. Recheck the staged diff in `/private/tmp/provena-live-permit`, commit it,
-   push it and open a PR against `main`. Require exact-head Verify and Database
-   before merge. It establishes claims and an inert ledger only.
+6. Refresh #388 at exact head `49f00ff2`; resolve any review/CI issue and merge
+   only after exact-head Verify and Database pass. It establishes claims and an
+   inert ledger only.
 7. Implement the separate reviewed activation migration, immediate-boundary
    reserve/call/settle state machine and exact one-shot workers. Enforce signed
    counters and fresh provider/resource truth immediately before HTTP, not only
