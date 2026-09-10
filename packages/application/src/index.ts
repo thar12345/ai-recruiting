@@ -6,6 +6,24 @@ export {
   type ReplyHandoffRecoveryStorePort,
 } from "./sending/reply-handoff-recovery.ts";
 export {
+  liveLocalOutreachCampaignMutationForOperation,
+  liveLocalOutreachOperationCapabilities,
+  runLiveLocalOutreachEffect,
+  runLiveLocalOutreachOneShot,
+  type LiveLocalOutreachEffectLedgerPort,
+  type LiveLocalOutreachEffectOutcome,
+  type LiveLocalOutreachEffectRequest,
+  type LiveLocalOutreachEffectState,
+  type LiveLocalOutreachEffectSubject,
+  type LiveLocalOutreachOneShotWork,
+  type LiveLocalOutreachOperation,
+  type LiveLocalOutreachProviderOperation,
+  type LiveLocalOutreachPrivateRecheckResult,
+  type LiveLocalOutreachReservationResult,
+  type LiveLocalOutreachSettlementResult,
+  type RunLiveLocalOutreachEffectResult,
+} from "./live-local-outreach-execution.ts";
+export {
   sourcingStrategyAiPolicyV1,
   sourcingStrategyAiUsage,
   sourcingStrategyAiRequestIsBounded,
