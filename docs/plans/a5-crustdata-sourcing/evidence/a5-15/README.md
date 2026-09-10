@@ -4,9 +4,16 @@ Branch: `codex/a5-15-account-acceptance`. Immediate base:
 `codex/a5-14-workflow-acceptance` at
 `8e4d5a4915e856f53d842608d7d3d885ed540f7a`.
 
-Implementation source SHA and A15 PR: publication pending. A later evidence-only
-commit will record the immutable implementation SHA; final evidence-head checks
-will be identified in the PR without putting a commit's own SHA in its files.
+Implementation source SHA: `f45fe9bd8dd42adbaf948179f6b508050bac5106`.
+[PR #377](https://github.com/provena-eng/provena-os/pull/377) targets the immediate base
+above. This follow-up changes documentation only; final evidence-head SHA and
+exact-head CI/Database results are recorded in the PR, avoiding a commit's own
+SHA in its files.
+
+The implementation push queued [CI 34441134125](https://github.com/provena-eng/provena-os/actions/runs/34441134125)
+and [Database 34441134128](https://github.com/provena-eng/provena-os/actions/runs/34441134128).
+They were pending when this evidence update was prepared. Final-head checks must
+pass independently; these queued source-head runs are not reported as success.
 
 ## Implemented boundary
 

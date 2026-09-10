@@ -1,7 +1,8 @@
 # A5-15 implementation and acceptance handoff
 
-**Status:** source implemented and local validation complete; publication and
-A15 GitHub checks pending. The overall plan remains **In progress** because live
+**Status:** source implemented, local validation complete and published as
+[PR #377](https://github.com/provena-eng/provena-os/pull/377). A15 GitHub checks
+are pending at publication. The overall plan remains **In progress** because live
 acceptance is not complete.
 
 **Branch:** `codex/a5-15-account-acceptance`. **Immediate base:**
@@ -18,9 +19,10 @@ heads, bases and run links. No merge-conflict cleanup or hosted release was
 performed. The original [A5-13 handoff](A5-13-HANDOFF.md) is historical; use this
 handoff and the ledger for current status.
 
-A15's immutable implementation source SHA will be recorded after its source
-commit. Any later evidence-only commit may cite that source SHA; final GitHub
-checks identify the final evidence head in the PR. A canary must use its actual
+A15's immutable implementation source SHA is
+`f45fe9bd8dd42adbaf948179f6b508050bac5106`. This documentation follow-up changes no
+runtime source. Final GitHub checks identify the final evidence head in
+[PR #377](https://github.com/provena-eng/provena-os/pull/377). A canary must use its actual
 clean execution HEAD, so a source-pinned canary at an earlier implementation SHA
 requires a checkout of that exact commit.
 
@@ -66,7 +68,7 @@ occurred. Prompts and capability gates remain inactive by default.
   remain unproved; local runtime registration is separate evidence.
 
 The [A5-15 ticket](tickets/A5-15.md) keeps those acceptance criteria open.
-Complete publication and exact-head GitHub checks, then retain these external
+Complete exact-head GitHub checks, then retain these external
 blockers until supported evidence resolves them. A6 owns the full candidate
 review/decision experience; Engineer B retains publication, contact enrichment
 and sending. Nothing in this handoff activates those paths.

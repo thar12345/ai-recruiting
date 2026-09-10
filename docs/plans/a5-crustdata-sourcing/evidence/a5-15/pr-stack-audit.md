@@ -1,6 +1,10 @@
 # A5 existing GitHub stack audit
 
-Observed at **2026-09-10 04:05:22 UTC**.
+Observed at **2026-09-10 04:05:22 UTC**; reverified at
+**2026-09-10 05:27:45 UTC** with the same heads, predecessor bases and successful
+workflow runs. All 14 PRs remain open. A15 is also published as
+[PR #377](https://github.com/provena-eng/provena-os/pull/377); its final-head checks
+are recorded separately in that PR.
 
 All 14 PRs have successful CI and Database workflows at the exact head SHA shown below. The base SHA is GitHub's current PR base branch SHA at observation time. Each PR's head/base metadata was read before and after its workflow lookup to detect changes during the audit.
 
