@@ -1,5 +1,4 @@
 import {
-  parseMailboxSendingBlock,
   type MailboxSendingHealthPort,
   type MailboxHealthEvaluationPort,
   type MailboxHealthEvaluationOutcome,
@@ -42,7 +41,7 @@ export function createMailboxSendingHealthRepository(
           Object.keys(rows[0] as object).join("|") !== "value"
         )
           throw createError();
-        return parseMailboxSendingBlock((rows[0] as { value: unknown }).value);
+        return (rows[0] as { value: unknown }).value;
       } catch {
         throw createError();
       }

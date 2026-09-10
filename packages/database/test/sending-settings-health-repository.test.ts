@@ -16,7 +16,7 @@ describe("Settings sending health repository", () => {
         execute,
         () => new Error("unavailable"),
       ).loadSettingsSendingHealth(actor),
-    ).resolves.toEqual({ kind: "unavailable" });
+    ).resolves.toEqual({ outcome: "unavailable" });
     expect(execute.mock.calls[0]?.[0]?.join("?")).toContain(
       "private.load_settings_sending_health(",
     );

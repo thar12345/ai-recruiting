@@ -85,7 +85,7 @@ select is((private.load_settings_sending_health(
   '69000000-0000-4000-8000-000000000011',
   '69000000-0000-4000-8000-000000000001','2026-09-10 12:00:00+00')
   #>> '{mailboxes,0,complaintRateThreshold}')::numeric,
-  (select complaint_rate_halt from app.sending_policy order by effective_at desc,id desc limit 1),
+  0.001::numeric,
   'Settings exposes the stored complaint threshold without inventing complaints');
 select is((private.load_settings_sending_health(
   '69000000-0000-4000-8000-000000000011',

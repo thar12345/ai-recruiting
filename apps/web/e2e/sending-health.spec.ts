@@ -9,7 +9,6 @@ import { createOutreachFixture } from "./outreach-fixture";
 
 const settings = englishMessages.Product.Settings;
 const settingsHealth = settings.connections.instantly.health;
-const outreachHealth = englishMessages.Product.Outreach.sending.health;
 
 async function writeHealthEvidence(roleId: string, mailbox: string) {
   const owner = new Client({
@@ -54,8 +53,7 @@ async function writeHealthEvidence(roleId: string, mailbox: string) {
              'rateMinimumSends', sending_policy.rate_minimum_sends
            ) as snapshot
          from app.sending_policy sending_policy
-         order by sending_policy.effective_at desc, sending_policy.id desc
-         limit 1
+         where sending_policy.id
        )
        insert into app.mailbox_send_ledger(
          company_id, sending_inbox_id, policy_day, policy_snapshot_json,
@@ -82,7 +80,8 @@ async function writeHealthEvidence(roleId: string, mailbox: string) {
        set halted_at = pg_catalog.transaction_timestamp() - interval '1 hour',
            halt_reason = 'bounce_rate',
            halt_rate = 0.03,
-           halt_window_sent_count = 71
+           halt_window_sent_count = 71,
+           halt_evidence_hash = pg_catalog.repeat('a', 64)
        from app.sending_domains domain
        where domain.id = inbox.sending_domain_id
          and domain.role_id = $1::uuid
@@ -90,15 +89,26 @@ async function writeHealthEvidence(roleId: string, mailbox: string) {
       [roleId, mailbox],
     );
     await owner.query(
-      `update app.provider_connections
-       set config_json = pg_catalog.jsonb_set(
-         config_json, '{webhook}',
-         '{"lifecycle":"active","health":{"lagging":true}}'::jsonb,
-         true
+      `insert into app.provider_connections(
+         provider, scope_type, scope_key, display_name, status, config_json,
+         capabilities_json, connected_at, last_health_check_at
        )
-       where provider = 'instantly'
-         and scope_type = 'global'
-         and scope_key = 'global'`,
+       values (
+         'instantly', 'global', 'global', 'Synthetic Instantly global',
+         'connected',
+         '{"webhook":{"lifecycle":"active","health":{"lagging":true}}}'::jsonb,
+         '{}'::jsonb, pg_catalog.transaction_timestamp(),
+         pg_catalog.transaction_timestamp()
+       )
+       on conflict (provider, scope_type, scope_key) do update
+       set status = 'connected',
+           config_json = excluded.config_json,
+           connected_at = coalesce(
+             app.provider_connections.connected_at, excluded.connected_at
+           ),
+           last_health_check_at = excluded.last_health_check_at,
+           last_error_code = null,
+           revoked_at = null`,
     );
     await owner.query(
       `insert into app.operator_tasks(type, status, role_id, dedupe_key)
@@ -133,22 +143,23 @@ test("shows persisted partial, halted and generated health on Settings and Role"
       name: settings.title,
     }),
   );
-  const health = page
-    .getByRole("heading", {
-      exact: true,
-      level: 2,
-      name: settingsHealth.title,
-    })
-    .locator("..");
+  const health = page.locator(
+    'section[aria-labelledby="sending-health-title"]:visible',
+  );
   await expect(health.getByText(/Webhooks: lagging/u)).toBeVisible();
   await expect(health.getByText(settingsHealth.todayUnavailable)).toBeVisible();
-  await expect(health.getByText(/12 released of 10/u)).toBeVisible();
-  await expect(health.getByText(/2 carried over/u)).toBeVisible();
-  await expect(health.getByText(settingsHealth.over)).toBeVisible();
+  const mailboxHealth = health
+    .locator("article")
+    .filter({ hasText: fixture.warmedInboxEmail });
+  await expect(mailboxHealth.getByText(/12 released of 10/u)).toBeVisible();
+  await expect(mailboxHealth.getByText(/2 carried over/u)).toBeVisible();
+  await expect(mailboxHealth.getByText(settingsHealth.over)).toBeVisible();
   await expect(
-    health.getByText(/Complaints unavailable/u).first(),
+    mailboxHealth.getByText(/Complaints unavailable/u),
   ).toBeVisible();
-  await expect(health.getByText(/Sending from .* is paused/u)).toBeVisible();
+  await expect(
+    mailboxHealth.getByText(/Sending from .* is paused/u),
+  ).toBeVisible();
   await expect(health.getByText(/sending item.*operator/u)).toBeVisible();
   await expect(health.getByText(/Evidence generated/u)).toBeVisible();
 
@@ -169,15 +180,16 @@ test("shows persisted partial, halted and generated health on Settings and Role"
   });
 
   await page.goto(`/roles/${fixture.roleId}/outreach`);
-  const roleHealth = page
-    .getByRole("heading", {
-      exact: true,
-      level: 2,
-      name: outreachHealth.title,
-    })
-    .locator("..");
-  await expect(roleHealth.getByText(/12 released of 10/u)).toBeVisible();
-  await expect(roleHealth.getByText(/Complaints unavailable/u)).toBeVisible();
+  const roleHealth = page.locator(
+    'section[aria-labelledby="role-mailbox-health-title"]:visible',
+  );
+  const roleMailboxHealth = roleHealth
+    .locator("article")
+    .filter({ hasText: fixture.warmedInboxEmail });
+  await expect(roleMailboxHealth.getByText(/12 released of 10/u)).toBeVisible();
+  await expect(
+    roleMailboxHealth.getByText(/Complaints unavailable/u),
+  ).toBeVisible();
   await expect(roleHealth.getByText(/Evidence generated/u)).toBeVisible();
   await expect(
     roleHealth.getByRole("button", { name: "Resume sends" }),

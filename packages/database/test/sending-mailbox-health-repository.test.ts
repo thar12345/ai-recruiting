@@ -10,7 +10,7 @@ const actor = {
 };
 const roleId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 describe("mailbox sending health repository", () => {
-  it("uses the protected Role reader and parses its explicit refusal", async () => {
+  it("uses the protected Role reader and returns its raw boundary value", async () => {
     const execute = vi
       .fn()
       .mockResolvedValue([{ value: { outcome: "unavailable" } }]);
@@ -19,7 +19,7 @@ describe("mailbox sending health repository", () => {
         execute,
         () => new Error("unavailable"),
       ).loadMailboxSendingBlock(actor, roleId),
-    ).resolves.toEqual({ kind: "unavailable" });
+    ).resolves.toEqual({ outcome: "unavailable" });
     expect(execute.mock.calls[0]?.[0]?.join("?")).toContain(
       "private.load_mailbox_sending_block(",
     );

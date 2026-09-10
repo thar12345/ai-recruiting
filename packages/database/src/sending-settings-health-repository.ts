@@ -1,7 +1,4 @@
-import {
-  parseSettingsSendingHealth,
-  type SettingsSendingHealthPort,
-} from "@provena/application";
+import type { SettingsSendingHealthPort } from "@provena/application";
 
 export type SettingsSendingHealthQueryExecutor = (
   query: TemplateStringsArray,
@@ -38,9 +35,7 @@ export function createSettingsSendingHealthRepository(
           Object.keys(rows[0] as object).join("|") !== "value"
         )
           throw createError();
-        return parseSettingsSendingHealth(
-          (rows[0] as { value: unknown }).value,
-        );
+        return (rows[0] as { value: unknown }).value;
       } catch {
         throw createError();
       }
