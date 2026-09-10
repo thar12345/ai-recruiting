@@ -1040,6 +1040,21 @@ describe("webhook metadata operations", () => {
     },
   );
   it.each([
+    [1, "active"],
+    [-1, "disabled"],
+    [123, "unknown"],
+    [null, "unknown"],
+  ] as const)(
+    "maps webhook status %s to %s lifecycle",
+    async (status, lifecycle) => {
+      const h = harness(() => jsonResponse(webhook({ status })));
+      expect(await h.adapter.readWebhook(INBOX, context())).toMatchObject({
+        outcome: "accepted",
+        value: { lifecycle, rawStatus: status },
+      });
+    },
+  );
+  it.each([
     { id: NEXT },
     { campaign: CAMPAIGN },
     { target_hook_url: "https://other.example.invalid/hook" },

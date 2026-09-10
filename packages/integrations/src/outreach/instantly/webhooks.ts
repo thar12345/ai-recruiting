@@ -54,11 +54,14 @@ function mapHook(
   tally: UnknownEnumTally,
 ): SendingWebhookSnapshot {
   if (raw.event_type !== "all_events") tally.noteUnknown();
+  if (raw.status !== 1 && raw.status !== -1) tally.noteUnknown();
   return Object.freeze({
     id: raw.id,
     campaignId: raw.campaign ?? null,
     targetUrl: raw.target_hook_url,
     eventType: raw.event_type === "all_events" ? "all_events" : "unknown",
+    lifecycle:
+      raw.status === 1 ? "active" : raw.status === -1 ? "disabled" : "unknown",
     rawStatus: raw.status ?? null,
   });
 }

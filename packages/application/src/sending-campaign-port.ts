@@ -90,6 +90,7 @@ export type SendingWebhookSnapshot = Readonly<{
   campaignId: string | null;
   targetUrl: string;
   eventType: "all_events" | "unknown";
+  lifecycle: "active" | "disabled" | "unknown";
   rawStatus: number | null;
   /** Provider responses never return the configured secret through this port. */
 }>;

@@ -321,13 +321,17 @@ resource cursors, durably freezes a scan before provider access, checkpoints
 opaque page history, advances a watermark only on exhaustion, and records a
 mail page through one source-neutral atomic statement. Its candidate source is
 deliberately unwired because the existing protected database API cannot list
-mail-history resources in durable oldest-incomplete order or persist endpoint
-retry scheduling. Concrete bounded inbound/outbound page processors and a read-only
+mail-history resources in durable oldest-incomplete order. Failed pages retain
+their frozen bounds and cursor; a provider retry time is stored with that cursor,
+and a claim releases without returning provider work until the retry is due.
+Concrete bounded inbound/outbound page processors and a read-only
 subscription inspector are checked but not wired into that production route;
 subscription creation, recreation and resume remain unavailable without their
 durable effect ownership. The current worker-granted schema also has no function
 that reads or path-merges `config_json.webhook`, so subscription state is not
-silently read or written through table privileges. Reconciled inbound content can
+silently read or written through table privileges. The inspector classifies a
+fresh identified provider read, and its store contract requires an exact-identity
+lifecycle merge before a changed status is reported. Reconciled inbound content can
 be hashed by the observation command, but has no protected durable payload owner
 equivalent to webhook inbox storage yet; the inert route therefore cannot lose a
 reply body by pretending metadata persistence is complete recovery.

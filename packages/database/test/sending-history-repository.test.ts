@@ -2,6 +2,7 @@ import type {
   SendingHistoryResourceClaim,
   SendingMailObservation,
 } from "@provena/application";
+import { createSendingMailHistoryPageProcessor } from "@provena/application";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -44,9 +45,10 @@ function cursorState(overrides: Record<string, unknown> = {}) {
     mailboxEmail: "sender@example.com",
     previousCursors: ["page-1"],
     providerCampaignId: campaignId,
+    retryAt: null,
     scanLowerBound: "2026-09-08T11:45:00.000Z",
     scanUpperBound: "2026-09-09T11:00:00.000Z",
-    schemaVersion: 1,
+    schemaVersion: 2,
     ...overrides,
   };
 }
@@ -103,6 +105,7 @@ describe("sending history cursor repository", () => {
     expect(frozen).toMatchObject({
       cursor: null,
       previousCursors: [],
+      retryAt: null,
       scanLowerBound: inception.toISOString(),
       scanUpperBound: now.toISOString(),
     });
@@ -190,6 +193,7 @@ describe("sending history cursor repository", () => {
     expect(JSON.parse(String(settlement[3]))).toMatchObject({
       cursor: "page-3",
       previousCursors: ["page-1", "page-2"],
+      retryAt: null,
       scanLowerBound: "2026-09-08T11:45:00.000Z",
       scanUpperBound: "2026-09-09T11:00:00.000Z",
     });
@@ -229,7 +233,7 @@ describe("sending history cursor repository", () => {
     expect(settlement[4]).toEqual(claim!.scanUpperBound);
   });
 
-  it("fails closed on malformed durable state and unsupported retry scheduling", async () => {
+  it("fails closed on malformed durable state", async () => {
     const malformed = vi
       .fn<SendingHistoryQueryExecutor>()
       .mockResolvedValue(claimed({ cursor: "page-2" }));
@@ -239,26 +243,102 @@ describe("sending history cursor repository", () => {
       ]).claimNext(claimRequest()),
       "invalid_result",
     );
+  });
 
+  it("preserves the exact frozen page and schedules a future retry", async () => {
     const execute = vi
       .fn<SendingHistoryQueryExecutor>()
-      .mockResolvedValue(claimed(cursorState()));
+      .mockResolvedValueOnce(claimed(cursorState()))
+      .mockResolvedValueOnce([{ outcome: "settled" }]);
     const repository = createSendingHistoryRepository(execute, async () => [
       candidate,
     ]);
     await repository.claimNext(claimRequest());
-    await expectCode(
+    const retryAt = new Date(now.valueOf() + 60_000);
+    await expect(
       repository.settle({
         claimToken,
         cursorId,
         errorCode: "email_endpoint_rate_limited",
         now,
         progress: null,
-        retryAt: new Date(now.valueOf() + 60_000),
+        retryAt,
       }),
-      "invalid_input",
-    );
+    ).resolves.toBe("settled");
+
+    expect(JSON.parse(String(execute.mock.calls[1]?.[3]))).toEqual({
+      ...cursorState(),
+      retryAt: retryAt.toISOString(),
+    });
+  });
+
+  it("releases a not-yet-due retry without returning provider work", async () => {
+    const retryAt = new Date(now.valueOf() + 60_000);
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockResolvedValueOnce(
+        claimed(cursorState({ retryAt: retryAt.toISOString() })),
+      )
+      .mockResolvedValueOnce([{ outcome: "settled" }]);
+    const repository = createSendingHistoryRepository(execute, async () => [
+      candidate,
+    ]);
+
+    await expect(repository.claimNext(claimRequest())).resolves.toBeNull();
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute.mock.calls[1]?.[5]).toBe("history_retry_pending");
+    expect(JSON.parse(String(execute.mock.calls[1]?.[3]))).toMatchObject({
+      cursor: "page-2",
+      retryAt: retryAt.toISOString(),
+      scanUpperBound: "2026-09-09T11:00:00.000Z",
+    });
+  });
+
+  it("returns an expired retry with its original frozen bounds", async () => {
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockResolvedValue(
+        claimed(
+          cursorState({ retryAt: new Date(now.valueOf() - 1).toISOString() }),
+        ),
+      );
+    const repository = createSendingHistoryRepository(execute, async () => [
+      candidate,
+    ]);
+
+    await expect(repository.claimNext(claimRequest())).resolves.toMatchObject({
+      cursor: "page-2",
+      scanLowerBound: new Date("2026-09-08T11:45:00.000Z"),
+      scanUpperBound: new Date("2026-09-09T11:00:00.000Z"),
+    });
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts legacy cursor state and upgrades it on settlement", async () => {
+    const legacy = cursorState();
+    delete legacy.retryAt;
+    legacy.schemaVersion = 1;
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockResolvedValueOnce(claimed(legacy))
+      .mockResolvedValueOnce([{ outcome: "settled" }]);
+    const repository = createSendingHistoryRepository(execute, async () => [
+      candidate,
+    ]);
+    await repository.claimNext(claimRequest());
+    await repository.settle({
+      claimToken,
+      cursorId,
+      errorCode: "history_page_failed",
+      now,
+      progress: null,
+      retryAt: null,
+    });
+
+    expect(JSON.parse(String(execute.mock.calls[1]?.[3]))).toMatchObject({
+      retryAt: null,
+      schemaVersion: 2,
+    });
   });
 });
 
@@ -304,7 +384,7 @@ describe("sending history page repository", () => {
   it("records a complete page through one atomic source-neutral statement", async () => {
     const execute = vi
       .fn<SendingHistoryQueryExecutor>()
-      .mockResolvedValue([{ observationsPersisted: 2 }]);
+      .mockResolvedValue([{ observationsPersisted: 2, outcomeGuard: 1 }]);
     const repository = createSendingHistoryRepository(execute, async () => []);
 
     await expect(
@@ -324,6 +404,8 @@ describe("sending history page repository", () => {
     expect(sqlText(call)).toContain("pg_catalog.jsonb_array_elements");
     expect(sqlText(call)).toContain("private.record_sending_observation");
     expect(sqlText(call)).toContain("'reconcile'");
+    expect(sqlText(call)).toContain("= pg_catalog.count(*)");
+    expect(sqlText(call)).toContain("then 1 else 0");
     const payload = JSON.parse(String(call[1]));
     expect(payload).toHaveLength(2);
     expect(payload[0]).toMatchObject({
@@ -336,7 +418,7 @@ describe("sending history page repository", () => {
   it("reports only newly inserted facts and fails closed on invalid scope", async () => {
     const execute = vi
       .fn<SendingHistoryQueryExecutor>()
-      .mockResolvedValue([{ observationsPersisted: 0 }]);
+      .mockResolvedValue([{ observationsPersisted: 0, outcomeGuard: 1 }]);
     const repository = createSendingHistoryRepository(execute, async () => []);
 
     await expect(
@@ -362,7 +444,58 @@ describe("sending history page repository", () => {
   it("does not accept an impossible aggregate from the database", async () => {
     const execute = vi
       .fn<SendingHistoryQueryExecutor>()
-      .mockResolvedValue([{ observationsPersisted: 2 }]);
+      .mockResolvedValue([{ observationsPersisted: 2, outcomeGuard: 1 }]);
+    await expectCode(
+      createSendingHistoryRepository(execute, async () => []).commitPage({
+        claim,
+        direction: "inbound",
+        observations: [mail()],
+        observedAt: now,
+      }),
+      "invalid_result",
+    );
+  });
+
+  it("fails a not-found page atomically without reporting advancement", async () => {
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockRejectedValue(new Error("simulated outcome guard"));
+    const repository = createSendingHistoryRepository(execute, async () => []);
+    const provider = {
+      fetchInboundPage: vi.fn(async () => ({
+        outcome: "accepted" as const,
+        value: {
+          items: [mail()],
+          nextCursor: null,
+          pagination: "exhausted" as const,
+        },
+      })),
+      fetchOutboundPage: vi.fn(),
+    };
+
+    await expect(
+      createSendingMailHistoryPageProcessor(
+        provider,
+        repository,
+        "inbound",
+      ).processPage(claim, {
+        deadlineAt: new Date(now.valueOf() + 60_000),
+        now,
+        overlapFrom: claim.scanLowerBound,
+        pageSize: 100,
+      }),
+    ).resolves.toEqual({
+      errorCode: "history_page_persist_failed",
+      outcome: "incomplete",
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an unexpected observation outcome aggregate", async () => {
+    const execute = vi
+      .fn<SendingHistoryQueryExecutor>()
+      .mockResolvedValue([{ observationsPersisted: 1, outcomeGuard: 0 }]);
+
     await expectCode(
       createSendingHistoryRepository(execute, async () => []).commitPage({
         claim,

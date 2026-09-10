@@ -62,14 +62,16 @@ type CursorState = Readonly<{
   mailboxEmail: string;
   previousCursors: readonly string[];
   providerCampaignId: string;
+  retryAt: Date | null;
   scanLowerBound: Date | null;
   scanUpperBound: Date | null;
-  schemaVersion: 1;
+  schemaVersion: 2;
 }>;
 
 type ActiveClaim = Readonly<{
   claim: SendingHistoryResourceClaim;
   claimToken: string;
+  state: CursorState;
 }>;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -142,27 +144,31 @@ function stateJson(state: CursorState): string {
     mailboxEmail: state.mailboxEmail,
     previousCursors: state.previousCursors,
     providerCampaignId: state.providerCampaignId,
+    retryAt: state.retryAt?.toISOString() ?? null,
     scanLowerBound: state.scanLowerBound?.toISOString() ?? null,
     scanUpperBound: state.scanUpperBound?.toISOString() ?? null,
-    schemaVersion: 1,
+    schemaVersion: 2,
   });
 }
 
 function parseCursorState(value: unknown): CursorState | null | undefined {
   if (value === null) return null;
+  const schemaVersion = record(value) ? value.schemaVersion : null;
+  const expectedKeys = [
+    "cursor",
+    "kind",
+    "mailboxEmail",
+    "previousCursors",
+    "providerCampaignId",
+    ...(schemaVersion === 2 ? ["retryAt"] : []),
+    "scanLowerBound",
+    "scanUpperBound",
+    "schemaVersion",
+  ];
   if (
     !record(value) ||
-    !exactKeys(value, [
-      "cursor",
-      "kind",
-      "mailboxEmail",
-      "previousCursors",
-      "providerCampaignId",
-      "scanLowerBound",
-      "scanUpperBound",
-      "schemaVersion",
-    ]) ||
-    value.schemaVersion !== 1 ||
+    !exactKeys(value, expectedKeys) ||
+    (schemaVersion !== 1 && schemaVersion !== 2) ||
     typeof value.kind !== "string" ||
     !resourceKinds.has(value.kind as SendingHistoryResourceKind) ||
     typeof value.mailboxEmail !== "string" ||
@@ -181,9 +187,11 @@ function parseCursorState(value: unknown): CursorState | null | undefined {
   }
   const lower = parseDate(value.scanLowerBound);
   const upper = parseDate(value.scanUpperBound);
+  const retryAt = schemaVersion === 2 ? parseDate(value.retryAt) : null;
   if (
     lower === undefined ||
     upper === undefined ||
+    retryAt === undefined ||
     (lower === null) !== (upper === null) ||
     (lower !== null && upper !== null && lower.valueOf() > upper.valueOf()) ||
     (value.cursor !== null && value.previousCursors.includes(value.cursor))
@@ -196,9 +204,10 @@ function parseCursorState(value: unknown): CursorState | null | undefined {
     mailboxEmail: value.mailboxEmail.toLowerCase(),
     previousCursors: Object.freeze([...(value.previousCursors as string[])]),
     providerCampaignId: value.providerCampaignId.toLowerCase(),
+    retryAt,
     scanLowerBound: lower,
     scanUpperBound: upper,
-    schemaVersion: 1,
+    schemaVersion: 2,
   });
 }
 
@@ -285,11 +294,12 @@ function initialState(
     mailboxEmail: candidate.mailboxEmail,
     previousCursors: Object.freeze([]),
     providerCampaignId: candidate.providerCampaignId,
+    retryAt: null,
     scanLowerBound: new Date(
       Math.max(candidate.resourceInceptionAt.valueOf(), overlapStart.valueOf()),
     ),
     scanUpperBound: now,
-    schemaVersion: 1,
+    schemaVersion: 2,
   });
 }
 
@@ -500,6 +510,21 @@ export function createSendingHistoryRepository(
           }
           state = durableState;
         }
+        if (
+          state.retryAt !== null &&
+          state.retryAt.valueOf() > request.now.valueOf()
+        ) {
+          const released = await settleExact(
+            row.cursorId!,
+            request.claimToken,
+            stateJson(state),
+            null,
+            "history_retry_pending",
+            request.now,
+          );
+          if (released === "lease_lost") continue;
+          continue;
+        }
         const claim = Object.freeze({
           cursor: state.cursor,
           cursorId: row.cursorId!,
@@ -515,6 +540,7 @@ export function createSendingHistoryRepository(
         activeClaims.set(row.cursorId!, {
           claim,
           claimToken: request.claimToken,
+          state,
         });
         return claim;
       }
@@ -529,7 +555,10 @@ export function createSendingHistoryRepository(
         (request.errorCode !== null &&
           !errorCodePattern.test(request.errorCode)) ||
         (request.progress === null) !== (request.errorCode !== null) ||
-        request.retryAt !== null
+        (request.progress !== null && request.retryAt !== null) ||
+        (request.retryAt !== null &&
+          (!validDate(request.retryAt) ||
+            request.retryAt.valueOf() <= request.now.valueOf()))
       ) {
         throw createError("invalid_input");
       }
@@ -537,7 +566,11 @@ export function createSendingHistoryRepository(
       if (active === undefined || active.claimToken !== request.claimToken) {
         throw createError("invalid_input");
       }
-      let nextState: CursorState | null = null;
+      let nextState: CursorState = Object.freeze({
+        ...active.state,
+        retryAt: request.retryAt,
+        schemaVersion: 2,
+      });
       if (request.progress !== null) {
         const progress = request.progress;
         const continuing = progress.scanUpperBound !== null;
@@ -562,15 +595,16 @@ export function createSendingHistoryRepository(
               ])
             : Object.freeze([]),
           providerCampaignId: active.claim.providerCampaignId,
+          retryAt: null,
           scanLowerBound: progress.scanLowerBound,
           scanUpperBound: progress.scanUpperBound,
-          schemaVersion: 1,
+          schemaVersion: 2,
         });
       }
       const outcome = await settleExact(
         request.cursorId,
         request.claimToken,
-        nextState === null ? null : stateJson(nextState),
+        stateJson(nextState),
         request.progress?.watermarkAt ?? null,
         request.errorCode,
         request.now,
@@ -643,15 +677,23 @@ export function createSendingHistoryRepository(
               case when ${input.direction}::text = 'inbound' then false end
             ) as result
           )
-          select (pg_catalog.count(*) filter (where outcome <> 'duplicate'))::int4
-            as "observationsPersisted"
+          select
+            (pg_catalog.count(*) filter (
+              where outcome in ('recorded', 'attribution_pending', 'conflict')
+            ))::int4 as "observationsPersisted",
+            1 / case when pg_catalog.count(*) filter (
+              where outcome in (
+                'recorded', 'attribution_pending', 'conflict', 'duplicate'
+              )
+            ) = pg_catalog.count(*) then 1 else 0 end as "outcomeGuard"
           from recorded
         `,
         ),
         createError,
       );
       if (
-        !exactKeys(row, ["observationsPersisted"]) ||
+        !exactKeys(row, ["observationsPersisted", "outcomeGuard"]) ||
+        row.outcomeGuard !== 1 ||
         !Number.isInteger(row.observationsPersisted) ||
         (row.observationsPersisted as number) < 0 ||
         (row.observationsPersisted as number) > input.observations.length

@@ -174,7 +174,7 @@ async function verifySendingHistoryRepository(
   const now = new Date("2026-09-09T15:00:00.000Z");
   const inception = new Date("2026-08-01T00:00:00.000Z");
   const providerEmailId = randomUUID();
-  const claimToken = randomUUID();
+  const initialClaimToken = randomUUID();
   const history = createSendingHistoryRepository(query, async () => [
     {
       kind: "outbound",
@@ -184,11 +184,52 @@ async function verifySendingHistoryRepository(
       resourceInceptionAt: inception,
     },
   ]);
-  const claim = await history.claimNext({
-    claimToken,
+  const initialClaim = await history.claimNext({
+    claimToken: initialClaimToken,
     kinds: ["outbound"],
     leaseSeconds: 120,
     now,
+    overlapMs: 15 * 60 * 1_000,
+    workerId: "sending-history-runtime-proof",
+  });
+  assert(initialClaim !== null);
+  assert.equal(initialClaim.cursor, null);
+  assert.equal(
+    initialClaim.scanLowerBound.toISOString(),
+    inception.toISOString(),
+  );
+  assert.equal(initialClaim.scanUpperBound.toISOString(), now.toISOString());
+
+  const retryAt = new Date(now.valueOf() + 60_000);
+  assert.equal(
+    await history.settle({
+      claimToken: initialClaimToken,
+      cursorId: initialClaim.cursorId,
+      errorCode: "email_endpoint_rate_limited",
+      now,
+      progress: null,
+      retryAt,
+    }),
+    "settled",
+  );
+  assert.equal(
+    await history.claimNext({
+      claimToken: randomUUID(),
+      kinds: ["outbound"],
+      leaseSeconds: 120,
+      now: new Date(now.valueOf() + 30_000),
+      overlapMs: 15 * 60 * 1_000,
+      workerId: "sending-history-runtime-proof",
+    }),
+    null,
+  );
+  const resumedAt = new Date(retryAt.valueOf() + 1);
+  const resumedClaimToken = randomUUID();
+  const claim = await history.claimNext({
+    claimToken: resumedClaimToken,
+    kinds: ["outbound"],
+    leaseSeconds: 120,
+    now: resumedAt,
     overlapMs: 15 * 60 * 1_000,
     workerId: "sending-history-runtime-proof",
   });
@@ -216,12 +257,35 @@ async function verifySendingHistoryRepository(
     subject: "Synthetic history proof",
     toEmails: [fixture.leadEmail],
   };
+  const missingConnectionId = randomUUID();
+  const missingProviderEmailId = randomUUID();
+  await assert.rejects(
+    history.commitPage({
+      claim: {
+        ...claim,
+        providerConnectionId: missingConnectionId,
+      },
+      direction: "outbound",
+      observations: [{ ...page, id: missingProviderEmailId }],
+      observedAt: resumedAt,
+    }),
+    { code: "query_failed" },
+  );
+  const missingObservation = await owner.query<{ count: number }>(
+    `select pg_catalog.count(*)::int4 as count
+     from app.sending_observations
+     where provider_connection_id=$1::uuid
+       or provider_resource_id=$2`,
+    [missingConnectionId, missingProviderEmailId],
+  );
+  assert.equal(missingObservation.rows[0]?.count, 0);
+
   assert.deepEqual(
     await history.commitPage({
       claim,
       direction: "outbound",
       observations: [page],
-      observedAt: now,
+      observedAt: resumedAt,
     }),
     { observationsPersisted: 1 },
   );
@@ -230,16 +294,16 @@ async function verifySendingHistoryRepository(
       claim,
       direction: "outbound",
       observations: [page],
-      observedAt: now,
+      observedAt: resumedAt,
     }),
     { observationsPersisted: 0 },
   );
   assert.equal(
     await history.settle({
-      claimToken,
+      claimToken: resumedClaimToken,
       cursorId: claim.cursorId,
       errorCode: null,
-      now,
+      now: resumedAt,
       progress: {
         cursor: null,
         scanLowerBound: null,
@@ -279,9 +343,10 @@ async function verifySendingHistoryRepository(
     mailboxEmail: fixture.mailboxAddress,
     previousCursors: [],
     providerCampaignId: fixture.externalCampaignId,
+    retryAt: null,
     scanLowerBound: null,
     scanUpperBound: null,
-    schemaVersion: 1,
+    schemaVersion: 2,
   });
 }
 

@@ -614,10 +614,12 @@ The checked database repository implements exact-resource leases over
 `private.claim_sending_resource_cursor`, checkpoints a newly frozen bound before
 returning the claim, persists continuation tokens and exhausted watermarks through
 the fenced settlement function, and records each full mail page in one statement
-through `private.record_sending_observation` with source `reconcile`. It is not
+through `private.record_sending_observation` with source `reconcile`. Failed pages
+preserve the frozen scan and optional provider retry time in versioned cursor JSON;
+not-yet-due claims are released without returning provider work. It is not
 production-composed: no worker-granted read currently supplies all eligible mail
-resources in durable oldest-incomplete order, the cursor contract has no durable
-endpoint retry time, and no worker-granted function reads or path-merges the
+resources in durable oldest-incomplete order, and no worker-granted function reads
+or path-merges the
 subscription identity under `provider_connections.config_json.webhook`. The
 source-neutral observation command retains a reply-content digest but not the
 reconciled body; a protected body owner plus reduction is still required before
@@ -627,7 +629,9 @@ that store, exposes only inbound/outbound mail reads plus webhook list/read, and
 is not consumed by the production route. Subscription inspection exhausts a
 bounded workspace list before adopting one exact all-events URL; duplicates,
 missing stored IDs, disabled/unknown status and first creation are explicit
-operator/effect-required results. It never creates, recreates, resumes or updates
+operator/effect-required results. Fresh identified reads classify normalized
+provider lifecycle and require an exact stored-identity lifecycle merge before a
+changed state is reported. It never creates, recreates, resumes or updates
 a subscription because those mutations do not yet have their durable effect
 repository.
 

@@ -303,6 +303,7 @@ function webhook(
     campaignId: string | null;
     eventType: "all_events" | "unknown";
     id: string;
+    lifecycle: "active" | "disabled" | "unknown";
     rawStatus: number | null;
     targetUrl: string;
   }> = {},
@@ -311,6 +312,7 @@ function webhook(
     campaignId: null,
     eventType: "all_events" as const,
     id: WEBHOOK,
+    lifecycle: "active" as const,
     rawStatus: 1,
     targetUrl: TARGET,
     ...overrides,
@@ -337,6 +339,7 @@ function subscriptionHarness(
   const store: SendingWebhookSubscriptionStore = {
     adopt: vi.fn(async () => "adopted" as const),
     load: vi.fn(async () => stored),
+    refreshLifecycle: vi.fn(async () => "refreshed" as const),
   };
   const request = {
     context: {
@@ -411,7 +414,7 @@ describe("Sending webhook subscription inspection", () => {
       providerConnectionId: CONNECTION,
       subscription: {
         eventType: "all_events",
-        lifecycle: "unknown",
+        lifecycle: "active",
         providerWebhookId: WEBHOOK,
         schemaVersion: 1,
         targetUrl: TARGET,
@@ -459,20 +462,23 @@ describe("Sending webhook subscription inspection", () => {
     expect(h.provider).not.toHaveProperty("createWebhook");
   });
 
-  it.each([
-    ["active", { outcome: "verified" }],
-    ["disabled", { outcome: "action_required", reason: "resume_required" }],
-    [
-      "unknown",
-      {
-        outcome: "action_required",
-        reason: "subscription_status_unknown",
-      },
-    ],
-  ] as const)(
-    "reads an identified %s registration",
-    async (lifecycle, expected) => {
+  it.each(["active", "disabled", "unknown"] as const)(
+    "reads an identified provider %s registration",
+    async (lifecycle) => {
       const h = subscriptionHarness(subscription({ lifecycle }));
+      vi.mocked(h.provider.readWebhook).mockResolvedValue({
+        outcome: "accepted",
+        value: webhook({ lifecycle }),
+      });
+      const expected =
+        lifecycle === "active"
+          ? { outcome: "verified" }
+          : lifecycle === "disabled"
+            ? { outcome: "action_required", reason: "resume_required" }
+            : {
+                outcome: "action_required",
+                reason: "subscription_status_unknown",
+              };
       await expect(
         inspectSendingWebhookSubscription(
           { provider: h.provider, store: h.store },
@@ -484,8 +490,73 @@ describe("Sending webhook subscription inspection", () => {
         h.request.context,
       );
       expect(h.provider.listWebhooks).not.toHaveBeenCalled();
+      expect(h.store.refreshLifecycle).not.toHaveBeenCalled();
     },
   );
+
+  it("persists a fresh active-to-disabled transition before requiring resume", async () => {
+    const stored = subscription({ lifecycle: "active" });
+    const h = subscriptionHarness(stored);
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook({ lifecycle: "disabled", rawStatus: -1 }),
+    });
+
+    await expect(
+      inspectSendingWebhookSubscription(
+        { provider: h.provider, store: h.store },
+        h.request,
+      ),
+    ).resolves.toEqual({
+      outcome: "action_required",
+      reason: "resume_required",
+    });
+    expect(h.store.refreshLifecycle).toHaveBeenCalledWith({
+      expected: stored,
+      lifecycle: "disabled",
+      providerConnectionId: CONNECTION,
+    });
+  });
+
+  it("persists a fresh disabled-to-active transition before verifying", async () => {
+    const stored = subscription({ lifecycle: "disabled" });
+    const h = subscriptionHarness(stored);
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook({ lifecycle: "active" }),
+    });
+
+    await expect(
+      inspectSendingWebhookSubscription(
+        { provider: h.provider, store: h.store },
+        h.request,
+      ),
+    ).resolves.toEqual({ outcome: "verified" });
+    expect(h.store.refreshLifecycle).toHaveBeenCalledWith({
+      expected: stored,
+      lifecycle: "active",
+      providerConnectionId: CONNECTION,
+    });
+  });
+
+  it("fails closed when a fresh lifecycle cannot be durably merged", async () => {
+    const h = subscriptionHarness(subscription({ lifecycle: "active" }));
+    vi.mocked(h.provider.readWebhook).mockResolvedValue({
+      outcome: "accepted",
+      value: webhook({ lifecycle: "disabled", rawStatus: -1 }),
+    });
+    vi.mocked(h.store.refreshLifecycle).mockResolvedValue("conflict");
+
+    await expect(
+      inspectSendingWebhookSubscription(
+        { provider: h.provider, store: h.store },
+        h.request,
+      ),
+    ).resolves.toEqual({
+      outcome: "action_required",
+      reason: "subscription_conflict",
+    });
+  });
 
   it("raises deleted stored identity as missing rather than recreating", async () => {
     const h = subscriptionHarness(subscription());

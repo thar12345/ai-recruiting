@@ -193,6 +193,14 @@ export interface SendingWebhookSubscriptionStore {
   readonly load: (
     providerConnectionId: string,
   ) => Promise<SendingWebhookSubscriptionRecord | null>;
+  /** Compare the stored identity and path-merge only its freshly read lifecycle. */
+  readonly refreshLifecycle: (
+    request: Readonly<{
+      expected: SendingWebhookSubscriptionRecord;
+      lifecycle: SendingWebhookSubscriptionRecord["lifecycle"];
+      providerConnectionId: string;
+    }>,
+  ) => Promise<"conflict" | "refreshed">;
 }
 
 export interface SendingWebhookSubscriptionProvider {
@@ -330,12 +338,35 @@ export async function inspectSendingWebhookSubscription(
         reason: "subscription_conflict",
       });
     }
-    return stored.lifecycle === "active"
+    const lifecycle = result.value.lifecycle;
+    if (lifecycle !== stored.lifecycle) {
+      let refreshed: "conflict" | "refreshed";
+      try {
+        refreshed = await ports.store.refreshLifecycle({
+          expected: stored,
+          lifecycle,
+          providerConnectionId: request.providerConnectionId,
+        });
+      } catch {
+        return Object.freeze({
+          errorCode: "subscription_lifecycle_persist_failed",
+          outcome: "incomplete",
+          rateLimited: false,
+        });
+      }
+      if (refreshed === "conflict") {
+        return Object.freeze({
+          outcome: "action_required",
+          reason: "subscription_conflict",
+        });
+      }
+    }
+    return lifecycle === "active"
       ? Object.freeze({ outcome: "verified" })
       : Object.freeze({
           outcome: "action_required",
           reason:
-            stored.lifecycle === "disabled"
+            lifecycle === "disabled"
               ? "resume_required"
               : "subscription_status_unknown",
         });
@@ -411,7 +442,7 @@ export async function inspectSendingWebhookSubscription(
         providerConnectionId: request.providerConnectionId,
         subscription: Object.freeze({
           eventType: "all_events",
-          lifecycle: "unknown",
+          lifecycle: candidate.lifecycle,
           providerWebhookId: candidate.id,
           schemaVersion: 1,
           targetUrl: candidate.targetUrl,
