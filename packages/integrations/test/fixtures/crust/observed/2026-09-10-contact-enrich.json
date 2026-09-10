@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "kind": "sanitized_projection",
+  "request": {
+    "profileUrl": "https://www.linkedin.com/in/provena-synthetic-probe"
+  },
+  "response": [
+    {
+      "matched_on": "https://www.linkedin.com/in/provena-synthetic-probe",
+      "match_type": "professional_network_profile_url",
+      "match_status": "matched",
+      "matches": [
+        {
+          "confidence_score": 1,
+          "person_data": {
+            "contact": {
+              "personal_emails": [
+                {
+                  "email": "probe-0-0@example.test",
+                  "status": "deliverable"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCrustContactProbe } from "../../src/outreach/crust/index.ts";
 import { summarizeCrustProbeResponse } from "../../src/outreach/crust/probe-contract.ts";
 import { parseContactEnrichmentResponse } from "../../src/outreach/crust/response.ts";
+import observedFixture from "../fixtures/crust/observed/2026-09-10-contact-enrich.json" with { type: "json" };
 
 const profileUrl = "https://linkedin.com/in/private-profile-canary";
 const email = "private-email-canary@example.test";
@@ -36,6 +37,56 @@ const summarize = (body: unknown) =>
 afterEach(() => vi.useRealTimers());
 
 describe("manual probe safe projection", () => {
+  it("keeps the checked observation closed, synthetic and adapter-readable", () => {
+    expect(observedFixture).toEqual({
+      schemaVersion: 1,
+      kind: "sanitized_projection",
+      request: {
+        profileUrl: "https://www.linkedin.com/in/provena-synthetic-probe",
+      },
+      response: [
+        {
+          matched_on: "https://www.linkedin.com/in/provena-synthetic-probe",
+          match_type: "professional_network_profile_url",
+          match_status: "matched",
+          matches: [
+            {
+              confidence_score: 1,
+              person_data: {
+                contact: {
+                  personal_emails: [
+                    {
+                      email: "probe-0-0@example.test",
+                      status: "deliverable",
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(JSON.stringify(observedFixture)).not.toMatch(
+      /authorization|bearer|request[_-]?id|phone|business_emails/i,
+    );
+    expect(
+      parseContactEnrichmentResponse(
+        observedFixture.response,
+        observedFixture.request.profileUrl,
+      ),
+    ).toMatchObject({
+      identityMatch: "matched",
+      discardedBusinessCount: 0,
+      personalObservations: [
+        {
+          emailAddress: "probe-0-0@example.test",
+          providerStatus: "deliverable",
+        },
+      ],
+    });
+  });
+
   it("exports only fixed known paths and status tokens, with replacement fixture values", () => {
     const result = summarize(envelope());
     expect(result).toMatchObject({
