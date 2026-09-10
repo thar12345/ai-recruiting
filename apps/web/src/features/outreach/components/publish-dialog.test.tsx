@@ -67,7 +67,8 @@ describe("controlled Publish preparation dialog", () => {
     expect(
       screen.getAllByText(/Synthetic candidate/).map((row) => row.textContent),
     ).toEqual(["Synthetic candidate 2", "Synthetic candidate 1"]);
-    expect(await loaded()).toHaveFocus();
+    const firstCandidate = await loaded();
+    await waitFor(() => expect(firstCandidate).toHaveFocus());
     expect(screen.getByText(/Publishing runs paid enrichment/u)).toBeVisible();
   });
   it("has only Close actions when the pool is unreadable", async () => {
