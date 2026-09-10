@@ -91,6 +91,43 @@ selected only when `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are both
 present. The gate is independent, exact-`1`, default-off and not activated by
 this checked implementation.
 
+The protected Member Sending projection and controls are stored too. One
+page-scoped read returns a facet for every requested Campaign Membership and the
+Role-wide unmatched-reply count independently of whether that page is empty. It
+chooses the non-terminal enrollment when one exists, otherwise the newest
+terminal enrollment by `(created_at, id)`, so a successor always hides the
+superseded row. Mailbox identity, independent holds, pending provider controls,
+reply attribution and Triage handoff remain separate evidence; missing future
+capabilities return explicit unavailable states. The Roles-home contacted count
+uses the first confirmed email send, while in-sequence counts non-terminal
+enrollments. Publish can compose these reads with its sibling facets on one
+read-only repeatable-read database handle, but final Members-table binding still
+belongs to Publish.
+
+An active Member can request an exact enrollment Stop or resume an enrollment
+paused only because its mailbox was unusable. Both append scoped, immutable
+lead-control intent and wait for provider readback rather than projecting success
+from request acceptance. A mailbox-health Resume sends request clears only the
+health cause, never campaign, reply, suppression or other holds. For a launched
+Role it appends one mailbox-scoped provider resume plus per-enrollment resume
+intent, and an enrollment becomes active only after its exact provider-confirmed
+readback. For a paused Role it clears the health cause without provider
+activation or per-enrollment resume intent. Reassign has a protected refusal
+contract and accessible dialog, but remains deliberately unavailable: the
+provider's next-unsent-step continuation capability has not been proven, so no
+successor enrollment is created.
+
+The worker-only mailbox-health evaluator reads exactly seven trailing calendar
+days of complete ledger evidence and applies the stored minimum-send and bounce
+threshold. Crossing the supported threshold stores the measured halt, adds
+mailbox-health holds without replacing other causes, appends the required
+lead-stop intents, and appends a pause intent scoped to that mailbox's provider
+campaign rather than pausing every mailbox on the Role. Complaint counts and
+rates remain unavailable, never synthetic zeroes, until an attributable provider
+source is proven. Mailbox and Settings readers surface completeness, stored
+thresholds and halt truth; the connection summary also exposes stored webhook
+state and the global unmatched-reply count.
+
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
 rank by day offset, and a subject on the first step alone; those set-wide rules

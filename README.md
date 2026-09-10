@@ -196,6 +196,42 @@ thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
 
+SND-16 adds the protected Member Sending handoff consumed by Publish. Its
+page-scoped reader returns one facet per requested Campaign Membership and a
+Role-wide unmatched-reply count even for an empty page. A non-terminal
+enrollment wins; otherwise the newest terminal row by `(created_at, id)` is
+shown, so reassignment history cannot displace its successor. The projection
+keeps mailbox identity, independent holds, pending provider control, reply
+attribution and Triage handoff explicit, with unavailable unions instead of
+invented state. The companion Roles-home read defines Contacted as the first
+confirmed email send and In sequence as a non-terminal enrollment. Publish owns
+the final Members-table binding and can read these facets with its sibling ports
+through one read-only repeatable-read database handle.
+
+Protected commands persist exact, mailbox-scoped Stop and Resume intent. Resume
+is available only for an enrollment paused by an unusable mailbox and is not
+projected successful until current provider readback settles it. Resume sends is
+mailbox-wide: it clears only the health cause, never campaign, reply, suppression
+or unrelated holds, and preserves today's spent allowance. For a launched Role
+it appends one scoped provider resume plus per-enrollment resume intent; each
+enrollment becomes active only after its own exact provider-confirmed readback.
+For a paused Role it clears the health cause without provider activation or
+per-enrollment resume intent. Reassign exposes its guarded refusal contract and
+accessible dialog but remains disabled until provider continuation from the next
+unsent step is proven; no fallback or successor enrollment is assumed.
+
+The worker-only mailbox-health evaluator requires complete evidence for each of
+the trailing seven calendar days plus the stored minimum-send threshold. A
+measured bounce-rate breach stores the halt, adds health holds without replacing
+other causes, appends the affected lead-stop intents, and appends a pause intent
+for that mailbox's provider campaign only. Complaint measurements remain
+explicitly unavailable until an attributable provider signal is proven, never
+reported as 0.0%. The mailbox projection exposes today's ledger, allowance,
+ramp, seven-day completeness, threshold and halt evidence. The Settings
+connection summary additionally reads stored webhook state and the global
+unmatched-reply count. These durable commands do not remove the independent
+default-off provider/runtime gates and do not by themselves activate sending.
+
 A Role's campaign sequence persists. A version holds two or three steps, the
 first on day 0, offsets strictly increasing to at most day 14, `position` the
 rank by day offset, and a subject on the first step alone; a deferrable
