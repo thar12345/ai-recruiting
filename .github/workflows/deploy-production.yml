@@ -1048,7 +1048,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 34 and
+            .function_count == 35 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1214,7 +1214,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 34 and
+            .function_count == 35 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"

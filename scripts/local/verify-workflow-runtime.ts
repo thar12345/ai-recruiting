@@ -47,6 +47,7 @@ const strategyCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
+export const workflowRuntimeFunctionCount = 35;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -1326,7 +1327,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
       "http://127.0.0.1:3001/api/inngest",
       (body, response) =>
         response.status === 200 &&
-        body.function_count === 34 &&
+        body.function_count === workflowRuntimeFunctionCount &&
         body.mode === "dev",
       workflows,
       { headers: { Accept: "application/json" } },

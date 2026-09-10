@@ -123,8 +123,8 @@ test("authenticates cloud Inngest registry probes", () => {
   assertSignedRegistryProbe(candidate);
   assertSignedRegistryProbe(canonical);
   assert.match(previous, /[.]function_count \| type == "number"/u);
-  assert.match(candidate, /[.]function_count == 34/u);
-  assert.match(canonical, /[.]function_count == 34/u);
+  assert.match(candidate, /[.]function_count == 35/u);
+  assert.match(canonical, /[.]function_count == 35/u);
   const recoveryStart = workflow.indexOf(
     "- name: Verify recovered production service",
   );

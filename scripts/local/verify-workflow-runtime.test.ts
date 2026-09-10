@@ -8,7 +8,12 @@ import {
   requireAvailableLocalPorts,
   waitForAvailableLocalPorts,
   waitForCompletedRun,
+  workflowRuntimeFunctionCount,
 } from "./verify-workflow-runtime.js";
+
+test("local workflow smoke expects the current 32-function registry", () => {
+  assert.equal(workflowRuntimeFunctionCount, 35);
+});
 
 test("enrollment-control child failures retain their actionable stderr tail", () => {
   assert.equal(
