@@ -315,6 +315,9 @@ returns its original export before checking current eligibility; uncertainty
 retains that key rather than creating another export. Export history shares the
 Members read transaction, and the base projection orders awaiting/exported
 LinkedIn rows globally before pagination without multiplying repeated exports.
+Each exported row carries its deterministic latest valid export time and exact
+immutable export ID; the LinkedIn-only row offers Download export only from
+that persisted lineage, through the authenticated Role attachment route.
 Campaign, batch and one-member export sheets call the guarded Server Action;
 one-member scope remains distinct from automatic campaign and batch populations.
 The authenticated Role export attachment route reads the original stored bytes,

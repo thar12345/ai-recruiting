@@ -339,7 +339,10 @@ describe("prepared Crust connection card", () => {
         "destructive",
       );
       expect(card.getByRole("alert")).toHaveTextContent(
-        `${reason} Provena has been notified.`,
+        `${reason} Check the provider configuration. Provena will retry this connection automatically.`,
+      );
+      expect(card.getByRole("alert")).not.toHaveTextContent(
+        "Provena has been notified.",
       );
       expect(card.queryByText("Degraded")).not.toBeInTheDocument();
     },

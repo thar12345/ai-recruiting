@@ -159,6 +159,10 @@ describe("persisted Members projection", () => {
     const all = Array.from({ length: 61 }, (_, index) =>
       memberFixture(index + 1, {
         status: "linkedin_only",
+        exportId:
+          index < 7
+            ? `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`
+            : null,
         exportedAt: index < 7 ? membersNow : null,
       }),
     );
