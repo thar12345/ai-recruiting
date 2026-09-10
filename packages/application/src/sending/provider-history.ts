@@ -12,9 +12,11 @@ import {
   executeProviderEffect,
   type ProviderIdempotencyPort,
 } from "../provider-effects.ts";
-import type {
-  ProviderEffectIdentity,
-  ProviderReconciliationOutcome,
+import {
+  deriveEffectSubject,
+  provenaEffectSubjectNamespace,
+  type ProviderEffectIdentity,
+  type ProviderReconciliationOutcome,
 } from "@provena/domain";
 
 import type {
@@ -863,6 +865,10 @@ export async function ensureSendingWebhookSubscription(
     { idempotency: ports.idempotency },
     {
       fingerprint: { effectName, provider: "instantly", subjectId },
+      requestFingerprintToken: deriveEffectSubject(
+        provenaEffectSubjectNamespace,
+        ["instantly_webhook_target_v1", request.targetUrl],
+      ),
       perform: async (identity) => {
         const context = webhookContext(
           {
@@ -1039,6 +1045,10 @@ export async function ensureSendingWebhookSubscription(
             resumeTransitionId: request.candidate.resumeTransitionId,
           });
   if (persisted === "conflict") {
+    await raiseSubscriptionTask(ports.alerts, {
+      providerConnectionId: request.candidate.providerConnectionId,
+      reasonCode: "subscription_conflict",
+    });
     return Object.freeze({
       outcome: "action_required",
       reasonCode: "subscription_conflict",
