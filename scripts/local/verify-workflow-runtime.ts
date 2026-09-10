@@ -65,6 +65,8 @@ const enrollmentControlIntegrationModule =
   "./apps/workflows/testkit/verify-enrollment-control-integration.ts";
 const sendingWebhookIntegrationModule =
   "./apps/workflows/testkit/verify-sending-webhook-integration.ts";
+const outreachProductionJourneyModule =
+  "./apps/workflows/testkit/verify-outreach-production-journey.ts";
 const requiredOwnedPorts = [3_001, 8_288] as const;
 
 /** Function id and trigger count, as the deploy workflows assert them. */
@@ -998,8 +1000,14 @@ async function openProviderReconcileFixture() {
             and discovery_token_limit_rpm is null and cooldown_until is null
             and (last_endpoint is null or last_endpoint='discovery')
             and next_allowed_at<=clock_timestamp()
-            and not exists(select 1 from app.sourcing_provider_attempts)
-            and not exists(select 1 from app.enrichment_attempts)`);
+            and not exists(
+              select 1 from app.sourcing_endpoint_call_gates
+              where permit_id is not null
+            )
+            and not exists(
+              select 1 from app.enrichment_call_gate
+              where permit_id is not null
+            )`);
           // Health evaluation owns a fair cursor even with no candidates. It
           // belongs to this fixture's newly created connection; remove only
           // that cursor after the workers are quiescent, before its FK parent.
@@ -1367,6 +1375,47 @@ async function verifySendingWebhook(): Promise<void> {
   }
 }
 
+/** One same-identity journey through the checked Publish, enrichment and Sending ports. */
+async function verifyOutreachProductionJourney(): Promise<void> {
+  const child = spawn(
+    process.execPath,
+    [
+      "--conditions=react-server",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "--eval",
+      `const check = await import("${outreachProductionJourneyModule}"); await check.verifyOutreachProductionJourney();`,
+    ],
+    {
+      cwd: repositoryRoot,
+      detached: process.platform !== "win32",
+      env: providerFreeTestEnvironment(),
+      stdio: ["ignore", "ignore", "pipe"],
+    },
+  );
+  let diagnosticTail = "";
+  child.stderr?.setEncoding("utf8");
+  child.stderr?.on("data", (chunk: string) => {
+    diagnosticTail = (diagnosticTail + chunk).slice(-4_096);
+  });
+  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds * 2);
+  if (result === null) {
+    await stopChild(child);
+    console.error("Outreach production-port journey exceeded its deadline.");
+    if (diagnosticTail !== "") console.error(diagnosticTail);
+    throw new Error(failureMessage);
+  }
+  const [exitCode, signal] = result;
+  if (exitCode !== 0 || signal !== null) {
+    console.error(
+      `Outreach production-port journey failed with exit ${String(exitCode)} and signal ${String(signal)}.`,
+    );
+    if (diagnosticTail !== "") console.error(diagnosticTail);
+    throw new Error(failureMessage);
+  }
+}
+
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
   const children: ChildProcess[] = [];
   let providerFixture:
@@ -1382,6 +1431,7 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyEnrichment();
     await verifyEnrollmentControl();
     await verifySendingWebhook();
+    await verifyOutreachProductionJourney();
     providerFixture = await openProviderReconcileFixture();
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);

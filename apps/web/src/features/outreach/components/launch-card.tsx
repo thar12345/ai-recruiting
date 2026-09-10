@@ -44,6 +44,8 @@ import type { CampaignControlTarget } from "@/features/outreach/sequence-view-mo
 import { countOutreachMembers, type CampaignLaunchGate } from "@provena/domain";
 
 import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
+import { CampaignSendingProgress } from "./campaign-sending-progress";
+import type { CampaignSendingStateView } from "../campaign-sending-state-view-model";
 
 /**
  * PRD V1-OUT-4. The button being disabled is a courtesy; the refusal lives in
@@ -253,9 +255,11 @@ export function LaunchStoppedCard() {
 /** `screens.md` SS8 and decision M1: the campaign is resumed from here. */
 function LaunchPausedCard({
   control,
+  progress,
   runtimeAvailable,
 }: Readonly<{
   control: CampaignControlTarget | null;
+  progress: CampaignSendingStateView | null;
   runtimeAvailable: boolean;
 }>) {
   const t = useTranslations("Product.Outreach.sending.launch");
@@ -278,6 +282,12 @@ function LaunchPausedCard({
         <p className="text-xs text-muted-foreground">
           {t("paused.enrolmentUnavailable")}
         </p>
+        {progress ? (
+          <CampaignSendingProgress
+            view={progress}
+            runtimeAvailable={runtimeAvailable}
+          />
+        ) : null}
       </CardContent>
       <CardFooter>
         {control === null ? (
@@ -296,10 +306,12 @@ function LaunchPausedCard({
 /** `screens.md` SS5, less every line the stored data cannot support. */
 function LaunchLiveCard({
   control,
+  progress,
   runtimeAvailable,
   view,
 }: Readonly<{
   control: CampaignControlTarget | null;
+  progress: CampaignSendingStateView | null;
   runtimeAvailable: boolean;
   view: OutreachSendingView;
 }>) {
@@ -327,7 +339,14 @@ function LaunchLiveCard({
                 })}
           </AlertDescription>
         </Alert>
-        <SendingEvidenceUnavailable />
+        {progress ? (
+          <CampaignSendingProgress
+            view={progress}
+            runtimeAvailable={runtimeAvailable}
+          />
+        ) : (
+          <SendingEvidenceUnavailable />
+        )}
       </CardContent>
       <CardFooter>
         {control === null ? (
@@ -347,6 +366,7 @@ export function LaunchCard({
   control = null,
   roleArchived = false,
   runtimeAvailable = campaignReleaseRuntimeAvailable,
+  progress = null,
   view,
 }: Readonly<{
   /** The pause/resume operands, or null when the sequence read failed. */
@@ -354,6 +374,7 @@ export function LaunchCard({
   roleArchived?: boolean;
   /** Test seam until the reviewed release runtime is deployed. */
   runtimeAvailable?: boolean;
+  progress?: CampaignSendingStateView | null;
   view: OutreachSendingView;
 }>) {
   const t = useTranslations("Product.Outreach.sending");
@@ -445,13 +466,18 @@ export function LaunchCard({
   if (roleArchived || view.state === "stopped") return <LaunchStoppedCard />;
   if (view.state === "paused") {
     return (
-      <LaunchPausedCard control={control} runtimeAvailable={runtimeAvailable} />
+      <LaunchPausedCard
+        control={control}
+        progress={progress}
+        runtimeAvailable={runtimeAvailable}
+      />
     );
   }
   if (view.state === "live") {
     return (
       <LaunchLiveCard
         control={control}
+        progress={progress}
         runtimeAvailable={runtimeAvailable}
         view={view}
       />
@@ -490,6 +516,12 @@ export function LaunchCard({
           </Alert>
         ) : null}
         <LaunchFeedback id={feedbackId} state={state} />
+        {progress ? (
+          <CampaignSendingProgress
+            view={progress}
+            runtimeAvailable={runtimeAvailable}
+          />
+        ) : null}
       </CardContent>
       <CardFooter className="flex-wrap gap-3">
         <form action={action} aria-describedby={feedbackId}>

@@ -309,7 +309,7 @@ describe("sending release repository", () => {
       {
         providerCampaignId: campaignId,
         sendingInboxId: inboxId,
-        desiredGeneration: 4,
+        desiredGeneration: "2147483648",
         scanObservedAt: null,
       },
     ]);
@@ -326,14 +326,33 @@ describe("sending release repository", () => {
 
     await expect(campaigns.store.listReleaseCampaigns(50)).resolves.toEqual([
       expect.objectContaining({
+        desiredGeneration: 2_147_483_648,
         scanCursor: { observedAt: null, id: campaignId },
       }),
     ]);
+    expect(campaigns.execute.mock.calls[0]?.[0].join("?")).toContain(
+      'listed.desired_generation::text as "desiredGeneration"',
+    );
     await expect(batches.store.listOpenReleaseBatches(50)).resolves.toEqual([
       expect.objectContaining({
         scanCursor: { observedAt: observedAt.toISOString(), id: batchId },
       }),
     ]);
+  });
+
+  it("refuses a bigint generation outside JavaScript's exact integer range", async () => {
+    const { store } = repository([
+      {
+        providerCampaignId: campaignId,
+        sendingInboxId: inboxId,
+        desiredGeneration: "9007199254740992",
+        scanObservedAt: null,
+      },
+    ]);
+
+    await expect(store.listReleaseCampaigns(1)).rejects.toMatchObject({
+      code: "invalid_result",
+    });
   });
 
   it("keeps an unmeasured capacity null rather than collapsing it to zero", async () => {

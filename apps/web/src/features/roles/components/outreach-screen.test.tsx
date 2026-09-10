@@ -20,6 +20,11 @@ const reviewActions = vi.hoisted(() => ({
 }));
 vi.mock("@/features/outreach/campaign-review-actions", () => reviewActions);
 
+vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
+  idleResumeMailboxSendsActionState: { status: "idle" },
+  resumeMailboxSendsAction: vi.fn(),
+}));
+
 const sequenceActions = vi.hoisted(() => ({
   loadCampaignSequenceHistoryAction: vi.fn(),
   requestCampaignCopyDraftAction: vi.fn(),
@@ -161,6 +166,21 @@ describe("OutreachScreen", () => {
     renderScreen({ sending: sending("published") });
 
     expect(screen.queryByText("Suppression")).not.toBeInTheDocument();
+    expect(screen.queryByText("Mailbox health")).not.toBeInTheDocument();
+  });
+
+  it("mounts persisted mailbox health only after launch", () => {
+    renderScreen({
+      mailboxHealth: {
+        generatedAt: now.toISOString(),
+        kind: "available",
+        mailboxes: [],
+        roleId: "66666666-6666-4666-8666-666666666666",
+      },
+    });
+
+    expect(screen.getByText("Mailbox health")).toBeVisible();
+    expect(screen.getByText("No active sending mailboxes yet.")).toBeVisible();
   });
 
   // The Role's own status stops the work, so it is stated even when the

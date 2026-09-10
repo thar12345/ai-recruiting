@@ -608,6 +608,36 @@ describe("runtime database client", () => {
     await database.close();
   });
 
+  it("composes Roles-home activity through the reviewed M13 adapter", async () => {
+    const roleId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    prismaClient.queryRaw.mockResolvedValue([
+      {
+        result: {
+          contactedCount: 7,
+          inSequenceCount: 3,
+          outcome: "loaded",
+          roleId,
+        },
+      },
+    ]);
+    const database = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      database.loadRoleActivity({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        asOf: new Date("2026-09-10T12:00:00.000Z"),
+        roleIds: [roleId],
+      }),
+    ).resolves.toEqual({
+      facts: [{ contactedCount: 7, inSequenceCount: 3, roleId }],
+      outcome: "loaded",
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledOnce();
+
+    await database.close();
+  });
+
   it("exposes protected Member administration only on an interactive web handle", async () => {
     const memberId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
     const memberRow = {

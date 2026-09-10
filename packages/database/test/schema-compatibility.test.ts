@@ -13,7 +13,7 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("A5-12 requires Strategy-expansion contracts while preserving the current database floor", () => {
+  it("A5-12 composes the Sourcing and Sending runtime floors", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260909180000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260909180000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260909180000");

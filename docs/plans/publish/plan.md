@@ -1,15 +1,15 @@
 # Publish delivery plan
 
-| Field                    | Value                                                                                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Status                   | `Active` — implementation is tracked in the shared ledger; M9.C4 is allocated but not merged or live                                 |
-| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                  |
-| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json) |
-| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                      |
-| Target branch            | `main` after recorded predecessors; historical proposed branches below are not current execution evidence                            |
-| Verified repository base | Alignment 3.3 reviewed against `origin/main` `6e52836cfcc022682defa77499e7ca8f5c11b57b`                                              |
-| Last verified            | `2026-09-08`; migration frontier and pending correction ownership reconciled                                                         |
-| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                     |
+| Field                    | Value                                                                                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                   | `Active` — PUB-01–12 provider-free implementation and review are complete in the local integrated candidate; external gates remain                        |
+| Owner                    | Tharsihan / Engineer B; Publish phase owners assigned in the shared execution state                                                                       |
+| Tracking                 | [Outreach — Publish](https://linear.app/provena-os/project/outreach-publish-2588053c8959); [ticket map](../outreach/linear-map.json)                      |
+| Target                   | V1 explicit publication, persisted Members reads and immutable HeyReach exports                                                                           |
+| Target branch            | `main` after recorded predecessors; historical proposed branches below are not current execution evidence                                                 |
+| Verified repository base | Current `origin/main` `1998700e`; local Publish/SND-17–19 candidate parent `b03dcd0d92ad46ba64b49d6511f46dac4c05a03c`                                     |
+| Last verified            | `2026-09-10`; provider-free implementation, independent review and persisted route/browser acceptance completed; exact-head rerun follows this checkpoint |
+| Review cadence           | Before assignment, after every dependency merge/rebase, at each milestone, and after a failed safety/replay test                                          |
 
 The user approved the reviewed Publish 4, Contact Enrichment 4 and Sending 4.1
 architectures as the implementation-planning baseline. The S2 amendment is
@@ -78,12 +78,14 @@ behavior; the [plan lifecycle](../README.md) and
 | Enrichment facets and exact-generation Retry are mounted from persisted state                                | `enrichment-facet.ts`, `enrichment-retry.tsx`, `enrichment-actions.ts` and main's provider-free runtime tests     | Provider unavailable/failed/held states stay explicit; no successful contact is fabricated.                    |
 | Upstream candidate production and a real Triage destination remain outside the completed Publish base        | Root README and sibling plans                                                                                     | Synthetic fixtures remain test support only; PUB-11 renders persisted Sending truth without claiming Triage.   |
 
-Inspection at `6e52836c` confirms M1–M9 are checked into main. Preserve the
-sequence link fields and `36_sequence_link_inserts.test.sql` while integrating
-corrections. Current schema values are MIN `20260828111059`, MAX
-`20260908020000`, MINIMUM_RUNTIME `20260907221500`, WEB_MIN
-`20260907103253`, and WORKER_MIN `20260907221500`. M9.C4 remains pending and
-must not be described as current behavior.
+Inspection and clean replay at `931947c018f27f0d46ed9e5c4a2d18d731db603b`
+confirm the PUB-12 evidence migration chain through `20260908072000`. The
+subsequent SND-17/SND-19 composition base `19dfd6a8` adds
+`20260908073000_campaign_sending_state_read.sql`; its current schema values are
+MIN `20260828111059`, MAX `20260908073000`, MINIMUM_RUNTIME
+`20260908022000`, WEB_MIN `20260908073000`, and WORKER_MIN `20260908072000`.
+M9.C4 and the exact export-lineage correction remain present; this checked
+state is not hosted deployment evidence.
 
 ## Scope and invariants
 
@@ -156,20 +158,20 @@ strictly M1 → M2 → … → M13, so PUB-07 waits for M5 to merge even though 
 functional prerequisite is M2 alone. M4/M5 preparation and disjoint application
 work may proceed while Publish UI work proceeds; DDL/catalogue merges serialize.
 
-| ID     | PR-sized outcome                                            | Proposed branch                     | Required base/prerequisites                                                            | Migration / pgTAP                       | State                                     |
-| ------ | ----------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------- |
-| PUB-01 | Pure publication/read/CSV contracts and conformance vectors | `feat/publish-contracts`            | Approved integrated baseline                                                           | —                                       | Done on main                              |
-| PUB-02 | Coherent blocked member and suppression foundation          | `feat/publish-blocked-reasons`      | PUB-01; M1 merge slot                                                                  | M1 / 37                                 | Done on main                              |
-| PUB-03 | Protected Publish/replay and complete base read contract    | `feat/publish-protected-command`    | PUB-02; M2 merge slot                                                                  | M2 / 38; existing 06 updated            | Done on main                              |
-| PUB-04 | Verified-email Launch operand and compatible summary        | `feat/publish-launch-eligibility`   | PUB-03; M3 merge slot                                                                  | M3 / 39                                 | Done on main                              |
-| PUB-05 | Persisted Members card and read-only unavailable states     | `feat/publish-members-read`         | PUB-03                                                                                 | —                                       | Done on main                              |
-| PUB-06 | Ready selection and complete dialog interaction             | `feat/publish-selection-dialog`     | PUB-05; PUB-01 contracts                                                               | —                                       | Done on main                              |
-| PUB-07 | Immutable export command, Storage and download boundary     | `feat/publish-immutable-export`     | PUB-03; M5 merged for M6 admission                                                     | M6 / 42                                 | Done on main                              |
-| PUB-08 | Export sheet, history and explicit one-member action        | `fix/publish-heyreach-count`        | PUB-05, PUB-07; M9.C4 follows M9.C3 for its correction                                 | M9.C4 correction; existing 42/UI suites | Active; correction not merged             |
-| PUB-09 | Enrichment facet and exact-generation Retry integration     | `feat/publish-enrichment-status`    | PUB-05; M4/M7 plus complete consumer/recovery predicates                               | —                                       | Done on main                              |
-| PUB-10 | Coherent public Publish action and durable result recovery  | `feat/publish-candidates`           | PUB-04, PUB-06, PUB-09; Enrichment handoff ready                                       | —                                       | Done on main; follow-up pending           |
-| PUB-11 | Full Sending facet and truthful dependent controls          | `feat/pub11-sending-member-binding` | PUB-05; M13 full reader/control contract at `58c96eb083b6b7750080184ccb0f2f0aadeefd12` | —                                       | Implemented on pending branch; not merged |
-| PUB-12 | Integrated acceptance, recovery and operating handoff       | `test/publish-acceptance`           | PUB-04, PUB-08, PUB-10, PUB-11; required external evidence explicitly classified       | —                                       | Planned                                   |
+| ID     | PR-sized outcome                                            | Proposed branch                     | Required base/prerequisites                                                                      | Migration / pgTAP                       | State                                                  |
+| ------ | ----------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------- | ------------------------------------------------------ |
+| PUB-01 | Pure publication/read/CSV contracts and conformance vectors | `feat/publish-contracts`            | Approved integrated baseline                                                                     | —                                       | Done on main                                           |
+| PUB-02 | Coherent blocked member and suppression foundation          | `feat/publish-blocked-reasons`      | PUB-01; M1 merge slot                                                                            | M1 / 37                                 | Done on main                                           |
+| PUB-03 | Protected Publish/replay and complete base read contract    | `feat/publish-protected-command`    | PUB-02; M2 merge slot                                                                            | M2 / 38; existing 06 updated            | Done on main                                           |
+| PUB-04 | Verified-email Launch operand and compatible summary        | `feat/publish-launch-eligibility`   | PUB-03; M3 merge slot                                                                            | M3 / 39                                 | Done on main                                           |
+| PUB-05 | Persisted Members card and read-only unavailable states     | `feat/publish-members-read`         | PUB-03                                                                                           | —                                       | Done on main                                           |
+| PUB-06 | Ready selection and complete dialog interaction             | `feat/publish-selection-dialog`     | PUB-05; PUB-01 contracts                                                                         | —                                       | Done on main                                           |
+| PUB-07 | Immutable export command, Storage and download boundary     | `feat/publish-immutable-export`     | PUB-03; M5 merged for M6 admission                                                               | M6 / 42                                 | Done on main                                           |
+| PUB-08 | Export sheet, history and explicit one-member action        | `fix/publish-heyreach-count`        | PUB-05, PUB-07; M9.C4 follows M9.C3 for its correction                                           | M9.C4 correction; existing 42/UI suites | Integrated in the PUB-12 candidate base                |
+| PUB-09 | Enrichment facet and exact-generation Retry integration     | `feat/publish-enrichment-status`    | PUB-05; M4/M7 plus complete consumer/recovery predicates                                         | —                                       | Done on main                                           |
+| PUB-10 | Coherent public Publish action and durable result recovery  | `feat/publish-candidates`           | PUB-04, PUB-06, PUB-09; Enrichment handoff ready                                                 | —                                       | Integrated in the PUB-12 candidate base                |
+| PUB-11 | Full Sending facet and truthful dependent controls          | `feat/pub11-sending-member-binding` | PUB-05; integrated with accepted corrections at `931947c018f27f0d46ed9e5c4a2d18d731db603b`       | —                                       | Integrated in the PUB-12 candidate base                |
+| PUB-12 | Integrated acceptance, recovery and operating handoff       | `feat/pub12-publish-completion`     | PUB-04, PUB-08, PUB-10, PUB-11; exact integrated base `931947c018f27f0d46ed9e5c4a2d18d731db603b` | —                                       | Local proof and review complete; PR #386 merge pending |
 
 The pgTAP allocation reflects the completed main integration: existing suite
 36 is occupied, so alignment 3.3 retains planned suites 37–50.
@@ -757,8 +759,9 @@ passing evidence and any separately owned release prerequisite.
 **Depends on:** PUB-04, PUB-08, PUB-10, PUB-11; shared QA/resource lease; root
 records required external readiness separately from local synthetic acceptance.
 
-**Base branch/PR:** Exact integrated candidate tip containing required phases.
-**Base SHA:** Record at assignment and on every accepted evidence bundle.
+**Base branch/PR:** `integrate/snd16-after-snd15` exact accepted candidate tip.
+**Base SHA:** `931947c018f27f0d46ed9e5c4a2d18d731db603b`; repeated in the
+[sanitized local evidence index](./pub12-evidence.md).
 
 **Owned paths and resources:** Publish end-to-end/fault fixtures/spec refinements,
 this plan's coverage/evidence; root owns shared execution/QA/state and permanent
@@ -767,20 +770,20 @@ additional implementation change is necessary.
 
 **Acceptance criteria:**
 
-- [ ] All coverage rows below have exact test/run evidence; skips or sample
+- [x] All coverage rows below have exact test/run evidence; skips or sample
       screenshots do not count as implemented behavior. Capture actor/scope,
       snapshot, race, replay and Storage safety paths, not just a happy path.
-- [ ] Re-run predecessor Publish suites after the complete M1→M13 integration;
+- [x] Re-run predecessor Publish suites after the complete M1→M13 integration;
       validate mixed-version floors and no public action when a required consumer
       is unavailable. Final application/database CI results are recorded when run.
-- [ ] Demonstrate reload/recovery after lost publication response, lost fan-out,
+- [x] Demonstrate reload/recovery after lost publication response, lost fan-out,
       stale-generation Retry and committed-but-unanswered export; every outcome
       retains original identity and no test calls a paid provider.
 - [ ] Computer-use evidence covers the real route and relevant viewports,
       keyboard/focus/reduced-motion states alongside Playwright/axe. If the surface
       is unavailable to automation, record the exact limitation and remaining
       operator inspection; do not claim or bypass that proof.
-- [ ] Confirm immutable export history survives the applicable recovery drill;
+- [x] Confirm immutable export history survives the applicable recovery drill;
       any backup tooling changes trigger the runbook's backup smoke ordering. Do
       not run a destructive reset while another phase leases the database.
 - [ ] Root accepts operational ownership, explicit exposure/rollback controls,
@@ -849,12 +852,12 @@ logins; use the QA runbook's full setup/health path. On a runtime without proven
 local Docker support, record the blocker and obtain attributable CI evidence;
 never substitute a hosted database or bypass topology/guard checks.
 
-| Scope                                       | Evidence status                                                                                                                                                      | Owner / location                                    |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Current-state verification                  | Checked code and migration inventory inspected at `6e52836cfcc022682defa77499e7ca8f5c11b57b` on 2026-09-08; this documentation pass ran no product test              | Publish owner, current evidence above               |
-| Plan formatting, whitespace and local links | Passed on 2026-09-06: installed Prettier, whitespace check, 13 local links and twelve consecutive ticket headings/required fields                                    | Publish owner; no implementation acceptance implied |
-| PUB phase acceptance                        | PUB-01–07 and PUB-09 are on main; PUB-08's M9.C4 correction and PUB-10 follow-up are pending; PUB-11 is implemented on an unmerged branch; PUB-12 remains incomplete | Current evidence above and shared execution ledger  |
-| External provider/upstream/drawer gates     | Not exercised by this planning task                                                                                                                                  | Named owner in execution-state                      |
+| Scope                                       | Evidence status                                                                                                                                                                                                          | Owner / location                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Current-state verification                  | Current main `1998700e` and local candidate parent `b03dcd0d` inspected on 2026-09-10; provider-free database, workflow, backup and persisted route/browser evidence is indexed separately                               | Publish owner; [PUB-12 evidence](./pub12-evidence.md)              |
+| Plan formatting, whitespace and local links | Passed on 2026-09-06: installed Prettier, whitespace check, 13 local links and twelve consecutive ticket headings/required fields                                                                                        | Publish owner; no implementation acceptance implied                |
+| PUB phase acceptance                        | The integrated candidate includes PUB-01–12 and accepted corrections. Provider-free recovery plus persisted route/action/browser acceptance are complete locally; final exact-head automation is rerun after composition | [PUB-12 evidence](./pub12-evidence.md) and shared execution ledger |
+| External provider/upstream/drawer gates     | CE-GATE/provider release, upstream production candidates, Owner-A archive behavior, durable Triage and root hosted rollout remain explicitly unexercised                                                                 | Named owners in execution-state                                    |
 
 Before compaction, handoff, interruption or phase exit, update the canonical
 execution-state record with:
@@ -876,21 +879,23 @@ conversation was compacted.
 
 ## Open coordination items
 
-| Item                                                             | Owner                       | Needed by                                | Disposition                                                                           |
-| ---------------------------------------------------------------- | --------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
-| Integrated base and refreshed pgTAP numbering                    | Root                        | Each assignment                          | Recorded above; re-verify after subsequent merges. Logical M1/M2/M3/M6 unchanged.     |
-| Actual phase assignees, bases and Linear IDs                     | Root                        | Each assignment                          | Linear IDs are indexed below; actual assignees and bases are recorded per assignment. |
-| Enrichment ready consumer/recovery and M7 port/action            | Enrichment owner            | PUB-09/PUB-10                            | Concrete predicates above; table existence is insufficient.                           |
-| Full M13 Sending facet and capability states                     | Sending owner               | PUB-11                                   | Consumed from accepted SND16 base `58c96eb`; branch review/integration remains.       |
-| Candidates drawer and Role checklist wording                     | Owner A / assigned UI owner | Handoff acceptance / operational rollout | External implementation; does not block Outreach one-member export.                   |
-| Real Crust/HeyReach import/provider evidence and hosted exposure | Root / operator             | Relevant authorized pilot or release     | Not part of this planning task; use synthetic local tests meanwhile.                  |
+| Item                                                             | Owner                       | Needed by                                | Disposition                                                                                     |
+| ---------------------------------------------------------------- | --------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Integrated base and refreshed pgTAP numbering                    | Root                        | Each assignment                          | Recorded above; re-verify after subsequent merges. Logical M1/M2/M3/M6 unchanged.               |
+| Actual phase assignees, bases and Linear IDs                     | Root                        | Each assignment                          | Linear IDs are indexed below; actual assignees and bases are recorded per assignment.           |
+| Enrichment ready consumer/recovery and M7 port/action            | Enrichment owner            | PUB-09/PUB-10                            | Concrete predicates above; table existence is insufficient.                                     |
+| Full M13 Sending facet and capability states                     | Sending owner               | PUB-11                                   | Integrated with accepted PUB-11 corrections in base `931947c018f27f0d46ed9e5c4a2d18d731db603b`. |
+| Candidates drawer and Role checklist wording                     | Owner A / assigned UI owner | Handoff acceptance / operational rollout | External implementation; does not block Outreach one-member export.                             |
+| Real Crust/HeyReach import/provider evidence and hosted exposure | Root / operator             | Relevant authorized pilot or release     | Not part of this planning task; use synthetic local tests meanwhile.                            |
 
 ## Progress and completion
 
-| Date       | Change                                                                                                                                                                                                                  | Next action                                                                                       |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 2026-09-06 | Drafted and document-checked twelve Publish delivery phases; preserved serial M1/M2/M3/M6 ownership and consumer-gated public exposure after main integration                                                           | Drafting-stage next action: reconcile Linear IDs and integrated review; implementation unstarted. |
-| 2026-09-10 | Implemented PUB-11 on `feat/pub11-sending-member-binding` from accepted SND16 `58c96eb`: strict same-snapshot facet binding, truthful states/action matrix, and provider-free production-route acceptance at 320px/200% | Independent review and integration; PUB-12 still owns the combined release proof.                 |
+| Date       | Change                                                                                                                                                                                                                                                                                           | Next action                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-09-06 | Drafted and document-checked twelve Publish delivery phases; preserved serial M1/M2/M3/M6 ownership and consumer-gated public exposure after main integration                                                                                                                                    | Drafting-stage next action: reconcile Linear IDs and integrated review; implementation unstarted.                               |
+| 2026-09-10 | Implemented PUB-11 on `feat/pub11-sending-member-binding` from accepted SND16 `58c96eb`: strict same-snapshot facet binding, truthful states/action matrix, and provider-free production-route acceptance at 320px/200%                                                                          | Independent review and integration; PUB-12 still owns the combined release proof.                                               |
+| 2026-09-10 | Implemented PUB-12's remaining provider-free recovery proof from exact integrated base `931947c0`: actual stale-generation Retry lineage, genuine committed-but-unanswered export recovery, immutable bytes/history, predecessor pgTAP/runtime/backup and focused browser accessibility evidence | Independent review accepted the composed local candidate; external rollout gates remain separately owned.                       |
+| 2026-09-10 | Composed PUB-12 with SND-17–19, SND-18 health, the persisted production-route browser case and current main in local candidate parent `b03dcd0d`; retained migrations through `074000` and default-off release behavior                                                                          | Run the serialized exact-head provider-free gate matrix; do not infer CE-GATE, Triage, Owner-A archive or hosted authorization. |
 
 Integrated review is complete and the finalized Linear issues are indexed below.
 Record executable bases, owners and resource leases before assigning each phase.
@@ -901,11 +906,13 @@ link the successor; do not retain this as a competing architecture authority.
 
 ## Linear ticket index
 
-Finalized issue links from the [shared Linear map](../outreach/linear-map.json).
-At `6e52836c`, PUB-01–07, PUB-09 and the base PUB-10 flow are on main. PUB-08's
-M9.C4 count correction and a PUB-10 UI-truthfulness follow-up remain pending;
-PUB-11 is implemented on a pending branch and PUB-12 remains incomplete. The
-ticket index does not prove merge or deployment.
+Finalized issue links come from the [shared Linear map](../outreach/linear-map.json).
+The current local integrated candidate contains PUB-01–12, including M9.C4,
+exact export lineage and PUB-11's accepted corrections. Its provider-free
+implementation and independent review are complete; the final exact-head gate
+matrix is recorded separately from CE-GATE/provider release, upstream candidate
+production, Owner-A archive behavior, durable Triage and hosted rollout. The
+ticket index does not prove merge, deployment or provider activation.
 
 | Stable key | Linear issue                                                                                                             | Phase title                                                  |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RoleContactCountsPort } from "@provena/application";
 
 import {
   createRoleDashboardRepository,
@@ -59,10 +60,11 @@ describe("Role dashboard database repository", () => {
     execute = vi.fn<RoleDashboardQueryExecutor>();
   });
 
-  function repository() {
+  function repository(roleContactCounts?: RoleContactCountsPort) {
     return createRoleDashboardRepository(
       execute,
       () => new Error(safeDatabaseError),
+      roleContactCounts,
     );
   }
 
@@ -161,10 +163,112 @@ describe("Role dashboard database repository", () => {
     ).rejects.toThrow(safeDatabaseError);
   });
 
-  it("leaves B-owned activity unavailable without querying B-owned facts", async () => {
+  it("loads activity through only the reviewed M13 counts port", async () => {
+    const secondRoleId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const loadRoleContactCounts = vi
+      .fn<RoleContactCountsPort["loadRoleContactCounts"]>()
+      .mockResolvedValueOnce({
+        contactedCount: 4,
+        inSequenceCount: 2,
+        roleId,
+      })
+      .mockResolvedValueOnce({
+        contactedCount: 7,
+        inSequenceCount: 3,
+        roleId: secondRoleId,
+      });
+
     await expect(
-      repository().loadRoleActivity({ ...actor, asOf, roleIds: [roleId] }),
+      repository({ loadRoleContactCounts }).loadRoleActivity({
+        ...actor,
+        asOf,
+        roleIds: [roleId.toUpperCase(), secondRoleId],
+      }),
+    ).resolves.toEqual({
+      facts: [
+        { contactedCount: 4, inSequenceCount: 2, roleId },
+        { contactedCount: 7, inSequenceCount: 3, roleId: secondRoleId },
+      ],
+      outcome: "loaded",
+    });
+    expect(loadRoleContactCounts.mock.calls).toEqual([
+      [{ ...actor, roleId }],
+      [{ ...actor, roleId: secondRoleId }],
+    ]);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing adapter", "refused count", "thrown count"])(
+    "fails activity closed on %s without affecting the dashboard read",
+    async (failure) => {
+      const loadRoleContactCounts =
+        vi.fn<RoleContactCountsPort["loadRoleContactCounts"]>();
+      if (failure === "refused count")
+        loadRoleContactCounts.mockResolvedValue(null);
+      if (failure === "thrown count")
+        loadRoleContactCounts.mockRejectedValue(
+          new Error("database unavailable"),
+        );
+
+      const expected =
+        failure === "missing adapter"
+          ? { outcome: "unavailable" }
+          : { facts: [], outcome: "loaded" };
+      await expect(
+        repository(
+          failure === "missing adapter" ? undefined : { loadRoleContactCounts },
+        ).loadRoleActivity({ ...actor, asOf, roleIds: [roleId] }),
+      ).resolves.toEqual(expected);
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("isolates one refused Role count from its loaded sibling", async () => {
+    const secondRoleId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const loadRoleContactCounts = vi
+      .fn<RoleContactCountsPort["loadRoleContactCounts"]>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        contactedCount: 7,
+        inSequenceCount: 3,
+        roleId: secondRoleId,
+      });
+
+    await expect(
+      repository({ loadRoleContactCounts }).loadRoleActivity({
+        ...actor,
+        asOf,
+        roleIds: [roleId, secondRoleId],
+      }),
+    ).resolves.toEqual({
+      facts: [{ contactedCount: 7, inSequenceCount: 3, roleId: secondRoleId }],
+      outcome: "loaded",
+    });
+  });
+
+  it("refuses malformed or duplicate activity scope before calling M13", async () => {
+    const loadRoleContactCounts =
+      vi.fn<RoleContactCountsPort["loadRoleContactCounts"]>();
+    const port = repository({ loadRoleContactCounts });
+
+    await expect(
+      port.loadRoleActivity({ ...actor, asOf, roleIds: [roleId, roleId] }),
     ).resolves.toEqual({ outcome: "unavailable" });
+    await expect(
+      port.loadRoleActivity({ ...actor, asOf, roleIds: ["not-a-uuid"] }),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    await expect(
+      port.loadRoleActivity({
+        ...actor,
+        asOf,
+        roleIds: Array.from(
+          { length: 101 },
+          (_, index) =>
+            `00000000-0000-4000-8000-${index.toString().padStart(12, "0")}`,
+        ),
+      }),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    expect(loadRoleContactCounts).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
   });
 

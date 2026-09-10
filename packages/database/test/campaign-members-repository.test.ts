@@ -9,6 +9,7 @@ import type {
   CampaignMembersReadTransaction,
 } from "../src/campaign-members-repository.ts";
 import { createCampaignMembersRepository } from "../src/campaign-members-repository.ts";
+import { createStopEnrollmentRepository } from "../src/sending-member-controls-repository.ts";
 import type { CampaignPublicationQueryExecutor } from "../src/campaign-publication-repository.ts";
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -813,5 +814,208 @@ describe("facet query", () => {
       // The protected page this snapshot returned, not the whole scope.
       pageMembershipIds: [id(10)],
     });
+  });
+});
+
+describe("mock-only cross-project member projection seam", () => {
+  function publishedStage(
+    status:
+      | "pending_enrichment"
+      | "email_eligible"
+      | "enrolled"
+      | "completed"
+      | "blocked",
+    blockedReason: "email_bounced" | null = null,
+  ) {
+    const stageCounts = {
+      pending_enrichment: 0,
+      email_eligible: 0,
+      linkedin_only: 0,
+      blocked: 0,
+      enrolled: 0,
+      completed: 0,
+      [status]: 1,
+    };
+    const member = { membershipId: id(10), status, blockedReason };
+    return [
+      {
+        outcome: "loaded",
+        row: null,
+        summary: {
+          ...summary,
+          statusCounts: stageCounts,
+          totalMembers: 1,
+          pageCount: 1,
+          members: [member],
+        },
+      },
+      {
+        outcome: "loaded",
+        summary: null,
+        row: {
+          ...row,
+          ...member,
+          enrichmentCompletedAt:
+            status === "pending_enrichment" ? null : "2026-09-06T12:05:00Z",
+        },
+      },
+    ];
+  }
+
+  function stageReaders(
+    expectedStatus:
+      "pending_enrichment" | "email_eligible" | "enrolled" | "completed",
+    enrichmentBucket: "still_finding" | "failed" | null,
+    sendingBucket: "queued" | "in_sequence" | "stopped" | null,
+    order: string[],
+  ): CampaignMembersOptionalReaderFactories {
+    return {
+      exports: () => async () => {
+        order.push("publish");
+        return { kind: "available", value: [] };
+      },
+      enrichment: () => ({
+        loadEnrichmentMemberFacets: async () => {
+          order.push("enrichment");
+          return {
+            kind: "available",
+            value: {
+              members:
+                enrichmentBucket === null
+                  ? []
+                  : [
+                      {
+                        membershipId: id(10),
+                        baseStatus: "pending_enrichment" as const,
+                        summary: {
+                          baseStatus: "pending_enrichment" as const,
+                          bucket: enrichmentBucket,
+                        },
+                      },
+                    ],
+              summary: {
+                failedCount: enrichmentBucket === "failed" ? 1 : 0,
+                stillFindingCount: enrichmentBucket === "still_finding" ? 1 : 0,
+              },
+            },
+          };
+        },
+      }),
+      sending: () => ({
+        loadMemberSendingFacets: async () => {
+          order.push("sending");
+          return {
+            kind: "available",
+            value: {
+              members:
+                sendingBucket === null
+                  ? []
+                  : [
+                      {
+                        membershipId: id(10),
+                        baseStatus: expectedStatus,
+                        summary: {
+                          baseStatus: expectedStatus,
+                          bucket: sendingBucket,
+                        },
+                      },
+                    ],
+              summary: { unmatchedReplyCount: 0 },
+            },
+          };
+        },
+      }),
+    };
+  }
+
+  it("moves one published membership across enrichment and sending evidence without inventing provider success", async () => {
+    const stages = [
+      ["pending_enrichment", "still_finding", null, "still_finding"],
+      ["email_eligible", null, "queued", "queued"],
+      ["enrolled", null, "in_sequence", "in_sequence"],
+      ["completed", null, "stopped", "stopped"],
+    ] as const;
+
+    let stopAccepted = false;
+    for (const [status, enrichment, sending, expected] of stages) {
+      if (status === "completed") expect(stopAccepted).toBe(true);
+      const order: string[] = [];
+      const fixture = setup(
+        publishedStage(status),
+        stageReaders(status, enrichment, sending, order),
+      );
+      await expect(
+        fixture.port.loadCampaignMembersSnapshot(query),
+      ).resolves.toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          base: { rows: [{ status }] },
+          buckets: { [expected]: 1 },
+          enrichment: { kind: "available" },
+          sending: { kind: "available" },
+        },
+      });
+      expect(order).toEqual(["publish", "enrichment", "sending"]);
+      expect(fixture.transaction).toHaveBeenCalledOnce();
+
+      if (status === "enrolled") {
+        const commandCalls: unknown[][] = [];
+        const commandExecutor: CampaignPublicationQueryExecutor = vi.fn(
+          async (sql, ...values) => {
+            expect(sql.join("?")).toContain("private.stop_enrollment(");
+            commandCalls.push(values);
+            return [
+              {
+                result: {
+                  outcome: "stop_requested",
+                  enrollmentId: id(60),
+                  transitionId: id(61),
+                },
+              },
+            ];
+          },
+        );
+        await expect(
+          createStopEnrollmentRepository(commandExecutor).stopEnrollment({
+            actorMemberId: query.actorMemberId,
+            actorAuthUserId: query.actorAuthUserId,
+            roleId: query.roleId,
+            enrollmentId: id(60),
+            correlationId: id(62),
+          }),
+        ).resolves.toEqual({
+          outcome: "stop_requested",
+          enrollmentId: id(60),
+          transitionId: id(61),
+        });
+        expect(commandCalls).toEqual([
+          [
+            query.actorMemberId,
+            query.actorAuthUserId,
+            query.roleId,
+            id(60),
+            id(62),
+          ],
+        ]);
+        stopAccepted = true;
+      }
+    }
+  });
+
+  it("keeps a late bounce authoritative over stale queued Sending evidence", async () => {
+    const order: string[] = [];
+    const fixture = setup(publishedStage("blocked", "email_bounced"), {
+      ...stageReaders("email_eligible", null, "queued", order),
+    });
+    await expect(
+      fixture.port.loadCampaignMembersSnapshot(query),
+    ).resolves.toMatchObject({
+      outcome: "loaded",
+      snapshot: {
+        buckets: { bounced: 1, queued: 0 },
+        sending: { kind: "unavailable" },
+      },
+    });
+    expect(order).toEqual(["publish", "enrichment", "sending"]);
   });
 });

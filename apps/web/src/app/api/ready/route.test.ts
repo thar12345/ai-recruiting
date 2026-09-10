@@ -474,6 +474,10 @@ function databaseHandle(
     listSuppressedLeadRecoveryCandidates: vi.fn().mockResolvedValue([]),
     recordSuppressedLeadRecovery: vi.fn(),
     loadMailboxSendingBlock: vi.fn(),
+    loadCampaignSendingState: vi.fn().mockResolvedValue({
+      kind: "unavailable",
+    }),
+    loadSettingsSendingHealth: vi.fn(),
     listMailboxHealthEvaluationCandidates: vi.fn().mockResolvedValue([]),
     evaluateMailboxHealth: vi.fn(),
     stopEnrollment: vi.fn(),

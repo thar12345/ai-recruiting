@@ -28,12 +28,14 @@ import {
   MemberAllowlist,
   type SettingsMember,
 } from "@/features/settings/components/member-allowlist";
+import { SendingHealth } from "@/features/settings/components/sending-health";
 import type { SettingsConnectionView } from "@/features/settings/settings-connection-data";
 import type {
   SettingsCrustCapabilityStatus,
   SettingsCrustCapabilityView,
 } from "@/features/settings/settings-crust-capability-data";
 import type { SettingsEnrichmentView } from "@/features/settings/settings-enrichment-data";
+import type { SettingsSendingHealthView } from "@/features/settings/settings-sending-health-data";
 import { EnrichmentFigures } from "./enrichment-figures";
 
 const connectChannels = ["#warp-provena", "#nimbus-provena"] as const;
@@ -185,7 +187,9 @@ function ConnectionCard({
 
 function ConnectionHealth({
   connection,
-}: Readonly<{ connection: SettingsConnectionView }>) {
+}: Readonly<{
+  connection: SettingsConnectionView;
+}>) {
   const t = useTranslations("Product.Settings.connections");
   const format = useFormatter();
   const counted = mailboxOrder.filter((key) => connection.mailboxes[key] > 0);
@@ -453,12 +457,14 @@ export function SettingsScreen({
   enrichment,
   currentMemberId,
   members,
+  sendingHealth,
 }: Readonly<{
   connection: SettingsConnectionView | null;
   crustCapabilities?: SettingsCrustCapabilityView;
   enrichment?: SettingsEnrichmentView;
   currentMemberId: string;
   members: readonly SettingsMember[] | null;
+  sendingHealth?: SettingsSendingHealthView;
 }>) {
   const t = useTranslations("Product.Settings");
 
@@ -503,6 +509,12 @@ export function SettingsScreen({
               </Alert>
             ) : (
               <ConnectionHealth connection={connection} />
+            )}
+            {sendingHealth === undefined ? null : (
+              <>
+                <Separator />
+                <SendingHealth connection={connection} health={sendingHealth} />
+              </>
             )}
           </ConnectionCard>
           {enrichment === undefined ? null : (

@@ -78,7 +78,10 @@ export async function createHeyReachBrowserFixture(
     scope: { kind: "campaign" } as const,
     idempotencyKey: randomUUID(),
   };
-  async function perform(upload: HeyReachExportPorts["uploadExportObject"]) {
+  async function perform(
+    upload: HeyReachExportPorts["uploadExportObject"],
+    options: Readonly<{ loseCommitResponse?: boolean }> = {},
+  ) {
     const web = new Client({
       connectionString: resolveLocalDatabaseConnectionUrl(),
       application_name: "provena_e2e_export_command",
@@ -87,6 +90,7 @@ export async function createHeyReachBrowserFixture(
     });
     try {
       await web.connect();
+      let replayReads = 0;
       // The command must run as the real runtime role, because the export
       // functions are granted to provena_web alone. The local owner holds the
       // admin option but not SET, so take it the way the pgTAP suites do;
@@ -115,8 +119,11 @@ export async function createHeyReachBrowserFixture(
           correlationId: randomUUID(),
         },
         {
-          loadExportReplay: async (q) =>
-            narrow(
+          loadExportReplay: async (q) => {
+            replayReads += 1;
+            if (options.loseCommitResponse === true && replayReads > 1)
+              throw new Error("synthetic_export_resolution_response_lost");
+            return narrow(
               (
                 await web.query(
                   "select outcome,receipt_json as receipt from private.load_heyreach_export_replay($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::uuid)",
@@ -124,7 +131,8 @@ export async function createHeyReachBrowserFixture(
                 )
               ).rows[0],
               "receipt",
-            ),
+            );
+          },
           loadExportCandidates: async (q) =>
             narrow(
               (
@@ -135,8 +143,8 @@ export async function createHeyReachBrowserFixture(
               ).rows[0],
               "snapshot",
             ),
-          commitExport: async (c) =>
-            narrow(
+          commitExport: async (c) => {
+            const committed = narrow(
               (
                 await web.query(
                   "select outcome,receipt_json as receipt from private.create_heyreach_export($1::uuid,$2::uuid,$3::uuid,$4::jsonb,$5::jsonb,$6::uuid,$7::text,$8::text,$9::bigint,$10::uuid,$11::uuid)",
@@ -153,7 +161,11 @@ export async function createHeyReachBrowserFixture(
                 )
               ).rows[0],
               "receipt",
-            ),
+            );
+            if (options.loseCommitResponse === true)
+              throw new Error("synthetic_export_commit_response_lost");
+            return committed;
+          },
           allocateArtifactId: () => randomUUID(),
           uploadExportObject: upload,
         },

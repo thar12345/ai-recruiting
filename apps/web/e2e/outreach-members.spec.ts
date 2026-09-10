@@ -5,7 +5,10 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import {
   createMembersFixture,
+  makeMemberResumeRuntimeReady,
   readMembersDismissals,
+  readMemberSendingControlState,
+  seedMailboxHealthHalt,
   seedMemberSendingEnrollments,
   settlePendingMembers,
 } from "./outreach-members-fixture";
@@ -342,6 +345,136 @@ test.describe("stored Outreach Members", () => {
       testInfo,
       include: '[data-testid="members-card"]',
       attachmentName: "pub11-sending-member-controls-320-axe",
+    });
+  });
+
+  test("submits stored Stop and Resume and keeps health Resume sends truthfully unavailable", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 320, height: 900 });
+    const fixture = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [
+        { name: "Synthetic route stop", status: "enrolled" },
+        { name: "Synthetic route resume", status: "enrolled" },
+        { name: "Synthetic route reply", status: "completed" },
+      ],
+      { launched: true },
+    );
+    await seedMemberSendingEnrollments(fixture.roleId, [
+      { membershipId: fixture.membershipIds[0]!, state: "active" },
+      {
+        membershipId: fixture.membershipIds[1]!,
+        state: "paused",
+        holds: ["mailbox_unusable"],
+      },
+      { membershipId: fixture.membershipIds[2]!, state: "replied" },
+    ]);
+    await makeMemberResumeRuntimeReady(fixture.roleId);
+
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+        ),
+      )
+      .toBe(true);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    const replied = card.getByRole("row", { name: /Synthetic route reply/u });
+    await expect(replied).toContainText("Replied");
+    await expect(replied).toContainText("Reply recorded; Triage unavailable.");
+    await expect(replied.getByRole("link")).toHaveCount(0);
+
+    const stopping = card.getByRole("row", { name: /Synthetic route stop/u });
+    const stop = stopping.getByRole("button", { name: "Stop", exact: true });
+    await stop.focus();
+    await page.keyboard.press("Enter");
+    const stopDialog = page.getByRole("dialog", {
+      name: "Stop Synthetic route stop's sequence?",
+    });
+    await expect(stopDialog).toBeVisible();
+    await expect(stopDialog.locator(":focus")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(stopDialog).toHaveCount(0);
+    await expect(stop).toBeFocused();
+    await page.keyboard.press("Enter");
+    await stopDialog
+      .getByRole("button", { name: "Stop sequence", exact: true })
+      .click();
+    await expect(stopDialog).toHaveCount(0);
+    await expect(stopping).toContainText("Stopping…");
+    await expect
+      .poll(() => readMemberSendingControlState(fixture.membershipIds[0]!))
+      .toEqual({ controlKind: "stop", status: "stopping" });
+
+    const resuming = card.getByRole("row", { name: /Synthetic route resume/u });
+    const resume = resuming.getByRole("button", {
+      name: "Resume",
+      exact: true,
+    });
+    await expect(resume).not.toHaveAttribute("aria-disabled", "true");
+    await resume.focus();
+    await page.keyboard.press("Enter");
+    await expect(resuming).toContainText("Releasing to");
+    await expect
+      .poll(() => readMemberSendingControlState(fixture.membershipIds[1]!))
+      .toEqual({ controlKind: "resume", status: "paused" });
+    await expect
+      .poll(() =>
+        card.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+      )
+      .toBe(true);
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      attachmentName: "snd19-real-route-member-controls-320-reduced-motion-axe",
+    });
+
+    const halted = await createMembersFixture(
+      syntheticSession.ids.memberId,
+      [{ name: "Synthetic health waiting", status: "enrolled" }],
+      { launched: true },
+    );
+    await seedMemberSendingEnrollments(halted.roleId, [
+      {
+        membershipId: halted.membershipIds[0]!,
+        state: "paused",
+        holds: ["mailbox_health"],
+      },
+    ]);
+    await seedMailboxHealthHalt(halted.roleId);
+    await page.goto(`/roles/${halted.roleId}/outreach`);
+    const healthStatus = page.getByRole("status").filter({
+      hasText: "Mailbox paused for sending health",
+    });
+    await expect(healthStatus).toHaveAttribute("aria-live", "polite");
+    await expect(
+      page.getByText("Sending progress", { exact: true }),
+    ).toBeVisible();
+    const resumeSends = healthStatus.getByRole("button", {
+      name: "Resume sends",
+      exact: true,
+    });
+    await expect(resumeSends).toHaveAttribute("aria-disabled", "true");
+    const disabledReason = healthStatus.getByText(
+      "Resume sends is unavailable until the sending runtime is deployed. Nothing has been changed.",
+    );
+    const disabledReasonId = await disabledReason.getAttribute("id");
+    expect(disabledReasonId).not.toBeNull();
+    await expect(resumeSends).toHaveAttribute(
+      "aria-describedby",
+      disabledReasonId!,
+    );
+    await resumeSends.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      attachmentName: "snd19-health-progress-320-reduced-motion-axe",
     });
   });
 

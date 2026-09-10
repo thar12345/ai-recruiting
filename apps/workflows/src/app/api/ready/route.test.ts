@@ -281,6 +281,9 @@ function databaseHandle(
     loadCampaignSequenceVersion: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
+    loadCampaignSendingState: vi.fn().mockResolvedValue({
+      kind: "unavailable",
+    }),
     loadRoleOutreachSetup: vi.fn().mockResolvedValue(null),
     loadApprovedForSourcing: vi
       .fn()
@@ -306,6 +309,7 @@ function databaseHandle(
     loadSourcingSurfaceSnapshot: vi.fn(),
     surfaceSourcingRunResults: vi.fn(),
     loadSendingConnectionSummary: vi.fn().mockResolvedValue(null),
+    loadSettingsSendingHealth: vi.fn(),
     retireRoleSending: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),

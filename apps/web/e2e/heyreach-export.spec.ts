@@ -19,6 +19,94 @@ async function readDownload(download: {
 }
 
 test.describe("private original HeyReach exports", () => {
+  test("recovers a committed export whose response was lost without changing its bytes or history", async ({
+    page,
+    syntheticSession,
+    localAuthRuntime,
+  }, testInfo) => {
+    const fixture = await createHeyReachBrowserFixture(
+      syntheticSession.ids.memberId,
+      syntheticSession.ids.authUserId,
+    );
+    const cookies = syntheticSession.storageState.cookies.map(
+      ({ name, value }) => ({ name, value }),
+    );
+    const storage = createServerClient(
+      localAuthRuntime.supabaseUrl,
+      localAuthRuntime.publishableKey,
+      {
+        cookies: {
+          getAll: () => cookies,
+          setAll: () => undefined,
+        },
+      },
+    ).storage.from("heyreach-exports");
+    let original = "";
+    let uploadCount = 0;
+    const unanswered = await fixture.perform(
+      async (upload) => {
+        uploadCount += 1;
+        original = upload.utf8Csv;
+        const response = await storage.upload(
+          upload.artifact.objectPath,
+          new TextEncoder().encode(original),
+          { contentType: "text/csv", cacheControl: "0", upsert: false },
+        );
+        expect(response.error).toBeNull();
+        return { outcome: "uploaded" };
+      },
+      { loseCommitResponse: true },
+    );
+    expect(unanswered).toEqual({
+      outcome: "export_outcome_unknown",
+      request: fixture.request,
+    });
+    expect(uploadCount).toBe(1);
+
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/roles/${fixture.roleId}/outreach`);
+    const card = page.getByRole("region", { name: members.title, exact: true });
+    const entry = card.getByRole("button", { name: members.exports });
+    await entry.focus();
+    await page.keyboard.press("Enter");
+    await expectNoAccessibilityViolations({
+      page,
+      testInfo,
+      attachmentName: "heyreach-committed-unanswered-320-reduced-motion-axe",
+    });
+
+    const history = card.getByRole("link", {
+      name: /^Download the export of/u,
+    });
+    await expect(history).toHaveCount(1);
+    const firstDownload = page.waitForEvent("download");
+    await history.click();
+    expect(await readDownload(await firstDownload)).toBe(original);
+
+    // Re-entering the same application command with the retained key resolves
+    // the original commit before eligibility. It must not upload again.
+    const replay = await fixture.perform(async () => {
+      uploadCount += 1;
+      return { outcome: "upload_outcome_unknown" };
+    });
+    expect(replay.outcome).toBe("replayed");
+    expect(uploadCount).toBe(1);
+    await entry.focus();
+    await page.keyboard.press("Enter");
+    await expect(history).toHaveCount(0);
+    await expect(entry).toBeFocused();
+    await page.reload();
+    await card.getByRole("button", { name: members.exports }).click();
+    const reloadedHistory = card.getByRole("link", {
+      name: /^Download the export of/u,
+    });
+    await expect(reloadedHistory).toHaveCount(1);
+    const historyDownload = page.waitForEvent("download");
+    await reloadedHistory.click();
+    expect(await readDownload(await historyDownload)).toBe(original);
+  });
+
   test("inserts privately, refuses orphan reads and overwrite/delete, then serves exact committed bytes across replay and archive", async ({
     page,
     syntheticSession,

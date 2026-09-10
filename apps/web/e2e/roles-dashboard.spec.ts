@@ -190,8 +190,8 @@ test.describe("live Roles register", () => {
     ).toBeVisible();
     await expect(
       roleRow.getByText(roles.table.activity.unavailable, { exact: true }),
-    ).toBeVisible();
-    await expect(roleRow.getByText("0 / 0", { exact: true })).toHaveCount(0);
+    ).toHaveCount(0);
+    await expect(roleRow.getByText("0 / 0", { exact: true })).toBeVisible();
 
     await roleRow.getByText(roles.table.health.submittedInstruction).click();
     await expect(page).toHaveURL(`/roles/${fixture.activeRoleId}`);

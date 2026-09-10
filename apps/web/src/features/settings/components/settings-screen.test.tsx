@@ -169,6 +169,23 @@ describe("SettingsScreen connection cards", () => {
     expect(card.queryByText("Not configured")).not.toBeInTheDocument();
   });
 
+  it("does not hide the independent health state when connection status fails", () => {
+    renderWithIntl(
+      <SettingsScreen
+        connection={null}
+        currentMemberId={currentMemberId}
+        members={[]}
+        sendingHealth={{ kind: "unavailable" }}
+      />,
+    );
+
+    const card = within(instantlyCard());
+    expect(card.getByText("Sending health")).toBeVisible();
+    expect(
+      card.getByText(/Sending health is temporarily unavailable/u),
+    ).toBeVisible();
+  });
+
   it("keeps the connections without a slice explicitly unconnected", () => {
     render(connection());
 

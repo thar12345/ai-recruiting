@@ -88,6 +88,9 @@ jobs:
       - name: Prepare a clean recovery source
         run: pnpm local:setup
 
+      - name: Verify Sending observation concurrency
+        run: pnpm test:sending-observation-concurrency
+
       - name: Smoke-test isolated backup recovery
         run: pnpm backup:recovery:smoke
 

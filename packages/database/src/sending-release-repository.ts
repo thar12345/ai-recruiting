@@ -258,6 +258,18 @@ function positive(createError: ErrorFactory, value: unknown): number {
   return read;
 }
 
+/** PostgreSQL bigint values cross the driver as decimal text. Keep that
+ * representation until the application boundary, then refuse anything that
+ * cannot be represented exactly by JavaScript. */
+function positiveBigint(createError: ErrorFactory, value: unknown): number {
+  if (typeof value === "number") return positive(createError, value);
+  if (typeof value !== "string" || !/^[1-9][0-9]*$/u.test(value))
+    throw createError("invalid_result");
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) throw createError("invalid_result");
+  return parsed;
+}
+
 /** A `date` column arrives as a Date or an ISO day depending on the driver
  * path; both are reduced to the stored day, never to a local calendar date. */
 function day(createError: ErrorFactory, value: unknown): string {
@@ -309,7 +321,7 @@ export function createSendingReleaseRepository(
           select
             listed.provider_campaign_id as "providerCampaignId",
             listed.sending_inbox_id as "sendingInboxId",
-            listed.desired_generation as "desiredGeneration"
+            listed.desired_generation::text as "desiredGeneration"
             , listed.last_reconciled_at as "scanObservedAt"
           from private.list_release_campaigns_page(
             ${limit},
@@ -321,7 +333,7 @@ export function createSendingReleaseRepository(
       return rows(createError, result).map((row) => ({
         providerCampaignId: uuid(createError, row.providerCampaignId),
         sendingInboxId: uuid(createError, row.sendingInboxId),
-        desiredGeneration: positive(createError, row.desiredGeneration),
+        desiredGeneration: positiveBigint(createError, row.desiredGeneration),
         scanCursor: {
           observedAt:
             row.scanObservedAt === null

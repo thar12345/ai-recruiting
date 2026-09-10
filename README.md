@@ -212,8 +212,22 @@ destination, and exposes protected per-enrollment Stop/Resume controls only in
 their signed states. A Role-level campaign pause never offers per-member Resume;
 mailbox-health rows offer Stop only. Reassign appears only for an exact
 mailbox-unusable enrollment and opens an explicit unavailable explanation because
-provider continuation from the next unsent step is not proven. SND-17 still owns
-the remaining Role-level Outreach controls.
+provider continuation from the next unsent step is not proven. The Role Outreach
+Launch card now mounts the campaign Pause/Resume controls and the mailbox-health
+Resume sends handoff.
+Its independently failing mailbox-health block shows actual-day allowance,
+ramp, release, send and carry-over truth, complete-or-unknown seven-day and
+all-time bounce evidence, both stored thresholds, explicit complaint
+unavailability and the evidence timestamp.
+
+That Launch card reads provider progress through the protected
+`private.load_campaign_sending_state` projection. It shows one row per current
+provider campaign, keeps joining or warming setup mailboxes visible before a
+provider campaign exists, and treats generation, serialized version and the
+database-observed authorization window as independent evidence. Unknown,
+ambiguous, failed, missing and health-halted states never become Live by
+inference. The release runtime gate remains checked default-off, so controls
+stay visibly unavailable until the reviewed runtime is deployed.
 
 Protected commands persist exact Role-and-enrollment-bound, mailbox-scoped Stop
 and Resume intent. A crafted Role route cannot authorize or refresh a control
@@ -603,8 +617,9 @@ and frozen input corpus; free outcomes do not consume it. The dedicated feedback
 worker is registered, with an inactive prompt and default-off workflows gate.
 Proposal cost-policy activation and actual account acceptance remain A5-15 gates.
 
-Contacted/In-sequence stays explicitly unavailable until Engineer B publishes
-B-A1-READ; A1 does not inspect B-owned tables as a substitute. Company
+Contacted/In-sequence loads through Sending's protected
+`private.load_role_contact_counts` projection. Each Role's count failure remains
+explicitly unavailable without failing the independently loaded dashboard. Company
 suppression persists through active-Member-pair-checked protected functions for
 apply, revoke, and the matching read. Applying suppression now writes the
 `suppressed` reason with a blocked dormant Campaign Membership. Membership
@@ -835,10 +850,11 @@ A14 canaries and the A15 live-workflow acceptance run performed paid Company
 Brain requests with synthetic public-grounding and honest-unknown inputs; both
 final cases passed the production application schema, grounding and semantic
 checks. No hosted A3 rollout, provider-account activation, persisted product
-data or Crunchbase integration was performed by these runs. `/companies`
-remains a deterministic, clearly labelled preview; its sample rows do not
-navigate into the persisted detail route.
-The activity column is explicitly unavailable pending B-A1-READ. The live
+data or Crunchbase integration was performed by these runs. `/companies` loads
+active persisted Companies through the protected Company search read, and each
+row links to its persisted detail route.
+The activity column reads Sending's protected `private.load_role_contact_counts`
+projection and fails independently from the rest of the dashboard. The live
 Overview reads persisted intake setup facts rather than treating fixture values
 as stored truth: hiring manager, successfully parsed or pasted JD, scheduling
 link, Slack-channel presence, and weekly target. Its publish checklist contains
@@ -867,7 +883,11 @@ uses synthetic Supabase identities and never calls Google. The Settings Member
 list and add/reactivate/revoke actions are authoritative PostgreSQL-backed
 behavior, and the Instantly connection card reads the stored connection row and
 mailbox warm-up counts through `private.load_sending_connection_summary`; a card
-with no probed row reads "Not configured". The HeyReach and Slack cards stay
+with no probed row reads "Not configured". Its independent protected health read
+shows persisted webhook condition, actual-day totals, complete-or-unknown
+mailbox bounce rates, stored limits and halts, unmatched replies and operator
+attention. Complaint rates remain unavailable rather than zero until a supported
+source is proven. The HeyReach and Slack cards stay
 explicit placeholders until their slices land. Revocation
 blocks the next guarded request but does not globally delete Supabase Auth
 sessions. Recruiting mutations and provider calls beyond the checked slices
@@ -915,6 +935,20 @@ A prior-day active readback returns a named proof-required block and allocates
 no next-day provider effect. Release remains
 separately gated, and this does not send email.
 
+The provider-free SND-19 production-port journey uses one persisted Role and
+Campaign Membership through the protected Publish command, injected fake
+enrichment provider, inactive Launch preparation and current-day authorization
+loader. The protected loader returns its content-free `blocked` outcome because
+durable provider capability evidence is absent; the pure domain contract tests
+pin the underlying refusal as `proof_unavailable`. The loader retains exactly
+one pending current-day authorization intent across replay, but allocates no
+authorization control or provider effect. The journey asserts that no provider
+activation, lead add, sequence enrollment, enrollment control or sending
+observation was created. The separate webhook and
+enrollment-control runtime cases prove downstream observation and recovery
+contracts against their own synthetic persisted fixtures; they are not evidence
+that this blocked Campaign crossed the SND-20 release gate.
+
 | Route                              | Current surface                                                                                           |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `/`                                | redirects to the Roles workspace                                                                          |
@@ -927,9 +961,9 @@ separately gated, and this does not send email.
 | `/roles/[roleId]/candidates`       | candidate table and detail drawer                                                                         |
 | `/roles/[roleId]/outreach`         | sending, sequence, members, launch, and suppression                                                       |
 | `/triage`                          | grouped reply list and thread workspace                                                                   |
-| `/companies`                       | non-navigable deterministic Company preview                                                               |
+| `/companies`                       | live persisted Company listing and detail links                                                           |
 | `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                      |
-| `/settings`                        | live member allowlist + stored Instantly connection                                                       |
+| `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                              |
 | `/dev/design-system` (development) | colour, typography, and component reference                                                               |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand

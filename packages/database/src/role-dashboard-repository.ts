@@ -5,6 +5,7 @@ import type {
   RoleDashboardCounts,
   RoleDashboardPort,
   RoleIdentity,
+  RoleContactCountsPort,
   SearchRoleCompaniesPortResult,
   StoredRoleDashboardRow,
 } from "@provena/application";
@@ -478,12 +479,50 @@ function mapCompanies(
 export function createRoleDashboardRepository(
   execute: RoleDashboardQueryExecutor,
   createError: RoleDashboardErrorFactory,
+  roleContactCounts?: RoleContactCountsPort,
 ): RoleDashboardPort {
   return Object.freeze({
-    // Engineer B owns the meaning and projection of outreach activity. Keep the
-    // dashboard fail-closed until the B-A1-READ contract is available.
-    loadRoleActivity: async () =>
-      Promise.resolve(Object.freeze({ outcome: "unavailable" as const })),
+    loadRoleActivity: async (query) => {
+      const actor = normalizeActor(query);
+      if (
+        actor === null ||
+        !(query.asOf instanceof Date) ||
+        Number.isNaN(query.asOf.getTime()) ||
+        !Array.isArray(query.roleIds) ||
+        query.roleIds.length > maximumDashboardRows ||
+        roleContactCounts === undefined
+      ) {
+        return Object.freeze({ outcome: "unavailable" as const });
+      }
+      const roleIds: string[] = [];
+      const seen = new Set<string>();
+      for (const roleIdInput of query.roleIds) {
+        const roleId = normalizeUuid(roleIdInput);
+        if (roleId === null || seen.has(roleId)) {
+          return Object.freeze({ outcome: "unavailable" as const });
+        }
+        seen.add(roleId);
+        roleIds.push(roleId);
+      }
+      const facts = [];
+      for (const roleId of roleIds) {
+        try {
+          const counts = await roleContactCounts.loadRoleContactCounts({
+            ...actor,
+            roleId,
+          });
+          if (counts !== null && counts.roleId === roleId) {
+            facts.push(Object.freeze(counts));
+          }
+        } catch {
+          // Each Role's optional M13 activity cells fail independently.
+        }
+      }
+      return Object.freeze({
+        facts: Object.freeze(facts),
+        outcome: "loaded" as const,
+      });
+    },
     loadRoleDashboard: async (query) => {
       try {
         const actor = normalizeActor(query);

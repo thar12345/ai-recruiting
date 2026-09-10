@@ -1029,6 +1029,10 @@ export async function verifySequenceReleaseConcurrency(
           [transitionIds],
         );
         await owner.query(
+          "delete from app.operator_tasks where dedupe_key=$1",
+          [`release_address_conflict:${fixture.inboxId}:${fixture.policyDay}`],
+        );
+        await owner.query(
           `delete from app.provider_campaign_control_requests
            where subject_kind='enrollment_control_transition'
              and subject_id=any($1::uuid[])`,
@@ -1182,6 +1186,8 @@ export async function verifySequenceReleaseConcurrency(
           (select count(*) from app.enrollment_holds where source_transition_id=any($6::uuid[])) +
           (select count(*) from app.provider_campaign_control_requests
             where subject_kind='enrollment_control_transition' and subject_id=any($6::uuid[])) +
+          (select count(*) from app.operator_tasks
+            where dedupe_key=any($7::text[])) +
           (select count(*) from app.outbox_events
             where aggregate_type='enrollment_control_transition' and aggregate_id=any($6::uuid[])) +
           (select count(*) from app.sending_observations
@@ -1199,6 +1205,10 @@ export async function verifySequenceReleaseConcurrency(
           fixtures.map((fixture) => fixture.roleId),
           fixtures.map((fixture) => fixture.campaignId),
           cleanedTransitionIds,
+          fixtures.map(
+            (fixture) =>
+              `release_address_conflict:${fixture.inboxId}:${fixture.policyDay}`,
+          ),
         ],
       );
       assert.equal(fixtureResidue.rows[0]?.count, "0");

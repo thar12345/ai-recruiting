@@ -1,6 +1,11 @@
 import "server-only";
 
 export {
+  createCampaignSendingStateRepository,
+  type CampaignSendingStateQueryExecutor,
+} from "./campaign-sending-state-repository.ts";
+
+export {
   createStrategyFeedbackReviewRepository,
   type StrategyFeedbackReviewQueryExecutor,
   type StrategyFeedbackReviewRepository,
@@ -150,6 +155,10 @@ export {
   type ProvisioningQueryExecutor,
   type ProvisioningRepositoryErrorCode,
 } from "./provisioning-repository.ts";
+export {
+  createSettingsSendingHealthRepository,
+  type SettingsSendingHealthQueryExecutor,
+} from "./sending-settings-health-repository.ts";
 export {
   createSendingWebhookRepository,
   SendingWebhookRepositoryError,

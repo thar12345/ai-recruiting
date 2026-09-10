@@ -925,6 +925,12 @@ export {
   type MailboxToday,
 } from "./sending-mailbox-health.ts";
 export {
+  loadSettingsSendingHealth,
+  parseSettingsSendingHealth,
+  type SettingsSendingHealth,
+  type SettingsSendingHealthPort,
+} from "./sending-settings-health.ts";
+export {
   connectionStatuses,
   describeSyncWrite,
   isValidConnectionProbe,
@@ -1695,6 +1701,7 @@ export {
   type PreparedSendingDayControl,
   type EnsureSendingDayAuthorizationResult,
 } from "./sending-day-authorization.ts";
+export * from "./campaign-sending-state.ts";
 export {
   checkStrategyIndexedValues,
   parseStrategyIndexedPreflightAdmission,

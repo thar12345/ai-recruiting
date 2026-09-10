@@ -19,6 +19,7 @@ import type {
   CampaignCopyDraftPort,
   CampaignCopyDraftStatePort,
   CampaignReviewPort,
+  CampaignSendingStatePort,
   PublishCampaignMembersPort,
   ReadyPoolPort,
   PublicationBatchDismissalPort,
@@ -58,6 +59,7 @@ import type {
   RoleSourcingActivationStore,
   SendingConnectionPort,
   MailboxSendingHealthPort,
+  SettingsSendingHealthPort,
   MailboxHealthEvaluationPort,
   SendingHistoryCursorStore,
   SendingMailHistoryStore,
@@ -130,7 +132,10 @@ import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-reposi
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
 import { createEnrollmentControlRepository } from "./enrollment-control-repository.ts";
 import { createEnrichmentMemberFacetsRepository } from "./enrichment-member-facets-repository.ts";
-import { createSendingMemberFacetsRepository } from "./sending-member-facets-repository.ts";
+import {
+  createRoleContactCountsRepository,
+  createSendingMemberFacetsRepository,
+} from "./sending-member-facets-repository.ts";
 import {
   createStopEnrollmentRepository,
   createResumeEnrollmentRepository,
@@ -142,6 +147,7 @@ import {
   createCampaignCopyDraftStateRepository,
 } from "./campaign-copy-draft-repository.ts";
 import { createCampaignReviewRepository } from "./campaign-review-repository.ts";
+import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createCandidatePipelineRepository } from "./candidate-pipeline-repository.ts";
 import { createCompanyBrainReadRepository } from "./company-brain-repository.ts";
@@ -200,6 +206,7 @@ import {
   type SendingWebhookMaintenanceStore,
   type SendingWebhookStore,
 } from "./sending-webhook-repository.ts";
+import { createSettingsSendingHealthRepository } from "./sending-settings-health-repository.ts";
 import {
   createSendingReplyRepository,
   type SendingReplyStore,
@@ -295,6 +302,7 @@ export interface Database
     CampaignCopyDraftPort,
     CampaignCopyDraftStatePort,
     CampaignReviewPort,
+    CampaignSendingStatePort,
     PublishCampaignMembersPort,
     ReadyPoolPort,
     PublicationBatchDismissalPort,
@@ -319,6 +327,7 @@ export interface Database
     OperatorAlertPort,
     SendingConnectionPort,
     MailboxSendingHealthPort,
+    SettingsSendingHealthPort,
     MailboxHealthEvaluationPort,
     OutboxDispatchPort,
     ProviderEffectStore,
@@ -598,6 +607,9 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const campaignSendingState = createCampaignSendingStateRepository(
+    executeMemberAccessQuery,
+  );
   const outreachSending = createOutreachSendingRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -610,13 +622,21 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const settingsSendingHealth = createSettingsSendingHealthRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const mailboxHealthEvaluation = createMailboxHealthEvaluationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleContactCounts = createRoleContactCountsRepository(
+    executeMemberAccessQuery,
+  );
   const roleDashboard = createRoleDashboardRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
+    roleContactCounts,
   );
   const roleBrain = createRoleBrainRepository(
     executeMemberAccessQuery,
@@ -2320,11 +2340,27 @@ export function createDatabase(
       }
       return sendingConnection.loadSendingConnectionSummary(...arguments_);
     },
+    loadCampaignSendingState: async (
+      ...arguments_: Parameters<
+        CampaignSendingStatePort["loadCampaignSendingState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return campaignSendingState.loadCampaignSendingState(...arguments_);
+    },
     loadMailboxSendingBlock: async (
       ...arguments_: Parameters<
         MailboxSendingHealthPort["loadMailboxSendingBlock"]
       >
     ) => mailboxSendingHealth.loadMailboxSendingBlock(...arguments_),
+    loadSettingsSendingHealth: async (
+      ...arguments_: Parameters<
+        SettingsSendingHealthPort["loadSettingsSendingHealth"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return settingsSendingHealth.loadSettingsSendingHealth(...arguments_);
+    },
     listMailboxHealthEvaluationCandidates: async (
       ...arguments_: Parameters<
         MailboxHealthEvaluationPort["listMailboxHealthEvaluationCandidates"]

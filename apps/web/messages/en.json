@@ -2553,7 +2553,36 @@
         },
         "instantly": {
           "name": "Instantly",
-          "description": "Sending domains and mailbox warm-up. Campaign sending and email replies are not connected yet."
+          "description": "Sending domains, mailbox warm-up, campaign sending and email replies.",
+          "health": {
+            "title": "Sending health",
+            "unavailable": "Sending health is temporarily unavailable. The connection status above is unchanged.",
+            "webhook": {
+              "healthy": "Webhooks: connected.",
+              "lagging": "Webhooks: lagging — the last hour's events arrived by polling.",
+              "disabled": "Webhooks: disabled — resume requested.",
+              "missing": "Webhooks: not configured.",
+              "unknown": "Webhooks: status unavailable."
+            },
+            "today": "Sending today: {released, number} released · {sent, number} sent · across {mailboxCount, plural, one {# mailbox} other {# mailboxes}} · allowance {allowance, number}.",
+            "todayUnavailable": "Sending today is unavailable because mailbox coverage is incomplete.",
+            "carriedOver": "{count, number} carried over.",
+            "over": "Over today's allowance.",
+            "windowLabel": "Rate window",
+            "sevenDays": "Last 7 days",
+            "allTime": "All time",
+            "empty": "No active sending mailboxes yet.",
+            "mailboxToday": "Today: {released, number} released of {allowance, number} · {sent, number} sent · ramp day {rampDay, number}.",
+            "mailboxTodayUnavailable": "Today's allowance and sending evidence are unavailable.",
+            "bounceRate": "{rate, number, ::percent .##} bounced · {bounced, number} bounces · {sent, number} sent.",
+            "rateUnavailable": "Bounce rate unavailable — coverage is incomplete.",
+            "complaintsUnavailable": "Complaints unavailable — no supported attributable source is proven.",
+            "limits": "Limits: bounce {bounce, number, ::percent .##} · complaints {complaint, number, ::percent .##} · after {minimum, number} sent.",
+            "halted": "Sending from {email} is paused — its measured rate, {rate, number, ::percent .##} over the last 7 days ({sent, number} sent), went over the {threshold, number, ::percent .##} limit. {waiting, plural, one {# candidate is} other {# candidates are}} waiting.",
+            "unmatched": "{count, plural, one {# email reply awaits} other {# email replies await}} a match. Reply matching in Triage is not available yet.",
+            "operator": "{count, plural, one {# sending item needs} other {# sending items need}} an operator. See the operations runbook.",
+            "generatedAt": "Evidence generated {date}."
+          }
         },
         "heyReach": {
           "name": "HeyReach",
@@ -3300,6 +3329,28 @@
         }
       },
       "sending": {
+        "health": {
+          "title": "Mailbox health",
+          "unavailable": "Mailbox sending health is temporarily unavailable.",
+          "empty": "No active sending mailboxes yet.",
+          "windowLabel": "Rate window",
+          "sevenDays": "Last 7 days",
+          "allTime": "All time",
+          "today": "Today: {released, number} released of {allowance, number} · {sent, number} sent · ramp day {rampDay, number}.",
+          "todayUnavailable": "Today's allowance and sending evidence are unavailable.",
+          "carriedOver": "{count, number} carried over.",
+          "over": "Over today's allowance.",
+          "rate": "{rate, number, ::percent .##} bounced · {sent, number} sent.",
+          "rateUnavailable": "Bounce rate unavailable — coverage is incomplete.",
+          "complaintsUnavailable": "Complaints unavailable — no supported attributable source is proven.",
+          "limits": "Limits: bounce {bounce, number, ::percent .##} · complaints {complaint, number, ::percent .##} · after {minimum, number} sent.",
+          "halted": "Sending from {email} is paused — its {reason}, {rate, number, ::percent .##} over the last 7 days ({sent, number} sent), went over its stored limit. {waiting, plural, one {# candidate is} other {# candidates are}} waiting.",
+          "reasons": {
+            "bounce_rate": "bounce rate",
+            "complaint_rate": "complaint rate"
+          },
+          "generatedAt": "Evidence generated {date}."
+        },
         "title": "Sending setup",
         "loadingDescription": "Loading the sending domain and its mailboxes.",
         "unavailableTitle": "Sending setup could not be loaded",
@@ -3740,10 +3791,48 @@
           "pending": "Resuming sends…",
           "cancel": "Cancel",
           "close": "Close the Resume sends dialog",
+          "accepted": "Resume requested. Provena will confirm the mailbox before candidates continue.",
+          "runtimeUnavailable": "Resume sends is unavailable until the sending runtime is deployed. Nothing has been changed.",
           "refusals": {
             "mailboxNotHalted": "This mailbox is no longer paused for health.",
             "campaignChanged": "The campaign changed while this was open.",
             "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
+          }
+        },
+        "progress": {
+          "title": "Sending progress",
+          "mailboxesLabel": "Mailbox sending progress",
+          "unknown": "Unknown",
+          "setup": "Preparing mailbox · {state}",
+          "safeAt": "Earliest send date {date}",
+          "transition": "{step} · {state}",
+          "generation": "Desired generation {desired}; observed {observed}",
+          "failure": "Provider transition failed ({code}). Retry is unavailable until the reviewed recovery command is published.",
+          "checkedAt": "Provider evidence checked {date}",
+          "notChecked": "No provider observation has been recorded yet.",
+          "halt": {
+            "title": "Mailbox paused for sending health",
+            "description": "The Role campaign remains launched, but the affected mailbox is not sending. Resume only after the mailbox is healthy."
+          },
+          "uncertain": {
+            "title": "Provider state needs confirmation",
+            "description": "Provena cannot prove the provider is on the current campaign generation and sending window. No success is inferred."
+          },
+          "states": {
+            "not_launched": "Not launched",
+            "launching": "Launching",
+            "scheduled": "Scheduled",
+            "live": "Live",
+            "partially_live": "Partially live",
+            "pausing": "Pausing",
+            "paused": "Paused",
+            "resuming": "Resuming",
+            "stopped": "Stopped",
+            "not_sending": "Not sending",
+            "failed": "Failed",
+            "missing": "Missing at provider",
+            "waiting_for_evidence": "Waiting for evidence",
+            "unknown": "Unknown"
           }
         },
         "archivedTitle": "This role is archived",

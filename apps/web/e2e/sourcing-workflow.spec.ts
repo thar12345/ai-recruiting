@@ -5,6 +5,7 @@ import { expect, test } from "./authenticated-test";
 import {
   createStrategyFixture,
   readStrategyFixtureEvidence,
+  retireStrategyFixturePrompt,
 } from "./strategy-fixture";
 import { settleLatestStrategyJob } from "./strategy-harness-client";
 import {
@@ -20,6 +21,7 @@ test.use({ actionTimeout: 30_000, navigationTimeout: 30_000 });
 // This journey deliberately retains durable interruption history. Report its
 // first failure instead of rerunning the entire 300-profile fixture in CI.
 test.describe.configure({ retries: 0 });
+test.afterAll(async () => retireStrategyFixturePrompt());
 
 const roles = englishMessages.Product.Roles;
 const strategy = englishMessages.Product.Role.sourcing.strategy;

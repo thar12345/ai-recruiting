@@ -3,16 +3,19 @@ import { loadSettingsConnectionData } from "@/features/settings/settings-connect
 import { loadSettingsCrustCapabilityData } from "@/features/settings/settings-crust-capability-data";
 import { loadSettingsEnrichmentData } from "@/features/settings/settings-enrichment-data";
 import { loadSettingsMemberData } from "@/features/settings/settings-member-data";
+import { loadSettingsSendingHealthData } from "@/features/settings/settings-sending-health-data";
 import { requireMember } from "@/lib/auth/require-member";
 
 export default async function SettingsPage() {
   await requireMember();
-  const [data, connection, enrichment, crustCapabilities] = await Promise.all([
-    loadSettingsMemberData(),
-    loadSettingsConnectionData(),
-    loadSettingsEnrichmentData(),
-    loadSettingsCrustCapabilityData(),
-  ]);
+  const [data, connection, enrichment, crustCapabilities, sendingHealth] =
+    await Promise.all([
+      loadSettingsMemberData(),
+      loadSettingsConnectionData(),
+      loadSettingsEnrichmentData(),
+      loadSettingsCrustCapabilityData(),
+      loadSettingsSendingHealthData(),
+    ]);
 
   return (
     <SettingsScreen
@@ -21,6 +24,7 @@ export default async function SettingsPage() {
       enrichment={enrichment}
       currentMemberId={data.currentMemberId}
       members={data.members}
+      sendingHealth={sendingHealth}
     />
   );
 }

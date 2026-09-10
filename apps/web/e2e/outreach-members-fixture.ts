@@ -250,7 +250,7 @@ export async function seedMemberSendingEnrollments(
   roleId: string,
   rows: readonly Readonly<{
     membershipId: string;
-    state: "active" | "paused" | "completed_no_response";
+    state: "active" | "paused" | "completed_no_response" | "replied";
     holds?: readonly ("mailbox_unusable" | "mailbox_health" | "manual")[];
   }>[],
 ): Promise<void> {
@@ -334,6 +334,117 @@ export async function seedMemberSendingEnrollments(
         cause: error,
       });
     }
+  });
+}
+
+/** Make the fixture satisfy the exact global Instantly readiness checked by M13. */
+export async function makeMemberResumeRuntimeReady(
+  roleId: string,
+): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    const scope = await owner.query<{
+      connection_id: string;
+      created_by_member_id: string;
+      provider_campaign_id: string;
+      sending_inbox_id: string;
+    }>(
+      `select provider.id as provider_campaign_id,
+              provider.provider_connection_id as connection_id,
+              campaign.created_by_member_id,
+              provider.sending_inbox_id
+         from app.campaigns campaign
+         join app.provider_campaigns provider on provider.campaign_id=campaign.id
+          and provider.retired_at is null
+        where campaign.role_id=$1::uuid
+        order by provider.created_at,provider.id limit 1`,
+      [roleId],
+    );
+    const row = scope.rows[0];
+    if (row === undefined)
+      throw new Error("Synthetic Sending resume prerequisites missing");
+    const globalConnection = await owner.query<{ id: string }>(
+      `insert into app.provider_connections(
+         provider,scope_type,scope_key,company_id,display_name,status,
+         config_json,capabilities_json,connected_at,last_health_check_at,
+         created_by_member_id
+       ) values(
+         'instantly','global','global',null,'Synthetic global Instantly',
+         'connected','{}'::jsonb,'{}'::jsonb,now(),now(),$1::uuid
+       ) on conflict(provider,scope_type,scope_key) do update set
+         status='connected',connected_at=coalesce(app.provider_connections.connected_at,now()),
+         last_health_check_at=now(),last_error_code=null,revoked_at=null
+       returning id`,
+      [row.created_by_member_id],
+    );
+    const connectionId = globalConnection.rows[0]?.id;
+    if (connectionId === undefined)
+      throw new Error("Synthetic global Instantly connection missing");
+    await owner.query(
+      `update app.provider_object_mappings
+          set provider_connection_id=$2::uuid
+        where internal_type='provider_campaign' and internal_id=$1::uuid`,
+      [row.provider_campaign_id, connectionId],
+    );
+    await owner.query(
+      `update app.provider_campaigns
+          set provider_connection_id=$2::uuid,launch_state='live',
+              desired_state='active',observed_state='active',last_reconciled_at=now()
+        where id=$1::uuid`,
+      [row.provider_campaign_id, connectionId],
+    );
+    await owner.query(
+      `update app.sending_inboxes
+          set provider_connection_id=$2::uuid,warmup_enabled=true,
+              warmup_status='ready',warmup_started_at=now()-interval '30 days',
+              warmup_health_score=100,health_status='healthy',halted_at=null,
+              halt_reason=null,halt_rate=null,halt_window_sent_count=null,
+              halt_evidence_hash=null
+        where id=$1::uuid`,
+      [row.sending_inbox_id, connectionId],
+    );
+  });
+}
+
+export async function seedMailboxHealthHalt(roleId: string): Promise<void> {
+  await withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query(
+      `update app.sending_inboxes inbox set
+         halted_at=now(),halt_reason='bounce_rate',halt_rate=0.1,
+         halt_window_sent_count=10,halt_evidence_hash=repeat('a',64)
+       from app.sending_domains domain,app.provider_campaigns provider
+       where domain.id=inbox.sending_domain_id and domain.role_id=$1::uuid
+         and provider.sending_inbox_id=inbox.id and provider.retired_at is null
+         and inbox.retired_at is null`,
+      [roleId],
+    );
+    if (result.rowCount !== 1)
+      throw new Error("Synthetic mailbox health halt prerequisites missing");
+  });
+}
+
+export async function readMemberSendingControlState(
+  membershipId: string,
+): Promise<Readonly<{ controlKind: string | null; status: string }>> {
+  return withMembersFixtureOwner(async (owner) => {
+    const result = await owner.query<{
+      control_kind: string | null;
+      status: string;
+    }>(
+      `select enrollment.status::text as status,control.kind::text as control_kind
+         from app.sequence_enrollments enrollment
+         left join lateral(
+           select candidate.kind from app.enrollment_control_transitions candidate
+            where candidate.sequence_enrollment_id=enrollment.id
+            order by candidate.control_generation desc,candidate.id desc limit 1
+         ) control on true
+        where enrollment.campaign_membership_id=$1::uuid
+        order by enrollment.created_at desc,enrollment.id desc limit 1`,
+      [membershipId],
+    );
+    const row = result.rows[0];
+    if (row === undefined)
+      throw new Error("Synthetic Sending enrollment state missing");
+    return { controlKind: row.control_kind, status: row.status };
   });
 }
 

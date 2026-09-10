@@ -91,6 +91,15 @@ selected only when `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are both
 present. The gate is independent, exact-`1`, default-off and not activated by
 this checked implementation.
 
+The provider-free SND-19 production-port journey carries one persisted Role and
+Campaign Membership through protected Publish, injected fake enrichment,
+inactive Launch preparation and the real current-day authorization loader. The
+checked capability evidence is deliberately absent, so the journey must end at
+`proof_unavailable` with no activation, lead add, sequence enrollment,
+enrollment control or sending observation. Existing webhook and control
+recovery integration cases use separate persisted synthetic fixtures and must
+not be described as continuation of that blocked Campaign.
+
 The protected Member Sending projection and controls are stored too. One
 page-scoped read returns a facet for every requested Campaign Membership and the
 Role-wide unmatched-reply count independently of whether that page is empty. It
@@ -107,8 +116,13 @@ does not invent a Triage destination. Exact eligible rows expose the protected
 Stop and Resume controls, but a Role-level campaign pause never offers
 per-member Resume and mailbox-health rows offer Stop only. Reassign is shown
 only for an exact mailbox-unusable enrollment and opens an explicit unavailable
-explanation because next-unsent-step continuation is not proven. SND-17 still
-owns the remaining Role-level Outreach controls.
+explanation because next-unsent-step continuation is not proven. The Role
+Outreach Launch card mounts campaign Pause/Resume and mailbox-health Resume
+sends; per-member controls remain on Publish's persisted Members-table seam.
+Its protected provider-progress read requires current generation, current
+serialized version and a database-observed authorization window before saying
+Live, and composes setup-only warming/joining mailboxes without inventing a
+provider row. Runtime-dependent mutations remain default-off.
 
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
@@ -542,9 +556,10 @@ port returns only its closed acknowledgement outcome and no private content.
 
 The Roles home is a read-only exception: its lifecycle tabs, event-derived
 health, and Role route identity load through active-Member-pair-checked
-protected functions. Contacted/In-sequence remains explicitly unavailable until
-Engineer B publishes B-A1-READ; A1 does not inspect B-owned tables as a
-substitute. A live Role overview shows persisted identity and the persisted
+protected functions. Contacted/In-sequence loads through Sending's reviewed
+`private.load_role_contact_counts` projection; each Role's count failure remains
+explicitly unavailable without failing the base dashboard. A live Role overview
+shows persisted identity and the persisted
 intake setup facts: hiring manager, successfully parsed or pasted job
 description, scheduling link, Slack-channel presence, and weekly target. Its
 publish checklist is exactly JD, Slack channel, and warmed mailbox; JD and Slack
@@ -937,7 +952,15 @@ connection row's status, last check time and error code, plus mailbox counts by
 warm-up state across every Role, through
 `private.load_sending_connection_summary`. The first probe creates that row, so
 an environment that has never probed has none and the card reads "Not
-configured" rather than claiming a connection. Settings also loads Crust health
+configured" rather than claiming a connection. A second independently failing
+active-pair read, `private.load_settings_sending_health`, supplies its persisted
+webhook state, complete-or-unknown actual-day totals, per-mailbox seven-day and
+all-time bounce evidence, stored limits, health halts, unmatched reply truth and
+bounded operator-attention count. Complaint measurement stays explicitly
+unavailable until an attributable provider source is proven. The matching Role
+mailbox-health block mounts after launch and reuses SND-17's exact, default-off
+Resume-sends command and confirmation rather than adding a second mutation path.
+Settings also loads Crust health
 and known or unknown credits through the active-pair protected
 `private.load_enrichment_connection_summary`. Missing reads stay unavailable,
 while persisted first-100/latest-100, cost and non-call figures render only when

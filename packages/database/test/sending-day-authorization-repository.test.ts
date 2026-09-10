@@ -59,6 +59,78 @@ describe("sending day authorization repository", () => {
     ).rejects.toThrow("sending_day_authorization_unavailable");
   });
 
+  it("replays the default-off capability boundary without allocating a control", async () => {
+    const execute = vi.fn(async () => [
+      {
+        value: {
+          outcome: "candidate",
+          safety: { verifiedCapabilities: [] },
+          source: { malformed: "not inspected beyond the absent proof" },
+        },
+      },
+    ]);
+    const store = createSendingDayAuthorizationRepository(execute, sanitizer);
+    const request = {
+      providerCampaignId: id(1),
+      requestOutboxId: id(2),
+      caller: "launch" as const,
+      correlationId: id(3),
+    };
+
+    await expect(store.loadNextSendingDayControl(request)).resolves.toEqual({
+      outcome: "blocked",
+      request,
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(sanitizer.sanitizeBody).not.toHaveBeenCalled();
+  });
+
+  it("does not consume a pause when an unexpected empty safety projection is present", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          value: {
+            outcome: "candidate",
+            requestId: id(4),
+            campaignId: id(5),
+            roleId: id(6),
+            companyId: id(7),
+            sendingInboxId: id(8),
+            providerConnectionId: id(9),
+            controlOrdinal: 1,
+            desiredGeneration: 2,
+            subjectId: id(10),
+            transitionKind: "pause",
+            operation: "pause",
+            existingRequestHash: null,
+            source: {
+              externalId: id(11),
+              mailboxEmail: "sender@example.com",
+            },
+            safety: { verifiedCapabilities: [] },
+          },
+        },
+      ])
+      .mockResolvedValueOnce([
+        { value: { outcome: "enqueued", controlOrdinal: 1 } },
+      ]);
+    const store = createSendingDayAuthorizationRepository(execute, sanitizer);
+
+    await expect(
+      store.loadPauseSendingDayControl({
+        providerCampaignId: id(1),
+        requestOutboxId: id(2),
+        caller: "pause",
+        correlationId: id(3),
+      }),
+    ).resolves.toMatchObject({
+      outcome: "control",
+      intent: { operation: "pause", requestId: id(4) },
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it.each(["pause", "halt"] as const)(
     "prepares and enqueues a %s without campaign-copy serialization",
     async (transitionKind) => {
