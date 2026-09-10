@@ -2852,6 +2852,42 @@
             "invalid": "The domain could not be retired. Reload the page and try again."
           }
         },
+        "reassign": {
+          "trigger": "Reassign",
+          "title": "Move {name} to another mailbox",
+          "received": "{name} has received {received, number} of {total, number} emails from {mailbox} ({sender}).",
+          "mailboxLegend": "Mailbox that will send the next email",
+          "mailboxOption": "{mailbox} · {sender} · {sent, number} of {allowance, number} today",
+          "currentMailbox": "Current mailbox — it cannot send",
+          "unavailableMailbox": "This mailbox can no longer send",
+          "acknowledgementPending": "Choose another mailbox to review and accept the sender change.",
+          "acknowledgement": "I understand the next email will come from a different person. The candidate has already been written to by {fromSender}; their next email will arrive as a new message from {toSender}, not as a reply to {fromFirstName}'s.",
+          "recorded": "A candidate's sender is otherwise never changed. This choice is recorded with your name.",
+          "confirm": "Move and resume",
+          "cancel": "Cancel",
+          "close": "Close the Reassign dialog",
+          "loading": "Loading mailboxes that can send",
+          "capabilityUnavailable": "Reassign is unavailable until Provena confirms that Instantly can continue this candidate at their next unsent step. Nothing has been changed.",
+          "refusals": {
+            "mailboxUnavailable": "That mailbox can no longer send.",
+            "candidateChanged": "This candidate is no longer waiting.",
+            "campaignChanged": "The campaign changed while this was open."
+          }
+        },
+        "resumeSends": {
+          "trigger": "Resume sends",
+          "title": "Resume sending from {mailbox}?",
+          "description": "Emails restart at the next batch and its {count, plural, one {# waiting candidate continues} other {# waiting candidates continue}} on this mailbox. The limits do not change.",
+          "confirm": "Resume sends",
+          "pending": "Resuming sends…",
+          "cancel": "Cancel",
+          "close": "Close the Resume sends dialog",
+          "refusals": {
+            "mailboxNotHalted": "This mailbox is no longer paused for health.",
+            "campaignChanged": "The campaign changed while this was open.",
+            "unavailable": "Sending controls are temporarily unavailable. Nothing has been changed."
+          }
+        },
         "archivedTitle": "This role is archived",
         "archivedDescription": "Its sending domain and mailboxes stay attached and dormant. Nothing can be ordered or changed here until the role is active again."
       }

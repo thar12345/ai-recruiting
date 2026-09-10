@@ -1,0 +1,218 @@
+"use client";
+
+import { useId, useState, type ReactNode } from "react";
+
+import { CircleAlertIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+
+export type ReassignMailboxOption = Readonly<{
+  id: string;
+  mailbox: string;
+  senderName: string;
+  sentToday: number;
+  allowanceToday: number;
+  current: boolean;
+  canSend: boolean;
+}>;
+
+export type ReassignRefusal =
+  | "mailbox_unavailable"
+  | "candidate_changed"
+  | "campaign_changed";
+
+export type ReassignDialogProps = Readonly<{
+  candidateName: string;
+  currentMailbox: string;
+  currentSenderName: string;
+  deliveredSteps: number;
+  totalSteps: number;
+  mailboxes: readonly ReassignMailboxOption[] | null;
+  refusal?: ReassignRefusal | null;
+  defaultOpen?: boolean;
+  trigger?: ReactNode;
+}>;
+
+function firstName(name: string): string {
+  return name.trim().split(/\s+/u)[0] ?? name;
+}
+
+/**
+ * SND-16 handoff for Publish's SS33 row. The provider continuation proof has
+ * not landed, so this dialog deliberately has no mutation callback and its
+ * primary action cannot become enabled. PUB-11 owns where the trigger mounts.
+ */
+export function ReassignDialog({
+  candidateName,
+  currentMailbox,
+  currentSenderName,
+  deliveredSteps,
+  totalSteps,
+  mailboxes,
+  refusal = null,
+  defaultOpen = false,
+  trigger,
+}: ReassignDialogProps) {
+  const t = useTranslations("Product.Outreach.sending.reassign");
+  const [selectedMailboxId, setSelectedMailboxId] = useState<string | null>(
+    null,
+  );
+  const [acknowledged, setAcknowledged] = useState(false);
+  const capabilityReasonId = useId();
+  const acknowledgementId = useId();
+  const selected =
+    mailboxes?.find((mailbox) => mailbox.id === selectedMailboxId) ?? null;
+
+  const refusalMessage =
+    refusal === "mailbox_unavailable"
+      ? t("refusals.mailboxUnavailable")
+      : refusal === "candidate_changed"
+        ? t("refusals.candidateChanged")
+        : refusal === "campaign_changed"
+          ? t("refusals.campaignChanged")
+          : null;
+
+  return (
+    <Dialog defaultOpen={defaultOpen}>
+      <DialogTrigger render={<Button size="sm" variant="ghost" />}>
+        {trigger ?? t("trigger")}
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg" closeLabel={t("close")}>
+        <DialogHeader>
+          <DialogTitle>{t("title", { name: candidateName })}</DialogTitle>
+          <DialogDescription>
+            {t("received", {
+              mailbox: currentMailbox,
+              name: candidateName,
+              received: deliveredSteps,
+              sender: currentSenderName,
+              total: totalSteps,
+            })}
+          </DialogDescription>
+        </DialogHeader>
+
+        <fieldset className="space-y-2">
+          <legend className="type-label font-semibold">
+            {t("mailboxLegend")}
+          </legend>
+          {mailboxes === null ? (
+            <div
+              className="space-y-2"
+              role="status"
+              aria-label={t("loading")}
+            >
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {mailboxes.map((mailbox) => {
+                const disabled = mailbox.current || !mailbox.canSend;
+                const reasonId = `${capabilityReasonId}-${mailbox.id}`;
+                return (
+                  <label
+                    key={mailbox.id}
+                    className="flex items-start gap-3 rounded-lg border border-border p-3 has-[:focus-visible]:border-ring has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 has-[:disabled]:bg-muted/50 has-[:disabled]:text-muted-foreground"
+                  >
+                    <input
+                      type="radio"
+                      name="reassign-mailbox"
+                      value={mailbox.id}
+                      disabled={disabled}
+                      checked={selectedMailboxId === mailbox.id}
+                      onChange={() => setSelectedMailboxId(mailbox.id)}
+                      aria-describedby={disabled ? reasonId : undefined}
+                      className="mt-0.5 size-4 accent-primary"
+                    />
+                    <span className="flex min-w-0 flex-col gap-1">
+                      <span className="type-control font-semibold">
+                        {t("mailboxOption", {
+                          allowance: mailbox.allowanceToday,
+                          mailbox: mailbox.mailbox,
+                          sender: mailbox.senderName,
+                          sent: mailbox.sentToday,
+                        })}
+                      </span>
+                      {disabled ? (
+                        <span
+                          id={reasonId}
+                          className="type-caption text-muted-foreground"
+                        >
+                          {mailbox.current
+                            ? t("currentMailbox")
+                            : t("unavailableMailbox")}
+                        </span>
+                      ) : null}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
+
+        <label className="flex items-start gap-3 rounded-lg border border-border p-3">
+          <Checkbox
+            id={acknowledgementId}
+            checked={acknowledged}
+            onCheckedChange={(checked) => setAcknowledged(checked === true)}
+            disabled={selected === null}
+          />
+          <span className="type-body">
+            {selected === null
+              ? t("acknowledgementPending")
+              : t("acknowledgement", {
+                  fromFirstName: firstName(currentSenderName),
+                  fromSender: currentSenderName,
+                  toSender: selected.senderName,
+                })}
+          </span>
+        </label>
+
+        <p className="type-caption text-muted-foreground">{t("recorded")}</p>
+
+        <Alert id={capabilityReasonId} role="status">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertDescription>{t("capabilityUnavailable")}</AlertDescription>
+        </Alert>
+
+        {refusalMessage ? (
+          <Alert variant="destructive" role="alert">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertDescription>{refusalMessage}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <DialogFooter>
+          <DialogClose render={<Button type="button" variant="outline" />}>
+            {t("cancel")}
+          </DialogClose>
+          <Button
+            type="button"
+            aria-disabled="true"
+            aria-describedby={capabilityReasonId}
+            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            data-selection-complete={selected !== null && acknowledged}
+          >
+            {t("confirm")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
