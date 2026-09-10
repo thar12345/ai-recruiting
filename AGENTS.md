@@ -719,21 +719,26 @@ projects only validated shape, closed status tokens and synthetic replacements;
 raw contacts and request identifiers never enter its output or fixtures. No
 probe was executed for this slice, and no runtime or scheduler calls the tool.
 
-An explicitly constructed, injected-fetch
-Instantly campaign adapter now implements `SendingCampaignPort` for campaign/day
-configuration, scoped lead control, webhook metadata and mail-page retrieval.
-Only synthetic tests select it; no production composition calls a campaign
-control or reply-sync consumer. Rich mail observations retain nullable provider
-links, and the compatibility `ReplySyncPort` factory is also unused in production.
-Physical cap/window, continuation, complaint and complete-history evidence remain
-release gates. Other product mutations remain inactive until their feature-owned
-vertical slices land.
+The Instantly campaign adapter implements campaign/day configuration, scoped
+lead control, webhook metadata and mail-page retrieval. Production composition
+selects the SND-07 day-control subset only when `INSTANTLY_API_KEY` is present;
+reply sync remains unused. `execute-provider-command-v1` consumes one IDs-only,
+idempotent event for each authorized Launch, ready-mailbox Join, Pause, Resume
+and Resume-sends transition. Launch and Join enqueue only after inactive
+creation; the other three enqueue with their durable transition.
+`renew-sending-days-v1` opens or reuses the inbox's canonical ledger from one
+database timestamp and runs the same ordered control path. Opening serializes
+on the inbox, starts at ramp day one, trusts confirmed sends rather than
+released intent, and fails closed on a gap in its bounded restart horizon.
 
-The workflows registry contains `execute-provider-command-v1` and
-`renew-sending-days-v1`, but both are composed with an unavailable runner until
-SND-06 provides their durable database adapter and intent producer. M9 emits no
-provider-command outbox row. Their presence is not a live campaign control,
-provider activation or send path.
+Every provider call requires exact owner/effect fences and a fresh generation,
+lifecycle, review, hold, connection and day/window check. Settlement repeats
+those checks after HTTP and retains stale or ambiguous observations as
+evidence-only instead of projecting live. The capability snapshot does not yet
+prove provider cap/window/reset behavior, so activation remains blocked until
+SND-20 supplies that proof. Release has separate gates; this runtime does not
+add leads or send email. Physical pacing, complaint and complete-history
+evidence remain release requirements.
 
 Verify this boundary in the code and `README.md`; update this section and the
 README when it changes. Never invent an API, table, provider capability, or

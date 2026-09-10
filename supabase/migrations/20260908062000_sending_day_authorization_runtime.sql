@@ -6,6 +6,199 @@ set local statement_timeout = '120s';
 set role provena_migrator;
 set search_path = '';
 
+-- One IDs-only provider-command event per immutable transition. Launch and join
+-- are chained only after inactive creation is confirmed; the other command
+-- transitions are ready when their transaction commits.
+create function private.enqueue_sending_day_command_event(
+  p_transition_id uuid, p_causation_id uuid
+)
+returns uuid language plpgsql volatile security definer set search_path = '' as $function$
+declare transition_row app.provider_campaign_transitions%rowtype;
+  event_id uuid; correlation_value uuid := pg_catalog.gen_random_uuid();
+begin
+  select * into transition_row from app.provider_campaign_transitions
+  where id=p_transition_id for update;
+  if transition_row.id is null
+    or transition_row.kind not in ('launch','join','pause','resume','resume_sends') then
+    return null;
+  end if;
+  if transition_row.kind in ('launch','join') and transition_row.state<>'done' then return null; end if;
+  select id into event_id from app.outbox_events
+  where idempotency_key='provider-command.execute.requested.v1:'||transition_row.id::text;
+  if event_id is not null then return event_id; end if;
+  event_id:=pg_catalog.gen_random_uuid();
+  insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,
+    payload_schema_version,idempotency_key,correlation_id,causation_id)
+  values(event_id,'provider_campaign_transition',transition_row.id,
+    'provena/provider-command.execute.requested.v1',
+    pg_catalog.jsonb_build_object('schemaVersion',1,'outboxEventId',event_id,
+      'recordId',transition_row.id,'companyId',transition_row.company_id,
+      'roleId',transition_row.role_id,'candidacyId',null,
+      'causationId',p_causation_id,'correlationId',correlation_value),
+    1,'provider-command.execute.requested.v1:'||transition_row.id::text,
+    correlation_value,p_causation_id)
+  on conflict(idempotency_key) do nothing;
+  if not found then
+    select id into event_id from app.outbox_events
+    where idempotency_key='provider-command.execute.requested.v1:'||transition_row.id::text;
+  end if;
+  return event_id;
+end
+$function$;
+
+create function private.enqueue_sending_day_command_event_trigger()
+returns trigger language plpgsql volatile security definer set search_path = '' as $function$
+begin
+  if tg_op='INSERT' and new.kind in ('pause','resume','resume_sends') then
+    perform private.enqueue_sending_day_command_event(new.id,null);
+  elsif tg_op='UPDATE' and new.kind in ('launch','join') and new.state='done'
+    and old.state is distinct from new.state then
+    perform private.enqueue_sending_day_command_event(new.id,new.outbox_event_id);
+  end if;
+  return null;
+end
+$function$;
+
+create trigger provider_campaign_day_command_outbox
+after insert or update of state on app.provider_campaign_transitions
+for each row execute function private.enqueue_sending_day_command_event_trigger();
+
+do $backfill$
+declare transition_row record;
+begin
+  for transition_row in
+    select id,outbox_event_id from app.provider_campaign_transitions
+    where (kind in ('launch','join') and state='done')
+      or (kind in ('pause','resume','resume_sends') and state not in ('done','failed','superseded'))
+    order by created_at,id
+  loop
+    perform private.enqueue_sending_day_command_event(
+      transition_row.id,transition_row.outbox_event_id);
+  end loop;
+end
+$backfill$;
+
+-- Open today's canonical ledger before either an interactive command or renewal
+-- discovery looks for it. Missing or incomplete historical days fail closed;
+-- they are never filled as invented zero-send evidence.
+create function private.ensure_mailbox_send_ledger(
+  p_provider_campaign_id uuid, p_now timestamptz
+)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
+declare provider_row app.provider_campaigns%rowtype; inbox_row app.sending_inboxes%rowtype;
+  policy_row app.sending_policy%rowtype; ledger_row app.mailbox_send_ledger%rowtype;
+  previous_row app.mailbox_send_ledger%rowtype; window_row record;
+  current_day date; first_day date; lookback_start date;
+  ramp_day_value integer:=1; expected_history_days integer:=0;
+  complete_history_days integer:=0; zero_history_days integer:=0;
+  sent_history_days integer:=0;
+  started boolean:=false; restarted boolean:=false;
+  allowance integer; snapshot jsonb; obligations integer;
+begin
+  if p_provider_campaign_id is null or p_now is null then
+    return pg_catalog.jsonb_build_object('outcome','unavailable');
+  end if;
+  select * into provider_row from app.provider_campaigns where id=p_provider_campaign_id for update;
+  if provider_row.id is null or provider_row.retired_at is not null then
+    return pg_catalog.jsonb_build_object('outcome','unavailable');
+  end if;
+  -- The inbox, not a provider campaign, owns the unique day ledger. This lock
+  -- serializes two campaigns sharing one inbox before either computes its row.
+  select * into inbox_row from app.sending_inboxes where id=provider_row.sending_inbox_id for update;
+  select * into policy_row from app.sending_policy where id for key share;
+  if inbox_row.id is null or policy_row.id is not true then
+    return pg_catalog.jsonb_build_object('outcome','unavailable');
+  end if;
+  current_day:=(p_now at time zone policy_row.send_time_zone)::date;
+  select * into ledger_row from app.mailbox_send_ledger
+  where sending_inbox_id=inbox_row.id and policy_day=current_day for update;
+  if ledger_row.id is not null then
+    return pg_catalog.jsonb_build_object('outcome','ready','ledgerId',ledger_row.id,
+      'policyDay',current_day,'created',false);
+  end if;
+  select min(policy_day) into first_day from app.mailbox_send_ledger
+  where sending_inbox_id=inbox_row.id and policy_day<current_day;
+  if first_day is not null then
+    select * into previous_row from app.mailbox_send_ledger
+    where sending_inbox_id=inbox_row.id and policy_day=current_day-1 for update;
+    if previous_row.id is null then
+      return pg_catalog.jsonb_build_object('outcome','blocked','reason','history_incomplete',
+        'policyDay',current_day);
+    end if;
+
+    -- Only the restart horizon can change the carried ramp state. The policy
+    -- constrains it to 365 days, so this validation remains bounded even for a
+    -- long-lived inbox; the immediately prior row carries the older ramp day.
+    lookback_start:=greatest(
+      first_day,current_day-policy_row.ramp_restart_days::integer);
+    expected_history_days:=current_day-lookback_start;
+    select pg_catalog.count(*)::integer,
+      pg_catalog.count(*) filter (where history.sent_count=0)::integer,
+      pg_catalog.count(*) filter (where history.sent_count>0)::integer
+    into complete_history_days,zero_history_days,sent_history_days
+    from app.mailbox_send_ledger history
+    where history.sending_inbox_id=inbox_row.id
+      and history.policy_day>=lookback_start and history.policy_day<current_day
+      and history.sent_count is not null and history.released_count is not null
+      and history.projected_followup_count is not null
+      and history.bounced_count is not null and history.complained_count is not null;
+    if complete_history_days<>expected_history_days then
+      return pg_catalog.jsonb_build_object('outcome','blocked','reason','history_incomplete',
+        'policyDay',current_day);
+    end if;
+    -- Only provider-confirmed sends prove that a mailbox's ramp started.
+    -- The prior durable ramp day carries older state; released obligations that
+    -- never sent cannot mature the allowance.
+    started:=sent_history_days>0 or previous_row.ramp_day>1;
+    restarted:=previous_row.ramp_day>1
+      and expected_history_days=policy_row.ramp_restart_days
+      and zero_history_days=expected_history_days;
+    ramp_day_value:=case
+      when not started or restarted then 1
+      when previous_row.total_allowance>0 then previous_row.ramp_day+1
+      else previous_row.ramp_day
+    end;
+  end if;
+  select * into window_row from private.sending_day_window(current_day,
+    policy_row.send_time_zone,policy_row.window_start_minute,
+    policy_row.window_end_minute,policy_row.send_weekdays);
+  allowance:=case when window_row.window_start_at is null then 0 else least(
+    private.sending_ramp_ceiling(policy_row.inbox_daily_send_cap,policy_row.ramp_start,
+      policy_row.ramp_increment,ramp_day_value),
+    coalesce(inbox_row.provider_reported_daily_cap,policy_row.inbox_daily_send_cap)) end;
+  snapshot:=pg_catalog.jsonb_build_object('schemaVersion',1,
+    'readiness',pg_catalog.jsonb_build_object('minimumWarmupHours',policy_row.minimum_warmup_hours,
+      'minimumHealthScore',policy_row.minimum_health_score,
+      'inboxDailySendCap',policy_row.inbox_daily_send_cap),
+    'dayPolicy',pg_catalog.jsonb_build_object('timeZone',policy_row.send_time_zone,
+      'weekdays',pg_catalog.to_jsonb(policy_row.send_weekdays),
+      'windowStartMinute',policy_row.window_start_minute,
+      'windowEndMinute',policy_row.window_end_minute,'dailyCap',policy_row.inbox_daily_send_cap,
+      'rampStart',policy_row.ramp_start,'rampIncrement',policy_row.ramp_increment,
+      'rampRestartDays',policy_row.ramp_restart_days),
+    'releaseIntervalMinutes',policy_row.release_interval_minutes,
+    'bounceRateHalt',policy_row.bounce_rate_halt,
+    'complaintRateHalt',policy_row.complaint_rate_halt,
+    'rateMinimumSends',policy_row.rate_minimum_sends);
+  select pg_catalog.count(*)::integer into obligations from app.sequence_enrollments
+  where sending_inbox_id=inbox_row.id and status in ('pending','active','stopping','paused');
+  insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+    policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+    ramp_day,projected_followup_count,released_count,sent_count,carried_over_count,
+    bounced_count,complained_count)
+  values(inbox_row.company_id,inbox_row.id,current_day,snapshot,policy_row.send_time_zone,
+    window_row.window_start_at,window_row.window_end_at,allowance,ramp_day_value,
+    obligations,0,0,0,0,0)
+  on conflict(sending_inbox_id,policy_day) do nothing returning * into ledger_row;
+  if ledger_row.id is null then
+    select * into ledger_row from app.mailbox_send_ledger
+    where sending_inbox_id=inbox_row.id and policy_day=current_day;
+  end if;
+  return pg_catalog.jsonb_build_object('outcome','ready','ledgerId',ledger_row.id,
+    'policyDay',current_day,'created',true,'rampDay',ledger_row.ramp_day,'restarted',restarted);
+end
+$function$;
+
 -- SND-07's worker may not read the underlying tables. This loader returns the
 -- exact private inputs needed to prepare one control while retaining allocation
 -- in PostgreSQL. The caller supplies the prospective UUID; enqueue below checks
@@ -15,7 +208,8 @@ create function private.load_sending_day_control_candidate(
   p_trigger_id uuid,
   p_caller text,
   p_correlation_id uuid,
-  p_candidate_request_id uuid
+  p_candidate_request_id uuid,
+  p_now timestamptz default null
 )
 returns jsonb
 language plpgsql
@@ -49,7 +243,7 @@ declare
   safety_value jsonb;
   authorization_value jsonb := null;
   next_ordinal bigint;
-  now_at timestamptz := pg_catalog.clock_timestamp();
+  now_at timestamptz := coalesce(p_now,pg_catalog.clock_timestamp());
 begin
   if p_provider_campaign_id is null or p_trigger_id is null
     or p_candidate_request_id is null or p_correlation_id is null
@@ -57,10 +251,25 @@ begin
     return pg_catalog.jsonb_build_object('outcome','unavailable');
   end if;
 
-  select transition.* into trigger_row
-  from app.provider_campaign_transitions as transition
-  where transition.provider_campaign_id = p_provider_campaign_id
-    and (transition.id = p_trigger_id or transition.outbox_event_id = p_trigger_id);
+  if p_caller='daily_opening' then
+    select transition.* into trigger_row
+    from app.provider_campaign_transitions as transition
+    where transition.provider_campaign_id=p_provider_campaign_id
+      and transition.id=p_trigger_id;
+  else
+    select transition.* into trigger_row
+    from app.outbox_events as event
+    join app.provider_campaign_transitions as transition
+      on transition.id=event.aggregate_id
+    where event.id=p_trigger_id
+      and event.event_type='provena/provider-command.execute.requested.v1'
+      and event.aggregate_type='provider_campaign_transition'
+      and transition.provider_campaign_id=p_provider_campaign_id
+      and event.correlation_id=p_correlation_id
+      and event.payload_json->>'outboxEventId'=event.id::text
+      and event.payload_json->>'recordId'=transition.id::text
+      and event.payload_json->>'correlationId'=p_correlation_id::text;
+  end if;
   if trigger_row.id is null then
     return pg_catalog.jsonb_build_object('outcome','unavailable');
   end if;
@@ -70,17 +279,6 @@ begin
   ) then
     return pg_catalog.jsonb_build_object('outcome','blocked');
   end if;
-  if p_caller <> 'daily_opening' and not exists (
-    select 1 from app.outbox_events as event
-    where event.id = trigger_row.outbox_event_id
-      and event.id = p_trigger_id
-      and event.correlation_id = p_correlation_id
-      and event.payload_json->>'recordId' = trigger_row.id::text
-      and event.payload_json->>'correlationId' = p_correlation_id::text
-  ) then
-    return pg_catalog.jsonb_build_object('outcome','unavailable');
-  end if;
-
   -- Member-command order: campaign, provider campaign, transition/control,
   -- then the protected facts consumed by the fresh check.
   select campaign.* into campaign_row from app.campaigns as campaign
@@ -115,6 +313,9 @@ begin
     return pg_catalog.jsonb_build_object('outcome','blocked');
   end if;
   current_day := (now_at at time zone policy_row.send_time_zone)::date;
+  if p_caller<>'pause' then
+    perform private.ensure_mailbox_send_ledger(provider_row.id,now_at);
+  end if;
   select ledger.* into ledger_row from app.mailbox_send_ledger as ledger
   where ledger.sending_inbox_id = provider_row.sending_inbox_id
     and ledger.company_id = provider_row.company_id and ledger.policy_day = current_day
@@ -375,14 +576,35 @@ begin
     return pg_catalog.jsonb_build_object('outcome','blocked','reason','stale');
   end if;
   if c.status not in ('launched','paused') or r.status<>'active' or co.status<>'active'
-    or i.retired_at is not null or d.retired_at is not null or pc.status<>'connected'
-    or p.retired_at is not null then
+    or i.retired_at is not null or d.retired_at is not null
+    or d.status not in ('warming','ready') or d.role_id<>p.role_id
+    or d.company_id<>p.company_id or p.provider_connection_id is null
+    or i.provider_connection_id is distinct from p.provider_connection_id
+    or d.provider_connection_id is distinct from p.provider_connection_id
+    or pc.id is null or pc.provider<>'instantly' or pc.scope_type<>'global'
+    or pc.scope_key<>'global' or pc.company_id is not null or pc.status<>'connected'
+    or pc.connected_at is null or pc.last_health_check_at is null
+    or pc.last_error_code is not null or pc.revoked_at is not null
+    or p.retired_at is not null
+    or (q.operation='pause' and (c.status<>'paused' or p.desired_state<>'paused'))
+    or (q.operation<>'pause' and (c.status<>'launched' or p.desired_state<>'active')) then
     return pg_catalog.jsonb_build_object('outcome','blocked','reason','lifecycle_unavailable');
   end if;
   if q.operation<>'pause' and (i.halted_at is not null
+    or not i.warmup_enabled or i.warmup_status in ('paused','failed','retired')
+    or not private.inbox_warmup_is_ready(i.warmup_started_at,i.warmup_health_score,
+      policy_row.minimum_warmup_hours,policy_row.minimum_health_score,now_at)
     or c.client_reviewed_version_id is distinct from c.current_version_id) then
     return pg_catalog.jsonb_build_object('outcome','blocked','reason',
-      case when i.halted_at is not null then 'held' else 'review_required' end);
+      case when c.client_reviewed_version_id is distinct from c.current_version_id
+        then 'review_required' else 'held' end);
+  end if;
+  if q.operation in ('configure_day','activate') and (l.id is null
+    or l.policy_day<>day_value or l.over_allowance is not false
+    or l.sent_count is null or l.released_count is null
+    or l.bounced_count is null or l.complained_count is null
+    or l.projected_followup_count is null) then
+    return pg_catalog.jsonb_build_object('outcome','blocked','reason','evidence_incomplete');
   end if;
   ready_until:=least(q.lease_expires_at,coalesce(l.window_end_at,q.lease_expires_at));
   return pg_catalog.jsonb_build_object('outcome','ready','checkedAt',
@@ -414,9 +636,13 @@ create function private.settle_sending_day_control(
 returns jsonb language plpgsql volatile security definer set search_path = '' as $function$
 declare q app.provider_campaign_control_requests%rowtype; p app.provider_campaigns%rowtype;
   t app.provider_campaign_transitions%rowtype; c app.campaigns%rowtype;
+  r app.roles%rowtype; co app.companies%rowtype; i app.sending_inboxes%rowtype;
+  d app.sending_domains%rowtype; pc app.provider_connections%rowtype;
+  policy_row app.sending_policy%rowtype;
   l app.mailbox_send_ledger%rowtype; s app.provider_campaign_serializations%rowtype;
-  settled record; projection_value text;
+  settled record; projection_value text; current_safe boolean:=false;
   effect_key text; released boolean;
+  now_at timestamptz:=pg_catalog.clock_timestamp(); current_day date;
 begin
   select * into q from app.provider_campaign_control_requests where id=p_request_id;
   if q.id is null then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
@@ -426,11 +652,39 @@ begin
   select * into t from app.provider_campaign_transitions where id=q.subject_id for update;
   select * into q from app.provider_campaign_control_requests where id=p_request_id for update;
   select * into s from app.provider_campaign_serializations where transition_id=t.id;
+  select * into r from app.roles where id=p.role_id for key share;
+  select * into co from app.companies where id=p.company_id for key share;
+  select * into i from app.sending_inboxes where id=p.sending_inbox_id for key share;
+  select * into d from app.sending_domains where id=i.sending_domain_id for key share;
+  select * into pc from app.provider_connections where id=p.provider_connection_id for update;
+  select * into policy_row from app.sending_policy where id for key share;
   if q.state<>'claimed' or q.claim_token is distinct from p_owner_token
     or q.claim_generation<>p_owner_generation or p.owner_claim_token is distinct from p_owner_token
-    or p.owner_claim_generation<>p_owner_generation then
+    or p.owner_claim_generation<>p_owner_generation or q.lease_expires_at<=now_at then
     return pg_catalog.jsonb_build_object('outcome','stale');
   end if;
+  if policy_row.id is true then
+    current_day:=(now_at at time zone policy_row.send_time_zone)::date;
+  end if;
+  current_safe:=q.desired_generation=p.desired_generation
+    and t.desired_generation=p.desired_generation and p.retired_at is null
+    and r.status='active' and co.status='active'
+    and i.retired_at is null and d.retired_at is null and d.status in ('warming','ready')
+    and d.role_id=p.role_id and d.company_id=p.company_id
+    and p.provider_connection_id is not null
+    and i.provider_connection_id is not distinct from p.provider_connection_id
+    and d.provider_connection_id is not distinct from p.provider_connection_id
+    and pc.id is not null and pc.provider='instantly' and pc.scope_type='global'
+    and pc.scope_key='global' and pc.company_id is null and pc.status='connected'
+    and pc.connected_at is not null and pc.last_health_check_at is not null
+    and pc.last_error_code is null and pc.revoked_at is null
+    and ((q.operation='pause' and c.status='paused' and p.desired_state='paused')
+      or (q.operation<>'pause' and c.status='launched' and p.desired_state='active'
+        and i.halted_at is null and i.warmup_enabled
+        and i.warmup_status not in ('paused','failed','retired')
+        and private.inbox_warmup_is_ready(i.warmup_started_at,i.warmup_health_score,
+          policy_row.minimum_warmup_hours,policy_row.minimum_health_score,now_at)
+        and c.client_reviewed_version_id=c.current_version_id));
   if p_resolution='confirmed' and q.operation in ('configure_day','activate') then
     if p_readback is null or p_readback->>'externalId' is distinct from p_external_id
       or (p_readback->'authorization'->>'providerCampaignId')::uuid<>p.id
@@ -445,7 +699,9 @@ begin
     if l.id is null or l.over_allowance is not false
       or (p_readback->'authorization'->>'totalAllowance')::integer<>l.total_allowance
       or to_timestamp(((p_readback->'authorization'->'window'->>'opensAt')::bigint)/1000.0)<>l.window_start_at
-      or to_timestamp(((p_readback->'authorization'->'window'->>'closesAt')::bigint)/1000.0)<>l.window_end_at then
+      or to_timestamp(((p_readback->'authorization'->'window'->>'closesAt')::bigint)/1000.0)<>l.window_end_at
+      or l.policy_day is distinct from current_day or now_at<l.window_start_at
+      or now_at>=l.window_end_at then
       return pg_catalog.jsonb_build_object('outcome','stale');
     end if;
   end if;
@@ -475,6 +731,11 @@ begin
     p_resolution,p_reason,p_external_id);
   if settled.outcome<>'settled' then return pg_catalog.jsonb_build_object('outcome','stale'); end if;
   projection_value:=settled.projection;
+  if projection_value='current' and current_safe is not true then
+    update app.provider_campaign_control_requests set projection='evidence_only'
+    where id=q.id and state='settled';
+    projection_value:='evidence_only';
+  end if;
   end if;
   if projection_value='current' and p_resolution='confirmed' then
     if q.operation in ('configure_day','activate') then
@@ -561,9 +822,12 @@ returns jsonb language sql stable security definer set search_path = '' as $func
     'providerCampaignId',transition.provider_campaign_id,
     'transitionId',transition.id,'transitionKind',transition.kind)
     from app.provider_campaign_transitions transition
-    join app.outbox_events event on event.id=transition.outbox_event_id
+    join app.outbox_events event on event.aggregate_id=transition.id
     where transition.id=p_transition_id and event.id=p_outbox_event_id
+      and event.aggregate_type='provider_campaign_transition'
+      and event.event_type='provena/provider-command.execute.requested.v1'
       and event.correlation_id=p_correlation_id
+      and event.payload_json->>'outboxEventId'=event.id::text
       and event.payload_json->>'recordId'=transition.id::text
       and event.payload_json->>'correlationId'=p_correlation_id::text
       and transition.kind in ('launch','join','pause','resume','resume_sends','authorize_day')),
@@ -573,23 +837,25 @@ $function$;
 create function private.list_sending_day_renewals(p_limit integer)
 returns table(provider_campaign_id uuid,transition_id uuid)
 language plpgsql volatile security definer set search_path = '' as $function$
-declare candidate record; requested record; day_value date;
+declare candidate record; requested record; opened jsonb; day_value date;
+  now_at timestamptz:=pg_catalog.clock_timestamp();
 begin
   if p_limit is null or p_limit<1 or p_limit>200 then
     raise exception using errcode='22023',message='Sending day renewal limit is invalid.';
   end if;
-  for candidate in select provider.id,provider.desired_generation,ledger.policy_day
+  for candidate in select provider.id,provider.desired_generation
     from app.provider_campaigns provider
     join app.campaigns campaign on campaign.id=provider.campaign_id
-    join app.mailbox_send_ledger ledger on ledger.sending_inbox_id=provider.sending_inbox_id
-      and ledger.policy_day=(pg_catalog.clock_timestamp() at time zone ledger.send_time_zone)::date
     where provider.retired_at is null and provider.desired_state='active'
       and campaign.status='launched'
     order by provider.last_reconciled_at asc nulls first,provider.id limit p_limit
     for update of provider skip locked
   loop
+    opened:=private.ensure_mailbox_send_ledger(candidate.id,now_at);
+    if opened->>'outcome'<>'ready' then continue; end if;
+    day_value:=(opened->>'policyDay')::date;
     select * into requested from private.request_provider_campaign_day_authorization(
-      candidate.id,candidate.policy_day,candidate.desired_generation);
+      candidate.id,day_value,candidate.desired_generation);
     if requested.outcome in ('requested','replayed') then
       provider_campaign_id:=candidate.id; transition_id:=requested.transition_id; return next;
     end if;
@@ -635,7 +901,10 @@ end
 $function$;
 
 revoke all privileges on function
-  private.load_sending_day_control_candidate(uuid,uuid,text,uuid,uuid),
+  private.enqueue_sending_day_command_event(uuid,uuid),
+  private.enqueue_sending_day_command_event_trigger(),
+  private.ensure_mailbox_send_ledger(uuid,timestamp with time zone),
+  private.load_sending_day_control_candidate(uuid,uuid,text,uuid,uuid,timestamp with time zone),
   private.enqueue_sending_day_control_candidate(uuid,uuid,uuid,text,text,bigint,bigint,uuid,text,jsonb,jsonb),
   private.recheck_sending_day_control(uuid,uuid,bigint,uuid,bigint),
   private.settle_sending_day_control(uuid,uuid,bigint,uuid,bigint,text,text,text,jsonb),
@@ -648,7 +917,8 @@ from public,anon,authenticated,service_role,authenticator,supabase_auth_admin,
   provena_web,provena_worker,provena_backup;
 
 grant execute on function
-  private.load_sending_day_control_candidate(uuid,uuid,text,uuid,uuid),
+  private.ensure_mailbox_send_ledger(uuid,timestamp with time zone),
+  private.load_sending_day_control_candidate(uuid,uuid,text,uuid,uuid,timestamp with time zone),
   private.enqueue_sending_day_control_candidate(uuid,uuid,uuid,text,text,bigint,bigint,uuid,text,jsonb,jsonb),
   private.recheck_sending_day_control(uuid,uuid,bigint,uuid,bigint),
   private.settle_sending_day_control(uuid,uuid,bigint,uuid,bigint,text,text,text,jsonb),

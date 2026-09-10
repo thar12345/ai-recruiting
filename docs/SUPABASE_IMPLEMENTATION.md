@@ -1341,9 +1341,16 @@ Create the reusable infrastructure foundation in this order:
 
 43. the sending-day authorization runtime revision `20260908062000`, adding the
     worker-only load, enqueue, recheck, fenced settlement, readback, renewal and
-    failure doors used by the durable provider campaign-control runner. Missing
-    provider configuration remains fail closed; the migration itself makes no
-    provider call and sends no email.
+    failure doors used by the durable provider campaign-control runner, plus one
+    idempotent event for each authorized Launch, Join, Pause, Resume and
+    Resume-sends transition. Renewal and interactive paths open the inbox-owned
+    ledger from one timestamp, serialize on the inbox, inspect only the bounded
+    restart horizon and trust confirmed sends rather than released intent.
+    Settlement repeats generation, lifecycle, review, hold, connection and
+    day/window checks after the provider response and preserves stale or
+    ambiguous observations as evidence-only. Provider capability proof remains
+    a separate SND-20 gate; this migration cannot activate by itself, calls no
+    provider and sends no email.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
