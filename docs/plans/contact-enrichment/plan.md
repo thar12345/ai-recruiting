@@ -38,14 +38,16 @@ current branch SHAs, PRs, evidence, external gates and the resumable work queue.
 Keep volatile execution facts there instead of duplicating them here.
 
 **Local delivery and live proof are separate.** The dated
-[Crust probe](../outreach/crust-probe-findings.md) observed a disabled contact
-endpoint on 2026-09-06 and did not run Phase B. CE-01 through CE-11 can be built
-and tested with realistic, runtime-validated synthetic responses and unavailable
-ports. CE-12 prepares a bounded operator probe and evidence checklist. Its
-unexecuted live checks remain release gates; unavailable entitlement is neither
-a waiver of proof nor a reason to stop all implementation. A disabled endpoint
-leaves affected published members pending with a named failure, never silently
-converts a provider error to LinkedIn-only, and buys no contact lookup.
+[Crust probe](../outreach/crust-probe-findings.md) preserves the disabled contact
+endpoint observed on 2026-09-06 and records the one operator-authorized successful
+contact call on 2026-09-10. CE-01 through CE-11 remain testable with realistic,
+runtime-validated synthetic responses and unavailable ports. The new sanitized
+projection proves selected-account entitlement and one successful contract shape;
+it does not activate hosted credentials, authorize another lookup, establish a
+durable spend bound, or close the cohort, freshness and data-rights release gates.
+A disabled endpoint leaves affected published members pending with a named
+failure, never silently converts a provider error to LinkedIn-only, and buys no
+contact lookup.
 
 ## Checked starting point and required changes
 
@@ -644,11 +646,12 @@ Functional provider-free delivery is complete through M9.C1 and CE-11,
 including the worker/recovery composition, persisted Settings/Outreach reads,
 Retry path, workflow integration and browser acceptance. CE-10 remains open for
 its exact concurrent reuse, suppression, settlement, Retry, takeover and
-composed bounce-invalidation proofs. CE-GATE remains external: no checked code
-or synthetic test establishes current Crust entitlement, the paid request
-ceiling, hosted credential activation or a live provider result. The integration
-owner records current branch and validation details in execution state;
-finalized Linear identities are indexed below.
+composed bounce-invalidation proofs. CE-GATE remains partly external. The checked
+2026-09-10 sanitized observation establishes current selected-account entitlement
+and one successful live result, while the durable paid-request ceiling, hosted
+credential activation, cohort quality, freshness and data-rights evidence remain
+open. The integration owner records current branch and validation details in
+execution state; finalized Linear identities are indexed below.
 
 ## Linear ticket index
 
