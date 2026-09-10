@@ -32,7 +32,7 @@ insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
   (pg_temp.s15(71),pg_temp.s15(21),pg_temp.s15(31),pg_temp.s15(11));
 insert into app.provider_object_mappings(id,provider_connection_id,object_type,internal_type,
     internal_id,external_id,metadata_json,first_seen_at) values
-  (pg_temp.s15(82),pg_temp.s15(51),'provider_campaign','provider_campaign',pg_temp.s15(81),
+  (pg_temp.s15(82),pg_temp.s15(51),'campaign','provider_campaign',pg_temp.s15(81),
     pg_temp.s15(91)::text,'{}','2026-08-01T00:00:00Z');
 insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
     provider_connection_id,provider_mapping_id,launch_state,desired_state,

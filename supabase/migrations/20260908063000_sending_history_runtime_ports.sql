@@ -63,7 +63,7 @@ begin
   inner join app.provider_object_mappings as mapping
     on mapping.id = campaign.provider_mapping_id
     and mapping.provider_connection_id = campaign.provider_connection_id
-    and mapping.object_type = 'provider_campaign'
+    and mapping.object_type = 'campaign'
     and mapping.internal_type = 'provider_campaign'
     and mapping.internal_id = campaign.id
     and mapping.deleted_at is null
