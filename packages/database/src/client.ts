@@ -148,6 +148,11 @@ import {
   createSendingLaunchRepository,
   type SendingLaunchDatabaseStore,
 } from "./sending-launch-repository.ts";
+import {
+  createSendingDayAuthorizationRepository,
+  type SendingDayAuthorizationDatabaseStore,
+} from "./sending-day-authorization-repository.ts";
+import type { CampaignBodySanitizerPort } from "@provena/application";
 import { createStrategyGenerationCommandRepository } from "./strategy-generation-command-repository.ts";
 import { createStrategyGenerationRepository } from "./strategy-generation-repository.ts";
 import { createStrategyAgentRepository } from "./strategy-agent-repository.ts";
@@ -179,6 +184,7 @@ export interface CreateDatabaseOptions {
   readonly suppressionActor?: CompanySuppressionActorSession;
   /** Optional database repositories receive the exact read-only snapshot handle. */
   readonly campaignMembersReaders?: CampaignMembersOptionalReaderFactories;
+  readonly campaignBodySanitizer?: CampaignBodySanitizerPort;
 }
 
 export interface Database
@@ -238,6 +244,7 @@ export interface Database
     SendingReleaseDatabaseStore,
     SendingSyncDatabaseStore,
     SendingLaunchDatabaseStore,
+    Partial<SendingDayAuthorizationDatabaseStore>,
     StrategyAgentCommandStore,
     StrategyAgentProposalCommandStore,
     StrategyAgentStore,
@@ -527,6 +534,12 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const sendingLaunch = createSendingLaunchRepository(executeMemberAccessQuery);
+  const sendingDayAuthorization = createSendingDayAuthorizationRepository(
+    executeMemberAccessQuery,
+    options.campaignBodySanitizer ?? {
+      sanitizeBody: () => ({ ok: false, refusals: [] }),
+    },
+  );
   const sendingWebhooks = createSendingWebhookRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -1574,6 +1587,53 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return sendingLaunch.failSendingLaunch(...arguments_);
+    },
+    loadNextSendingDayControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.loadNextSendingDayControl(...arguments_);
+    },
+    settleSendingDayControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.settleSendingDayControl(...arguments_);
+    },
+    claimSendingDayControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.claimSendingDayControl(...arguments_);
+    },
+    recheckSendingDayControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.recheckSendingDayControl(...arguments_);
+    },
+    readSendingDayControlSettlement: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.readSendingDayControlSettlement(
+        ...arguments_,
+      );
+    },
+    loadPauseSendingDayControl: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.loadPauseSendingDayControl(...arguments_);
+    },
+    loadSendingDayCommand: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.loadSendingDayCommand(...arguments_);
+    },
+    listSendingDayRenewals: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.listSendingDayRenewals(...arguments_);
+    },
+    failSendingDayCommand: async (...arguments_) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sendingDayAuthorization.failSendingDayCommand(...arguments_);
     },
     loadProviderConnectionStatus: async (
       ...arguments_: Parameters<SendingSyncStore["loadConnectionStatus"]>
