@@ -109,6 +109,7 @@ describe("remaining protected Sending commands", () => {
           outcome: "resume_requested",
           sendingInboxId: id(8),
           transitionId: null,
+          resumeTransitionCount: 0,
           waitingCandidateCount: 3,
         },
       },

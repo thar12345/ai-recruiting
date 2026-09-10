@@ -42,6 +42,15 @@ const inboxId = testUuid(0x3302);
 
 /** The worker handle's flat members over the in-memory fakes. */
 class FakeReconcileDatabase implements ReconcileProviderDatabase {
+  listMailboxHealthEvaluationCandidates = vi
+    .fn<ReconcileProviderDatabase["listMailboxHealthEvaluationCandidates"]>()
+    .mockResolvedValue([]);
+  evaluateMailboxHealth = vi
+    .fn<ReconcileProviderDatabase["evaluateMailboxHealth"]>()
+    .mockImplementation(async (sendingInboxId) => ({
+      outcome: "healthy",
+      sendingInboxId,
+    }));
   reserveEnrichmentDiscoveryProbe = vi
     .fn<ReconcileProviderDatabase["reserveEnrichmentDiscoveryProbe"]>()
     .mockResolvedValue({ outcome: "unavailable" });
@@ -191,12 +200,52 @@ describe("reconcile provider", () => {
       "enrichment_discovery_completed",
       "enrichment_recovery_completed",
       "provider_reconcile_completed",
+      "mailbox_health_evaluation_completed",
     ]);
     expect(logged[0]?.fields).toEqual({
       errorCode: "provider_not_configured",
       status: "disconnected",
     });
     assertNoPersonalData("reconcile logs", logged);
+  });
+
+  it("evaluates complete mailbox-health windows in its own scheduled checkpoint", async () => {
+    database.listMailboxHealthEvaluationCandidates.mockResolvedValue([inboxId]);
+    database.evaluateMailboxHealth.mockResolvedValue({
+      outcome: "halted",
+      sendingInboxId: inboxId,
+    });
+
+    const result = await run(reconciler(null));
+
+    expect(result.error).toBeUndefined();
+    expect(database.listMailboxHealthEvaluationCandidates).toHaveBeenCalledWith(
+      100,
+    );
+    expect(database.evaluateMailboxHealth).toHaveBeenCalledWith(inboxId, start);
+    expect(logged.at(-1)).toEqual({
+      fields: {
+        already_halted_count: 0,
+        evaluated_count: 1,
+        halted_count: 1,
+        unknown_count: 0,
+      },
+      message: "mailbox_health_evaluation_completed",
+    });
+    assertNoPersonalData("mailbox health logs", logged);
+  });
+
+  it("retries a failed mailbox-health checkpoint without hiding the cause", async () => {
+    const outage = new Error("synthetic health database outage");
+    database.listMailboxHealthEvaluationCandidates.mockRejectedValue(outage);
+
+    const result = await run(reconciler(null));
+
+    expect(result.result).toBeUndefined();
+    expect(result.error).toMatchObject({
+      cause: { message: outage.message, name: "Error" },
+      message: "mailbox_health_evaluation_failed",
+    });
   });
 
   it("observes a live mailbox through the provider and configures it once", async () => {
@@ -234,7 +283,9 @@ describe("reconcile provider", () => {
       warmupStatus: "warming",
     });
     expect(waits).toEqual([]);
-    expect(logged.at(-1)).toEqual({
+    expect(
+      logged.find(({ message }) => message === "provider_reconcile_completed"),
+    ).toEqual({
       fields: {
         ambiguous_count: 0,
         configured_count: 1,

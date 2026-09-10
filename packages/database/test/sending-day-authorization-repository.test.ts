@@ -59,53 +59,56 @@ describe("sending day authorization repository", () => {
     ).rejects.toThrow("sending_day_authorization_unavailable");
   });
 
-  it("prepares and enqueues a pause without campaign-copy serialization", async () => {
-    const execute = vi
-      .fn()
-      .mockResolvedValueOnce([
-        {
-          value: {
-            outcome: "candidate",
-            requestId: id(4),
-            campaignId: id(5),
-            roleId: id(6),
-            companyId: id(7),
-            sendingInboxId: id(8),
-            providerConnectionId: id(9),
-            controlOrdinal: 1,
-            desiredGeneration: 2,
-            subjectId: id(10),
-            transitionKind: "pause",
-            operation: "pause",
-            existingRequestHash: null,
-            source: {
-              externalId: id(11),
-              mailboxEmail: "sender@example.com",
+  it.each(["pause", "halt"] as const)(
+    "prepares and enqueues a %s without campaign-copy serialization",
+    async (transitionKind) => {
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            value: {
+              outcome: "candidate",
+              requestId: id(4),
+              campaignId: id(5),
+              roleId: id(6),
+              companyId: id(7),
+              sendingInboxId: id(8),
+              providerConnectionId: id(9),
+              controlOrdinal: 1,
+              desiredGeneration: 2,
+              subjectId: id(10),
+              transitionKind,
+              operation: "pause",
+              existingRequestHash: null,
+              source: {
+                externalId: id(11),
+                mailboxEmail: "sender@example.com",
+              },
+              safety: null,
             },
-            safety: null,
           },
-        },
-      ])
-      .mockResolvedValueOnce([
-        { value: { outcome: "enqueued", controlOrdinal: 1 } },
-      ]);
-    const store = createSendingDayAuthorizationRepository(execute, sanitizer);
-    const request = {
-      providerCampaignId: id(1),
-      requestOutboxId: id(2),
-      caller: "pause" as const,
-      correlationId: id(3),
-    };
+        ])
+        .mockResolvedValueOnce([
+          { value: { outcome: "enqueued", controlOrdinal: 1 } },
+        ]);
+      const store = createSendingDayAuthorizationRepository(execute, sanitizer);
+      const request = {
+        providerCampaignId: id(1),
+        requestOutboxId: id(2),
+        caller: transitionKind,
+        correlationId: id(3),
+      };
 
-    await expect(
-      store.loadPauseSendingDayControl(request),
-    ).resolves.toMatchObject({
-      outcome: "control",
-      request,
-      intent: { operation: "pause", requestId: id(4) },
-    });
-    expect(execute).toHaveBeenCalledTimes(2);
-  });
+      await expect(
+        store.loadPauseSendingDayControl(request),
+      ).resolves.toMatchObject({
+        outcome: "control",
+        request,
+        intent: { operation: "pause", requestId: id(4) },
+      });
+      expect(execute).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("validates renewal bounds before querying", async () => {
     const execute = vi.fn();

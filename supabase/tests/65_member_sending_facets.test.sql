@@ -1,6 +1,6 @@
 -- SND-16/M13: protected Sending facets and confirmed-contact counts.
 begin;
-select plan(31);
+select plan(73);
 grant provena_web, provena_worker, provena_backup to postgres
   with inherit false, set true;
 
@@ -28,6 +28,11 @@ select has_function('private','load_sending_connection_summary',
 select has_function('private','load_mailbox_sending_block',
   array['uuid','uuid','uuid','timestamp with time zone'],
   'mailbox health has one exact protected Role-scoped signature');
+select has_function('private','list_mailboxes_for_health_evaluation',
+  array['integer'],'health evaluation has one bounded worker-list signature');
+select has_function('private','evaluate_mailbox_health',
+  array['uuid','timestamp with time zone'],
+  'health evaluation has one exact mailbox-scoped worker signature');
 
 select ok(pg_catalog.has_function_privilege('provena_web',
   'private.load_member_sending_facets(uuid,uuid,uuid,uuid[])','EXECUTE'),
@@ -82,6 +87,16 @@ select ok(pg_catalog.has_function_privilege('provena_web',
   and not pg_catalog.has_function_privilege('provena_worker',
   'private.load_mailbox_sending_block(uuid,uuid,uuid,timestamp with time zone)','EXECUTE'),
   'only the web runtime can read protected mailbox health');
+select ok(pg_catalog.has_function_privilege('provena_worker',
+  'private.list_mailboxes_for_health_evaluation(integer)','EXECUTE')
+  and pg_catalog.has_function_privilege('provena_worker',
+  'private.evaluate_mailbox_health(uuid,timestamp with time zone)','EXECUTE'),
+  'the worker can list and evaluate bounded mailbox health candidates');
+select ok(not pg_catalog.has_function_privilege('provena_web',
+  'private.list_mailboxes_for_health_evaluation(integer)','EXECUTE')
+  and not pg_catalog.has_function_privilege('provena_web',
+  'private.evaluate_mailbox_health(uuid,timestamp with time zone)','EXECUTE'),
+  'the web runtime cannot impersonate automatic health evaluation');
 
 set local role provena_web;
 select is(private.load_member_sending_facets(null,null,null,null)->>'outcome',
@@ -133,6 +148,303 @@ select is(private.load_mailbox_sending_block(
   'unavailable','an unknown actor pair cannot probe Role mailbox health');
 
 set local role provena_migrator;
+
+reset role;
+create function pg_temp.m13(n integer) returns uuid language sql immutable as $fn$
+  select ('65000000-0000-4000-8000-' || pg_catalog.lpad(n::text,12,'0'))::uuid;
+$fn$;
+create function pg_temp.m13_snapshot() returns jsonb language sql stable as $fn$
+  select pg_catalog.jsonb_build_object('schemaVersion',1,
+    'readiness',pg_catalog.jsonb_build_object('minimumWarmupHours',minimum_warmup_hours,
+      'minimumHealthScore',minimum_health_score,'inboxDailySendCap',inbox_daily_send_cap),
+    'dayPolicy',pg_catalog.jsonb_build_object('dailyCap',inbox_daily_send_cap,
+      'rampStart',ramp_start,'rampIncrement',ramp_increment,
+      'rampRestartDays',ramp_restart_days,'timeZone',send_time_zone,
+      'weekdays',send_weekdays,'windowStartMinute',window_start_minute,
+      'windowEndMinute',window_end_minute),
+    'releaseIntervalMinutes',release_interval_minutes,
+    'bounceRateHalt',bounce_rate_halt,'complaintRateHalt',complaint_rate_halt,
+    'rateMinimumSends',rate_minimum_sends) from app.sending_policy where id;
+$fn$;
+insert into auth.users(id) values(pg_temp.m13(101));
+set local role provena_migrator;
+insert into app.members(id,auth_user_id,email,display_name) values
+  (pg_temp.m13(111),pg_temp.m13(101),'m13-cpl@example.test','Synthetic M13 CPL');
+insert into app.companies(id,name,slug,time_zone,created_by_member_id) values
+  (pg_temp.m13(121),'M13 Company','m13-company','UTC',pg_temp.m13(111));
+insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
+  (pg_temp.m13(131),pg_temp.m13(121),'M13 Role','active','UTC',pg_temp.m13(111));
+insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,
+  status,config_json,capabilities_json,connected_at,last_health_check_at,
+  created_by_member_id) values(pg_temp.m13(141),'instantly','global','global',
+  'Synthetic Instantly','connected','{}','{}',now(),now(),pg_temp.m13(111));
+insert into app.sending_domains(id,company_id,role_id,domain_name,status,ordered_at,
+  provisioning_started_at,provider_connection_id,created_by_member_id) values
+  (pg_temp.m13(151),pg_temp.m13(121),pg_temp.m13(131),
+   'm13.example'::extensions.citext,'ready',now()-interval '30 days',
+   now()-interval '29 days',pg_temp.m13(141),pg_temp.m13(111));
+insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+  first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,
+  warmup_health_score,health_status,provider_connection_id) values
+  (pg_temp.m13(161),pg_temp.m13(151),pg_temp.m13(121),'sam',
+   'sam@m13.example'::extensions.citext,'Sam','Fixture','Head of Talent','ready',true,
+   now()-interval '500 hours',99,'healthy',pg_temp.m13(141));
+insert into app.campaigns(id,company_id,role_id,created_by_member_id) values
+  (pg_temp.m13(171),pg_temp.m13(121),pg_temp.m13(131),pg_temp.m13(111));
+insert into app.campaign_versions(id,campaign_id,company_id,version_number,
+  schema_version,created_by_member_id,origin,content_hash) values
+  (pg_temp.m13(181),pg_temp.m13(171),pg_temp.m13(121),1,1,pg_temp.m13(111),
+   'cpl_edited',pg_catalog.repeat('a',64));
+insert into app.campaign_steps(id,campaign_version_id,position,day_offset,
+  subject_template,body_template,template_variables_json) values
+  (pg_temp.m13(182),pg_temp.m13(181),1,0,'Synthetic subject','<p>First.</p>','[]'),
+  (pg_temp.m13(183),pg_temp.m13(181),2,3,null,'<p>Follow-up.</p>','[]');
+update app.campaigns set current_version_id=pg_temp.m13(181),
+  client_reviewed_version_id=pg_temp.m13(181),
+  client_reviewed_by_member_id=pg_temp.m13(111),client_reviewed_at=now(),
+  status='launched',launched_at=now(),launched_version_id=pg_temp.m13(181)
+where id=pg_temp.m13(171);
+insert into app.provider_object_mappings(id,provider_connection_id,object_type,
+  internal_type,internal_id,external_id,metadata_json,first_seen_at) values
+  (pg_temp.m13(191),pg_temp.m13(141),'campaign','provider_campaign',
+   pg_temp.m13(192),'m13-provider-campaign','{}',now());
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,
+  sending_inbox_id,provider_connection_id,provider_mapping_id,launch_state,
+  serialized_version_id,serialized_at,desired_generation,desired_state,
+  observed_generation,observed_state) values
+  (pg_temp.m13(192),pg_temp.m13(171),pg_temp.m13(131),pg_temp.m13(121),
+   pg_temp.m13(161),pg_temp.m13(141),pg_temp.m13(191),'live',pg_temp.m13(181),
+   now(),1,'active',1,'active');
+insert into app.people(id,first_name,last_name,full_name) values
+  (pg_temp.m13(201),'Ari','Candidate','Ari Candidate'),
+  (pg_temp.m13(202),'Bea','Candidate','Bea Candidate');
+insert into app.contact_methods(id,person_id,kind,classification,value,
+  normalized_value,verification_status,verified_at,first_seen_at,last_seen_at) values
+  (pg_temp.m13(211),pg_temp.m13(201),'email','personal',
+   'ari@example.test'::extensions.citext,'ari@example.test'::extensions.citext,
+   'verified',now(),now(),now()),
+  (pg_temp.m13(212),pg_temp.m13(202),'email','personal',
+   'bea@example.test'::extensions.citext,'bea@example.test'::extensions.citext,
+   'verified',now(),now(),now());
+insert into app.candidacies(id,role_id,person_id,current_state_event_id,surfaced_at) values
+  (pg_temp.m13(221),pg_temp.m13(131),pg_temp.m13(201),pg_temp.m13(231),now()),
+  (pg_temp.m13(222),pg_temp.m13(131),pg_temp.m13(202),pg_temp.m13(232),now());
+insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,
+  company_id,to_state,actor_kind,source_type,occurred_at) values
+  (pg_temp.m13(231),pg_temp.m13(221),1,pg_temp.m13(131),pg_temp.m13(121),
+   'surfaced','system','manual',now()),
+  (pg_temp.m13(232),pg_temp.m13(222),1,pg_temp.m13(131),pg_temp.m13(121),
+   'surfaced','system','manual',now());
+insert into app.campaign_publication_batches(id,campaign_id,campaign_version_id,
+  published_by_member_id,idempotency_key,confirmed_at,request_hash) values
+  (pg_temp.m13(241),pg_temp.m13(171),pg_temp.m13(181),pg_temp.m13(111),
+   'm13-batch',now(),pg_catalog.repeat('b',64));
+insert into app.campaign_memberships(id,campaign_id,campaign_version_id,
+  publication_batch_id,candidacy_id,role_id,person_id,published_at,status,
+  selected_contact_method_id) values
+  (pg_temp.m13(251),pg_temp.m13(171),pg_temp.m13(181),pg_temp.m13(241),
+   pg_temp.m13(221),pg_temp.m13(131),pg_temp.m13(201),now(),'enrolled',pg_temp.m13(211)),
+  (pg_temp.m13(252),pg_temp.m13(171),pg_temp.m13(181),pg_temp.m13(241),
+   pg_temp.m13(222),pg_temp.m13(131),pg_temp.m13(202),now(),'enrolled',pg_temp.m13(212));
+insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+  candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+  idempotency_key,company_id,sending_inbox_id) values
+  (pg_temp.m13(261),pg_temp.m13(251),pg_temp.m13(181),pg_temp.m13(221),
+   pg_temp.m13(201),'email',pg_temp.m13(211),'active',pg_temp.m13(141),
+   'm13-enrollment-a',pg_temp.m13(121),pg_temp.m13(161)),
+  (pg_temp.m13(262),pg_temp.m13(252),pg_temp.m13(181),pg_temp.m13(222),
+   pg_temp.m13(202),'email',pg_temp.m13(212),'active',pg_temp.m13(141),
+   'm13-enrollment-b',pg_temp.m13(121),pg_temp.m13(161));
+
+create temporary table m13_results(name text primary key,value jsonb) on commit drop;
+grant select,insert on m13_results to provena_web,provena_worker;
+set local role provena_web;
+insert into m13_results values('stop-first',private.stop_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(262),pg_temp.m13(301)));
+insert into m13_results values('stop-replay',private.stop_enrollment(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(262),pg_temp.m13(302)));
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='stop-first'),
+  'stop_requested','Stop creates durable intent for an exact enrollment');
+select is((select value->>'transitionId' from m13_results where name='stop-first'),
+  (select value->>'transitionId' from m13_results where name='stop-replay'),
+  'a repeated Stop replays the exact open transition');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(262)),1,
+  'Stop replay never duplicates the provider transition');
+select is((select count(*)::integer from app.audit_events
+  where action='enrollment.stop_requested' and resource_id=pg_temp.m13(262)),1,
+  'the material Stop request is audited exactly once');
+update app.sequence_enrollments set status='stopped',completed_at=now()
+where id=pg_temp.m13(262);
+select is((select status::text from app.campaign_memberships where id=pg_temp.m13(252)),
+  'completed','confirmed manual Stop settlement completes its membership projection');
+
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+  policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+  ramp_day,sent_count,bounced_count,complained_count,released_count,projected_followup_count)
+select pg_temp.m13(121),pg_temp.m13(161),day,
+  pg_temp.m13_snapshot(),
+  'America/Chicago',day::timestamptz,day::timestamptz+interval '8 hours',30,1,
+  10,case when day=date '2026-09-09' then 1 else 0 end,0,10,0
+from pg_catalog.generate_series(date '2026-09-04',date '2026-09-09',interval '1 day') day;
+set local role provena_worker;
+select is(private.evaluate_mailbox_health(pg_temp.m13(161),
+  '2026-09-10 12:00:00+00')->>'outcome','evidence_unavailable',
+  'six complete days cannot masquerade as a seven-calendar-day health window');
+reset role; set local role provena_migrator;
+select is((select halted_at is null from app.sending_inboxes where id=pg_temp.m13(161)),
+  true,'incomplete evidence leaves the mailbox running');
+insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
+  policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
+  ramp_day,sent_count,bounced_count,complained_count,released_count,projected_followup_count)
+select pg_temp.m13(121),pg_temp.m13(161),date '2026-09-10',pg_temp.m13_snapshot(),
+  'America/Chicago','2026-09-10 00:00:00+00','2026-09-10 08:00:00+00',30,1,10,1,0,10,0
+from app.sending_policy where id;
+set local role provena_worker;
+select is(private.evaluate_mailbox_health(pg_temp.m13(161),
+  '2026-09-10 12:00:00+00')->>'outcome','halted',
+  'a complete seven-day bounce rate above the stored threshold halts the mailbox');
+reset role; set local role provena_migrator;
+select ok((select halted_at is not null and halt_reason='bounce_rate'
+  and halt_window_sent_count=70 from app.sending_inboxes where id=pg_temp.m13(161)),
+  'the durable halt retains the rate kind and exact denominator');
+select is((select count(*)::integer from app.provider_campaign_transitions
+  where provider_campaign_id=pg_temp.m13(192) and kind='halt'
+    and inputs_json->>'cause'='mailbox_health'),1,
+  'health creates exactly one distinct mailbox-scoped Halt intent');
+select is((select count(*)::integer from app.outbox_events event
+  join app.provider_campaign_transitions transition on transition.id=event.aggregate_id
+  where transition.provider_campaign_id=pg_temp.m13(192)
+    and transition.inputs_json->>'cause'='mailbox_health'),1,
+  'the mailbox pause intent emits one registered provider-command event');
+select is((select count(*)::integer from app.enrollment_holds
+  where sequence_enrollment_id=pg_temp.m13(261) and cause='mailbox_health'
+    and cleared_at is null),1,'health creates one durable enrollment hold');
+select is((select status::text from app.sequence_enrollments where id=pg_temp.m13(261)),
+  'stopping','health queues the active enrollment for provider-confirmed Stop');
+select is((select count(*)::integer from app.operator_tasks
+  where dedupe_key like 'mailbox_health:%' and status='open'),1,
+  'health raises one deduplicated operator task');
+set local role provena_worker;
+select is(private.evaluate_mailbox_health(pg_temp.m13(161),
+  '2026-09-10 12:00:00+00')->>'outcome','already_halted',
+  'health evaluation replay is idempotent after the durable halt');
+reset role; set local role provena_migrator;
+select is((select count(*)::integer from app.provider_campaign_transitions
+  where provider_campaign_id=pg_temp.m13(192) and kind='halt'
+    and inputs_json->>'cause'='mailbox_health'),1,
+  'health replay cannot duplicate its provider Halt intent');
+create temporary table m13_halt_identity as
+select transition.id as transition_id,transition.outbox_event_id,event.correlation_id
+from app.provider_campaign_transitions transition
+join app.outbox_events event on event.id=transition.outbox_event_id
+where transition.provider_campaign_id=pg_temp.m13(192) and transition.kind='halt';
+grant select on m13_halt_identity to provena_worker;
+
+set local role provena_worker;
+insert into m13_results values('halt-command',private.load_sending_day_command(
+  (select transition_id from m13_halt_identity),
+  (select outbox_event_id from m13_halt_identity),
+  (select correlation_id from m13_halt_identity)));
+insert into m13_results values('halt-candidate',private.load_sending_day_control_candidate(
+  pg_temp.m13(192),(select outbox_event_id from m13_halt_identity),
+  'halt',(select correlation_id from m13_halt_identity),pg_temp.m13(401),clock_timestamp()));
+insert into m13_results values('halt-enqueue',private.enqueue_sending_day_control_candidate(
+  pg_temp.m13(401),pg_temp.m13(192),(select transition_id from m13_halt_identity),
+  'pause',pg_catalog.repeat('c',64),2,
+  (select (value->>'controlOrdinal')::bigint from m13_results where name='halt-candidate'),
+  null,null,null,null));
+insert into m13_results select 'halt-claim',pg_catalog.to_jsonb(claimed)
+from private.claim_provider_campaign_control(pg_temp.m13(401),pg_temp.m13(402),
+  pg_temp.m13(403),120) claimed;
+reset role; set local role provena_migrator;
+update app.provider_campaign_control_requests set state='abandoned'
+where provider_campaign_id=pg_temp.m13(192) and id<>pg_temp.m13(401)
+  and state in ('queued','claimed');
+set local role provena_worker;
+insert into m13_results select 'halt-claim-after-order',pg_catalog.to_jsonb(claimed)
+from private.claim_provider_campaign_control(pg_temp.m13(401),pg_temp.m13(402),
+  pg_temp.m13(403),120) claimed;
+insert into m13_results values('halt-recheck',private.recheck_sending_day_control(
+  pg_temp.m13(401),pg_temp.m13(402),1,pg_temp.m13(403),1));
+insert into m13_results values('halt-settle',private.settle_sending_day_control(
+  pg_temp.m13(401),pg_temp.m13(402),1,pg_temp.m13(403),1,
+  'confirmed','readback',pg_temp.m13(901)::text,null));
+reset role; set local role provena_migrator;
+select is((select value->>'transitionKind' from m13_results where name='halt-command'),
+  'halt','the provider-command loader preserves the distinct Halt transition kind');
+select is((select (value->>'transitionKind')||':'||(value->>'operation')
+  from m13_results where name='halt-candidate'),'halt:pause',
+  'the Halt lane maps only its provider operation to pause');
+select is((select value->>'outcome' from m13_results where name='halt-enqueue'),
+  'enqueued','the exact Halt intent enters the ordered provider-control lane');
+select is((select value->>'outcome' from m13_results where name='halt-claim'),
+  'predecessor_unresolved','Halt cannot overtake an unresolved lead-control predecessor');
+select is((select value->>'outcome' from m13_results where name='halt-claim-after-order'),
+  'claimed','the ordered Halt provider effect takes both owner and effect fences');
+select is((select value->>'outcome' from m13_results where name='halt-recheck'),
+  'ready','the exact launched campaign and halted inbox pass the pre-HTTP recheck');
+select is((select value->>'projection' from m13_results where name='halt-settle'),
+  'current','confirmed exact Halt readback settles as current');
+select ok((select observed_state='paused' and launch_state='paused'
+  and desired_state='paused' and desired_generation=observed_generation
+  from app.provider_campaigns where id=pg_temp.m13(192)),
+  'current Halt settlement records exact paused provider truth');
+select is((select state from app.provider_campaign_transitions
+  where provider_campaign_id=pg_temp.m13(192) and kind='halt'),'done',
+  'current Halt settlement completes only its exact transition');
+select is((select status::text from app.campaigns where id=pg_temp.m13(171)),
+  'launched','mailbox Halt settlement never widens into a whole-campaign pause');
+select is(private.load_sending_day_control_candidate(pg_temp.m13(192),
+  (select outbox_event_id from m13_halt_identity),'pause',
+  (select correlation_id from m13_halt_identity),pg_temp.m13(404),clock_timestamp()
+  )->>'outcome','blocked',
+  'the manual Pause caller cannot claim a mailbox-scoped Halt transition');
+select is(private.settle_sending_day_control(pg_temp.m13(401),pg_temp.m13(405),1,
+  pg_temp.m13(406),1,'confirmed','readback',pg_temp.m13(901)::text,null)->>'outcome',
+  'stale','wrong owner and effect tokens cannot replay Halt settlement');
+update app.enrollment_control_transitions set state='failed',
+  failure_code='provider_unavailable',resolution='refused',settled_at=now()
+where sequence_enrollment_id=pg_temp.m13(261) and kind='stop';
+update app.sequence_enrollments set status='paused',paused_at=now()
+where id=pg_temp.m13(261);
+update app.provider_campaigns set observed_state='paused'
+where id=pg_temp.m13(192);
+set local role provena_web;
+insert into m13_results values('resume-mailbox',private.resume_mailbox_sends(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(161),pg_temp.m13(303)));
+reset role; set local role provena_migrator;
+select is((select value->>'outcome' from m13_results where name='resume-mailbox'),
+  'resume_requested','Resume sends clears a live mailbox-health halt');
+select is((select (value->>'resumeTransitionCount')::integer from m13_results
+  where name='resume-mailbox'),1,
+  'Resume sends creates one provider-confirmed Resume per eligible enrollment');
+select is((select count(*)::integer from app.enrollment_control_transitions
+  where sequence_enrollment_id=pg_temp.m13(261) and kind='resume'
+    and cause='mailbox_health'),1,'the per-enrollment Resume has the exact health cause');
+select ok((select halted_at is null and halt_resumed_by_member_id=pg_temp.m13(111)
+  from app.sending_inboxes where id=pg_temp.m13(161)),
+  'Resume sends records the Member while clearing the halt');
+select is((select count(*)::integer from app.audit_events
+  where action='sending_inbox.resume_requested' and resource_id=pg_temp.m13(161)),1,
+  'Resume sends is audited exactly once');
+
+set local role provena_web;
+insert into m13_results values('facet',private.load_member_sending_facets(
+  pg_temp.m13(111),pg_temp.m13(101),pg_temp.m13(171),array[pg_temp.m13(251)]));
+reset role; set local role provena_migrator;
+select is((select value#>>'{members,0,candidateFirstName}' from m13_results
+  where name='facet'),'Ari','the full facet projects the candidate first name');
+select is((select value#>>'{members,0,enrollment,stepPosition}' from m13_results
+  where name='facet'),'1','the full facet projects step N from durable execution history');
+select is((select value#>>'{members,0,enrollment,stepCount}' from m13_results
+  where name='facet'),'2','the full facet projects total campaign steps');
+select is((select value#>>'{members,0,enrollment,campaignPaused}' from m13_results
+  where name='facet'),'false','mailbox health remains distinct from a Role campaign pause');
+select is((select value#>>'{members,0,enrollment,mailboxReleasable}' from m13_results
+  where name='facet'),'false','the facet does not claim a mailbox awaiting resume is releasable');
+
 select is((select minimum_runtime_revision from app.schema_revisions
   where revision='20260908065000'),'20260908022000',
   'the facet migration preserves the database runtime compatibility floor');

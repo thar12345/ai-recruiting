@@ -47,6 +47,8 @@ export type SendingMemberControl = Readonly<{
   >;
   failureCode: string | null;
   createdAt: string;
+  settledAt: string | null;
+  actorDisplayName: string | null;
 }>;
 export type SendingMemberReply = Readonly<{
   messageId: string;
@@ -63,6 +65,12 @@ export type SendingMemberEnrollment = Readonly<{
   mailboxEmail: string | null;
   senderFirstName: string | null;
   senderLastName: string | null;
+  candidateFirstName: string | null;
+  campaignPaused: boolean;
+  mailboxReleasable: boolean;
+  stepPosition: number | null;
+  stepCount: number | null;
+  repliedOnOtherRoleTitle: string | null;
   reassignedFromEnrollmentId: string | null;
   successorEnrollmentId: string | null;
   activeHolds: readonly SendingMemberHold[];
@@ -72,7 +80,12 @@ export type SendingMemberEnrollment = Readonly<{
   reply: SendingMemberReply | null;
 }>;
 export type SendingMemberFacetRow = CampaignMemberSendingSummaryRow &
-  Readonly<{ enrollment: SendingMemberEnrollment | null }>;
+  Readonly<{
+    anyMailboxReleasable: boolean;
+    campaignPaused: boolean;
+    candidateFirstName: string | null;
+    enrollment: SendingMemberEnrollment | null;
+  }>;
 export type SendingMemberFacets = CampaignMemberSendingFacetRead &
   Readonly<{
     schemaVersion: 1;
@@ -239,9 +252,15 @@ function parseControl(value: unknown): SendingMemberControl | null {
       "state",
       "failureCode",
       "createdAt",
+      "settledAt",
+      "actorDisplayName",
     ]) ||
     !uuid(item.transitionId) ||
     !timestamp(item.createdAt) ||
+    (item.settledAt !== null && !timestamp(item.settledAt)) ||
+    (item.actorDisplayName !== null &&
+      (typeof item.actorDisplayName !== "string" ||
+        item.actorDisplayName.length === 0)) ||
     (item.failureCode !== null &&
       (typeof item.failureCode !== "string" || item.failureCode.length > 64))
   )
@@ -265,6 +284,8 @@ function parseControl(value: unknown): SendingMemberControl | null {
         state,
         failureCode: item.failureCode as string | null,
         createdAt: item.createdAt,
+        settledAt: item.settledAt as string | null,
+        actorDisplayName: item.actorDisplayName as string | null,
       });
 }
 function parseReply(value: unknown): SendingMemberReply | null {
@@ -320,6 +341,12 @@ function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
       "mailboxEmail",
       "senderFirstName",
       "senderLastName",
+      "candidateFirstName",
+      "campaignPaused",
+      "mailboxReleasable",
+      "stepPosition",
+      "stepCount",
+      "repliedOnOtherRoleTitle",
       "reassignedFromEnrollmentId",
       "successorEnrollmentId",
       "activeHolds",
@@ -335,12 +362,22 @@ function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
       !uuid(item.reassignedFromEnrollmentId)) ||
     (item.successorEnrollmentId !== null &&
       !uuid(item.successorEnrollmentId)) ||
-    ![item.mailboxEmail, item.senderFirstName, item.senderLastName].every(
+    ![
+      item.mailboxEmail,
+      item.senderFirstName,
+      item.senderLastName,
+      item.candidateFirstName,
+      item.repliedOnOtherRoleTitle,
+    ].every(
       (text) => text === null || (typeof text === "string" && text.length > 0),
     ) ||
     !Array.isArray(item.activeHolds) ||
     typeof item.pendingAttribution !== "boolean" ||
-    typeof item.identityConflict !== "boolean"
+    typeof item.identityConflict !== "boolean" ||
+    typeof item.campaignPaused !== "boolean" ||
+    typeof item.mailboxReleasable !== "boolean" ||
+    (item.stepPosition !== null && !natural(item.stepPosition)) ||
+    (item.stepCount !== null && !natural(item.stepCount))
   )
     return null;
   const state = enumValue(item.state, knownEnrollmentStates);
@@ -362,6 +399,12 @@ function parseEnrollment(value: unknown): SendingMemberEnrollment | null {
     mailboxEmail: item.mailboxEmail as string | null,
     senderFirstName: item.senderFirstName as string | null,
     senderLastName: item.senderLastName as string | null,
+    candidateFirstName: item.candidateFirstName as string | null,
+    campaignPaused: item.campaignPaused,
+    mailboxReleasable: item.mailboxReleasable,
+    stepPosition: item.stepPosition as number | null,
+    stepCount: item.stepCount as number | null,
+    repliedOnOtherRoleTitle: item.repliedOnOtherRoleTitle as string | null,
     reassignedFromEnrollmentId: nullableUuid(item.reassignedFromEnrollmentId),
     successorEnrollmentId: nullableUuid(item.successorEnrollmentId),
     activeHolds: Object.freeze(holds as SendingMemberHold[]),
@@ -409,8 +452,21 @@ export function parseSendingMemberFacets(
     const row = record(raw);
     if (
       row === null ||
-      !exact(row, ["membershipId", "baseStatus", "summary", "enrollment"]) ||
+      !exact(row, [
+        "membershipId",
+        "baseStatus",
+        "campaignPaused",
+        "candidateFirstName",
+        "anyMailboxReleasable",
+        "summary",
+        "enrollment",
+      ]) ||
       !uuid(row.membershipId) ||
+      typeof row.campaignPaused !== "boolean" ||
+      typeof row.anyMailboxReleasable !== "boolean" ||
+      (row.candidateFirstName !== null &&
+        (typeof row.candidateFirstName !== "string" ||
+          row.candidateFirstName.length === 0)) ||
       ![
         "pending_enrichment",
         "email_eligible",
@@ -448,6 +504,9 @@ export function parseSendingMemberFacets(
       Object.freeze({
         membershipId: row.membershipId,
         baseStatus: row.baseStatus as SendingMemberFacetRow["baseStatus"],
+        campaignPaused: row.campaignPaused,
+        candidateFirstName: row.candidateFirstName as string | null,
+        anyMailboxReleasable: row.anyMailboxReleasable,
         summary,
         enrollment,
       }),

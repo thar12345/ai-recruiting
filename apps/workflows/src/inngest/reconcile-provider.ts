@@ -3,10 +3,12 @@ import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
 import {
+  evaluateMailboxHealthBatch,
   syncSendingInfrastructure,
   unavailableContactEnrichmentDiscovery,
   type ContactEnrichmentDiscoveryPort,
   type EnrichmentDiscoveryProbePort,
+  type MailboxHealthEvaluationPort,
   type OperatorAlertPort,
   type SendingInfrastructurePort,
   type SendingSyncCounts,
@@ -53,7 +55,8 @@ export type ReconcileProviderDatabase = OperatorAlertPort &
   ProviderEffectStore &
   SendingSyncDatabaseStore &
   EnrichmentDeliveryDatabase &
-  EnrichmentDiscoveryProbePort;
+  EnrichmentDiscoveryProbePort &
+  MailboxHealthEvaluationPort;
 
 const productionDependencies: ReconcileProviderDependencies = Object.freeze({
   correlationId: randomUUID,
@@ -147,7 +150,22 @@ export function createReconcileProvider(
           }
         },
       );
-      const [crust, summary] = await Promise.all([crustProbe, sendingProbe]);
+      const mailboxHealth = step.run("evaluate-mailbox-health", async () => {
+        try {
+          return await evaluateMailboxHealthBatch(
+            database,
+            dependencies.now(),
+            batchSize,
+          );
+        } catch (cause) {
+          throw new Error("mailbox_health_evaluation_failed", { cause });
+        }
+      });
+      const [crust, summary, healthOutcomes] = await Promise.all([
+        crustProbe,
+        sendingProbe,
+        mailboxHealth,
+      ]);
       await step.run("record-provider-reconcile-summary", () => {
         workflowsLogger.info(
           { outcome: crust.outcome },
@@ -177,6 +195,25 @@ export function createReconcileProvider(
             skipped_count: summary.skipped,
           },
           "provider_reconcile_completed",
+        );
+        workflowsLogger.info(
+          {
+            already_halted_count: healthOutcomes.filter(
+              ({ outcome }) => outcome === "already_halted",
+            ).length,
+            evaluated_count: healthOutcomes.length,
+            halted_count: healthOutcomes.filter(
+              ({ outcome }) => outcome === "halted",
+            ).length,
+            unknown_count: healthOutcomes.filter(({ outcome }) =>
+              [
+                "evidence_unavailable",
+                "not_found",
+                "provider_campaign_unavailable",
+              ].includes(outcome),
+            ).length,
+          },
+          "mailbox_health_evaluation_completed",
         );
         return null;
       });

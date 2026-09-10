@@ -185,7 +185,7 @@ export function createProviderCampaignControlRunner(
         intent.operation !== "pause" ||
         intent.providerCampaignId !== providerCampaignId ||
         intent.subject.kind !== "provider_campaign_transition" ||
-        intent.subject.transitionKind !== "pause" ||
+        intent.subject.transitionKind !== execution.transitionKind ||
         intent.subject.id !== execution.envelope.recordId
       )
         return summary("pause", "unavailable", 0);
@@ -240,7 +240,7 @@ export function createProviderCampaignControlRunner(
     const loaded = await input.store.loadPauseSendingDayControl({
       providerCampaignId,
       requestOutboxId: execution.envelope.outboxEventId as string,
-      caller: "pause",
+      caller: execution.transitionKind === "halt" ? "halt" : "pause",
       correlationId: execution.envelope.correlationId,
     });
     if (loaded.outcome !== "control")

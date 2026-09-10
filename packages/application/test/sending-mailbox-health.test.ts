@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  evaluateMailboxHealthBatch,
   loadMailboxSendingBlock,
   parseMailboxSendingBlock,
 } from "../src/index.js";
@@ -64,5 +65,42 @@ describe("mailbox sending health", () => {
       ),
     ).resolves.toEqual({ kind: "unavailable" });
     expect(read).not.toHaveBeenCalled();
+  });
+  it("evaluates a bounded candidate batch sequentially with one stable clock", async () => {
+    const first = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const second = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const now = new Date("2026-09-10T12:00:00Z");
+    const port = {
+      listMailboxHealthEvaluationCandidates: vi
+        .fn()
+        .mockResolvedValue([first, "invalid", second]),
+      evaluateMailboxHealth: vi
+        .fn()
+        .mockImplementation(async (sendingInboxId: string) => ({
+          outcome: sendingInboxId === first ? "halted" : "healthy",
+          sendingInboxId,
+        })),
+    };
+
+    await expect(evaluateMailboxHealthBatch(port, now, 2)).resolves.toEqual([
+      { outcome: "halted", sendingInboxId: first },
+      { outcome: "healthy", sendingInboxId: second },
+    ]);
+    expect(port.listMailboxHealthEvaluationCandidates).toHaveBeenCalledWith(2);
+    expect(port.evaluateMailboxHealth.mock.calls).toEqual([
+      [first, now],
+      [second, now],
+    ]);
+  });
+
+  it("refuses an unsafe health-evaluation batch before reading candidates", async () => {
+    const port = {
+      listMailboxHealthEvaluationCandidates: vi.fn(),
+      evaluateMailboxHealth: vi.fn(),
+    };
+    await expect(
+      evaluateMailboxHealthBatch(port, new Date(), 201),
+    ).resolves.toEqual([]);
+    expect(port.listMailboxHealthEvaluationCandidates).not.toHaveBeenCalled();
   });
 });

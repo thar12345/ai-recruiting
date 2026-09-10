@@ -64,6 +64,7 @@ export type ResumeMailboxSendsResult =
       outcome: "resume_requested";
       sendingInboxId: string;
       transitionId: string | null;
+      resumeTransitionCount: number;
       waitingCandidateCount: number;
     }>
   | Readonly<{ outcome: "not_halted" | "not_found" | "unavailable" }>;
@@ -261,10 +262,14 @@ export function parseResumeMailboxSendsResult(
       "outcome",
       "sendingInboxId",
       "transitionId",
+      "resumeTransitionCount",
       "waitingCandidateCount",
     ]) &&
     uuid(item.sendingInboxId) &&
     (item.transitionId === null || uuid(item.transitionId)) &&
+    typeof item.resumeTransitionCount === "number" &&
+    Number.isSafeInteger(item.resumeTransitionCount) &&
+    item.resumeTransitionCount >= 0 &&
     typeof item.waitingCandidateCount === "number" &&
     Number.isSafeInteger(item.waitingCandidateCount) &&
     item.waitingCandidateCount >= 0
@@ -272,6 +277,7 @@ export function parseResumeMailboxSendsResult(
         outcome: "resume_requested" as const,
         sendingInboxId: item.sendingInboxId,
         transitionId: item.transitionId as string | null,
+        resumeTransitionCount: item.resumeTransitionCount,
         waitingCandidateCount: item.waitingCandidateCount,
       })
     : null;

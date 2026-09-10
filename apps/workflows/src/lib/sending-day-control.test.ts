@@ -60,232 +60,238 @@ describe("SND-07 provider composition", () => {
     expect(fetchApi).not.toHaveBeenCalled();
   });
 
-  it("recovers an exact pause settlement without a second provider call", async () => {
-    const now = new Date("2026-09-09T16:00:00.000Z");
-    const intent = {
-      requestId: id(4),
-      providerCampaignId: id(1),
-      campaignId: id(5),
-      roleId: id(6),
-      companyId: id(7),
-      sendingInboxId: id(8),
-      providerConnectionId: id(9),
-      controlOrdinal: 1,
-      desiredGeneration: 2,
-      subject: {
-        kind: "provider_campaign_transition" as const,
-        id: id(2),
-        transitionKind: "pause" as const,
-      },
-      operation: "pause" as const,
-      requestHash: "a".repeat(64),
-    };
-    const fence = {
-      ownerToken: id(10),
-      ownerGeneration: 1,
-      effectToken: id(11),
-      effectGeneration: 1,
-      acquiredAt: now.valueOf() - 1_000,
-      expiresAt: now.valueOf() + 60_000,
-    };
-    const readSettlement = vi.fn(async () => ({
-      outcome: "settled" as const,
-      receipt: {
-        intent,
-        fence,
-        observation: {
-          resolution: "confirmed" as const,
-          externalId: id(12),
-          reason: "readback" as const,
-        },
-        projection: "current" as const,
-      },
-    }));
-    const store = {
-      loadSendingDayCommand: vi.fn(async () => ({
-        outcome: "ready" as const,
+  it.each(["pause", "halt"] as const)(
+    "recovers an exact %s settlement without a second provider call",
+    async (transitionKind) => {
+      const now = new Date("2026-09-09T16:00:00.000Z");
+      const intent = {
+        requestId: id(4),
         providerCampaignId: id(1),
-        transitionId: id(2),
-        transitionKind: "pause" as const,
-      })),
-      readSendingDayControlSettlement: readSettlement,
-    } as unknown as SendingDayAuthorizationDatabaseStore;
-    const pauseCampaign = vi.fn();
-    const runner = createProviderCampaignControlRunner({
-      store,
-      provider: {
-        pauseCampaign,
-        updateCampaignSequence: vi.fn(),
-        configureCampaignDay: vi.fn(),
-        activateCampaign: vi.fn(),
-        readCampaign: vi.fn(),
-      } as never,
-      sanitizer,
-      now: () => now,
-    });
-
-    await expect(
-      runner.execute({
-        attempt: 1,
-        command: "pause",
-        envelope: {
-          candidacyId: null,
-          causationId: null,
-          companyId: id(7),
-          correlationId: id(3),
-          outboxEventId: id(13),
-          recordId: id(2),
-          roleId: id(6),
-          schemaVersion: 1,
-        },
-        priorUnknownSettlement: { intent, fence },
-        transitionKind: "pause",
-      }),
-    ).resolves.toMatchObject({ command: "pause", outcome: "complete" });
-    expect(readSettlement).toHaveBeenCalledOnce();
-    expect(pauseCampaign).not.toHaveBeenCalled();
-  });
-
-  it("does not confirm pause from a different paused provider campaign", async () => {
-    const now = new Date("2026-09-09T16:00:00.000Z");
-    const intent = {
-      requestId: id(4),
-      providerCampaignId: id(1),
-      campaignId: id(5),
-      roleId: id(6),
-      companyId: id(7),
-      sendingInboxId: id(8),
-      providerConnectionId: id(9),
-      controlOrdinal: 1,
-      desiredGeneration: 2,
-      subject: {
-        kind: "provider_campaign_transition" as const,
-        id: id(2),
-        transitionKind: "pause" as const,
-      },
-      operation: "pause" as const,
-      requestHash: "a".repeat(64),
-    };
-    const fence = {
-      ownerToken: id(10),
-      ownerGeneration: 1,
-      effectToken: id(11),
-      effectGeneration: 1,
-      acquiredAt: now.valueOf() - 1_000,
-      expiresAt: now.valueOf() + 60_000,
-    };
-    const request = {
-      providerCampaignId: id(1),
-      requestOutboxId: id(13),
-      caller: "pause" as const,
-      correlationId: id(3),
-    };
-    const settleSendingDayControl = vi.fn(async (input) => ({
-      outcome: "settled" as const,
-      receipt: {
-        intent: input.intent,
-        fence: input.fence,
-        observation: input.observation,
-        projection: "evidence_only" as const,
-      },
-    }));
-    const store = {
-      loadSendingDayCommand: vi.fn(async () => ({
-        outcome: "ready" as const,
-        providerCampaignId: id(1),
-        transitionId: id(2),
-        transitionKind: "pause" as const,
-      })),
-      loadPauseSendingDayControl: vi.fn(async () => ({
-        outcome: "control" as const,
-        request,
-        intent,
-        source: {
-          externalId: id(20),
-          mailboxEmail: "sender@example.com",
-        },
-        safety: null,
-      })),
-      claimSendingDayControl: vi.fn(async () => ({
-        outcome: "claimed" as const,
-        intent,
-        fence,
-        mode: "perform" as const,
-      })),
-      recheckSendingDayControl: vi.fn(async () => ({
-        outcome: "ready" as const,
-        intent,
-        fence,
-        checkedAt: now.valueOf(),
-        validUntil: now.valueOf() + 30_000,
-        headOrdinal: 1,
+        campaignId: id(5),
+        roleId: id(6),
+        companyId: id(7),
+        sendingInboxId: id(8),
+        providerConnectionId: id(9),
+        controlOrdinal: 1,
         desiredGeneration: 2,
-        predecessorUnresolved: false,
-        dayControl: null,
-        configurationWindow: null,
-      })),
-      settleSendingDayControl,
-      readSendingDayControlSettlement: vi.fn(async () => ({
-        outcome: "unavailable" as const,
-      })),
-    } as unknown as SendingDayAuthorizationDatabaseStore;
-    const runner = createProviderCampaignControlRunner({
-      store,
-      provider: {
-        pauseCampaign: vi.fn(async () => {
-          throw new Error("provider response lost");
-        }),
-        updateCampaignSequence: vi.fn(),
-        configureCampaignDay: vi.fn(),
-        activateCampaign: vi.fn(),
-        readCampaign: vi.fn(async () => ({
-          outcome: "accepted" as const,
-          value: {
-            id: id(21),
-            name: `provena:${intent.campaignId}:${intent.sendingInboxId}`,
-            status: "paused" as const,
-            rawStatus: 2,
-            mailboxEmails: ["sender@example.com"],
-            dailyLimit: null,
-            dailyMaxLeads: null,
-            day: null,
-            stopOnReply: null,
-            openTracking: null,
-            linkTracking: null,
-            unsubscribeHeader: null,
-            sequences: null,
-          },
-        })),
-      } as never,
-      sanitizer,
-      now: () => now,
-    });
-
-    await expect(
-      runner.execute({
-        attempt: 1,
-        command: "pause",
-        envelope: {
-          candidacyId: null,
-          causationId: null,
-          companyId: id(7),
-          correlationId: id(3),
-          outboxEventId: id(13),
-          recordId: id(2),
-          roleId: id(6),
-          schemaVersion: 1,
+        subject: {
+          kind: "provider_campaign_transition" as const,
+          id: id(2),
+          transitionKind,
         },
-        priorUnknownSettlement: null,
-        transitionKind: "pause",
-      }),
-    ).resolves.toMatchObject({ command: "pause", outcome: "retry" });
-    expect(settleSendingDayControl).toHaveBeenCalledWith(
-      expect.objectContaining({
-        observation: expect.objectContaining({
-          resolution: "ambiguous",
-          reason: "readback_unknown",
+        operation: "pause" as const,
+        requestHash: "a".repeat(64),
+      };
+      const fence = {
+        ownerToken: id(10),
+        ownerGeneration: 1,
+        effectToken: id(11),
+        effectGeneration: 1,
+        acquiredAt: now.valueOf() - 1_000,
+        expiresAt: now.valueOf() + 60_000,
+      };
+      const readSettlement = vi.fn(async () => ({
+        outcome: "settled" as const,
+        receipt: {
+          intent,
+          fence,
+          observation: {
+            resolution: "confirmed" as const,
+            externalId: id(12),
+            reason: "readback" as const,
+          },
+          projection: "current" as const,
+        },
+      }));
+      const store = {
+        loadSendingDayCommand: vi.fn(async () => ({
+          outcome: "ready" as const,
+          providerCampaignId: id(1),
+          transitionId: id(2),
+          transitionKind,
+        })),
+        readSendingDayControlSettlement: readSettlement,
+      } as unknown as SendingDayAuthorizationDatabaseStore;
+      const pauseCampaign = vi.fn();
+      const runner = createProviderCampaignControlRunner({
+        store,
+        provider: {
+          pauseCampaign,
+          updateCampaignSequence: vi.fn(),
+          configureCampaignDay: vi.fn(),
+          activateCampaign: vi.fn(),
+          readCampaign: vi.fn(),
+        } as never,
+        sanitizer,
+        now: () => now,
+      });
+
+      await expect(
+        runner.execute({
+          attempt: 1,
+          command: "pause",
+          envelope: {
+            candidacyId: null,
+            causationId: null,
+            companyId: id(7),
+            correlationId: id(3),
+            outboxEventId: id(13),
+            recordId: id(2),
+            roleId: id(6),
+            schemaVersion: 1,
+          },
+          priorUnknownSettlement: { intent, fence },
+          transitionKind,
         }),
-      }),
-    );
-  });
+      ).resolves.toMatchObject({ command: "pause", outcome: "complete" });
+      expect(readSettlement).toHaveBeenCalledOnce();
+      expect(pauseCampaign).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["pause", "halt"] as const)(
+    "does not confirm %s from a different paused provider campaign",
+    async (transitionKind) => {
+      const now = new Date("2026-09-09T16:00:00.000Z");
+      const intent = {
+        requestId: id(4),
+        providerCampaignId: id(1),
+        campaignId: id(5),
+        roleId: id(6),
+        companyId: id(7),
+        sendingInboxId: id(8),
+        providerConnectionId: id(9),
+        controlOrdinal: 1,
+        desiredGeneration: 2,
+        subject: {
+          kind: "provider_campaign_transition" as const,
+          id: id(2),
+          transitionKind,
+        },
+        operation: "pause" as const,
+        requestHash: "a".repeat(64),
+      };
+      const fence = {
+        ownerToken: id(10),
+        ownerGeneration: 1,
+        effectToken: id(11),
+        effectGeneration: 1,
+        acquiredAt: now.valueOf() - 1_000,
+        expiresAt: now.valueOf() + 60_000,
+      };
+      const request = {
+        providerCampaignId: id(1),
+        requestOutboxId: id(13),
+        caller: transitionKind,
+        correlationId: id(3),
+      };
+      const settleSendingDayControl = vi.fn(async (input) => ({
+        outcome: "settled" as const,
+        receipt: {
+          intent: input.intent,
+          fence: input.fence,
+          observation: input.observation,
+          projection: "evidence_only" as const,
+        },
+      }));
+      const store = {
+        loadSendingDayCommand: vi.fn(async () => ({
+          outcome: "ready" as const,
+          providerCampaignId: id(1),
+          transitionId: id(2),
+          transitionKind,
+        })),
+        loadPauseSendingDayControl: vi.fn(async () => ({
+          outcome: "control" as const,
+          request,
+          intent,
+          source: {
+            externalId: id(20),
+            mailboxEmail: "sender@example.com",
+          },
+          safety: null,
+        })),
+        claimSendingDayControl: vi.fn(async () => ({
+          outcome: "claimed" as const,
+          intent,
+          fence,
+          mode: "perform" as const,
+        })),
+        recheckSendingDayControl: vi.fn(async () => ({
+          outcome: "ready" as const,
+          intent,
+          fence,
+          checkedAt: now.valueOf(),
+          validUntil: now.valueOf() + 30_000,
+          headOrdinal: 1,
+          desiredGeneration: 2,
+          predecessorUnresolved: false,
+          dayControl: null,
+          configurationWindow: null,
+        })),
+        settleSendingDayControl,
+        readSendingDayControlSettlement: vi.fn(async () => ({
+          outcome: "unavailable" as const,
+        })),
+      } as unknown as SendingDayAuthorizationDatabaseStore;
+      const runner = createProviderCampaignControlRunner({
+        store,
+        provider: {
+          pauseCampaign: vi.fn(async () => {
+            throw new Error("provider response lost");
+          }),
+          updateCampaignSequence: vi.fn(),
+          configureCampaignDay: vi.fn(),
+          activateCampaign: vi.fn(),
+          readCampaign: vi.fn(async () => ({
+            outcome: "accepted" as const,
+            value: {
+              id: id(21),
+              name: `provena:${intent.campaignId}:${intent.sendingInboxId}`,
+              status: "paused" as const,
+              rawStatus: 2,
+              mailboxEmails: ["sender@example.com"],
+              dailyLimit: null,
+              dailyMaxLeads: null,
+              day: null,
+              stopOnReply: null,
+              openTracking: null,
+              linkTracking: null,
+              unsubscribeHeader: null,
+              sequences: null,
+            },
+          })),
+        } as never,
+        sanitizer,
+        now: () => now,
+      });
+
+      await expect(
+        runner.execute({
+          attempt: 1,
+          command: "pause",
+          envelope: {
+            candidacyId: null,
+            causationId: null,
+            companyId: id(7),
+            correlationId: id(3),
+            outboxEventId: id(13),
+            recordId: id(2),
+            roleId: id(6),
+            schemaVersion: 1,
+          },
+          priorUnknownSettlement: null,
+          transitionKind,
+        }),
+      ).resolves.toMatchObject({ command: "pause", outcome: "retry" });
+      expect(settleSendingDayControl).toHaveBeenCalledWith(
+        expect.objectContaining({
+          observation: expect.objectContaining({
+            resolution: "ambiguous",
+            reason: "readback_unknown",
+          }),
+        }),
+      );
+    },
+  );
 });

@@ -591,11 +591,14 @@ export {
 } from "./sending-connection.ts";
 export {
   loadMailboxSendingBlock,
+  evaluateMailboxHealthBatch,
   parseMailboxSendingBlock,
   type MailboxRateWindow,
   type MailboxSendingBlock,
   type MailboxSendingHealth,
   type MailboxSendingHealthPort,
+  type MailboxHealthEvaluationOutcome,
+  type MailboxHealthEvaluationPort,
   type MailboxToday,
 } from "./sending-mailbox-health.ts";
 export {

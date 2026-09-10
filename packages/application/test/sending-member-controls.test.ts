@@ -83,6 +83,7 @@ describe("protected Stop enrollment contract", () => {
         outcome: "resume_requested",
         sendingInboxId: id(8),
         transitionId: null,
+        resumeTransitionCount: 0,
         waitingCandidateCount: 4,
       }),
     ).toMatchObject({ outcome: "resume_requested", transitionId: null });
@@ -91,6 +92,7 @@ describe("protected Stop enrollment contract", () => {
         outcome: "resume_requested",
         sendingInboxId: id(8),
         transitionId: null,
+        resumeTransitionCount: 0,
         waitingCandidateCount: -1,
       }),
     ).toBeNull();

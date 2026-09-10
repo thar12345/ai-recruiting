@@ -52,6 +52,7 @@ import type {
   SendingFactStore,
   SendingConnectionPort,
   MailboxSendingHealthPort,
+  MailboxHealthEvaluationPort,
   SendingHistoryCursorStore,
   SendingMailHistoryStore,
   SendingProviderStateRecoveryStore,
@@ -130,7 +131,10 @@ import {
 } from "./company-suppression-repository.ts";
 import { createOutreachSendingRepository } from "./outreach-sending-repository.ts";
 import { createSendingConnectionRepository } from "./sending-connection-repository.ts";
-import { createMailboxSendingHealthRepository } from "./sending-mailbox-health-repository.ts";
+import {
+  createMailboxSendingHealthRepository,
+  createMailboxHealthEvaluationRepository,
+} from "./sending-mailbox-health-repository.ts";
 import { createRoleDashboardRepository } from "./role-dashboard-repository.ts";
 import { createRoleBrainRepository } from "./role-brain-repository.ts";
 import { createRoleBrainDiffRepository } from "./role-brain-diff-repository.ts";
@@ -259,6 +263,7 @@ export interface Database
     OperatorAlertPort,
     SendingConnectionPort,
     MailboxSendingHealthPort,
+    MailboxHealthEvaluationPort,
     OutboxDispatchPort,
     ProviderEffectStore,
     ProvisioningDatabaseStore,
@@ -520,6 +525,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const mailboxSendingHealth = createMailboxSendingHealthRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const mailboxHealthEvaluation = createMailboxHealthEvaluationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2095,6 +2104,19 @@ export function createDatabase(
         MailboxSendingHealthPort["loadMailboxSendingBlock"]
       >
     ) => mailboxSendingHealth.loadMailboxSendingBlock(...arguments_),
+    listMailboxHealthEvaluationCandidates: async (
+      ...arguments_: Parameters<
+        MailboxHealthEvaluationPort["listMailboxHealthEvaluationCandidates"]
+      >
+    ) =>
+      mailboxHealthEvaluation.listMailboxHealthEvaluationCandidates(
+        ...arguments_,
+      ),
+    evaluateMailboxHealth: async (
+      ...arguments_: Parameters<
+        MailboxHealthEvaluationPort["evaluateMailboxHealth"]
+      >
+    ) => mailboxHealthEvaluation.evaluateMailboxHealth(...arguments_),
     loadRoleActivity: async (
       ...arguments_: Parameters<RoleDashboardPort["loadRoleActivity"]>
     ) => {

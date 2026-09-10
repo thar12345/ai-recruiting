@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMailboxSendingHealthRepository } from "../src/sending-mailbox-health-repository.js";
+import {
+  createMailboxHealthEvaluationRepository,
+  createMailboxSendingHealthRepository,
+} from "../src/sending-mailbox-health-repository.js";
 
 const actor = {
   actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -30,5 +33,61 @@ describe("mailbox sending health repository", () => {
       ).loadMailboxSendingBlock({ ...actor, actorMemberId: "bad" }, roleId),
     ).rejects.toThrow("unavailable");
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("mailbox health evaluation repository", () => {
+  const inboxId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  it("lists bounded worker candidates and parses a controlled outcome", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([{ sendingInboxId: inboxId }])
+      .mockResolvedValueOnce([
+        { value: { outcome: "halted", sendingInboxId: inboxId } },
+      ]);
+    const repository = createMailboxHealthEvaluationRepository(
+      execute,
+      () => new Error("unavailable"),
+    );
+
+    await expect(
+      repository.listMailboxHealthEvaluationCandidates(100),
+    ).resolves.toEqual([inboxId]);
+    await expect(
+      repository.evaluateMailboxHealth(
+        inboxId,
+        new Date("2026-09-10T12:00:00Z"),
+      ),
+    ).resolves.toEqual({ outcome: "halted", sendingInboxId: inboxId });
+    expect(execute.mock.calls[0]?.[0]?.join("?")).toContain(
+      "private.list_mailboxes_for_health_evaluation(",
+    );
+    expect(execute.mock.calls[1]?.[0]?.join("?")).toContain(
+      "private.evaluate_mailbox_health(",
+    );
+  });
+
+  it("fails closed for unsafe limits, identifiers, dates, and unknown outcomes", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValue([
+        { value: { outcome: "invented", sendingInboxId: inboxId } },
+      ]);
+    const repository = createMailboxHealthEvaluationRepository(
+      execute,
+      () => new Error("unavailable"),
+    );
+    await expect(
+      repository.listMailboxHealthEvaluationCandidates(0),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      repository.evaluateMailboxHealth("bad", new Date()),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      repository.evaluateMailboxHealth(inboxId, new Date("invalid")),
+    ).rejects.toThrow("unavailable");
+    await expect(
+      repository.evaluateMailboxHealth(inboxId, new Date()),
+    ).rejects.toThrow("unavailable");
   });
 });

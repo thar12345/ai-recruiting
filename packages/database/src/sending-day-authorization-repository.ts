@@ -20,7 +20,7 @@ export type SendingDayAuthorizationQueryExecutor = (
 export type PauseSendingDayControlRequest = Readonly<{
   providerCampaignId: string;
   requestOutboxId: string;
-  caller: "pause";
+  caller: "pause" | "halt";
   correlationId: string;
 }>;
 
@@ -63,6 +63,7 @@ export interface SendingDayAuthorizationDatabaseStore {
             | "launch"
             | "join"
             | "pause"
+            | "halt"
             | "resume"
             | "resume_sends"
             | "authorize_day";
@@ -432,6 +433,7 @@ export function createSendingDayAuthorizationRepository(
           "launch",
           "join",
           "pause",
+          "halt",
           "resume",
           "resume_sends",
           "authorize_day",

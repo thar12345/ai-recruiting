@@ -62,6 +62,42 @@ export interface MailboxSendingHealthPort {
   ): Promise<unknown>;
 }
 
+export type MailboxHealthEvaluationOutcome = Readonly<{
+  outcome:
+    | "already_halted"
+    | "evidence_unavailable"
+    | "halted"
+    | "healthy"
+    | "not_found"
+    | "provider_campaign_unavailable";
+  sendingInboxId: string;
+}>;
+
+export interface MailboxHealthEvaluationPort {
+  listMailboxHealthEvaluationCandidates(
+    limit: number,
+  ): Promise<readonly string[]>;
+  evaluateMailboxHealth(
+    sendingInboxId: string,
+    now: Date,
+  ): Promise<MailboxHealthEvaluationOutcome>;
+}
+
+export async function evaluateMailboxHealthBatch(
+  port: MailboxHealthEvaluationPort,
+  now: Date,
+  limit = 100,
+): Promise<readonly MailboxHealthEvaluationOutcome[]> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) return [];
+  const ids = await port.listMailboxHealthEvaluationCandidates(limit);
+  const outcomes: MailboxHealthEvaluationOutcome[] = [];
+  for (const sendingInboxId of ids) {
+    if (!uuid.test(sendingInboxId)) continue;
+    outcomes.push(await port.evaluateMailboxHealth(sendingInboxId, now));
+  }
+  return Object.freeze(outcomes);
+}
+
 const uuid =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const day = /^\d{4}-\d{2}-\d{2}$/u;

@@ -27,6 +27,9 @@ const facet = {
     {
       membershipId: id(10),
       baseStatus: "enrolled",
+      campaignPaused: false,
+      candidateFirstName: "Casey",
+      anyMailboxReleasable: true,
       summary: { baseStatus: "enrolled", bucket: "in_sequence" },
       enrollment: {
         enrollmentId: id(20),
@@ -36,6 +39,12 @@ const facet = {
         mailboxEmail: "sender@example.com",
         senderFirstName: "Sam",
         senderLastName: "Sender",
+        candidateFirstName: "Casey",
+        campaignPaused: false,
+        mailboxReleasable: true,
+        stepPosition: 2,
+        stepCount: 3,
+        repliedOnOtherRoleTitle: "Platform Engineer",
         reassignedFromEnrollmentId: id(19),
         successorEnrollmentId: null,
         activeHolds: [
@@ -52,6 +61,8 @@ const facet = {
           state: "ambiguous",
           failureCode: null,
           createdAt: "2026-09-10T11:00:00.000Z",
+          settledAt: null,
+          actorDisplayName: "Taylor",
         },
         pendingAttribution: true,
         identityConflict: false,
