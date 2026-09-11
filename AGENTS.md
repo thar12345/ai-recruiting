@@ -638,7 +638,19 @@ and late-completion paths converge without changing a newer pointer. Production
 composition selects the reviewed OpenAI Strategy generator and agent ports
 independently only when that capability's exact-`1`, default-off gate and the
 shared workflows-only key are both present; every other branch injects the same
-unavailable port. The latest prompt rows are seeded inactive. Generation prompt
+unavailable port. The latest prompt rows are seeded inactive. A5-16 adds
+generation prompt v8 and agent prompt v4, seeded inactive from the exact V7 and
+V3 bytes with unchanged Filters V2 schemas and the existing V2 contract pair.
+Because a Run reads only the head of a pool, v8 treats a covered location rule
+as a boundary every route obeys (a relocation route stays separately bounded),
+anchors individual-contributor routes on the current title, turns founder,
+executive and management anti-patterns into linked hard exclusions and gives
+seniority searchable proxies; v4 carries the same boundary into proposals. When
+the Role Brain pinned by the current version covers a location rule but a
+Filters route has no positive person-location boundary, the workspace shows a
+visible `strategy_location_rule_uncovered` warning from an active-Member
+coverage read; generation records the same warning and never rejects on it.
+Generation prompt
 v6 asks for broad occupational alternatives, conventional title equivalents
 grounded in Brain concepts, and an explicit inventory of Role Brain search
 signals so schema-expressible routes are not dropped merely to minimize the
@@ -693,6 +705,26 @@ as-of date, API/mapping/policy versions and cost ceilings, then commits the Run,
 job, IDs-only outbox intent, idempotency and audit together. The page reads the
 persisted Run summary and refreshes active state. Repeat Runs remain gated by
 the exact accepted-review contract exposed by the live review UI.
+
+New Run requests sort by `metadata.updated_at` descending with provider identity
+as the tiebreak, so a Run reads recently updated profiles first; the closed
+transport schema and `private.sourcing_request_v1_is_valid` also keep the
+historical identity-only order valid for frozen requests. The provider's
+acceptance of that sort is not yet proven by a canary. An active Member can
+explicitly estimate the pool size of the exact current Strategy version from the
+Strategy execution panel or the Run panel. The web server sends identifiers to
+the authenticated `POST /api/internal/strategy-pool-probe` workflows route,
+which compiles the version and runs at most one closed `limit: 1` Search:
+`private.admit_strategy_pool_probe` reuses a fresh 24-hour total for the same
+request hash or takes the shared Search permit and token gate with fresh account
+proof and no billing stop, committing an `app.strategy_pool_probes` row and a
+`strategy_probe` attempt (one row, 30 milli-credits) before HTTP;
+`private.settle_strategy_pool_probe` keeps only `total_count` and usage for that
+exact fence. Expired calling fences become unknown liability. The panel warns
+above 50,000 and below 50. The adapter is selected only with workflows-only
+`A4_STRATEGY_POOL_PROBE_ENABLED=1` plus the Crust key, independently of
+`A5_SOURCING_SEARCH_ENABLED`; it is default-off, changes no Strategy and starts
+no Run, and no probe has been executed against the provider.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
@@ -1015,6 +1047,8 @@ independent exact-`1` gate per gated capability plus the shared key, and their
 inactive prompts still block new intent, so checked default composition makes
 no A4 or A5 call. The only other checked provider network paths are
 the globally default-off no-order Instantly verification/simulation route,
+the default-off one-row Strategy pool-size probe route behind
+`A4_STRATEGY_POOL_PROBE_ENABLED=1` and the Crust key,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
 lead Stop/Resume controls, and the member-enrichment Crust

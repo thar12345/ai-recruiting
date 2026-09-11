@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   loadCompatibility: vi.fn(),
   loadConfig: vi.fn(),
+  loadCoverage: vi.fn(),
   loadReadiness: vi.fn(),
   plan: vi.fn(),
   redirect: vi.fn(),
@@ -67,6 +68,7 @@ const database = Object.freeze({
   close: mocks.close,
   loadCompatibilityReviewBase: mocks.loadCompatibility,
   loadStrategyExecutionReadiness: mocks.loadReadiness,
+  loadStrategyLocationRuleCoverage: mocks.loadCoverage,
 });
 
 describe("loadStrategyExecutionPanelData", () => {
@@ -80,6 +82,11 @@ describe("loadStrategyExecutionPanelData", () => {
     });
     mocks.loadConfig.mockReset().mockReturnValue({
       databaseUrl: "postgresql://test-only",
+    });
+    mocks.loadCoverage.mockReset().mockResolvedValue({
+      locationRuleCovered: true,
+      outcome: "loaded",
+      strategyVersionId: ids.version,
     });
     mocks.loadReadiness.mockReset().mockResolvedValue({
       compiled: Object.freeze({}),
@@ -100,6 +107,10 @@ describe("loadStrategyExecutionPanelData", () => {
   it("projects the assessed exact version without exposing compiled provider input", async () => {
     await expect(loadStrategyExecutionPanelData(ids.role)).resolves.toEqual({
       compatibility: { outcome: "not_required" },
+      locationRuleCoverage: {
+        locationRuleCovered: true,
+        strategyVersionId: ids.version,
+      },
       readiness: {
         exactVersionId: ids.version,
         expectedMissingCandidateEvidence: [],
@@ -113,7 +124,28 @@ describe("loadStrategyExecutionPanelData", () => {
       actorMemberId: ids.actorMember,
       roleId: ids.role,
     });
+    expect(mocks.loadCoverage).toHaveBeenCalledWith({
+      actorAuthUserId: ids.actorAuth,
+      actorMemberId: ids.actorMember,
+      roleId: ids.role,
+    });
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps readiness visible when the independent coverage read fails", async () => {
+    mocks.loadCoverage.mockRejectedValueOnce(new Error("private query"));
+
+    await expect(loadStrategyExecutionPanelData(ids.role)).resolves.toEqual(
+      expect.objectContaining({
+        locationRuleCoverage: null,
+        readiness: expect.objectContaining({ outcome: "supported" }),
+        status: "ready",
+      }),
+    );
+    mocks.loadCoverage.mockResolvedValueOnce({ outcome: "forbidden" });
+    await expect(loadStrategyExecutionPanelData(ids.role)).resolves.toEqual(
+      expect.objectContaining({ locationRuleCoverage: null, status: "ready" }),
+    );
   });
 
   it("plans and renders a visible V1 to V2 repair from the server-loaded base", async () => {
@@ -182,6 +214,7 @@ describe("loadStrategyExecutionPanelData", () => {
 
     expect(mocks.close).toHaveBeenCalledBefore(mocks.redirect);
     expect(mocks.loadCompatibility).not.toHaveBeenCalled();
+    expect(mocks.loadCoverage).not.toHaveBeenCalled();
   });
 
   it("degrades readiness failures without taking down the Strategy workspace", async () => {

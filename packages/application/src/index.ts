@@ -1728,5 +1728,21 @@ export {
   type StrategyAutocompletePort,
   type StrategyIndexedPreflightStore,
 } from "./strategy-indexed-preflight.ts";
+export {
+  buildStrategyPoolProbeRequest,
+  estimateStrategyPoolSize,
+  parseStrategyPoolProbeAdmission,
+  parseStrategyPoolProbeBasis,
+  parseStrategyPoolProbeSettlement,
+  unavailableStrategyPoolProbe,
+  type AdmitStrategyPoolProbeCommand,
+  type StrategyPoolProbePort,
+  type StrategyPoolProbeStore,
+} from "./strategy-pool-probe.ts";
+export {
+  parseStrategyLocationRuleCoverage,
+  type StrategyLocationRuleCoverage,
+  type StrategyLocationRuleCoverageStore,
+} from "./strategy-retrieval-boundary.ts";
 
 export { parseCandidateImportSelectedProfile } from "./candidate-import.ts";

@@ -26,6 +26,9 @@ vi.mock("@/features/roles/sourcing-run/sourcing-run-actions", () => ({
   requestSourcingRunAction: mocks.request,
   retrySourcingRunMissingAction: mocks.retryMissing,
 }));
+vi.mock("@/features/roles/strategy/strategy-pool-probe-actions", () => ({
+  estimateStrategyPoolSizeAction: vi.fn(),
+}));
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -243,6 +246,23 @@ describe("SourcingRunPanel", () => {
       screen.getByRole("dialog", { name: "Request this sourcing run?" }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Request run" })).toBeEnabled();
+  });
+
+  it("offers an identifier-only pool-size estimate for the exact approved Strategy", () => {
+    renderPanel();
+
+    const estimate = screen.getByRole("button", {
+      name: "Estimate pool size",
+    });
+    const form = estimate.closest("form");
+    expect(
+      Array.from(form?.querySelectorAll("input") ?? [], (input) => input.name)
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(["roleId", "strategyVersionId"]);
+    expect(form?.querySelector('[name="strategyVersionId"]')).toHaveValue(
+      exactStrategy.strategyVersionId,
+    );
   });
 
   it("keeps request disabled when the execution policy is unavailable", () => {
