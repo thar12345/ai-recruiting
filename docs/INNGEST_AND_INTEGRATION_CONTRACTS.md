@@ -173,6 +173,29 @@ feedback citations, a complete compiler-ready after-state, actual changed
 blocks, and required firm-constraint acknowledgement warnings. Accept/reject
 remains synchronous protected PostgreSQL work and neither action starts a Run.
 
+A5-19 employer facts run inside `execute-sourcing-run-v1` only when
+`A5_EMPLOYER_FACTS_ENABLED=1` and `CRUSTDATA_API_KEY` select the Crust
+adapter; otherwise the function registers no employer-facts step. After
+evaluation fan-out and reconciliation, `register-employer-fact-requests`
+records the Run's ranked employers (at most 200, 30-day cache as
+`skipped_cached`), then each `resolve-employer-facts-{n}` step admits exactly
+one fenced company call: a Company Search for at most fifteen exact provider
+company IDs, then at most fifteen single-company Company Enrich calls for
+top-ranked employers still missing funding or acquisition facts. Admission
+commits `calling` before HTTP on the shared `company` endpoint permit and Crust
+token gate, reserves against the Run's pinned 36,000 milli-credit ceiling, and
+turns an expired possible dispatch into terminal `unknown`; transport retries
+never re-dispatch. Waits use `wait-employer-facts-{n}` sleeps between steps.
+Only counts and closed codes cross step boundaries.
+
+`ingest-company-events-v1` is a weekly cron (`41 6 * * 1`, concurrency one,
+three retries). It is inert unless `A5_COMPANY_EVENTS_FEED_ENABLED=1` and an
+HTTPS `A5_COMPANY_EVENTS_FEED_URL` are configured. One step performs a bounded
+GET (2 MiB, 30 seconds, no redirects or credentials), skips invalid rows,
+and inserts attributed layoffs.fyi rows in idempotent 500-row chunks through
+worker-only `private.ingest_company_events`; the CSV never crosses a step
+boundary. No test or checked default performs a network read.
+
 `provena/role-sending.setup.requested.v1` and
 `provena/role-sending.mailbox.requested.v1` are consumed with eight retries and
 four-total/one-per-Role concurrency. The provisioner loads the order intent

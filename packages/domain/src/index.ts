@@ -854,3 +854,4 @@ export {
   type SequenceCompletionPlan,
   type SequenceCompletionRefusalReason,
 } from "./sending/send-attribution.ts";
+export { parseCsvRecords, type CsvRecordsResult } from "./csv-records.ts";

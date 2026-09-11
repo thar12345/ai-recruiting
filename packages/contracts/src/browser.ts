@@ -198,3 +198,13 @@ export {
   type StrategySameEmploymentHardConstraintV3,
   type StrategyTextFieldV3,
 } from "./strategy.ts";
+export {
+  companyEventAttribution,
+  companyEventImportPolicyV1,
+  companyEventKinds,
+  companyEventSources,
+  type CompanyEventKind,
+  type CompanyEventSource,
+  type CompanyEventView,
+} from "./company-events.ts";
+export type { EmployerFactRequestCounts } from "./employer-facts.ts";
