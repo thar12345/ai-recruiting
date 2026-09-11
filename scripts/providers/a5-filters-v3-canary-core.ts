@@ -168,7 +168,8 @@ export async function a5FiltersV3CanaryPlan() {
   };
   return Object.freeze({
     ...packet,
-    caseId: "filters_v3_account_shapes" as const,
+    // The canary journal accepts lowercase letters and underscores only.
+    caseId: "strategy_filters_account_shapes" as const,
     cumulativeMilliCreditCeiling,
     estimatedMaximumMilliCredits: explain.length * 30 + probes.length * 30 + 90,
     maximumReturnedProfiles: 3 + probes.length + explain.length,

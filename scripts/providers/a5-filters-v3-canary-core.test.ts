@@ -82,6 +82,7 @@ test("the reviewed packet is deterministic and compiled by the production V3 com
   const first = await a5FiltersV3CanaryPlan();
   const second = await a5FiltersV3CanaryPlan();
   assert.equal(first.requestChecksum, second.requestChecksum);
+  assert.match(first.caseId, /^[a-z_]+$/u);
   assert.equal(first.explain.length, 13);
   assert.equal(first.probes.length, 2);
   assert.equal(first.sortSample.body.limit, 3);
