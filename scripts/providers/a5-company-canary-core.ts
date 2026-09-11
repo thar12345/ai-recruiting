@@ -146,6 +146,8 @@ function isOk(value: unknown): value is { ok: true; value: unknown } {
 
 const enumKeys = new Set([
   "acquisition_status",
+  "code",
+  "type",
   "funding_type",
   "investment_type",
   "last_round_type",
@@ -262,7 +264,47 @@ type AccountEndpoint = Readonly<{
   status: "enabled" | "disabled";
   effective_rate_limit_rpm: number | null;
   fields?: Readonly<{ enabled: string[]; disabled: string[] }>;
+  cost: Readonly<{
+    baseCredits: number | null;
+    premium: readonly Readonly<{ name: string; credits: number }>[];
+  }>;
 }>;
+
+/** Reported price only: base credits and named premium fields, filters and modes. */
+function endpointCost(entry: Record<string, unknown>): AccountEndpoint["cost"] {
+  const base = entry.base_credits;
+  const premium: { name: string; credits: number }[] = [];
+  for (const [list, key] of [
+    ["premium_fields", "field"],
+    ["premium_filters", "field"],
+    ["premium_modes", "mode"],
+  ] as const) {
+    const items = entry[list];
+    if (!Array.isArray(items)) continue;
+    for (const item of items.slice(0, 64)) {
+      const value = objectValue(item);
+      const name = value?.[key];
+      const credits = value?.credits;
+      if (
+        typeof name === "string" &&
+        /^[A-Za-z0-9_.]{1,128}$/u.test(name) &&
+        typeof credits === "number" &&
+        Number.isFinite(credits) &&
+        credits >= 0
+      )
+        premium.push({ name: `${list}:${name}`, credits });
+    }
+  }
+  return Object.freeze({
+    baseCredits:
+      typeof base === "number" && Number.isFinite(base) && base >= 0
+        ? base
+        : null,
+    premium: Object.freeze(
+      premium.sort((left, right) => left.name.localeCompare(right.name)),
+    ),
+  });
+}
 type Parsed<T> = { success: true; data: T } | { success: false };
 
 function objectValue(value: unknown): Record<string, unknown> | null {
@@ -327,6 +369,7 @@ const permissionsSchema = Object.freeze({
         path: entry.path,
         status: entry.status,
         effective_rate_limit_rpm: entry.effective_rate_limit_rpm,
+        cost: endpointCost(entry),
         ...(fields === null
           ? {}
           : {
@@ -451,6 +494,7 @@ export type A5CompanyAccountObservation = Readonly<{
     effectiveRateLimitRpm: number | null;
     fieldsEnabled: readonly string[] | null;
     fieldsDisabled: readonly string[] | null;
+    cost: AccountEndpoint["cost"];
   }>[];
   personSearch: Readonly<{
     status: "enabled" | "disabled" | "absent";
@@ -504,6 +548,7 @@ export async function observeA5CompanyAccount(
             fieldsDisabled: entry.fields
               ? Object.freeze([...entry.fields.disabled].sort())
               : null,
+            cost: entry.cost,
           }),
         ),
     ),
