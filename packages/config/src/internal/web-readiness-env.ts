@@ -43,7 +43,10 @@ const webReadinessSchema = z.object({
   NEXT_PUBLIC_SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
-  SENDING_RELEASE_ENABLED: z.literal("1").optional(),
+  SENDING_RELEASE_ENABLED: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.literal("1").optional(),
+  ),
   SENTRY_DSN: optionalStringSchema,
 });
 

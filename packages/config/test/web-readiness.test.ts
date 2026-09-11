@@ -76,6 +76,13 @@ describe("web readiness environment", () => {
       }).sendingReleaseEnabled,
     ).toBe(true);
 
+    expect(
+      parseWebReadinessEnv({
+        ...hostedWebEnv,
+        SENDING_RELEASE_ENABLED: "",
+      }).sendingReleaseEnabled,
+    ).toBe(false);
+
     for (const value of ["0", "true", "TRUE", " 1 "]) {
       expect(() =>
         parseWebReadinessEnv({
