@@ -336,8 +336,17 @@ type Candidate = Readonly<{
   country: string;
   title: string;
   description?: string;
+  headline?: string;
   previousTitles?: readonly string[];
+  region?: string;
 }>;
+function containsPhrase(actual: string, query: string): boolean {
+  const tokens = actual.toLowerCase().split(/\s+/u);
+  const words = query.toLowerCase().split(/\s+/u);
+  return tokens.some((_, index) =>
+    words.every((word, offset) => tokens[index + offset] === word),
+  );
+}
 type WireNode = ReturnType<
   typeof strategyCrustdataWireFilterSchema.parse
 >["conditions"][number];
@@ -349,6 +358,12 @@ function matches(node: WireNode, candidate: Candidate): boolean {
   }
   const values: Record<string, readonly string[]> = {
     "basic_profile.location.country": [candidate.country],
+    [strategyCrustdataMappingManifest.set.fields.person_region]: [
+      candidate.region ?? "",
+    ],
+    [strategyCrustdataMappingManifest.text.fields.headline]: [
+      candidate.headline ?? "",
+    ],
     "experience.employment_details.current.title": [candidate.title],
     "experience.employment_details.title": [
       candidate.title,
@@ -366,6 +381,8 @@ function matches(node: WireNode, candidate: Candidate): boolean {
       ? actual.some((value) => node.value.includes(value))
       : actual.every((value) => !node.value.includes(value));
   }
+  if (node.type === "(!)")
+    return actual.every((value) => !containsPhrase(value, node.value));
   if (node.type !== "(.)" && node.type !== "[.]")
     throw new Error("Unsupported cohort operator");
   const query = node.value.toLowerCase().split(/\s+/u);
@@ -690,5 +707,372 @@ describe("Strategy generation candidate recall", () => {
       },
     };
     expect(normalizeStrategyGenerationProviderOutput(sparse).ok).toBe(true);
+  });
+});
+
+function migrationPiece(file: string, tag: string): string {
+  const parts = readFileSync(
+    new URL(`../../../../supabase/migrations/${file}`, import.meta.url),
+    "utf8",
+  ).split(`$${tag}$`);
+  if (parts.length !== 3) throw new Error(`Missing migration piece ${tag}`);
+  return parts[1]!;
+}
+
+/** Rebuild the exact reviewed V8 bytes from their immutable predecessors. */
+function retrievalBoundaryPrompt(): string {
+  const v7 =
+    prompt
+      .replaceAll(
+        "Return one Strategy Generation Output V1 object in the supplied schema.",
+        "Return one Strategy Generation Output V2 contract object in the supplied schema.",
+      )
+      .replaceAll(
+        "Use schemaVersion 1 throughout.",
+        "Use schemaVersion 1 for the generation envelope, Criteria and grounding, and schemaVersion 2 for Filters.",
+      ) +
+    migrationPiece(
+      "20260908094853_seed_strategy_filters_v2_prompts.sql",
+      "v7_amendment",
+    );
+  let v8 = v7;
+  for (let index = 1; index <= 7; index += 1) {
+    const file = "20260911120000_seed_strategy_retrieval_boundary_prompts.sql";
+    const before = migrationPiece(file, `r${index}_old`);
+    expect(v8.split(before)).toHaveLength(2);
+    v8 = v8.replace(before, migrationPiece(file, `r${index}_new`));
+  }
+  return (
+    v8 +
+    migrationPiece(
+      "20260911120000_seed_strategy_retrieval_boundary_prompts.sql",
+      "v8_amendment",
+    )
+  );
+}
+
+function excludeTitle(
+  id: string,
+  field: "current_title" | "headline",
+  value: string,
+) {
+  return {
+    field,
+    id,
+    kind: "text" as const,
+    match: "phrase" as const,
+    polarity: "exclude" as const,
+    value,
+  };
+}
+
+const managementTitles = [
+  ["founder", "Founder"],
+  ["co_founder", "Co-Founder"],
+  ["ceo", "CEO"],
+  ["cto", "CTO"],
+  ["chief", "Chief"],
+  ["vp", "VP"],
+  ["director", "Director"],
+  ["head_of", "Head of"],
+] as const;
+
+const nycRegion = {
+  field: "person_region" as const,
+  id: "nyc_area",
+  kind: "set" as const,
+  polarity: "include" as const,
+  values: ["Connecticut", "New Jersey", "New York"],
+};
+
+const nycIndividualContributorFilters: StrategyFiltersV1 = {
+  schemaVersion: 1,
+  root: {
+    id: "ic_title_families",
+    kind: "any",
+    children: [
+      textLeaf("software_engineer", "current_title", "software engineer"),
+      textLeaf("software_developer", "current_title", "software developer"),
+      textLeaf("backend_engineer", "current_title", "backend engineer"),
+    ],
+  },
+  hardConstraints: [
+    nycRegion,
+    ...managementTitles.map(([id, value]) =>
+      excludeTitle(`title_excludes_${id}`, "current_title", value),
+    ),
+    excludeTitle("headline_excludes_founder", "headline", "Founder"),
+  ],
+};
+
+describe("Strategy generation retrieval boundary (V8)", () => {
+  it("rebuilds the reviewed V8 bytes and bounds retrieval instead of maximizing it", () => {
+    const v8 = retrievalBoundaryPrompt();
+    expect(createHash("sha256").update(v8).digest("hex")).toBe(
+      "5f4c7dd800529921a01b2558709985cbd99578305923294d9c9dfa9c56cddfab",
+    );
+    expect(v8).toContain(
+      "a pool of millions is a retrieval failure rather than recall",
+    );
+    expect(v8).toContain(
+      "A covered Role Brain location_rule is eligibility, not a preference",
+    );
+    expect(v8).toContain("the occupational anchor is current_title");
+    expect(v8).toContain("## Retrieval boundary amendment (v8)");
+    expect(v8).not.toContain(
+      "Do not optimize for the fewest output items or the most restrictive query.",
+    );
+    expect(v8).not.toContain("A Canada-wide staff-level");
+    // V6 inventory and correlation guidance survive the replacements.
+    expect(v8).toContain("inventory every Role Brain item");
+    expect(v8).toContain(
+      "Never allow the title from one concurrent current job",
+    );
+  });
+
+  it("keeps New York individual contributors and excludes founders, executives and other regions", () => {
+    const candidates: Candidate[] = [
+      {
+        id: "brooklyn_senior",
+        country: "United States",
+        region: "New York",
+        title: "Senior Software Engineer",
+        headline: "Senior Software Engineer building payments APIs",
+      },
+      {
+        id: "jersey_city_developer",
+        country: "United States",
+        region: "New Jersey",
+        title: "Software Developer",
+      },
+      {
+        id: "stamford_backend",
+        country: "United States",
+        region: "Connecticut",
+        title: "Staff Backend Engineer",
+      },
+      {
+        id: "nyc_cofounder_cto",
+        country: "United States",
+        region: "New York",
+        title: "Co-Founder & CTO",
+        headline: "Co-Founder building developer tools",
+      },
+      {
+        id: "nyc_founder_engineer",
+        country: "United States",
+        region: "New York",
+        title: "Founding Software Engineer",
+        headline: "Founder at a stealth startup",
+      },
+      {
+        id: "nyc_vp_engineering",
+        country: "United States",
+        region: "New York",
+        title: "VP Platform and Software Engineer",
+      },
+      {
+        id: "nyc_director",
+        country: "United States",
+        region: "New York",
+        title: "Director of Software Engineering",
+      },
+      {
+        id: "bangalore_engineer",
+        country: "India",
+        region: "Karnataka",
+        title: "Senior Software Engineer",
+      },
+      {
+        id: "san_francisco_engineer",
+        country: "United States",
+        region: "California",
+        title: "Software Engineer",
+      },
+      {
+        id: "nyc_past_engineer_now_ceo",
+        country: "United States",
+        region: "New York",
+        title: "CEO",
+        previousTitles: ["Software Engineer"],
+      },
+    ];
+    const wire = wireFilters(nycIndividualContributorFilters);
+    expect(
+      candidates
+        .filter((candidate) => matches(wire, candidate))
+        .map(({ id }) => id),
+    ).toEqual(["brooklyn_senior", "jersey_city_developer", "stamford_backend"]);
+
+    // The same families without the boundary admit every region and track.
+    const unbounded = wireFilters({
+      ...nycIndividualContributorFilters,
+      hardConstraints: [],
+    });
+    const unboundedMatches = candidates
+      .filter((candidate) => matches(unbounded, candidate))
+      .map(({ id }) => id);
+    expect(unboundedMatches).toContain("bangalore_engineer");
+    expect(unboundedMatches).toContain("nyc_vp_engineering");
+    expect(unboundedMatches).toContain("nyc_founder_engineer");
+  });
+
+  it("completes a bounded NYC Strategy without a warning and warns on the unbounded variant", async () => {
+    const input = richInput();
+    const locationIndex = input.roleBrain.items.findIndex(
+      (item) => item.section === "location_rule",
+    );
+    const antiPatternIndexes = input.roleBrain.items.flatMap((item, index) =>
+      item.section === "anti_pattern" ? [index] : [],
+    );
+    function output(filters: StrategyFiltersV1): StrategyGenerationOutputV1 {
+      const hardIds = filters.hardConstraints.map(
+        (constraint) => constraint.id,
+      );
+      const leafIds = [
+        ...(filters.root.children as readonly StrategyFilterLeafV1[]).map(
+          (leaf) => leaf.id,
+        ),
+        ...hardIds,
+      ];
+      const source = (index: number) => {
+        const item = input.roleBrain.items[index]!;
+        return {
+          contentChecksum: item.contentChecksum,
+          sourceKey: item.sourceKey,
+          sourceKind: "role_brain_item" as const,
+        };
+      };
+      const criteria: StrategyCriterionV1[] = [
+        {
+          id: "delivery",
+          label: "Product delivery",
+          description: "Evidence of owning delivery; verify if absent.",
+          effect: "positive",
+          magnitude: 3,
+          weightLabel: "high",
+          hardConstraintFilterIds: [],
+          ordinal: 0,
+        },
+        ...antiPatternIndexes.map((_, offset): StrategyCriterionV1 => ({
+          id: `anti_pattern_${offset + 1}`,
+          label: `Anti-pattern ${offset + 1}`,
+          description: "Penalize demonstrated evidence only.",
+          effect: "penalty",
+          magnitude: 2,
+          weightLabel: "medium",
+          hardConstraintFilterIds: [],
+          ordinal: offset + 1,
+        })),
+        ...(hardIds.length === 0
+          ? []
+          : [
+              {
+                id: "retrieval_boundary",
+                label: "Retrieval boundary",
+                description:
+                  "Exclude people outside the area or in founder or executive roles.",
+                effect: "hard_exclude" as const,
+                magnitude: null,
+                weightLabel: null,
+                hardConstraintFilterIds: hardIds,
+                ordinal: antiPatternIndexes.length + 1,
+              },
+            ]),
+      ];
+      return {
+        schemaVersion: 1,
+        content: {
+          filters,
+          criteria: { schemaVersion: 1, items: criteria },
+        },
+        grounding: {
+          schemaVersion: 1,
+          entries: [
+            ...leafIds.map((itemKey) => ({
+              block: "filters" as const,
+              itemKey,
+              sources: [source(hardIds.includes(itemKey) ? locationIndex : 0)],
+            })),
+            {
+              block: "criteria" as const,
+              itemKey: "delivery",
+              sources: [source(0)],
+            },
+            ...antiPatternIndexes.map((index, offset) => ({
+              block: "criteria" as const,
+              itemKey: `anti_pattern_${offset + 1}`,
+              sources: [source(index)],
+            })),
+            ...(hardIds.length === 0
+              ? []
+              : [
+                  {
+                    block: "criteria" as const,
+                    itemKey: "retrieval_boundary",
+                    sources: [source(locationIndex)],
+                  },
+                ]),
+          ],
+        },
+      };
+    }
+    async function run(filters: StrategyFiltersV1) {
+      const store: StrategyGenerationStore = {
+        claimStrategyGeneration: vi.fn().mockResolvedValue({
+          outcome: "claimed",
+          claim: {
+            aiRunId: strategyTestIds.aiRun,
+            jobId: strategyTestIds.job,
+            executionAttemptNumber: 1,
+          },
+        }),
+        loadStrategyGenerationInput: vi
+          .fn()
+          .mockResolvedValue({ outcome: "loaded", input }),
+        completeStrategyGeneration: vi.fn().mockResolvedValue({
+          outcome: "created",
+          criterionCount: 5,
+          filterCount: 13,
+          sourceCount: 18,
+          versionId: strategyTestIds.version,
+          versionNumber: 1,
+        }),
+        heartbeatStrategyGeneration: vi
+          .fn()
+          .mockResolvedValue({ outcome: "extended" }),
+        failStrategyGeneration: vi.fn(),
+        deadLetterStrategyGeneration: vi.fn(),
+        registerStrategyWorkflowRun: vi.fn(),
+      };
+      const result = await runStrategyGeneration(
+        store,
+        createOpenAIStrategyGeneratorFromSender({
+          create: vi.fn().mockResolvedValue(openAIResponse(output(filters))),
+        }),
+        {
+          claimToken: "00000000-0000-4000-8000-000000000812",
+          companyId: input.company.id,
+          roleId: input.role.id,
+          correlationId: strategyTestIds.correlation,
+          jobId: strategyTestIds.job,
+          outboxEventId: strategyTestIds.outbox,
+          workflowRunId: "retrieval_boundary_fixture",
+        },
+      );
+      expect(store.failStrategyGeneration).not.toHaveBeenCalled();
+      return result;
+    }
+
+    await expect(run(nycIndividualContributorFilters)).resolves.toMatchObject({
+      outcome: "completed",
+      warningCodes: [],
+    });
+    await expect(
+      run({ ...nycIndividualContributorFilters, hardConstraints: [] }),
+    ).resolves.toMatchObject({
+      outcome: "completed",
+      warningCodes: ["strategy_location_rule_uncovered"],
+    });
   });
 });

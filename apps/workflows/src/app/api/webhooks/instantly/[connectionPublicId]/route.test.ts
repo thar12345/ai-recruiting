@@ -18,6 +18,7 @@ const secret = "synthetic-instantly-webhook-secret";
 const config = Object.freeze({
   a4StrategyAgentAiEnabled: false,
   a4StrategyGenerationAiEnabled: false,
+  a4StrategyPoolProbeEnabled: false,
   a5CandidateScoringAiEnabled: false,
   a5StrategyExpansionAiEnabled: false,
   a5StrategyFeedbackReviewAiEnabled: false,

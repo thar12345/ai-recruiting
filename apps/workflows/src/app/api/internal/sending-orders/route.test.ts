@@ -26,6 +26,7 @@ const instantlyApiKey = "fake-local-only-instantly-key";
 const baseConfig = Object.freeze({
   a4StrategyAgentAiEnabled: false,
   a4StrategyGenerationAiEnabled: false,
+  a4StrategyPoolProbeEnabled: false,
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
   a5SourcingSearchEnabled: false,

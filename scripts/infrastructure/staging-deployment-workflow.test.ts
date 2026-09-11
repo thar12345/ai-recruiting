@@ -532,6 +532,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
   assert.deepEqual(runtimeNames.sort(), [
     "A4_STRATEGY_AGENT_AI_ENABLED",
     "A4_STRATEGY_GENERATION_AI_ENABLED",
+    "A4_STRATEGY_POOL_PROBE_ENABLED",
     "A5_CANDIDATE_SCORING_AI_ENABLED",
     "A5_SOURCING_SEARCH_ENABLED",
     "A5_STRATEGY_EXPANSION_AI_ENABLED",
