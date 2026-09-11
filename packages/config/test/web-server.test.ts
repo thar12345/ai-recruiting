@@ -155,6 +155,7 @@ describe("web server environment", () => {
       for (const appOrigin of [
         "http://127.0.0.1:3100",
         "http://127.0.0.1:3101",
+        "http://127.0.0.1:3102",
       ]) {
         expect(
           parseWebServerEnv({
@@ -173,7 +174,7 @@ describe("web server environment", () => {
     (appEnv) => {
       for (const appOrigin of [
         "http://127.0.0.1:3099",
-        "http://127.0.0.1:3102",
+        "http://127.0.0.1:3103",
         "http://localhost:3100",
         "http://127.0.0.2:3100",
         "https://127.0.0.1:3100",

@@ -145,6 +145,7 @@ const workflowsSchema = z.object({
 const browserTestAppOrigins = new Set([
   "http://127.0.0.1:3100",
   "http://127.0.0.1:3101",
+  "http://127.0.0.1:3102",
 ]);
 
 export interface WebServerConfig {
