@@ -1012,6 +1012,17 @@ bounded recovery functions around A5-08's provider-neutral scoring operation.
 The prompt is inactive and `A5_CANDIDATE_SCORING_AI_ENABLED` is unset by
 default, so registration alone cannot make an OpenAI call.
 
+Migration `20260910201641` adds inactive scoring prompt
+`a5080000-0000-4000-8000-000000000002` and policy
+`openai-gpt-5.6-terra-2026-09-10-v2`. It corrects missing instructions for the
+existing evidence validator; schema, model, timeout, prices and reservations are
+unchanged. A separately authorized activation retires the old active policy,
+activates the new policy, and activates the exact reviewed prompt in one
+transaction. The lifecycle guard allows only one activation and retirement;
+content and previously pinned work remain immutable. Verify
+`private.sourcing_scoring_policy_is_ready` before requesting another Search.
+Retired work cannot silently switch prompts or gain another paid attempt.
+
 1. Treat `awaiting_prompt` or `configuration_unavailable` as the expected safe
    state until the A5-15 release packet explicitly authorizes activation. A key
    and gate do not bypass the prompt row, the database claim, suppression, or

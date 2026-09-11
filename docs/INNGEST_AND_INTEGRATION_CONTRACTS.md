@@ -77,6 +77,13 @@ but cannot create a reviewable projection. The reviewed prompt is inactive and
 `A5_CANDIDATE_SCORING_AI_ENABLED` defaults off; tests inject responses, and no
 provider or Crust endpoint is called by this slice.
 
+Scoring prompt V2 explicitly teaches the existing evidence contract: unknown
+findings cite unavailable or truncated fields with null values, not-applicable
+findings cite no fields, and reasons name their exact criterion and acknowledge
+limited evidence. Migration `20260910201641` seeds it and its checksum-pinned
+cost policy inactive, preserving the V1 model, limits, schema and rates. Policy
+content remains immutable; activation and retirement may each happen once.
+Existing work keeps its original prompt and cost pins.
 After schema parsing, the production scorer appends `; limited evidence.` to
 the reason when a positive criterion is unknown and the model omitted the
 required evidence caveat. This application-owned qualification preserves every
