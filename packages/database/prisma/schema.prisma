@@ -873,7 +873,7 @@ model employer_facts {
   acquisition_status         String?
   funding_rounds_json        Json?
   job_openings_count         BigInt?
-  job_openings_growth_6m_bp  Int?
+  job_openings_growth_3m_bp  Int?
   news_titles_json           Json?
   search_observed_at         DateTime?                  @db.Timestamptz(6)
   search_response_checksum   String?
@@ -882,6 +882,7 @@ model employer_facts {
   last_attempt_id            String                     @db.Uuid
   created_at                 DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                 DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  job_openings_growth_12m_bp Int?
   sourcing_provider_attempts sourcing_provider_attempts @relation(fields: [last_attempt_id], references: [id], onUpdate: NoAction)
 
   @@unique([provider, provider_company_id], map: "employer_facts_provider_company_key")

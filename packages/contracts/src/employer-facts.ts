@@ -17,6 +17,54 @@ export const employerFactsPolicyV1 = Object.freeze({
 export const employerFactsTiers = Object.freeze(["search", "enrich"] as const);
 export type EmployerFactsTier = (typeof employerFactsTiers)[number];
 
+/**
+ * What each company endpoint must grant before employer-facts admission, as
+ * the account inventory names them (observed 2026-09-11). Search names its
+ * response paths under `companies.`; Enrich names them within the requested
+ * section groups. The minimum rates are the fixed call spacing admission uses.
+ * The database proof reader compares these exact ordered lists.
+ */
+export const employerFactsAccountRequirementsV1 = Object.freeze({
+  search: Object.freeze({
+    path: "/company/search",
+    minimumRateLimitRpm: 30,
+    responseFields: Object.freeze([
+      "companies.crustdata_company_id",
+      "companies.basic_info.name",
+      "companies.headcount.total",
+      "companies.headcount.growth_percent.1m",
+      "companies.headcount.growth_percent.3m",
+      "companies.headcount.growth_percent.6m",
+      "companies.headcount.growth_percent.12m",
+      "companies.funding.last_round_type",
+      "companies.funding.last_fundraise_date",
+      "companies.revenue.acquisition_status",
+    ] as const),
+  }),
+  enrich: Object.freeze({
+    path: "/company/enrich",
+    minimumRateLimitRpm: 15,
+    responseFields: Object.freeze([
+      "crustdata_company_id",
+      "basic_info.name",
+      "headcount.total",
+      "headcount.growth_percent",
+      "funding.last_round_type",
+      "funding.last_fundraise_date",
+      "funding.milestones.round_type",
+      "funding.milestones.funding_date",
+      "funding.milestones.date",
+      "funding.milestones.amount_usd",
+      "funding.milestones.is_fund",
+      "revenue.acquisition_status",
+      "hiring.openings_count",
+      "hiring.openings_growth_percent",
+      "news.article_title",
+      "news.article_publish_date",
+    ] as const),
+  }),
+} as const);
+
 const maximumSafeInteger = Number.MAX_SAFE_INTEGER;
 const growthBasisPoints = z.number().int().min(-10_000).max(1_000_000);
 const tokenSchema = z.string().regex(/^[a-z0-9][a-z0-9_]{0,79}$/u);

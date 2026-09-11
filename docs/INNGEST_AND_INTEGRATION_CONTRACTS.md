@@ -182,7 +182,10 @@ records the Run's ranked employers (at most 200, 30-day cache as
 one fenced company call: a Company Search for at most fifteen exact provider
 company IDs, then at most fifteen single-company Company Enrich calls for
 top-ranked employers still missing funding or acquisition facts. Admission
-commits `calling` before HTTP on the shared `company` endpoint permit and Crust
+requires the tier's `employerFactsAdmissionV1` company-endpoint proof, which the
+shared capability probe records from its free account inventory; the person
+Search proof never admits a company call. It commits `calling` before HTTP on
+the shared `company` endpoint permit and Crust
 token gate, reserves against the Run's pinned 36,000 milli-credit ceiling, and
 turns an expired possible dispatch into terminal `unknown`; transport retries
 never re-dispatch. Waits use `wait-employer-facts-{n}` sleeps between steps.

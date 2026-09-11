@@ -2160,8 +2160,12 @@ Revision `20260911140000` adds three default-deny, backup-exported tables.
 `(provider, provider_company_id)`: name, total headcount, 1/3/6/12-month
 headcount growth in basis points, last funding round type and date,
 acquisition status, and from Company Enrich at most twenty funding rounds, job
-openings and at most ten news headlines. A null column is unobserved, never a
-zero; a later non-null observation replaces and a null preserves.
+openings with quarter and year openings growth, and at most ten news headlines.
+A null column is unobserved, never a zero; a later non-null observation
+replaces and a null preserves. Revision `20260911141000` replaced the
+six-month openings column, which the provider never reports, with
+`job_openings_growth_3m_bp` and `job_openings_growth_12m_bp`, after a live
+canary verified the Company Enrich shape.
 `search_observed_at` and `enrich_observed_at` drive the 30-day cache. Employee
 reviews, news bodies and people are not representable. The table is not
 `app.company_profile_facts`, which is keyed to client Companies.
@@ -2175,7 +2179,13 @@ work kind `employer_facts` (attempt numbers 1–64 per Run generation), the
 `app.sourcing_run_jobs.employer_facts_maximum_milli_credits` pins the Run
 ceiling (36,000). Worker-only `private.register_employer_fact_requests`,
 `private.admit_employer_fact_call` and `private.settle_employer_fact_call`
-own the lifecycle; `private.list_sourcing_run_employers` derives ranked
+own the lifecycle. Admission reads `config_json.employerFactsAdmissionV1` on
+the global Crust connection through `private.employer_facts_admission_proof`,
+per tier: the shared `private.record_crust_capability_probe` settlement may
+carry an optional `employerFactsAdmissionProof`, validated against its account
+observation, and every writer that clears the other admission proofs clears it
+too. The person Search proof never admits a company call.
+`private.list_sourcing_run_employers` derives ranked
 employers from eligible results (current employers, or the most recently ended
 past employer for a Person between jobs). The web-only
 `private.load_sourcing_run_employer_facts_summary` reads the latest Crust

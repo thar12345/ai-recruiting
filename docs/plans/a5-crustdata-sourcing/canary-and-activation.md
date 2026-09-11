@@ -59,31 +59,81 @@ A5-16 (PRO-166) ships source and local synthetic evidence only: migrations `2026
 3. **String AI Phase 1 acceptance.** Locally activate v8/v4 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-00000000000d a4000000-0000-4000-8000-00000000000e --confirm-reviewed-local`, regenerate the String AI Strategy, expect hard constraints with the New York boundary and management exclusions plus `current_title` routes, estimate its pool (expect low thousands), then request one 100-row Run. Record the Run id and outcome in the plan's acceptance log. Acceptance runs against String AI are sequential across tickets.
 4. **Hosted activation.** Release both migrations in order, keep the probe gate off until item 1 passes, and activate prompts only through the reviewed prompt lifecycle release mechanism.
 
-## A5-19 employer facts and company events follow-ups
+## A5-19 employer facts and company events
 
-Nothing in A5-19 has contacted Crust or a layoffs feed. Before
-`A5_EMPLOYER_FACTS_ENABLED` is set anywhere:
+### Live shape verification (2026-09-11, PRO-175)
 
-1. Run a bounded Company Search canary (`crustdata_company_id in` with at most
-   five synthetic-safe public company IDs, `limit` equal to the ID count) and
-   record which of `crustdata_company_id`, `basic_info.name`,
-   `headcount.total`, `headcount.growth_percent`, `funding.last_round_type`,
-   `funding.last_fundraise_date` and `revenue.acquisition_status` return, their
-   value formats (percent versus fraction, date shape), the response envelope
-   key, and the billed credits per returned company. Update
-   `packages/integrations/src/crust/company-facts.ts` and its tests before
-   enablement if any path differs.
-2. Run one Company Enrich canary for a single public company and confirm the
-   request body (`crustdata_company_ids`), the top-level array response, the
-   `funding.rounds`, `job_openings` and `news` paths, that employee reviews and
-   news bodies are not returned for the requested fields, and the 2-credit
-   charge.
-3. Confirm the workflows-selected account grants `/company/search` and
-   `/company/enrich` and their rate limits (30 and 15 rpm). Runtime admission
-   currently reuses the Search account proof and cannot observe these grants.
+`scripts/providers/a5-company-canary.ts` previews by default. `--execute`
+requires the clean committed source SHA and the previewed request checksum,
+journals Identify, Search and Enrich attempts under
+`<git-common-dir>/provena-a5-canaries/`, runs a free account preflight that
+requires the exact company endpoint grant and a balance above the 200-credit
+acceptance reserve, and drives Search and Enrich through the production adapter
+and `executeEmployerFactsCall` against an in-memory store. Raw bodies stay in
+memory; the redacted result is [live shapes](evidence/a5-19/live-shapes.json).
+Paid spend was 4.09 credits: one Company Search returning three companies (0.09)
+and two Company Enrich calls (2 each), each reconciled from `x-credits-used`.
+The account inventory, credits and Company Identify reads were free.
+
+Proven on the workflows-selected account:
+
+1. `/company/search` (30 rpm, 0.03 per result), `/company/enrich` (15 rpm, 2
+   base; `social_posts` +5 and `technographics` +2 are premium and never
+   requested) and `/company/identify` (30 rpm, free) are granted.
+   `token_limit_rpm` is unreported. `/company/professional_network/search/live`
+   is not granted, so company grants are per endpoint and independent of person
+   Search.
+2. Company Search accepts `crustdata_company_id in [...]` with the adapter's
+   dot-path `fields` and `limit` equal to the ID count, answering `companies[]`,
+   `next_cursor` (a string even when every ID returned; never followed) and
+   `total_count`. Headcount growth `1m`/`3m`/`6m`/`12m` are percentages,
+   `funding.last_round_type` is a snake token, and a company that was not
+   acquired returns an empty acquisition status, which stays unobserved.
+3. The inventory names Search response grants under `companies.` while listing
+   the unprefixed request paths as disabled; all ten response fields the
+   adapter reads are enabled.
+4. Company Enrich takes section groups, not dot paths, and answers
+   `[{matched_on, match_type, matches: [{confidence_score, company_data}]}]`.
+   Funding rounds are `funding.milestones[]` (`round_type`, `funding_date`,
+   `date`, `amount_usd`, `is_fund`), not `funding.funding_rounds`; hiring is
+   `hiring.openings_count` and `hiring.openings_growth_percent.{mom,qoq,yoy}`
+   with no six-month window; news items carry `article_title`,
+   `article_publish_date` and `article_url`; acquisition status is `acquired`
+   or null. Enrich headcount `growth_percent.{mom,six_months,yoy}` matched the
+   provider's own weekly headcount series as percentages (`qoq` was zero).
+5. The requested groups also return investor names, a funding contact email and
+   phone, news URLs and publishers, and recent job titles. The adapter reads
+   none of them and keeps only the ten most recent headlines. Employee reviews,
+   people and social posts were neither requested nor returned. One Enrich body
+   was about 140 KB, mostly headcount breakdowns.
+
+Changed as a result: the Enrich request and projection, the openings growth
+conversion (`fractionToBasisPoints`), `app.employer_facts` openings columns
+`job_openings_growth_3m_bp` and `job_openings_growth_12m_bp` (revision
+`20260911141000`), and admission. `private.admit_employer_fact_call` now
+requires the tier's `employerFactsAdmissionV1` proof, which the shared
+capability probe records from the same free inventory only when that endpoint
+is granted at the fixed call spacing with every read field enabled. The person
+Search proof no longer admits a company call.
+
+### Remaining before `A5_EMPLOYER_FACTS_ENABLED` is set anywhere
+
+1. Openings growth units. The observed openings growth values are non-integer
+   magnitudes below 1 against integer openings counts of at most 100, which only
+   fractions can produce, but the in-memory series cross-check could not run:
+   the acquired company reported no hiring data and the verification budget
+   allowed two Enrich calls. Confirm the unit with one Enrich for a hiring
+   company before any signal (A5-18) reads `job_openings_growth_*_bp`.
+2. Release migration `20260911141000` together with the workflows build, then
+   confirm the scheduled probe records `employerFactsAdmissionV1` for both tiers
+   on the target account before enabling. Without it every company call is
+   refused as `capability_unavailable`.
+3. During the first gated Run, confirm a fifteen-ID Search chunk bills exactly
+   returned × 30 milli-credits and that no Enrich body exceeds the 4 MiB bound.
 4. For the feed, choose an attributed layoffs.fyi CSV export address, confirm
    its content type, size under 2 MiB and header names, then set
    `A5_COMPANY_EVENTS_FEED_ENABLED` and `A5_COMPANY_EVENTS_FEED_URL` together.
+   No feed has been called.
 
 ## Activation order and rollback
 

@@ -1291,6 +1291,15 @@ export {
   type SourcingSearchAdmissionProofV2,
   type SettleCrustCapabilityProbe,
 } from "./crust-capabilities.ts";
+export {
+  parseCrustCompanyAccountAccess,
+  parseEmployerFactsAdmissionProof,
+  projectEmployerFactsAdmissionProof,
+  type CrustCompanyAccountAccess,
+  type CrustCompanyEndpointAccess,
+  type EmployerFactsAdmissionProofV1,
+  type EmployerFactsAdmissionTierProofV1,
+} from "./crust-capabilities.ts";
 
 export {
   enrichmentHaltCodes,
