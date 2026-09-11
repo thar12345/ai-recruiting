@@ -115,6 +115,16 @@ function isNullableNatural(value: unknown): value is number | null {
   );
 }
 
+function isNullableCreditBalance(value: unknown): value is number | null {
+  return (
+    value === null ||
+    (typeof value === "number" &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      value <= Number.MAX_SAFE_INTEGER)
+  );
+}
+
 function cloneContext(
   value: StrategyCrustCapabilityContextV1,
 ): StrategyCrustCapabilityContextV1 {
@@ -188,7 +198,7 @@ export function parseStrategyCrustCapabilityContextV1(
     (input.search.observedAt !== null &&
       !isTimestamp(input.search.observedAt)) ||
     (input.search.expiresAt !== null && !isTimestamp(input.search.expiresAt)) ||
-    !isNullableNatural(input.search.creditsRemaining) ||
+    !isNullableCreditBalance(input.search.creditsRemaining) ||
     !isNullableNatural(input.search.effectiveRateLimitRpm) ||
     !isNullableNatural(input.search.tokenLimitRpm) ||
     !Array.isArray(input.search.selectedResponseFields) ||
