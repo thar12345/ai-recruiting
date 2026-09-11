@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest";
 
 /**
  * The web deployable must never hold the provider key, and the internal
- * service token it does hold may be read only in the two reviewed server-only
- * clients for sending orders and Strategy indexed-value preflight.
+ * service token it does hold may be read only in the three reviewed server-only
+ * clients for sending orders, Strategy pool-size estimates and Strategy
+ * indexed-value preflight.
  * These assertions run over the source rather than the build so they fail in
  * the same test run as the code that would break them.
  */
@@ -17,6 +18,7 @@ const sourceRoot = path.resolve(__dirname, "../..");
 const clientModule = "lib/workflows/sending-orders-client.ts";
 const clientModules = [
   clientModule,
+  "lib/workflows/strategy-pool-probe-client.ts",
   "lib/workflows/strategy-preflight-client.ts",
 ];
 const testFilePattern = /\.(?:test|spec)\.tsx?$/u;

@@ -1696,6 +1696,7 @@ model members {
   strategy_generation_jobs                                                                  strategy_generation_jobs[]
   strategy_indexed_value_attempts                                                           strategy_indexed_value_attempts[]
   strategy_messages                                                                         strategy_messages[]
+  strategy_pool_probes                                                                      strategy_pool_probes[]
   strategy_versions                                                                         strategy_versions[]
   strategy_versions_strategy_versions_initiated_by_member_idTomembers                       strategy_versions[]                              @relation("strategy_versions_initiated_by_member_idTomembers")
   submission_decisions                                                                      submission_decisions[]
@@ -2128,6 +2129,7 @@ model provider_connections {
   sourcing_provider_attempts                                                                sourcing_provider_attempts[]
   strategy_indexed_value_attempts                                                           strategy_indexed_value_attempts[]
   strategy_indexed_value_checks                                                             strategy_indexed_value_checks[]
+  strategy_pool_probes                                                                      strategy_pool_probes[]
   submission_decisions                                                                      submission_decisions[]
   suppression_events                                                                        suppression_events[]
   webhook_dedupe_keys                                                                       webhook_dedupe_keys[]
@@ -2568,6 +2570,7 @@ model roles {
   strategy_ai_submission_buckets                                                         strategy_ai_submission_buckets[]
   strategy_expansion_proposals                                                           strategy_expansion_proposals[]
   strategy_feedback_reviews                                                              strategy_feedback_reviews[]
+  strategy_pool_probes                                                                   strategy_pool_probes[]
   submissions                                                                            submissions[]
 
   @@unique([company_id, id])
@@ -3214,6 +3217,7 @@ model strategy_versions {
   strategy_generation_jobs_strategy_generation_jobs_result_strategy_version_id_strategy_idTostrategy_versions                                                   strategy_generation_jobs[]      @relation("strategy_generation_jobs_result_strategy_version_id_strategy_idTostrategy_versions")
   strategy_indexed_value_checks                                                                                                                                 strategy_indexed_value_checks[]
   strategy_message_sources                                                                                                                                      strategy_message_sources[]
+  strategy_pool_probes                                                                                                                                          strategy_pool_probes[]
   ai_runs                                                                                                                                                       ai_runs?                        @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   company_brains                                                                                                                                                company_brains?                 @relation(fields: [company_brain_id, company_id], references: [id, company_id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_company_brain_scope_fkey")
   company_brain_versions                                                                                                                                        company_brain_versions?         @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -4293,10 +4297,12 @@ model sourcing_provider_attempts {
   error_code                                 String?
   created_at                                 DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                 DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  strategy_pool_probe_id                     String?                                     @db.Uuid
   endpoint_call_gates                        sourcing_endpoint_call_gates?
   provider_connections                       provider_connections                        @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sourcing_provider_attempts_connection_fkey")
   import_rows                                import_rows?                                @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   sourcing_runs                              sourcing_runs?                              @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  strategy_pool_probes                       strategy_pool_probes?                       @relation(fields: [strategy_pool_probe_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   sourcing_search_receipts                   sourcing_search_receipts?
   sourcing_search_replacement_authorizations sourcing_search_replacement_authorizations?
   sourcing_search_settlements                sourcing_search_settlements?
@@ -4307,6 +4313,7 @@ model sourcing_provider_attempts {
   @@unique([id, provider_connection_id], map: "sourcing_provider_attempts_id_connection_key")
   @@index([sourcing_run_id, generation, endpoint, attempt_number], map: "sourcing_provider_attempts_run_idx", where: raw("(sourcing_run_id IS NOT NULL)"))
   @@index([import_row_id, generation, endpoint, attempt_number], map: "sourcing_provider_attempts_import_idx", where: raw("(import_row_id IS NOT NULL)"))
+  @@index([strategy_pool_probe_id], map: "sourcing_provider_attempts_strategy_probe_idx", where: raw("(strategy_pool_probe_id IS NOT NULL)"))
   @@index([state, lease_expires_at, id], map: "sourcing_provider_attempts_state_lease_idx")
   @@index([provider_connection_id, id], map: "sourcing_provider_attempts_connection_idx")
   @@schema("app")
@@ -4914,6 +4921,41 @@ model strategy_criterion_evidence_profiles {
   @@unique([sourcing_run_id, strategy_criterion_id], map: "strategy_criterion_evidence_profiles_run_criterion_key")
   @@unique([sourcing_run_id, criterion_key], map: "strategy_criterion_evidence_profiles_run_key_key")
   @@index([strategy_criterion_id, strategy_version_id], map: "strategy_criterion_evidence_profiles_criterion_idx")
+  @@schema("app")
+}
+
+model strategy_pool_probes {
+  id                         String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                    String                       @db.Uuid
+  strategy_version_id        String                       @db.Uuid
+  route_id                   String?
+  compiler_id                String
+  mapping_contract_id        String
+  as_of_date                 DateTime                     @db.Date
+  filter_hash                String
+  request_hash               String
+  provider_connection_id     String                       @db.Uuid
+  requested_by_member_id     String                       @db.Uuid
+  status                     String
+  total_count                BigInt?
+  credits_used_milli         BigInt?
+  error_code                 String?
+  claim_expires_at           DateTime                     @db.Timestamptz(6)
+  observed_at                DateTime?                    @db.Timestamptz(6)
+  expires_at                 DateTime?                    @db.Timestamptz(6)
+  correlation_id             String                       @db.Uuid
+  created_at                 DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                 DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_provider_attempts sourcing_provider_attempts[]
+  provider_connections       provider_connections         @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  members                    members                      @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
+  roles                      roles                        @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  strategy_versions          strategy_versions            @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
+
+  @@index([strategy_version_id, request_hash, status, observed_at(sort: Desc)], map: "strategy_pool_probes_cache_idx")
+  @@index([provider_connection_id], map: "strategy_pool_probes_connection_idx")
+  @@index([requested_by_member_id], map: "strategy_pool_probes_member_idx")
+  @@index([role_id], map: "strategy_pool_probes_role_idx")
   @@schema("app")
 }
 

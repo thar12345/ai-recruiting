@@ -202,6 +202,7 @@ describe("Strategy generation workflow", () => {
       validationErrorCode: null,
       versionId: ids.version,
       versionNumber: 1,
+      warningCodes: [],
     });
     expect(store.registerStrategyWorkflowRun).toHaveBeenCalledWith({
       correlationId: ids.correlation,

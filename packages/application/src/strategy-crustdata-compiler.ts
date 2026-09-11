@@ -788,7 +788,12 @@ export async function buildStrategyCrustdataSearchRequest(
     ...(exclusions.length === 0
       ? {}
       : { post_processing: { exclude_profiles: exclusions } }),
-    sorts: [{ field: "crustdata_person_id", order: "asc" }],
+    // A Run reads only the head of the pool; recently updated profiles first
+    // replaces the arbitrary oldest-indexed slice, with identity as tiebreak.
+    sorts: [
+      { field: "metadata.updated_at", order: "desc" },
+      { field: "crustdata_person_id", order: "asc" },
+    ],
   };
   const parsedRequest =
     sourcingCrustSearchRequestSchema.safeParse(requestCandidate);

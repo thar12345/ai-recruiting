@@ -606,6 +606,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.strategy_pool_probes",
+      "disposition": "exported"
+    },
+    {
       "name": "app.strategy_versions",
       "disposition": "exported"
     },

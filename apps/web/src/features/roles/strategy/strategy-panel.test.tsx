@@ -42,6 +42,10 @@ vi.mock("@/features/roles/strategy/strategy-indexed-preflight-actions", () => ({
   checkStrategyIndexedValuesAction: mocks.checkIndexedValues,
 }));
 
+vi.mock("@/features/roles/strategy/strategy-pool-probe-actions", () => ({
+  estimateStrategyPoolSizeAction: vi.fn(),
+}));
+
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { StrategyPanel, StrategyPanelSkeleton } from "./strategy-panel";
@@ -217,6 +221,68 @@ describe("StrategyPanel", () => {
       screen.getByText("Execution status unavailable"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("warns, without blocking review, when a covered location rule leaves a route unbounded", () => {
+    const unbounded = version({
+      content: Object.freeze({
+        ...syntheticStrategyContent,
+        filters: Object.freeze({
+          ...syntheticStrategyContent.filters,
+          root: Object.freeze({
+            ...syntheticStrategyContent.filters.root,
+            children: Object.freeze(
+              syntheticStrategyContent.filters.root.children.filter(
+                (child) => child.id !== "target_country",
+              ),
+            ),
+          }),
+        }),
+      }),
+    });
+    const readyState = (strategyVersionId: string, covered: boolean) =>
+      Object.freeze({
+        compatibility: Object.freeze({ outcome: "not_required" as const }),
+        locationRuleCoverage: Object.freeze({
+          locationRuleCovered: covered,
+          strategyVersionId,
+        }),
+        readiness: Object.freeze({
+          exactVersionId: ids.strategyVersion,
+          outcome: "unapproved" as const,
+        }),
+        status: "ready" as const,
+      });
+    const title = "Location rule is not a retrieval boundary";
+
+    const { unmount } = renderWithIntl(
+      <StrategyPanel
+        executionState={readyState(ids.strategyVersion, true)}
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({ currentVersion: unbounded })}
+      />,
+    );
+    expect(screen.getByText(title)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Approve Strategy v3" }),
+    ).toBeEnabled();
+    unmount();
+
+    for (const [currentVersion, state] of [
+      [version(), readyState(ids.strategyVersion, true)],
+      [unbounded, readyState(ids.strategyVersion, false)],
+      [unbounded, readyState(ids.approval, true)],
+    ] as const) {
+      const rendered = renderWithIntl(
+        <StrategyPanel
+          executionState={state}
+          initialIdempotencyKey={ids.idempotency}
+          workspace={workspace({ currentVersion })}
+        />,
+      );
+      expect(screen.queryByText(title)).not.toBeInTheDocument();
+      rendered.unmount();
+    }
   });
 
   it("offers exact prompt-free initial generation only when eligible", () => {

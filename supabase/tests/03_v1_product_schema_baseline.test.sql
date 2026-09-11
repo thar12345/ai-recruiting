@@ -159,6 +159,7 @@ values
   ('strategy_indexed_value_checks'),
   ('strategy_message_sources'),
   ('strategy_messages'),
+  ('strategy_pool_probes'),
   ('strategy_versions'),
   ('submission_decisions'),
   ('submissions'),
