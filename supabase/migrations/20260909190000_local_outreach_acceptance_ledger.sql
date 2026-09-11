@@ -214,11 +214,12 @@ begin
     or exists(select 1 from pg_catalog.jsonb_array_elements($7) recipient where
       (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(recipient))<>4
       or not (recipient ?& array['ordinal','candidacyId','personId','testRecipientHash'])
-      or (recipient->>'ordinal')::integer not between 1 and 3
+      or pg_catalog.jsonb_typeof(recipient->'ordinal')<>'number'
+      or (recipient->>'ordinal')::numeric not in(1,2,3)
       or recipient->>'testRecipientHash' !~ '^hmac-sha256:[0-9a-f]{64}$')
-    or (select pg_catalog.count(distinct recipient->>'ordinal') from pg_catalog.jsonb_array_elements($7) recipient)<>3
-    or (select pg_catalog.count(distinct recipient->>'candidacyId') from pg_catalog.jsonb_array_elements($7) recipient)<>3
-    or (select pg_catalog.count(distinct recipient->>'personId') from pg_catalog.jsonb_array_elements($7) recipient)<>3
+    or (select pg_catalog.count(distinct (recipient->>'ordinal')::numeric) from pg_catalog.jsonb_array_elements($7) recipient)<>3
+    or (select pg_catalog.count(distinct (recipient->>'candidacyId')::uuid) from pg_catalog.jsonb_array_elements($7) recipient)<>3
+    or (select pg_catalog.count(distinct (recipient->>'personId')::uuid) from pg_catalog.jsonb_array_elements($7) recipient)<>3
     or (select pg_catalog.count(distinct recipient->>'testRecipientHash') from pg_catalog.jsonb_array_elements($7) recipient)<>3
     or $9 not between 0 and 1 or $10 not between 0 and 3 or $11 not between 0 and 6
     or $12 not between 0 and 5 or $13 not between 0 and 3 or $14 not between 0 and 9
@@ -255,7 +256,12 @@ begin
     'activate',($21->>'activate')::integer,'configureDay',($21->>'configureDay')::integer,
     'create',($21->>'create')::integer,'pause',($21->>'pause')::integer,
     'update',($21->>'update')::integer) end;
-  select pg_catalog.jsonb_agg(recipient order by (recipient->>'ordinal')::integer)
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+    'ordinal',(recipient->>'ordinal')::numeric::smallint,
+    'candidacyId',(recipient->>'candidacyId')::uuid,
+    'personId',(recipient->>'personId')::uuid,
+    'testRecipientHash',recipient->>'testRecipientHash'
+  ) order by (recipient->>'ordinal')::numeric)
     into canonical_recipients from pg_catalog.jsonb_array_elements($7) recipient;
   request_hash_value:=pg_catalog.encode(extensions.digest(pg_catalog.jsonb_build_object(
     'databaseIdentity',$1,'runId',$2,'companyId',$3,'roleId',$4,'campaignId',$5,'sendingInboxId',$6,
@@ -270,6 +276,10 @@ begin
   select * into existing from app.local_outreach_acceptance_runs where id=$2 for update;
   if existing.id is not null then return pg_catalog.jsonb_build_object('schemaVersion',1,'outcome',
     case when existing.request_hash=request_hash_value then 'replayed' else 'conflict' end,'runId',existing.id); end if;
+  now_value:=pg_catalog.clock_timestamp();
+  if $19>now_value or $15<=now_value or $15>$19+interval '15 minutes' then
+    return '{"schemaVersion":1,"outcome":"refused"}'::jsonb;
+  end if;
   -- Campaign copy and review are mutable. Hold the same row lock used by their
   -- writers, validate this one snapshot, and persist its exact version below;
   -- a second READ COMMITTED select could otherwise pin a newer unreviewed row.
@@ -322,6 +332,37 @@ begin
       or private.find_person_suppression($3,(recipient->>'personId')::uuid) is not null
       or not exists(select 1 from app.person_identifiers where person_id=(recipient->>'personId')::uuid
         and kind='linkedin_url' and is_primary and private.normalize_linkedin_url(raw_value) is not null)) then
+    return '{"schemaVersion":1,"outcome":"scope_not_ready"}'::jsonb;
+  end if;
+  -- The run lock, Campaign lock, and readiness reads can all wait. Refresh the
+  -- database clock at the final admission edge so an already-expired permit or
+  -- stale provider observation can never be inserted using the earlier time.
+  now_value:=pg_catalog.clock_timestamp();
+  if $19>now_value or $15<=now_value or $15>$19+interval '15 minutes' then
+    return '{"schemaVersion":1,"outcome":"refused"}'::jsonb;
+  end if;
+  if $17='outreach_execution' and not exists(
+    select 1 from app.sending_inboxes inbox
+    join app.sending_domains domain_row on domain_row.id=inbox.sending_domain_id
+    join app.provider_connections connection on connection.id=inbox.provider_connection_id
+    join app.provider_object_mappings mapping on mapping.id=inbox.provider_mapping_id
+      and mapping.provider_connection_id=connection.id
+    cross join app.sending_policy policy_row
+    where inbox.id=$6 and domain_row.role_id=$4 and domain_row.company_id=$3 and domain_row.retired_at is null
+      and inbox.company_id=$3 and inbox.retired_at is null and inbox.halted_at is null
+      and inbox.warmup_enabled and inbox.warmup_status='ready' and inbox.health_status='healthy'
+      and connection.provider='instantly' and connection.scope_type='global'
+      and connection.scope_key='global' and connection.company_id is null
+      and connection.status='connected' and connection.connected_at is not null
+      and connection.last_health_check_at is not null and connection.last_error_code is null
+      and connection.last_health_check_at between now_value-interval '30 minutes' and now_value+interval '1 minute'
+      and connection.revoked_at is null
+      and mapping.object_type='email_account' and mapping.internal_type='sending_inbox'
+      and mapping.internal_id=inbox.id and mapping.deleted_at is null
+      and inbox.last_health_sync_at between now_value-interval '30 minutes' and now_value+interval '1 minute'
+      and private.inbox_warmup_is_ready(inbox.warmup_started_at,inbox.warmup_health_score,
+        policy_row.minimum_warmup_hours,policy_row.minimum_health_score,now_value)
+  ) then
     return '{"schemaVersion":1,"outcome":"scope_not_ready"}'::jsonb;
   end if;
   insert into app.local_outreach_acceptance_runs(id,database_identity,actor_member_id,company_id,role_id,campaign_id,campaign_version_id,campaign_mutation_bounds,sending_inbox_id,

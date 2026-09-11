@@ -89,6 +89,15 @@ create function pg_temp.la_recipients_reversed() returns jsonb language sql stab
   select pg_catalog.jsonb_agg(recipient order by (recipient->>'ordinal')::integer desc)
   from pg_catalog.jsonb_array_elements(pg_temp.la_recipients()) recipient;
 $fn$;
+create function pg_temp.la_recipients_equivalent_spellings() returns jsonb language sql stable as $fn$
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+    'ordinal',pg_catalog.to_jsonb(((recipient->>'ordinal')||'.0')::numeric),
+    'candidacyId',pg_catalog.upper(recipient->>'candidacyId'),
+    'personId',pg_catalog.upper(recipient->>'personId'),
+    'testRecipientHash',recipient->>'testRecipientHash'
+  ) order by (recipient->>'ordinal')::integer desc)
+  from pg_catalog.jsonb_array_elements(pg_temp.la_recipients()) recipient;
+$fn$;
 create function pg_temp.la_mutation_bounds() returns jsonb language sql immutable as $fn$
   select '{"activate":1,"configureDay":0,"create":1,"pause":0,"update":0}'::jsonb;
 $fn$;
@@ -116,6 +125,11 @@ select is(private.create_local_outreach_acceptance_run(
   pg_temp.la_recipients_reversed(),array['instantly_order'],1,0,0,0,0,0,
   now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now(),null,null)->>'outcome',
   'replayed','recipient JSON order is canonical and does not create a false conflict');
+select is(private.create_local_outreach_acceptance_run(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(30),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),null,
+  pg_temp.la_recipients_equivalent_spellings(),array['instantly_order'],1,0,0,0,0,0,
+  now()+interval '10 minutes',pg_temp.la(2),'sending_setup','sha256:'||pg_catalog.repeat('b',64),now(),null,null)->>'outcome',
+  'replayed','typed recipient canonicalization replays equivalent UUID and ordinal spellings');
 select is(pg_temp.la_create(pg_temp.la(30),'c')->>'outcome','conflict','a reused run id with changed plan scope conflicts');
 select is((select pg_catalog.count(*)::integer from app.local_outreach_acceptance_recipients where run_id=pg_temp.la(30)),3,
   'the durable allowlist contains exactly three candidacy/person/hash tuples');

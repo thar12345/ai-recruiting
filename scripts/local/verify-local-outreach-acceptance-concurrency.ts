@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url";
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
+import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
+import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
 
 const failureMessage =
   "Local Outreach acceptance concurrency verification failed.";
@@ -27,6 +29,12 @@ interface Fixture {
 interface RunResult {
   readonly outcome: string;
   readonly runId?: string;
+}
+
+interface VerificationTarget {
+  readonly connectionString: string;
+  readonly dispose: () => boolean;
+  readonly verify: () => Promise<boolean>;
 }
 
 function fixture(): Fixture {
@@ -313,13 +321,28 @@ async function cleanup(owner: Client, ids: Fixture): Promise<void> {
   }
 }
 
-function connectionString(arguments_: readonly string[]): string {
-  if (arguments_.length === 0) return resolveLocalDatabaseConnectionUrl();
+async function verificationTarget(
+  arguments_: readonly string[],
+): Promise<VerificationTarget | null> {
+  if (arguments_.length === 0) {
+    const prepared = prepareLocalSupabaseSession();
+    if (!("session" in prepared)) return null;
+    return {
+      connectionString: resolveLocalDatabaseConnectionUrl(),
+      dispose: prepared.session.dispose,
+      verify: async () => {
+        const topology = await verifyLocalSupabaseTopology(
+          prepared.session.runtime,
+        );
+        return "state" in topology && topology.state === "ready";
+      },
+    };
+  }
   if (
     arguments_.length !== 1 ||
     !arguments_[0]?.startsWith("--database-url=")
   ) {
-    throw new Error(failureMessage);
+    return null;
   }
   const value = arguments_[0].slice("--database-url=".length);
   try {
@@ -332,9 +355,13 @@ function connectionString(arguments_: readonly string[]): string {
     ) {
       throw new Error(failureMessage);
     }
-    return value;
+    return {
+      connectionString: value,
+      dispose: () => true,
+      verify: async () => true,
+    };
   } catch {
-    throw new Error(failureMessage);
+    return null;
   }
 }
 
@@ -462,6 +489,54 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
       ["created", "replayed"],
       failureMessage,
     );
+    const expiryRunId = randomUUID();
+    const expiryIssuedAt = new Date();
+    const expiryExpiresAt = new Date(expiryIssuedAt.getTime() + 400);
+    const expiryParameters = [
+      ...parameters.slice(0, 1),
+      expiryRunId,
+      ...parameters.slice(2, 6),
+      expiryExpiresAt.toISOString(),
+      ...parameters.slice(7, 9),
+      expiryIssuedAt.toISOString(),
+    ];
+    const expiryLock = await blocker.query<{ readonly key: string }>(
+      `select pg_catalog.hashtextextended(
+         'local_outreach_acceptance_run:'||$1::uuid::text,0
+       )::text as key`,
+      [expiryRunId],
+    );
+    const expiryLockKey = expiryLock.rows[0]?.key;
+    assert.notEqual(expiryLockKey, undefined, failureMessage);
+    await blocker.query("select pg_catalog.pg_advisory_lock($1::bigint)", [
+      expiryLockKey,
+    ]);
+    blockerLocked = true;
+    const expiryCreate = first.query<{ readonly result: RunResult }>(
+      createQuery,
+      expiryParameters,
+    );
+    pending.add(expiryCreate);
+    await requireBlockedBy(owner, firstPid, blockerPid);
+    await new Promise<void>((resolve) =>
+      setTimeout(
+        resolve,
+        Math.max(0, expiryExpiresAt.getTime() - Date.now() + 100),
+      ),
+    );
+    await blocker.query("select pg_catalog.pg_advisory_unlock($1::bigint)", [
+      expiryLockKey,
+    ]);
+    blockerLocked = false;
+    const expired = await expiryCreate;
+    pending.delete(expiryCreate);
+    assert.equal(expired.rows[0]?.result.outcome, "refused", failureMessage);
+    const expiredDurable = await owner.query<{ readonly runs: number }>(
+      `select pg_catalog.count(*)::integer as runs
+         from app.local_outreach_acceptance_runs where id=$1::uuid`,
+      [expiryRunId],
+    );
+    assert.equal(expiredDurable.rows[0]?.runs, 0, failureMessage);
     const durable = await owner.query<{
       readonly recipients: number;
       readonly runs: number;
@@ -505,8 +580,16 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
 }
 
 export async function main(arguments_: readonly string[]): Promise<void> {
-  await verifyConcurrency(connectionString(arguments_));
-  process.stdout.write("Local Outreach acceptance concurrency verified.\n");
+  const target = await verificationTarget(arguments_);
+  if (target === null) throw new Error(failureMessage);
+  try {
+    if (!(await target.verify())) throw new Error(failureMessage);
+    await verifyConcurrency(target.connectionString);
+    if (!(await target.verify())) throw new Error(failureMessage);
+    process.stdout.write("Local Outreach acceptance concurrency verified.\n");
+  } finally {
+    if (!target.dispose()) throw new Error(failureMessage);
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
