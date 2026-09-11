@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { canonicalStrategyJson } from "@provena/domain";
+import {
+  canonicalStrategyJson,
+  evaluateSourcingAssessment,
+} from "@provena/domain";
 import { sourcingEvaluationModelOutputJsonSchema } from "@provena/contracts";
 import type { Response } from "openai/resources/responses/responses";
 
@@ -126,6 +129,105 @@ const request = {
 };
 
 describe("OpenAI candidate scorer", () => {
+  const unknownInput = {
+    ...evaluationInput,
+    professionalEvidence: [
+      {
+        ...evaluationInput.professionalEvidence[0],
+        availability: "absent" as const,
+        valueJson: null,
+      },
+    ],
+  };
+  const unknownOutput = {
+    ...acceptedOutput,
+    assessments: [
+      {
+        ...acceptedOutput.assessments[0]!,
+        outcome: "unknown",
+        fulfillment: 0,
+        evidence: [{ fieldId: "basic_profile.headline", valueJson: null }],
+        explanation: "The headline is unavailable.",
+      },
+    ],
+    reason: {
+      criterionIds: ["outbound_sales"],
+      evidence: [{ fieldId: "basic_profile.headline", valueJson: null }],
+      text: "Outbound sales cannot be assessed from the unavailable headline.",
+    },
+  };
+  const unknownRequest = {
+    ...request,
+    inputCanonicalJson: canonicalStrategyJson(unknownInput),
+  };
+
+  it("adds the evidence caveat without changing findings or citations", async () => {
+    const scorer = createOpenAICandidateScorerFromSender({
+      create: vi.fn().mockResolvedValue(response(unknownOutput)),
+    });
+    const result = await scorer.score(unknownRequest);
+    expect(result.outcome).toBe("succeeded");
+    if (result.outcome !== "succeeded") return;
+    expect(result.output).toEqual({
+      ...unknownOutput,
+      reason: {
+        ...unknownOutput.reason,
+        text: "Outbound sales cannot be assessed from the unavailable headline; limited evidence.",
+      },
+    });
+    expect(
+      evaluateSourcingAssessment(unknownInput, result.output),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        limitedEvidence: true,
+        manualReviewRequired: true,
+        score: "0.0000",
+      },
+    });
+  });
+
+  it("preserves an existing caveat verbatim", async () => {
+    const output = {
+      ...unknownOutput,
+      reason: {
+        ...unknownOutput.reason,
+        text: "Outbound sales needs manual review.",
+      },
+    };
+    const scorer = createOpenAICandidateScorerFromSender({
+      create: vi.fn().mockResolvedValue(response(output)),
+    });
+    await expect(scorer.score(unknownRequest)).resolves.toMatchObject({
+      output,
+    });
+  });
+
+  it.each(["invented citation", "unsupported employer", "sentence budget"])(
+    "does not repair %s to obtain acceptance",
+    async (fault) => {
+      const output = structuredClone(unknownOutput);
+      if (fault === "invented citation")
+        output.assessments[0]!.evidence[0]!.fieldId = "basic_profile.summary";
+      if (fault === "unsupported employer")
+        output.reason.text = "Outbound sales experience includes work at Acme.";
+      if (fault === "sentence budget")
+        output.reason.text = `Outbound sales ${"x".repeat(984)}.`;
+      const scorer = createOpenAICandidateScorerFromSender({
+        create: vi.fn().mockResolvedValue(response(output)),
+      });
+      const result = await scorer.score(unknownRequest);
+      expect(result.outcome).toBe("succeeded");
+      if (result.outcome !== "succeeded") return;
+      expect(evaluateSourcingAssessment(unknownInput, result.output).ok).toBe(
+        false,
+      );
+      expect(result.output.assessments).toEqual(output.assessments);
+      if (fault === "sentence budget")
+        expect(result.output.reason.text).toBe(output.reason.text);
+    },
+  );
+
   it("sends one strict, stateless and tool-free Responses request", async () => {
     const sender = {
       create: vi.fn().mockResolvedValue(response(acceptedOutput)),
