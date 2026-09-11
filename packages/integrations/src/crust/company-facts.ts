@@ -56,7 +56,9 @@ export const crustCompanyEnrichFieldsV1 = Object.freeze([
 ] as const);
 
 const searchResponseByteLimit = 2 * 1024 * 1024;
-const enrichResponseByteLimit = 1024 * 1024;
+// One observed Enrich for a mid-size company was 140 KB, most of it headcount
+// breakdowns; the bound leaves room for large employers whose call is billed.
+const enrichResponseByteLimit = 4 * 1024 * 1024;
 
 type ContractResult<T> =
   | Readonly<{ ok: true; value: T }>
@@ -195,7 +197,7 @@ export function percentToBasisPoints(value: unknown): number | null {
   const hundredths = Number(`${whole}${fraction.slice(0, 2)}`);
   const roundUp = Number(fraction.slice(2, 3)) >= 5 ? 1 : 0;
   const magnitude = hundredths + roundUp;
-  const basisPoints = value < 0 ? -magnitude : magnitude;
+  const basisPoints = value < 0 && magnitude !== 0 ? -magnitude : magnitude;
   return Number.isSafeInteger(basisPoints) &&
     basisPoints >= -10_000 &&
     basisPoints <= 1_000_000
@@ -247,16 +249,22 @@ function searchObservation(
   return candidate.success ? candidate.data : null;
 }
 
+/**
+ * Enrich reports rounds as `funding.milestones`. A milestone marked `is_fund`
+ * is a fund the company raised as an investor, not a round it took. Investor
+ * names and permalinks are never read.
+ */
 function fundingRounds(value: unknown): readonly EmployerFundingRound[] | null {
   if (value === undefined || value === null) return null;
   if (!Array.isArray(value)) return null;
   const rounds = value.flatMap((round): EmployerFundingRound[] => {
-    if (record(round) === null) return [];
-    const amount = path(round, ["amount_usd"]);
+    if (record(round) === null || path(round, ["is_fund"]) === true) return [];
     return [
       {
-        amountUsd: nonnegativeInteger(amount),
-        announcedOn: isoDate(path(round, ["announced_date"])),
+        amountUsd: nonnegativeInteger(path(round, ["amount_usd"])),
+        announcedOn:
+          isoDate(path(round, ["funding_date"])) ??
+          isoDate(path(round, ["date"])),
         roundType: token(path(round, ["round_type"])),
       },
     ];
@@ -274,27 +282,61 @@ function fundingRounds(value: unknown): readonly EmployerFundingRound[] | null {
 function newsTitles(value: unknown): readonly string[] | null {
   if (value === undefined || value === null || !Array.isArray(value))
     return null;
-  // Only the headline is read; article URLs, dates and any body stay behind.
+  // Only the headline is kept, from the ten most recent articles; the date only
+  // orders them. URLs, publishers and any body stay behind.
   return Object.freeze(
     value
-      .map((item) => text(path(item, ["article_title"]), 300))
-      .filter((title): title is string => title !== null)
-      .slice(0, 10),
+      .flatMap((item) => {
+        const title = text(path(item, ["article_title"]), 300);
+        return title === null
+          ? []
+          : [
+              {
+                publishedOn: isoDate(path(item, ["article_publish_date"])),
+                title,
+              },
+            ];
+      })
+      .sort((left, right) =>
+        (right.publishedOn ?? "").localeCompare(left.publishedOn ?? ""),
+      )
+      .slice(0, 10)
+      .map((item) => item.title),
   );
+}
+
+/**
+ * Openings growth is a fraction despite its `_percent` name (-0.45 is -45%),
+ * unlike headcount growth, which is a percentage. Out-of-range is unobserved.
+ */
+export function fractionToBasisPoints(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  const [whole = "0", fraction = ""] = Math.abs(value).toFixed(8).split(".");
+  const units = Number(`${whole}${fraction.slice(0, 4)}`);
+  const roundUp = Number(fraction.slice(4, 5)) >= 5 ? 1 : 0;
+  const magnitude = units + roundUp;
+  const basisPoints = value < 0 && magnitude !== 0 ? -magnitude : magnitude;
+  return Number.isSafeInteger(basisPoints) &&
+    basisPoints >= -10_000 &&
+    basisPoints <= 1_000_000
+    ? basisPoints
+    : null;
 }
 
 function enrichObservation(
   company: unknown,
 ): EmployerFactEnrichObservation | null {
+  const openingsGrowth = path(company, ["hiring", "openings_growth_percent"]);
   const candidate = employerFactEnrichObservationSchema.safeParse({
     ...baseObservation(company, enrichGrowthKeys),
-    fundingRounds: fundingRounds(path(company, ["funding", "funding_rounds"])),
+    fundingRounds: fundingRounds(path(company, ["funding", "milestones"])),
     jobOpeningsCount: nonnegativeInteger(
       path(company, ["hiring", "openings_count"]),
     ),
-    jobOpeningsGrowth6mBp: percentToBasisPoints(
-      path(company, ["hiring", "openings_growth_percent", "six_months"]),
+    jobOpeningsGrowth12mBp: fractionToBasisPoints(
+      path(openingsGrowth, ["yoy"]),
     ),
+    jobOpeningsGrowth3mBp: fractionToBasisPoints(path(openingsGrowth, ["qoq"])),
     newsTitles: newsTitles(path(company, ["news"])),
   });
   return candidate.success ? candidate.data : null;

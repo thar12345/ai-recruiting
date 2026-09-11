@@ -5,6 +5,7 @@ import type { EmployerFactsPort } from "@provena/application";
 
 import {
   a5CompanyCanaryPlan,
+  a5CompanyGrowthUnit,
   describeA5CompanyShape,
   executeA5CompanyCanary,
   type A5CompanyCanaryDependencies,
@@ -37,6 +38,17 @@ const parsers = {
 };
 
 const sha = "a".repeat(40);
+
+test("growth units are judged against the provider series, not guessed", () => {
+  // Openings 20 -> 11 over the window: -45%.
+  assert.equal(a5CompanyGrowthUnit(-0.45, -0.45), "fraction");
+  // Headcount 400 -> 402 over the window: 0.5%.
+  assert.equal(a5CompanyGrowthUnit(0.5, 0.005), "percent");
+  assert.equal(a5CompanyGrowthUnit(0, 0.001), "indeterminate");
+  assert.equal(a5CompanyGrowthUnit(3, -0.4), "indeterminate");
+  assert.equal(a5CompanyGrowthUnit(null, 0.2), "unavailable");
+  assert.equal(a5CompanyGrowthUnit(0.2, null), "unavailable");
+});
 
 function json(body: unknown, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {

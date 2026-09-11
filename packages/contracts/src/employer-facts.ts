@@ -75,7 +75,11 @@ export type EmployerFactSearchObservation = z.infer<
   typeof employerFactSearchObservationSchema
 >;
 
-/** Company Enrich tier. Employee reviews and news bodies are not part of it. */
+/**
+ * Company Enrich tier. Employee reviews and news bodies are not part of it.
+ * Openings growth is the provider's quarter and year windows; it reports no
+ * six-month window.
+ */
 export const employerFactEnrichObservationSchema = z
   .object({
     ...searchObservationShape,
@@ -86,7 +90,8 @@ export const employerFactEnrichObservationSchema = z
       .min(0)
       .max(maximumSafeInteger)
       .nullable(),
-    jobOpeningsGrowth6mBp: growthBasisPoints.nullable(),
+    jobOpeningsGrowth12mBp: growthBasisPoints.nullable(),
+    jobOpeningsGrowth3mBp: growthBasisPoints.nullable(),
     newsTitles: z.array(boundedText(300)).max(10).nullable(),
   })
   .strict();

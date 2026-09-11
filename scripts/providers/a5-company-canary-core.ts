@@ -707,6 +707,133 @@ const syntheticCommand = Object.freeze({
  * production use case against an in-memory store. The raw body is teed only
  * to describe its redacted shape.
  */
+type SeriesPoint = Readonly<{ at: number; value: number }>;
+
+function series(items: unknown, valueKey: string): readonly SeriesPoint[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .flatMap((item): SeriesPoint[] => {
+      const entry = objectValue(item);
+      const date = entry?.date;
+      const value = entry?.[valueKey];
+      if (
+        typeof date !== "string" ||
+        typeof value !== "number" ||
+        !Number.isFinite(value)
+      )
+        return [];
+      const at = Date.parse(date.length === 10 ? `${date}T00:00:00Z` : date);
+      return Number.isFinite(at) ? [{ at, value }] : [];
+    })
+    .sort((left, right) => left.at - right.at);
+}
+
+const dayMs = 86_400_000;
+
+function windowRatio(points: readonly SeriesPoint[], days: number) {
+  const latest = points.at(-1);
+  if (latest === undefined) return null;
+  const target = latest.at - days * dayMs;
+  const tolerance = Math.max(10, days * 0.2) * dayMs;
+  let best: SeriesPoint | null = null;
+  for (const point of points.slice(0, -1))
+    if (
+      Math.abs(point.at - target) <= tolerance &&
+      (best === null ||
+        Math.abs(point.at - target) < Math.abs(best.at - target))
+    )
+      best = point;
+  return best === null || best.value <= 0
+    ? null
+    : (latest.value - best.value) / best.value;
+}
+
+function cadenceDays(points: readonly SeriesPoint[]): number | null {
+  const gaps = points
+    .slice(1)
+    .map((point, index) => point.at - (points[index]?.at ?? point.at))
+    .sort((left, right) => left - right);
+  const median = gaps[Math.floor(gaps.length / 2)];
+  return median === undefined ? null : Math.round(median / dayMs);
+}
+
+/**
+ * Whether a reported growth value is a fraction or a percentage, judged in
+ * memory against the provider's own series. Values never leave this function.
+ */
+export function a5CompanyGrowthUnit(
+  reported: unknown,
+  ratio: number | null,
+): "fraction" | "percent" | "indeterminate" | "unavailable" {
+  if (typeof reported !== "number" || !Number.isFinite(reported))
+    return "unavailable";
+  if (ratio === null) return "unavailable";
+  if (Math.abs(reported) < 0.005 && Math.abs(ratio) < 0.005)
+    return "indeterminate";
+  const asFraction = Math.abs(reported - ratio);
+  const asPercent = Math.abs(reported / 100 - ratio);
+  if (asFraction <= 0.03 && asFraction < asPercent) return "fraction";
+  if (asPercent <= 0.03 && asPercent < asFraction) return "percent";
+  return "indeterminate";
+}
+
+const growthWindows = Object.freeze({
+  mom: 30,
+  qoq: 91,
+  six_months: 182,
+  yoy: 365,
+});
+
+function enrichUnitChecks(body: unknown) {
+  const entry = Array.isArray(body) ? objectValue(body[0]) : null;
+  const matches = entry?.matches;
+  const company = objectValue(
+    objectValue(Array.isArray(matches) ? matches[0] : null)?.company_data,
+  );
+  const headcount = objectValue(company?.headcount);
+  const hiring = objectValue(company?.hiring);
+  const headcountSeries = series(headcount?.timeseries, "employee_count");
+  const openingsSeries = series(hiring?.open_jobs_timeseries, "open_jobs");
+  const headcountGrowth = objectValue(headcount?.growth_percent);
+  const openingsGrowth = objectValue(hiring?.openings_growth_percent);
+  return Object.freeze({
+    headcountSeriesPoints: headcountSeries.length,
+    headcountCadenceDays: cadenceDays(headcountSeries),
+    latestEmployeeCountEqualsTotal:
+      headcountSeries.length === 0
+        ? null
+        : headcountSeries.at(-1)?.value === headcount?.total,
+    headcountGrowthUnit: Object.freeze(
+      Object.fromEntries(
+        Object.entries(growthWindows).map(([key, days]) => [
+          key,
+          a5CompanyGrowthUnit(
+            headcountGrowth?.[key],
+            windowRatio(headcountSeries, days),
+          ),
+        ]),
+      ),
+    ),
+    openingsSeriesPoints: openingsSeries.length,
+    openingsCadenceDays: cadenceDays(openingsSeries),
+    latestOpenJobsEqualsOpeningsCount:
+      openingsSeries.length === 0
+        ? null
+        : openingsSeries.at(-1)?.value === hiring?.openings_count,
+    openingsGrowthUnit: Object.freeze(
+      Object.fromEntries(
+        (["mom", "qoq", "yoy"] as const).map((key) => [
+          key,
+          a5CompanyGrowthUnit(
+            openingsGrowth?.[key],
+            windowRatio(openingsSeries, growthWindows[key]),
+          ),
+        ]),
+      ),
+    ),
+  });
+}
+
 async function executePaid(
   plan: A5CompanyCanaryPlan,
   tier: EmployerFactsTier,
@@ -807,7 +934,12 @@ async function executePaid(
     expectedMilliCredits,
     billing,
     observationNonNull: nonNullCounts(observations),
-    ...(tier === "enrich" ? { lists: listEvidence(observations) } : {}),
+    ...(tier === "enrich"
+      ? {
+          lists: listEvidence(observations),
+          unitChecks: raw === null ? null : enrichUnitChecks(raw.body),
+        }
+      : {}),
     forbiddenSectionsReturned: forbiddenSections,
     rawShape,
     outcome:
