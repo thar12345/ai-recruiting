@@ -1591,6 +1591,7 @@ jobs:
       - name: Check staging web candidate readiness
         env:
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -1620,19 +1621,22 @@ jobs:
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
-            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" '
             (keys | sort) == [
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
               "status"
             ] and
             .status == "ready" and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
-            .schemaRevision == $head
+            .schemaRevision == $head and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1")
           ' "${response_file}" > /dev/null
 
       - name: Record staging web candidate identity
@@ -1734,6 +1738,7 @@ jobs:
 
       - name: Check canonical staging web readiness
         env:
+          EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
           TARGET_RUNTIME_MAXIMUM: ${{ steps.schema.outputs.runtime_maximum }}
           TARGET_RUNTIME_MINIMUM: ${{ steps.schema.outputs.web_runtime_minimum }}
@@ -1759,19 +1764,22 @@ jobs:
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
             --arg head "${TARGET_SCHEMA_HEAD}" \
             --arg runtime_maximum "${TARGET_RUNTIME_MAXIMUM}" \
-            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
+            --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" \
+            --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" '
             (keys | sort) == [
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
               "schemaRevision",
+              "sendingReleaseEnabled",
               "status"
             ] and
             .status == "ready" and
             .minimumRuntimeSchemaRevision == $floor and
             .runtimeMaximumSchemaRevision == $runtime_maximum and
             .runtimeMinimumSchemaRevision == $runtime_minimum and
-            .schemaRevision == $head
+            .schemaRevision == $head and
+            .sendingReleaseEnabled == ($expected_sending_release_enabled == "1")
           ' "${response_file}" > /dev/null
 
       - name: Activate reviewed staging Strategy prompts

@@ -348,7 +348,7 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
   ] as const) {
     assert.doesNotMatch(
       step(name, nextName),
-      /contactEnrichmentEnabled|sendingReleaseEnabled/u,
+      /contactEnrichmentEnabled|instantlyProviderExecutionEnabled|snd06InactiveCampaignEnabled/u,
     );
   }
 });
@@ -685,6 +685,33 @@ test("builds and deploys the complete generic web runtime projection", () => {
     deployment,
     /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WORKER_DATABASE_URL)=/u,
   );
+});
+
+test("verifies the resolved web sending gate before and after cutover", () => {
+  for (const readiness of [
+    step(
+      "Check staging web candidate readiness",
+      "Record staging web candidate identity",
+    ),
+    step(
+      "Check canonical staging web readiness",
+      "Activate reviewed staging Strategy prompts",
+    ),
+  ]) {
+    assert.match(
+      readiness,
+      /EXPECTED_SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+    );
+    assert.match(
+      readiness,
+      /--arg expected_sending_release_enabled "\$\{EXPECTED_SENDING_RELEASE_ENABLED\}"/u,
+    );
+    assert.match(readiness, /"sendingReleaseEnabled"/u);
+    assert.match(
+      readiness,
+      /[.]sendingReleaseEnabled == \(\$expected_sending_release_enabled == "1"\)/u,
+    );
+  }
 });
 
 test("builds workflow source maps without exposing release credentials", () => {

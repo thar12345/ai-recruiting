@@ -59,6 +59,16 @@ gate plus its narrower provider capability gates. Suppression on
 the tab is a statement of the rule and a link to the Company page that owns the
 record; it holds no control of its own.
 
+The authenticated web readiness response includes the resolved
+`sendingReleaseEnabled` boolean. Staging candidate and canonical readiness must
+match that boolean to the reviewed GitHub variable, so split web/workflow
+configuration cannot silently pass. A dedicated provider-free browser lane
+sets only this web admission flag to exact `1`, drives Launch through the real
+Server Action, and proves the only new rows are the campaign transition and
+IDs-only outbox intent; provider credentials and execution gates stay blank and
+there is no provider campaign, effect, release batch, enrollment or outbound
+message. Production web forwarding is still an external release prerequisite.
+
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
 title. Nothing is sent to Instantly as an account signature; Provena composes

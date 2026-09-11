@@ -241,6 +241,11 @@ can append durable control intent. Missing, blank, malformed or unreadable web
 configuration leaves the controls disabled and direct Server Action posts
 fail closed. That admission does not select a provider adapter: the workflows
 deployment must independently satisfy the release and narrower Instantly gates.
+Authenticated `/api/ready` reports the resolved web
+`sendingReleaseEnabled` boolean, and the staging release checks that it matches
+the reviewed GitHub variable both before and after cutover. The checked
+production release does not yet forward that web variable; adding and verifying
+it there remains an explicit production release prerequisite.
 
 SND-16 adds the protected Member Sending handoff consumed by Publish. Its
 page-scoped reader returns one facet per requested Campaign Membership and a

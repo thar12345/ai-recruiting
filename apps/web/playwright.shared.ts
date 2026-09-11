@@ -8,6 +8,7 @@ import { PROVIDER_FREE_TEST_OVERRIDES } from "@provena/config/provider-free-test
 type BrowserSuiteOptions = {
   baseURL: string;
   command: string;
+  environment?: Readonly<Record<string, string>>;
   readinessPath: string;
   reportName: string;
   testIgnore?: PlaywrightTestConfig["testIgnore"];
@@ -17,6 +18,7 @@ type BrowserSuiteOptions = {
 export function createBrowserSuite({
   baseURL,
   command,
+  environment,
   readinessPath,
   reportName,
   testIgnore,
@@ -72,7 +74,11 @@ export function createBrowserSuite({
     ],
     webServer: {
       command,
-      env: { APP_ORIGIN: baseURL, ...PROVIDER_FREE_TEST_OVERRIDES },
+      env: {
+        APP_ORIGIN: baseURL,
+        ...PROVIDER_FREE_TEST_OVERRIDES,
+        ...environment,
+      },
       url: `${baseURL}${readinessPath}`,
       reuseExistingServer: false,
       timeout: 120_000,
