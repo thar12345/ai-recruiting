@@ -10,7 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "pnpm test:e2e:sending-release && pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish",
+    "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release",
     "test:e2e:production": "playwright test",
     "test:e2e:development": "playwright test --config=playwright.dev.config.ts",
     "test:e2e:install": "playwright install --with-deps --no-shell chromium",
