@@ -650,6 +650,18 @@ the Role Brain pinned by the current version covers a location rule but a
 Filters route has no positive person-location boundary, the workspace shows a
 visible `strategy_location_rule_uncovered` warning from an active-Member
 coverage read; generation records the same warning and never rejects on it.
+A5-20 adds Filters V3 under the reviewed pair `(3,
+crust-person-search-2025-11-01.strategy-filters-v3)`: closed seniority,
+job-function and company-status label sets, bounded years of experience,
+company tenure and past headcount, recency in months, the open-to-work,
+recently-changed-jobs and no-current-employment signals and an all-words field
+of study, with `strategy_filter_conflict` refusing one route that requires
+contradictory leaves. The TypeScript normalizer and the database validator share
+parity vectors for validation, checksum and rendering. Inactive generation
+prompt v9, agent prompt v5, expansion prompt v3 and feedback-review prompt v3
+target V3, each seeded from its exact predecessor; earlier prompts keep the pair
+they were reviewed under, and the purpose cost policy accepts the V2 or V3
+schema hash.
 Generation prompt
 v6 asks for broad occupational alternatives, conventional title equivalents
 grounded in Brain concepts, and an explicit inventory of Role Brain search
@@ -725,6 +737,17 @@ above 50,000 and below 50. The adapter is selected only with workflows-only
 `A4_STRATEGY_POOL_PROBE_ENABLED=1` plus the Crust key, independently of
 `A5_SOURCING_SEARCH_ENABLED`; it is default-off, changes no Strategy and starts
 no Run, and no probe has been executed against the provider.
+
+New Runs, activation, candidate imports, pool probes, indexed preflight,
+Strategy expansion and recent-feedback requests accept only an approved V3
+Strategy compiled by `strategy-crustdata-compiler-v3`; historical V2 jobs and
+probes remain valid rows, and pending V2 expansion or review proposals are
+still confirmed under their own base pair. An approved V1 or V2 Strategy is
+repair-required until the zero-warning compatibility review appends its
+lossless V3 version. The V3 enum, recency, signal and null-check wire shapes
+have not been exercised against the provider; the offline
+`--strategy-filters-v3-canary-plan` preview and its approval-gated follow-ups
+are in `docs/plans/a5-crustdata-sourcing/canary-and-activation.md`.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
