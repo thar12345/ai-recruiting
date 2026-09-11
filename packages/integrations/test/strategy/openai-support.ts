@@ -8,15 +8,18 @@ import {
   strategyAgentBusinessDataEnvelope,
   type StrategyCrustCapabilityContextV1,
 } from "@provena/application";
+import { strategyCrustdataMappingContractIdV3 } from "@provena/contracts";
 import {
   checksumStrategyAgentHistoryV1,
   checksumStrategyContentV1,
   checksumStrategyContentV2,
+  checksumStrategyContentV3,
   checksumStrategyGroundingV1,
   measureStrategyAgentInput,
   type StrategyAgentHistoryManifestV1,
   type StrategyContentV1,
   type StrategyContentV2,
+  type StrategyContentV3,
   type StrategyGroundingManifestV1,
 } from "@provena/domain";
 import type { Response } from "openai/resources/responses/responses";
@@ -158,6 +161,17 @@ export async function exactGenerationInputV2(outputSchema: unknown) {
       id: strategyTestIds.strategy,
       mappingContractId:
         "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+    }),
+  }) satisfies ExactStrategyGenerationInput;
+}
+
+export async function exactGenerationInputV3(outputSchema: unknown) {
+  return Object.freeze({
+    ...exactGenerationInput(outputSchema),
+    ...(await exactStrategyCapabilityEvidence()),
+    strategy: Object.freeze({
+      id: strategyTestIds.strategy,
+      mappingContractId: strategyCrustdataMappingContractIdV3,
     }),
   }) satisfies ExactStrategyGenerationInput;
 }
@@ -309,6 +323,66 @@ export async function exactAgentInputV2(outputSchema: unknown) {
       contentChecksum,
       mappingContractId:
         "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+    }),
+  }) satisfies ExactStrategyAgentInput;
+  const measurement = measureStrategyAgentInput(
+    strategyAgentBusinessDataEnvelope(input),
+    {
+      messageCount: input.conversation.messages.length,
+      strategyVersionCount: input.history.strategyVersions.length,
+    },
+  );
+  return Object.freeze({
+    ...input,
+    history: Object.freeze({
+      ...input.history,
+      canonicalCodePointCount: measurement.canonicalCodePointCount,
+      canonicalUtf8ByteCount: measurement.canonicalUtf8ByteCount,
+    }),
+  });
+}
+
+export async function exactAgentInputV3(outputSchema: unknown) {
+  const legacy = await exactAgentInput(outputSchema);
+  const contentV3 = Object.freeze({
+    ...content,
+    filters: Object.freeze({ ...content.filters, schemaVersion: 3 as const }),
+  }) satisfies StrategyContentV3;
+  const contentChecksum = await checksumStrategyContentV3(
+    contentV3,
+    strategyCrustdataMappingContractIdV3,
+  );
+  const strategyVersions = Object.freeze(
+    legacy.history.strategyVersions.map((version) =>
+      Object.freeze({ ...version, contentChecksum }),
+    ),
+  );
+  const manifestChecksum = await checksumStrategyAgentHistoryV1({
+    conversationId: legacy.conversation.id,
+    messageHistoryThroughSequenceNumber:
+      legacy.conversation.messageHistoryThroughSequenceNumber,
+    messages: legacy.conversation.messages,
+    schemaVersion: 1,
+    strategyHistoryThroughVersionNumber:
+      legacy.history.strategyHistoryThroughVersionNumber,
+    strategyId: strategyTestIds.strategy,
+    strategyVersions,
+  });
+  const input = Object.freeze({
+    ...legacy,
+    ...(await exactStrategyCapabilityEvidence()),
+    history: Object.freeze({
+      ...legacy.history,
+      canonicalCodePointCount: 0,
+      canonicalUtf8ByteCount: 0,
+      manifestChecksum,
+      strategyVersions,
+    }),
+    strategy: Object.freeze({
+      ...legacy.strategy,
+      content: contentV3,
+      contentChecksum,
+      mappingContractId: strategyCrustdataMappingContractIdV3,
     }),
   }) satisfies ExactStrategyAgentInput;
   const measurement = measureStrategyAgentInput(

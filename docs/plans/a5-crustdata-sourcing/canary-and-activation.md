@@ -59,6 +59,24 @@ A5-16 (PRO-166) ships source and local synthetic evidence only: migrations `2026
 3. **String AI Phase 1 acceptance.** Locally activate v8/v4 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-00000000000d a4000000-0000-4000-8000-00000000000e --confirm-reviewed-local`, regenerate the String AI Strategy, expect hard constraints with the New York boundary and management exclusions plus `current_title` routes, estimate its pool (expect low thousands), then request one 100-row Run. Record the Run id and outcome in the plan's acceptance log. Acceptance runs against String AI are sequential across tickets.
 4. **Hosted activation.** Release both migrations in order, keep the probe gate off until item 1 passes, and activate prompts only through the reviewed prompt lifecycle release mechanism.
 
+## A5-20 Filters V3 follow-ups (require approval)
+
+A5-20 (PRO-170) ships source and local synthetic evidence only. Migration `20260911160100` seeds four inactive prompts, each from its exact reviewed predecessor:
+
+| Prompt             | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v9      | `a4000000-0000-4000-8000-00000000000f` | `5a6120c47df3ebc51d66c847704bf414c81cbf2e9420dcd29fa7be5efe26243c` | `da7450cb67eed957bb0f08494f337242484b2ed91e0be4a13abbeb656cca7e23` |
+| Agent v5           | `a4000000-0000-4000-8000-000000000010` | `5bee751fb67feba38268f8da11595cab1d93f9f7242a0f9c727092a8a0cb8ccb` | `dd2c92aea89266648cf138bca35e7009c3a5163cf8cd4048216d698a718cb86d` |
+| Expansion v3       | `a5120000-0000-4000-8000-000000000003` | `e091db0a2f5150d9d39788c07fda668fc30425bacc1ba9abf3abc75c12d16e38` | `a4032450490038cb4baa8659cf17b9482845201d5a0221ba3d2e83e3a5117222` |
+| Feedback review v3 | `a5130000-0000-4000-8000-000000000003` | `cf2b7ef9d6ca687674441ba3aaa1409400a7f600c3151b04567c06242e3aeaff` | `bb300634157e798c94d422bc2200f37b48b454c65debdd4d19bb8a16b85fa583` |
+
+Generation and agent schema hashes use the `output_schema_json::text` rendering; expansion and feedback-review hashes use `private.strategy_sha256(private.strategy_canonical_json(...))`, which the purpose cost policy now accepts beside the V2 hashes. No provider request, prompt activation or gate change occurred. The seniority and function vocabularies, the `metadata.updated_at` value format and the `is_null` current-employment path are published documentation that no request has confirmed. Each item below needs its own task approval under this packet's rules:
+
+1. **Filters V3 free canary.** Print the reviewed plan with `pnpm exec tsx scripts/providers/a5-crustdata-probe.ts --strategy-filters-v3-canary-plan`; it reads no credential and makes no request. An approved live run then sends at most those six bounded requests with fresh account proof, in order, and stops on the first reported credit. The four `/person/search/autocomplete` requests (seniority `Senior` and `Manager`, function `Engineering` and `Support`, `limit: 10`) must return only labels in the reviewed V3 vocabularies; record any other label rather than adding it. The two `explain: true`, `limit: 1` Search requests must accept `metadata.updated_at =>` an ISO calendar date and `experience.employment_details.current.title is_null` with a `null` value, and must bill zero. A rejected path, operator or value keeps the matching V3 leaf unexecutable until the compiler and prompt are corrected in a new reviewed version.
+2. **String AI Filters V3 acceptance.** After item 1 passes, locally activate v9/v5 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-00000000000f a4000000-0000-4000-8000-000000000010 --confirm-reviewed-local`, run the compatibility review for the existing V2 Strategy, regenerate the String AI Strategy, estimate its pool and request one 100-row Run. Record the Run id and outcome in the plan's acceptance log. Acceptance runs against String AI are sequential across tickets.
+3. **Expansion and feedback-review activation.** Activate expansion v3 and feedback review v3 only through the reviewed prompt lifecycle release mechanism, after confirming the purpose cost policy returns the V3 schema hash for each.
+4. **Hosted activation.** Release `20260911160000` and `20260911160100` in order and keep every A4/A5 gate unchanged until items 1 to 3 pass.
+
 ## Activation order and rollback
 
 The environment owner performs these steps only after the missing evidence is accepted. No command here was run against hosted state.

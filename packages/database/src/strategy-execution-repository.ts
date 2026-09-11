@@ -7,6 +7,7 @@ import {
 import {
   normalizeStrategyContentV1,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
 } from "@provena/domain";
 
 export type StrategyExecutionQueryExecutor = (
@@ -38,6 +39,8 @@ const strategyCrustdataMappingContractId =
   "crust-person-search-2025-11-01.strategy-filters-v1" as const;
 const strategyCrustdataMappingContractIdV2 =
   "crust-person-search-2025-11-01.strategy-filters-v2" as const;
+const strategyCrustdataMappingContractIdV3 =
+  "crust-person-search-2025-11-01.strategy-filters-v3" as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -95,11 +98,17 @@ async function mapReadiness(
   const pairIsV2 =
     filtersSchemaVersion === 2 &&
     mappingContractId === strategyCrustdataMappingContractIdV2;
+  const pairIsV3 =
+    filtersSchemaVersion === 3 &&
+    mappingContractId === strategyCrustdataMappingContractIdV3;
+  const knownPair = pairIsV1 || pairIsV2 || pairIsV3;
   const content = pairIsV1
     ? normalizeStrategyContentV1(value.content)
     : pairIsV2
       ? normalizeStrategyContentV2(value.content)
-      : null;
+      : pairIsV3
+        ? normalizeStrategyContentV3(value.content)
+        : null;
   if (
     exactVersionId === null ||
     checks === null ||
@@ -111,7 +120,7 @@ async function mapReadiness(
     filtersSchemaVersion === undefined ||
     mappingContractId === undefined ||
     value.content === null ||
-    ((pairIsV1 || pairIsV2) && (content === null || !content.ok))
+    (knownPair && (content === null || !content.ok))
   ) {
     throw new Error("Invalid Strategy execution readiness projection.");
   }
@@ -119,12 +128,11 @@ async function mapReadiness(
     accountContext: value.accountContext,
     approved: value.approved,
     asOfDateUtc: value.asOfDateUtc,
-    content:
-      pairIsV1 || pairIsV2
-        ? content?.ok === true
-          ? content.value
-          : null
-        : value.content,
+    content: knownPair
+      ? content?.ok === true
+        ? content.value
+        : null
+      : value.content,
     exactVersionId,
     filtersSchemaVersion,
     indexedValueChecks: checks,

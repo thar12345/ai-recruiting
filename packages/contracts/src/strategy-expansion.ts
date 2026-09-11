@@ -4,7 +4,10 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
-import { strategyContentV2Schema } from "./strategy.ts";
+import {
+  strategyContentV2Schema,
+  strategyContentV3Schema,
+} from "./strategy.ts";
 
 const checksum = z.string().regex(/^[0-9a-f]{64}$/u);
 const canonicalReason = z
@@ -16,10 +19,15 @@ const canonicalReason = z
       value === value.normalize("NFC").trim().replace(/\s+/gu, " ") &&
       !/[\p{Cc}\p{Cs}]/u.test(value),
   );
+// An expansion's after-state carries the same Filters contract as its base.
+const expansionContentSchema = z.union([
+  strategyContentV2Schema,
+  strategyContentV3Schema,
+]);
 
 export const strategyExpansionProviderOutputSchema = z
   .object({
-    afterState: strategyContentV2Schema,
+    afterState: expansionContentSchema,
     changedBlocks: z
       .array(z.enum(["filters", "criteria"]))
       .max(2)
@@ -87,7 +95,7 @@ export type RequestStrategyExpansion = z.output<
 
 export const confirmStrategyExpansionSchema = z
   .object({
-    afterState: strategyContentV2Schema,
+    afterState: expansionContentSchema,
     baseStrategyVersionId: z.uuid(),
     completionRevisionId: z.uuid(),
     correlationId: z.uuid(),
@@ -124,8 +132,8 @@ export type RejectStrategyExpansion = z.output<
 export const strategyExpansionProposalViewSchema = z
   .object({
     retry: strategyExpansionRetrySchema.nullable().optional(),
-    afterState: strategyContentV2Schema.nullable(),
-    baseState: strategyContentV2Schema.nullable(),
+    afterState: expansionContentSchema.nullable(),
+    baseState: expansionContentSchema.nullable(),
     baseStrategyVersionId: z.uuid(),
     changedBlocks: z.array(z.enum(["filters", "criteria"])).max(2),
     completionRevisionId: z.uuid(),
@@ -164,7 +172,21 @@ export const strategyExpansionProposalViewSchema = z
         .strict(),
     ),
   })
-  .strict();
+  .strict()
+  .superRefine((proposal, context) => {
+    if (
+      proposal.afterState !== null &&
+      proposal.baseState !== null &&
+      proposal.afterState.filters.schemaVersion !==
+        proposal.baseState.filters.schemaVersion
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "An expansion after-state keeps its base Filters version.",
+        path: ["afterState"],
+      });
+    }
+  });
 
 export const strategyExpansionWorkspaceSchema = z
   .object({

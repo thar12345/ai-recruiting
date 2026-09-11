@@ -1,14 +1,18 @@
 import {
+  parseStrategyCrustdataContractPair,
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
   type StrategyContentV1,
   type StrategyContentV2,
+  type StrategyContentV3,
 } from "@provena/contracts";
 import {
   canonicalStrategyJson,
   normalizeStrategyContentV1,
   normalizeStrategyContentV2,
   normalizeStrategyReason,
+  upgradeStrategyContentV2ToV3,
   type StrategyBlockDiffV1,
 } from "@provena/domain";
 
@@ -44,7 +48,7 @@ export type PlanStrategyCompatibilityReviewResult =
       outcome: "manual_repair_required";
     }>
   | Readonly<{
-      afterState: StrategyContentV2;
+      afterState: StrategyContentV3;
       diffs: readonly StrategyBlockDiffV1[];
       outcome: "proposed";
       proposalChecksum: string;
@@ -268,35 +272,29 @@ async function sha256(value: string): Promise<string> {
   ).join("");
 }
 
-/** Propose a complete, visible V2 successor without mutating legacy history. */
-export async function planStrategyCompatibilityReview(
+function manualRepair(
+  code: StrategyCompatibilityBlocker["code"],
+  path: string | null,
+): PlanStrategyCompatibilityReviewResult {
+  return Object.freeze({
+    blockers: Object.freeze([Object.freeze({ code, path })]),
+    outcome: "manual_repair_required" as const,
+  });
+}
+
+type ExecutableV2 = Readonly<{
+  changedLeafIds: readonly string[];
+  content: StrategyContentV2;
+  legacyFilters: unknown;
+}>;
+
+/** Repair V1 correlation exactly as the V1-to-V2 review always has. */
+async function executableFromV1(
   command: PlanStrategyCompatibilityReviewCommand,
-): Promise<PlanStrategyCompatibilityReviewResult> {
-  if (
-    command.baseFiltersSchemaVersion !== 1 ||
-    command.baseMappingContractId !== strategyCrustdataMappingContractId
-  ) {
-    return Object.freeze({
-      blockers: Object.freeze([
-        Object.freeze({
-          code: "unsupported_legacy_contract" as const,
-          path: "baseMappingContractId",
-        }),
-      ]),
-      outcome: "manual_repair_required" as const,
-    });
-  }
+): Promise<ExecutableV2 | PlanStrategyCompatibilityReviewResult> {
   const legacy = normalizeStrategyContentV1(command.baseContent);
   if (!legacy.ok) {
-    return Object.freeze({
-      blockers: Object.freeze([
-        Object.freeze({
-          code: "invalid_legacy_content" as const,
-          path: legacy.error.path,
-        }),
-      ]),
-      outcome: "manual_repair_required" as const,
-    });
+    return manualRepair("invalid_legacy_content", legacy.error.path);
   }
   const existing = await compileAndValidateStrategyAfterState({
     asOfDateUtc: command.asOfDateUtc,
@@ -308,88 +306,119 @@ export async function planStrategyCompatibilityReview(
     !existing.ok &&
     existing.error.code !== "strategy_requires_compatibility_review"
   ) {
-    return Object.freeze({
-      blockers: Object.freeze([
-        Object.freeze({
-          code: "invalid_legacy_content" as const,
-          path: existing.error.path,
-        }),
-      ]),
-      outcome: "manual_repair_required" as const,
-    });
+    return manualRepair("invalid_legacy_content", existing.error.path);
   }
-
   const candidate = compatibilityCandidate(legacy.value);
   if (candidate === null) {
-    return Object.freeze({
-      blockers: Object.freeze([
-        Object.freeze({
-          code: "manual_correlation_repair_required" as const,
-          path: existing.ok ? "content.filters" : existing.error.path,
-        }),
-      ]),
-      outcome: "manual_repair_required" as const,
-    });
+    return manualRepair(
+      "manual_correlation_repair_required",
+      existing.ok ? "content.filters" : existing.error.path,
+    );
   }
   const normalized = normalizeStrategyContentV2(candidate.content);
   if (!normalized.ok) {
-    return Object.freeze({
-      blockers: Object.freeze([
-        Object.freeze({
-          code: "manual_correlation_repair_required" as const,
-          path: normalized.error.path,
-        }),
-      ]),
-      outcome: "manual_repair_required" as const,
-    });
+    return manualRepair(
+      "manual_correlation_repair_required",
+      normalized.error.path,
+    );
   }
-  const executable = await compileAndValidateStrategyAfterState({
-    asOfDateUtc: command.asOfDateUtc,
+  return Object.freeze({
+    changedLeafIds: candidate.changedLeafIds,
     content: normalized.value,
+    legacyFilters: legacy.value.filters,
+  });
+}
+
+/** A reviewed V2 Strategy already has V3 meaning; only its version advances. */
+async function executableFromV2(
+  command: PlanStrategyCompatibilityReviewCommand,
+): Promise<ExecutableV2 | PlanStrategyCompatibilityReviewResult> {
+  const current = normalizeStrategyContentV2(command.baseContent);
+  if (!current.ok) {
+    return manualRepair("invalid_legacy_content", current.error.path);
+  }
+  const existing = await compileAndValidateStrategyAfterState({
+    asOfDateUtc: command.asOfDateUtc,
+    content: current.value,
     filtersSchemaVersion: 2,
     mappingContractId: strategyCrustdataMappingContractIdV2,
   });
-  if (!executable.ok) {
-    return Object.freeze({
-      blockers: Object.freeze([
-        Object.freeze({
-          code: "manual_correlation_repair_required" as const,
-          path: executable.error.path,
-        }),
-      ]),
-      outcome: "manual_repair_required" as const,
-    });
+  if (!existing.ok) {
+    return manualRepair("invalid_legacy_content", existing.error.path);
+  }
+  return Object.freeze({
+    changedLeafIds: Object.freeze([]),
+    content: current.value,
+    legacyFilters: current.value.filters,
+  });
+}
+
+/** Propose a complete, visible V3 successor without mutating legacy history. */
+export async function planStrategyCompatibilityReview(
+  command: PlanStrategyCompatibilityReviewCommand,
+): Promise<PlanStrategyCompatibilityReviewResult> {
+  const basePair = parseStrategyCrustdataContractPair({
+    filtersSchemaVersion: command.baseFiltersSchemaVersion,
+    mappingContractId: command.baseMappingContractId,
+  });
+  if (basePair === null || basePair.filtersSchemaVersion === 3) {
+    return manualRepair("unsupported_legacy_contract", "baseMappingContractId");
+  }
+  const executable =
+    basePair.filtersSchemaVersion === 1
+      ? await executableFromV1(command)
+      : await executableFromV2(command);
+  if ("outcome" in executable) return executable;
+
+  const upgraded = upgradeStrategyContentV2ToV3(executable.content);
+  if (!upgraded.ok) {
+    return manualRepair(
+      "manual_correlation_repair_required",
+      upgraded.error.path,
+    );
+  }
+  const compiled = await compileAndValidateStrategyAfterState({
+    asOfDateUtc: command.asOfDateUtc,
+    content: upgraded.value,
+    filtersSchemaVersion: 3,
+    mappingContractId: strategyCrustdataMappingContractIdV3,
+  });
+  if (!compiled.ok) {
+    return manualRepair(
+      "manual_correlation_repair_required",
+      compiled.error.path,
+    );
   }
   const diffs = Object.freeze([
     Object.freeze({
-      afterCanonicalJson: canonicalStrategyJson(normalized.value.filters),
-      beforeCanonicalJson: canonicalStrategyJson(legacy.value.filters),
+      afterCanonicalJson: canonicalStrategyJson(upgraded.value.filters),
+      beforeCanonicalJson: canonicalStrategyJson(executable.legacyFilters),
       block: "filters" as const,
     }),
   ]);
   const warnings = Object.freeze(
-    candidate.changedLeafIds.length === 0
+    executable.changedLeafIds.length === 0
       ? []
       : [
           Object.freeze({
             code: "current_role_description_correlation_changed" as const,
-            filterIds: Object.freeze([...candidate.changedLeafIds]),
+            filterIds: Object.freeze([...executable.changedLeafIds]),
           }),
         ],
   );
   const proposalChecksum = await sha256(
     canonicalStrategyJson({
-      afterState: normalized.value,
+      afterState: upgraded.value,
       baseContentChecksum: command.baseContentChecksum,
       baseStrategyVersionId: command.baseStrategyVersionId,
       proposalSchemaVersion: strategyCompatibilityProposalSchemaVersion,
-      targetFiltersSchemaVersion: 2,
-      targetMappingContractId: strategyCrustdataMappingContractIdV2,
+      targetFiltersSchemaVersion: 3,
+      targetMappingContractId: strategyCrustdataMappingContractIdV3,
       warnings,
     }),
   );
   return Object.freeze({
-    afterState: normalized.value,
+    afterState: upgraded.value,
     diffs,
     outcome: "proposed" as const,
     proposalChecksum,
@@ -421,15 +450,24 @@ export type ConfirmStrategyCompatibilityReviewCommand =
 
 export type StrategyCompatibilityReviewBase = Readonly<{
   companyBrainVersionId: string;
-  content: StrategyContentV1;
-  contentChecksum: string;
-  filtersSchemaVersion: 1;
-  mappingContractId: typeof strategyCrustdataMappingContractId;
   roleBrainVersionId: string;
   rootLockVersion: number;
   strategyId: string;
   strategyVersionId: string;
-}>;
+  contentChecksum: string;
+}> &
+  (
+    | Readonly<{
+        content: StrategyContentV1;
+        filtersSchemaVersion: 1;
+        mappingContractId: typeof strategyCrustdataMappingContractId;
+      }>
+    | Readonly<{
+        content: StrategyContentV2;
+        filtersSchemaVersion: 2;
+        mappingContractId: typeof strategyCrustdataMappingContractIdV2;
+      }>
+  );
 
 type CompatibilityFailure =
   | "forbidden"
@@ -454,24 +492,32 @@ export type LoadStrategyCompatibilityReviewBaseResult =
 export type PersistStrategyCompatibilityReviewCommand =
   StrategyCompatibilityReviewActor &
     Readonly<{
-      afterState: StrategyContentV2;
+      afterState: StrategyContentV3;
       baseCompanyBrainVersionId: string;
       baseRoleBrainVersionId: string;
       correlationId: string;
       expectedContentChecksum: string;
       expectedCurrentVersionId: string;
-      expectedFiltersSchemaVersion: 1;
-      expectedMappingContractId: typeof strategyCrustdataMappingContractId;
       expectedRootLockVersion: number;
       idempotencyKey: string;
       proposalChecksum: string;
       reason: string;
       roleId: string;
-      targetFiltersSchemaVersion: 2;
-      targetMappingContractId: typeof strategyCrustdataMappingContractIdV2;
+      targetFiltersSchemaVersion: 3;
+      targetMappingContractId: typeof strategyCrustdataMappingContractIdV3;
       warnings: readonly StrategyCompatibilityWarning[];
       warningAcknowledged: true;
-    }>;
+    }> &
+    (
+      | Readonly<{
+          expectedFiltersSchemaVersion: 1;
+          expectedMappingContractId: typeof strategyCrustdataMappingContractId;
+        }>
+      | Readonly<{
+          expectedFiltersSchemaVersion: 2;
+          expectedMappingContractId: typeof strategyCrustdataMappingContractIdV2;
+        }>
+    );
 
 export type PersistStrategyCompatibilityReviewResult =
   | Readonly<{
@@ -641,15 +687,22 @@ export async function confirmStrategyCompatibilityReview(
     correlationId: command.correlationId,
     expectedContentChecksum: base.contentChecksum,
     expectedCurrentVersionId: base.strategyVersionId,
-    expectedFiltersSchemaVersion: 1,
-    expectedMappingContractId: strategyCrustdataMappingContractId,
+    ...(base.filtersSchemaVersion === 1
+      ? {
+          expectedFiltersSchemaVersion: 1 as const,
+          expectedMappingContractId: strategyCrustdataMappingContractId,
+        }
+      : {
+          expectedFiltersSchemaVersion: 2 as const,
+          expectedMappingContractId: strategyCrustdataMappingContractIdV2,
+        }),
     expectedRootLockVersion: base.rootLockVersion,
     idempotencyKey: command.idempotencyKey,
     proposalChecksum: planned.proposalChecksum,
     reason,
     roleId: command.roleId,
-    targetFiltersSchemaVersion: 2,
-    targetMappingContractId: strategyCrustdataMappingContractIdV2,
+    targetFiltersSchemaVersion: 3,
+    targetMappingContractId: strategyCrustdataMappingContractIdV3,
     warnings: planned.warnings,
     warningAcknowledged: true,
   });

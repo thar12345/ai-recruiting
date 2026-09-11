@@ -4,6 +4,7 @@ import {
   rejectStrategyExpansionSchema,
   requestStrategyExpansionSchema,
   strategyContentV2Schema,
+  strategyContentV3Schema,
   strategyExpansionWorkspaceSchema,
   type ConfirmStrategyExpansion,
   type RejectStrategyExpansion,
@@ -13,6 +14,7 @@ import {
 import {
   validateStrategyExpansionProposal,
   type StrategyContentV2,
+  type StrategyContentV3,
   type StrategyExpansionProviderOutput,
 } from "@provena/domain";
 
@@ -90,6 +92,16 @@ export const parseStrategyExpansionWorkspace = (value: unknown) => {
 export const parseStrategyExpansionContentV2 = (value: unknown) => {
   const parsed = strategyContentV2Schema.safeParse(value);
   return parsed.success ? parsed.data : null;
+};
+
+/** Parse an expansion base on either executable Filters contract it may carry. */
+export const parseStrategyExpansionContent = (
+  value: unknown,
+): StrategyContentV2 | StrategyContentV3 | null => {
+  const v3 = strategyContentV3Schema.safeParse(value);
+  if (v3.success) return v3.data;
+  const v2 = strategyContentV2Schema.safeParse(value);
+  return v2.success ? v2.data : null;
 };
 
 export async function loadStrategyExpansion(
@@ -177,7 +189,7 @@ export type StrategyExpansionAggregateInput = Readonly<{
 
 export type StrategyExpansionAgentInput = Readonly<{
   aggregates: StrategyExpansionAggregateInput;
-  baseContent: StrategyContentV2;
+  baseContent: StrategyContentV2 | StrategyContentV3;
   companyBrain: unknown;
   completionRevisionId: string;
   countsChecksum: string;

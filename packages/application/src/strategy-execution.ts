@@ -2,15 +2,15 @@ import {
   parseStrategyCrustdataContractPair,
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
   type StrategyContentV1,
   type StrategyContentV2,
+  type StrategyContentV3,
   type StrategyFiltersV1,
   type StrategyFiltersV2,
+  type StrategyFiltersV3,
 } from "@provena/contracts";
-import {
-  normalizeStrategyContentV1,
-  normalizeStrategyContentV2,
-} from "@provena/domain";
+import { normalizeStrategyContentForFiltersSchemaVersion } from "@provena/domain";
 
 import {
   compileStrategyCrustdataFilters,
@@ -23,7 +23,8 @@ import {
   type StrategyCrustdataValueCheckFieldV1,
 } from "./strategy-capability-context.ts";
 
-export type SupportedStrategyContent = StrategyContentV1 | StrategyContentV2;
+export type SupportedStrategyContent =
+  StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
 
 export type CompileAndValidateStrategyAfterStateCommand = Readonly<{
   asOfDateUtc: string;
@@ -89,10 +90,10 @@ export async function compileAndValidateStrategyAfterState(
       path: "mappingContractId",
     });
   }
-  const normalized =
-    pair.filtersSchemaVersion === 1
-      ? normalizeStrategyContentV1(command.content)
-      : normalizeStrategyContentV2(command.content);
+  const normalized = normalizeStrategyContentForFiltersSchemaVersion(
+    command.content,
+    pair.filtersSchemaVersion,
+  );
   if (!normalized.ok) {
     return afterStateError("strategy_content_invalid", {
       path: normalized.error.path,
@@ -184,7 +185,7 @@ type FilterValue = Readonly<{
 }>;
 
 function collectFilterValues(
-  filters: StrategyFiltersV1 | StrategyFiltersV2,
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3,
 ): readonly FilterValue[] {
   const result: FilterValue[] = [];
   const visit = (node: unknown): void => {
@@ -330,9 +331,13 @@ export async function assessStrategyExecutionReadiness(
       outcome: "activation_required",
     });
   }
+  // Approved V1 and V2 Strategies stay readable but must pass the visible
+  // compatibility review before they can execute on the V3 contract.
   if (
-    command.filtersSchemaVersion === 1 &&
-    command.mappingContractId === strategyCrustdataMappingContractId
+    (command.filtersSchemaVersion === 1 &&
+      command.mappingContractId === strategyCrustdataMappingContractId) ||
+    (command.filtersSchemaVersion === 2 &&
+      command.mappingContractId === strategyCrustdataMappingContractIdV2)
   ) {
     return Object.freeze({
       blockers: Object.freeze([
@@ -347,8 +352,8 @@ export async function assessStrategyExecutionReadiness(
     });
   }
   if (
-    command.filtersSchemaVersion !== 2 ||
-    command.mappingContractId !== strategyCrustdataMappingContractIdV2
+    command.filtersSchemaVersion !== 3 ||
+    command.mappingContractId !== strategyCrustdataMappingContractIdV3
   ) {
     return Object.freeze({
       blockers: Object.freeze([
@@ -433,6 +438,12 @@ export async function assessStrategyExecutionReadiness(
 }
 
 export const currentStrategyExecutionContract = Object.freeze({
+  filtersSchemaVersion: 3 as const,
+  mappingContractId: strategyCrustdataMappingContractIdV3,
+});
+
+/** The last contract before V3; approved V2 Strategies need a compatibility review. */
+export const previousStrategyExecutionContract = Object.freeze({
   filtersSchemaVersion: 2 as const,
   mappingContractId: strategyCrustdataMappingContractIdV2,
 });

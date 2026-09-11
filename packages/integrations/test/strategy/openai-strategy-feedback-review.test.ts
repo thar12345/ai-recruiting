@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { strategyFeedbackReviewOpenAIJsonSchema } from "../../src/strategy/openai-strategy-schemas.ts";
+import {
+  strategyFeedbackReviewOpenAIJsonSchema,
+  strategyFeedbackReviewOpenAIJsonSchemaV3,
+} from "../../src/strategy/openai-strategy-schemas.ts";
 
 import { createOpenAIStrategyFeedbackReviewAgentFromSender } from "../../src/strategy/openai-strategy-feedback-review.ts";
 import { openAIResponse } from "./openai-support.ts";
@@ -112,6 +115,43 @@ describe("OpenAI Strategy feedback review adapter", () => {
       { maxRetries: 0, signal: expect.any(AbortSignal), timeout: 30_000 },
     );
     expect(JSON.parse(sender.create.mock.calls[0]![0].input)).toEqual(input);
+  });
+
+  it("selects the Filters V3 schema for a V3 base and refuses a version change", async () => {
+    const baseV3 = {
+      ...baseContent,
+      filters: { ...baseContent.filters, schemaVersion: 3 as const },
+    };
+    const inputV3 = { ...input, baseContent: baseV3 };
+    const outputV3 = { ...output, afterState: baseV3 };
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse(outputV3)),
+    };
+    await expect(
+      createOpenAIStrategyFeedbackReviewAgentFromSender(sender).generate(
+        inputV3,
+        metadata,
+      ),
+    ).resolves.toMatchObject({ output: outputV3, status: "succeeded" });
+    expect(sender.create.mock.calls[0]![0].text?.format).toEqual({
+      name: "strategy_feedback_review_filters_v3",
+      schema: strategyFeedbackReviewOpenAIJsonSchemaV3,
+      strict: true,
+      type: "json_schema",
+    });
+    for (const [base, returned] of [
+      [inputV3, output],
+      [input, outputV3],
+    ] as const) {
+      await expect(
+        createOpenAIStrategyFeedbackReviewAgentFromSender({
+          create: vi.fn().mockResolvedValue(openAIResponse(returned)),
+        }).generate(base, metadata),
+      ).resolves.toMatchObject({
+        errorCode: "invalid_output",
+        status: "failed",
+      });
+    }
   });
 
   it("maps malformed output and private provider detail to closed failures", async () => {

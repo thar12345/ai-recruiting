@@ -1,9 +1,12 @@
 import {
   canonicalStrategyJson,
   compareStrategyContentV2,
+  compareStrategyContentV3,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   type StrategyContentBlock,
   type StrategyContentV2,
+  type StrategyContentV3,
 } from "./strategy.ts";
 
 export const strategyFeedbackReviewMaximumInputs = 50 as const;
@@ -24,7 +27,7 @@ export type StrategyFeedbackReviewInput = Readonly<{
 }>;
 
 export type StrategyFeedbackReviewProviderOutput = Readonly<{
-  afterState: StrategyContentV2;
+  afterState: StrategyContentV2 | StrategyContentV3;
   changedBlocks: readonly StrategyContentBlock[];
   reason: string;
   schemaVersion: 1;
@@ -65,6 +68,37 @@ function exactKeys(value: Record<string, unknown>, keys: readonly string[]) {
   );
 }
 
+/**
+ * A proposal keeps its base's Filters contract: a V2 base yields a V2
+ * after-state and a V3 base a V3 after-state.
+ */
+function compareProposedContent(baseContent: unknown, afterContent: unknown) {
+  const version = record(record(baseContent)?.filters)?.schemaVersion;
+  if (version === 3) {
+    const base = normalizeStrategyContentV3(baseContent);
+    const after = normalizeStrategyContentV3(afterContent);
+    if (!base.ok || !after.ok) return null;
+    const comparison = compareStrategyContentV3(base.value, after.value);
+    return comparison.ok
+      ? { after: after.value, base: base.value, comparison: comparison.value }
+      : null;
+  }
+  const base = normalizeStrategyContentV2(baseContent);
+  const after = normalizeStrategyContentV2(afterContent);
+  if (!base.ok || !after.ok) return null;
+  const comparison = compareStrategyContentV2(base.value, after.value);
+  return comparison.ok
+    ? { after: after.value, base: base.value, comparison: comparison.value }
+    : null;
+}
+
+function baseContentIsSupported(baseContent: unknown): boolean {
+  const version = record(record(baseContent)?.filters)?.schemaVersion;
+  return version === 3
+    ? normalizeStrategyContentV3(baseContent).ok
+    : normalizeStrategyContentV2(baseContent).ok;
+}
+
 export type StrategyFeedbackReviewValidation =
   | Readonly<{
       kind: "no_change" | "strategy_changed";
@@ -88,10 +122,9 @@ export function validateStrategyFeedbackReviewProposal(
   }>,
   outputInput: unknown,
 ): StrategyFeedbackReviewValidation {
-  const base = normalizeStrategyContentV2(input.baseContent);
   const raw = record(outputInput);
   if (
-    !base.ok ||
+    !baseContentIsSupported(input.baseContent) ||
     raw === null ||
     !exactKeys(raw, [
       "afterState",
@@ -110,19 +143,17 @@ export function validateStrategyFeedbackReviewProposal(
   ) {
     return Object.freeze({ kind: "invalid", reason: "output_invalid" });
   }
-  const after = normalizeStrategyContentV2(raw.afterState);
-  if (!after.ok)
+  const compared = compareProposedContent(input.baseContent, raw.afterState);
+  if (compared === null)
     return Object.freeze({ kind: "invalid", reason: "after_state_invalid" });
-  const comparison = compareStrategyContentV2(base.value, after.value);
-  if (!comparison.ok)
-    return Object.freeze({ kind: "invalid", reason: "after_state_invalid" });
+  const { after, base, comparison } = compared;
   if (
     raw.changedBlocks.length !== new Set(raw.changedBlocks).size ||
     raw.changedBlocks.some(
       (block) => block !== "filters" && block !== "criteria",
     ) ||
     canonicalStrategyJson(raw.changedBlocks) !==
-      canonicalStrategyJson(comparison.value.changedBlocks)
+      canonicalStrategyJson(comparison.changedBlocks)
   ) {
     return Object.freeze({
       kind: "invalid",
@@ -170,8 +201,8 @@ export function validateStrategyFeedbackReviewProposal(
     });
   }
   const hardChanged =
-    canonicalStrategyJson(base.value.filters.hardConstraints) !==
-    canonicalStrategyJson(after.value.filters.hardConstraints);
+    canonicalStrategyJson(base.filters.hardConstraints) !==
+    canonicalStrategyJson(after.filters.hardConstraints);
   if (
     hardChanged &&
     !warnings.some(
@@ -186,9 +217,9 @@ export function validateStrategyFeedbackReviewProposal(
     });
   }
   const output = Object.freeze({
-    afterState: after.value,
+    afterState: after,
     changedBlocks: Object.freeze(
-      comparison.value.changedBlocks as readonly StrategyContentBlock[],
+      comparison.changedBlocks as readonly StrategyContentBlock[],
     ),
     reason: raw.reason as string,
     schemaVersion: 1 as const,
@@ -199,7 +230,7 @@ export function validateStrategyFeedbackReviewProposal(
   });
   return Object.freeze({
     kind:
-      comparison.value.changedBlocks.length === 0
+      comparison.changedBlocks.length === 0
         ? ("no_change" as const)
         : ("strategy_changed" as const),
     output,

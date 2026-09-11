@@ -382,7 +382,7 @@ test.describe("persisted Strategy workspace", () => {
       strategy.execution.repair.beforeFiltersV1,
     );
     await expect(dialog).toContainText(
-      strategy.execution.repair.afterFiltersV2,
+      strategy.execution.repair.afterFiltersV3,
     );
     const postedNames = await dialog
       .locator("form input[name]")

@@ -73,7 +73,7 @@ const content = {
       id: "root",
       kind: "all",
     },
-    schemaVersion: 2,
+    schemaVersion: 3,
   },
 } as const;
 
@@ -83,10 +83,10 @@ const identity = {
   companyId: id("3"),
   contentChecksum: "a".repeat(64),
   criteriaSchemaVersion: 1,
-  filtersSchemaVersion: 2,
+  filtersSchemaVersion: 3,
   groundingChecksum: "b".repeat(64),
   mappingContractId:
-    "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+    "crust-person-search-2025-11-01.strategy-filters-v3" as const,
   roleBrainVersionId: id("4"),
   strategyId: id("5"),
   strategyRootLockVersion: 7,
@@ -338,7 +338,7 @@ describe("canonical sourcing Run preparation", () => {
         maximumExclusions: 5_000,
         preparedRequest: {
           asOfDateUtc,
-          compilerId: "strategy-crustdata-compiler-v2",
+          compilerId: "strategy-crustdata-compiler-v3",
           exclusionHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
           projectionHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
           request: { limit: 300 },

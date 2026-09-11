@@ -169,6 +169,64 @@ describe("Strategy expansion Server Actions", () => {
     expect(mocks.scheduleWake).not.toHaveBeenCalled();
   });
 
+  it("passes a complete Filters V3 after-state through unchanged", async () => {
+    const afterState = {
+      criteria: {
+        items: [
+          {
+            description: "Has led developer platform work.",
+            effect: "positive",
+            hardConstraintFilterIds: [],
+            id: "platform",
+            label: "Platform leadership",
+            magnitude: 3,
+            ordinal: 0,
+            weightLabel: "high",
+          },
+        ],
+        schemaVersion: 1,
+      },
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              field: "current_title",
+              id: "title",
+              kind: "text",
+              match: "phrase",
+              polarity: "include",
+              value: "Engineering leader",
+            },
+            {
+              field: "open_to_work",
+              id: "receptive",
+              kind: "boolean",
+              value: true,
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+        schemaVersion: 3,
+      },
+    };
+    await expect(
+      confirmStrategyExpansionAction(
+        idleStrategyExpansionActionState,
+        form({
+          ...fields,
+          afterState: JSON.stringify(afterState),
+          memberReason: "I reviewed this complete change.",
+        }),
+      ),
+    ).resolves.toEqual({ code: "confirmed", status: "success" });
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ afterState }),
+    );
+  });
+
   it("surfaces an exact-base conflict without reporting a successful apply", async () => {
     mocks.confirm.mockResolvedValueOnce({ outcome: "conflict" });
     await expect(

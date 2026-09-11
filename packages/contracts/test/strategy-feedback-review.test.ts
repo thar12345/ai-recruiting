@@ -44,6 +44,49 @@ const content = {
 };
 
 describe("Strategy feedback review contracts", () => {
+  it("accepts a Filters V3 after-state and refuses V3 vocabulary under V2", () => {
+    const contentV3 = {
+      ...content,
+      filters: {
+        ...content.filters,
+        root: {
+          ...content.filters.root,
+          children: [
+            {
+              comparison: "gte",
+              field: "years_of_experience",
+              id: "experience_floor",
+              kind: "integer_bound",
+              value: 8,
+            },
+            ...content.filters.root.children,
+          ],
+        },
+        schemaVersion: 3,
+      },
+    };
+    const output = {
+      afterState: contentV3,
+      changedBlocks: ["filters"],
+      reason: "Add the experience floor the feedback supports.",
+      schemaVersion: 1,
+      sourceFeedbackEventIds: [id(1)],
+      warnings: [],
+    };
+    expect(
+      strategyFeedbackReviewProviderOutputSchema.safeParse(output).success,
+    ).toBe(true);
+    expect(
+      strategyFeedbackReviewProviderOutputSchema.safeParse({
+        ...output,
+        afterState: {
+          ...contentV3,
+          filters: { ...contentV3.filters, schemaVersion: 2 },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("accepts exact identifiers and refuses extra provider-output keys", () => {
     const output = {
       afterState: content,

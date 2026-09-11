@@ -6,7 +6,10 @@ import {
   type ExactStrategyGenerationInput,
   type StrategyGenerator,
 } from "@provena/application";
-import { strategyCrustdataMappingContractIdV2 } from "@provena/contracts";
+import {
+  strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
+} from "@provena/contracts";
 
 import {
   createOpenAIStrategyResponseSender,
@@ -19,26 +22,35 @@ import {
   strategyGenerationOpenAIJsonSchema,
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
+  strategyGenerationOpenAIJsonSchemaV3,
 } from "./openai-strategy-schemas.ts";
 
 export {
   strategyGenerationOpenAIJsonSchema,
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
+  strategyGenerationOpenAIJsonSchemaV3,
 };
 
 export const strategyGenerationOpenAIMaxOutputTokens = 65_536 as const;
+
+/** The capability context belongs to every executable-Filters prompt. */
+function requiresCapabilityContext(outputSchema: Record<string, unknown>) {
+  return (
+    outputSchema === strategyGenerationOpenAIJsonSchemaV2 ||
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3
+  );
+}
 
 async function promptFreeGenerationInput(
   input: ExactStrategyGenerationInput,
   outputSchema: Record<string, unknown>,
 ): Promise<string | null> {
-  const capabilityContext =
-    outputSchema === strategyGenerationOpenAIJsonSchemaV2
-      ? parseStrategyCrustCapabilityContextV1(input.capabilityContext)
-      : null;
+  const capabilityContext = requiresCapabilityContext(outputSchema)
+    ? parseStrategyCrustCapabilityContextV1(input.capabilityContext)
+    : null;
   if (
-    outputSchema === strategyGenerationOpenAIJsonSchemaV2 &&
+    requiresCapabilityContext(outputSchema) &&
     (capabilityContext === null ||
       input.capabilityContextChecksum !==
         (await checksumStrategyCrustCapabilityContextV1(capabilityContext)))
@@ -76,6 +88,7 @@ function reviewedOutputSchema(
   )
     return (
       [
+        strategyGenerationOpenAIJsonSchemaV3,
         strategyGenerationOpenAIJsonSchemaV2,
         strategyGenerationOpenAIJsonSchemaV1,
       ].find((schema) =>
@@ -83,6 +96,21 @@ function reviewedOutputSchema(
       ) ?? null
     );
   return null;
+}
+
+/** Each reviewed schema targets exactly one mapping contract. */
+function schemaMatchesMapping(
+  outputSchema: Record<string, unknown>,
+  mappingContractId: string,
+): boolean {
+  if (outputSchema === strategyGenerationOpenAIJsonSchemaV3)
+    return mappingContractId === strategyCrustdataMappingContractIdV3;
+  if (outputSchema === strategyGenerationOpenAIJsonSchemaV2)
+    return mappingContractId === strategyCrustdataMappingContractIdV2;
+  return (
+    mappingContractId !== strategyCrustdataMappingContractIdV2 &&
+    mappingContractId !== strategyCrustdataMappingContractIdV3
+  );
 }
 
 /** Build the Strategy generator around an injected Responses sender. */
@@ -96,9 +124,7 @@ export function createOpenAIStrategyGeneratorFromSender(
         return strategyProviderFailure("provider_not_configured");
       }
       if (
-        (outputSchema === strategyGenerationOpenAIJsonSchemaV2) !==
-        (input.strategy.mappingContractId ===
-          strategyCrustdataMappingContractIdV2)
+        !schemaMatchesMapping(outputSchema, input.strategy.mappingContractId)
       ) {
         return strategyProviderFailure("strategy_output_invalid");
       }
@@ -118,9 +144,11 @@ export function createOpenAIStrategyGeneratorFromSender(
         // Leave thirty seconds of the two-minute claim for validation and settlement.
         timeoutMilliseconds: 90_000,
         schemaName:
-          outputSchema === strategyGenerationOpenAIJsonSchemaV2
-            ? "strategy_generation_filters_v2"
-            : `strategy_generation_v${input.prompt.schemaVersion}`,
+          outputSchema === strategyGenerationOpenAIJsonSchemaV3
+            ? "strategy_generation_filters_v3"
+            : outputSchema === strategyGenerationOpenAIJsonSchemaV2
+              ? "strategy_generation_filters_v2"
+              : `strategy_generation_v${input.prompt.schemaVersion}`,
       });
     },
   });

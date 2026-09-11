@@ -1,16 +1,27 @@
 import { z } from "zod";
 
-import type {
-  StrategyFiltersV2,
-  StrategySetFieldV1,
-  StrategyTextFieldV1,
+import {
+  strategyCompanyStatusVocabularyV3,
+  strategyFunctionVocabularyV3,
+  strategySeniorityVocabularyV3,
+  type StrategyBooleanFieldV3,
+  type StrategyEnumSetFieldV3,
+  type StrategyFiltersV2,
+  type StrategyFiltersV3,
+  type StrategyIntegerBoundFieldV3,
+  type StrategyRecencyFieldV3,
+  type StrategySetFieldV1,
+  type StrategyTextFieldV1,
+  type StrategyTextFieldV3,
 } from "@provena/domain";
 
 import {
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
   strategyFiltersV1Schema,
   strategyFiltersV2Schema,
+  strategyFiltersV3Schema,
   strategyLatitudeSchema,
   strategyLongitudeSchema,
 } from "./strategy.ts";
@@ -18,6 +29,8 @@ import {
 export const strategyCrustdataApiVersion = "2025-11-01" as const;
 export const strategyCrustdataContractVerifiedAt = "2026-09-07" as const;
 export const strategyCrustdataContractVerifiedAtV2 = "2026-09-08" as const;
+/** Source review date only; account vocabulary and operators await a canary. */
+export const strategyCrustdataContractVerifiedAtV3 = "2026-09-11" as const;
 export const strategyCrustdataPrimaryReferences = Object.freeze([
   "https://docs.crustdata.com/person-docs/search/reference",
   "https://docs.crustdata.com/openapi-specs/2025-11-01/introduction",
@@ -320,6 +333,216 @@ export const strategyCrustdataFilterCapabilityMatrixV2 = Object.freeze({
   }),
 } as const);
 
+const textPathsV3 = Object.freeze({
+  ...textPaths,
+  education_field_of_study: "education.schools.field_of_study",
+} as const satisfies Readonly<Record<StrategyTextFieldV3, string>>);
+
+const enumSetPathsV3 = Object.freeze({
+  any_function: "experience.employment_details.function_category",
+  any_seniority: "experience.employment_details.seniority_level",
+  current_company_status:
+    "experience.employment_details.current.company_status",
+  current_function: "experience.employment_details.current.function_category",
+  current_seniority: "experience.employment_details.current.seniority_level",
+  past_function: "experience.employment_details.past.function_category",
+  past_seniority: "experience.employment_details.past.seniority_level",
+} as const satisfies Readonly<Record<StrategyEnumSetFieldV3, string>>);
+
+const integerBoundPathsV3 = Object.freeze({
+  current_company_headcount:
+    "experience.employment_details.current.company_headcount_latest",
+  current_company_tenure_years:
+    "experience.employment_details.current.years_at_company_raw",
+  past_company_headcount:
+    "experience.employment_details.past.company_headcount_latest",
+  years_of_experience: "years_of_experience_raw",
+} as const satisfies Readonly<Record<StrategyIntegerBoundFieldV3, string>>);
+
+const recencyPathsV3 = Object.freeze({
+  past_role_ended_within: "experience.employment_details.past.end_date",
+  profile_updated_within: "metadata.updated_at",
+} as const satisfies Readonly<Record<StrategyRecencyFieldV3, string>>);
+
+const booleanConditionsV3 = Object.freeze({
+  current_role_is_primary: Object.freeze({
+    operator: "=",
+    path: "experience.employment_details.current.is_default",
+    value: true,
+  } as const),
+  // A profile without a current title has no current employment entry.
+  no_current_employment: Object.freeze({
+    operator: "is_null",
+    path: "experience.employment_details.current.title",
+    value: null,
+  } as const),
+  open_to_work: Object.freeze({
+    operator: "in",
+    path: "professional_network.open_to_cards",
+    value: Object.freeze(["CAREER_INTEREST"] as const),
+  } as const),
+  recently_changed_jobs: Object.freeze({
+    operator: "=",
+    path: "recently_changed_jobs",
+    value: true,
+  } as const),
+} as const satisfies Readonly<
+  Record<
+    StrategyBooleanFieldV3,
+    Readonly<{ operator: string; path: string; value: unknown }>
+  >
+>);
+
+/**
+ * Filters V3 widens the vocabulary without redefining any V2 leaf. New
+ * paths, operators and the closed vocabularies are published documentation
+ * that a free canary must observe before a gate is enabled.
+ */
+export const strategyCrustdataMappingManifestV3 = Object.freeze({
+  ...strategyCrustdataMappingManifestV2,
+  booleans: booleanConditionsV3,
+  contractId: strategyCrustdataMappingContractIdV3,
+  enumSet: Object.freeze({
+    fields: enumSetPathsV3,
+    // One equality per value keeps enum matching exact; several values OR.
+    multipleValues: "or_group_of_equalities",
+    operator: "=",
+    vocabularies: Object.freeze({
+      companyStatus: strategyCompanyStatusVocabularyV3,
+      function: strategyFunctionVocabularyV3,
+      seniority: strategySeniorityVocabularyV3,
+    }),
+  } as const),
+  integerBounds: Object.freeze({
+    fields: integerBoundPathsV3,
+    operators: Object.freeze({ gt: ">", gte: "=>", lt: "<", lte: "=<" }),
+  } as const),
+  recencyMonths: Object.freeze({
+    boundary: "subtract_clamped_calendar_months_from_as_of_date_utc",
+    fields: recencyPathsV3,
+    operator: "=>",
+  } as const),
+  text: Object.freeze({
+    ...strategyCrustdataMappingManifestV2.text,
+    fields: textPathsV3,
+  }),
+  valuePolicy: Object.freeze({
+    ...strategyCrustdataMappingManifestV2.valuePolicy,
+    selectedAccountPreflight: Object.freeze({
+      ...strategyCrustdataMappingManifestV2.valuePolicy
+        .selectedAccountPreflight,
+      filtersSchemaVersion: 3,
+    }),
+  }),
+  verifiedAt: strategyCrustdataContractVerifiedAtV3,
+} as const);
+
+/**
+ * Search returns seniority, function, company status, headcount, tenure,
+ * end date and update time, but only filters on open-to-work, recent job
+ * change, total years and field of study: those are observed_not_entitled.
+ */
+export const strategyCrustdataFilterCapabilityMatrixV3 = Object.freeze({
+  ...strategyCrustdataFilterCapabilityMatrixV2,
+  boolean: Object.freeze({
+    current_role_is_primary: supported(
+      "current_employment",
+      "observed_enabled",
+      "not_applicable",
+    ),
+    no_current_employment: supported(
+      "current_employment",
+      "observed_enabled",
+      "not_applicable",
+    ),
+    open_to_work: supported(
+      "person",
+      "observed_not_entitled",
+      "not_applicable",
+    ),
+    recently_changed_jobs: supported(
+      "person",
+      "observed_not_entitled",
+      "not_applicable",
+    ),
+  } satisfies Readonly<Record<StrategyBooleanFieldV3, FilterCapability>>),
+  enumSet: Object.freeze({
+    any_function: supported("any_employment", "observed_enabled", "unverified"),
+    any_seniority: supported(
+      "any_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    current_company_status: supported(
+      "current_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    current_function: supported(
+      "current_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    current_seniority: supported(
+      "current_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    past_function: supported(
+      "past_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+    past_seniority: supported(
+      "past_employment",
+      "observed_enabled",
+      "unverified",
+    ),
+  } satisfies Readonly<Record<StrategyEnumSetFieldV3, FilterCapability>>),
+  integerBound: Object.freeze({
+    current_company_headcount: supported(
+      "current_employment",
+      "observed_enabled",
+      "not_applicable",
+    ),
+    current_company_tenure_years: supported(
+      "current_employment",
+      "observed_enabled",
+      "not_applicable",
+    ),
+    past_company_headcount: supported(
+      "past_employment",
+      "observed_enabled",
+      "not_applicable",
+    ),
+    years_of_experience: supported(
+      "person",
+      "observed_not_entitled",
+      "not_applicable",
+    ),
+  } satisfies Readonly<Record<StrategyIntegerBoundFieldV3, FilterCapability>>),
+  recencyMonths: Object.freeze({
+    past_role_ended_within: supported(
+      "past_employment",
+      "observed_enabled",
+      "not_applicable",
+    ),
+    profile_updated_within: supported(
+      "person",
+      "observed_enabled",
+      "not_applicable",
+    ),
+  } satisfies Readonly<Record<StrategyRecencyFieldV3, FilterCapability>>),
+  text: Object.freeze({
+    ...strategyCrustdataFilterCapabilityMatrixV2.text,
+    education_field_of_study: supported(
+      "person",
+      "observed_not_entitled",
+      "not_applicable",
+    ),
+  } satisfies Readonly<Record<StrategyTextFieldV3, FilterCapability>>),
+} as const);
+
 const checksumPattern = /^[0-9a-f]{64}$/u;
 const wireDomainPattern =
   /^(?=.{1,200}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
@@ -584,6 +807,226 @@ export const strategyCrustdataWireFilterSchema: z.ZodType<StrategyCrustdataWireF
         context.addIssue({
           code: "custom",
           message: "A4 wire output may contain at most 40 scalar conditions.",
+          path: ["conditions"],
+        });
+      }
+    });
+
+const crustTextConditionV3Schema = z
+  .object({
+    field: z.enum([
+      "experience.employment_details.current.title",
+      "experience.employment_details.past.title",
+      "experience.employment_details.title",
+      "basic_profile.headline",
+      "basic_profile.summary",
+      "experience.employment_details.current.description",
+      "skills.professional_network_skills",
+      "education.schools.field_of_study",
+    ]),
+    type: z.enum(["(.)", "[.]", "(!)"]),
+    value: wireLiteralSchema,
+  })
+  .strict();
+
+const crustEnumConditionV3Schema = z
+  .object({
+    field: z.enum([
+      "experience.employment_details.current.seniority_level",
+      "experience.employment_details.past.seniority_level",
+      "experience.employment_details.seniority_level",
+      "experience.employment_details.current.function_category",
+      "experience.employment_details.past.function_category",
+      "experience.employment_details.function_category",
+      "experience.employment_details.current.company_status",
+    ]),
+    type: z.literal("="),
+    value: wireLiteralSchema,
+  })
+  .strict()
+  .superRefine((condition, context) => {
+    const vocabulary: readonly string[] = condition.field.endsWith(
+      ".seniority_level",
+    )
+      ? strategySeniorityVocabularyV3
+      : condition.field.endsWith(".function_category")
+        ? strategyFunctionVocabularyV3
+        : strategyCompanyStatusVocabularyV3;
+    if (!vocabulary.includes(condition.value)) {
+      context.addIssue({
+        code: "custom",
+        message: "Enum wire values must use a canonical vocabulary label.",
+        path: ["value"],
+      });
+    }
+  });
+
+const crustPersonNumberConditionV3Schema = z
+  .object({
+    field: z.enum([
+      "experience.employment_details.past.company_headcount_latest",
+      "experience.employment_details.current.years_at_company_raw",
+      "years_of_experience_raw",
+    ]),
+    type: z.enum([">", "=>", "<", "=<"]),
+    value: z.number().int().min(0).max(10_000_000),
+  })
+  .strict()
+  .superRefine((condition, context) => {
+    const years =
+      condition.field !==
+      "experience.employment_details.past.company_headcount_latest";
+    if (years ? condition.value > 60 : condition.value < 1) {
+      context.addIssue({
+        code: "custom",
+        message: "The wire bound is outside the range its field accepts.",
+        path: ["value"],
+      });
+    }
+  });
+
+const crustRecencyDateConditionV3Schema = z
+  .object({
+    field: z.enum([
+      "experience.employment_details.past.end_date",
+      "metadata.updated_at",
+    ]),
+    type: z.literal("=>"),
+    value: isoDateSchema,
+  })
+  .strict();
+
+const crustSignalConditionV3Schema = z.union([
+  z
+    .object({
+      field: z.literal("recently_changed_jobs"),
+      type: z.literal("="),
+      value: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      field: z.literal("professional_network.open_to_cards"),
+      type: z.literal("in"),
+      value: z.tuple([z.literal("CAREER_INTEREST")]),
+    })
+    .strict(),
+]);
+
+const crustNullCheckConditionV3Schema = z
+  .object({
+    field: z.literal("experience.employment_details.current.title"),
+    type: z.literal("is_null"),
+    value: z.null(),
+  })
+  .strict();
+
+type StrategyCrustdataWireNodeV3 =
+  | z.output<typeof crustTextConditionV3Schema>
+  | z.output<typeof crustSetConditionSchema>
+  | z.output<typeof crustNumberConditionSchema>
+  | z.output<typeof crustDateConditionSchema>
+  | z.output<typeof crustBooleanConditionSchema>
+  | z.output<typeof crustRadiusConditionSchema>
+  | z.output<typeof crustEnumConditionV3Schema>
+  | z.output<typeof crustPersonNumberConditionV3Schema>
+  | z.output<typeof crustRecencyDateConditionV3Schema>
+  | z.output<typeof crustSignalConditionV3Schema>
+  | z.output<typeof crustNullCheckConditionV3Schema>
+  | Readonly<{
+      conditions: readonly StrategyCrustdataWireNodeV3[];
+      op: "and" | "or";
+    }>;
+
+const strategyCrustdataWireLeafV3Schema: z.ZodType<StrategyCrustdataWireNodeV3> =
+  z.union([
+    crustTextConditionV3Schema,
+    crustSetConditionSchema,
+    crustNumberConditionSchema,
+    crustDateConditionSchema,
+    crustBooleanConditionSchema,
+    crustRadiusConditionSchema,
+    crustEnumConditionV3Schema,
+    crustPersonNumberConditionV3Schema,
+    crustRecencyDateConditionV3Schema,
+    crustSignalConditionV3Schema,
+    crustNullCheckConditionV3Schema,
+  ]);
+
+function includeOneMoreWireGroupLevelV3(
+  childSchema: z.ZodType<StrategyCrustdataWireNodeV3>,
+): z.ZodType<StrategyCrustdataWireNodeV3> {
+  return z.union([
+    strategyCrustdataWireLeafV3Schema,
+    z
+      .object({
+        conditions: z.array(childSchema).min(1).max(20),
+        op: z.enum(["and", "or"]),
+      })
+      .strict(),
+  ]);
+}
+
+// Filters V3 keeps four semantic group levels; one more wire level is the OR
+// of equalities a multi-value closed-vocabulary leaf compiles to.
+let strategyCrustdataWireNodeDepthV3Schema = strategyCrustdataWireLeafV3Schema;
+for (let level = 1; level <= 5; level += 1) {
+  strategyCrustdataWireNodeDepthV3Schema = includeOneMoreWireGroupLevelV3(
+    strategyCrustdataWireNodeDepthV3Schema,
+  );
+}
+
+export type StrategyCrustdataWireFilterV3 = Readonly<{
+  conditions: readonly StrategyCrustdataWireNodeV3[];
+  op: "and";
+}>;
+
+/** Forty leaves of at most twelve closed-vocabulary equalities each. */
+export const strategyCrustdataWireFilterV3MaximumScalarConditions =
+  480 as const;
+
+function countWireScalarConditionsV3(
+  node: StrategyCrustdataWireNodeV3,
+): number {
+  return "conditions" in node
+    ? node.conditions.reduce(
+        (count, child) => count + countWireScalarConditionsV3(child),
+        0,
+      )
+    : 1;
+}
+
+/**
+ * The superset wire grammar: every historical V1/V2 compiled filter parses
+ * unchanged, so frozen Run requests remain valid beside V3 requests.
+ */
+export const strategyCrustdataWireFilterSchemaV3: z.ZodType<StrategyCrustdataWireFilterV3> =
+  z
+    .object({
+      conditions: z
+        .array(strategyCrustdataWireNodeDepthV3Schema)
+        .min(1)
+        .max(21),
+      op: z.literal("and"),
+    })
+    .strict()
+    .superRefine((filter, context) => {
+      const compiledRoot = filter.conditions[0];
+      if (compiledRoot === undefined || !("conditions" in compiledRoot)) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "Wire output must preserve the compiled root group as its first outer conjunction condition.",
+          path: ["conditions", 0],
+        });
+      }
+      if (
+        countWireScalarConditionsV3(filter) >
+        strategyCrustdataWireFilterV3MaximumScalarConditions
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `Wire output may contain at most ${strategyCrustdataWireFilterV3MaximumScalarConditions} scalar conditions.`,
           path: ["conditions"],
         });
       }
@@ -2816,6 +3259,904 @@ export const strategyCrustdataRejectedVectors = Object.freeze([
     },
   },
 ] as const);
+
+export const strategyCrustdataConformanceInputV3Schema = z
+  .object({
+    asOfDate: isoDateSchema,
+    filters: strategyFiltersV3Schema,
+  })
+  .strict();
+
+export const strategyCrustdataGeneratedConformanceInputV3Schema = z
+  .object({
+    asOfDate: isoDateSchema,
+    filters: strategyFiltersV3Schema,
+    generationContext: strategyGenerationContextSchema,
+  })
+  .strict()
+  .superRefine((input, context) => {
+    const coordinates = collectCoordinateCenters(input.filters);
+    coordinates.forEach((coordinate, index) => {
+      const hasExactBrainEvidence =
+        input.generationContext.brainCoordinateEvidence.some(
+          (evidence) =>
+            evidence.latitude === coordinate.latitude &&
+            evidence.longitude === coordinate.longitude,
+        );
+      if (!hasExactBrainEvidence) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "Brain-generated coordinates require an exact structured Brain source pair.",
+          path: ["filters", "coordinateCenters", index],
+        });
+      }
+    });
+  });
+
+export const strategyCrustdataGoldenVectorV3Schema = z
+  .object({
+    expected: strategyCrustdataWireFilterSchemaV3,
+    id: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
+    input: strategyCrustdataConformanceInputV3Schema,
+    mappingCoverage: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+
+/** Mapping keys a complete V3 corpus must exercise at least once. */
+export const strategyCrustdataMappingCoverageV3 = Object.freeze([
+  ...Object.keys(enumSetPathsV3).map((field) => `enum_set:${field}`),
+  "integer_bound:past_company_headcount",
+  "integer_bound:years_of_experience",
+  "integer_bound:current_company_tenure_years",
+  ...Object.keys(recencyPathsV3).map((field) => `recency_months:${field}`),
+  "boolean:recently_changed_jobs",
+  "boolean:open_to_work",
+  "boolean:no_current_employment",
+  "text:education_field_of_study",
+]);
+
+/** Immutable V3-only vectors; the V1 and V2 corpora above are unchanged. */
+export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
+  {
+    expected: {
+      conditions: [
+        {
+          conditions: [
+            {
+              conditions: [
+                {
+                  field: "experience.employment_details.current.title",
+                  type: "in",
+                  value: ["Senior Software Engineer", "Software Engineer"],
+                },
+                {
+                  field:
+                    "experience.employment_details.current.seniority_level",
+                  type: "=",
+                  value: "Senior",
+                },
+                {
+                  conditions: [
+                    {
+                      field:
+                        "experience.employment_details.current.function_category",
+                      type: "=",
+                      value: "Engineering",
+                    },
+                    {
+                      field:
+                        "experience.employment_details.current.function_category",
+                      type: "=",
+                      value: "Information Technology",
+                    },
+                  ],
+                  op: "or",
+                },
+              ],
+              op: "and",
+            },
+            {
+              field: "experience.employment_details.current.title",
+              type: "[.]",
+              value: "Staff Software Engineer",
+            },
+          ],
+          op: "or",
+        },
+        {
+          field: "basic_profile.location.state",
+          type: "in",
+          value: ["Connecticut", "New Jersey", "New York"],
+        },
+        {
+          field: "experience.employment_details.current.title",
+          type: "(!)",
+          value: "Founder",
+        },
+        { field: "years_of_experience_raw", type: "=>", value: 5 },
+      ],
+      op: "and",
+    },
+    id: "nyc_senior_ic",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        hardConstraints: [
+          {
+            field: "person_region",
+            id: "nyc_area",
+            kind: "set",
+            polarity: "include",
+            values: ["Connecticut", "New Jersey", "New York"],
+          },
+          {
+            field: "current_title",
+            id: "exclude_founder",
+            kind: "text",
+            match: "phrase",
+            polarity: "exclude",
+            value: "Founder",
+          },
+          {
+            comparison: "gte",
+            field: "years_of_experience",
+            id: "experienced",
+            kind: "integer_bound",
+            value: 5,
+          },
+        ],
+        root: {
+          children: [
+            {
+              id: "senior_engineer",
+              kind: "same_employment",
+              predicate: {
+                children: [
+                  {
+                    field: "current_title",
+                    id: "engineer_titles",
+                    kind: "set",
+                    polarity: "include",
+                    values: ["Senior Software Engineer", "Software Engineer"],
+                  },
+                  {
+                    field: "current_seniority",
+                    id: "senior_level",
+                    kind: "enum_set",
+                    values: ["Senior"],
+                  },
+                  {
+                    field: "current_function",
+                    id: "engineering_function",
+                    kind: "enum_set",
+                    values: ["Engineering", "Information Technology"],
+                  },
+                ],
+                id: "senior_engineer_predicate",
+                kind: "all",
+              },
+              scope: "current",
+            },
+            {
+              field: "current_title",
+              id: "staff_title",
+              kind: "text",
+              match: "phrase",
+              polarity: "include",
+              value: "Staff Software Engineer",
+            },
+          ],
+          id: "ic_routes",
+          kind: "any",
+        },
+        schemaVersion: 3,
+      },
+    },
+    mappingCoverage: [
+      "enum_set:current_seniority:single_value",
+      "enum_set:current_function:or_group",
+      "integer_bound:years_of_experience:gte",
+      "route:nyc_senior_ic",
+    ],
+  },
+  {
+    expected: {
+      conditions: [
+        {
+          conditions: [
+            {
+              conditions: [
+                {
+                  field: "experience.employment_details.past.title",
+                  type: "(.)",
+                  value: "software engineer",
+                },
+                {
+                  field: "experience.employment_details.past.end_date",
+                  type: "=>",
+                  value: "2026-03-11",
+                },
+              ],
+              op: "and",
+            },
+            {
+              field: "experience.employment_details.current.title",
+              type: "is_null",
+              value: null,
+            },
+          ],
+          op: "and",
+        },
+        {
+          field: "basic_profile.location.country",
+          type: "in",
+          value: ["United States"],
+        },
+      ],
+      op: "and",
+    },
+    id: "recently_left",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        hardConstraints: [
+          {
+            field: "person_country",
+            id: "united_states",
+            kind: "set",
+            polarity: "include",
+            values: ["United States"],
+          },
+        ],
+        root: {
+          children: [
+            {
+              id: "left_engineering_role",
+              kind: "same_employment",
+              predicate: {
+                children: [
+                  {
+                    field: "past_title",
+                    id: "past_engineer",
+                    kind: "text",
+                    match: "all_words",
+                    polarity: "include",
+                    value: "software engineer",
+                  },
+                  {
+                    field: "past_role_ended_within",
+                    id: "ended_recently",
+                    kind: "recency_months",
+                    months: 6,
+                  },
+                ],
+                id: "left_role_predicate",
+                kind: "all",
+              },
+              scope: "past",
+            },
+            {
+              field: "no_current_employment",
+              id: "between_roles",
+              kind: "boolean",
+              value: true,
+            },
+          ],
+          id: "recently_left_routes",
+          kind: "all",
+        },
+        schemaVersion: 3,
+      },
+    },
+    mappingCoverage: [
+      "recency_months:past_role_ended_within",
+      "boolean:no_current_employment",
+      "route:recently_left",
+    ],
+  },
+  {
+    expected: {
+      conditions: [
+        {
+          conditions: [
+            {
+              field: "basic_profile.headline",
+              type: "(.)",
+              value: "data engineer",
+            },
+            {
+              field: "professional_network.open_to_cards",
+              type: "in",
+              value: ["CAREER_INTEREST"],
+            },
+            {
+              field: "metadata.updated_at",
+              type: "=>",
+              value: "2024-02-29",
+            },
+            { field: "recently_changed_jobs", type: "=", value: true },
+          ],
+          op: "and",
+        },
+      ],
+      op: "and",
+    },
+    id: "open_to_work",
+    input: {
+      asOfDate: "2024-03-31",
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              field: "headline",
+              id: "data_engineer",
+              kind: "text",
+              match: "all_words",
+              polarity: "include",
+              value: "data engineer",
+            },
+            {
+              field: "open_to_work",
+              id: "open_to_work",
+              kind: "boolean",
+              value: true,
+            },
+            {
+              field: "profile_updated_within",
+              id: "active_profile",
+              kind: "recency_months",
+              months: 1,
+            },
+            {
+              field: "recently_changed_jobs",
+              id: "changed_jobs",
+              kind: "boolean",
+              value: true,
+            },
+          ],
+          id: "receptive",
+          kind: "all",
+        },
+        schemaVersion: 3,
+      },
+    },
+    mappingCoverage: [
+      "boolean:open_to_work",
+      "boolean:recently_changed_jobs",
+      "recency_months:profile_updated_within",
+      "calendar_clamp:leap",
+      "route:open_to_work",
+    ],
+  },
+  {
+    expected: {
+      conditions: [
+        {
+          conditions: [
+            {
+              conditions: [
+                {
+                  conditions: [
+                    {
+                      conditions: [
+                        {
+                          field:
+                            "experience.employment_details.current.seniority_level",
+                          type: "=",
+                          value: "Director",
+                        },
+                        {
+                          field:
+                            "experience.employment_details.current.seniority_level",
+                          type: "=",
+                          value: "Vice President",
+                        },
+                      ],
+                      op: "or",
+                    },
+                    {
+                      field:
+                        "experience.employment_details.current.function_category",
+                      type: "=",
+                      value: "Sales",
+                    },
+                    {
+                      field:
+                        "experience.employment_details.current.company_status",
+                      type: "=",
+                      value: "active",
+                    },
+                    {
+                      field:
+                        "experience.employment_details.current.years_at_company_raw",
+                      type: "<",
+                      value: 3,
+                    },
+                  ],
+                  op: "and",
+                },
+                {
+                  conditions: [
+                    {
+                      field:
+                        "experience.employment_details.past.seniority_level",
+                      type: "=",
+                      value: "Senior",
+                    },
+                    {
+                      field:
+                        "experience.employment_details.past.function_category",
+                      type: "=",
+                      value: "Business Development",
+                    },
+                    {
+                      field:
+                        "experience.employment_details.past.company_headcount_latest",
+                      type: "=>",
+                      value: 1000,
+                    },
+                    {
+                      field: "experience.employment_details.past.end_date",
+                      type: "=>",
+                      value: "2024-09-11",
+                    },
+                  ],
+                  op: "and",
+                },
+                {
+                  conditions: [
+                    {
+                      field: "experience.employment_details.seniority_level",
+                      type: "=",
+                      value: "Manager",
+                    },
+                    {
+                      field: "experience.employment_details.function_category",
+                      type: "=",
+                      value: "Marketing",
+                    },
+                  ],
+                  op: "and",
+                },
+                { field: "years_of_experience_raw", type: "=<", value: 20 },
+                {
+                  field: "education.schools.field_of_study",
+                  type: "(.)",
+                  value: "computer science",
+                },
+                {
+                  field: "professional_network.open_to_cards",
+                  type: "in",
+                  value: ["CAREER_INTEREST"],
+                },
+                { field: "recently_changed_jobs", type: "=", value: true },
+                {
+                  field: "metadata.updated_at",
+                  type: "=>",
+                  value: "2025-09-11",
+                },
+              ],
+              op: "and",
+            },
+            {
+              conditions: [
+                {
+                  field: "experience.employment_details.current.title",
+                  type: "is_null",
+                  value: null,
+                },
+                {
+                  field: "basic_profile.headline",
+                  type: "[.]",
+                  value: "Account Executive",
+                },
+              ],
+              op: "and",
+            },
+          ],
+          op: "or",
+        },
+      ],
+      op: "and",
+    },
+    id: "all_v3_fields",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        hardConstraints: [],
+        root: {
+          children: [
+            {
+              children: [
+                {
+                  id: "current_job",
+                  kind: "same_employment",
+                  predicate: {
+                    children: [
+                      {
+                        field: "current_seniority",
+                        id: "current_level",
+                        kind: "enum_set",
+                        values: ["Director", "Vice President"],
+                      },
+                      {
+                        field: "current_function",
+                        id: "current_function",
+                        kind: "enum_set",
+                        values: ["Sales"],
+                      },
+                      {
+                        field: "current_company_status",
+                        id: "current_status",
+                        kind: "enum_set",
+                        values: ["active"],
+                      },
+                      {
+                        comparison: "lt",
+                        field: "current_company_tenure_years",
+                        id: "current_tenure",
+                        kind: "integer_bound",
+                        value: 3,
+                      },
+                    ],
+                    id: "current_job_predicate",
+                    kind: "all",
+                  },
+                  scope: "current",
+                },
+                {
+                  id: "past_job",
+                  kind: "same_employment",
+                  predicate: {
+                    children: [
+                      {
+                        field: "past_seniority",
+                        id: "past_level",
+                        kind: "enum_set",
+                        values: ["Senior"],
+                      },
+                      {
+                        field: "past_function",
+                        id: "past_function",
+                        kind: "enum_set",
+                        values: ["Business Development"],
+                      },
+                      {
+                        comparison: "gte",
+                        field: "past_company_headcount",
+                        id: "past_headcount",
+                        kind: "integer_bound",
+                        value: 1000,
+                      },
+                      {
+                        field: "past_role_ended_within",
+                        id: "past_ended",
+                        kind: "recency_months",
+                        months: 24,
+                      },
+                    ],
+                    id: "past_job_predicate",
+                    kind: "all",
+                  },
+                  scope: "past",
+                },
+                {
+                  id: "any_job",
+                  kind: "same_employment",
+                  predicate: {
+                    children: [
+                      {
+                        field: "any_seniority",
+                        id: "any_level",
+                        kind: "enum_set",
+                        values: ["Manager"],
+                      },
+                      {
+                        field: "any_function",
+                        id: "any_function",
+                        kind: "enum_set",
+                        values: ["Marketing"],
+                      },
+                    ],
+                    id: "any_job_predicate",
+                    kind: "all",
+                  },
+                  scope: "any",
+                },
+                {
+                  comparison: "lte",
+                  field: "years_of_experience",
+                  id: "years_cap",
+                  kind: "integer_bound",
+                  value: 20,
+                },
+                {
+                  field: "education_field_of_study",
+                  id: "field_of_study",
+                  kind: "text",
+                  match: "all_words",
+                  polarity: "include",
+                  value: "computer science",
+                },
+                {
+                  field: "open_to_work",
+                  id: "open_signal",
+                  kind: "boolean",
+                  value: true,
+                },
+                {
+                  field: "recently_changed_jobs",
+                  id: "changed_signal",
+                  kind: "boolean",
+                  value: true,
+                },
+                {
+                  field: "profile_updated_within",
+                  id: "updated_signal",
+                  kind: "recency_months",
+                  months: 12,
+                },
+              ],
+              id: "active_route",
+              kind: "all",
+            },
+            {
+              children: [
+                {
+                  field: "no_current_employment",
+                  id: "unemployed_signal",
+                  kind: "boolean",
+                  value: true,
+                },
+                {
+                  field: "headline",
+                  id: "headline_anchor",
+                  kind: "text",
+                  match: "phrase",
+                  polarity: "include",
+                  value: "Account Executive",
+                },
+              ],
+              id: "between_jobs_route",
+              kind: "all",
+            },
+          ],
+          id: "coverage_routes",
+          kind: "any",
+        },
+        schemaVersion: 3,
+      },
+    },
+    mappingCoverage: [...strategyCrustdataMappingCoverageV3],
+  },
+] as const satisfies readonly Readonly<{
+  expected: StrategyCrustdataWireFilterV3;
+  id: string;
+  input: Readonly<{ asOfDate: string; filters: StrategyFiltersV3 }>;
+  mappingCoverage: readonly string[];
+}>[]);
+
+const validMinimumV3 = {
+  hardConstraints: [],
+  root: {
+    children: [
+      {
+        field: "headline",
+        id: "headline",
+        kind: "text",
+        match: "all_words",
+        polarity: "include",
+        value: "seller",
+      },
+    ],
+    id: "root",
+    kind: "all",
+  },
+  schemaVersion: 3,
+} as const;
+
+export const strategyCrustdataRejectedVectorsV3 = Object.freeze([
+  {
+    expectedReason: "invalid_filter",
+    id: "enum_value_outside_vocabulary",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        ...validMinimumV3,
+        root: {
+          children: [
+            {
+              field: "headline",
+              id: "headline",
+              kind: "text",
+              match: "all_words",
+              polarity: "include",
+              value: "engineer",
+            },
+            {
+              field: "any_seniority",
+              id: "level",
+              kind: "enum_set",
+              values: ["Senior IC"],
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+      },
+    },
+  },
+  {
+    expectedReason: "invalid_filter",
+    id: "no_current_employment_conflicts_with_current_title",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        ...validMinimumV3,
+        root: {
+          children: [
+            {
+              field: "current_title",
+              id: "title",
+              kind: "set",
+              polarity: "include",
+              values: ["Software Engineer"],
+            },
+            {
+              field: "no_current_employment",
+              id: "between_roles",
+              kind: "boolean",
+              value: true,
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+      },
+    },
+  },
+  {
+    expectedReason: "invalid_filter",
+    id: "disjoint_years_of_experience",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        ...validMinimumV3,
+        hardConstraints: [
+          {
+            comparison: "gt",
+            field: "years_of_experience",
+            id: "senior_years",
+            kind: "integer_bound",
+            value: 10,
+          },
+          {
+            comparison: "lt",
+            field: "years_of_experience",
+            id: "junior_years",
+            kind: "integer_bound",
+            value: 5,
+          },
+        ],
+      },
+    },
+  },
+  {
+    expectedReason: "invalid_filter",
+    id: "disjoint_seniority_in_one_employment",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        ...validMinimumV3,
+        root: {
+          children: [
+            {
+              id: "current_job",
+              kind: "same_employment",
+              predicate: {
+                children: [
+                  {
+                    field: "current_seniority",
+                    id: "senior_level",
+                    kind: "enum_set",
+                    values: ["Senior"],
+                  },
+                  {
+                    field: "current_seniority",
+                    id: "director_level",
+                    kind: "enum_set",
+                    values: ["Director"],
+                  },
+                ],
+                id: "current_predicate",
+                kind: "all",
+              },
+              scope: "current",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+      },
+    },
+  },
+  {
+    expectedReason: "invalid_filter",
+    id: "education_phrase_match",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        ...validMinimumV3,
+        root: {
+          children: [
+            {
+              field: "education_field_of_study",
+              id: "study",
+              kind: "text",
+              match: "phrase",
+              polarity: "include",
+              value: "computer science",
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+      },
+    },
+  },
+  {
+    expectedReason: "invalid_filter",
+    id: "flat_positive_enum_hard_constraint",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        ...validMinimumV3,
+        hardConstraints: [
+          {
+            field: "current_seniority",
+            id: "senior_level",
+            kind: "enum_set",
+            values: ["Senior"],
+          },
+        ],
+      },
+    },
+  },
+  {
+    expectedReason: "invalid_filter",
+    id: "recency_months_out_of_range",
+    input: {
+      asOfDate: "2026-09-11",
+      filters: {
+        ...validMinimumV3,
+        root: {
+          children: [
+            {
+              field: "profile_updated_within",
+              id: "updated",
+              kind: "recency_months",
+              months: 0,
+            },
+          ],
+          id: "root",
+          kind: "all",
+        },
+      },
+    },
+  },
+] as const);
+
+export type StrategyCrustdataConformanceInputV3 = z.output<
+  typeof strategyCrustdataConformanceInputV3Schema
+>;
+export type StrategyCrustdataGeneratedConformanceInputV3 = z.output<
+  typeof strategyCrustdataGeneratedConformanceInputV3Schema
+>;
+export type StrategyCrustdataGoldenVectorV3 = z.output<
+  typeof strategyCrustdataGoldenVectorV3Schema
+>;
 
 export type StrategyCrustdataConformanceInput = z.output<
   typeof strategyCrustdataConformanceInputSchema
