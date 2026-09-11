@@ -171,6 +171,13 @@ select ok(not private.sourcing_request_v2_is_valid(
   pg_temp.a517_request(pg_temp.a517_fields(2),100)
     ||'{"cursor":"must-not-page"}'::jsonb
 ),'V2 inherits every other V1 request bound');
+select ok(private.sourcing_request_v2_is_valid(
+  pg_temp.a517_request(pg_temp.a517_fields(2),100)
+    ||'{"sorts":[{"field":"metadata.updated_at","order":"desc"},{"field":"crustdata_person_id","order":"asc"}]}'::jsonb
+) and not private.sourcing_request_v2_is_valid(
+  pg_temp.a517_request(pg_temp.a517_fields(2),100)
+    ||'{"sorts":[{"field":"metadata.updated_at","order":"asc"},{"field":"crustdata_person_id","order":"asc"}]}'::jsonb
+),'V2 accepts exactly the recency-first sort union the V1 validator accepts');
 select is(private.sourcing_request_profile_schema_version(
   pg_temp.a517_request((
     select pg_catalog.jsonb_agg(field order by position desc)
