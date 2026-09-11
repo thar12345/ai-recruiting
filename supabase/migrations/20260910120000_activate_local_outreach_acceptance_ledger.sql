@@ -324,4 +324,6 @@ comment on table app.local_outreach_acceptance_reconciliations is
 comment on column app.local_outreach_acceptance_effects.operation is
   'Closed provider-operation identity. It is distinct from the broader signed capability and cannot be caller-invented.';
 
+reset search_path;
+reset role;
 commit;
