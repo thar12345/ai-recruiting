@@ -258,6 +258,93 @@ export async function createSyntheticProviderCampaign(
   );
 }
 
+export type SyntheticProviderPauseEvidence =
+  "pausing" | "waiting_for_evidence" | "paused";
+
+/**
+ * Move a live synthetic campaign onto the same persisted pause/readback states
+ * the production command and worker expose. The route must not turn Provena's
+ * pause intent into a provider-stop claim before the final observed state.
+ */
+export async function setSyntheticProviderPauseEvidence(
+  roleId: string,
+  evidence: SyntheticProviderPauseEvidence,
+): Promise<void> {
+  await withOwnerClient(
+    "provena_browser_campaign_pause_evidence",
+    async (owner) => {
+      const target = await owner.query<{
+        campaign_id: string;
+        company_id: string;
+        provider_campaign_id: string;
+      }>(
+        `select campaign.id::text as campaign_id,
+              campaign.company_id::text as company_id,
+              provider.id::text as provider_campaign_id
+         from app.campaigns campaign
+         join app.provider_campaigns provider on provider.campaign_id=campaign.id
+        where campaign.role_id=$1::uuid
+        order by provider.id
+        limit 1`,
+        [roleId],
+      );
+      const row = target.rows[0];
+      if (row === undefined)
+        throw new Error(
+          "Synthetic provider campaign missing for pause evidence",
+        );
+
+      const confirmed = evidence === "paused";
+      await owner.query("begin");
+      try {
+        await owner.query(
+          `update app.campaigns set status='paused',lock_version=lock_version+1
+          where id=$1::uuid`,
+          [row.campaign_id],
+        );
+        await owner.query(
+          `update app.provider_campaigns
+            set launch_state=$2::text,desired_state='paused',desired_generation=2,
+                observed_generation=$3::bigint,observed_state=$4::text,
+                last_reconciled_at=now(),lock_version=lock_version+1
+          where id=$1::uuid`,
+          [
+            row.provider_campaign_id,
+            confirmed ? "paused" : "pausing",
+            confirmed ? 2 : 1,
+            confirmed ? "paused" : "active",
+          ],
+        );
+        await owner.query(
+          `insert into app.provider_campaign_transitions(
+           provider_campaign_id,campaign_id,role_id,company_id,kind,step,state,
+           desired_generation,request_hash,inputs_json,settled_at
+         ) values (
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,'pause','pause',$5::text,
+           2,repeat('0',64),'{}'::jsonb,
+           case when $5::text='done' then now() else null end
+         )`,
+          [
+            row.provider_campaign_id,
+            row.campaign_id,
+            roleId,
+            row.company_id,
+            confirmed
+              ? "done"
+              : evidence === "waiting_for_evidence"
+                ? "ambiguous"
+                : "running",
+          ],
+        );
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback");
+        throw error;
+      }
+    },
+  );
+}
+
 export async function createOutreachFixture(
   state: OutreachFixtureState,
   memberId: string,
