@@ -222,6 +222,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.local_outreach_acceptance_reconciliations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.local_outreach_acceptance_runs",
       "disposition": "exported"
     },
