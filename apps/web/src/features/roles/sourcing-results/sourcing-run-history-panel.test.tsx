@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -11,8 +11,11 @@ import {
 const id = (suffix: string) =>
   `00000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
 
+afterEach(() => vi.restoreAllMocks());
+
 describe("SourcingRunHistoryPanel", () => {
-  it("exposes the history title as a level-two heading", () => {
+  it("exposes the history heading and a navigation link without button-semantics errors", () => {
+    const consoleError = vi.spyOn(console, "error");
     renderWithIntl(
       <SourcingRunHistoryPanel
         history={{
@@ -47,6 +50,11 @@ describe("SourcingRunHistoryPanel", () => {
         name: "Sourcing run history",
       }),
     ).toBeVisible();
+    expect(screen.getByRole("link", { name: "Viewing" })).toHaveAttribute(
+      "href",
+      `/roles/${id("2")}/sourcing?runId=${id("3")}`,
+    );
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it("keeps the loading title in the heading hierarchy", () => {

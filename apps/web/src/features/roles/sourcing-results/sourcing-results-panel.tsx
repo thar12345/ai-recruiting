@@ -16,7 +16,7 @@ import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardAction,
@@ -463,12 +463,12 @@ export function SourcingSelectionNotFound({
         <CardDescription>{t("selectionNotFound.description")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <Button
-          render={<Link href={`/roles/${roleId}/sourcing`} />}
-          variant="outline"
+        <Link
+          className={buttonVariants({ variant: "outline" })}
+          href={`/roles/${roleId}/sourcing`}
         >
           {t("selectionNotFound.latest")}
-        </Button>
+        </Link>
       </CardContent>
     </Card>
   );
@@ -663,18 +663,13 @@ export function SourcingResultsPanel({
                   total: state.page.totalRows,
                 })}
               </p>
-              <Button
-                render={
-                  <Link
-                    href={
-                      `/roles/${state.roleId}/review?runId=${run.id}` as Route
-                    }
-                  />
-                }
+              <Link
+                className={buttonVariants()}
+                href={`/roles/${state.roleId}/review?runId=${run.id}` as Route}
               >
                 <EyeIcon aria-hidden="true" />
                 {t("review")}
-              </Button>
+              </Link>
             </div>
 
             {state.results.length === 0 &&
@@ -783,22 +778,22 @@ export function SourcingResultsPanel({
                 className="flex items-center justify-between gap-3"
               >
                 {state.page.number > 1 ? (
-                  <Button
-                    render={<Link href={pageHref(state.page.number - 1)} />}
-                    variant="outline"
+                  <Link
+                    className={buttonVariants({ variant: "outline" })}
+                    href={pageHref(state.page.number - 1)}
                   >
                     {t("pagination.previous")}
-                  </Button>
+                  </Link>
                 ) : (
                   <span />
                 )}
                 {state.page.number < state.page.totalPages ? (
-                  <Button
-                    render={<Link href={pageHref(state.page.number + 1)} />}
-                    variant="outline"
+                  <Link
+                    className={buttonVariants({ variant: "outline" })}
+                    href={pageHref(state.page.number + 1)}
                   >
                     {t("pagination.next")}
-                  </Button>
+                  </Link>
                 ) : null}
               </nav>
             ) : null}

@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -138,6 +138,40 @@ function state(): SourcingResultsPanelState {
 }
 
 describe("SourcingReviewScreen", () => {
+  it("renders review navigation as links without button-semantics errors", () => {
+    const consoleError = vi.spyOn(console, "error");
+    try {
+      renderWithIntl(
+        <SourcingReviewScreen
+          state={{
+            ...state(),
+            page: { number: 2, totalPages: 3, totalRows: 101 },
+          }}
+        />,
+      );
+
+      for (const [name, href] of [
+        [
+          "Back to Run 4",
+          `/roles/${id("6")}/sourcing?runId=${id("7")}&resultsPage=2`,
+        ],
+        [
+          "Previous 50",
+          `/roles/${id("6")}/review?runId=${id("7")}&reviewPage=1`,
+        ],
+        ["Next 50", `/roles/${id("6")}/review?runId=${id("7")}&reviewPage=3`],
+      ] as const) {
+        expect(screen.getByRole("link", { name })).toHaveAttribute(
+          "href",
+          href,
+        );
+      }
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("renders persisted professional and criterion evidence without fixture mutations", () => {
     renderWithIntl(<SourcingReviewScreen state={state()} />);
 
