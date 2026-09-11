@@ -1588,6 +1588,7 @@ values
   ('private.protect_outbox_event_intent()'),
   ('private.protect_role_brain_change_proposal()'),
   ('private.protect_strategy_agent_turn()'),
+  ('private.protect_sourcing_scoring_cost_policy()'),
   ('private.protect_strategy_change_proposal()'),
   ('private.reject_immutable_product_row()');
 
@@ -1678,7 +1679,6 @@ values
   ('sourcing_run_retry_authorizations'),
   ('sourcing_run_retry_items'),
   ('sourcing_run_terminal_actions'),
-  ('sourcing_scoring_cost_policies'),
   ('strategy_approvals'),
   ('strategy_content_sources'),
   ('strategy_conversations'),
@@ -1754,6 +1754,12 @@ values
     27
   ),
   (
+    'sourcing_scoring_cost_policies',
+    'sourcing_scoring_cost_policies_immutable',
+    'private.protect_sourcing_scoring_cost_policy()',
+    27
+  ),
+  (
     'strategy_agent_turns',
     'strategy_agent_turns_guarded',
     'private.protect_strategy_agent_turn()',
@@ -1823,7 +1829,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 43 generic immutable guards and the ten accepted custom guards are installed'
+  'exactly 42 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;
