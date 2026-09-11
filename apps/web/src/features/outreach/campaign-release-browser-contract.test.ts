@@ -51,5 +51,13 @@ describe("provider-free browser launch admission", () => {
     expect(packageJson.scripts["test:e2e:sending-release"]).toBe(
       "playwright test --config=playwright.sending-release.config.ts",
     );
+
+    const authenticatedFixture = await readFile(
+      `${web}e2e/authenticated-test.ts`,
+      "utf8",
+    );
+    expect(authenticatedFixture).toMatch(
+      /const supportedApplicationOrigins = new Set\(\[\s+"http:\/\/127[.]0[.]0[.]1:3100",\s+"http:\/\/127[.]0[.]0[.]1:3101",\s+"http:\/\/127[.]0[.]0[.]1:3102",\s+\]\);/u,
+    );
   });
 });
