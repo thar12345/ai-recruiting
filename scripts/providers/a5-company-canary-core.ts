@@ -28,7 +28,8 @@ const urls = Object.freeze({
 });
 /** The balance below which verification must not spend (acceptance reserve). */
 export const a5CompanyCanaryReserveCredits = 200;
-const responseByteLimit = 2 * 1024 * 1024;
+/** Memory-only tee bound; a paid body larger than the adapter's still gets described. */
+const responseByteLimit = 20 * 1024 * 1024;
 const domainPattern = /^[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,4}$/u;
 
 export type A5CompanyCanaryPlan = Readonly<{
@@ -418,7 +419,38 @@ export type A5CompanyCanaryHttp = Readonly<{
   wait: (milliseconds: number) => Promise<void>;
 }>;
 
+/** Serialized size per company section, summed over the returned companies. */
+function sectionBytes(body: unknown): Readonly<Record<string, number>> {
+  const companies: unknown[] = Array.isArray(body)
+    ? body.flatMap((entry) => {
+        const matches = objectValue(entry)?.matches;
+        return Array.isArray(matches)
+          ? matches.map((match) => objectValue(match)?.company_data)
+          : [];
+      })
+    : ((objectValue(body)?.companies as unknown[] | undefined) ?? []);
+  const sizes: Record<string, number> = {};
+  for (const company of companies) {
+    const value = objectValue(company);
+    if (value === null) continue;
+    for (const [key, section] of Object.entries(value)) {
+      const safeKey = /^[a-z0-9_]{1,64}$/u.test(key) ? key : "<key>";
+      sizes[safeKey] =
+        (sizes[safeKey] ?? 0) +
+        new TextEncoder().encode(JSON.stringify(section) ?? "").byteLength;
+    }
+  }
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(sizes).sort(([left], [right]) =>
+        left.localeCompare(right),
+      ),
+    ),
+  );
+}
+
 type ReadResult = Readonly<{
+  jsonBytes: number | null;
   httpStatus: number;
   creditsUsedHeader: string | null;
   rateHeadersPresent: readonly string[];
@@ -451,6 +483,10 @@ function receipt(response: Response, body: unknown): ReadResult {
         "x-ratelimit-reset",
       ].filter((name) => response.headers.has(name)),
     ),
+    jsonBytes:
+      body === undefined
+        ? null
+        : new TextEncoder().encode(JSON.stringify(body)).byteLength,
     body,
   });
 }
@@ -760,6 +796,8 @@ async function executePaid(
     calls,
     httpStatus: raw?.httpStatus ?? null,
     rateHeadersPresent: raw?.rateHeadersPresent ?? null,
+    jsonBytes: raw?.jsonBytes ?? null,
+    sectionBytes: raw === null ? null : sectionBytes(raw.body),
     useCaseOutcome: useCase.outcome,
     settlementOutcome: settled?.outcome ?? null,
     settlementErrorCode: settled?.errorCode ?? null,
