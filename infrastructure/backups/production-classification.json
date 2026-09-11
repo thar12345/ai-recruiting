@@ -210,6 +210,22 @@
       "disposition": "exported"
     },
     {
+      "name": "app.local_outreach_acceptance_database_identity",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.local_outreach_acceptance_effects",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.local_outreach_acceptance_recipients",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.local_outreach_acceptance_runs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.mailbox_send_ledger",
       "disposition": "exported"
     },

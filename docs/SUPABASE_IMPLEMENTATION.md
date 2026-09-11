@@ -1472,6 +1472,31 @@ Create the reusable infrastructure foundation in this order:
     minimum advance; the database runtime floor remains M7. The prompt and
     exact runtime gate are inactive/off by default, and no provider is called.
 
+47. the operator-only local Outreach acceptance ledger revision
+    `20260909190000`, adding four default-deny, exported tables and protected
+    functions for an exact three-recipient, phase-specific snapshot. Setup
+    permits carry only one Instantly-order capability; contact-enrichment
+    permits are inbox-independent and carry only bounded CE authority for exact
+    Published pending members; execution permits carry neither order nor CE
+    authority and require a signed Campaign version equal to the locked current,
+    reviewed and (when live) launched version plus a healthy, warmed, mapped
+    inbox. Campaign-mutation authority is present only with an exact stored
+    zero-or-one bound for each of `create`, `update`, `configureDay`, `activate`,
+    and `pause`; the aggregate is their sum. Its global connection health
+    observation and inbox
+    health sync must each be no more than thirty minutes old, with one minute of
+    future clock-skew tolerance; the eventual provider-effect boundary must
+    still recheck immediately. Paused Campaigns can receive a fresh permit only when
+    launched/current/reviewed version identity still agrees. Campaign validation
+    and version pinning share one row lock. Authority expires within fifteen minutes,
+    and operator halt is monotonic. Phase 1 grants no web/worker execution and
+    its bind/reserve/call/settle functions always refuse, so the schema cannot
+    order, enrich, mutate a provider campaign, release a recipient, or send.
+    pgTAP proves the grant boundary, phase coherence, readiness predicates,
+    exact allowlist, replay/conflict behavior, no raw-email column, and halt.
+    Prisma projects the inert relations; a later reviewed activation migration
+    is required before any provider adapter may consume the ledger.
+
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and
 Settings allowlist management are the first feature-owned activations over that

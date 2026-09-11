@@ -27,17 +27,23 @@ print or test provider credentials during provider-free work.
 
 ## Authoritative working copy
 
-- Work only in `/private/tmp/provena-sending-final` for this integration train.
-  The ordinary repository checkout contains unrelated/stale work and must not be
+- PR #387 merged at `91c0257580e7f8c1869df3f8fc024cef6e96bbf8`
+  after exact head `04a9e00b001f248aeb0230b09a30105c205f7736`
+  passed Database and the full Verify/browser suite. Its worktree remains at
+  `/private/tmp/provena-sending-final` only as historical evidence.
+- The next reviewed slice is in `/private/tmp/provena-live-permit` on branch
+  `feat/live-local-outreach-permit`, based directly on #387's exact head. The
+  ordinary repository checkout contains unrelated/stale work and must not be
   reset or used as a merge source.
-- Branch: `feat/live-local-outreach-acceptance`, based on the merge of #386.
+- Pull request [#388](https://github.com/provena-eng/provena-os/pull/388) was
+  opened from commit `49f00ff2`; refresh its exact head and require Verify plus
+  Database before merge.
 - Pull request: [#387](https://github.com/provena-eng/provena-os/pull/387),
   `Add guarded live outreach activation foundation`.
 - PR [#386](https://github.com/provena-eng/provena-os/pull/386) merged at
   `0bc3ebe7de8fd592ee60be74749d8a86b92566c5` after exact-head Verify and
   Database both passed on `698b656e5f2a1348b1a3eeb6b337cbc89d5dad58`.
-- The `main` push CI and Database runs for `0bc3ebe7` were still in progress at
-  this update with no failing step; refresh them before relying on that state.
+- The `main` push CI and Database runs for `0bc3ebe7` both passed.
 - The first live-local safety slice was committed at
   `3fd5b0e6c6c012e9188c37d3500c78e504cf1977` and pushed as #387. Always inspect
   `git status`, the diff and GitHub rather than trusting a recorded local SHA.
@@ -99,6 +105,43 @@ permit-scoped runners around the production application/provider ports instead.
 The CPL still performs product decisions in the UI while the operator runner
 advances only the exact durable work created by those decisions.
 
+The dependent `feat/live-local-outreach-permit` worktree now contains the next
+provider-inert foundation. Domain/integration code defines strict, server-only,
+short-lived signed permits for exactly three subjects and three separate phases:
+one Instantly setup order, Contact Enrichment alone, and Outreach execution
+without CE/order authority. Recipient addresses enter claims and PostgreSQL only
+as keyed HMAC digests; the local database identity, actor, Company, Role,
+Campaign, exact candidacy/person cohort, phase resources and hard liability
+bounds are signed. Hosted runtimes fail closed, the signing key is a canonical
+32-byte base64url secret, and sender-plan normalization uses the production
+domain functions.
+
+Migration `20260909190000` adds an exported operator-only database identity,
+run, recipient and future-effect ledger. Setup works before or after Publish;
+CE requires the exact Published/pending-enrichment cohort but no inbox; Outreach
+pins one locked, current client-reviewed/sendable Campaign version and an exact
+healthy, warmed, mapped Instantly inbox. Execution claims supply that exact
+version, and campaign-mutation authority carries a closed zero-or-one ceiling
+for each provider create/update/configure-day/activate/pause operation, whose
+sum is the aggregate bound. Connection and inbox observations must
+be at most 30 minutes old. Phase capabilities and bounds are coherent,
+recipient ordering is canonical for replay, and halt is monotonic. This remains
+deliberately inert: web, worker, service and public roles have no execution
+grant, while bind/reserve/call/settle always refuse. No product action or
+provider adapter consumes this authority yet.
+
+Focused evidence on this uncommitted slice: permit domain tests 44/44,
+integration tests 25/25, database unit tests 28/28, backup tests 5/5, pgTAP
+39/39, clean migration replay, Prisma validation, affected typechecks/lint/
+format and `git diff --check` passed. Bugbot found four issues (provider identity,
+exact-three mismatch, order-sensitive replay and missing root boundary docs);
+all four were corrected. The full `fnm exec --using 24.19.0 pnpm check` then
+passed from merged main after correcting the reviewed environment-read inventory,
+the workflows target's bigint syntax and the hosted-provisioning test migration
+fixture. Its final run passed 1,320 script tests, every package/app test and
+typecheck, deterministic Prisma generation, formatting/lint/architecture checks,
+and both production builds. The complete diff is staged but not yet committed.
+
 ## Verification already obtained
 
 - Full merged-tree `pnpm check`: 1,310 script tests plus 8,086 package/app tests
@@ -142,25 +185,26 @@ is also not durable evidence until it is committed.
 
 1. Read `AGENTS.md`, this digest, `git status --short --branch`, and the complete
    diff on `feat/live-local-outreach-acceptance`.
-2. Refresh the `main` push checks for merge `0bc3ebe7`; investigate only a real
-   terminal failure.
-3. Refresh #387. Independent review findings were addressed before push; resolve
-   any new PR comments and require exact-head Verify and Database checks.
+2. Treat the `main` push checks for merge `0bc3ebe7` as green unless GitHub now
+   reports contradictory evidence.
+3. Confirm #387 remains merged at `91c02575` and monitor its `main` push Verify
+   and Database gates; investigate only a terminal failure.
 4. Confirm the local preview/snapshot grants zero provider authority and that
    hosted CE forwarding remains default-off. Do not claim it enables the live
    run.
-5. Fetch `origin/main`; integrate it without force if it moved. Merge #387 only
-   after exact-head Verify and Database pass, then verify the resulting `main`
-   push gates.
-6. Next, implement a signed, short-lived, server-configured live-local permit and
-   exact one-shot workers. Required claims include run/database/Company/Role/
-   Campaign/mailbox identity, the three-person and recipient allowlists, expiry,
-   capabilities and effect/send/order bounds. Enforce counters immediately
-   before provider HTTP, not only in a CLI preflight.
-7. Add the private local seed/setup flow and phase-specific UI-assisted runner:
+5. Fetch `origin/main`; integrate merge `91c02575` into the dependent branch
+   without force if required.
+6. Refresh #388 and confirm its head descends from implementation commit
+   `49f00ff2`; resolve any review/CI issue and merge only after that exact head's
+   Verify and Database pass. It establishes claims and an inert ledger only.
+7. Implement the separate reviewed activation migration, immediate-boundary
+   reserve/call/settle state machine and exact one-shot workers. Enforce signed
+   counters and fresh provider/resource truth immediately before HTTP, not only
+   in a CLI preflight. Keep hosted composition code-closed.
+8. Add the private local seed/setup flow and phase-specific UI-assisted runner:
    provisioning, CE, campaign control, release, observation/recovery. Global
    scheduled scanners remain stopped during the bounded live run.
-8. Only when the runner and provider proof packets are ready, ask the owner for
+9. Only when the runner and provider proof packets are ready, ask the owner for
    private LinkedIn URLs, desired domain/sender identity, controlled inboxes,
    credentials and exact paid/order/send authorization.
 

@@ -969,6 +969,25 @@ HeyReach and Slack cards remain placeholders until their slices land.
 
 ### What is still inactive
 
+The checked live-local Outreach acceptance primitives are inert safety
+foundations, not a runnable product/provider path. Shared code can parse and
+sign short-lived, exact-scope permits for separate sending-setup,
+contact-enrichment, and outreach-execution phases. PostgreSQL can store an
+operator-created snapshot for exactly three synthetic subjects, including the
+exact reviewed Campaign version and verified healthy Instantly inbox identity
+when execution requires them. Execution claims bind the signed Campaign version
+to that locked current/reviewed/(when live) launched version. Campaign-mutation
+authority, when present, is a closed set of zero-or-one ceilings for provider
+create, update, configure-day, activate, and pause operations, with the total
+equal to their sum. Connection and inbox health observations must be
+no more than thirty minutes old, and the eventual effect boundary must still
+recheck immediately. The four ledger tables have no web or worker
+grants, and the bind, reserve, call, and settle functions always refuse. No
+product command consumes a permit, no provider adapter receives authority from
+one, and these primitives cannot order, enrich, mutate a campaign, release a
+recipient, or send email. Activating any effect requires a separate reviewed
+migration and runtime composition.
+
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company
 Brain, default-off A4 Strategy generator/agent, campaign-copy drafting, and

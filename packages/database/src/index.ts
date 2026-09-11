@@ -1,6 +1,19 @@
 import "server-only";
 
 export {
+  createLocalOutreachAcceptanceRepository,
+  LocalOutreachAcceptanceRepositoryError,
+  type CreateLocalOutreachAcceptanceRunInput,
+  type LocalOutreachAcceptanceCapability,
+  type LocalOutreachAcceptanceQueryExecutor,
+  type LocalOutreachAcceptanceRecipient,
+  type LocalOutreachAcceptanceRepository,
+  type LocalOutreachAcceptanceReservationResult,
+  type LocalOutreachAcceptanceRunResult,
+  type ReserveLocalOutreachAcceptanceEffectInput,
+} from "./local-outreach-acceptance-repository.ts";
+
+export {
   createCampaignSendingStateRepository,
   type CampaignSendingStateQueryExecutor,
 } from "./campaign-sending-state-repository.ts";
