@@ -4274,7 +4274,6 @@ model sourcing_provider_attempts {
   work_id                                    String                                      @db.Uuid
   sourcing_run_id                            String?                                     @db.Uuid
   import_row_id                              String?                                     @db.Uuid
-  strategy_pool_probe_id                     String?                                     @db.Uuid
   generation                                 BigInt
   attempt_number                             Int
   idempotency_key                            String
@@ -4293,6 +4292,7 @@ model sourcing_provider_attempts {
   error_code                                 String?
   created_at                                 DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                 DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  strategy_pool_probe_id                     String?                                     @db.Uuid
   endpoint_call_gates                        sourcing_endpoint_call_gates?
   provider_connections                       provider_connections                        @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sourcing_provider_attempts_connection_fkey")
   import_rows                                import_rows?                                @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
