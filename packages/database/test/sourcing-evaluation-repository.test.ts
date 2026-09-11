@@ -68,47 +68,144 @@ const manifest = Object.freeze({
   strategyVersionId: ids.strategy,
 });
 
+function readyInput(overrides: Record<string, unknown> = {}) {
+  return {
+    asOfDateUtc: "2026-09-11",
+    criteria: [
+      {
+        description: "Has explicit outbound sales experience",
+        effect: "positive",
+        id: "outbound_sales",
+        label: "Outbound sales",
+        magnitude: 3,
+        ordinal: 0,
+      },
+    ],
+    criteriaSchemaVersion: 1,
+    criterionEvidence: null,
+    outcome: "ready",
+    policy: {
+      id: "openai-gpt-5.6-terra-2026-09-09-v1",
+      inputSchemaVersion: 1,
+      maximumCriteria: 20,
+      maximumInputTokens: 64_000,
+      maximumInputUtf8Bytes: 64_000,
+      maximumOutputTokens: 4_000,
+      model: "gpt-5.6-terra",
+      profileSchemaVersion: 1,
+      provider: "openai",
+      requestTimeoutMilliseconds: 30_000,
+      scoringPolicyVersion: 1,
+      sdkMaxRetries: 0,
+      storeResponses: false,
+      thresholdsVersion: 1,
+      toolsEnabled: false,
+    },
+    professionalEvidence: { headline: "Outbound sales leader" },
+    profileContentChecksum: "a".repeat(64),
+    profileSnapshotId: ids.profile,
+    prompt: {
+      id: ids.prompt,
+      schema: { type: "object" },
+      schemaHash: "b".repeat(64),
+      template: "Assess the exact rubric from professional evidence only.",
+    },
+    strategyVersionId: ids.strategy,
+    workGeneration: 1,
+    workItemId: ids.work,
+    ...overrides,
+  };
+}
+
+const policyV2 = Object.freeze({
+  ...readyInput().policy,
+  id: "openai-gpt-5.6-terra-2026-09-11-v3",
+  inputSchemaVersion: 2,
+  profileSchemaVersion: 2,
+  scoringPolicyVersion: 2,
+});
+
 describe("Sourcing evaluation repository", () => {
-  it("maps the exact pinned professional-only worker input", async () => {
-    const execute = executor({
-      criteria: [
-        {
-          description: "Has explicit outbound sales experience",
-          effect: "positive",
-          id: "outbound_sales",
-          label: "Outbound sales",
-          magnitude: 3,
-          ordinal: 0,
+  it("maps the exact Run-pinned evidence profile for scoring policy v2", async () => {
+    const execute = executor(
+      readyInput({
+        criterionEvidence: {
+          classifierVersion: "strategy-criterion-evidence-v1",
+          criteria: [
+            {
+              criterionId: "outbound_sales",
+              evidenceKinds: ["prose"],
+              resolvableOnSearch: false,
+              resolvableOnThisScope: false,
+            },
+          ],
+          evidenceScope: "search",
         },
-      ],
-      criteriaSchemaVersion: 1,
+        policy: policyV2,
+      }),
+    );
+    await expect(
+      createSourcingEvaluationRepository(execute).loadSourcingEvaluationInput({
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      }),
+    ).resolves.toMatchObject({
+      input: {
+        asOfDateUtc: "2026-09-11",
+        criterionEvidence: {
+          criteria: [
+            { criterionId: "outbound_sales", evidenceKinds: ["prose"] },
+          ],
+          evidenceScope: "search",
+        },
+        policy: {
+          inputSchemaVersion: 2,
+          profileSchemaVersion: 2,
+          scoringPolicyVersion: 2,
+        },
+      },
       outcome: "ready",
-      policy: {
-        id: "openai-gpt-5.6-terra-2026-09-09-v1",
-        maximumCriteria: 20,
-        maximumInputTokens: 64_000,
-        maximumInputUtf8Bytes: 64_000,
-        maximumOutputTokens: 4_000,
-        model: "gpt-5.6-terra",
-        provider: "openai",
-        requestTimeoutMilliseconds: 30_000,
-        sdkMaxRetries: 0,
-        storeResponses: false,
-        toolsEnabled: false,
-      },
-      professionalEvidence: { headline: "Outbound sales leader" },
-      profileContentChecksum: "a".repeat(64),
-      profileSnapshotId: ids.profile,
-      prompt: {
-        id: ids.prompt,
-        schema: { type: "object" },
-        schemaHash: "b".repeat(64),
-        template: "Assess the exact rubric from professional evidence only.",
-      },
-      strategyVersionId: ids.strategy,
-      workGeneration: 1,
-      workItemId: ids.work,
     });
+  });
+
+  it.each([
+    { criterionEvidence: null, policy: policyV2 },
+    {
+      criterionEvidence: {
+        classifierVersion: "strategy-criterion-evidence-v1",
+        criteria: [
+          {
+            criterionId: "outbound_sales",
+            evidenceKinds: ["title", "prose"],
+            resolvableOnSearch: false,
+            resolvableOnThisScope: false,
+          },
+        ],
+        evidenceScope: "search",
+      },
+      policy: policyV2,
+    },
+    {
+      policy: { ...readyInput().policy, scoringPolicyVersion: 2 },
+    },
+    { asOfDateUtc: null },
+  ])("refuses an incoherent policy or evidence pin %#", async (overrides) => {
+    await expect(
+      createSourcingEvaluationRepository(
+        executor(readyInput(overrides)),
+      ).loadSourcingEvaluationInput({
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("maps the exact pinned professional-only worker input", async () => {
+    const execute = executor(readyInput());
 
     await expect(
       createSourcingEvaluationRepository(execute).loadSourcingEvaluationInput({

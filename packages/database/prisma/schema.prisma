@@ -2951,9 +2951,9 @@ model sourcing_runs {
   sourcing_search_receipts                                                                       sourcing_search_receipts[]
   sourcing_search_replacement_authorizations                                                     sourcing_search_replacement_authorizations?
   sourcing_search_settlements                                                                    sourcing_search_settlements[]
+  strategy_criterion_evidence_profiles                                                           strategy_criterion_evidence_profiles[]
   strategy_expansion_proposals                                                                   strategy_expansion_proposals[]
   strategy_feedback_reviews_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs       strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs")
-  strategy_criterion_evidence_profiles                                                           strategy_criterion_evidence_profiles[]
 
   @@unique([id, role_id], map: "sourcing_runs_id_role_key")
   @@unique([id, role_id, strategy_version_id], map: "sourcing_runs_id_role_strategy_key")
