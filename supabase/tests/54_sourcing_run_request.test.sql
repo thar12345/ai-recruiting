@@ -503,5 +503,14 @@ select is(
   'fail-closed calls append no sourcing outbox intent'
 );
 
+select ok((select pg_catalog.strpos(definition,
+  $gate$if prior_run.status not in ('completed','failed','cancelled') then$gate$)>0
+  and pg_catalog.strpos(definition,$review$where review_row.id=p_strategy_feedback_review_id$review$)>0
+  from (select pg_catalog.pg_get_functiondef(procedure_row.oid) definition
+    from pg_catalog.pg_proc procedure_row
+    join pg_catalog.pg_namespace namespace_row on namespace_row.oid=procedure_row.pronamespace
+    where namespace_row.nspname='private' and procedure_row.proname='request_sourcing_run') source),
+  'command admission treats reviewed terminal runs as terminal and retains the exact review gate');
+
 select * from finish();
 rollback;
