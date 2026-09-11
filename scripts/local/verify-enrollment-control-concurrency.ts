@@ -638,25 +638,30 @@ async function createClaimedControl(
   return ownerToken;
 }
 
-async function expectBlocked<T>(
-  promise: Promise<T>,
-  label: string,
-): Promise<T> {
+function expectBlocked<T>(promise: Promise<T>, label: string): Promise<T> {
   let completed = false;
   const observed = promise.finally(() => {
     completed = true;
   });
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  if (completed) {
-    const early = await observed;
-    assert.fail(`${label} completed early: ${JSON.stringify(early)}`);
-  }
-  assert.equal(
-    completed,
-    false,
-    `${label} did not block on the first transaction`,
-  );
-  return observed;
+  // A different assertion can fail while this query is still blocked. Observe
+  // rejections immediately so closing its client cannot hide that first error;
+  // callers still await the original check and receive its failure normally.
+  void observed.catch(() => undefined);
+  const check = (async () => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    if (completed) {
+      const early = await observed;
+      assert.fail(`${label} completed early: ${JSON.stringify(early)}`);
+    }
+    assert.equal(
+      completed,
+      false,
+      `${label} did not block on the first transaction`,
+    );
+    return observed;
+  })();
+  void check.catch(() => undefined);
+  return check;
 }
 
 async function one<T extends QueryResultRow>(
@@ -739,20 +744,36 @@ async function main(): Promise<void> {
        values($1,$2,$3,'mailbox_unusable','system')`,
       [healthEnrollment, ids.companyB, ids.sharedMembershipB],
     );
+    const healthAsOf = (
+      await owner.query<{ value: string }>(
+        "select clock_timestamp()::text as value",
+      )
+    ).rows[0]?.value;
+    assert.ok(healthAsOf);
+    // Health requires seven days in the sending policy's calendar, which can
+    // differ from the session's UTC date. Pin the same instant for both races.
     await owner.query(
       `insert into app.mailbox_send_ledger(company_id,sending_inbox_id,policy_day,
        policy_snapshot_json,send_time_zone,window_start_at,window_end_at,total_allowance,
        ramp_day,sent_count,bounced_count,complained_count,released_count,
        projected_followup_count)
-       select $1,$2,day,'{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,
+       select $1,$2,day::date,jsonb_set('{"schemaVersion":1,"readiness":{"minimumWarmupHours":336,
        "minimumHealthScore":80,"inboxDailySendCap":30},"dayPolicy":{"dailyCap":30,
        "rampStart":10,"rampIncrement":4,"rampRestartDays":7,"timeZone":"UTC",
        "weekdays":[1,2,3,4,5],"windowStartMinute":0,"windowEndMinute":1439},
        "releaseIntervalMinutes":30,"bounceRateHalt":0.02,"complaintRateHalt":0.001,
-       "rateMinimumSends":50}', 'UTC',day::timestamptz,
-       day::timestamptz+interval '23 hours 59 minutes',30,1,10,1,0,10,0
-       from generate_series(current_date-6,current_date,interval '1 day') day`,
-      [ids.companyB, ids.inboxB],
+       "rateMinimumSends":50}'::jsonb,'{dayPolicy,timeZone}',
+       to_jsonb(policy.send_time_zone)),policy.send_time_zone,
+       day at time zone policy.send_time_zone,
+       (day+interval '23 hours 59 minutes') at time zone policy.send_time_zone,
+       30,1,10,1,0,10,0
+       from app.sending_policy policy
+       cross join lateral generate_series(
+         (($3::timestamptz at time zone policy.send_time_zone)::date-6)::timestamp,
+         ($3::timestamptz at time zone policy.send_time_zone)::date::timestamp,
+         interval '1 day') days(day)
+       where policy.id`,
+      [ids.companyB, ids.inboxB, healthAsOf],
     );
     // A connection revocation owns the connection row. Resume must lock and
     // recheck it before clearing the hold, so an overlapping revocation wins
@@ -827,8 +848,8 @@ async function main(): Promise<void> {
     assert.equal(
       (
         await owner.query<{ outcome: string }>(
-          `select private.evaluate_mailbox_health($1,clock_timestamp())->>'outcome' outcome`,
-          [ids.inboxB],
+          `select private.evaluate_mailbox_health($1,$2::timestamptz)->>'outcome' outcome`,
+          [ids.inboxB, healthAsOf],
         )
       ).rows[0]?.outcome,
       "halted",
@@ -945,8 +966,8 @@ async function main(): Promise<void> {
     );
     await new Promise((resolve) => setTimeout(resolve, 250));
     const healthAfterResume = await owner.query<{ outcome: string }>(
-      `select private.evaluate_mailbox_health($1,clock_timestamp())->>'outcome' outcome`,
-      [ids.inboxB],
+      `select private.evaluate_mailbox_health($1,$2::timestamptz)->>'outcome' outcome`,
+      [ids.inboxB, healthAsOf],
     );
     assert.equal(healthAfterResume.rows[0]?.outcome, "halted");
     await owner.query("commit");
