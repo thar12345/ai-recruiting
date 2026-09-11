@@ -392,6 +392,10 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
       processId(first),
       processId(second),
     ]);
+    await Promise.all([
+      first.query("set role provena_migrator"),
+      second.query("set role provena_migrator"),
+    ]);
 
     await installBlockingTrigger(owner, "database_identity");
     configureTrigger = true;
