@@ -22,7 +22,7 @@ export type OpenAIStrategyResponseSender = Readonly<{
     options: Readonly<{
       maxRetries: 0;
       signal: AbortSignal;
-      timeout: 30_000;
+      timeout: 30_000 | 90_000;
     }>,
   ) => Promise<Response>;
 }>;
@@ -34,6 +34,7 @@ export type OpenAIStrategyRequest = Readonly<{
   model: string;
   outputSchema: Record<string, unknown>;
   schemaName: string;
+  timeoutMilliseconds: 30_000 | 90_000;
 }>;
 
 const timeoutMilliseconds = 30_000 as const;
@@ -237,8 +238,8 @@ export async function invokeOpenAIStrategyResponse(
       },
       {
         maxRetries: 0,
-        signal: AbortSignal.timeout(timeoutMilliseconds),
-        timeout: timeoutMilliseconds,
+        signal: AbortSignal.timeout(request.timeoutMilliseconds),
+        timeout: request.timeoutMilliseconds,
       },
     );
   } catch (error) {

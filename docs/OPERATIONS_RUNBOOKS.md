@@ -601,8 +601,8 @@ Before enabling either capability, the release owner must record all of the
 following against the exact commit and environment:
 
 1. The OpenAI project permits `gpt-5.6-terra` and strict Responses structured
-   output. The reviewed request uses no tools, `store: false`, a 30-second
-   timeout, zero SDK retries, and output ceilings of 65,536 tokens for generation
+   output. The reviewed request uses no tools, `store: false`, a 90-second
+   generation timeout (30 seconds for agent response), zero SDK retries, and output ceilings of 65,536 tokens for generation
    and 32,768 for agent response.
 2. Offline adversarial fixtures have 100% contract/source validity, zero
    automatic proposal application, and 100% controlled outcomes for the refusal
@@ -701,21 +701,36 @@ fields at every object, and `additionalProperties: false`; its tests enforce the
 provider ceilings of 5,000 properties, 120,000 structural string characters and
 10 nesting levels.
 
-The exact request remains one foreground Responses call with the prompt-pinned
-`gpt-5.6-terra` model and template, the immutable schema-v1 strict JSON format,
+The current request is one foreground Responses call with the prompt-pinned
+`gpt-5.6-terra` model and template, the reviewed schema-v1 or schema-v2 strict JSON format,
 `reasoning.effort: low`, `background: false`, `stream: false`, `store: false`,
-`tools: []`, `tool_choice: none`, 65,536 maximum output tokens, a 30-second
+`tools: []`, `tool_choice: none`, 65,536 maximum output tokens, a 90-second
 client timeout and abort signal, and zero SDK retries. The business-data input
 is compact JSON and excludes the stored prompt. The checked sparse structural
 fixture serializes to 944 UTF-8 bytes; it demonstrates contract handling, not a
 production latency or token expectation. The ceiling bounds a request and does
-not assert that a maximal Strategy can complete within 30 seconds.
+not assert that a maximal Strategy can complete within the deadline.
+
+On 2026-09-10, local generation reached the reviewed V7 provider path but four
+consecutive attempts hit the original 30-second cutoff without a response.
+Generation now allows 90 seconds, leaving 30 seconds of the 120-second claim for
+validation and settlement. The SDK timeout and abort signal use the same bound;
+there is still one provider call per claimed attempt and no SDK retry. Controlled
+timeouts retain unknown usage and follow the existing durable retry budget.
+The Strategy agent remains at 30 seconds. This local correction does not establish
+a hosted latency SLO or change the historical release packet above.
+
+The same local generation subsequently completed in 43 seconds, persisted one
+unapproved Strategy, and reported 9,904 input and 4,284 output tokens. The intake
+and Brain approvals were unchanged. This is one successful local request, not a
+latency distribution or model-quality acceptance cohort.
 
 Before A14 enables generation locally, its exact approval record must add the
 selected project entitlement and strict-schema preflight, reported input and
 output tokens, measured duration, estimated cost, and semantic scores for the
 approved synthetic cohort. It must resolve whether the 30-second foreground
-deadline meets the measured distribution. A timeout change requires a reviewed
+deadline meets the measured distribution. The current 90-second deadline also
+requires measured acceptance for that cohort. A timeout change requires a reviewed
 adapter and operations change; do not enlarge it during a run. The four checked
 generation fixtures cover sparse evidence, hard exclusions, conflicting Role
 requirements and unknown Company facts. Their review maps each Filter and

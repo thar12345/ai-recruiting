@@ -86,7 +86,7 @@ describe("OpenAI Strategy generator", () => {
       {
         maxRetries: 0,
         signal: expect.any(AbortSignal),
-        timeout: 30_000,
+        timeout: 90_000,
       },
     );
     const body = sender.create.mock.calls[0]![0];
@@ -104,6 +104,56 @@ describe("OpenAI Strategy generator", () => {
     expect(body).not.toHaveProperty("metadata");
     expect(body).not.toHaveProperty("previous_response_id");
   });
+
+  it.each([
+    { responseAfter: 45_000, outcome: "succeeded" },
+    { responseAfter: 91_000, outcome: "failed" },
+  ] as const)(
+    "bounds a generation completing after $responseAfter ms",
+    async ({ responseAfter, outcome }) => {
+      vi.useFakeTimers();
+      const timeout = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => {
+          const controller = new AbortController();
+          setTimeout(() => controller.abort(), ms);
+          return controller.signal;
+        });
+      const sender = {
+        create: vi.fn(
+          async (_body: unknown, options: { signal: AbortSignal }) =>
+            new Promise<ReturnType<typeof openAIResponse>>(
+              (resolve, reject) => {
+                options.signal.addEventListener("abort", () => {
+                  reject(new APIUserAbortError());
+                });
+                setTimeout(
+                  () => resolve(openAIResponse(structuralReadiness.generation)),
+                  responseAfter,
+                );
+              },
+            ),
+        ),
+      };
+      try {
+        const pending = createOpenAIStrategyGeneratorFromSender(
+          sender,
+        ).generate(exactGenerationInput(strategyGenerationOpenAIJsonSchema));
+        await vi.advanceTimersByTimeAsync(90_000);
+        const result = await pending;
+        expect(result.outcome).toBe(outcome);
+        if (outcome === "failed") {
+          expect(result).toMatchObject({ errorCode: "provider_timeout" });
+        }
+        expect(timeout).toHaveBeenCalledWith(90_000);
+        expect(sender.create).toHaveBeenCalledOnce();
+      } finally {
+        timeout.mockRestore();
+        vi.clearAllTimers();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("keeps prompt-injection text inert inside the prompt-free JSON input", async () => {
     const sender = {
