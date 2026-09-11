@@ -718,7 +718,7 @@
         },
         "feedbackReview": {
           "title": "Review recent feedback",
-          "description": "Before another Crust search, review the exact bounded feedback record for the latest completed Run. It never starts a Run or changes Strategy without explicit acceptance.",
+          "description": "Before another Crust search, review the exact bounded feedback record for the latest finished Run. It never starts a Run or changes Strategy without explicit acceptance.",
           "loading": "Loading feedback review",
           "unavailable": "Feedback review is temporarily unavailable.",
           "boundaryTitle": "Feedback review couldn't be loaded",
@@ -727,10 +727,10 @@
           "readinessTitle": "Review readiness",
           "readiness": {
             "accepted": "The current feedback review has been accepted. Approve its resulting Strategy, if any, before requesting another Run.",
-            "awaiting_completion": "A successful completed Crust Run is required before feedback can be reviewed.",
+            "awaiting_completion": "A finished Crust Run with a recorded completion is required before feedback can be reviewed.",
             "base_not_approved": "Approve the current Strategy before preparing this feedback review.",
             "first_run": "The first Crust Run does not require a preceding feedback review.",
-            "ready": "The latest completed Run and approved Strategy are ready for an exact bounded feedback review.",
+            "ready": "The latest finished Run and approved Strategy are ready for an exact bounded feedback review.",
             "stale": "A Run, Strategy, or newer eligible feedback event changed. Prepare a new review from the current base."
           },
           "request": "Prepare feedback review",
