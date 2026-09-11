@@ -353,6 +353,26 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
   }
 });
 
+test("withholds both Instantly credentials unless provider execution is enabled", () => {
+  for (const [name, nextName] of [
+    [
+      "Preflight staging release configuration",
+      "Preflight staging Inngest API",
+    ],
+    ["Deploy staging workflow candidate", "Check staging workflow candidate"],
+  ] as const) {
+    const source = step(name, nextName);
+    assert.match(
+      source,
+      /INSTANTLY_API_KEY: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets[.]INSTANTLY_API_KEY \|\| '' \}\}/u,
+    );
+    assert.match(
+      source,
+      /INSTANTLY_WEBHOOK_SECRET: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets[.]INSTANTLY_WEBHOOK_SECRET \|\| '' \}\}/u,
+    );
+  }
+});
+
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
     "Build staging web candidate",
