@@ -94,6 +94,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.company_events",
+      "disposition": "exported"
+    },
+    {
       "name": "app.company_profile_facts",
       "disposition": "exported"
     },
@@ -131,6 +135,14 @@
     },
     {
       "name": "app.crust_token_rate_gate",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.employer_fact_requests",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.employer_facts",
       "disposition": "exported"
     },
     {

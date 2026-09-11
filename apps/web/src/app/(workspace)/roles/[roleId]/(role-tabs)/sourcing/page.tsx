@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { SourcingRunPanelSkeleton } from "@/features/roles/sourcing-run/sourcing-run-panel";
 import { SourcingRunSlot } from "@/features/roles/sourcing-run/sourcing-run-slot";
+import { EmployerFactsSummarySlot } from "@/features/roles/employer-facts/employer-facts-summary-slot";
 import { CandidateImportPanelSkeleton } from "@/features/roles/candidate-import/candidate-import-panel";
 import { CandidateImportSlot } from "@/features/roles/candidate-import/candidate-import-slot";
 import { StrategyExpansionPanelSkeleton } from "@/features/roles/strategy-expansion/strategy-expansion-panel";
@@ -47,6 +48,9 @@ export default async function RoleSourcingPage(
       <SourcingBoundary kind="run">
         <Suspense fallback={<SourcingRunPanelSkeleton />}>
           <SourcingRunSlot roleId={roleId} />
+        </Suspense>
+        <Suspense fallback={null}>
+          <EmployerFactsSummarySlot roleId={roleId} />
         </Suspense>
       </SourcingBoundary>
       <SourcingBoundary kind="import">

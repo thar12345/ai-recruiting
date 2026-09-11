@@ -40,6 +40,9 @@ import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-accou
 import { createEnrichPublication } from "../../../inngest/enrich-publication";
 import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run";
 import { createExecuteCandidateImport } from "../../../inngest/execute-candidate-import";
+import { createIngestCompanyEvents } from "../../../inngest/ingest-company-events";
+import { createCompanyEventsFeedProvider } from "../../../lib/company-events-feed";
+import { createEmployerFactsProvider } from "../../../lib/employer-facts";
 import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
 import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
 import { createGenerateStrategyFeedbackReview } from "../../../inngest/generate-strategy-feedback-review";
@@ -176,6 +179,12 @@ function createHandlers(config: WorkflowsConfig) {
   const candidateImportLookup = createCandidateImportLookupProvider(config, {
     fetchApi: fetch,
   });
+  const employerFacts = createEmployerFactsProvider(config, {
+    fetchApi: fetch,
+  });
+  const companyEventsFeed = createCompanyEventsFeedProvider(config, {
+    fetchApi: fetch,
+  });
   const sourcingAi = createSourcingAiPorts(config);
   const strategyExpansionAi = createStrategyExpansionAiPort(config);
   const strategyFeedbackReviewAi = createStrategyFeedbackReviewAiPort(config);
@@ -198,7 +207,16 @@ function createHandlers(config: WorkflowsConfig) {
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
         createEnrichPublication(client, database, crustDiscovery),
-        createExecuteSourcingRun(client, database, sourcingSearch),
+        createExecuteSourcingRun(
+          client,
+          database,
+          sourcingSearch,
+          undefined,
+          employerFacts === null
+            ? null
+            : { provider: employerFacts, store: database },
+        ),
+        createIngestCompanyEvents(client, database, companyEventsFeed),
         createExecuteCandidateImport(client, database, candidateImportLookup),
         createEvaluateSourcingResult(client, database, sourcingAi.scorer),
         createGenerateStrategyExpansion(client, database, strategyExpansionAi),

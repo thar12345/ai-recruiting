@@ -2153,6 +2153,46 @@ configures this provider-inert boundary.
 - [Prisma: Multi-schema databases](https://docs.prisma.io/docs/orm/prisma-schema/data-model/multi-schema)
 - [Prisma: Unsupported database features and custom migrations](https://docs.prisma.io/docs/orm/prisma-migrate/workflows/unsupported-database-features)
 
+### Employer facts and company events (A5-19)
+
+Revision `20260911140000` adds three default-deny, backup-exported tables.
+`app.employer_facts` holds the latest company-level Crust facts, one row per
+`(provider, provider_company_id)`: name, total headcount, 1/3/6/12-month
+headcount growth in basis points, last funding round type and date,
+acquisition status, and from Company Enrich at most twenty funding rounds, job
+openings and at most ten news headlines. A null column is unobserved, never a
+zero; a later non-null observation replaces and a null preserves.
+`search_observed_at` and `enrich_observed_at` drive the 30-day cache. Employee
+reviews, news bodies and people are not representable. The table is not
+`app.company_profile_facts`, which is keyed to client Companies.
+
+`app.employer_fact_requests` records, per Run generation and tier (`search` or
+`enrich`), each ranked employer's state: `pending`, `skipped_cached`,
+`calling`, `loaded`, `not_found`, `failed`, `unknown` or `skipped_budget`.
+Paid calls reuse `app.sourcing_provider_attempts` with endpoint `company` and
+work kind `employer_facts` (attempt numbers 1–64 per Run generation), the
+`company` row of `app.sourcing_endpoint_call_gates` and `app.crust_token_rate_gate`.
+`app.sourcing_run_jobs.employer_facts_maximum_milli_credits` pins the Run
+ceiling (36,000). Worker-only `private.register_employer_fact_requests`,
+`private.admit_employer_fact_call` and `private.settle_employer_fact_call`
+own the lifecycle; `private.list_sourcing_run_employers` derives ranked
+employers from eligible results (current employers, or the most recently ended
+past employer for a Person between jobs). The web-only
+`private.load_sourcing_run_employer_facts_summary` reads the latest Crust
+Run's counts.
+
+`app.company_events` stores attributed, company-level events (`layoff`,
+`shutdown`, `acquisition`, `hiring_freeze`, `rto`) from `layoffs_fyi`, `warn` or
+`member_csv`, with a normalized company name, optional domain and provider
+company ID, event date, affected count or basis points, location, HTTPS source
+link and stored attribution (`Layoffs.fyi`, `https://layoffs.fyi/`). The
+unique `source_record_hash` is the replay identity of the normalized record.
+`private.import_company_events` (active Member, audited) and worker-only
+`private.ingest_company_events` (layoffs.fyi only, system audit) share one
+validated insert; `private.load_company_events` reads the latest fifty or
+fewer. Receptivity signals (A5-18) read these tables; this revision computes no
+signal.
+
 ### Sourcing preparation cost policy (A5-14)
 
 Revision `20260909170000` preserves the runtime floor `20260907221500` and the

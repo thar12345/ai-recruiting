@@ -1,4 +1,18 @@
 export {
+  createCrustEmployerFacts,
+  crustCompanyApiVersion,
+  crustCompanyEnrichFieldsV1,
+  crustCompanyEnrichUrl,
+  crustCompanySearchFieldsV1,
+  crustCompanySearchUrl,
+  parseCrustCompanyEnrichRequest,
+  parseCrustCompanyEnrichResponse,
+  parseCrustCompanySearchRequest,
+  parseCrustCompanySearchResponse,
+  percentToBasisPoints,
+  type CrustEmployerFactsOptions,
+} from "./company-facts.ts";
+export {
   createCrustCandidateImportLookup,
   parseCrustImportNameSearchRequest,
 } from "./candidate-import-lookup.ts";

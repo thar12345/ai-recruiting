@@ -21,6 +21,8 @@ describe("Playwright server isolation", () => {
       A5_CANDIDATE_SCORING_AI_ENABLED: "",
       A5_STRATEGY_EXPANSION_AI_ENABLED: "",
       A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "",
+      A5_EMPLOYER_FACTS_ENABLED: "",
+      A5_COMPANY_EVENTS_FEED_ENABLED: "",
       APP_ORIGIN: "http://127.0.0.1:3100",
       INSTANTLY_API_KEY: "",
       OPENAI_API_KEY: "",
