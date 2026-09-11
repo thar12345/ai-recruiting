@@ -112,10 +112,10 @@ export type CampaignLaunchFootprint = Readonly<{
 
 /**
  * Read every durable boundary a browser launch could cross. The launch command
- * is allowed to change only campaign state, its transition ledger and the
- * IDs-only outbox intent. Provider effects, provider campaigns, release work
- * and recipient enrollment belong to workers and must remain absent in this
- * provider-free browser lane.
+ * is allowed to change only campaign state, the inactive provider-campaign
+ * intent rows, its transition ledger and the IDs-only outbox intent. Provider
+ * effects, release work and recipient enrollment belong to workers and must
+ * remain absent in this provider-free browser lane.
  */
 export async function readCampaignLaunchFootprint(
   roleId: string,
@@ -447,6 +447,8 @@ export async function createOutreachFixture(
   memberId: string,
   options: Readonly<{
     approveRoleBrain?: boolean;
+    /** Give the ready mailbox a stored provider connection without calling it. */
+    connectReadyInbox?: boolean;
     /** SC9. Give the Company a stored domain, so the toolbar can insert it. */
     companyPrimaryDomain?: string;
     /**
@@ -464,6 +466,7 @@ export async function createOutreachFixture(
     fail(new Error("Member status overrides require a published fixture."));
   }
   const approveRoleBrain = options.approveRoleBrain ?? false;
+  const connectReadyInbox = options.connectReadyInbox ?? false;
   const researchCompanyBrain = options.researchCompanyBrain ?? false;
   const companyPrimaryDomain = options.companyPrimaryDomain ?? null;
   const jobDescriptionUrl = options.jobDescriptionUrl ?? null;
@@ -637,6 +640,21 @@ export async function createOutreachFixture(
       }
 
       if (hasDomain) {
+        if (connectReadyInbox) {
+          await owner.query(
+            `insert into app.provider_connections (
+               id, provider, scope_type, scope_key, company_id, display_name,
+               status, config_json, capabilities_json, connected_at,
+               created_by_member_id
+             ) values (
+               $1::uuid, 'instantly', 'company', $2::text, $2::uuid,
+               'Synthetic Instantly sending', 'connected', '{}'::jsonb,
+               '{}'::jsonb, now(), $3::uuid
+             )`,
+            [connectionId, companyId, memberId],
+          );
+        }
+
         await owner.query(
           `insert into app.sending_domains (
              id, company_id, role_id, domain_name, status, ordered_at,
@@ -723,7 +741,7 @@ export async function createOutreachFixture(
               warmedInboxEmail,
               hoursAgo(500),
               lastHealthSyncAt,
-              null,
+              connectReadyInbox ? connectionId : null,
             ],
           );
         }

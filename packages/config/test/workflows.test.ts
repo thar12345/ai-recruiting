@@ -10,6 +10,7 @@ import {
 const workflowsConfigKeys = [
   "a4StrategyAgentAiEnabled",
   "a4StrategyGenerationAiEnabled",
+  "a4StrategyPoolProbeEnabled",
   "a5SourcingSearchEnabled",
   "a5CandidateScoringAiEnabled",
   "a5StrategyExpansionAiEnabled",
@@ -50,6 +51,7 @@ describe("workflows environment", () => {
     expect(config).toMatchObject({
       a4StrategyAgentAiEnabled: false,
       a4StrategyGenerationAiEnabled: false,
+      a4StrategyPoolProbeEnabled: false,
       a5SourcingSearchEnabled: false,
       a5CandidateScoringAiEnabled: false,
       a5StrategyExpansionAiEnabled: false,
@@ -204,6 +206,30 @@ describe("workflows environment", () => {
       ).toThrow(/A4_STRATEGY_AGENT_AI_ENABLED/);
     },
   );
+
+  it("defaults the A4 pool-probe gate off and accepts only literal one", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).a4StrategyPoolProbeEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A4_STRATEGY_POOL_PROBE_ENABLED: "",
+      }).a4StrategyPoolProbeEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A4_STRATEGY_POOL_PROBE_ENABLED: "1",
+    });
+    expect(enabled.a4StrategyPoolProbeEnabled).toBe(true);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A4_STRATEGY_POOL_PROBE_ENABLED: "true",
+      }),
+    ).toThrow(/A4_STRATEGY_POOL_PROBE_ENABLED/u);
+  });
 
   it("defaults the A5 feedback-review gate off and accepts only literal one", () => {
     expect(

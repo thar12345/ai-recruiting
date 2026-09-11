@@ -70,7 +70,7 @@ enable_signup = false
 # traffic above GoTrue's hosted-style 30-per-five-minute default; hosted Auth
 # configuration is environment-owned and does not read this file.
 [auth.rate_limit]
-sign_in_sign_ups = 1000
+sign_in_sign_ups = 10000
 
 [auth.hook.before_user_created]
 enabled = true

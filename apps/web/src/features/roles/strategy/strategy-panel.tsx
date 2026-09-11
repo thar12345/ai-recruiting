@@ -3,6 +3,7 @@ import type {
   StrategyWorkspaceSnapshot,
   StrategyWorkspaceUnavailableReason,
 } from "@provena/application";
+import { strategyRetrievalWarnings } from "@provena/domain";
 import {
   AlertCircleIcon,
   CircleDashedIcon,
@@ -544,6 +545,42 @@ function WorkspaceNotices({ workspace }: StrategyWorkspaceProps) {
   );
 }
 
+/** A visible review warning for an unbounded location rule; never a rejection. */
+function RetrievalWarnings({
+  executionState,
+  workspace,
+}: StrategyWorkspaceProps &
+  Readonly<{ executionState: StrategyExecutionPanelState }>) {
+  const t = useTranslations("Product.Role.sourcing.strategy");
+  const version = workspace.currentVersion;
+  if (
+    executionState.status !== "ready" ||
+    executionState.locationRuleCoverage === null ||
+    version === null ||
+    version.content === null ||
+    executionState.locationRuleCoverage.strategyVersionId !== version.id
+  ) {
+    return null;
+  }
+  const warnings = strategyRetrievalWarnings({
+    filters: version.content.filters,
+    locationRuleCovered:
+      executionState.locationRuleCoverage.locationRuleCovered,
+  });
+  if (!warnings.includes("strategy_location_rule_uncovered")) return null;
+  return (
+    <Alert role="note" variant="warning">
+      <TriangleAlertIcon aria-hidden="true" />
+      <AlertTitle>
+        {t("retrievalWarnings.locationRuleUncoveredTitle")}
+      </AlertTitle>
+      <AlertDescription>
+        {t("retrievalWarnings.locationRuleUncoveredDescription")}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function generationIntent(
   workspace: StrategyWorkspaceSnapshot,
 ): StrategyGenerationIntent {
@@ -667,6 +704,10 @@ export function StrategyPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <WorkspaceNotices workspace={workspace} />
+        <RetrievalWarnings
+          executionState={executionState}
+          workspace={workspace}
+        />
         <CurrentInputs workspace={workspace} />
         {version === null ? (
           <Empty>

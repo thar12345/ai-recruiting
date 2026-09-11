@@ -409,6 +409,7 @@ describe("Strategy generation worker", () => {
       validationErrorCode: null,
       versionId: ids.version,
       versionNumber: 1,
+      warningCodes: [],
     });
     expect(database.loadStrategyGenerationInput).toHaveBeenCalledWith({
       claimToken: runCommand.claimToken,
@@ -509,6 +510,96 @@ describe("Strategy generation worker", () => {
       }),
     );
     expect(database.completeStrategyGeneration).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unbounded covered location rule as a visible warning, not a rejection", async () => {
+    const locationSource = Object.freeze({
+      contentChecksum: "e".repeat(64),
+      coordinates: null,
+      ordinal: 0,
+      section: "location_rule" as const,
+      sourceKey: "role_source_003",
+      text: "Candidates must live in the United States.",
+    });
+    const locatedInput: ExactStrategyGenerationInput = {
+      ...sensitiveInput,
+      roleBrain: {
+        ...sensitiveInput.roleBrain,
+        coverage: {
+          ...sensitiveInput.roleBrain.coverage,
+          location_rule: "covered",
+        },
+        items: [...sensitiveInput.roleBrain.items, locationSource],
+      },
+    };
+    const unbounded = store();
+    vi.mocked(unbounded.loadStrategyGenerationInput).mockResolvedValue({
+      input: locatedInput,
+      outcome: "loaded",
+    });
+    const warned = await runStrategyGeneration(
+      unbounded,
+      successfulGenerator(),
+      runCommand,
+    );
+    expect(warned).toMatchObject({
+      outcome: "completed",
+      validationErrorCode: null,
+      warningCodes: ["strategy_location_rule_uncovered"],
+    });
+    expect(unbounded.completeStrategyGeneration).toHaveBeenCalledOnce();
+    expect(unbounded.failStrategyGeneration).not.toHaveBeenCalled();
+
+    const bounded = store();
+    vi.mocked(bounded.loadStrategyGenerationInput).mockResolvedValue({
+      input: locatedInput,
+      outcome: "loaded",
+    });
+    const boundedOutput = {
+      ...generationOutput,
+      content: {
+        ...generationOutput.content,
+        filters: {
+          ...generationOutput.content.filters,
+          root: {
+            ...generationOutput.content.filters.root,
+            children: [
+              ...generationOutput.content.filters.root.children,
+              {
+                field: "person_country" as const,
+                id: "united_states",
+                kind: "set" as const,
+                polarity: "include" as const,
+                values: ["United States"],
+              },
+            ],
+          },
+        },
+      },
+      grounding: {
+        ...generationOutput.grounding,
+        entries: [
+          ...generationOutput.grounding.entries,
+          {
+            block: "filters" as const,
+            itemKey: "united_states",
+            sources: [
+              {
+                contentChecksum: locationSource.contentChecksum,
+                sourceKey: locationSource.sourceKey,
+                sourceKind: "role_brain_item" as const,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const clean = await runStrategyGeneration(
+      bounded,
+      successfulGenerator(boundedOutput),
+      runCommand,
+    );
+    expect(clean).toMatchObject({ outcome: "completed", warningCodes: [] });
   });
 
   it("derives criterion ordinals and source metadata from canonical input", async () => {

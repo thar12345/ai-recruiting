@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { SourcingResultsPanel } from "./sourcing-results-panel";
+import {
+  SourcingResultsPanel,
+  SourcingSelectionNotFound,
+} from "./sourcing-results-panel";
 import type {
   SourcingResultsPanelState,
   SourcingSurfaceResultView,
@@ -141,6 +144,45 @@ beforeEach(() => {
 });
 
 describe("SourcingResultsPanel", () => {
+  it("renders result navigation as links without button-semantics errors", () => {
+    const consoleError = vi.spyOn(console, "error");
+    try {
+      renderWithIntl(
+        <>
+          <SourcingResultsPanel
+            idempotencyKeys={{}}
+            state={{
+              ...state(),
+              page: { number: 2, totalPages: 3, totalRows: 101 },
+            }}
+          />
+          <SourcingSelectionNotFound roleId={ids.role} />
+        </>,
+      );
+
+      for (const [name, href] of [
+        ["Review this batch", `/roles/${ids.role}/review?runId=${ids.run}`],
+        [
+          "Previous 50",
+          `/roles/${ids.role}/sourcing?runId=${ids.run}&resultsPage=1`,
+        ],
+        [
+          "Next 50",
+          `/roles/${ids.role}/sourcing?runId=${ids.run}&resultsPage=3`,
+        ],
+        ["View latest run", `/roles/${ids.role}/sourcing`],
+      ] as const) {
+        expect(screen.getByRole("link", { name })).toHaveAttribute(
+          "href",
+          href,
+        );
+      }
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it("shows readable exact contact evidence and submits only its bound DTO", async () => {
     renderPanel();
 

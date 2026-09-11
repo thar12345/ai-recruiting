@@ -17,7 +17,7 @@ test("admits an exact-1 browser launch only into PostgreSQL and the outbox", asy
   const fixture = await createOutreachFixture(
     "published",
     syntheticSession.ids.memberId,
-    { approveRoleBrain: true },
+    { approveRoleBrain: true, connectReadyInbox: true },
   );
   await markSequenceClientReviewed(
     fixture.roleId,
@@ -50,10 +50,7 @@ test("admits an exact-1 browser launch only into PostgreSQL and the outbox", asy
   await launchButton.click();
 
   await expect(
-    page.getByRole("alert").filter({ hasText: launch.feedback.launched }),
-  ).toContainText(launch.feedback.launched);
-  await expect(
-    page.getByRole("heading", { exact: true, name: launch.liveTitle }),
+    page.getByRole("status").filter({ hasText: launch.liveTitle }),
   ).toBeVisible();
 
   const after = await readCampaignLaunchFootprint(fixture.roleId);
@@ -61,7 +58,7 @@ test("admits an exact-1 browser launch only into PostgreSQL and the outbox", asy
     controlRequests: 0,
     launchOutboxEvents: 1,
     outboundMessages: 0,
-    providerCampaigns: 0,
+    providerCampaigns: 1,
     providerEffects: before.providerEffects,
     releaseBatches: 0,
     sequenceEnrollments: 0,

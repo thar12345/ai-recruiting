@@ -249,7 +249,10 @@ export const sourcingCrustSearchRequestFixture = Object.freeze(
         "https://www.linkedin.com/in/synthetic-a5-prior-result",
       ],
     },
-    sorts: [{ field: "crustdata_person_id", order: "asc" }],
+    sorts: [
+      { field: "metadata.updated_at", order: "desc" },
+      { field: "crustdata_person_id", order: "asc" },
+    ],
   }),
 );
 

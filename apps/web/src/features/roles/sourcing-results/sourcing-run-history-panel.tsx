@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -99,17 +99,15 @@ export function SourcingRunHistoryPanel({
                       })}
                     </p>
                   </div>
-                  <Button
-                    render={
-                      <Link
-                        href={`/roles/${history.roleId}/sourcing?runId=${run.id}`}
-                      />
-                    }
-                    size="sm"
-                    variant={historyButtonVariant(selected)}
+                  <Link
+                    className={buttonVariants({
+                      size: "sm",
+                      variant: historyButtonVariant(selected),
+                    })}
+                    href={`/roles/${history.roleId}/sourcing?runId=${run.id}`}
                   >
                     {selected ? t("viewing") : t("view")}
-                  </Button>
+                  </Link>
                 </li>
               );
             })}
