@@ -150,6 +150,13 @@ const nullableCanonicalText = (maximum: number) =>
   canonicalText(maximum).nullable();
 
 const httpsUrl = z.url({ protocol: /^https$/u }).max(2_048);
+const professionalWebsiteUrl = z
+  .url({ protocol: /^https?$/u })
+  .max(2_048)
+  .refine((value) => {
+    const url = new URL(value);
+    return url.username === "" && url.password === "";
+  }, "Professional websites cannot contain credentials.");
 const linkedInProfileUrl = httpsUrl.refine((value) => {
   const url = new URL(value);
   return (
@@ -265,7 +272,7 @@ export const sourcingEmploymentEvidenceSchema = z
     companyProviderId: evidenceValueSchema(z.number().int().positive()),
     companyName: nullableTextEvidence(500),
     companyProfessionalNetworkId: nullableTextEvidence(300),
-    companyWebsite: evidenceValueSchema(httpsUrl.nullable()),
+    companyWebsite: evidenceValueSchema(professionalWebsiteUrl.nullable()),
     companyLogoUrl: evidenceValueSchema(httpsUrl.nullable()),
     title: nullableTextEvidence(500),
     description: nullableTextEvidence(10_000),

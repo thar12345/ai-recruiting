@@ -367,6 +367,208 @@ const professional = {
 };
 
 describe("professional Search normalization", () => {
+  it("normalizes the observed Search wire types without losing professional evidence", async () => {
+    // Shapes observed on 2026-09-10; all identities and content are synthetic.
+    const row = {
+      crustdata_person_id: 42,
+      basic_profile: {
+        name: "Synthetic Engineer",
+        headline: "Software engineer",
+        current_title: "Senior Software Engineer",
+        location: {
+          raw: "Toronto, Canada",
+          city: "",
+          state: " ",
+          country: "Canada",
+        },
+        profile_picture_permalink: "https://images.example.test/person.jpg",
+      },
+      social_handles: professional.social_handles,
+      experience: {
+        employment_details: {
+          current: [
+            {
+              position_id: 123,
+              crustdata_company_id: 7,
+              name: "Synthetic Systems",
+              title: "Senior Software Engineer",
+              start_date: "2024-02-01T00:00:00",
+              end_date: null,
+              professional_network_id: "company-7",
+              company_website: "http://example.test/careers?source=company",
+              company_profile_picture_permalink: "",
+              company_industries: ["Software"],
+              company_type: "",
+              company_headcount_latest: 200,
+              is_default: true,
+            },
+          ],
+          past: [
+            {
+              position_id: 456,
+              crustdata_company_id: 0,
+              name: "Synthetic Former Employer",
+              title: "Engineer",
+              start_date: "2020-03-01T00:00:00",
+              end_date: "2024-01-31T00:00:00",
+              professional_network_id: "",
+              company_website: "",
+              company_profile_picture_permalink: "",
+              company_headcount_latest: 0,
+            },
+          ],
+        },
+      },
+      education: {
+        schools: [
+          {
+            school: "Synthetic University",
+            degree: "Computer Science",
+            description: "",
+            start_year: 2016,
+            end_year: 2020,
+            institute_logo_permalink: null,
+          },
+        ],
+      },
+    };
+    const result = await normalizeProfessionalSearchProfile(row, {
+      inputOrdinal: 0,
+      observedAt: "2026-09-10T20:00:00.000Z",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const snapshot = result.value.record.snapshot;
+    expect(snapshot.location.city).toMatchObject({
+      availability: "absent",
+      value: null,
+    });
+    expect(snapshot.location.region).toMatchObject({
+      availability: "absent",
+      value: null,
+    });
+    expect(snapshot.currentEmployment[0]).toMatchObject({
+      positionId: { availability: "present", value: "123" },
+      companyProfessionalNetworkId: { value: "company-7" },
+      companyWebsite: { value: "http://example.test/careers?source=company" },
+      companyLogoUrl: { availability: "absent", value: null },
+      companyType: { availability: "absent", value: null },
+      startDate: { value: { precision: "day", value: "2024-02-01" } },
+      endDate: { availability: "absent", value: null },
+      isPrimary: { availability: "absent", value: null },
+    });
+    expect(snapshot.pastEmployment[0]).toMatchObject({
+      companyProviderId: { availability: "absent", value: null },
+      companyHeadcount: { value: 0 },
+      endDate: { value: { precision: "day", value: "2024-01-31" } },
+    });
+    expect(snapshot.education[0]).toMatchObject({
+      description: { availability: "absent", value: null },
+      startDate: { value: { precision: "year", value: "2016" } },
+      endDate: { value: { precision: "year", value: "2020" } },
+    });
+  });
+
+  it("preserves valid evidence beside blank optional Search sentinels", async () => {
+    const row = structuredClone(professional);
+    Object.assign(row.experience.employment_details.current[0]!, {
+      position_id: 0,
+      company_industries: ["", "Software", "  "],
+      company_website: "www.example.test/careers",
+    });
+    const result = await normalizeProfessionalSearchProfile(row, {
+      inputOrdinal: 0,
+      observedAt: "2026-09-10T20:00:00.000Z",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.record.snapshot.currentEmployment[0]).toMatchObject({
+      positionId: { availability: "absent", value: null },
+      industries: { availability: "present", value: ["Software"] },
+      companyWebsite: { value: "https://www.example.test/careers" },
+    });
+  });
+
+  it.each([
+    { position_id: 123 },
+    { position_id: 0 },
+    { company_industries: ["", "  ", "Software"] },
+    { company_website: "www.example.test/careers" },
+    { start_date: "2024-02-01T00:00:00" },
+    { start_date: "2024-02-01T00:00:00.000Z" },
+    { start_date: "2024-02-01T00:00:00+00:00" },
+    { company_website: "http://example.test" },
+    { company_website: "", company_profile_picture_permalink: "" },
+    { company_type: "  ", description: "" },
+    { crustdata_company_id: 0 },
+    { description: "Built systems.\nLed delivery.\tSupported customers." },
+  ])(
+    "accepts each observed wire-format variation independently %#",
+    async (fields) => {
+      const row = structuredClone(professional);
+      Object.assign(row.experience.employment_details.current[0]!, fields);
+      const result = await normalizeProfessionalSearchProfile(row, {
+        inputOrdinal: 0,
+        observedAt: "2026-09-10T20:00:00.000Z",
+      });
+      expect(result.ok).toBe(true);
+    },
+  );
+
+  it.each([
+    { company_website: "javascript:alert(1)" },
+    { company_website: "example.test@attacker.test" },
+    { company_industries: [null] },
+    { company_industries: ["bad\u0000control"] },
+    { company_website: "https://user:password@example.test" },
+    {
+      company_profile_picture_permalink: "http://images.example.test/photo.jpg",
+    },
+    { company_type: { unexpected: "object" } },
+    { position_id: -1 },
+    { position_id: 1.5 },
+    { position_id: Number.MAX_SAFE_INTEGER + 1 },
+    { crustdata_company_id: -1 },
+    { start_date: "2024-02-30T00:00:00" },
+    { start_date: "2024-02-01T25:00:00" },
+    { description: "invalid\u0000control" },
+  ])(
+    "quarantines unsafe or malformed values without dropping good siblings %#",
+    async (fields) => {
+      const row = structuredClone(professional);
+      Object.assign(row.experience.employment_details.current[0]!, fields);
+      const result = await normalizeProfessionalSearchReceiptRows(
+        [row, professional],
+        {
+          observedAt: "2026-09-10T20:00:00.000Z",
+        },
+      );
+      expect(result.accepted.map((profile) => profile.inputOrdinal)).toEqual([
+        1,
+      ]);
+      expect(result.quarantined).toMatchObject([
+        { inputOrdinal: 0, reason: "invalid_professional_profile" },
+      ]);
+      expect(JSON.stringify(result.quarantined)).not.toMatch(
+        /password|unexpected|control|example\.test/,
+      );
+    },
+  );
+
+  it("keeps Person identity strict when company zero sentinels are supported", async () => {
+    const result = await normalizeProfessionalSearchProfile(
+      { ...professional, crustdata_person_id: 0 },
+      {
+        inputOrdinal: 0,
+        observedAt: "2026-09-10T20:00:00.000Z",
+      },
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      quarantine: { reason: "invalid_identity" },
+    });
+  });
+
   it.each([
     {
       basicPhoto: "https://images.example.test/current.jpg",
