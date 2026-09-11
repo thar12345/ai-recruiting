@@ -48,10 +48,17 @@ export type SendingProviderStateReadRuntime = Pick<
 >;
 
 export function createSendingProviderStateReadRuntime(
-  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "instantlyProviderExecutionEnabled"
+  >,
   fetchApi: InstantlyFetch,
 ): SendingProviderStateReadRuntime | null {
-  if (config.instantlyApiKey === undefined) return null;
+  if (
+    !config.instantlyProviderExecutionEnabled ||
+    config.instantlyApiKey === undefined
+  )
+    return null;
   const adapter = createInstantlySendingCampaign({
     apiKey: config.instantlyApiKey,
     fetchApi,
@@ -68,11 +75,15 @@ export function createSendingProviderStateReadRuntime(
 export function createSendingWebhookRecoveryRuntime(
   config: Pick<
     WorkflowsConfig,
-    "instantlyApiKey" | "instantlyWebhookSecret" | "workflowsOrigin"
+    | "instantlyApiKey"
+    | "instantlyProviderExecutionEnabled"
+    | "instantlyWebhookSecret"
+    | "workflowsOrigin"
   >,
   fetchApi: InstantlyFetch,
 ): SendingWebhookRecoveryRuntime | null {
   if (
+    !config.instantlyProviderExecutionEnabled ||
     config.instantlyApiKey === undefined ||
     config.instantlyWebhookSecret === undefined ||
     config.workflowsOrigin === undefined
@@ -171,7 +182,10 @@ export function createSendingInboundHistoryReducer(
  * No provider call occurs during composition.
  */
 export function createSendingHistoryReadRuntime(
-  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "instantlyProviderExecutionEnabled"
+  >,
   dependencies: Readonly<{
     evidence: OutboundEvidenceAcknowledgementPort;
     fetchApi: InstantlyFetch;
@@ -181,7 +195,11 @@ export function createSendingHistoryReadRuntime(
     provisional: ProvisionalSendPort;
   }> | null,
 ): SendingHistoryReadRuntime | null {
-  if (config.instantlyApiKey === undefined || dependencies === null)
+  if (
+    !config.instantlyProviderExecutionEnabled ||
+    config.instantlyApiKey === undefined ||
+    dependencies === null
+  )
     return null;
   const adapter = createInstantlySendingCampaign({
     apiKey: config.instantlyApiKey,

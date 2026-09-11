@@ -42,14 +42,21 @@ export const instantlyTelemetry: InstantlyTelemetry = {
 /**
  * The composition root for the sending-infrastructure port. It is built per
  * request from the config loaded for that request, on the same terms as the
- * Inngest handlers, and it is the only place the provider key is read. Without
- * a key there is no adapter, and each caller reports that it could not verify.
+ * Inngest handlers, and it is the only place the provider key is read. Both
+ * the global execution gate and key are required; otherwise there is no
+ * adapter and each caller reports that it could not verify.
  */
 export function createSendingInfrastructure(
-  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "instantlyProviderExecutionEnabled"
+  >,
   options: SendingInfrastructureOptions,
 ): SendingInfrastructurePort | null {
-  if (config.instantlyApiKey === undefined) {
+  if (
+    !config.instantlyProviderExecutionEnabled ||
+    config.instantlyApiKey === undefined
+  ) {
     return null;
   }
   return createInstantlySendingInfrastructure({
@@ -62,12 +69,15 @@ export function createSendingInfrastructure(
 export function createSendingCampaign(
   config: Pick<
     WorkflowsConfig,
-    "instantlyApiKey" | "snd06InactiveCampaignEnabled"
+    | "instantlyApiKey"
+    | "instantlyProviderExecutionEnabled"
+    | "snd06InactiveCampaignEnabled"
   >,
   options: Pick<SendingInfrastructureOptions, "fetchApi">,
 ): InactiveSendingCampaignPort | null {
   if (
     !config.snd06InactiveCampaignEnabled ||
+    !config.instantlyProviderExecutionEnabled ||
     config.instantlyApiKey === undefined
   )
     return null;
@@ -86,10 +96,17 @@ export function createSendingCampaign(
 }
 
 export function createSendingEnrollmentControl(
-  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "instantlyProviderExecutionEnabled"
+  >,
   options: Pick<SendingInfrastructureOptions, "fetchApi">,
 ): EnrollmentControlProvider | null {
-  if (config.instantlyApiKey === undefined) return null;
+  if (
+    !config.instantlyProviderExecutionEnabled ||
+    config.instantlyApiKey === undefined
+  )
+    return null;
   const adapter = createInstantlySendingCampaign({
     apiKey: config.instantlyApiKey,
     fetchApi: options.fetchApi,
@@ -107,10 +124,19 @@ export function createSendingEnrollmentControl(
 /** Full campaign port for the sole lead-release worker. The independent exact
  * gate prevents launch, probes, and stop recovery from activating new sends. */
 export function createSendingReleaseCampaign(
-  config: Pick<WorkflowsConfig, "instantlyApiKey" | "sendingReleaseEnabled">,
+  config: Pick<
+    WorkflowsConfig,
+    | "instantlyApiKey"
+    | "instantlyProviderExecutionEnabled"
+    | "sendingReleaseEnabled"
+  >,
   options: Pick<SendingInfrastructureOptions, "fetchApi">,
 ): SendingCampaignPort | null {
-  if (!config.sendingReleaseEnabled || config.instantlyApiKey === undefined)
+  if (
+    !config.instantlyProviderExecutionEnabled ||
+    !config.sendingReleaseEnabled ||
+    config.instantlyApiKey === undefined
+  )
     return null;
   return createInstantlySendingCampaign({
     apiKey: config.instantlyApiKey,

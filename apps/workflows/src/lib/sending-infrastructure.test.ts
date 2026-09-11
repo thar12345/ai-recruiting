@@ -4,8 +4,43 @@ vi.mock("server-only", () => ({}));
 
 import {
   createSendingCampaign,
+  createSendingEnrollmentControl,
+  createSendingInfrastructure,
   createSendingReleaseCampaign,
 } from "./sending-infrastructure";
+
+describe("Instantly provider execution boundary", () => {
+  it("keeps order, simulation, reconciliation, warm-up, and lead control unavailable with a retained key while the global gate is off", () => {
+    const fetchApi = vi.fn();
+    const config = {
+      instantlyApiKey: "synthetic-key",
+      instantlyProviderExecutionEnabled: false,
+    } as const;
+
+    expect(
+      createSendingInfrastructure(config, {
+        fetchApi,
+        telemetry: { record: vi.fn() },
+      }),
+    ).toBeNull();
+    expect(createSendingEnrollmentControl(config, { fetchApi })).toBeNull();
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
+  it("constructs the infrastructure adapter only when the global gate and key are both present", () => {
+    const fetchApi = vi.fn();
+    const port = createSendingInfrastructure(
+      {
+        instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
+      },
+      { fetchApi, telemetry: { record: vi.fn() } },
+    );
+
+    expect(port?.provider).toBe("instantly");
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+});
 
 describe("SND-06 provider composition", () => {
   it.each([
@@ -18,6 +53,7 @@ describe("SND-06 provider composition", () => {
       expect(
         createSendingCampaign(
           {
+            instantlyProviderExecutionEnabled: true,
             snd06InactiveCampaignEnabled,
             ...(instantlyApiKey === undefined ? {} : { instantlyApiKey }),
           },
@@ -32,6 +68,7 @@ describe("SND-06 provider composition", () => {
     const adapter = createSendingCampaign(
       {
         instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
         snd06InactiveCampaignEnabled: true,
       },
       { fetchApi },
@@ -67,6 +104,7 @@ describe("SND-09 provider composition", () => {
       expect(
         createSendingReleaseCampaign(
           {
+            instantlyProviderExecutionEnabled: true,
             sendingReleaseEnabled,
             ...(instantlyApiKey === undefined ? {} : { instantlyApiKey }),
           },
@@ -79,12 +117,41 @@ describe("SND-09 provider composition", () => {
   it("constructs the complete lead adapter without making a call", () => {
     const fetchApi = vi.fn();
     const port = createSendingReleaseCampaign(
-      { sendingReleaseEnabled: true, instantlyApiKey: "synthetic-key" },
+      {
+        sendingReleaseEnabled: true,
+        instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
+      },
       { fetchApi },
     );
     expect(port?.provider).toBe("instantly");
     expect(typeof port?.addLeads).toBe("function");
     expect(typeof port?.listLeads).toBe("function");
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
+  it("keeps every Instantly adapter unavailable when the global execution gate is off", () => {
+    const fetchApi = vi.fn();
+    expect(
+      createSendingCampaign(
+        {
+          instantlyApiKey: "synthetic-key",
+          instantlyProviderExecutionEnabled: false,
+          snd06InactiveCampaignEnabled: true,
+        },
+        { fetchApi },
+      ),
+    ).toBeNull();
+    expect(
+      createSendingReleaseCampaign(
+        {
+          instantlyApiKey: "synthetic-key",
+          instantlyProviderExecutionEnabled: false,
+          sendingReleaseEnabled: true,
+        },
+        { fetchApi },
+      ),
+    ).toBeNull();
     expect(fetchApi).not.toHaveBeenCalled();
   });
 });
