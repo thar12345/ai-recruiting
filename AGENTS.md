@@ -124,6 +124,12 @@ serialized version and a database-observed authorization window before saying
 Live, and composes setup-only warming/joining mailboxes without inventing a
 provider row. Runtime-dependent mutations remain default-off.
 
+The production `/triage` route is an explicit unavailable boundary while the
+separate Triage project has no persisted consumer and screen. It renders no
+fixture replies, counts, classifications or enabled reply actions. The richer
+Triage fixture component remains unmounted from production navigation for
+development reference only.
+
 An active Member can request an exact Role-and-enrollment-bound Stop or resume an enrollment
 paused only because its mailbox was unusable. Both append scoped, immutable
 lead-control intent and wait for provider readback rather than projecting success

@@ -281,7 +281,7 @@ test.describe("application shell", () => {
     await expect(page.locator('[data-slot="sourcing-preview"]')).toHaveCount(0);
   });
 
-  test("keeps triage contained and accessible at the narrow mobile breakpoint", async ({
+  test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 320, height: 800 });
@@ -293,6 +293,24 @@ test.describe("application shell", () => {
         name: englishMessages.Product.Triage.title,
       }),
     ).toBeVisible();
+    const boundary = workspaceMain(page).locator(
+      '[data-slot="triage-unavailable"]',
+    );
+    await expect(boundary).toBeVisible();
+    await expect(boundary.getByRole("status")).toContainText(
+      englishMessages.Product.Triage.unavailable.title,
+    );
+    await expect(boundary.getByRole("button")).toHaveCount(0);
+    await expect(boundary.getByRole("tab")).toHaveCount(0);
+    await expect(boundary.getByRole("textbox")).toHaveCount(0);
+    await expect(boundary.getByRole("combobox")).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("navigation", {
+          name: englishMessages.Product.Shell.navigationLabel,
+        })
+        .getByText("7", { exact: true }),
+    ).toHaveCount(0);
 
     const workspaceOverflow = await page
       .locator('[data-slot="sidebar-inset"]')

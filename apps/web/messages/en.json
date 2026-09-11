@@ -41,7 +41,6 @@
       "triage": "Triage",
       "companies": "Companies",
       "settings": "Settings",
-      "unreadCount": "{count, number}",
       "memberFallback": "Member",
       "accountMenuLabel": "Account menu",
       "signOut": "Sign out",
@@ -3842,6 +3841,11 @@
     "Triage": {
       "title": "Triage",
       "description": "Review every reply, take the next action, and keep the candidate record in sync.",
+      "unavailable": {
+        "title": "Triage is not available yet",
+        "description": "Reply review and actions are not connected in this build. No candidate replies are shown here.",
+        "captureBoundary": "Sending can retain reply facts and pending handoffs, but a recorded reply is not presented as triaged until the separate Triage workflow is implemented."
+      },
       "channels": {
         "email": "Email",
         "linkedin": "LinkedIn"

@@ -716,7 +716,9 @@ invokes due recovery every five minutes. Reconcile-specific operator alerting is
 still pending. Triage acknowledgement accepts any exact generation with
 durable publication evidence, including a prior generation delivered before a
 recovery successor was queued. This creates no provider subscription, calls no
-provider and sends no email.
+provider and sends no email. The production `/triage` route therefore renders a
+read-only unavailable boundary with no fixture candidates, unread counts or
+enabled actions until the separate persisted Triage consumer and screen land.
 
 The protected
 `private.publish_campaign_members` command atomically writes a replayable batch,
