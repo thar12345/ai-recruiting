@@ -22,6 +22,7 @@ import { describe, expect, it } from "vitest";
 import {
   sourcingCrustSearchCompilerInputFixture,
   sourcingCrustSearchRequestFixture,
+  sourcingEngineerProfileV2Fixture,
   sourcingImportResolutionFixtures,
   sourcingProfessionalProfileFixtures,
   sourcingProfessionalProfileV2Fixtures,
@@ -31,6 +32,32 @@ import {
   sourcingScoringPolicyV2ArithmeticFixtures,
   sourcingStringAiCriterionEvidenceFixture,
 } from "../src/sourcing-fixtures.ts";
+
+describe("scorer prompt v3 canary engineer fixture", () => {
+  it("is a valid snapshot v2 with structured facts and withheld prose", () => {
+    const parsed = sourcingProfessionalProfileSnapshotV2Schema.safeParse(
+      sourcingEngineerProfileV2Fixture,
+    );
+    expect(parsed.success).toBe(true);
+    expect(sourcingEngineerProfileV2Fixture.location.city.value).toBe(
+      "New York",
+    );
+    expect(
+      sourcingEngineerProfileV2Fixture.currentEmployment[0]?.seniorityLevel
+        .value,
+    ).toBe("Senior");
+    expect(
+      sourcingEngineerProfileV2Fixture.currentEmployment[0]?.startDate.value,
+    ).toEqual({ precision: "month", value: "2023-04" });
+    expect(sourcingEngineerProfileV2Fixture.profileSummary.availability).toBe(
+      "not_entitled",
+    );
+    expect(
+      sourcingEngineerProfileV2Fixture.currentEmployment[0]?.description
+        .availability,
+    ).toBe("not_entitled");
+  });
+});
 
 function tier(score: number): 1 | 2 | 3 {
   if (score >= sourcingScoringPolicyV1.thresholds.tier1Minimum) return 1;

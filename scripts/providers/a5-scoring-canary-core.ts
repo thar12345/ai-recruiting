@@ -7,11 +7,17 @@ import type {
 import { sourcingEvaluationModelOutputJsonSchema } from "@provena/contracts";
 import {
   buildSourcingEvaluationInput,
+  buildSourcingEvaluationInputV2,
   canonicalStrategyJson,
+  classifyStrategyCriterionEvidence,
   evaluateSourcingAssessment,
   type SourcingProfessionalSnapshotForEvaluation,
   type StrategyCriteriaV1,
 } from "@provena/domain";
+import {
+  sourcingEngineerProfileV2Fixture,
+  sourcingProfessionalProfileV2Fixtures,
+} from "@provena/testkit";
 
 const checksum = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -229,6 +235,389 @@ export async function executeA5ScoringCanary(
           : null,
       outcome:
         sparseAccepted && usageWithinBound
+          ? ("operator_quality_review_required" as const)
+          : ("acceptance_blocked" as const),
+    };
+  } catch {
+    return {
+      ...base,
+      calls: null,
+      outcome: "dispatch_unknown_keep_journal" as const,
+    };
+  }
+}
+
+export type A5ScoringV3CanaryCase = "prompt_v3_engineer" | "prompt_v3_thin";
+
+const promptV2TemplateChecksum =
+  "a2a665159924499e5de53b65d9ed5458b30533f41991bb1253e90bfd167142d4";
+const promptV3TemplateChecksum =
+  "8cb2a4591f4de92785471e6008d28a121ee38440c3111903d6e463fb7f2d465e";
+const promptOutputSchemaHash =
+  "182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7";
+
+function sqlTextConstant(migration: string, name: string): string {
+  const matches = [
+    ...migration.matchAll(
+      new RegExp(`${name} constant text :=\\s*'((?:[^']|'')*)';`, "gu"),
+    ),
+  ];
+  const literal = matches[0]?.[1];
+  if (matches.length !== 1 || literal === undefined)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  return literal.replaceAll("''", "'");
+}
+
+/**
+ * Rebuild inactive prompt v3 exactly as migration 20260911151000 derives it
+ * from the reviewed v2 row, and refuse unless both pinned hashes match.
+ */
+export function a5ScoringPromptV3Template(
+  promptV2Migration: string,
+  promptV3Migration: string,
+): string {
+  const templates = [
+    ...promptV2Migration.matchAll(/\$prompt\$(.*?)\$prompt\$/gsu),
+  ];
+  const previous = templates[0]?.[1];
+  const amendments = [
+    ...promptV3Migration.matchAll(
+      /\|\|\$v3_amendment\$(.*?)\$v3_amendment\$;/gsu,
+    ),
+  ];
+  const amendment = amendments[0]?.[1];
+  if (
+    templates.length !== 1 ||
+    previous === undefined ||
+    checksum(previous) !== promptV2TemplateChecksum ||
+    amendments.length !== 1 ||
+    amendment === undefined
+  )
+    throw new Error("Reviewed scoring prompt unavailable.");
+  const marker = sqlTextConstant(promptV3Migration, "unknown_marker");
+  const replacement = sqlTextConstant(promptV3Migration, "unknown_replacement");
+  if (previous.split(marker).length !== 2)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  const template = previous.replace(marker, () => replacement) + amendment;
+  if (checksum(template) !== promptV3TemplateChecksum)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  return template;
+}
+
+/**
+ * Six synthetic String AI-style criteria: location, seniority and tenure are
+ * resolvable on Search, the two prose criteria are not, and the founder penalty
+ * is judged from titles.
+ */
+const v3Criteria: StrategyCriteriaV1 = {
+  schemaVersion: 1,
+  items: [
+    {
+      id: "nyc_area_or_relocation_fit",
+      label: "NYC area or relocation fit",
+      description:
+        "Lives in the New York City metro area or states willingness to relocate there.",
+      effect: "positive",
+      magnitude: 3,
+      weightLabel: "high",
+      ordinal: 0,
+      hardConstraintFilterIds: [],
+    },
+    {
+      id: "senior_software_engineer_title",
+      label: "Senior software engineer title",
+      description: "Holds a senior or staff software engineer title.",
+      effect: "positive",
+      magnitude: 3,
+      weightLabel: "high",
+      ordinal: 1,
+      hardConstraintFilterIds: [],
+    },
+    {
+      id: "current_role_tenure",
+      label: "Current role tenure",
+      description: "Has stayed at least 18 months at the current employer.",
+      effect: "positive",
+      magnitude: 1,
+      weightLabel: "low",
+      ordinal: 2,
+      hardConstraintFilterIds: [],
+    },
+    {
+      id: "production_software_ownership",
+      label: "Production software ownership",
+      description: "Has owned production software end to end.",
+      effect: "positive",
+      magnitude: 2,
+      weightLabel: "medium",
+      ordinal: 3,
+      hardConstraintFilterIds: [],
+    },
+    {
+      id: "distributed_systems_depth",
+      label: "Distributed systems depth",
+      description: "Demonstrates depth in distributed systems.",
+      effect: "positive",
+      magnitude: 2,
+      weightLabel: "medium",
+      ordinal: 4,
+      hardConstraintFilterIds: [],
+    },
+    {
+      id: "founder_or_executive_title",
+      label: "Founder or executive title",
+      description: "Currently holds a founder, chief or vice president title.",
+      effect: "penalty",
+      magnitude: 2,
+      weightLabel: "medium",
+      ordinal: 5,
+      hardConstraintFilterIds: [],
+    },
+  ],
+};
+
+/** Structured-field families the v3 amendment directs the scorer to cite. */
+const v3FieldFamilies = Object.freeze({
+  location: /^basic_profile\.location_(?:raw|city|region|country)$/u,
+  seniority:
+    /^(?:basic_profile\.normalized_title|employment\.(?:current|past)\.\d+\.(?:title|seniority_level|function_category))$/u,
+  tenure:
+    /^(?:basic_profile\.derived_(?:current|company)_tenure_months|employment\.(?:current|past)\.\d+\.(?:start_date|end_date|years_at_company_raw))$/u,
+});
+
+/** Narrow each employment list to its own scope at runtime instead of casting. */
+function evaluationSnapshot(
+  snapshot: typeof sourcingEngineerProfileV2Fixture,
+): SourcingProfessionalSnapshotForEvaluation {
+  return {
+    ...snapshot,
+    currentEmployment: snapshot.currentEmployment.filter(
+      (job): job is typeof job & { scope: "current" } =>
+        job.scope === "current",
+    ),
+    pastEmployment: snapshot.pastEmployment.filter(
+      (job): job is typeof job & { scope: "past" } => job.scope === "past",
+    ),
+  };
+}
+
+export function a5ScoringV3CanaryPlan(
+  caseId: A5ScoringV3CanaryCase,
+  promptV2Migration: string,
+  promptV3Migration: string,
+) {
+  const template = a5ScoringPromptV3Template(
+    promptV2Migration,
+    promptV3Migration,
+  );
+  const schemaHash = checksum(
+    canonicalStrategyJson(sourcingEvaluationModelOutputJsonSchema),
+  );
+  if (schemaHash !== promptOutputSchemaHash)
+    throw new Error("Reviewed scoring schema unavailable.");
+  const prompt: CandidateScoringPrompt = {
+    id: "a5080000-0000-4000-8000-000000000003",
+    model: "gpt-5.6-terra",
+    schemaVersion: 1,
+    outputSchema: sourcingEvaluationModelOutputJsonSchema,
+    schemaHash,
+    template,
+  };
+  const criterionEvidence = v3Criteria.items.map((item) => {
+    const profile = classifyStrategyCriterionEvidence(item);
+    return {
+      criterionId: item.id,
+      evidenceKinds: profile.evidenceKinds,
+      resolvableOnThisScope: profile.resolvableOnSearch,
+    };
+  });
+  const built = buildSourcingEvaluationInputV2(
+    evaluationSnapshot(
+      caseId === "prompt_v3_engineer"
+        ? sourcingEngineerProfileV2Fixture
+        : sourcingProfessionalProfileV2Fixtures.thin,
+    ),
+    v3Criteria,
+    criterionEvidence,
+    {
+      promptUtf8ByteCount: Buffer.byteLength(template),
+      manifestUtf8ByteCount: 4096,
+    },
+    { asOfDateUtc: "2026-09-11" },
+  );
+  if (!built.ok)
+    throw new Error(
+      `Synthetic scoring input unavailable: ${built.error.code}.`,
+    );
+  const request = {
+    completeEnvelopeUtf8ByteCount: built.value.completeEnvelopeUtf8ByteCount,
+    inputCanonicalJson: built.value.canonicalJson,
+    prompt,
+  };
+  return Object.freeze({
+    caseId,
+    maximumCalls: 1,
+    maximumInputTokens: 64000,
+    maximumOutputTokens: 4000,
+    maximumMilliUsd: 176,
+    inputUsdPerMillion: 2,
+    outputUsdPerMillion: 12,
+    costPolicyId: "openai-gpt-5.6-terra-2026-09-11-v3",
+    scoringPolicyVersion: 2,
+    promptTemplateChecksum: checksum(template),
+    requestChecksum: checksum(canonicalStrategyJson(request)),
+    request,
+    input: built.value.input,
+    sourcePiiReachesScorer: false,
+  });
+}
+
+export async function executeA5ScoringV3Canary(
+  plan: ReturnType<typeof a5ScoringV3CanaryPlan>,
+  command: Readonly<{
+    sourceSha: string;
+    expectedSourceSha: string;
+    authorizedRequestChecksum: string;
+  }>,
+  dependencies: Readonly<{
+    claim: (input: {
+      caseId: string;
+      requestChecksum: string;
+      sourceSha: string;
+    }) => Promise<boolean>;
+    createScorer: () => Promise<CandidateScorer>;
+    now: () => number;
+  }>,
+) {
+  const base = {
+    caseId: plan.caseId,
+    sourceSha: command.sourceSha,
+    requestChecksum: plan.requestChecksum,
+    model: plan.request.prompt.model,
+    promptId: plan.request.prompt.id,
+    promptSchemaHash: plan.request.prompt.schemaHash,
+    promptTemplateChecksum: plan.promptTemplateChecksum,
+    costPolicyId: plan.costPolicyId,
+    scoringPolicyVersion: plan.scoringPolicyVersion,
+    maximumMilliUsd: plan.maximumMilliUsd,
+    sourcePiiReachesScorer: false,
+    observedAt: new Date(dependencies.now()).toISOString(),
+  };
+  if (
+    !/^[0-9a-f]{40}$/u.test(command.sourceSha) ||
+    command.sourceSha !== command.expectedSourceSha ||
+    command.authorizedRequestChecksum !== plan.requestChecksum
+  )
+    return { ...base, calls: 0, outcome: "authorization_mismatch" as const };
+  if (
+    !(await dependencies.claim({
+      caseId: plan.caseId,
+      requestChecksum: plan.requestChecksum,
+      sourceSha: command.sourceSha,
+    }))
+  )
+    return { ...base, calls: 0, outcome: "attempt_already_retained" as const };
+  let scorer: CandidateScorer;
+  try {
+    scorer = await dependencies.createScorer();
+  } catch {
+    return {
+      ...base,
+      calls: 0,
+      outcome: "configuration_unavailable_keep_journal" as const,
+    };
+  }
+  try {
+    const result = await scorer.score(plan.request);
+    const measured =
+      result.usageMeasurementStatus === "measured" &&
+      Number.isSafeInteger(result.inputTokenCount) &&
+      Number.isSafeInteger(result.outputTokenCount) &&
+      result.inputTokenCount !== null &&
+      result.outputTokenCount !== null &&
+      result.inputTokenCount >= 0 &&
+      result.outputTokenCount >= 0;
+    const actualMicroUsd = measured
+      ? result.inputTokenCount! * 2 + result.outputTokenCount! * 12
+      : null;
+    const usageWithinBound =
+      measured &&
+      result.inputTokenCount! <= plan.maximumInputTokens &&
+      result.outputTokenCount! <= plan.maximumOutputTokens &&
+      actualMicroUsd! <= plan.maximumMilliUsd * 1000;
+    const assessments =
+      result.outcome === "succeeded" ? result.output.assessments : [];
+    const evaluation =
+      result.outcome === "succeeded"
+        ? evaluateSourcingAssessment(plan.input, result.output)
+        : null;
+    // Criterion ids, evidence kinds, closed outcomes and field-family names
+    // only; the synthetic evidence values never enter the report.
+    const criteria = plan.input.criteria.map((criterion) => {
+      const assessment = assessments.find(
+        (item) => item.criterionId === criterion.id,
+      );
+      const fieldIds = assessment?.evidence.map((item) => item.fieldId) ?? [];
+      return {
+        criterionId: criterion.id,
+        evidenceKinds: criterion.evidenceKinds,
+        resolvableOnThisScope: criterion.resolvableOnThisScope,
+        outcome: assessment?.outcome ?? null,
+        citedFieldFamilies: Object.entries(v3FieldFamilies)
+          .filter(([, pattern]) => fieldIds.some((id) => pattern.test(id)))
+          .map(([family]) => family),
+      };
+    });
+    const cites = (criterionId: string, family: keyof typeof v3FieldFamilies) =>
+      criteria
+        .find((item) => item.criterionId === criterionId)
+        ?.citedFieldFamilies.includes(family) === true;
+    const policyV2Accepted =
+      evaluation?.ok === true && evaluation.value.scoringPolicyVersion === 2;
+    const unresolvableUnknown = criteria
+      .filter((item) => !item.resolvableOnThisScope)
+      .every((item) => item.outcome === "unknown");
+    const structuredFieldsUsed =
+      plan.caseId === "prompt_v3_engineer"
+        ? cites("nyc_area_or_relocation_fit", "location") &&
+          cites("senior_software_engineer_title", "seniority") &&
+          cites("current_role_tenure", "tenure")
+        : cites("nyc_area_or_relocation_fit", "location");
+    return {
+      ...base,
+      calls: result.dispatched ? 1 : 0,
+      usageMeasurementStatus: measured ? "measured" : "unknown",
+      inputTokenCount: measured ? result.inputTokenCount : null,
+      outputTokenCount: measured ? result.outputTokenCount : null,
+      actualMicroUsd,
+      actualMilliUsd:
+        actualMicroUsd === null ? null : Math.ceil(actualMicroUsd / 1000),
+      providerResponseIdPresent: result.providerResponseId !== null,
+      providerOutcome: result.outcome,
+      policyV2Accepted,
+      validationErrorCode:
+        evaluation?.ok === false ? evaluation.error.code : null,
+      unresolvableUnknown,
+      structuredFieldsUsed,
+      usageWithinBound,
+      criteria,
+      aggregate:
+        evaluation?.ok === true && evaluation.value.scoringPolicyVersion === 2
+          ? {
+              score: evaluation.value.score,
+              tier: evaluation.value.tier,
+              evidenceCoverage: evaluation.value.evidenceCoverage,
+              limitedEvidence: evaluation.value.limitedEvidence,
+              manualReviewRequired: evaluation.value.manualReviewRequired,
+              needsEnrichedEvidence: evaluation.value.needsEnrichedEvidence,
+              unresolvableWeight: evaluation.value.unresolvableWeight,
+            }
+          : null,
+      outcome:
+        policyV2Accepted &&
+        unresolvableUnknown &&
+        structuredFieldsUsed &&
+        usageWithinBound
           ? ("operator_quality_review_required" as const)
           : ("acceptance_blocked" as const),
     };

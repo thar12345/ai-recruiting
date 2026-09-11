@@ -4,13 +4,115 @@ import { fileURLToPath } from "node:url";
 
 import { createA5CanaryJournal } from "./a5-canary-journal.ts";
 import { verifyA5CanarySource } from "./a5-canary-source.ts";
-import { loadA5CanaryCrustAccount } from "./a5-crustdata-canary-account.ts";
+import {
+  loadA5CanaryCrustAccount,
+  readA5CanaryCrustBalance,
+} from "./a5-crustdata-canary-account.ts";
 import {
   a5SearchCanaryPlan,
+  a5SearchProjectionV2CanaryPlan,
   executeA5SearchCanary,
+  executeA5SearchProjectionV2Canary,
 } from "./a5-search-canary-core.ts";
 
+/**
+ * `--case projection_v2_shape` verifies the V2 projection under the user's
+ * dated live-verification approval. It never asserts account isolation, so it
+ * takes its own explicit authorization flag instead.
+ */
+async function runA5SearchProjectionV2CanaryCommand(args: readonly string[]) {
+  const plan = await a5SearchProjectionV2CanaryPlan();
+  if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          phase: "preview",
+          plan,
+          freeMetadataCalls: 4,
+          requirements: [
+            "exact_source_sha",
+            "exact_request_checksum",
+            "live_verification_authorized",
+            "credits_reserve_200",
+          ],
+          journal: "<git-common-dir>/provena-a5-canaries/",
+          automaticRetry: false,
+          sourcePiiRetention: "memory_only_no_raw_artifacts",
+          operatorAssessment: "required",
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return 0;
+  }
+  if (
+    args.length !== 6 ||
+    args[0] !== "--execute" ||
+    args[1] !== "--source-sha" ||
+    !/^[0-9a-f]{40}$/u.test(args[2] ?? "") ||
+    args[3] !== "--request-checksum" ||
+    args[4] !== plan.requestChecksum ||
+    args[5] !== "--live-verification-authorized"
+  ) {
+    process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+    return 2;
+  }
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const { sourceSha, journalDirectory } = verifyA5CanarySource({
+    root,
+    kind: "search",
+    expectedSourceSha: args[2] ?? "",
+  });
+  const journal = createA5CanaryJournal(journalDirectory, process.getuid?.());
+  try {
+    const report = await executeA5SearchProjectionV2Canary(
+      {
+        authorizedRequestChecksum: args[4],
+        expectedSourceSha: args[2] ?? "",
+        sourceSha,
+      },
+      {
+        claim: journal.claim,
+        now: Date.now,
+        openAccount: async () => {
+          const account = await loadA5CanaryCrustAccount(
+            90,
+            plan.minimumCreditsRemaining,
+          );
+          const { createCrustProfessionalSearch } =
+            await import("@provena/integrations/crust");
+          return {
+            creditsRemaining: account.creditsRemaining,
+            entitledSearchFields: account.searchFields
+              .map((field) => `${field.field}:${field.availability}`)
+              .sort(),
+            readBalanceAfter: () => readA5CanaryCrustBalance(account.apiKey),
+            search: createCrustProfessionalSearch({
+              apiKey: account.apiKey,
+              fetchApi: fetch,
+            }),
+          };
+        },
+      },
+    );
+    await journal.finish(report);
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    // A machine result never stands in for the required operator assessment.
+    return 2;
+  } finally {
+    await journal.close();
+  }
+}
+
 export async function runA5SearchCanaryCommand(args: readonly string[]) {
+  if (args[0] === "--case") {
+    if (args[1] !== "projection_v2_shape") {
+      process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+      return 2;
+    }
+    return runA5SearchProjectionV2CanaryCommand(args.slice(2));
+  }
   const plan = a5SearchCanaryPlan("search_semantics");
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
     process.stdout.write(

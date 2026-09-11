@@ -8,10 +8,117 @@ import { verifyA5CanarySource } from "./a5-canary-source.ts";
 import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
   a5ScoringCanaryPlan,
+  a5ScoringV3CanaryPlan,
   executeA5ScoringCanary,
+  executeA5ScoringV3Canary,
+  type A5ScoringV3CanaryCase,
 } from "./a5-scoring-canary-core.ts";
 
+const v3Cases: readonly A5ScoringV3CanaryCase[] = [
+  "prompt_v3_engineer",
+  "prompt_v3_thin",
+];
+
+/**
+ * `--case prompt_v3_*` exercises inactive scorer prompt v3 on synthetic
+ * profiles under the user's dated live-verification approval. It never
+ * activates a stored prompt or reads product data.
+ */
+async function runA5ScoringV3CanaryCommand(
+  caseId: A5ScoringV3CanaryCase,
+  args: readonly string[],
+) {
+  const read = (path: string) =>
+    readFile(
+      new URL(`../../supabase/migrations/${path}`, import.meta.url),
+      "utf8",
+    );
+  const plan = a5ScoringV3CanaryPlan(
+    caseId,
+    await read("20260910201641_ground_candidate_scoring_evidence.sql"),
+    await read("20260911151000_candidate_scoring_policy_v2.sql"),
+  );
+  if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          phase: "preview",
+          plan,
+          freeMetadataCalls: 0,
+          requirements: [
+            "exact_source_sha",
+            "exact_request_checksum",
+            "live_verification_authorized",
+          ],
+          journal: "<git-common-dir>/provena-a5-canaries/",
+          automaticRetry: false,
+          sourcePiiRetention: "synthetic_only_no_product_data",
+          operatorAssessment: "required",
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return 0;
+  }
+  if (
+    args.length !== 6 ||
+    args[0] !== "--execute" ||
+    args[1] !== "--source-sha" ||
+    !/^[0-9a-f]{40}$/u.test(args[2] ?? "") ||
+    args[3] !== "--request-checksum" ||
+    args[4] !== plan.requestChecksum ||
+    args[5] !== "--live-verification-authorized"
+  ) {
+    process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+    return 2;
+  }
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const { sourceSha, journalDirectory } = verifyA5CanarySource({
+    root,
+    kind: "scoring",
+    expectedSourceSha: args[2] ?? "",
+  });
+  const journal = createA5CanaryJournal(journalDirectory, process.getuid?.());
+  try {
+    const report = await executeA5ScoringV3Canary(
+      plan,
+      {
+        authorizedRequestChecksum: args[4],
+        expectedSourceSha: args[2] ?? "",
+        sourceSha,
+      },
+      {
+        claim: journal.claim,
+        now: Date.now,
+        createScorer: async () => {
+          const { apiKey } =
+            await loadA5SelectedWorkflowsCrustConfig("OPENAI_API_KEY");
+          if (!apiKey) throw new Error("Canary configuration unavailable.");
+          const { createOpenAICandidateScorer } =
+            await import("@provena/integrations/sourcing/openai");
+          return createOpenAICandidateScorer(apiKey);
+        },
+      },
+    );
+    await journal.finish(report);
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    // A machine result never stands in for the required operator assessment.
+    return 2;
+  } finally {
+    await journal.close();
+  }
+}
+
 export async function runA5ScoringCanaryCommand(args: readonly string[]) {
+  if (args[0] === "--case") {
+    const caseId = v3Cases.find((item) => item === args[1]);
+    if (caseId === undefined) {
+      process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+      return 2;
+    }
+    return runA5ScoringV3CanaryCommand(caseId, args.slice(2));
+  }
   const plan = a5ScoringCanaryPlan(
     await readFile(
       new URL(

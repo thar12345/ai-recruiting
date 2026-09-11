@@ -95,6 +95,7 @@ export {
 export {
   sourcingCrustSearchCompilerInputFixture,
   sourcingCrustSearchRequestFixture,
+  sourcingEngineerProfileV2Fixture,
   sourcingImportResolutionFixtures,
   sourcingProfessionalProfileFixtures,
   sourcingReceiptConformanceFixtures,

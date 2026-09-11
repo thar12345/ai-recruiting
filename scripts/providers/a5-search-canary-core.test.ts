@@ -6,11 +6,195 @@ import type {
   ProfessionalSearchRequest,
 } from "@provena/application";
 import { buildSuppliedCandidateImportProfile } from "@provena/application";
+import { sourcingProfessionalSearchProjectionV2 } from "@provena/contracts";
 import {
   a5SearchCanaryPlan,
+  a5SearchProjectionV2CanaryPlan,
   executeA5SearchCanary,
+  executeA5SearchProjectionV2Canary,
+  inspectA5ProjectionV2Rows,
   inspectA5SearchSemantics,
 } from "./a5-search-canary-core.ts";
+
+test("the V2 canary sends the compiler's exact V2 projection and sort at three rows", async () => {
+  const plan = await a5SearchProjectionV2CanaryPlan();
+  assert.deepEqual(plan.request.fields, [
+    ...sourcingProfessionalSearchProjectionV2,
+  ]);
+  assert.equal(plan.request.limit, 3);
+  assert.equal(plan.maximumMilliCredits, 90);
+  assert.equal(plan.minimumCreditsRemaining, 200);
+  assert.deepEqual(plan.request.sorts, [
+    { field: "metadata.updated_at", order: "desc" },
+    { field: "crustdata_person_id", order: "asc" },
+  ]);
+  assert.match(plan.requestChecksum, /^[0-9a-f]{64}$/u);
+});
+
+function projectionV2Harness(
+  options: Readonly<{
+    creditsUsedMilli?: number | null;
+    preflightRefused?: boolean;
+    profiles?: readonly unknown[];
+  }> = {},
+) {
+  let claimed = false;
+  const requests: ProfessionalSearchRequest[] = [];
+  let balanceReads = 0;
+  return {
+    claim: async () => {
+      if (claimed) return false;
+      claimed = true;
+      return true;
+    },
+    now: () => Date.parse("2026-09-11T00:00:00Z"),
+    openAccount: async () => {
+      if (options.preflightRefused)
+        throw new Error("PRIVATE_PREFLIGHT_SENTINEL");
+      return {
+        creditsRemaining: 250,
+        entitledSearchFields: ["metadata.updated_at:granted"],
+        readBalanceAfter: async () => {
+          balanceReads += 1;
+          return 249.97;
+        },
+        search: {
+          provider: "crust" as const,
+          search: async (request: ProfessionalSearchRequest) => {
+            requests.push(request);
+            return {
+              ...accepted,
+              metadata: {
+                ...accepted.metadata,
+                creditsUsedMilli:
+                  options.creditsUsedMilli === undefined
+                    ? (options.profiles?.length ?? 0) * 30
+                    : options.creditsUsedMilli,
+              },
+              value: {
+                ...accepted.value,
+                profiles: [...(options.profiles ?? [])],
+              },
+            };
+          },
+        },
+      };
+    },
+    requests,
+    balanceReads: () => balanceReads,
+  };
+}
+
+test("a refused balance preflight makes no paid Search", async () => {
+  const plan = await a5SearchProjectionV2CanaryPlan();
+  const dependencies = projectionV2Harness({ preflightRefused: true });
+  const report = await executeA5SearchProjectionV2Canary(
+    {
+      authorizedRequestChecksum: plan.requestChecksum,
+      expectedSourceSha: "a".repeat(40),
+      sourceSha: "a".repeat(40),
+    },
+    dependencies,
+  );
+  assert.equal(report.outcome, "account_preflight_refused_no_paid_call");
+  assert.equal(report.calls, 0);
+  assert.equal(dependencies.requests.length, 0);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE_/u);
+});
+
+test("a quarantined V2 row blocks acceptance and reports only structural evidence", async () => {
+  const plan = await a5SearchProjectionV2CanaryPlan();
+  const dependencies = projectionV2Harness({
+    profiles: [
+      {
+        crustdata_person_id: "PRIVATE_IDENTITY_SENTINEL",
+        metadata: { updated_at: "PRIVATE_DATE_SENTINEL" },
+      },
+    ],
+  });
+  const command = {
+    authorizedRequestChecksum: plan.requestChecksum,
+    expectedSourceSha: "a".repeat(40),
+    sourceSha: "a".repeat(40),
+  };
+  const report = await executeA5SearchProjectionV2Canary(command, dependencies);
+  assert.equal(report.outcome, "acceptance_blocked");
+  assert.equal("quarantined" in report && report.quarantined, 1);
+  assert.equal(
+    "creditsRemainingBefore" in report && report.creditsRemainingBefore,
+    250,
+  );
+  assert.equal(
+    "creditsRemainingAfter" in report && report.creditsRemainingAfter,
+    249.97,
+  );
+  assert.equal(dependencies.balanceReads(), 1);
+  assert.equal(dependencies.requests[0]?.limit, 3);
+  assert.doesNotMatch(JSON.stringify(report), /PRIVATE_/u);
+  assert.equal(
+    (await executeA5SearchProjectionV2Canary(command, dependencies)).outcome,
+    "attempt_already_retained",
+  );
+  assert.equal(dependencies.requests.length, 1);
+});
+
+test("an empty V2 response cannot prove the projection shape", async () => {
+  const plan = await a5SearchProjectionV2CanaryPlan();
+  const report = await executeA5SearchProjectionV2Canary(
+    {
+      authorizedRequestChecksum: plan.requestChecksum,
+      expectedSourceSha: "a".repeat(40),
+      sourceSha: "a".repeat(40),
+    },
+    projectionV2Harness(),
+  );
+  assert.equal(report.outcome, "acceptance_blocked");
+  assert.equal("returned" in report && report.returned, 0);
+});
+
+test("raw V2 inspection records value kinds and key names without values", () => {
+  const inspected = inspectA5ProjectionV2Rows([
+    {
+      basic_profile: { normalized_title: "PRIVATE_TITLE_SENTINEL" },
+      experience: {
+        employment_details: {
+          current: [
+            {
+              company_headcount_latest: 42,
+              seniority_level: "PRIVATE_LEVEL_SENTINEL",
+              years_at_company_raw: null,
+            },
+          ],
+          past: [],
+        },
+      },
+      metadata: { updated_at: "PRIVATE_DATE_SENTINEL" },
+    },
+    { profile_ranking: 7 },
+  ]);
+  assert.deepEqual(inspected.profile["metadata.updated_at"], {
+    string: 1,
+    absent: 1,
+  });
+  assert.deepEqual(inspected.profile["profile_ranking"], {
+    absent: 1,
+    number: 1,
+  });
+  const current = inspected.employment.current as {
+    entries: number;
+    fields: Record<string, Record<string, number>>;
+  };
+  assert.equal(current.entries, 1);
+  assert.deepEqual(current.fields.seniority_level, { string: 1 });
+  assert.deepEqual(current.fields.years_at_company_raw, { null: 1 });
+  assert.deepEqual(current.fields.company_headcount_latest, { number: 1 });
+  assert.deepEqual(inspected.employmentKeys, [
+    "company_headcount_latest",
+    "seniority_level",
+    "years_at_company_raw",
+  ]);
+  assert.doesNotMatch(JSON.stringify(inspected), /PRIVATE_/u);
+});
 
 const plan = a5SearchCanaryPlan("search_semantics");
 const command = {

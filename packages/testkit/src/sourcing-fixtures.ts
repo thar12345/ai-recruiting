@@ -172,12 +172,10 @@ function profile(
         truncated: false,
       },
     },
-    skills: unavailable("professional_network.skills", "unsupported"),
-    honors: unavailable("professional_network.honors", "not_requested"),
-    certifications: unavailable(
-      "professional_network.certifications",
-      "not_entitled",
-    ),
+    // The normalizer and candidate import store these under basic_profile.
+    skills: unavailable("basic_profile.skills", "unsupported"),
+    honors: unavailable("basic_profile.honors", "not_requested"),
+    certifications: unavailable("basic_profile.certifications", "not_entitled"),
   };
 }
 
@@ -278,6 +276,78 @@ export const sourcingProfessionalProfileV2Fixtures = Object.freeze({
     "Account Executive",
   ),
 } as const);
+
+/**
+ * A synthetic New York senior software engineer whose descriptions and summary
+ * are withheld, so structured location, seniority and tenure can resolve while
+ * prose criteria cannot. Used by the scorer prompt v3 canary.
+ */
+export const sourcingEngineerProfileV2Fixture: SourcingProfessionalProfileSnapshotV2 =
+  (() => {
+    const base = profile(1101, {
+      currentEmployment: [
+        employment("current", 0, {
+          company: "Synthetic Payments Platform",
+          descriptionAvailability: "not_entitled",
+          primary: true,
+          startDate: { precision: "month", value: "2023-04" },
+          title: "Senior Software Engineer",
+        }),
+      ],
+      pastEmployment: [
+        employment("past", 0, {
+          company: "Synthetic Logistics Cloud",
+          descriptionAvailability: "not_entitled",
+          endDate: { precision: "month", value: "2023-03" },
+          startDate: { precision: "month", value: "2019-06" },
+          title: "Software Engineer",
+        }),
+      ],
+      profileSummaryAvailability: "not_entitled",
+    });
+    const snapshot = withSnapshotV2Facts(
+      {
+        ...base,
+        headline: present("basic_profile.headline", "Senior Software Engineer"),
+        location: {
+          raw: present(
+            "basic_profile.location_raw",
+            "New York, New York, United States",
+          ),
+          city: present("basic_profile.location_city", "New York"),
+          region: present("basic_profile.location_region", "New York"),
+          country: present("basic_profile.location_country", "United States"),
+        },
+      },
+      "Senior Software Engineer",
+    );
+    const engineering = <
+      T extends
+        SourcingProfessionalProfileSnapshotV2["currentEmployment"][number],
+    >(
+      job: T,
+      seniority: string,
+    ): T => ({
+      ...job,
+      functionCategory: present(
+        `employment.${job.scope}.${job.ordinal}.function_category`,
+        "Engineering",
+      ),
+      seniorityLevel: present(
+        `employment.${job.scope}.${job.ordinal}.seniority_level`,
+        seniority,
+      ),
+    });
+    return {
+      ...snapshot,
+      currentEmployment: snapshot.currentEmployment.map((job) =>
+        engineering(job, "Senior"),
+      ),
+      pastEmployment: snapshot.pastEmployment.map((job) =>
+        engineering(job, "Mid-Senior"),
+      ),
+    };
+  })();
 
 const sourcingFixtureVector = strategyCrustdataGoldenVectors[0];
 if (!sourcingFixtureVector)
