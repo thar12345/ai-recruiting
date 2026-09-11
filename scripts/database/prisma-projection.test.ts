@@ -180,6 +180,12 @@ model candidacies {
   @@schema("app")
 }
 
+model local_outreach_acceptance_recipients {
+  local_outreach_acceptance_effects local_outreach_acceptance_effects?
+
+  @@schema("app")
+}
+
 model conversations {
   submissions_submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations submissions?
 
@@ -285,7 +291,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.doesNotMatch(sanitized, /sourcing_runs\s+sourcing_runs\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    25,
+    26,
   );
 });
 

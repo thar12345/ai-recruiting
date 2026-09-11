@@ -1472,8 +1472,8 @@ Create the reusable infrastructure foundation in this order:
     minimum advance; the database runtime floor remains M7. The prompt and
     exact runtime gate are inactive/off by default, and no provider is called.
 
-47. the operator-only local Outreach acceptance ledger revision
-    `20260909190000`, adding four default-deny, exported tables and protected
+47. the operator-only local Outreach acceptance ledger revisions
+    `20260909190000` and `20260910120000`, adding five default-deny, exported tables and protected
     functions for an exact three-recipient, phase-specific snapshot. Setup
     permits carry only one Instantly-order capability; contact-enrichment
     permits are inbox-independent and carry only bounded CE authority for exact
@@ -1489,13 +1489,30 @@ Create the reusable infrastructure foundation in this order:
     still recheck immediately. Paused Campaigns can receive a fresh permit only when
     launched/current/reviewed version identity still agrees. Campaign validation
     and version pinning share one row lock. Authority expires within fifteen minutes,
-    and operator halt is monotonic. Phase 1 grants no web/worker execution and
-    its bind/reserve/call/settle functions always refuse, so the schema cannot
-    order, enrich, mutate a provider campaign, release a recipient, or send.
-    pgTAP proves the grant boundary, phase coherence, readiness predicates,
-    exact allowlist, replay/conflict behavior, no raw-email column, and halt.
-    Prisma projects the inert relations; a later reviewed activation migration
-    is required before any provider adapter may consume the ledger.
+    and operator halt is monotonic. The activation revision still grants no
+    web/worker execution and composes no provider adapter, but operator-only
+    reserve, settle, halt, and reconcile doors now persist
+    exact local acceptance evidence. They enforce lifetime and per-subject
+    liability bounds, durable release-before-send linkage, actual CE overage
+    retention plus atomic halt, and terminal replay/conflict. Reserved CE
+    liability remains a conservative whole-credit ceiling; actual provider
+    credits are bounded exact decimals or explicit unknowns. Dispatched failed
+    and ambiguous effects retain nonzero or unknown evidence, unknown has its
+    own halt/dispute class, and exact replay compares decimal/null evidence.
+    Mark-calling
+    refuses every operation until the ledger pins its canonical feature-owned
+    work item, generation, attempt, provider-effect fence, and shared call gate.
+    Campaign mutation needs its ordered control fence; domain order and release
+    need exact intents; release also needs day capacity and pre-dispatch physical
+    send obligations; CE needs its canonical work/attempt and shared call gate;
+    and email-send liability belongs to separate asynchronous admission.
+    A future CE binding must require exactly one matching acceptance run—never
+    select an arbitrary match with `LIMIT 1`—or add a unique binding relation.
+    Reconciliation is append-only and never resumes a halted run. pgTAP
+    and a controlled two-session proof cover grants, coherence, readiness,
+    replay/conflict, concurrency and the no-raw-email boundary. Prisma projects
+    all five relations; a later reviewed application/provider composition and
+    exact grants are still required before any runtime can consume the ledger.
 
 ADR 0006 adds the dormant domain/reliability table skeleton after the reusable
 foundation. Auth admission, Member binding, the guarded browser flow, and

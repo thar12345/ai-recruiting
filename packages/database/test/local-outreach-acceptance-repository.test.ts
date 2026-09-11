@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import {
   createLocalOutreachAcceptanceRepository,
   LocalOutreachAcceptanceRepositoryError,
   type CreateLocalOutreachAcceptanceRunInput,
   type LocalOutreachAcceptanceQueryExecutor,
+  type LocalOutreachAcceptanceSettlementResult,
 } from "../src/local-outreach-acceptance-repository.js";
 
 const id = (suffix: string) =>
@@ -52,6 +53,16 @@ function sqlText(
 }
 
 describe("operator-only local Outreach acceptance repository", () => {
+  it("types active settlement credit evidence as canonical and non-null", () => {
+    type ActiveSettlement = Extract<
+      LocalOutreachAcceptanceSettlementResult,
+      { readonly runState: "active" }
+    >;
+    expectTypeOf<
+      ActiveSettlement["actualCreditedLiability"]
+    >().toEqualTypeOf<string>();
+  });
+
   it("binds the complete exact run scope and hard bounds", async () => {
     const execute = vi
       .fn<LocalOutreachAcceptanceQueryExecutor>()
@@ -227,30 +238,37 @@ describe("operator-only local Outreach acceptance repository", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("maps the phase-1 reservation refusal without inventing a fence", async () => {
+  it("maps an exact reservation fence", async () => {
     const execute = vi
       .fn<LocalOutreachAcceptanceQueryExecutor>()
       .mockResolvedValue([
         {
-          value: { schemaVersion: 1, outcome: "refused" },
+          value: { schemaVersion: 1, outcome: "reserved", effectId: id("41") },
         },
       ]);
 
     await expect(
-      createLocalOutreachAcceptanceRepository(execute).reserveEffect({
+      createLocalOutreachAcceptanceRepository(execute).reserve({
         databaseIdentity,
         runId: id("1"),
         capability: "contact_enrichment",
+        operation: "enrich_personal_email",
         idempotencyKey: `v1|enrich_personal_email|${id("21")}`,
         requestHash: "a".repeat(64),
-        candidacyId: id("11"),
-        personId: id("21"),
-        testRecipientHash: `hmac-sha256:${"1".repeat(64)}`,
+        subject: {
+          candidacyId: id("11"),
+          personId: id("21"),
+          testRecipientHash: `hmac-sha256:${"1".repeat(64)}`,
+        },
         reservedCreditedLiability: 2n,
         reservedSendLiability: 0,
         claimToken: id("32"),
       }),
-    ).resolves.toEqual({ schemaVersion: 1, outcome: "refused" });
+    ).resolves.toEqual({
+      schemaVersion: 1,
+      outcome: "reserved",
+      effectId: id("41"),
+    });
     expect(sqlText(execute)).toContain(
       "private.reserve_local_outreach_acceptance_effect(",
     );
@@ -259,15 +277,14 @@ describe("operator-only local Outreach acceptance repository", () => {
   it("rejects a recipient-less email-send reservation before querying", async () => {
     const execute = vi.fn<LocalOutreachAcceptanceQueryExecutor>();
     await expect(
-      createLocalOutreachAcceptanceRepository(execute).reserveEffect({
+      createLocalOutreachAcceptanceRepository(execute).reserve({
         databaseIdentity,
         runId: id("1"),
         capability: "email_send",
+        operation: "email_send_liability",
         idempotencyKey: `v1|send_initial|${id("21")}`,
         requestHash: "a".repeat(64),
-        candidacyId: null,
-        personId: null,
-        testRecipientHash: null,
+        subject: null,
         reservedCreditedLiability: 0n,
         reservedSendLiability: 1,
         claimToken: id("32"),
@@ -276,12 +293,71 @@ describe("operator-only local Outreach acceptance repository", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("maps inert effect doors and the operator-only monotonic halt", async () => {
+  it("rejects an operation paired with the wrong capability before querying", async () => {
+    const execute = vi.fn<LocalOutreachAcceptanceQueryExecutor>();
+    await expect(
+      createLocalOutreachAcceptanceRepository(execute).reserve({
+        databaseIdentity,
+        runId: id("1"),
+        capability: "recipient_release",
+        operation: "enrich_personal_email",
+        idempotencyKey: `v1|enrich_personal_email|${id("21")}`,
+        requestHash: "a".repeat(64),
+        subject: {
+          candidacyId: id("11"),
+          personId: id("21"),
+          testRecipientHash: `hmac-sha256:${"1".repeat(64)}`,
+        },
+        reservedCreditedLiability: 0n,
+        reservedSendLiability: 0,
+        claimToken: id("32"),
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rejects per-subject enrichment liability above two credits", async () => {
+    const execute = vi.fn<LocalOutreachAcceptanceQueryExecutor>();
+    await expect(
+      createLocalOutreachAcceptanceRepository(execute).reserve({
+        databaseIdentity,
+        runId: id("1"),
+        capability: "contact_enrichment",
+        operation: "enrich_personal_email",
+        idempotencyKey: `v1|enrich_personal_email|${id("21")}`,
+        requestHash: "a".repeat(64),
+        subject: {
+          candidacyId: id("11"),
+          personId: id("21"),
+          testRecipientHash: `hmac-sha256:${"1".repeat(64)}`,
+        },
+        reservedCreditedLiability: 3n,
+        reservedSendLiability: 0,
+        claimToken: id("32"),
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("maps calling, settlement, monotonic halt, and reconciliation", async () => {
     const execute = vi
       .fn<LocalOutreachAcceptanceQueryExecutor>()
-      .mockResolvedValueOnce([{ value: "refused" }])
-      .mockResolvedValueOnce([{ value: "refused" }])
-      .mockResolvedValueOnce([{ value: "halted" }]);
+      .mockResolvedValueOnce([
+        { value: { schemaVersion: 1, outcome: "calling" } },
+      ])
+      .mockResolvedValueOnce([
+        {
+          value: {
+            outcome: "settled",
+            runState: "halted",
+            creditOverage: "unknown",
+            haltCode: "credit_evidence_unknown",
+            actualCreditedLiability: null,
+          },
+        },
+      ])
+      .mockResolvedValueOnce([{ value: "halted" }])
+      .mockResolvedValueOnce([{ value: "reconciled" }]);
     const repository = createLocalOutreachAcceptanceRepository(execute);
     const fence = {
       databaseIdentity,
@@ -290,15 +366,23 @@ describe("operator-only local Outreach acceptance repository", () => {
       claimToken: id("32"),
     };
 
-    await expect(repository.markEffectCalling(fence)).resolves.toBe("refused");
     await expect(
-      repository.settleEffect({
+      repository.markCallingAfterSafetyRecheck(fence),
+    ).resolves.toEqual({ outcome: "calling" });
+    await expect(
+      repository.settleEffectAndHaltOnDispute({
         ...fence,
         state: "ambiguous",
         resolutionCode: "provider_unknown",
-        actualCreditedLiability: 0n,
+        actualCreditedLiability: null,
       }),
-    ).resolves.toBe("refused");
+    ).resolves.toEqual({
+      outcome: "settled",
+      runState: "halted",
+      creditOverage: "unknown",
+      haltCode: "credit_evidence_unknown",
+      actualCreditedLiability: null,
+    });
     await expect(
       repository.haltRun({
         databaseIdentity,
@@ -306,6 +390,109 @@ describe("operator-only local Outreach acceptance repository", () => {
         haltCode: "operator_stop",
       }),
     ).resolves.toBe("halted");
+    await expect(
+      repository.reconcileEffect({
+        ...fence,
+        reconciliationId: id("33"),
+        observedState: "unknown",
+        resolutionCode: "provider_still_unknown",
+        actualCreditedLiability: null,
+      }),
+    ).resolves.toBe("reconciled");
+  });
+
+  it("passes exact canonical fractional credit evidence as numeric", async () => {
+    const execute = vi
+      .fn<LocalOutreachAcceptanceQueryExecutor>()
+      .mockResolvedValue([
+        {
+          value: {
+            outcome: "settled",
+            runState: "halted",
+            creditOverage: "per_effect",
+            haltCode: "credit_overage",
+            actualCreditedLiability: "2.125",
+          },
+        },
+      ]);
+    await expect(
+      createLocalOutreachAcceptanceRepository(
+        execute,
+      ).settleEffectAndHaltOnDispute({
+        databaseIdentity,
+        runId: id("1"),
+        effectId: id("31"),
+        claimToken: id("32"),
+        state: "failed",
+        resolutionCode: "provider_failed_after_dispatch",
+        actualCreditedLiability: "2.125",
+      }),
+    ).resolves.toMatchObject({ actualCreditedLiability: "2.125" });
+    expect(sqlText(execute)).toContain("::numeric");
+  });
+
+  it("rejects noncanonical credit spellings before querying", async () => {
+    const execute = vi.fn<LocalOutreachAcceptanceQueryExecutor>();
+    await expect(
+      createLocalOutreachAcceptanceRepository(
+        execute,
+      ).settleEffectAndHaltOnDispute({
+        databaseIdentity,
+        runId: id("1"),
+        effectId: id("31"),
+        claimToken: id("32"),
+        state: "ambiguous",
+        resolutionCode: "provider_unknown",
+        actualCreditedLiability: "01.250",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rejects missing actual-credit evidence for a successful outcome", async () => {
+    const execute = vi.fn<LocalOutreachAcceptanceQueryExecutor>();
+    await expect(
+      createLocalOutreachAcceptanceRepository(
+        execute,
+      ).settleEffectAndHaltOnDispute({
+        databaseIdentity,
+        runId: id("1"),
+        effectId: id("31"),
+        claimToken: id("32"),
+        state: "succeeded",
+        resolutionCode: "provider_succeeded",
+        actualCreditedLiability: null,
+      }),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rejects an impossible active settlement with unknown credit evidence", async () => {
+    const execute = vi
+      .fn<LocalOutreachAcceptanceQueryExecutor>()
+      .mockResolvedValue([
+        {
+          value: {
+            outcome: "settled",
+            runState: "active",
+            creditOverage: "none",
+            actualCreditedLiability: null,
+          },
+        },
+      ]);
+    await expect(
+      createLocalOutreachAcceptanceRepository(
+        execute,
+      ).settleEffectAndHaltOnDispute({
+        databaseIdentity,
+        runId: id("1"),
+        effectId: id("31"),
+        claimToken: id("32"),
+        state: "succeeded",
+        resolutionCode: "provider_succeeded",
+        actualCreditedLiability: "0",
+      }),
+    ).rejects.toMatchObject({ code: "invalid_result" });
   });
 
   it("rejects malformed database answers and redacts query failures", async () => {

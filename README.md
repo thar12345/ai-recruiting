@@ -76,7 +76,7 @@ Docker's address pool.
 
 ### Live-local Outreach acceptance boundary
 
-The repository contains inert safety primitives for a future three-subject
+The repository contains provider-inert safety primitives for a future three-subject
 live-local Publish → Contact Enrichment → Sending exercise. Portable signed
 permit claims separate sending setup, contact enrichment, and outreach
 execution into short-lived, exact-scope phases. An operator-only PostgreSQL
@@ -91,12 +91,25 @@ health check and inbox health sync must each be no more than thirty minutes old;
 this snapshot gate does not replace an immediate recheck at the eventual effect
 boundary.
 
-This is not a runnable provider path. The ledger grants neither the web nor
-worker runtime access, its bind/reserve/call/settle doors always refuse, and no
-product command or provider adapter consumes the permits. It cannot place an
-order, run paid enrichment, mutate a provider campaign, release a recipient, or
-send email. Provider execution requires a later reviewed database activation
-and explicit runtime composition.
+This is not a runnable provider path. The operator-only ledger can reserve an
+exact effect, settle pre-dispatch refusal and retained historical calling
+evidence, halt on disputed or over-budget evidence, and append a manual
+reconciliation observation. Reserved credit liability remains a conservative
+whole-credit ceiling, while actual provider credit evidence is stored as an
+exact bounded decimal or explicit unknown; failed and ambiguous dispatched
+effects retain that evidence, and unknown or over-budget evidence halts the run.
+Mark-calling refuses every operation until a later
+integration pins its canonical feature-owned work item, generation, attempt,
+provider-effect fence, and shared call gate. Its lifetime counters enforce the signed
+operation, recipient, credit, and send-liability ceilings; recipient release and
+send liability are linked by exact subject. The ledger grants neither the web
+nor worker runtime access, inbox binding still refuses, and no product command
+or provider adapter consumes these functions. It cannot place an order, run
+paid enrichment, mutate a provider campaign, release a recipient, or send
+email. Provider execution still requires separately reviewed runtime
+composition and explicit authority. Contact enrichment must additionally bind
+exactly one matching acceptance run—never select an arbitrary match with
+`LIMIT 1`—or use a unique binding relation before its call edge can open.
 
 ### Codex cloud development
 

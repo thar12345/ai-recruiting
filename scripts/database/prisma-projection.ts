@@ -100,6 +100,11 @@ const inferredManyRelationCorrections = Object.freeze([
   ["feedback_events", "submission_decisions", "submission_decisions"],
   ["candidacies", "submissions", "submissions"],
   [
+    "local_outreach_acceptance_recipients",
+    "local_outreach_acceptance_effects",
+    "local_outreach_acceptance_effects",
+  ],
+  [
     "conversations",
     "submissions_submissions_slack_conversation_id_company_id_role_id_candidacy_idToconversations",
     "submissions",
