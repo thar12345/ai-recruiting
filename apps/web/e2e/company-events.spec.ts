@@ -116,6 +116,9 @@ test("imports attributed company events idempotently and names invalid rows", as
       main.getByText(copy.feedback.rowsTitle, { exact: true }),
     ).toBeVisible();
     await expect(
+      page.getByLabel(copy.import.sourceLabel, { exact: true }),
+    ).toHaveValue("member_csv");
+    await expect(
       main.getByText(`Row 2: ${copy.feedback.rowIssues.invalid_kind}`, {
         exact: true,
       }),

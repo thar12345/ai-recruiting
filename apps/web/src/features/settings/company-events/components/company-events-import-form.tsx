@@ -110,7 +110,13 @@ export function CompanyEventsImportForm() {
   const feedbackId = useId();
 
   return (
-    <form action={formAction} className="flex min-w-0 flex-col gap-4">
+    <form
+      action={formAction}
+      className="flex min-w-0 flex-col gap-4"
+      // React resets a form after its action settles; that would silently
+      // switch a rejected WARN or Member CSV retry back to the default source.
+      onReset={(event) => event.preventDefault()}
+    >
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor={sourceId}>{t("sourceLabel")}</FieldLabel>
