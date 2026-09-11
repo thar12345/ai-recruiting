@@ -4923,10 +4923,10 @@ model strategy_pool_probes {
   created_at                 DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                 DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   sourcing_provider_attempts sourcing_provider_attempts[]
-  provider_connections       provider_connections         @relation(fields: [provider_connection_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                    members                      @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  roles                      roles                        @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  strategy_versions          strategy_versions            @relation(fields: [strategy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  provider_connections       provider_connections         @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction)
+  members                    members                      @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction)
+  roles                      roles                        @relation(fields: [role_id], references: [id], onUpdate: NoAction)
+  strategy_versions          strategy_versions            @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction)
 
   @@index([strategy_version_id, request_hash, status, observed_at(sort: Desc)], map: "strategy_pool_probes_cache_idx")
   @@index([provider_connection_id], map: "strategy_pool_probes_connection_idx")
