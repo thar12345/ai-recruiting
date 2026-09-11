@@ -72,6 +72,9 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "A5_CANDIDATE_SCORING_AI_ENABLED",
   "A5_STRATEGY_EXPANSION_AI_ENABLED",
   "A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED",
+  "A5_EMPLOYER_FACTS_ENABLED",
+  "A5_COMPANY_EVENTS_FEED_ENABLED",
+  "A5_COMPANY_EVENTS_FEED_URL",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -87,6 +90,27 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
 const optionalEnabledSchema = z.preprocess(
   (value) => (value === "" ? undefined : value),
   z.literal("1").optional(),
+);
+
+const optionalHttpsUrlSchema = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z
+    .string()
+    .max(2000)
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return (
+          url.protocol === "https:" &&
+          url.username === "" &&
+          url.password === "" &&
+          url.hash === ""
+        );
+      } catch {
+        return false;
+      }
+    })
+    .optional(),
 );
 
 const webServerSchema = z.object({
@@ -132,6 +156,9 @@ const workflowsSchema = z.object({
   A5_CANDIDATE_SCORING_AI_ENABLED: optionalEnabledSchema,
   A5_STRATEGY_EXPANSION_AI_ENABLED: optionalEnabledSchema,
   A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: optionalEnabledSchema,
+  A5_EMPLOYER_FACTS_ENABLED: optionalEnabledSchema,
+  A5_COMPANY_EVENTS_FEED_ENABLED: optionalEnabledSchema,
+  A5_COMPANY_EVENTS_FEED_URL: optionalHttpsUrlSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -196,6 +223,9 @@ export interface WorkflowsConfig {
   readonly a5CandidateScoringAiEnabled: boolean;
   readonly a5StrategyExpansionAiEnabled: boolean;
   readonly a5StrategyFeedbackReviewAiEnabled: boolean;
+  readonly a5EmployerFactsEnabled: boolean;
+  readonly a5CompanyEventsFeedEnabled: boolean;
+  readonly a5CompanyEventsFeedUrl?: string;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -463,6 +493,9 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       environment.A5_STRATEGY_EXPANSION_AI_ENABLED,
     A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED:
       environment.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED,
+    A5_EMPLOYER_FACTS_ENABLED: environment.A5_EMPLOYER_FACTS_ENABLED,
+    A5_COMPANY_EVENTS_FEED_ENABLED: environment.A5_COMPANY_EVENTS_FEED_ENABLED,
+    A5_COMPANY_EVENTS_FEED_URL: environment.A5_COMPANY_EVENTS_FEED_URL,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -647,6 +680,11 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       parsed.A5_STRATEGY_EXPANSION_AI_ENABLED === "1",
     a5StrategyFeedbackReviewAiEnabled:
       parsed.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED === "1",
+    a5EmployerFactsEnabled: parsed.A5_EMPLOYER_FACTS_ENABLED === "1",
+    a5CompanyEventsFeedEnabled: parsed.A5_COMPANY_EVENTS_FEED_ENABLED === "1",
+    ...(parsed.A5_COMPANY_EVENTS_FEED_URL === undefined
+      ? {}
+      : { a5CompanyEventsFeedUrl: parsed.A5_COMPANY_EVENTS_FEED_URL }),
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

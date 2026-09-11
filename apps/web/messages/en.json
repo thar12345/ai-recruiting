@@ -628,6 +628,13 @@
           "queueHint": "A future import would queue a new sourcing run.",
           "action": "Import and score"
         },
+        "employerFacts": {
+          "label": "Employer facts",
+          "loaded": "Run {run, number}: employer facts loaded for {loaded, number} of {total, number} employers.",
+          "pending": "{count, number} still in progress.",
+          "unresolved": "{count, number} not found, skipped by budget or unavailable.",
+          "unavailable": "Employer facts are temporarily unavailable."
+        },
         "importsLive": {
           "title": "Import candidates",
           "description": "Preview up to 50 UTF-8 CSV rows or LinkedIn profile URLs. Selected rows enter the same safety and scoring pipeline as sourced results.",
@@ -2542,6 +2549,85 @@
           "conflict": "The member list changed. Review it and try again.",
           "lastActive": "The final active member cannot be removed.",
           "unavailable": "Member access is temporarily unavailable. Try again."
+        }
+      },
+      "companyEvents": {
+        "title": "Company events",
+        "description": "Attributed layoffs, shutdowns, acquisitions, hiring freezes and return-to-office mandates, kept as company-level sourcing context.",
+        "back": "Back to Settings",
+        "link": {
+          "title": "Company events",
+          "description": "Import attributed company events such as layoffs for sourcing context.",
+          "open": "Open company events"
+        },
+        "attributionNotice": "Layoffs.fyi data is used with attribution. Every imported row keeps its source and shows it below.",
+        "import": {
+          "title": "Import events",
+          "description": "Upload a UTF-8 CSV of at most 500 rows and 1 MiB. Every row needs a company and a date; a Member CSV also needs a kind. If any row is invalid, nothing is imported.",
+          "sourceLabel": "Source",
+          "sources": {
+            "layoffs_fyi": "Layoffs.fyi export",
+            "warn": "WARN Act notices",
+            "member_csv": "Member CSV"
+          },
+          "fileLabel": "Events CSV",
+          "submit": "Import events",
+          "pending": "Importing events…"
+        },
+        "feedback": {
+          "imported": "{inserted, number} imported and {duplicates, number} already recorded.",
+          "fileMissing": "Choose a CSV file to import.",
+          "fileTooLarge": "The file is larger than 1 MiB.",
+          "invalidSource": "Choose where these events come from.",
+          "invalidUtf8": "The file is not valid UTF-8 text.",
+          "unavailable": "Company events could not be imported. Try again.",
+          "invalidFile": "The file could not be imported: {issue}",
+          "rowsTitle": "Fix these rows, then import the file again. Nothing was imported.",
+          "row": "Row {row, number}: {issue}",
+          "rowRefused": "Row {row, number}: refused by validation",
+          "issues": {
+            "duplicate_header": "two columns map to the same field.",
+            "file_too_large": "the file is larger than 1 MiB.",
+            "invalid_csv": "the CSV quoting is malformed.",
+            "missing_company_column": "it has no company column.",
+            "missing_date_column": "it has no date column.",
+            "missing_kind_column": "a Member CSV needs a kind column.",
+            "no_rows": "it has no rows.",
+            "row_limit_exceeded": "it has more than 500 rows."
+          },
+          "rowIssues": {
+            "formula_like_value": "a value starts like a spreadsheet formula",
+            "invalid_company": "the company is missing or too long",
+            "invalid_count": "the affected count is not a whole number",
+            "invalid_date": "the date is not a valid calendar date",
+            "invalid_domain": "the company domain is not valid",
+            "invalid_kind": "the kind is not a supported event",
+            "invalid_percent": "the percentage is not between 0 and 100%",
+            "invalid_url": "the source link must use https"
+          }
+        },
+        "list": {
+          "title": "Recent events",
+          "description": "The latest {shown, number} of {total, number} recorded events.",
+          "empty": "No company events have been recorded yet.",
+          "unavailable": "Company events are temporarily unavailable. Try again.",
+          "eventDate": "Event date {date}",
+          "affectedCount": "{count, number} affected",
+          "affectedPercent": "{percent, number, percent} of staff",
+          "attribution": "Source: {label}",
+          "sourceLink": "Source report",
+          "sources": {
+            "layoffs_fyi": "Layoffs.fyi",
+            "warn": "WARN Act notice",
+            "member_csv": "Member CSV import"
+          },
+          "kinds": {
+            "layoff": "Layoff",
+            "shutdown": "Shutdown",
+            "acquisition": "Acquisition",
+            "hiring_freeze": "Hiring freeze",
+            "rto": "Return to office"
+          }
         }
       },
       "connections": {

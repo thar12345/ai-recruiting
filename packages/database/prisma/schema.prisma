@@ -832,6 +832,63 @@ model criterion_evaluations {
   @@schema("app")
 }
 
+model employer_fact_requests {
+  id                         String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id            String                      @db.Uuid
+  generation                 BigInt
+  tier                       String
+  provider                   String                      @default("crust")
+  provider_company_id        BigInt
+  employer_rank              Int
+  result_count               Int
+  state                      String
+  attempt_id                 String?                     @db.Uuid
+  error_code                 String?
+  correlation_id             String                      @db.Uuid
+  created_at                 DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                 DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at               DateTime?                   @db.Timestamptz(6)
+  sourcing_provider_attempts sourcing_provider_attempts? @relation(fields: [attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_runs              sourcing_runs               @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
+
+  @@unique([sourcing_run_id, generation, tier, provider_company_id], map: "employer_fact_requests_run_company_key")
+  @@index([attempt_id], map: "employer_fact_requests_attempt_idx", where: raw("(attempt_id IS NOT NULL)"))
+  @@index([provider, provider_company_id], map: "employer_fact_requests_company_idx")
+  @@index([sourcing_run_id, generation, tier, state, employer_rank], map: "employer_fact_requests_work_idx")
+  @@schema("app")
+}
+
+model employer_facts {
+  id                         String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider                   String                     @default("crust")
+  provider_company_id        BigInt
+  company_name               String?
+  headcount_total            BigInt?
+  headcount_growth_1m_bp     Int?
+  headcount_growth_3m_bp     Int?
+  headcount_growth_6m_bp     Int?
+  headcount_growth_12m_bp    Int?
+  last_funding_round_type    String?
+  last_fundraise_on          DateTime?                  @db.Date
+  acquisition_status         String?
+  funding_rounds_json        Json?
+  job_openings_count         BigInt?
+  job_openings_growth_6m_bp  Int?
+  news_titles_json           Json?
+  search_observed_at         DateTime?                  @db.Timestamptz(6)
+  search_response_checksum   String?
+  enrich_observed_at         DateTime?                  @db.Timestamptz(6)
+  enrich_response_checksum   String?
+  last_attempt_id            String                     @db.Uuid
+  created_at                 DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                 DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  sourcing_provider_attempts sourcing_provider_attempts @relation(fields: [last_attempt_id], references: [id], onUpdate: NoAction)
+
+  @@unique([provider, provider_company_id], map: "employer_facts_provider_company_key")
+  @@index([last_attempt_id], map: "employer_facts_last_attempt_idx")
+  @@schema("app")
+}
+
 model enrichment_attempts {
   id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   campaign_membership_id String                 @db.Uuid
@@ -1630,6 +1687,7 @@ model members {
   companies                                                                                 companies[]
   company_brain_items                                                                       company_brain_items[]
   company_brain_versions                                                                    company_brain_versions[]
+  company_events                                                                            company_events[]
   company_profile_facts                                                                     company_profile_facts[]
   company_suppressions_company_suppressions_created_by_member_idTomembers                   company_suppressions[]                           @relation("company_suppressions_created_by_member_idTomembers")
   company_suppressions_company_suppressions_revoked_by_member_idTomembers                   company_suppressions[]                           @relation("company_suppressions_revoked_by_member_idTomembers")
@@ -2849,6 +2907,7 @@ model sourcing_run_jobs {
   created_at                             DateTime               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   authorized_scoring_ceiling_milli_usd   BigInt
   reserved_scoring_ceiling_milli_usd     BigInt                 @default(0)
+  employer_facts_maximum_milli_credits   BigInt                 @default(36000)
   company_brains                         company_brains         @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
   company_brain_versions                 company_brain_versions @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
   job_runs                               job_runs               @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_job_fkey")
@@ -2929,6 +2988,7 @@ model sourcing_runs {
   completion_revision                                                                            BigInt                                      @default(1)
   candidate_import_jobs                                                                          candidate_import_jobs?
   candidate_import_profile_references                                                            candidate_import_profile_references[]
+  employer_fact_requests                                                                         employer_fact_requests[]
   imports_imports_sourcing_run_idTosourcing_runs                                                 imports[]                                   @relation("imports_sourcing_run_idTosourcing_runs")
   review_bulk_operations                                                                         review_bulk_operations[]
   sourcing_evaluation_work_items                                                                 sourcing_evaluation_work_items[]
@@ -3416,6 +3476,35 @@ model webhook_inbox {
   @@index([lease_expires_at], map: "webhook_inbox_lease_expires_idx")
   @@index([provider, received_at(sort: Desc)], map: "webhook_inbox_provider_received_idx")
   @@index([status, next_attempt_at], map: "webhook_inbox_status_next_attempt_idx")
+  @@schema("app")
+}
+
+model company_events {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind                    String
+  source                  String
+  company_name            String
+  normalized_company_name String
+  company_domain          String?
+  provider_company_id     BigInt?
+  event_date              DateTime @db.Date
+  affected_count          Int?
+  affected_percent_bp     Int?
+  location                String?
+  source_url              String?
+  attribution             String
+  attribution_url         String?
+  source_record_hash      String   @unique
+  imported_by_member_id   String?  @db.Uuid
+  import_correlation_id   String   @db.Uuid
+  created_at              DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members                 members? @relation(fields: [imported_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([normalized_company_name, event_date(sort: Desc)], map: "company_events_company_idx")
+  @@index([company_domain, event_date(sort: Desc)], map: "company_events_domain_idx", where: raw("(company_domain IS NOT NULL)"))
+  @@index([imported_by_member_id], map: "company_events_member_idx", where: raw("(imported_by_member_id IS NOT NULL)"))
+  @@index([provider_company_id, event_date(sort: Desc)], map: "company_events_provider_company_idx", where: raw("(provider_company_id IS NOT NULL)"))
+  @@index([event_date(sort: Desc), created_at(sort: Desc), id], map: "company_events_recent_idx")
   @@schema("app")
 }
 
@@ -4293,6 +4382,8 @@ model sourcing_provider_attempts {
   created_at                                 DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                 DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   strategy_pool_probe_id                     String?                                     @db.Uuid
+  employer_fact_requests                     employer_fact_requests[]
+  employer_facts                             employer_facts[]
   endpoint_call_gates                        sourcing_endpoint_call_gates?
   provider_connections                       provider_connections                        @relation(fields: [provider_connection_id, provider], references: [id, provider], onUpdate: NoAction, map: "sourcing_provider_attempts_connection_fkey")
   import_rows                                import_rows?                                @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
