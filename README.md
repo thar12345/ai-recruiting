@@ -598,6 +598,14 @@ and qualitative expectations stay in Criteria. The Filters schema and future
 Crustdata mapping are unchanged, and no new runtime rejection threshold was
 added. Synthetic candidate-cohort tests exercise recall and compatibility;
 live model quality and provider-pool performance remain unmeasured for v6.
+Inactive generation prompt v8 and agent prompt v4 bound retrieval instead: a
+covered location rule must bound every route, individual-contributor routes
+anchor on the current title and founder/executive exclusions are linked hard
+constraints. The workspace warns, without rejecting, when a covered location
+rule leaves a route unbounded. New Run requests read recently updated profiles
+first. An explicit, default-off pool-size estimate (`A4_STRATEGY_POOL_PROBE_ENABLED`
+plus the Crust key) runs one fenced one-row count and keeps only the total for
+24 hours; no probe or regeneration has run against a provider.
 No hosted gate or provider account was activated. Guarded local A14 canaries
 and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final

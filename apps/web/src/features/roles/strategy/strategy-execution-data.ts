@@ -7,6 +7,7 @@ import {
   type LoadStrategyCompatibilityReviewBaseResult,
   type StrategyCompatibilityReviewStore,
   type StrategyExecutionReadiness,
+  type StrategyLocationRuleCoverageStore,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
@@ -27,6 +28,7 @@ import type {
   StrategyCompatibilityReviewView,
   StrategyExecutionPanelState,
   StrategyExecutionView,
+  StrategyLocationRuleCoverageView,
 } from "@/features/roles/strategy/strategy-execution-state";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { webLogger } from "@/observability";
@@ -40,6 +42,25 @@ type StrategyExecutionActor = Readonly<{
 export interface StrategyExecutionPanelReadStore {
   readonly loadCompatibilityReviewBase: StrategyCompatibilityReviewStore["loadCompatibilityReviewBase"];
   readonly loadStrategyExecutionReadiness: StrategyExecutionReadinessStore["loadStrategyExecutionReadiness"];
+  readonly loadStrategyLocationRuleCoverage: StrategyLocationRuleCoverageStore["loadStrategyLocationRuleCoverage"];
+}
+
+/** Coverage fails independently so readiness stays visible without it. */
+async function loadLocationRuleCoverage(
+  store: StrategyExecutionPanelReadStore,
+  command: StrategyExecutionActor,
+): Promise<StrategyLocationRuleCoverageView> {
+  try {
+    const coverage = await store.loadStrategyLocationRuleCoverage(command);
+    return coverage.outcome === "loaded"
+      ? Object.freeze({
+          locationRuleCovered: coverage.locationRuleCovered,
+          strategyVersionId: coverage.strategyVersionId,
+        })
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function projectReadiness(
@@ -186,6 +207,10 @@ export async function loadStrategyExecutionPanelData(
         command,
         new Date().toISOString().slice(0, 10),
       );
+      const locationRuleCoverage =
+        compatibility.outcome === "forbidden"
+          ? null
+          : await loadLocationRuleCoverage(store, command);
       result =
         compatibility.outcome === "forbidden"
           ? Object.freeze({ outcome: "forbidden" })
@@ -193,6 +218,7 @@ export async function loadStrategyExecutionPanelData(
               outcome: "ready",
               state: Object.freeze({
                 compatibility: compatibility.view,
+                locationRuleCoverage,
                 readiness: projectReadiness(readiness),
                 status: "ready",
               }),

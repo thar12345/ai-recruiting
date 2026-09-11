@@ -43,10 +43,10 @@ const expectedFilterHashes: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const expectedRequestHashes = Object.freeze({
-  100: "f0ea71c3b97871bf95e309afbdeab3a5f91b134a4b173e20095e2e12ca240c5e",
-  300: "aca59fb1abcbd3fe5bd71c6f151f3ddbdca26c6446fb9ecceb7e4ea5d53d339e",
-  499: "8730c1b316bdd261ff5981c06344555972af7521f792483e46e1c25de04254ce",
-  500: "e3981b3533dd71fac4b3dda93b746b670bea4119bb7eacbed3420f30450773a6",
+  100: "db1ed3b7bd20a68d9b4c44da07c288c4772175f70454449254b98b5e0f288b30",
+  300: "99f58ea8b20d1e28bda0cfc6ccf5ca7298b520ee4d878e59699167eef73fa971",
+  499: "5ae55bff487b07c2cef0ac7ca411aa433f12f59c35874ca51ce479e314cd1608",
+  500: "c28335caac39f28c842d8582f14109b511ca4a62d47ccf0ea12c465d6b8713eb",
 });
 
 const expectedProjectionHash =
@@ -565,13 +565,16 @@ describe("Strategy Crustdata request builder", () => {
         mappingContractId: strategyCrustdataMappingContractId,
         projectionHash: expectedProjectionHash,
         requestHash: expectedRequestHashes[requestedBatchSize],
-        serializedRequestBytes: 550,
+        serializedRequestBytes: 597,
       });
       expect(result.value.request).toEqual({
         fields: [...sourcingProfessionalSearchProjectionV1],
         filters: compiled.wireFilter,
         limit: requestedBatchSize,
-        sorts: [{ field: "crustdata_person_id", order: "asc" }],
+        sorts: [
+          { field: "metadata.updated_at", order: "desc" },
+          { field: "crustdata_person_id", order: "asc" },
+        ],
       });
     },
   );
@@ -612,11 +615,11 @@ describe("Strategy Crustdata request builder", () => {
           },
         },
         requestHash:
-          "fd8755c6db0911e6c6d8eb692e5b128746e05619187aef811977e5a837ff3f8b",
+          "53bb5165c31d6ffc40e8e07dab9c58be73667fb2edfcaf76f92eaace6f7b1c34",
         exclusionHash:
           "21927b82000a72cc7526ae3a881b00e605f36dac84ff1015d8cf9d223156b3b3",
         projectionHash: expectedProjectionHash,
-        serializedRequestBytes: 662,
+        serializedRequestBytes: 709,
       },
     });
 

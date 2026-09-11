@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { checkStrategyIndexedValuesAction } from "./strategy-indexed-preflight-actions";
+import { StrategyPoolProbeForm } from "@/features/roles/strategy/strategy-pool-probe-form";
 import { confirmStrategyCompatibilityAction } from "@/features/roles/strategy/strategy-compatibility-actions";
 import {
   idleStrategyCompatibilityActionState,
@@ -549,6 +550,14 @@ export function StrategyExecutionPanel({
           </AlertDescription>
         </Alert>
       ) : null}
+
+      {roleId === undefined ||
+      state.readiness.exactVersionId === null ? null : (
+        <StrategyPoolProbeForm
+          roleId={roleId}
+          strategyVersionId={state.readiness.exactVersionId}
+        />
+      )}
 
       {compatibility.outcome === "manual_repair_required" ? (
         <Alert variant="warning">

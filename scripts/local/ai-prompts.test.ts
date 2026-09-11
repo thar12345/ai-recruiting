@@ -18,17 +18,18 @@ import {
 
 const expected = reviewedLocalStrategyPrompts[0]!;
 
-test("local activation pins the checked Filters V2 prompt definitions", async () => {
+test("local activation pins the checked retrieval-boundary prompt definitions", async () => {
   const migration = await readFile(
     new URL(
-      "../../supabase/migrations/20260908094853_seed_strategy_filters_v2_prompts.sql",
+      "../../supabase/migrations/20260911120000_seed_strategy_retrieval_boundary_prompts.sql",
       import.meta.url,
     ),
     "utf8",
   );
+  // Each new row keeps its predecessor's exact schema, pinned in the lookup.
   const definitions = Array.from(
     migration.matchAll(
-      /prompt_id constant uuid := '([^']+)';[\s\S]*?expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+      /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';[\s\S]*?prompt_row\.schema_hash =\s*'([a-f0-9]+)'/gu,
     ),
   );
   assert.equal(definitions.length, 2);
@@ -42,7 +43,7 @@ test("local activation pins the checked Filters V2 prompt definitions", async ()
   );
   assert.deepEqual(
     reviewedLocalStrategyPrompts.map((prompt) => prompt.version),
-    [7, 3],
+    [8, 4],
   );
 });
 const runtime: ActiveLocalSupabaseRuntime = {

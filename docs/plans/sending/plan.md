@@ -799,10 +799,11 @@ Chromium lane now reopens only the web `SENDING_RELEASE_ENABLED=1` boundary,
 drives Launch through the authenticated Role route and real Server Action, and
 checks PostgreSQL for the campaign transition plus its IDs-only launch outbox
 intent. All provider keys and provider-execution gates remain blank, while the
-case asserts no provider campaign/effect, release batch, sequence enrollment or
-outbound message. Authenticated web readiness exposes the resolved boolean and
-staging verifies it before and after cutover. Production web forwarding remains
-an explicit external SND-20 release prerequisite, not evidence completed here.
+case asserts the one inactive provider-campaign intent row and no provider
+effect, release batch, sequence enrollment or outbound message. Authenticated
+web readiness exposes the resolved boolean and staging verifies it before and
+after cutover. Production web forwarding remains an explicit external SND-20
+release prerequisite, not evidence completed here.
 
 **Owned paths:** Shared QA scenario contributions under lead lease, cross-project
 synthetic fixtures and regression tests, current-behavior documentation updates.

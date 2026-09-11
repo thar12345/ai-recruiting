@@ -1357,6 +1357,10 @@
             "unknownTitle": "Company Brain facts are unknown",
             "unknownDescription": "Review carefully; generation cannot use unsupported Company claims."
           },
+          "retrievalWarnings": {
+            "locationRuleUncoveredTitle": "Location rule is not a retrieval boundary",
+            "locationRuleUncoveredDescription": "The Role Brain covers a location rule, but at least one Filters route has no person location boundary. That route can match people anywhere, so a sourcing run may read an arbitrary slice of a very large pool. Add the location to every route before approving."
+          },
           "legacy": {
             "label": "Legacy",
             "title": "Legacy Strategy",
@@ -1483,6 +1487,28 @@
                 "unavailable": "The checks could not finish. Readiness has refreshed; manual editing remains available."
               },
               "item": "<reference>{field} · {filterId}</reference> — {requestedValue}"
+            },
+            "poolProbe": {
+              "title": "Pool size",
+              "estimate": "Estimate pool size",
+              "estimating": "Estimating pool size…",
+              "bound": "Runs one bounded provider count for this exact Strategy version, up to {credits} credits. A count is reused for 24 hours and never changes your Strategy or starts a sourcing run.",
+              "results": {
+                "estimated": "About {count} people match this Strategy.",
+                "observedAt": "Counted {time}.",
+                "waiting": "The provider rate limit is occupied. Try again shortly.",
+                "forbidden": "An active Member is required.",
+                "stale": "This Strategy version can no longer be estimated. Refresh and review the current version.",
+                "unavailable": "The pool size could not be estimated. The Strategy and any sourcing run are unchanged."
+              },
+              "tooBroad": {
+                "title": "This pool is very broad",
+                "description": "More than {threshold} people match. A sourcing run reads only the first few hundred profiles, so tighten the location boundary, current titles or exclusions before running."
+              },
+              "tooNarrow": {
+                "title": "This pool is very narrow",
+                "description": "Fewer than {threshold} people match. Consider broader title alternatives, or remove a constraint the Brain does not require."
+              }
             },
             "evidence": {
               "title": "Candidate evidence may be missing",

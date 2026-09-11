@@ -476,6 +476,11 @@ reset role;
 -- The compact fixture intentionally omits unrelated A5-06 parent graphs, so
 -- replica mode remains local to this rolled-back transaction while the
 -- SECURITY DEFINER command logic is exercised.
+set local role provena_migrator;
+update app.sourcing_evaluation_work_items
+set recovery_at=pg_catalog.clock_timestamp()+interval '2 minutes',
+  lock_version=lock_version+1
+where id=pg_temp.a509_id(101);
 set local role provena_worker;
 
 create temporary table a509_page on commit drop as
@@ -512,6 +517,30 @@ select is((
 )->>'outcome','acknowledged',
   'transport acknowledgement is recorded after handoff');
 
+reset role;
+set local role provena_migrator;
+create temporary table a509_ack_deadline on commit drop as
+select recovery_at,dispatch_acknowledged_at,delivery_ordinal,work_generation
+from app.sourcing_evaluation_work_items where id=pg_temp.a509_id(101);
+select ok((
+  select work_row.recovery_at=work_row.dispatch_acknowledged_at+
+    pg_catalog.make_interval(secs=>policy_row.recovery_after_seconds+
+      ((select pg_catalog.count(*)::integer
+        from app.sourcing_evaluation_work_items cohort
+        where cohort.sourcing_run_id=work_row.sourcing_run_id
+          and cohort.registered_completion_revision=
+            work_row.registered_completion_revision)
+        +policy_row.evaluator_role_maximum-1)
+      /policy_row.evaluator_role_maximum*policy_row.claim_lease_seconds)
+  from app.sourcing_evaluation_work_items work_row
+  cross join app.sourcing_batch_runtime_policy policy_row
+  where work_row.id=pg_temp.a509_id(101) and policy_row.singleton
+),'acknowledged work receives a frozen queue allowance for its full bounded cohort');
+select ok((select recovery_at>pg_catalog.clock_timestamp()+interval '2 minutes'
+  from a509_ack_deadline),
+  'a slow acknowledged queue cannot consume the two-minute dispatch recovery budget');
+set local role provena_worker;
+
 select is((
   private.acknowledge_sourcing_evaluation_delivery(
     pg_temp.a509_id(1),pg_temp.a509_id(101),pg_temp.a509_id(2),1,0,
@@ -522,6 +551,36 @@ select is((
 
 reset role;
 set local role provena_migrator;
+select ok((select row(work_row.recovery_at,work_row.dispatch_acknowledged_at,
+    work_row.delivery_ordinal,work_row.work_generation)=
+  row(saved.recovery_at,saved.dispatch_acknowledged_at,
+    saved.delivery_ordinal,saved.work_generation)
+  from app.sourcing_evaluation_work_items work_row
+  cross join a509_ack_deadline saved where work_row.id=pg_temp.a509_id(101)),
+  'acknowledgement replay cannot extend the queue deadline or replace delivery identity');
+
+-- Reproduce the live failure: the transport accepted a cohort, but this row
+-- is still queued after the old two-minute watchdog. Do not wait in the test.
+savepoint a509_queued_ack;
+update app.sourcing_evaluation_work_items
+set recovery_at=now()+interval '1 hour';
+update app.sourcing_evaluation_work_items
+set dispatch_acknowledged_at=dispatch_acknowledged_at-interval '3 minutes',
+  recovery_at=(select recovery_at-interval '3 minutes' from a509_ack_deadline)
+where id=pg_temp.a509_id(101);
+set local role provena_worker;
+select private.recover_sourcing_work(10,100,pg_temp.a509_id(9)) as queued_recovery \gset
+set local role provena_migrator;
+select status='pending' and delivery_ordinal=0 and recovery_count=0
+  and accepted_evaluation_id is null as queued_identity_preserved
+from app.sourcing_evaluation_work_items where id=pg_temp.a509_id(101) \gset
+rollback to savepoint a509_queued_ack;
+select ok(:'queued_identity_preserved'::boolean and not exists(
+  select 1 from pg_catalog.jsonb_array_elements(
+    :'queued_recovery'::jsonb->'deliveryReservations') reservation
+  where reservation->>'workItemId'=pg_temp.a509_id(101)::text
+),'recovery preserves the original acknowledged delivery beyond the former watchdog');
+
 update app.sourcing_evaluation_work_items
 set delivery_correlation_id=pg_temp.a509_id(8)
 where id in (
