@@ -814,6 +814,7 @@ async function verifyWebhookRecoveryRuntime(
   const runtime = createSendingWebhookRecoveryRuntime(
     {
       instantlyApiKey: "synthetic-runtime-api-key",
+      instantlyProviderExecutionEnabled: true,
       instantlyWebhookSecret: "synthetic-runtime-secret",
       workflowsOrigin,
     },

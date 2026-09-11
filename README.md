@@ -213,12 +213,13 @@ the pure `serializeProviderCampaign` application function use that composer and
 share copy resolution. Serialization validates canonical copy and expanded
 bounds under conformance tests. `launch-campaign-v1` persists and reconciles
 one inactive provider campaign per ready mailbox, including mailboxes that
-become ready after Launch, only when the independent, default-off
-`SND06_INACTIVE_CAMPAIGN_ENABLED=1` gate and `INSTANTLY_API_KEY` are both set.
+become ready after Launch, only when the global
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` gate, the independent
+`SND06_INACTIVE_CAMPAIGN_ENABLED=1` gate, and `INSTANTLY_API_KEY` are all set.
 Missing configuration leaves durable launch intent pending rather than failing
-it, so an operator can replay the event after enablement. The gate does not
-control domain provisioning or warm-up sync. The last pre-create transaction
-locks and rechecks the active Role, current warming-or-ready owned domain,
+it, so an operator can replay the event after enablement. The narrower SND-06
+gate does not control domain provisioning or warm-up sync. The last pre-create
+transaction locks and rechecks the active Role, current warming-or-ready owned domain,
 ready mailbox, exact campaign generation and a healthy global Instantly
 connection. If creation may have committed, its exact settlement fence crosses
 durable workflow retries and is reconciled before changed admission can fail
@@ -226,8 +227,9 @@ the transition or permit another create. `release-sends-v1` is the sole checked
 lead-push worker: it recovers unfinished batches before fresh demand, uses the
 database-authored request hash and a durable dispatch fence, and admits
 permanent or unauthorized provider failure atomically. It composes the provider
-adapter only when both `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are
-present; the independent exact-`1` gate defaults off and is not activated by the
+adapter only when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`,
+`SENDING_RELEASE_ENABLED=1`, and `INSTANTLY_API_KEY` are all present; both
+exact-`1` gates default off and are not activated by the
 checked implementation. No Provena worker directly sends email. The readiness thresholds and Provena's
 thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
@@ -414,7 +416,8 @@ reaches that trigger. The setup command itself appends one `app.outbox_events`
 row and contacts no provider; the generic `dispatch-outbox-v1` publishes it to
 Inngest, where `provision-role-sending-v1`
 orders the Google done-for-you domain and its mailboxes at Instantly through a
-provider effect keyed on the event when `INSTANTLY_API_KEY` is configured, so a
+provider effect keyed on the event when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`
+and `INSTANTLY_API_KEY` are configured, so a
 redispatch replays rather than reorders; without a key the order fails closed
 as `provider_not_configured`. A mailbox added to an ordered domain appends its
 own row, which the same consumer turns into an extra-accounts order rather than
@@ -423,15 +426,18 @@ warm-up sync functions (list mailboxes to observe, record an observation under
 Provena's readiness gate, record a provisioned mailbox, record and read the
 connection probe), and the worker database handle implements the application's
 `SendingSyncStore` port over them. `reconcile-provider-v1` calls that port every
-fifteen minutes: when `INSTANTLY_API_KEY` is configured it probes Instantly,
+fifteen minutes: only when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and
+`INSTANTLY_API_KEY` are configured does it probe Instantly,
 records the global connection row, observes every live mailbox's warm-up state
 by address, configures a newly set-up mailbox exactly once, and carries an
-unsent mailbox's edited identity to the provider; without a key the connection
-row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
+unsent mailbox's edited identity to the provider; without the exact global gate
+or key the connection row reads `disconnected`/`provider_not_configured` and no
+mailbox is touched.
 The separately registered `reconcile-sending-v1` wakes every five minutes and
 on `provena/sending.reconcile.requested.v1`. Its canonical worker composes the
-inbound, outbound and attribution history processors together when
-`INSTANTLY_API_KEY` is configured; without the key provider reads remain
+inbound, outbound and attribution history processors together only when
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and `INSTANTLY_API_KEY` are configured;
+without both provider reads remain
 unavailable and it claims no history work. Its database-only step recovers due
 pending Triage handoffs through the existing durable retry-generation command.
 The same reconciler now owns the bounded enrollment-control recovery sweep
@@ -1081,11 +1087,20 @@ authority to repeat Phase B or to run a product batch.
 See the [probe fixture convention](packages/integrations/test/fixtures/crust/observed/README.md)
 and [external proof requirements](docs/plans/outreach/operator-inputs.md).
 
+Every outbound Instantly composition is additionally guarded by the global,
+exact-literal `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` switch. The key may stay
+installed while that switch is absent: domain checks and simulations return
+unverified, scheduled reconciliation records the provider unavailable without a
+network request, and order, warm-up, campaign, lead-control, webhook-management,
+and history adapters remain unavailable. The narrower campaign and lead-release
+gates cannot bypass this provider-wide boundary.
+
 The workflows app also serves `POST /api/internal/sending-orders`, which the
 web app calls with the shared `INTERNAL_SERVICE_TOKEN` from
 `apps/web/src/lib/workflows/sending-orders-client.ts` to check a sending
 domain when the CPL leaves the Setup Sending dialog's domain field and to
-simulate the whole order before it is recorded. Without `INSTANTLY_API_KEY` it
+simulate the whole order before it is recorded. Without the exact provider
+execution gate or `INSTANTLY_API_KEY` it
 answers `{ "outcome": "unverified", "reason": "not_configured" }`, and the web
 app treats an unreachable route the same way: the order is still recorded and
 the card notes that it is confirmed when placed. It never places an order or

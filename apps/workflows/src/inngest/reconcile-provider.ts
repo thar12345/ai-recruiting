@@ -77,9 +77,9 @@ const telemetry = {
  * The provider reconciliation of the sending estate: every fifteen minutes,
  * and on request, probe Instantly, observe every live mailbox, and bring a
  * newly set-up mailbox into Provena's configuration once. Without a
- * configured key the adapter is null and the run records the connection as
- * not configured and touches nothing, which is how local development and CI
- * run it.
+ * enabled execution gate plus configured key the adapter is null and the run
+ * records the connection as not configured and touches nothing, which is how
+ * local development, provider-free staging, and CI run it.
  */
 export function createReconcileProvider(
   inngest: Inngest,

@@ -40,6 +40,7 @@ describe("provider-free test environment", () => {
       A5_STRATEGY_EXPANSION_AI_ENABLED: "",
       A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "",
       INSTANTLY_API_KEY: "",
+      INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       INSTANTLY_WEBHOOK_SECRET: "",
       CRUSTDATA_API_KEY: "",
       OPENAI_API_KEY: "",
@@ -55,6 +56,7 @@ describe("provider-free test environment", () => {
       A5_STRATEGY_EXPANSION_AI_ENABLED: "1",
       A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
+      INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
       CRUSTDATA_API_KEY: "synthetic-crust-key",
       OPENAI_API_KEY: "synthetic-openai-key",
@@ -66,6 +68,7 @@ describe("provider-free test environment", () => {
     expect(isolated).toMatchObject(PROVIDER_FREE_TEST_OVERRIDES);
     expect(parsed.openAiApiKey).toBeUndefined();
     expect(parsed.instantlyApiKey).toBeUndefined();
+    expect(parsed.instantlyProviderExecutionEnabled).toBe(false);
     expect(parsed.crustDataApiKey).toBeUndefined();
     expect(inherited.CRUSTDATA_API_KEY).toBe("synthetic-crust-key");
     expect(parsed.a4StrategyAgentAiEnabled).toBe(false);

@@ -60,14 +60,30 @@ function assertSignedRegistryProbe(source: string): void {
 function assertCurrentWorkflowReadinessContract(source: string): void {
   assert.match(
     source,
-    /"contactEnrichmentEnabled",\s+"minimumRuntimeSchemaRevision",[\s\S]*"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
+    /"contactEnrichmentEnabled",\s+"instantlyProviderExecutionEnabled",\s+"minimumRuntimeSchemaRevision",[\s\S]*"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
   );
   assert.match(source, /[.]contactEnrichmentEnabled \| type == "boolean"/u);
+  assert.match(
+    source,
+    /[.]instantlyProviderExecutionEnabled \| type == "boolean"/u,
+  );
   assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
   assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
 }
 
 function assertExpectedSendingGateValues(source: string): void {
+  assert.match(
+    source,
+    /EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED \}\}/u,
+  );
+  assert.match(
+    source,
+    /--arg expected_instantly_provider_execution_enabled "\$\{EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /[.]instantlyProviderExecutionEnabled == \(\$expected_instantly_provider_execution_enabled == "1"\)/u,
+  );
   assert.match(
     source,
     /EXPECTED_CONTACT_ENRICHMENT_ENABLED: \$\{\{ vars[.]CONTACT_ENRICHMENT_ENABLED \}\}/u,
@@ -337,6 +353,26 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
   }
 });
 
+test("withholds both Instantly credentials unless provider execution is enabled", () => {
+  for (const [name, nextName] of [
+    [
+      "Preflight staging release configuration",
+      "Preflight staging Inngest API",
+    ],
+    ["Deploy staging workflow candidate", "Check staging workflow candidate"],
+  ] as const) {
+    const source = step(name, nextName);
+    assert.match(
+      source,
+      /INSTANTLY_API_KEY: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets[.]INSTANTLY_API_KEY \|\| '' \}\}/u,
+    );
+    assert.match(
+      source,
+      /INSTANTLY_WEBHOOK_SECRET: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets[.]INSTANTLY_WEBHOOK_SECRET \|\| '' \}\}/u,
+    );
+  }
+});
+
 test("migrates once before cutting over workflows and then web", () => {
   const orderedSteps = [
     "Build staging web candidate",
@@ -510,6 +546,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
     "INSTANTLY_API_KEY",
+    "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
     "INSTANTLY_WEBHOOK_SECRET",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",

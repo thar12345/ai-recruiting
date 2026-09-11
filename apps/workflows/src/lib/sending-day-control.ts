@@ -54,10 +54,17 @@ function isOwnedPausedCampaign(
 }
 
 export function createSendingDayProvider(
-  config: Pick<WorkflowsConfig, "instantlyApiKey">,
+  config: Pick<
+    WorkflowsConfig,
+    "instantlyApiKey" | "instantlyProviderExecutionEnabled"
+  >,
   fetchApi: InstantlyFetch,
 ): DayProvider | null {
-  if (config.instantlyApiKey === undefined) return null;
+  if (
+    !config.instantlyProviderExecutionEnabled ||
+    config.instantlyApiKey === undefined
+  )
+    return null;
   const adapter = createInstantlySendingCampaign({
     apiKey: config.instantlyApiKey,
     fetchApi,
@@ -414,7 +421,10 @@ export function createProviderCampaignControlRunner(
 
 export function createSendingDayControlRunner(
   input: Readonly<{
-    config: Pick<WorkflowsConfig, "instantlyApiKey">;
+    config: Pick<
+      WorkflowsConfig,
+      "instantlyApiKey" | "instantlyProviderExecutionEnabled"
+    >;
     fetchApi: InstantlyFetch;
     store: SendingDayAuthorizationDatabaseStore;
     sanitizer: CampaignBodySanitizerPort;

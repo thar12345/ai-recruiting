@@ -268,6 +268,7 @@ jobs:
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           A5_SOURCING_SEARCH_ENABLED: ${{ vars.A5_SOURCING_SEARCH_ENABLED }}
@@ -275,8 +276,8 @@ jobs:
           A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
           A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
-          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
-          INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
+          INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
+          INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
           LOG_LEVEL: info
           NEXT_PUBLIC_APP_ENV: staging
@@ -608,6 +609,21 @@ jobs:
                 ] and
                   (.contactEnrichmentEnabled | type == "boolean") and
                   (.sendingReleaseEnabled | type == "boolean") and
+                  (.snd06InactiveCampaignEnabled | type == "boolean")) or
+                ((keys | sort) == [
+                  "contactEnrichmentEnabled",
+                  "instantlyProviderExecutionEnabled",
+                  "minimumRuntimeSchemaRevision",
+                  "runtimeMaximumSchemaRevision",
+                  "runtimeMinimumSchemaRevision",
+                  "schemaRevision",
+                  "sendingReleaseEnabled",
+                  "snd06InactiveCampaignEnabled",
+                  "status"
+                ] and
+                  (.contactEnrichmentEnabled | type == "boolean") and
+                  (.instantlyProviderExecutionEnabled | type == "boolean") and
+                  (.sendingReleaseEnabled | type == "boolean") and
                   (.snd06InactiveCampaignEnabled | type == "boolean"))
               ) and
                 .status == "ready" and
@@ -859,6 +875,21 @@ jobs:
               ] and
                 (.contactEnrichmentEnabled | type == "boolean") and
                 (.sendingReleaseEnabled | type == "boolean") and
+                (.snd06InactiveCampaignEnabled | type == "boolean")) or
+              ((keys | sort) == [
+                "contactEnrichmentEnabled",
+                "instantlyProviderExecutionEnabled",
+                "minimumRuntimeSchemaRevision",
+                "runtimeMaximumSchemaRevision",
+                "runtimeMinimumSchemaRevision",
+                "schemaRevision",
+                "sendingReleaseEnabled",
+                "snd06InactiveCampaignEnabled",
+                "status"
+              ] and
+                (.contactEnrichmentEnabled | type == "boolean") and
+                (.instantlyProviderExecutionEnabled | type == "boolean") and
+                (.sendingReleaseEnabled | type == "boolean") and
                 (.snd06InactiveCampaignEnabled | type == "boolean"))
             ) and
             .status == "ready" and
@@ -880,6 +911,7 @@ jobs:
           A4_STRATEGY_GENERATION_AI_ENABLED: ${{ vars.A4_STRATEGY_GENERATION_AI_ENABLED }}
           A4_STRATEGY_AGENT_AI_ENABLED: ${{ vars.A4_STRATEGY_AGENT_AI_ENABLED }}
           SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
           SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           A5_SOURCING_SEARCH_ENABLED: ${{ vars.A5_SOURCING_SEARCH_ENABLED }}
@@ -887,8 +919,8 @@ jobs:
           A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
           A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
-          INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
-          INSTANTLY_WEBHOOK_SECRET: ${{ secrets.INSTANTLY_WEBHOOK_SECRET }}
+          INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
+          INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
           INTERNAL_SERVICE_TOKEN: ${{ secrets.INTERNAL_SERVICE_TOKEN }}
           SENTRY_DSN: ${{ secrets.SENTRY_WORKFLOWS_DSN }}
           OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${{ vars.SENTRY_WORKFLOWS_OTLP_TRACES_ENDPOINT }}
@@ -920,6 +952,7 @@ jobs:
             --env="A4_STRATEGY_GENERATION_AI_ENABLED=${A4_STRATEGY_GENERATION_AI_ENABLED}" \
             --env="A4_STRATEGY_AGENT_AI_ENABLED=${A4_STRATEGY_AGENT_AI_ENABLED}" \
             --env="SENDING_RELEASE_ENABLED=${SENDING_RELEASE_ENABLED}" \
+            --env="INSTANTLY_PROVIDER_EXECUTION_ENABLED=${INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --env="CONTACT_ENRICHMENT_ENABLED=${CONTACT_ENRICHMENT_ENABLED}" \
             --env="SND06_INACTIVE_CAMPAIGN_ENABLED=${SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --env="A5_SOURCING_SEARCH_ENABLED=${A5_SOURCING_SEARCH_ENABLED}" \
@@ -947,6 +980,7 @@ jobs:
         env:
           DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
           EXPECTED_CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
+          EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
@@ -994,6 +1028,7 @@ jobs:
           test "${readiness_status}" = "200"
           jq --exit-status \
             --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
+            --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
             --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
@@ -1002,6 +1037,7 @@ jobs:
             --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
             (keys | sort) == [
               "contactEnrichmentEnabled",
+              "instantlyProviderExecutionEnabled",
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
@@ -1012,9 +1048,11 @@ jobs:
             ] and
             .status == "ready" and
             (.contactEnrichmentEnabled | type == "boolean") and
+            (.instantlyProviderExecutionEnabled | type == "boolean") and
             (.sendingReleaseEnabled | type == "boolean") and
             (.snd06InactiveCampaignEnabled | type == "boolean") and
             .contactEnrichmentEnabled == ($expected_contact_enrichment_enabled == "1") and
+            .instantlyProviderExecutionEnabled == ($expected_instantly_provider_execution_enabled == "1") and
             .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
             .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and
@@ -1101,6 +1139,7 @@ jobs:
           CANDIDATE_DEPLOYMENT_ID: ${{ steps.workflows_candidate.outputs.id }}
           CANDIDATE_DEPLOYMENT_URL: ${{ steps.deploy_workflows.outputs.url }}
           EXPECTED_CONTACT_ENRICHMENT_ENABLED: ${{ vars.CONTACT_ENRICHMENT_ENABLED }}
+          EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
           EXPECTED_SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
           EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
@@ -1168,6 +1207,7 @@ jobs:
           test "${readiness_status}" = "200"
           jq --exit-status \
             --arg expected_contact_enrichment_enabled "${EXPECTED_CONTACT_ENRICHMENT_ENABLED}" \
+            --arg expected_instantly_provider_execution_enabled "${EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED}" \
             --arg expected_sending_release_enabled "${EXPECTED_SENDING_RELEASE_ENABLED}" \
             --arg expected_snd06_inactive_campaign_enabled "${EXPECTED_SND06_INACTIVE_CAMPAIGN_ENABLED}" \
             --arg floor "${TARGET_SCHEMA_MINIMUM_RUNTIME}" \
@@ -1176,6 +1216,7 @@ jobs:
             --arg runtime_minimum "${TARGET_RUNTIME_MINIMUM}" '
             (keys | sort) == [
               "contactEnrichmentEnabled",
+              "instantlyProviderExecutionEnabled",
               "minimumRuntimeSchemaRevision",
               "runtimeMaximumSchemaRevision",
               "runtimeMinimumSchemaRevision",
@@ -1186,9 +1227,11 @@ jobs:
             ] and
             .status == "ready" and
             (.contactEnrichmentEnabled | type == "boolean") and
+            (.instantlyProviderExecutionEnabled | type == "boolean") and
             (.sendingReleaseEnabled | type == "boolean") and
             (.snd06InactiveCampaignEnabled | type == "boolean") and
             .contactEnrichmentEnabled == ($expected_contact_enrichment_enabled == "1") and
+            .instantlyProviderExecutionEnabled == ($expected_instantly_provider_execution_enabled == "1") and
             .sendingReleaseEnabled == ($expected_sending_release_enabled == "1") and
             .snd06InactiveCampaignEnabled == ($expected_snd06_inactive_campaign_enabled == "1") and
             .minimumRuntimeSchemaRevision == $floor and

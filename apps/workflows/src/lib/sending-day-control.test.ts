@@ -17,13 +17,30 @@ const sanitizer = {
 
 describe("SND-07 provider composition", () => {
   it("fails closed without provider configuration", () => {
-    expect(createSendingDayProvider({}, vi.fn())).toBeNull();
+    expect(
+      createSendingDayProvider(
+        { instantlyProviderExecutionEnabled: false },
+        vi.fn(),
+      ),
+    ).toBeNull();
+    expect(
+      createSendingDayProvider(
+        {
+          instantlyApiKey: "synthetic-key",
+          instantlyProviderExecutionEnabled: false,
+        },
+        vi.fn(),
+      ),
+    ).toBeNull();
   });
 
   it("constructs only the reviewed day-control capabilities without I/O", () => {
     const fetchApi = vi.fn();
     const provider = createSendingDayProvider(
-      { instantlyApiKey: "synthetic-key" },
+      {
+        instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
+      },
       fetchApi,
     );
     expect(Object.keys(provider ?? {}).sort()).toEqual([
@@ -39,7 +56,7 @@ describe("SND-07 provider composition", () => {
   it("composes the unavailable runner when provider configuration is absent", async () => {
     const fetchApi = vi.fn();
     const runner = createSendingDayControlRunner({
-      config: {},
+      config: { instantlyProviderExecutionEnabled: false },
       fetchApi,
       store: {} as SendingDayAuthorizationDatabaseStore,
       sanitizer,
