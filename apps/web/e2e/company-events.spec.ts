@@ -24,6 +24,9 @@ async function removeSyntheticEvents(prefix: string, email: string) {
   try {
     await owner.connect();
     await owner.query("begin");
+    // Audit history is immutable to runtime writers; fixture cleanup removes
+    // only this test's rows with triggers suspended, as the Member fixture does.
+    await owner.query("set local session_replication_role = replica");
     await owner.query("set local role provena_migrator");
     await owner.query(
       "delete from app.company_events where company_name like $1",
