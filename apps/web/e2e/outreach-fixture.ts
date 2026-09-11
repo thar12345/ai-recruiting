@@ -297,6 +297,7 @@ export async function setSyntheticProviderPauseEvidence(
       const confirmed = evidence === "paused";
       await owner.query("begin");
       try {
+        await owner.query("set local role provena_migrator");
         await owner.query(
           `update app.campaigns set status='paused',lock_version=lock_version+1
           where id=$1::uuid`,
