@@ -1023,6 +1023,13 @@ content and previously pinned work remain immutable. Verify
 `private.sourcing_scoring_policy_is_ready` before requesting another Search.
 Retired work cannot silently switch prompts or gain another paid attempt.
 
+Migrations `20260910202116` and `20260910202602` let feedback review use the exact immutable terminal
+completion of a completed, failed or cancelled Run. Cancellation no longer
+strands a Role behind “awaiting completion.” The active-Member review request
+and acceptance, exact revision/counts, current approved Strategy, and subsequent
+feedback invalidation remain required before another Run. No status is rewritten
+to completed and no review is accepted automatically.
+
 1. Treat `awaiting_prompt` or `configuration_unavailable` as the expected safe
    state until the A5-15 release packet explicitly authorizes activation. A key
    and gate do not bypass the prompt row, the database claim, suppression, or

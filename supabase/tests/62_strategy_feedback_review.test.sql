@@ -194,6 +194,133 @@ insert into app.sourcing_run_completion_revisions(
   repeat('1',64),'not_eligible','qualified_threshold_met',now()-interval '30 seconds'
 );
 
+-- Arrange terminal variants inside savepoints, but emit TAP after rollback so
+-- pgTAP's transaction-local result count and the reported plan remain aligned.
+create function pg_temp.a513_try_repeat(p_review_id uuid)
+returns boolean language plpgsql as $function$
+begin
+  insert into app.sourcing_runs(id,role_id,run_number,source,strategy_version_id,
+    strategy_feedback_review_id,role_brain_version_id,company_brain_version_id,
+    requested_batch_size,status,requested_by_member_id)
+  values(pg_temp.a513_id(806),pg_temp.a513_id(30),2,'crust_search',
+    pg_temp.a513_id(51),p_review_id,pg_temp.a513_id(41),pg_temp.a513_id(43),
+    100,'queued',pg_temp.a513_id(10));
+  return true;
+exception when others then return false;
+end
+$function$;
+savepoint terminal_cancelled;
+reset role;
+set local session_replication_role=replica;
+set local role provena_migrator;
+update app.sourcing_runs set status='cancelled' where id=pg_temp.a513_id(60);
+update app.sourcing_run_completion_revisions set terminal_status='cancelled'
+where id=pg_temp.a513_id(70);
+reset role;
+reset session_replication_role;
+set local role provena_web;
+select (private.load_strategy_feedback_review_workspace(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30)
+)#>>'{workspace,reason}')='ready' as terminal_check_1 \gset
+select (private.request_strategy_feedback_review(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30),
+  pg_temp.a513_id(60),pg_temp.a513_id(70),repeat('9',64),pg_temp.a513_id(51),0,
+  pg_temp.a513_id(800),pg_temp.a513_id(801)
+)->>'outcome')='not_eligible' as terminal_check_2 \gset
+select private.request_strategy_feedback_review(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30),
+  pg_temp.a513_id(60),pg_temp.a513_id(70),repeat('1',64),pg_temp.a513_id(51),0,
+  pg_temp.a513_id(802),pg_temp.a513_id(803)
+) as terminal_review \gset
+select (:'terminal_review'::jsonb->>'outcome')='no_change' as terminal_check_3 \gset
+reset role;
+set local role provena_migrator;
+select private.strategy_feedback_review_basis_is_current(
+  (:'terminal_review'::jsonb->>'reviewId')::uuid) as terminal_check_4 \gset
+select (private.sourcing_feedback_readiness(pg_temp.a513_id(30),pg_temp.a513_id(51))
+  ->>'outcome')='required' as terminal_check_5 \gset
+reset role;
+set local role provena_web;
+select (private.accept_strategy_feedback_review(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30),
+  (:'terminal_review'::jsonb->>'reviewId')::uuid,
+  pg_temp.a513_id(51),pg_temp.a513_id(70),repeat('1',64),0,
+  :'terminal_review'::jsonb->>'proposalChecksum',
+  'Keep the reviewed Strategy after this terminal run.',false,
+  pg_temp.a513_id(804),pg_temp.a513_id(805)
+)->>'outcome')='accepted' as terminal_check_6 \gset
+reset role;
+set local role provena_migrator;
+select (private.sourcing_feedback_readiness(pg_temp.a513_id(30),pg_temp.a513_id(51))
+  ->>'outcome')='accepted' as terminal_check_7 \gset
+select pg_temp.a513_try_repeat((:'terminal_review'::jsonb->>'reviewId')::uuid)
+  as terminal_check_8 \gset
+rollback to savepoint terminal_cancelled;
+select ok(:'terminal_check_1'::boolean,'cancelled history is reviewable');
+select ok(:'terminal_check_2'::boolean,'cancelled history still requires exact counts');
+select ok(:'terminal_check_3'::boolean,'cancelled history can request explicit no-change review');
+select ok(:'terminal_check_4'::boolean,'cancelled review pins a current terminal basis');
+select ok(:'terminal_check_5'::boolean,'cancelled history does not bypass Member acceptance');
+select ok(:'terminal_check_6'::boolean,'cancelled review accepts the exact immutable basis');
+select ok(:'terminal_check_7'::boolean,'cancelled accepted review unlocks repeat readiness');
+select ok(:'terminal_check_8'::boolean,'a new Run accepts the exact review after cancelled history');
+
+savepoint terminal_failed;
+reset role;
+set local session_replication_role=replica;
+set local role provena_migrator;
+update app.sourcing_runs set status='failed' where id=pg_temp.a513_id(60);
+update app.sourcing_run_completion_revisions set terminal_status='failed'
+where id=pg_temp.a513_id(70);
+reset role;
+reset session_replication_role;
+set local role provena_web;
+select (private.load_strategy_feedback_review_workspace(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30)
+)#>>'{workspace,reason}')='ready' as terminal_check_1 \gset
+select (private.request_strategy_feedback_review(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30),
+  pg_temp.a513_id(60),pg_temp.a513_id(70),repeat('9',64),pg_temp.a513_id(51),0,
+  pg_temp.a513_id(800),pg_temp.a513_id(801)
+)->>'outcome')='not_eligible' as terminal_check_2 \gset
+select private.request_strategy_feedback_review(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30),
+  pg_temp.a513_id(60),pg_temp.a513_id(70),repeat('1',64),pg_temp.a513_id(51),0,
+  pg_temp.a513_id(802),pg_temp.a513_id(803)
+) as terminal_review \gset
+select (:'terminal_review'::jsonb->>'outcome')='no_change' as terminal_check_3 \gset
+reset role;
+set local role provena_migrator;
+select private.strategy_feedback_review_basis_is_current(
+  (:'terminal_review'::jsonb->>'reviewId')::uuid) as terminal_check_4 \gset
+select (private.sourcing_feedback_readiness(pg_temp.a513_id(30),pg_temp.a513_id(51))
+  ->>'outcome')='required' as terminal_check_5 \gset
+reset role;
+set local role provena_web;
+select (private.accept_strategy_feedback_review(
+  pg_temp.a513_id(10),pg_temp.a513_id(1),pg_temp.a513_id(30),
+  (:'terminal_review'::jsonb->>'reviewId')::uuid,
+  pg_temp.a513_id(51),pg_temp.a513_id(70),repeat('1',64),0,
+  :'terminal_review'::jsonb->>'proposalChecksum',
+  'Keep the reviewed Strategy after this terminal run.',false,
+  pg_temp.a513_id(804),pg_temp.a513_id(805)
+)->>'outcome')='accepted' as terminal_check_6 \gset
+reset role;
+set local role provena_migrator;
+select (private.sourcing_feedback_readiness(pg_temp.a513_id(30),pg_temp.a513_id(51))
+  ->>'outcome')='accepted' as terminal_check_7 \gset
+select pg_temp.a513_try_repeat((:'terminal_review'::jsonb->>'reviewId')::uuid)
+  as terminal_check_8 \gset
+rollback to savepoint terminal_failed;
+select ok(:'terminal_check_1'::boolean,'failed history is reviewable');
+select ok(:'terminal_check_2'::boolean,'failed history still requires exact counts');
+select ok(:'terminal_check_3'::boolean,'failed history can request explicit no-change review');
+select ok(:'terminal_check_4'::boolean,'failed review pins a current terminal basis');
+select ok(:'terminal_check_5'::boolean,'failed history does not bypass Member acceptance');
+select ok(:'terminal_check_6'::boolean,'failed review accepts the exact immutable basis');
+select ok(:'terminal_check_7'::boolean,'failed accepted review unlocks repeat readiness');
+select ok(:'terminal_check_8'::boolean,'a new Run accepts the exact review after failed history');
+
 -- Zero eligible feedback is a durable explicit no-change without AI work.
 -- The current approved basis may be newer than the immutable preceding Run.
 savepoint refreshed_brain;
