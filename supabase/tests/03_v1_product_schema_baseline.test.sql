@@ -64,6 +64,7 @@ values
   ('local_outreach_acceptance_database_identity'),
   ('local_outreach_acceptance_effects'),
   ('local_outreach_acceptance_recipients'),
+  ('local_outreach_acceptance_reconciliations'),
   ('local_outreach_acceptance_runs'),
   ('mailbox_send_ledger'),
   ('members'),
