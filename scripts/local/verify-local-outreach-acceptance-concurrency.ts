@@ -261,16 +261,20 @@ async function cleanup(owner: Client, ids: Fixture): Promise<void> {
     await owner.query("set local session_replication_role=replica");
     await owner.query("set local role provena_migrator");
     await owner.query(
-      "delete from app.local_outreach_acceptance_effects where run_id=$1::uuid",
-      [ids.runId],
+      "delete from app.local_outreach_acceptance_reconciliations where run_id in(select id from app.local_outreach_acceptance_runs where role_id=$1::uuid)",
+      [ids.roleId],
     );
     await owner.query(
-      "delete from app.local_outreach_acceptance_recipients where run_id=$1::uuid",
-      [ids.runId],
+      "delete from app.local_outreach_acceptance_effects where run_id in(select id from app.local_outreach_acceptance_runs where role_id=$1::uuid)",
+      [ids.roleId],
     );
     await owner.query(
-      "delete from app.local_outreach_acceptance_runs where id=$1::uuid",
-      [ids.runId],
+      "delete from app.local_outreach_acceptance_recipients where run_id in(select id from app.local_outreach_acceptance_runs where role_id=$1::uuid)",
+      [ids.roleId],
+    );
+    await owner.query(
+      "delete from app.local_outreach_acceptance_runs where role_id=$1::uuid",
+      [ids.roleId],
     );
     await owner.query(
       "delete from app.candidate_state_events where candidacy_id in(select id from app.candidacies where role_id=$1::uuid)",
@@ -491,6 +495,175 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
     assert.deepEqual(
       created.map((result) => result.rows[0]?.result.outcome).sort(),
       ["created", "replayed"],
+      failureMessage,
+    );
+    const reserveQuery = `select private.reserve_local_outreach_acceptance_effect(
+      $1::text,$2::uuid,'instantly_order','instantly_domain_order',$3::text,
+      $4::text,null::uuid,null::uuid,null::text,0,$5::uuid,0
+    ) as result`;
+    const firstEffectParameters = [
+      databaseIdentity,
+      ids.runId,
+      `v1|instantly_domain_order|${randomUUID()}`,
+      "d".repeat(64),
+      randomUUID(),
+    ];
+    const secondEffectParameters = [
+      databaseIdentity,
+      ids.runId,
+      `v1|instantly_domain_order|${randomUUID()}`,
+      "e".repeat(64),
+      randomUUID(),
+    ];
+    await first.query("begin");
+    const firstReservation = await first.query<{ readonly result: RunResult }>(
+      reserveQuery,
+      firstEffectParameters,
+    );
+    assert.equal(
+      firstReservation.rows[0]?.result.outcome,
+      "reserved",
+      failureMessage,
+    );
+    const blockedSecondReservation = second.query<{
+      readonly result: RunResult;
+    }>(reserveQuery, secondEffectParameters);
+    pending.add(blockedSecondReservation);
+    await requireBlockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+    const secondReservation = await blockedSecondReservation;
+    pending.delete(blockedSecondReservation);
+    assert.equal(
+      secondReservation.rows[0]?.result.outcome,
+      "refused",
+      failureMessage,
+    );
+
+    const reverseRunId = randomUUID();
+    const reverseParameters = [...parameters];
+    reverseParameters[1] = reverseRunId;
+    const reverseCreated = await first.query<{ readonly result: RunResult }>(
+      createQuery,
+      reverseParameters,
+    );
+    assert.equal(
+      reverseCreated.rows[0]?.result.outcome,
+      "created",
+      failureMessage,
+    );
+    const reverseFirstEffect = [
+      databaseIdentity,
+      reverseRunId,
+      `v1|instantly_domain_order|${randomUUID()}`,
+      "f".repeat(64),
+      randomUUID(),
+    ];
+    const reverseSecondEffect = [
+      databaseIdentity,
+      reverseRunId,
+      `v1|instantly_domain_order|${randomUUID()}`,
+      "1".repeat(64),
+      randomUUID(),
+    ];
+    await second.query("begin");
+    const reverseWinner = await second.query<{ readonly result: RunResult }>(
+      reserveQuery,
+      reverseSecondEffect,
+    );
+    assert.equal(
+      reverseWinner.rows[0]?.result.outcome,
+      "reserved",
+      failureMessage,
+    );
+    const blockedFirstReservation = first.query<{ readonly result: RunResult }>(
+      reserveQuery,
+      reverseFirstEffect,
+    );
+    pending.add(blockedFirstReservation);
+    await requireBlockedBy(owner, firstPid, secondPid);
+    await second.query("commit");
+    const reverseLoser = await blockedFirstReservation;
+    pending.delete(blockedFirstReservation);
+    assert.equal(
+      reverseLoser.rows[0]?.result.outcome,
+      "refused",
+      failureMessage,
+    );
+    const boundedEffects = await owner.query<{
+      readonly effects: number;
+      readonly orders: number;
+    }>(
+      `select (select pg_catalog.count(*)::integer from app.local_outreach_acceptance_effects
+        where run_id=$1::uuid) as effects,(select reserved_orders from app.local_outreach_acceptance_runs
+        where id=$1::uuid) as orders`,
+      [reverseRunId],
+    );
+    assert.deepEqual(
+      boundedEffects.rows[0],
+      { effects: 1, orders: 1 },
+      failureMessage,
+    );
+    await first.query(
+      `update app.local_outreach_acceptance_runs
+         set status='halted',halted_at=now(),halt_code='provider_outcome_ambiguous'
+       where id=any($1::uuid[])`,
+      [[ids.runId, reverseRunId]],
+    );
+    await first.query(
+      `update app.local_outreach_acceptance_effects
+         set state='ambiguous',possible_effect_at=now(),settled_at=now(),
+           resolution_code='provider_outcome_ambiguous',actual_credited_liability=0
+       where run_id=any($1::uuid[])`,
+      [[ids.runId, reverseRunId]],
+    );
+    const reconciliationId = randomUUID();
+    const reconcileQuery = `select private.reconcile_local_outreach_acceptance_effect(
+      $1::text,$2::uuid,
+      (select id from app.local_outreach_acceptance_effects where run_id=$2::uuid),
+      $3::uuid,$4::uuid,'unknown',$5::text,0::numeric
+    ) as outcome`;
+    const firstReconciliationParameters = [
+      databaseIdentity,
+      ids.runId,
+      reconciliationId,
+      firstEffectParameters[4],
+      "first_run_observation",
+    ];
+    const secondReconciliationParameters = [
+      databaseIdentity,
+      reverseRunId,
+      reconciliationId,
+      reverseSecondEffect[4],
+      "second_run_observation",
+    ];
+    await first.query("begin");
+    const firstReconciliation = await first.query<{
+      readonly outcome: string;
+    }>(reconcileQuery, firstReconciliationParameters);
+    assert.equal(
+      firstReconciliation.rows[0]?.outcome,
+      "reconciled",
+      failureMessage,
+    );
+    const blockedCrossRunReconciliation = second.query<{
+      readonly outcome: string;
+    }>(reconcileQuery, secondReconciliationParameters);
+    pending.add(blockedCrossRunReconciliation);
+    await requireBlockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+    const conflictingReconciliation = await blockedCrossRunReconciliation;
+    pending.delete(blockedCrossRunReconciliation);
+    assert.equal(
+      conflictingReconciliation.rows[0]?.outcome,
+      "conflict",
+      failureMessage,
+    );
+    const replayedReconciliation = await first.query<{
+      readonly outcome: string;
+    }>(reconcileQuery, firstReconciliationParameters);
+    assert.equal(
+      replayedReconciliation.rows[0]?.outcome,
+      "replayed",
       failureMessage,
     );
     const expiryRunId = randomUUID();

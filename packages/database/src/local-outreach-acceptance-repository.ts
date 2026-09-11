@@ -1,5 +1,5 @@
 /**
- * Operator-only phase-1 adapter for the inert local acceptance ledger.
+ * Operator-only adapter for the provider-inert local acceptance ledger.
  * The migration grants none of these SQL functions to a runtime role. This
  * adapter is intentionally not composed into Database, web, or workflows.
  */
@@ -15,8 +15,17 @@ export type LocalOutreachAcceptanceCapability =
   | "instantly_order"
   | "recipient_release";
 
+/** Canonical non-negative decimal: no exponent, leading zero, or trailing fractional zero. */
+export type LocalOutreachAcceptanceCreditDecimal = string;
+
 export type LocalOutreachAcceptanceRecipient = Readonly<{
   ordinal: 1 | 2 | 3;
+  candidacyId: string;
+  personId: string;
+  testRecipientHash: string;
+}>;
+
+export type LocalOutreachAcceptanceEffectSubject = Readonly<{
   candidacyId: string;
   personId: string;
   testRecipientHash: string;
@@ -64,20 +73,53 @@ export type ReserveLocalOutreachAcceptanceEffectInput = Readonly<{
   databaseIdentity: string;
   runId: string;
   capability: LocalOutreachAcceptanceCapability;
+  operation:
+    | "email_send_liability"
+    | "enrich_personal_email"
+    | "instantly_campaign_activate"
+    | "instantly_campaign_configure_day"
+    | "instantly_campaign_create"
+    | "instantly_campaign_pause"
+    | "instantly_campaign_update"
+    | "instantly_domain_order"
+    | "instantly_leads_add";
   idempotencyKey: string;
   requestHash: string;
-  candidacyId: string | null;
-  personId: string | null;
-  testRecipientHash: string | null;
+  subject: LocalOutreachAcceptanceEffectSubject | null;
   reservedCreditedLiability: bigint;
   reservedSendLiability: number;
   claimToken: string;
 }>;
 
-export type LocalOutreachAcceptanceReservationResult = Readonly<{
-  schemaVersion: 1;
-  outcome: "refused";
-}>;
+export type LocalOutreachAcceptanceReservationResult =
+  | Readonly<{
+      schemaVersion: 1;
+      outcome: "reserved";
+      effectId: string;
+    }>
+  | Readonly<{
+      schemaVersion: 1;
+      outcome: "replayed";
+      effectId: string;
+      state: "ambiguous" | "calling" | "failed" | "reserved" | "succeeded";
+    }>
+  | Readonly<{ schemaVersion: 1; outcome: "refused"; reason: string }>;
+
+export type LocalOutreachAcceptanceSettlementResult =
+  | Readonly<{ outcome: "refused" }>
+  | Readonly<{
+      creditOverage: "none";
+      actualCreditedLiability: LocalOutreachAcceptanceCreditDecimal;
+      outcome: "replayed" | "settled";
+      runState: "active";
+    }>
+  | Readonly<{
+      creditOverage: "cumulative" | "none" | "per_effect" | "unknown";
+      actualCreditedLiability: LocalOutreachAcceptanceCreditDecimal | null;
+      haltCode: string;
+      outcome: "replayed" | "settled";
+      runState: "halted";
+    }>;
 
 export type LocalOutreachAcceptanceRepository = Readonly<{
   configureDatabase(
@@ -96,18 +138,21 @@ export type LocalOutreachAcceptanceRepository = Readonly<{
       sendingInboxId: string;
     }>,
   ): Promise<"refused">;
-  reserveEffect(
+  reserve(
     input: ReserveLocalOutreachAcceptanceEffectInput,
   ): Promise<LocalOutreachAcceptanceReservationResult>;
-  markEffectCalling(
+  markCallingAfterSafetyRecheck(
     input: Readonly<{
       databaseIdentity: string;
       runId: string;
       effectId: string;
       claimToken: string;
     }>,
-  ): Promise<"refused">;
-  settleEffect(
+  ): Promise<
+    | Readonly<{ outcome: "calling" }>
+    | Readonly<{ outcome: "refused"; reason: string }>
+  >;
+  settleEffectAndHaltOnDispute(
     input: Readonly<{
       databaseIdentity: string;
       runId: string;
@@ -115,9 +160,9 @@ export type LocalOutreachAcceptanceRepository = Readonly<{
       claimToken: string;
       state: "ambiguous" | "failed" | "succeeded";
       resolutionCode: string;
-      actualCreditedLiability: bigint;
+      actualCreditedLiability: LocalOutreachAcceptanceCreditDecimal | null;
     }>,
-  ): Promise<"refused">;
+  ): Promise<LocalOutreachAcceptanceSettlementResult>;
   haltRun(
     input: Readonly<{
       databaseIdentity: string;
@@ -125,6 +170,18 @@ export type LocalOutreachAcceptanceRepository = Readonly<{
       haltCode: string;
     }>,
   ): Promise<"halted" | "refused" | "replayed">;
+  reconcileEffect(
+    input: Readonly<{
+      databaseIdentity: string;
+      runId: string;
+      effectId: string;
+      reconciliationId: string;
+      claimToken: string;
+      observedState: "failed" | "succeeded" | "unknown";
+      resolutionCode: string;
+      actualCreditedLiability: LocalOutreachAcceptanceCreditDecimal | null;
+    }>,
+  ): Promise<"conflict" | "reconciled" | "refused" | "replayed">;
 }>;
 
 export class LocalOutreachAcceptanceRepositoryError extends Error {
@@ -153,9 +210,38 @@ const capabilities = new Set<LocalOutreachAcceptanceCapability>([
   "instantly_order",
   "recipient_release",
 ]);
+const operations = new Set<
+  ReserveLocalOutreachAcceptanceEffectInput["operation"]
+>([
+  "email_send_liability",
+  "enrich_personal_email",
+  "instantly_campaign_activate",
+  "instantly_campaign_configure_day",
+  "instantly_campaign_create",
+  "instantly_campaign_pause",
+  "instantly_campaign_update",
+  "instantly_domain_order",
+  "instantly_leads_add",
+]);
+const operationCapabilities: Readonly<
+  Record<
+    ReserveLocalOutreachAcceptanceEffectInput["operation"],
+    LocalOutreachAcceptanceCapability
+  >
+> = Object.freeze({
+  email_send_liability: "email_send",
+  enrich_personal_email: "contact_enrichment",
+  instantly_campaign_activate: "campaign_mutation",
+  instantly_campaign_configure_day: "campaign_mutation",
+  instantly_campaign_create: "campaign_mutation",
+  instantly_campaign_pause: "campaign_mutation",
+  instantly_campaign_update: "campaign_mutation",
+  instantly_domain_order: "instantly_order",
+  instantly_leads_add: "recipient_release",
+});
 const zeroBigInt = BigInt(0);
+const twoBigInt = BigInt(2);
 const sixBigInt = BigInt(6);
-const maximumObservedCreditLiability = BigInt(1_000_000_000);
 
 function uuid(value: unknown): value is string {
   return typeof value === "string" && uuidPattern.test(value);
@@ -163,6 +249,19 @@ function uuid(value: unknown): value is string {
 
 function databaseIdentity(value: unknown): value is string {
   return typeof value === "string" && identityPattern.test(value);
+}
+
+function creditDecimal(
+  value: unknown,
+): value is LocalOutreachAcceptanceCreditDecimal {
+  if (typeof value !== "string") return false;
+  const match = /^(0|[1-9][0-9]{0,9})(?:\.([0-9]{0,8}[1-9]))?$/u.exec(value);
+  if (match === null || match[1] === undefined) return false;
+  const whole = BigInt(match[1]);
+  return (
+    whole < BigInt(1_000_000_000) ||
+    (whole === BigInt(1_000_000_000) && match[2] === undefined)
+  );
 }
 
 function boundedInteger(value: unknown, maximum: number): value is number {
@@ -250,11 +349,120 @@ function reservationResult(
   if (!exactObject(result) || result.schemaVersion !== 1)
     throw new LocalOutreachAcceptanceRepositoryError("invalid_result");
   if (
-    result.outcome !== "refused" ||
-    Object.keys(result).sort().join("|") !== "outcome|schemaVersion"
+    result.outcome === "reserved" &&
+    uuid(result.effectId) &&
+    Object.keys(result).sort().join("|") === "effectId|outcome|schemaVersion"
+  )
+    return Object.freeze({
+      schemaVersion: 1,
+      outcome: "reserved",
+      effectId: result.effectId,
+    });
+  if (
+    result.outcome === "replayed" &&
+    uuid(result.effectId) &&
+    ["ambiguous", "calling", "failed", "reserved", "succeeded"].includes(
+      String(result.state),
+    ) &&
+    Object.keys(result).sort().join("|") ===
+      "effectId|outcome|schemaVersion|state"
+  )
+    return Object.freeze({
+      schemaVersion: 1,
+      outcome: "replayed",
+      effectId: result.effectId,
+      state: result.state as
+        "ambiguous" | "calling" | "failed" | "reserved" | "succeeded",
+    });
+  if (
+    result.outcome === "refused" &&
+    typeof result.reason === "string" &&
+    codePattern.test(result.reason) &&
+    Object.keys(result).sort().join("|") === "outcome|reason|schemaVersion"
+  )
+    return Object.freeze({
+      schemaVersion: 1,
+      outcome: "refused",
+      reason: result.reason,
+    });
+  throw new LocalOutreachAcceptanceRepositoryError("invalid_result");
+}
+
+function objectOutcome(value: unknown): Record<string, unknown> {
+  const result = singleValue(value);
+  if (!exactObject(result))
+    throw new LocalOutreachAcceptanceRepositoryError("invalid_result");
+  return result;
+}
+
+function callingResult(
+  value: unknown,
+): { outcome: "calling" } | { outcome: "refused"; reason: string } {
+  const result = objectOutcome(value);
+  if (result.schemaVersion !== 1)
+    throw new LocalOutreachAcceptanceRepositoryError("invalid_result");
+  if (
+    result.outcome === "calling" &&
+    Object.keys(result).sort().join("|") === "outcome|schemaVersion"
+  )
+    return Object.freeze({ outcome: "calling" });
+  if (
+    result.outcome === "refused" &&
+    typeof result.reason === "string" &&
+    codePattern.test(result.reason) &&
+    Object.keys(result).sort().join("|") === "outcome|reason|schemaVersion"
+  )
+    return Object.freeze({ outcome: "refused", reason: result.reason });
+  throw new LocalOutreachAcceptanceRepositoryError("invalid_result");
+}
+
+function settlementResult(
+  value: unknown,
+): LocalOutreachAcceptanceSettlementResult {
+  const result = objectOutcome(value);
+  if (
+    result.outcome === "refused" &&
+    Object.keys(result).join("|") === "outcome"
+  )
+    return { outcome: "refused" };
+  if (
+    !["replayed", "settled"].includes(String(result.outcome)) ||
+    !["active", "halted"].includes(String(result.runState)) ||
+    !["none", "per_effect", "cumulative", "unknown"].includes(
+      String(result.creditOverage),
+    ) ||
+    !(
+      result.actualCreditedLiability === null ||
+      creditDecimal(result.actualCreditedLiability)
+    )
   )
     throw new LocalOutreachAcceptanceRepositoryError("invalid_result");
-  return Object.freeze({ schemaVersion: 1, outcome: "refused" });
+  if (
+    result.runState === "active" &&
+    result.creditOverage === "none" &&
+    creditDecimal(result.actualCreditedLiability) &&
+    result.haltCode === undefined
+  )
+    return Object.freeze({
+      outcome: result.outcome as "replayed" | "settled",
+      runState: "active",
+      creditOverage: "none",
+      actualCreditedLiability: result.actualCreditedLiability,
+    });
+  if (
+    result.runState === "halted" &&
+    typeof result.haltCode === "string" &&
+    codePattern.test(result.haltCode)
+  )
+    return Object.freeze({
+      outcome: result.outcome as "replayed" | "settled",
+      runState: "halted",
+      creditOverage: result.creditOverage as
+        "none" | "per_effect" | "cumulative" | "unknown",
+      actualCreditedLiability: result.actualCreditedLiability,
+      haltCode: result.haltCode,
+    });
+  throw new LocalOutreachAcceptanceRepositoryError("invalid_result");
 }
 
 function validCreate(input: CreateLocalOutreachAcceptanceRunInput): boolean {
@@ -429,12 +637,7 @@ export function createLocalOutreachAcceptanceRepository(
         ["refused"],
       );
     },
-    async reserveEffect(input) {
-      const recipientFields = [
-        input.candidacyId,
-        input.personId,
-        input.testRecipientHash,
-      ];
+    async reserve(input) {
       const recipientBound =
         input.capability === "contact_enrichment" ||
         input.capability === "email_send" ||
@@ -443,24 +646,30 @@ export function createLocalOutreachAcceptanceRepository(
         !databaseIdentity(input.databaseIdentity) ||
         !uuid(input.runId) ||
         !capabilities.has(input.capability) ||
+        !operations.has(input.operation) ||
+        operationCapabilities[input.operation] !== input.capability ||
         !idempotencyPattern.test(input.idempotencyKey) ||
+        input.idempotencyKey.split("|")[1] !== input.operation ||
         !hashPattern.test(input.requestHash) ||
         !uuid(input.claimToken) ||
         input.reservedCreditedLiability < zeroBigInt ||
-        input.reservedCreditedLiability > sixBigInt ||
+        input.reservedCreditedLiability >
+          (input.capability === "contact_enrichment" ? twoBigInt : sixBigInt) ||
         !boundedInteger(input.reservedSendLiability, 3) ||
         (input.capability === "email_send" &&
           input.reservedSendLiability === 0) ||
         (input.capability !== "email_send" &&
           input.reservedSendLiability !== 0) ||
         (recipientBound &&
-          (!uuid(input.candidacyId) ||
-            !uuid(input.personId) ||
-            typeof input.testRecipientHash !== "string" ||
-            !recipientDigestPattern.test(input.testRecipientHash))) ||
-        (!recipientBound && recipientFields.some((field) => field !== null)) ||
+          (input.subject === null ||
+            !uuid(input.subject.candidacyId) ||
+            !uuid(input.subject.personId) ||
+            !recipientDigestPattern.test(input.subject.testRecipientHash))) ||
+        (!recipientBound && input.subject !== null) ||
         (input.capability !== "contact_enrichment" &&
-          input.reservedCreditedLiability !== zeroBigInt)
+          input.reservedCreditedLiability !== zeroBigInt) ||
+        (input.capability === "contact_enrichment" &&
+          input.reservedCreditedLiability === zeroBigInt)
       )
         throw new LocalOutreachAcceptanceRepositoryError("invalid_input");
       return reservationResult(
@@ -468,15 +677,15 @@ export function createLocalOutreachAcceptanceRepository(
           execute,
           () => execute`select private.reserve_local_outreach_acceptance_effect(
           ${input.databaseIdentity}::text,${input.runId}::uuid,${input.capability}::text,
-          ${input.idempotencyKey}::text,${input.requestHash}::text,${input.candidacyId}::uuid,
-          ${input.personId}::uuid,${input.testRecipientHash}::text,
+          ${input.operation}::text,${input.idempotencyKey}::text,${input.requestHash}::text,${input.subject?.candidacyId ?? null}::uuid,
+          ${input.subject?.personId ?? null}::uuid,${input.subject?.testRecipientHash ?? null}::text,
           ${input.reservedCreditedLiability}::bigint,${input.claimToken}::uuid,
           ${input.reservedSendLiability}::integer
         ) as value`,
         ),
       );
     },
-    async markEffectCalling(input) {
+    async markCallingAfterSafetyRecheck(input) {
       if (
         !databaseIdentity(input.databaseIdentity) ||
         !uuid(input.runId) ||
@@ -484,17 +693,16 @@ export function createLocalOutreachAcceptanceRepository(
         !uuid(input.claimToken)
       )
         throw new LocalOutreachAcceptanceRepositoryError("invalid_input");
-      return textOutcome(
+      return callingResult(
         await query(
           execute,
           () => execute`select private.mark_local_outreach_acceptance_effect_calling(
           ${input.databaseIdentity}::text,${input.runId}::uuid,${input.effectId}::uuid,${input.claimToken}::uuid
         ) as value`,
         ),
-        ["refused"],
       );
     },
-    async settleEffect(input) {
+    async settleEffectAndHaltOnDispute(input) {
       if (
         !databaseIdentity(input.databaseIdentity) ||
         !uuid(input.runId) ||
@@ -502,20 +710,23 @@ export function createLocalOutreachAcceptanceRepository(
         !uuid(input.claimToken) ||
         !["ambiguous", "failed", "succeeded"].includes(input.state) ||
         !codePattern.test(input.resolutionCode) ||
-        input.actualCreditedLiability < zeroBigInt ||
-        input.actualCreditedLiability > maximumObservedCreditLiability
+        (input.state === "succeeded" &&
+          input.actualCreditedLiability === null) ||
+        !(
+          input.actualCreditedLiability === null ||
+          creditDecimal(input.actualCreditedLiability)
+        )
       )
         throw new LocalOutreachAcceptanceRepositoryError("invalid_input");
-      return textOutcome(
+      return settlementResult(
         await query(
           execute,
           () => execute`select private.settle_local_outreach_acceptance_effect(
           ${input.databaseIdentity}::text,${input.runId}::uuid,${input.effectId}::uuid,
           ${input.claimToken}::uuid,${input.state}::text,${input.resolutionCode}::text,
-          ${input.actualCreditedLiability}::bigint
+          ${input.actualCreditedLiability}::numeric
         ) as value`,
         ),
-        ["refused"],
       );
     },
     async haltRun(input) {
@@ -533,6 +744,35 @@ export function createLocalOutreachAcceptanceRepository(
         ) as value`,
         ),
         ["halted", "refused", "replayed"],
+      );
+    },
+    async reconcileEffect(input) {
+      if (
+        !databaseIdentity(input.databaseIdentity) ||
+        !uuid(input.runId) ||
+        !uuid(input.effectId) ||
+        !uuid(input.reconciliationId) ||
+        !uuid(input.claimToken) ||
+        !["failed", "succeeded", "unknown"].includes(input.observedState) ||
+        !codePattern.test(input.resolutionCode) ||
+        (input.observedState === "succeeded" &&
+          input.actualCreditedLiability === null) ||
+        !(
+          input.actualCreditedLiability === null ||
+          creditDecimal(input.actualCreditedLiability)
+        )
+      )
+        throw new LocalOutreachAcceptanceRepositoryError("invalid_input");
+      return textOutcome(
+        await query(
+          execute,
+          () => execute`select private.reconcile_local_outreach_acceptance_effect(
+        ${input.databaseIdentity}::text,${input.runId}::uuid,${input.effectId}::uuid,
+        ${input.reconciliationId}::uuid,${input.claimToken}::uuid,${input.observedState}::text,
+        ${input.resolutionCode}::text,${input.actualCreditedLiability}::numeric
+      ) as value`,
+        ),
+        ["conflict", "reconciled", "refused", "replayed"],
       );
     },
   });
