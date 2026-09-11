@@ -243,25 +243,20 @@ begin
   end if;
   precision_value:=p_date->>'precision';
   text_value:=p_date->>'value';
+  -- ISO text casts are DateStyle-independent; an impossible day raises and
+  -- has no bounds.
   if precision_value='year' and text_value~'^[1-9][0-9]{3}$' then
-    earliest:=pg_catalog.make_date(text_value::integer,1,1);
-    latest:=pg_catalog.make_date(text_value::integer,12,31);
+    earliest:=(text_value||'-01-01')::date;
+    latest:=(text_value||'-12-31')::date;
   elsif precision_value='month'
     and text_value~'^[1-9][0-9]{3}-(0[1-9]|1[0-2])$' then
-    first_day:=pg_catalog.make_date(
-      pg_catalog.left(text_value,4)::integer,
-      pg_catalog.substr(text_value,6,2)::integer,1
-    );
+    first_day:=(text_value||'-01')::date;
     earliest:=first_day;
     latest:=(first_day+interval '1 month'-interval '1 day')::date;
   elsif precision_value='day'
     and text_value~'^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$' then
     begin
-      earliest:=pg_catalog.make_date(
-        pg_catalog.left(text_value,4)::integer,
-        pg_catalog.substr(text_value,6,2)::integer,
-        pg_catalog.substr(text_value,9,2)::integer
-      );
+      earliest:=text_value::date;
     exception when others then
       return;
     end;
