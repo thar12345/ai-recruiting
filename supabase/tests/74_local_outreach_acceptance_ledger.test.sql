@@ -1,4 +1,4 @@
--- Operator-only phase-1 acceptance ledger. Synthetic data; no provider call.
+-- Operator-only acceptance ledger. Synthetic data; no provider call.
 begin;
 select no_plan();
 grant provena_worker,provena_web to postgres with inherit false,set true;
@@ -7,17 +7,19 @@ create function pg_temp.la(n integer) returns uuid language sql immutable as $fn
   select ('74000000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
 $fn$;
 
-select ok(exists(select 1 from app.schema_revisions where revision='20260909190000'
+select ok(exists(select 1 from app.schema_revisions where revision='20260910120000'
   and minimum_runtime_revision='20260908022000'),'the additive ledger records the current compatibility floor');
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_class where oid in(
   'app.local_outreach_acceptance_database_identity'::regclass,
   'app.local_outreach_acceptance_runs'::regclass,
   'app.local_outreach_acceptance_recipients'::regclass,
-  'app.local_outreach_acceptance_effects'::regclass) and relrowsecurity),4,
+  'app.local_outreach_acceptance_effects'::regclass,
+  'app.local_outreach_acceptance_reconciliations'::regclass) and relrowsecurity),5,
   'all local acceptance relations are default-deny RLS tables');
 select ok(not exists(select 1 from pg_catalog.unnest(array[
   'app.local_outreach_acceptance_database_identity','app.local_outreach_acceptance_runs',
-  'app.local_outreach_acceptance_recipients','app.local_outreach_acceptance_effects']) target(name)
+  'app.local_outreach_acceptance_recipients','app.local_outreach_acceptance_effects',
+  'app.local_outreach_acceptance_reconciliations']) target(name)
   cross join pg_catalog.unnest(array['public','anon','authenticated','service_role','provena_web','provena_worker']) caller(name)
   where pg_catalog.has_table_privilege(caller.name,target.name,'SELECT')
     or pg_catalog.has_table_privilege(caller.name,target.name,'INSERT')
@@ -25,7 +27,8 @@ select ok(not exists(select 1 from pg_catalog.unnest(array[
   'no runtime identity has raw ledger access');
 select ok(not exists(select 1 from pg_catalog.unnest(array[
   'app.local_outreach_acceptance_database_identity','app.local_outreach_acceptance_runs',
-  'app.local_outreach_acceptance_recipients','app.local_outreach_acceptance_effects']) target(name)
+  'app.local_outreach_acceptance_recipients','app.local_outreach_acceptance_effects',
+  'app.local_outreach_acceptance_reconciliations']) target(name)
   where not pg_catalog.has_table_privilege('provena_backup',target.name,'SELECT')
     or not exists(select 1 from pg_catalog.pg_policy policy
       where policy.polrelid=target.name::regclass and policy.polpermissive and policy.polcmd='r'
@@ -36,13 +39,18 @@ select ok(not exists(select 1 from pg_catalog.unnest(array[
   'configure_local_outreach_acceptance_database(text,text)',
   'create_local_outreach_acceptance_run(text,uuid,uuid,uuid,uuid,uuid,jsonb,text[],integer,integer,bigint,integer,integer,integer,timestamptz,uuid,text,text,timestamptz,uuid,jsonb)',
   'bind_local_outreach_acceptance_inbox(text,uuid,uuid)',
-  'reserve_local_outreach_acceptance_effect(text,uuid,text,text,text,uuid,uuid,text,bigint,uuid,integer)',
+  'reserve_local_outreach_acceptance_effect(text,uuid,text,text,text,text,uuid,uuid,text,bigint,uuid,integer)',
   'mark_local_outreach_acceptance_effect_calling(text,uuid,uuid,uuid)',
-  'settle_local_outreach_acceptance_effect(text,uuid,uuid,uuid,text,text,bigint)',
-  'halt_local_outreach_acceptance_run(text,uuid,text)']) target(signature)
+  'settle_local_outreach_acceptance_effect(text,uuid,uuid,uuid,text,text,numeric)',
+  'halt_local_outreach_acceptance_run(text,uuid,text)',
+  'reconcile_local_outreach_acceptance_effect(text,uuid,uuid,uuid,uuid,text,text,numeric)']) target(signature)
   cross join pg_catalog.unnest(array['public','anon','authenticated','service_role','provena_web','provena_worker']) caller(name)
   where pg_catalog.has_function_privilege(caller.name,'private.'||target.signature,'EXECUTE')),
-  'phase 1 exposes no product or worker execution door');
+  'the ledger exposes no product or worker execution door');
+select ok(pg_catalog.pg_get_functiondef(
+  'private.mark_local_outreach_acceptance_effect_calling(text,uuid,uuid,uuid)'::regprocedure)
+  like '%reason":"operation_not_bound"%',
+  'campaign mutation calls remain closed until the exact B-owned control fence is pinned');
 select is((select pg_catalog.count(*)::integer from information_schema.columns
   where table_schema='app' and table_name like 'local_outreach_acceptance_%'
     and column_name in('email','raw_email','recipient_email')),0,
@@ -141,7 +149,7 @@ select throws_ok($sql$
     'v1|campaign_mutation|------------------------------------',repeat('a',64),
     '74000000-0000-4000-8000-000000000040'
   )
-$sql$,'23514',null,'effect idempotency keys require one canonical UUID segment');
+$sql$,'23502',null,'every effect requires a closed operation identity');
 select is(pg_temp.la_create(pg_temp.la(31),'b',now()-interval '1 second')->>'outcome','refused',
   'expired authority is refused before any row is written');
 select is(private.create_local_outreach_acceptance_run(
@@ -311,23 +319,194 @@ select is(private.create_local_outreach_acceptance_run(
   'scope_not_ready','a no-longer-healthy inbox closes a fresh outreach scope');
 
 select is((private.reserve_local_outreach_acceptance_effect(
-  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(30),'contact_enrichment',
-  'v1|enrich_personal_email|'||pg_temp.la(21),pg_catalog.repeat('a',64),
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'contact_enrichment',
+  'enrich_personal_email','v1|enrich_personal_email|'||pg_temp.la(21),pg_catalog.repeat('a',64),
   (select candidacy_id from la_candidates where ordinal=1),pg_temp.la(21),'hmac-sha256:'||pg_catalog.repeat('1',64),2,pg_temp.la(40),0))->>'outcome',
-  'refused','phase 1 cannot reserve even under the operator owner');
-select is((select pg_catalog.count(*)::integer from app.local_outreach_acceptance_effects),0,
-  'refused phase-1 reservations create no provider liability');
-select is((select reserved_orders+reserved_contact_enrichment_calls+reserved_campaign_mutations+
-  reserved_recipients+reserved_sends from app.local_outreach_acceptance_runs where id=pg_temp.la(30)),0,
-  'all hard counters remain zero while the execution door is intentionally absent');
+  'reserved','the operator can reserve one exact bounded enrichment fence');
+select is((select pg_catalog.count(*)::integer from app.local_outreach_acceptance_effects),1,
+  'reservation persists exactly one provider-liability fence');
+select is((select reserved_contact_enrichment_calls from app.local_outreach_acceptance_runs where id=pg_temp.la(38)),1,
+  'the lifetime enrichment counter advances atomically');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'contact_enrichment',
+  'enrich_personal_email','v1|enrich_personal_email|'||pg_temp.la(21),pg_catalog.repeat('a',64),
+  (select candidacy_id from la_candidates where ordinal=1),pg_temp.la(21),'hmac-sha256:'||pg_catalog.repeat('1',64),2,pg_temp.la(40),0))->>'outcome',
+  'replayed','an exact reservation replay returns its durable fence without advancing counters');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'contact_enrichment',
+  'enrich_personal_email','v1|enrich_personal_email|'||pg_temp.la(21),pg_catalog.repeat('b',64),
+  (select candidacy_id from la_candidates where ordinal=1),pg_temp.la(21),'hmac-sha256:'||pg_catalog.repeat('1',64),2,pg_temp.la(40),0))->>'reason',
+  'idempotency_conflict','same effect identity with a different request is a closed conflict');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'contact_enrichment',
+  'enrich_personal_email','v1|enrich_personal_email|'||pg_temp.la(22),pg_catalog.repeat('c',64),
+  (select candidacy_id from la_candidates where ordinal=1),pg_temp.la(21),'hmac-sha256:'||pg_catalog.repeat('1',64),2,pg_temp.la(41),0))->>'reason',
+  'operation_already_reserved','one subject cannot consume enrichment twice under different UUID suffixes');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'contact_enrichment',
+  'enrich_personal_email','v1|email_send_liability|'||pg_temp.la(24),pg_catalog.repeat('f',64),
+  (select candidacy_id from la_candidates where ordinal=2),pg_temp.la(22),'hmac-sha256:'||pg_catalog.repeat('2',64),2,pg_temp.la(24),0))->>'reason',
+  'invalid_request','the idempotency key operation segment must equal the closed operation identity');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'contact_enrichment',
+  'enrich_personal_email','v1|enrich_personal_email|'||pg_temp.la(25),pg_catalog.repeat('e',64),
+  (select candidacy_id from la_candidates where ordinal=2),pg_temp.la(22),'hmac-sha256:'||pg_catalog.repeat('2',64),3,pg_temp.la(25),0))->>'reason',
+  'invalid_request','one enrichment subject cannot reserve more than two whole credits');
+update app.campaign_memberships set status='pending_enrichment',selected_contact_method_id=null,
+  enrichment_completed_at=null where candidacy_id=(select candidacy_id from la_candidates where ordinal=1);
+select is((private.mark_local_outreach_acceptance_effect_calling(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(38)),pg_temp.la(40)))->>'outcome',
+  'refused','the immediate call door stays closed without the canonical enrichment work and effect fence');
+select is((private.mark_local_outreach_acceptance_effect_calling(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(38)),pg_temp.la(40)))->>'reason',
+  'operation_not_bound','contact enrichment cannot race the feature-owned work item and shared call gate');
+select is((private.settle_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(38)),pg_temp.la(40),
+  'failed','provider_refused_before_dispatch',0.125))->>'outcome','refused',
+  'a pre-dispatch refusal cannot invent actual provider credit evidence');
+update app.local_outreach_acceptance_effects set state='calling',possible_effect_at=now()
+  where run_id=pg_temp.la(38);
+select is((private.settle_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(38)),pg_temp.la(40),
+  'failed','provider_failed_after_dispatch',2.125))->>'creditOverage','per_effect',
+  'fractional credits from a dispatched failure are retained and classified rather than guessed away');
+select is((private.settle_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(38)),pg_temp.la(40),
+  'failed','provider_failed_after_dispatch',2.125))->>'actualCreditedLiability','2.125',
+  'exact terminal replay exposes the canonical decimal evidence');
+select is((select status from app.local_outreach_acceptance_runs where id=pg_temp.la(38)),'halted',
+  'an actual-credit overage atomically halts the whole run');
+select is((select actual_contact_enrichment_credited_liability from app.local_outreach_acceptance_runs where id=pg_temp.la(38)),2.125::numeric,
+  'actual credits remain durable evidence even when they exceed the reservation');
+update app.campaign_memberships set status='pending_enrichment',selected_contact_method_id=null,
+  enrichment_completed_at=null where campaign_id=pg_temp.la(14);
+select is(private.create_local_outreach_acceptance_run(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),pg_temp.la(10),pg_temp.la(11),pg_temp.la(14),null,
+  pg_temp.la_recipients(),array['contact_enrichment'],0,3,6,0,0,0,
+  now()+interval '10 minutes',pg_temp.la(2),'contact_enrichment',null,now(),null,null)->>'outcome',
+  'created','a second CE scope can retain unknown dispatched credit evidence');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),'contact_enrichment',
+  'enrich_personal_email','v1|enrich_personal_email|'||pg_temp.la(22),pg_catalog.repeat('2',64),
+  (select candidacy_id from la_candidates where ordinal=2),pg_temp.la(22),'hmac-sha256:'||pg_catalog.repeat('2',64),2,pg_temp.la(53),0))->>'outcome',
+  'reserved','unknown evidence starts from an exact reserved CE fence');
+update app.local_outreach_acceptance_effects set state='calling',possible_effect_at=now()
+  where run_id=pg_temp.la(52);
+select is((private.settle_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(52)),pg_temp.la(53),
+  'ambiguous','provider_credit_unknown',null))->>'creditOverage','unknown',
+  'unknown actual credit evidence is explicit rather than coerced to zero');
+select is((select halt_code from app.local_outreach_acceptance_runs where id=pg_temp.la(52)),
+  'credit_evidence_unknown','unknown actual credit evidence durably halts the run as a dispute');
+select is(private.reconcile_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(52)),pg_temp.la(54),pg_temp.la(53),
+  'unknown','provider_credit_unknown',null),'reconciled',
+  'operator reconciliation retains an explicitly unknown credit observation');
+select is(private.reconcile_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(52)),pg_temp.la(54),pg_temp.la(53),
+  'unknown','provider_credit_unknown',null),'replayed',
+  'an exact unknown reconciliation replays');
+select is(private.reconcile_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(52)),pg_temp.la(54),pg_temp.la(53),
+  'unknown','provider_credit_unknown',0.125),'conflict',
+  'known fractional evidence conflicts with an earlier unknown observation');
+select is(private.reconcile_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(52)),pg_temp.la(55),pg_temp.la(53),
+  'succeeded','provider_succeeded',null),'refused',
+  'a known successful outcome cannot omit actual credit evidence');
+select is(private.reconcile_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(52),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(52)),pg_temp.la(56),pg_temp.la(53),
+  'unknown','provider_credit_unknown',0.1234567891),'refused',
+  'credit evidence beyond the durable decimal scale is refused instead of rounded');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),'recipient_release','instantly_leads_add',
+  'v1|instantly_leads_add|'||pg_temp.la(81),pg_catalog.repeat('4',64),
+  (select candidacy_id from la_candidates where ordinal=2),pg_temp.la(22),'hmac-sha256:'||pg_catalog.repeat('2',64),0,pg_temp.la(82),0))->>'outcome',
+  'reserved','one exact recipient release can reserve its subject');
+select is((private.mark_local_outreach_acceptance_effect_calling(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(34)
+    and operation='instantly_leads_add'),pg_temp.la(82)))->>'reason','operation_not_bound',
+  'recipient release cannot call before exact release-batch capacity and physical obligations are pinned');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),'recipient_release','instantly_leads_add',
+  'v1|instantly_leads_add|'||pg_temp.la(83),pg_catalog.repeat('5',64),
+  (select candidacy_id from la_candidates where ordinal=2),pg_temp.la(22),'hmac-sha256:'||pg_catalog.repeat('2',64),0,pg_temp.la(84),0))->>'reason',
+  'operation_already_reserved','one subject cannot be released twice under different UUID suffixes');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),'email_send','email_send_liability',
+  'v1|email_send_liability|'||pg_temp.la(85),pg_catalog.repeat('6',64),
+  (select candidacy_id from la_candidates where ordinal=2),pg_temp.la(22),'hmac-sha256:'||pg_catalog.repeat('2',64),0,pg_temp.la(86),1))->>'reason',
+  'bound_exhausted','send liability cannot precede a successful durable release for the exact subject');
+insert into app.local_outreach_acceptance_effects(id,run_id,capability,operation,idempotency_key,request_hash,
+  candidacy_id,person_id,test_recipient_hash,reserved_credited_liability,reserved_send_liability,
+  actual_credited_liability,state,claim_token,resolution_code,possible_effect_at,settled_at)
+select pg_temp.la(87),pg_temp.la(34),'recipient_release','instantly_leads_add',
+  'v1|instantly_leads_add|'||pg_temp.la(87),pg_catalog.repeat('7',64),candidacy_id,person_id,
+  'hmac-sha256:'||pg_catalog.repeat('3',64),0,0,0,'succeeded',pg_temp.la(88),'provider_accepted',now(),now()
+from la_candidates where ordinal=3;
+update app.local_outreach_acceptance_recipients set release_effect_id=pg_temp.la(87),released_at=now()
+where run_id=pg_temp.la(34) and person_id=pg_temp.la(23);
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),'email_send','email_send_liability',
+  'v1|email_send_liability|'||pg_temp.la(89),pg_catalog.repeat('8',64),
+  (select candidacy_id from la_candidates where ordinal=3),pg_temp.la(23),'hmac-sha256:'||pg_catalog.repeat('3',64),0,pg_temp.la(90),3))->>'outcome',
+  'reserved','one released subject can reserve at most its full three-message liability once');
+select is((private.mark_local_outreach_acceptance_effect_calling(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(34)
+    and operation='email_send_liability'),pg_temp.la(90)))->>'reason','operation_not_bound',
+  'reserved physical-send liability cannot use the immediate provider-call door');
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),'email_send','email_send_liability',
+  'v1|email_send_liability|'||pg_temp.la(91),pg_catalog.repeat('9',64),
+  (select candidacy_id from la_candidates where ordinal=3),pg_temp.la(23),'hmac-sha256:'||pg_catalog.repeat('3',64),0,pg_temp.la(92),1))->>'reason',
+  'bound_exhausted','a second UUID cannot mint more send liability for the same subject');
+select is((select reserved_recipients from app.local_outreach_acceptance_runs where id=pg_temp.la(34)),2,
+  'the distinct release/send subject union advances the recipient bound exactly once per subject');
+select is((select reserved_sends from app.local_outreach_acceptance_runs where id=pg_temp.la(34)),3,
+  'the lifetime physical-send liability counter retains the exact bounded amount');
 select is(private.halt_local_outreach_acceptance_run(
-  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(30),'operator_stop'),'halted',
-  'the operator may monotonically halt an inert run');
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'operator_stop'),'replayed',
+  'the operator halt door is monotonic after an automatic safety halt');
 select is(private.halt_local_outreach_acceptance_run(
-  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(30),'different_reason'),'replayed',
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(38),'different_reason'),'replayed',
   'halt cannot resume or rewrite its first reason');
-select is((select halt_code from app.local_outreach_acceptance_runs where id=pg_temp.la(30)),
-  'operator_stop','the first halt reason remains durable');
+select is((select halt_code from app.local_outreach_acceptance_runs where id=pg_temp.la(38)),
+  'credit_overage','the first halt reason remains durable');
+
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(41),'instantly_order','instantly_domain_order',
+  'v1|instantly_domain_order|'||pg_temp.la(95),pg_catalog.repeat('b',64),
+  null,null,null,0,pg_temp.la(96),0))->>'outcome','reserved',
+  'the exact signed order ceiling can reserve an operator-only fence');
+select is((private.mark_local_outreach_acceptance_effect_calling(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(41),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(41)
+    and operation='instantly_domain_order'),pg_temp.la(96)))->>'reason','operation_not_bound',
+  'domain order cannot call before its exact durable order intent and provider-effect fence are pinned');
+
+select is((private.reserve_local_outreach_acceptance_effect(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),'campaign_mutation','instantly_campaign_create',
+  'v1|instantly_campaign_create|'||pg_temp.la(93),pg_catalog.repeat('a',64),
+  null,null,null,0,pg_temp.la(94),0))->>'outcome','reserved',
+  'the signed campaign-operation ceiling can reserve an operator-only fence');
+select is((private.mark_local_outreach_acceptance_effect_calling(
+  'sha256:'||pg_catalog.repeat('a',64),pg_temp.la(34),
+  (select id from app.local_outreach_acceptance_effects where run_id=pg_temp.la(34)
+    and operation='instantly_campaign_create'),pg_temp.la(94)))->>'reason','operation_not_bound',
+  'a campaign mutation cannot cross the call edge without the exact B-owned control fence');
 
 select * from finish();
 rollback;

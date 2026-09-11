@@ -5,10 +5,13 @@ export {
   LocalOutreachAcceptanceRepositoryError,
   type CreateLocalOutreachAcceptanceRunInput,
   type LocalOutreachAcceptanceCapability,
+  type LocalOutreachAcceptanceCreditDecimal,
+  type LocalOutreachAcceptanceEffectSubject,
   type LocalOutreachAcceptanceQueryExecutor,
   type LocalOutreachAcceptanceRecipient,
   type LocalOutreachAcceptanceRepository,
   type LocalOutreachAcceptanceReservationResult,
+  type LocalOutreachAcceptanceSettlementResult,
   type LocalOutreachAcceptanceRunResult,
   type ReserveLocalOutreachAcceptanceEffectInput,
 } from "./local-outreach-acceptance-repository.ts";

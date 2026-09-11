@@ -969,7 +969,7 @@ HeyReach and Slack cards remain placeholders until their slices land.
 
 ### What is still inactive
 
-The checked live-local Outreach acceptance primitives are inert safety
+The checked live-local Outreach acceptance primitives are provider-inert safety
 foundations, not a runnable product/provider path. Shared code can parse and
 sign short-lived, exact-scope permits for separate sending-setup,
 contact-enrichment, and outreach-execution phases. PostgreSQL can store an
@@ -981,12 +981,26 @@ authority, when present, is a closed set of zero-or-one ceilings for provider
 create, update, configure-day, activate, and pause operations, with the total
 equal to their sum. Connection and inbox health observations must be
 no more than thirty minutes old, and the eventual effect boundary must still
-recheck immediately. The four ledger tables have no web or worker
-grants, and the bind, reserve, call, and settle functions always refuse. No
-product command consumes a permit, no provider adapter receives authority from
-one, and these primitives cannot order, enrich, mutate a campaign, release a
-recipient, or send email. Activating any effect requires a separate reviewed
-migration and runtime composition.
+recheck immediately. The operator-only ledger can reserve closed operations,
+settle pre-dispatch refusal and retained historical calling evidence, halt on
+disputed or over-budget outcomes, and append reconciliation evidence.
+Reserved CE liability is a conservative whole-credit ceiling; exact actual
+provider credit evidence is a bounded canonical decimal or explicit unknown.
+Failed and ambiguous dispatched effects retain that evidence, and unknown or
+over-budget credit evidence durably halts the run.
+Mark-calling refuses every operation until a later integration pins its
+canonical feature-owned work item, generation, attempt, provider-effect fence,
+and shared call gate. Its lifetime counters enforce per-operation
+and aggregate bounds, one enrichment and release per subject, release-linked
+send liability, three sends per subject, and three distinct recipient subjects.
+The five exported ledger tables and every effect function have no web or worker
+grants; inbox binding still refuses. No product command consumes a permit, no
+provider adapter receives authority from one, and these primitives cannot
+order, enrich, mutate a campaign, release a recipient, or send email. Any
+provider effect still requires separate reviewed runtime composition and
+explicit authority. A future CE binding must resolve exactly one matching
+acceptance run—never choose one with `LIMIT 1`—or introduce a unique binding
+relation.
 
 Hosted Auth, Member bootstrap, and provider-account activation remain
 environment-owned release decisions. The checked A2 Role Brain, A3 Company

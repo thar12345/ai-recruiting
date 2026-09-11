@@ -2102,17 +2102,36 @@ timestamps, signature, and counters; it never extends a prior run. A pause must
 block new reservations while permitting only settlement or reconciliation of
 already-reserved effects when the execution door is implemented.
 
-This is deliberately phase 1: no product or runtime role has table or function
-access, and inbox binding, reservation, calling and settlement functions always
-refuse. The effect table nevertheless fixes the later reserve-before-effect,
-claim-token, idempotency, terminal/ambiguous and actual-credit-overage shape;
-an actual provider credit amount can exceed the reservation so later settlement
-can retain the evidence and halt instead of losing it. A separate reviewed
-migration must implement those state transitions and add the first exact worker
-grant together. Operator halt is monotonic. Recipient email is never stored,
-only a keyed `hmac-sha256:` digest. All four tables are exported so any operator-created
-run and liability evidence survives restore; normal hosted databases contain no
-row unless an operator explicitly configures this otherwise inert boundary.
+Revision `20260910120000` activates the ledger for operator-driven local
+acceptance without granting any product or runtime identity access. Its
+reserve-before-effect, claim-token, exact replay/conflict, settlement,
+monotonic halt and append-only reconciliation transitions are live database
+operations only; they contain no provider adapter. Reservations enforce the
+permit's lifetime counters, per-operation Campaign ceilings, distinct-recipient
+ceiling, one CE and one release per subject, and one release-linked send
+liability of at most three messages per subject. The call edge remains closed
+for every operation because the permit does not pin each capability's canonical
+feature-owned work item, generation, attempt, provider-effect fence, and shared
+call gate. Domain order cannot distinguish first dispatch from an uncertain
+order; Campaign mutation lacks the ordered provider-control fence; leads-add can
+trigger sends while release reserves no physical-send capacity; and a local CE
+call could race the canonical enrichment worker. Physical-send liability is a
+budget for later asynchronous admission rather than an immediate provider
+effect. A later schema/application slice must add exact feature-owned binding
+and post-lock production rechecks before selectively opening any operation.
+Non-CE settlements must report exact zero credits. Reserved CE liability stays
+a conservative whole-credit ceiling, while exact actual provider credit is a
+bounded decimal or explicit unknown. Dispatched failed and ambiguous effects
+retain nonzero or unknown credit evidence; unknown has its own dispute class,
+and unknown or actual overage atomically halts the run. Terminal replay compares
+the exact decimal/null evidence. Operator halt is monotonic, and reconciliation
+records observations without reopening a halted run. A future CE call-edge
+binding must find exactly one matching acceptance run, never choose an arbitrary
+row with `LIMIT 1`, or introduce a unique binding relation.
+Recipient email is never stored, only a keyed `hmac-sha256:` digest. All five
+tables are exported so operator-created authority and liability evidence survive
+restore; normal hosted databases contain no row unless an operator explicitly
+configures this provider-inert boundary.
 
 ## Official implementation references
 
