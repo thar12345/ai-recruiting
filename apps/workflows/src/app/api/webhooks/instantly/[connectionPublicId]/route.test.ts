@@ -31,6 +31,7 @@ const config = Object.freeze({
   inngestEventKey: "fake-local-only",
   inngestSigningKey: "fake-local-only",
   instantlyApiKey: "synthetic-instantly-api-key",
+  instantlyProviderExecutionEnabled: true,
   instantlyWebhookSecret: secret,
   internalServiceToken: "fake-local-only-internal-token",
   logLevel: "debug",
