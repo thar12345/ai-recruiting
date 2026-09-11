@@ -275,6 +275,9 @@ jobs:
           A5_CANDIDATE_SCORING_AI_ENABLED: ${{ vars.A5_CANDIDATE_SCORING_AI_ENABLED }}
           A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
           A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
+          A5_EMPLOYER_FACTS_ENABLED: ${{ vars.A5_EMPLOYER_FACTS_ENABLED }}
+          A5_COMPANY_EVENTS_FEED_ENABLED: ${{ vars.A5_COMPANY_EVENTS_FEED_ENABLED }}
+          A5_COMPANY_EVENTS_FEED_URL: ${{ vars.A5_COMPANY_EVENTS_FEED_URL }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
@@ -918,6 +921,9 @@ jobs:
           A5_CANDIDATE_SCORING_AI_ENABLED: ${{ vars.A5_CANDIDATE_SCORING_AI_ENABLED }}
           A5_STRATEGY_EXPANSION_AI_ENABLED: ${{ vars.A5_STRATEGY_EXPANSION_AI_ENABLED }}
           A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: ${{ vars.A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED }}
+          A5_EMPLOYER_FACTS_ENABLED: ${{ vars.A5_EMPLOYER_FACTS_ENABLED }}
+          A5_COMPANY_EVENTS_FEED_ENABLED: ${{ vars.A5_COMPANY_EVENTS_FEED_ENABLED }}
+          A5_COMPANY_EVENTS_FEED_URL: ${{ vars.A5_COMPANY_EVENTS_FEED_URL }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           INSTANTLY_API_KEY: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_API_KEY || '' }}
           INSTANTLY_WEBHOOK_SECRET: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets.INSTANTLY_WEBHOOK_SECRET || '' }}
@@ -959,6 +965,9 @@ jobs:
             --env="A5_CANDIDATE_SCORING_AI_ENABLED=${A5_CANDIDATE_SCORING_AI_ENABLED}" \
             --env="A5_STRATEGY_EXPANSION_AI_ENABLED=${A5_STRATEGY_EXPANSION_AI_ENABLED}" \
             --env="A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED=${A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED}" \
+            --env="A5_EMPLOYER_FACTS_ENABLED=${A5_EMPLOYER_FACTS_ENABLED}" \
+            --env="A5_COMPANY_EVENTS_FEED_ENABLED=${A5_COMPANY_EVENTS_FEED_ENABLED}" \
+            --env="A5_COMPANY_EVENTS_FEED_URL=${A5_COMPANY_EVENTS_FEED_URL}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
             --env="INSTANTLY_WEBHOOK_SECRET=${INSTANTLY_WEBHOOK_SECRET}" \
@@ -1082,7 +1091,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 45 and
+            .function_count == 46 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1258,7 +1267,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 45 and
+            .function_count == 46 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -1312,7 +1321,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 45 and
+            .data.functionCount == 46 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1370,6 +1379,7 @@ jobs:
               "generate-strategy-v1",
               "generate-strategy-v1-failure",
               "infrastructure-canary",
+              "ingest-company-events-v1",
               "join-ready-sending-mailboxes-v1",
               "launch-campaign-v1",
               "launch-campaign-v1-failure",
@@ -1417,6 +1427,7 @@ jobs:
               ["generate-strategy-v1", 1],
               ["generate-strategy-v1-failure", 1],
               ["infrastructure-canary", 0],
+              ["ingest-company-events-v1", 1],
               ["join-ready-sending-mailboxes-v1", 1],
               ["launch-campaign-v1", 1],
               ["launch-campaign-v1-failure", 1],

@@ -127,6 +127,7 @@ describe("web authorization inventory", () => {
       "features/roles/strategy/strategy-generation-actions.ts",
       "features/roles/strategy/strategy-indexed-preflight-actions.ts",
       "features/roles/strategy/strategy-review-actions.ts",
+      "features/settings/company-events/company-events-actions.ts",
       "features/settings/member-actions.ts",
       "lib/auth/actions.ts",
     ]);
@@ -162,6 +163,7 @@ describe("web authorization inventory", () => {
       "features/roles/strategy/strategy-generation-actions.ts",
       "features/roles/strategy/strategy-indexed-preflight-actions.ts",
       "features/roles/strategy/strategy-review-actions.ts",
+      "features/settings/company-events/company-events-actions.ts",
       "features/settings/member-actions.ts",
     ]) {
       const source = readFileSync(path.join(sourceDirectory, file), "utf8");

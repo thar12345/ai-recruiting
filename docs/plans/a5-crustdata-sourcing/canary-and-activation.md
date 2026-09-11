@@ -50,6 +50,32 @@ Actual billing must equal returned profile count × 30 milli-credits and remain 
 4. An operator-reviewed sparse professional cohort. Descriptions/summary/skills were not granted on the observed Search account. Ranking reasons must cite available evidence; the limited-evidence group stays visible and missing fields must not trigger automatic expansion. Evaluating actual profiles with OpenAI requires a separate reviewed data/spend packet; this synthetic canary grants none.
 5. The target Inngest environment's actual allowance for the checked 34-function registry, including derived failure handlers, plus its deployment/registration acceptance. Local registry tests do not prove hosted plan capacity.
 
+## A5-19 employer facts and company events follow-ups
+
+Nothing in A5-19 has contacted Crust or a layoffs feed. Before
+`A5_EMPLOYER_FACTS_ENABLED` is set anywhere:
+
+1. Run a bounded Company Search canary (`crustdata_company_id in` with at most
+   five synthetic-safe public company IDs, `limit` equal to the ID count) and
+   record which of `crustdata_company_id`, `basic_info.name`,
+   `headcount.total`, `headcount.growth_percent`, `funding.last_round_type`,
+   `funding.last_fundraise_date` and `revenue.acquisition_status` return, their
+   value formats (percent versus fraction, date shape), the response envelope
+   key, and the billed credits per returned company. Update
+   `packages/integrations/src/crust/company-facts.ts` and its tests before
+   enablement if any path differs.
+2. Run one Company Enrich canary for a single public company and confirm the
+   request body (`crustdata_company_ids`), the top-level array response, the
+   `funding.rounds`, `job_openings` and `news` paths, that employee reviews and
+   news bodies are not returned for the requested fields, and the 2-credit
+   charge.
+3. Confirm the workflows-selected account grants `/company/search` and
+   `/company/enrich` and their rate limits (30 and 15 rpm). Runtime admission
+   currently reuses the Search account proof and cannot observe these grants.
+4. For the feed, choose an attributed layoffs.fyi CSV export address, confirm
+   its content type, size under 2 MiB and header names, then set
+   `A5_COMPANY_EVENTS_FEED_ENABLED` and `A5_COMPANY_EVENTS_FEED_URL` together.
+
 ## Activation order and rollback
 
 The environment owner performs these steps only after the missing evidence is accepted. No command here was run against hosted state.

@@ -120,6 +120,9 @@ exposing an error.
 | `A5_STRATEGY_EXPANSION_AI_ENABLED`       | exact `1` selects the A5 expansion agent only with the shared key; absent/blank defaults off                                                                                                                            | workflows                |
 | `A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED` | exact `1` selects the A5 feedback-review agent only with the shared key; absent/blank defaults off                                                                                                                      | workflows                |
 | `A5_SOURCING_SEARCH_ENABLED`             | exact `1` selects A5 Search, bounded name/company import lookup and explicit indexed preflight only with the Crust key; absent/blank defaults off                                                                       | workflows                |
+| `A5_EMPLOYER_FACTS_ENABLED`              | exact `1` selects Company Search/Company Enrich employer facts after a Run surfaces, only with the Crust key; absent/blank registers no employer-facts work                                                             | workflows                |
+| `A5_COMPANY_EVENTS_FEED_ENABLED`         | exact `1` lets the weekly `ingest-company-events-v1` read the configured feed; absent/blank keeps the cron inert                                                                                                        | workflows                |
+| `A5_COMPANY_EVENTS_FEED_URL`             | optional HTTPS address (no credentials) of an attributed layoffs.fyi CSV export; required with the feed gate                                                                                                            | workflows                |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 

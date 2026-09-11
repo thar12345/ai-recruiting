@@ -5,6 +5,11 @@ import type {
 import { PrismaPg } from "@prisma/adapter-pg";
 import type {
   ApprovedStrategyForSourcingStore,
+  CompanyEventsCommandStore,
+  CompanyEventsIngestStore,
+  CompanyEventsReadStore,
+  EmployerFactsStore,
+  SourcingRunEmployerFactsReadStore,
   ContactInvalidationStore,
   CrustCapabilityDiscoveryProbePort,
   CrustCapabilityReadPort,
@@ -127,6 +132,14 @@ import {
   createEnrichmentDiscoveryProbeRepository,
 } from "./enrichment-connection-repository.ts";
 import { createStrategyIndexedPreflightRepository } from "./strategy-indexed-preflight-repository.ts";
+import {
+  createCompanyEventsIngestRepository,
+  createCompanyEventsRepository,
+} from "./company-events-repository.ts";
+import {
+  createEmployerFactsRepository,
+  createSourcingRunEmployerFactsReadRepository,
+} from "./employer-facts-repository.ts";
 import { createCrustCapabilityRepository } from "./crust-capability-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
@@ -396,7 +409,12 @@ export interface Database
     StrategyGenerationStore,
     StrategyReviewCommandStore,
     StrategyReadStore,
-    StrategyRecoveryStore {
+    StrategyRecoveryStore,
+    EmployerFactsStore,
+    SourcingRunEmployerFactsReadStore,
+    CompanyEventsCommandStore,
+    CompanyEventsReadStore,
+    CompanyEventsIngestStore {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -753,6 +771,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const strategyIndexedPreflight = createStrategyIndexedPreflightRepository(
+    executeMemberAccessQuery,
+  );
+  const employerFacts = createEmployerFactsRepository(executeMemberAccessQuery);
+  const employerFactsSummary = createSourcingRunEmployerFactsReadRepository(
+    executeMemberAccessQuery,
+  );
+  const companyEvents = createCompanyEventsRepository(executeMemberAccessQuery);
+  const companyEventsIngest = createCompanyEventsIngestRepository(
     executeMemberAccessQuery,
   );
   const strategyExecution = createStrategyExecutionRepository(
@@ -2758,6 +2784,60 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return strategyIndexedPreflight.settleStrategyIndexedPreflight(input);
+    },
+    registerEmployerFactRequests: async (
+      ...arguments_: Parameters<
+        EmployerFactsStore["registerEmployerFactRequests"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return employerFacts.registerEmployerFactRequests(...arguments_);
+    },
+    admitEmployerFactCall: async (
+      ...arguments_: Parameters<EmployerFactsStore["admitEmployerFactCall"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return employerFacts.admitEmployerFactCall(...arguments_);
+    },
+    settleEmployerFactCall: async (
+      ...arguments_: Parameters<EmployerFactsStore["settleEmployerFactCall"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return employerFacts.settleEmployerFactCall(...arguments_);
+    },
+    loadSourcingRunEmployerFactsSummary: async (
+      ...arguments_: Parameters<
+        SourcingRunEmployerFactsReadStore["loadSourcingRunEmployerFactsSummary"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return employerFactsSummary.loadSourcingRunEmployerFactsSummary(
+        ...arguments_,
+      );
+    },
+    importCompanyEvents: async (
+      ...arguments_: Parameters<
+        CompanyEventsCommandStore["importCompanyEvents"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyEvents.importCompanyEvents(...arguments_);
+    },
+    loadCompanyEvents: async (
+      ...arguments_: Parameters<CompanyEventsReadStore["loadCompanyEvents"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyEvents.loadCompanyEvents(...arguments_);
+    },
+    ingestCompanyEvents: async (
+      ...arguments_: Parameters<CompanyEventsIngestStore["ingestCompanyEvents"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return companyEventsIngest.ingestCompanyEvents(...arguments_);
     },
     loadStrategyExecutionReadiness: async (
       ...arguments_: Parameters<

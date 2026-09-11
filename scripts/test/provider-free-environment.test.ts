@@ -68,6 +68,9 @@ test("hostile provider values are blank through child and grandchild processes",
     "",
     "",
     "",
+    "",
+    "",
+    "",
   ]);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
@@ -127,6 +130,9 @@ test("blank child overrides take precedence over Next local environment files", 
       "1",
       "1",
       "1",
+      null,
+      null,
+      null,
       "synthetic-file-instantly",
       "synthetic-file-instantly-webhook",
       "synthetic-file-crust",
@@ -137,6 +143,9 @@ test("blank child overrides take precedence over Next local environment files", 
     );
     assert.equal(isolated.status, 0);
     assert.deepEqual(JSON.parse(isolated.stdout), [
+      "",
+      "",
+      "",
       "",
       "",
       "",

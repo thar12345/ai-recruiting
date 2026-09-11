@@ -39,6 +39,9 @@ describe("provider-free test environment", () => {
       A5_CANDIDATE_SCORING_AI_ENABLED: "",
       A5_STRATEGY_EXPANSION_AI_ENABLED: "",
       A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "",
+      A5_EMPLOYER_FACTS_ENABLED: "",
+      A5_COMPANY_EVENTS_FEED_ENABLED: "",
+      A5_COMPANY_EVENTS_FEED_URL: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       INSTANTLY_WEBHOOK_SECRET: "",
@@ -55,6 +58,9 @@ describe("provider-free test environment", () => {
       A5_CANDIDATE_SCORING_AI_ENABLED: "1",
       A5_STRATEGY_EXPANSION_AI_ENABLED: "1",
       A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "1",
+      A5_EMPLOYER_FACTS_ENABLED: "1",
+      A5_COMPANY_EVENTS_FEED_ENABLED: "1",
+      A5_COMPANY_EVENTS_FEED_URL: "https://feeds.example.test/layoffs.csv",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
@@ -80,5 +86,8 @@ describe("provider-free test environment", () => {
     expect(parsed.a5CandidateScoringAiEnabled).toBe(false);
     expect(parsed.a5StrategyExpansionAiEnabled).toBe(false);
     expect(parsed.a5StrategyFeedbackReviewAiEnabled).toBe(false);
+    expect(parsed.a5EmployerFactsEnabled).toBe(false);
+    expect(parsed.a5CompanyEventsFeedEnabled).toBe(false);
+    expect(parsed.a5CompanyEventsFeedUrl).toBeUndefined();
   });
 });

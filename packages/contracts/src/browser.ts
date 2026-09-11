@@ -161,3 +161,13 @@ export {
   type StrategyTextFieldV1,
   type StrategyWorkspaceState,
 } from "./strategy.ts";
+export {
+  companyEventAttribution,
+  companyEventImportPolicyV1,
+  companyEventKinds,
+  companyEventSources,
+  type CompanyEventKind,
+  type CompanyEventSource,
+  type CompanyEventView,
+} from "./company-events.ts";
+export type { EmployerFactRequestCounts } from "./employer-facts.ts";
