@@ -161,7 +161,10 @@ describe("synthetic receipt and import cases", () => {
     ).toBe(true);
     expect(sourcingCrustSearchRequestFixture).toMatchObject({
       limit: 300,
-      sorts: [{ field: "crustdata_person_id", order: "asc" }],
+      sorts: [
+        { field: "metadata.updated_at", order: "desc" },
+        { field: "crustdata_person_id", order: "asc" },
+      ],
     });
     const compiled = await compileStrategyCrustdataFilters(
       sourcingCrustSearchCompilerInputFixture,
