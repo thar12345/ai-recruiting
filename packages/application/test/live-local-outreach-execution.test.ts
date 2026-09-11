@@ -168,16 +168,25 @@ function ledger(
       .mockResolvedValue({ outcome: "calling" }),
     settleEffectAndHaltOnDispute: vi
       .fn<LiveLocalOutreachEffectLedgerPort["settleEffectAndHaltOnDispute"]>()
-      .mockImplementation(async ({ resolutionCode, state }) =>
-        state === "succeeded"
+      .mockImplementation(async (settlement) =>
+        settlement.state === "succeeded"
           ? {
+              actualCreditedLiability:
+                settlement.actualCreditedLiability ?? "0",
               creditOverage: "none",
               outcome: "settled",
               runState: "active",
             }
           : {
-              creditOverage: "none",
-              haltCode: resolutionCode,
+              actualCreditedLiability: settlement.actualCreditedLiability,
+              creditOverage:
+                settlement.actualCreditedLiability === null
+                  ? "unknown"
+                  : "none",
+              haltCode:
+                settlement.actualCreditedLiability === null
+                  ? "credit_evidence_unknown"
+                  : settlement.resolutionCode,
               outcome: "settled",
               runState: "halted",
             },
@@ -230,7 +239,7 @@ describe("live-local Outreach immediate effect boundary", () => {
             request: campaignRequest(operation),
             recheckPrivateRequest: clear,
             call: async () => ({
-              actualCreditedLiability: 0n,
+              actualCreditedLiability: "0",
               resolutionCode: "provider_accepted",
               state: "succeeded" as const,
               value: operation,
@@ -345,6 +354,7 @@ describe("live-local Outreach immediate effect boundary", () => {
       settleEffectAndHaltOnDispute: vi.fn(async () => {
         calls.push("settle");
         return {
+          actualCreditedLiability: "0",
           creditOverage: "none" as const,
           outcome: "settled" as const,
           runState: "active" as const,
@@ -366,7 +376,7 @@ describe("live-local Outreach immediate effect boundary", () => {
             expect(checked).toBe(checkedPayload);
             calls.push("provider");
             return {
-              actualCreditedLiability: 0n,
+              actualCreditedLiability: "0",
               resolutionCode: "provider_accepted",
               state: "succeeded",
               value: { providerId: "accepted-1" },
@@ -461,7 +471,7 @@ describe("live-local Outreach immediate effect boundary", () => {
       }),
     });
     const call = vi.fn(async () => ({
-      actualCreditedLiability: 0n,
+      actualCreditedLiability: "0",
       resolutionCode: "provider_accepted",
       state: "succeeded" as const,
       value: "accepted",
@@ -552,7 +562,7 @@ describe("live-local Outreach immediate effect boundary", () => {
   it("preflights liability-only work before an earlier provider effect", async () => {
     const boundary = ledger();
     const call = vi.fn(async () => ({
-      actualCreditedLiability: 0n,
+      actualCreditedLiability: "0",
       resolutionCode: "provider_accepted",
       state: "succeeded" as const,
       value: "must-not-run",
@@ -793,7 +803,7 @@ describe("live-local Outreach immediate effect boundary", () => {
     });
     expect(boundary.settleEffectAndHaltOnDispute).toHaveBeenCalledWith(
       expect.objectContaining({
-        actualCreditedLiability: 0n,
+        actualCreditedLiability: "0",
         resolutionCode: "provider_call_threw",
         state: "ambiguous",
       }),
@@ -811,7 +821,7 @@ describe("live-local Outreach immediate effect boundary", () => {
           request: request(),
           recheckPrivateRequest: clear,
           call: async () => ({
-            actualCreditedLiability: 0n,
+            actualCreditedLiability: "0",
             resolutionCode: "provider_refused",
             state: "failed",
           }),
@@ -837,8 +847,9 @@ describe("live-local Outreach immediate effect boundary", () => {
   it("retains a successful per-effect credit overage and reports the atomic halt", async () => {
     const boundary = ledger({
       settleEffectAndHaltOnDispute: vi.fn(async (settlement) => {
-        expect(settlement.actualCreditedLiability).toBe(2n);
+        expect(settlement.actualCreditedLiability).toBe("2");
         return {
+          actualCreditedLiability: "2",
           creditOverage: "per_effect" as const,
           haltCode: "effect_credit_overage",
           outcome: "settled" as const,
@@ -853,7 +864,7 @@ describe("live-local Outreach immediate effect boundary", () => {
         request: contactEnrichmentRequest(1n),
         recheckPrivateRequest: clear,
         call: async () => ({
-          actualCreditedLiability: 2n,
+          actualCreditedLiability: "2",
           resolutionCode: "provider_accepted",
           state: "succeeded" as const,
           value: { privateEnrichment: "must-not-escape" },
@@ -875,6 +886,7 @@ describe("live-local Outreach immediate effect boundary", () => {
   it("never exposes an overage success when settlement reports the run active", async () => {
     const boundary = ledger({
       settleEffectAndHaltOnDispute: vi.fn().mockResolvedValue({
+        actualCreditedLiability: "2",
         creditOverage: "none",
         outcome: "settled",
         runState: "active",
@@ -887,7 +899,7 @@ describe("live-local Outreach immediate effect boundary", () => {
         request: contactEnrichmentRequest(1n),
         recheckPrivateRequest: clear,
         call: async () => ({
-          actualCreditedLiability: 2n,
+          actualCreditedLiability: "2",
           resolutionCode: "provider_accepted",
           state: "succeeded" as const,
           value: { privateEnrichment: "must-not-escape" },
@@ -906,11 +918,49 @@ describe("live-local Outreach immediate effect boundary", () => {
     );
   });
 
+  it.each(["failed", "ambiguous"] as const)(
+    "preserves a dispatched %s state when an overage settlement incorrectly reports active",
+    async (state) => {
+      const boundary = ledger({
+        settleEffectAndHaltOnDispute: vi.fn().mockResolvedValue({
+          actualCreditedLiability: "2",
+          creditOverage: "none",
+          outcome: "settled",
+          runState: "active",
+        }),
+      });
+      await expect(
+        runLiveLocalOutreachEffect(
+          { ledger: boundary },
+          {
+            claims: contactEnrichmentClaims(),
+            request: contactEnrichmentRequest(1n),
+            recheckPrivateRequest: clear,
+            call: async () => ({
+              actualCreditedLiability: "2",
+              resolutionCode: `provider_${state}`,
+              state,
+            }),
+          },
+          clock,
+        ),
+      ).resolves.toEqual({
+        effectId: id("40"),
+        outcome: "settlement_required",
+        state,
+      });
+      expect(boundary.haltRun).toHaveBeenCalledWith(
+        expect.objectContaining({ haltCode: "credited_liability_overage" }),
+      );
+    },
+  );
+
   it("reports a cumulative signed-credit overage returned by atomic settlement", async () => {
     const boundary = ledger({
       settleEffectAndHaltOnDispute: vi.fn(async (settlement) => {
-        expect(settlement.actualCreditedLiability).toBe(2n);
+        expect(settlement.actualCreditedLiability).toBe("2");
         return {
+          actualCreditedLiability: "2",
           creditOverage: "cumulative" as const,
           haltCode: "cumulative_credit_overage",
           outcome: "settled" as const,
@@ -925,7 +975,7 @@ describe("live-local Outreach immediate effect boundary", () => {
         request: contactEnrichmentRequest(2n),
         recheckPrivateRequest: clear,
         call: async () => ({
-          actualCreditedLiability: 2n,
+          actualCreditedLiability: "2",
           resolutionCode: "provider_accepted",
           state: "succeeded" as const,
           value: { privateEnrichment: "must-not-escape" },
@@ -944,6 +994,164 @@ describe("live-local Outreach immediate effect boundary", () => {
     expect(boundary.haltRun).not.toHaveBeenCalled();
   });
 
+  it("retains canonical fractional enrichment credit evidence", async () => {
+    const boundary = ledger({
+      settleEffectAndHaltOnDispute: vi.fn(async (settlement) => ({
+        actualCreditedLiability: settlement.actualCreditedLiability,
+        creditOverage: "none" as const,
+        outcome: "replayed" as const,
+        runState: "active" as const,
+      })),
+    });
+    await expect(
+      runLiveLocalOutreachEffect(
+        { ledger: boundary },
+        {
+          claims: contactEnrichmentClaims(),
+          request: contactEnrichmentRequest(2n),
+          recheckPrivateRequest: clear,
+          call: async () => ({
+            actualCreditedLiability: "1.125",
+            resolutionCode: "provider_accepted",
+            state: "succeeded",
+            value: "private-result",
+          }),
+        },
+        clock,
+      ),
+    ).resolves.toEqual({
+      effectId: id("40"),
+      outcome: "settled",
+      state: "succeeded",
+      value: "private-result",
+    });
+    expect(boundary.settleEffectAndHaltOnDispute).toHaveBeenCalledWith(
+      expect.objectContaining({ actualCreditedLiability: "1.125" }),
+    );
+  });
+
+  it.each(["failed", "ambiguous"] as const)(
+    "retains fractional evidence for a dispatched %s outcome",
+    async (state) => {
+      const boundary = ledger();
+      await expect(
+        runLiveLocalOutreachEffect(
+          { ledger: boundary },
+          {
+            claims: contactEnrichmentClaims(),
+            request: contactEnrichmentRequest(2n),
+            recheckPrivateRequest: clear,
+            call: async () => ({
+              actualCreditedLiability: "0.375",
+              resolutionCode: `provider_${state}`,
+              state,
+            }),
+          },
+          clock,
+        ),
+      ).resolves.toMatchObject({ outcome: "settled_and_halted", state });
+      expect(boundary.settleEffectAndHaltOnDispute).toHaveBeenCalledWith(
+        expect.objectContaining({ actualCreditedLiability: "0.375", state }),
+      );
+    },
+  );
+
+  it.each(["failed", "ambiguous"] as const)(
+    "classifies null credit evidence for a dispatched %s outcome as unknown and halted",
+    async (state) => {
+      const boundary = ledger();
+      await expect(
+        runLiveLocalOutreachEffect(
+          { ledger: boundary },
+          {
+            claims: contactEnrichmentClaims(),
+            request: contactEnrichmentRequest(2n),
+            recheckPrivateRequest: clear,
+            call: async () => ({
+              actualCreditedLiability: null,
+              resolutionCode: `provider_${state}`,
+              state,
+            }),
+          },
+          clock,
+        ),
+      ).resolves.toEqual({
+        creditOverage: "unknown",
+        effectId: id("40"),
+        outcome: "settled_and_halted",
+        reason: "credit_evidence_unknown",
+        state,
+      });
+    },
+  );
+
+  it.each([
+    "00",
+    "01.25",
+    "1.0",
+    "1.230",
+    "1e2",
+    "0.1234567890",
+    "1000000000.1",
+  ])("rejects noncanonical enrichment credit evidence %s", async (actual) => {
+    const boundary = ledger();
+    await expect(
+      runLiveLocalOutreachEffect(
+        { ledger: boundary },
+        {
+          claims: contactEnrichmentClaims(),
+          request: contactEnrichmentRequest(2n),
+          recheckPrivateRequest: clear,
+          call: async () => ({
+            actualCreditedLiability: actual,
+            resolutionCode: "provider_accepted",
+            state: "succeeded" as const,
+            value: "must-not-escape",
+          }),
+        },
+        clock,
+      ),
+    ).resolves.toMatchObject({
+      creditOverage: "unknown",
+      outcome: "settled_and_halted",
+      state: "ambiguous",
+    });
+    expect(boundary.settleEffectAndHaltOnDispute).toHaveBeenCalledWith(
+      expect.objectContaining({ actualCreditedLiability: null }),
+    );
+  });
+
+  it("fails closed when an authoritative replay does not echo exact credit evidence", async () => {
+    const boundary = ledger({
+      settleEffectAndHaltOnDispute: vi.fn().mockResolvedValue({
+        actualCreditedLiability: "1.124",
+        creditOverage: "none",
+        outcome: "replayed",
+        runState: "active",
+      }),
+    });
+    await expect(
+      runLiveLocalOutreachEffect(
+        { ledger: boundary },
+        {
+          claims: contactEnrichmentClaims(),
+          request: contactEnrichmentRequest(2n),
+          recheckPrivateRequest: clear,
+          call: async () => ({
+            actualCreditedLiability: "1.125",
+            resolutionCode: "provider_accepted",
+            state: "succeeded",
+            value: "must-not-escape",
+          }),
+        },
+        clock,
+      ),
+    ).resolves.toMatchObject({ outcome: "settlement_required" });
+    expect(boundary.haltRun).toHaveBeenCalledWith(
+      expect.objectContaining({ haltCode: "effect_settlement_required" }),
+    );
+  });
+
   it("fails closed when a non-enrichment effect reports positive credits", async () => {
     const boundary = ledger();
     const result = await runLiveLocalOutreachEffect(
@@ -953,7 +1161,7 @@ describe("live-local Outreach immediate effect boundary", () => {
         request: request(),
         recheckPrivateRequest: clear,
         call: async () => ({
-          actualCreditedLiability: 1n,
+          actualCreditedLiability: "1",
           resolutionCode: "provider_accepted",
           state: "succeeded" as const,
           value: { providerId: "must-not-escape" },
@@ -971,7 +1179,7 @@ describe("live-local Outreach immediate effect boundary", () => {
     expect(result).not.toHaveProperty("value");
     expect(boundary.settleEffectAndHaltOnDispute).toHaveBeenCalledWith(
       expect.objectContaining({
-        actualCreditedLiability: 0n,
+        actualCreditedLiability: "0",
         resolutionCode: "provider_result_invalid",
         state: "ambiguous",
       }),
@@ -992,7 +1200,7 @@ describe("live-local Outreach immediate effect boundary", () => {
           request: request(),
           recheckPrivateRequest: clear,
           call: async () => ({
-            actualCreditedLiability: 0n,
+            actualCreditedLiability: "0",
             resolutionCode: "provider_accepted",
             state: "succeeded",
             value: { providerId: "must-not-escape" },
@@ -1013,6 +1221,7 @@ describe("live-local Outreach immediate effect boundary", () => {
   it("fails closed on a settlement result with fields outside the closed shape", async () => {
     const boundary = ledger({
       settleEffectAndHaltOnDispute: vi.fn().mockResolvedValue({
+        actualCreditedLiability: "0",
         creditOverage: "none",
         outcome: "settled",
         providerDetail: "must-not-be-accepted",
@@ -1020,7 +1229,7 @@ describe("live-local Outreach immediate effect boundary", () => {
       } as never),
     });
     const call = vi.fn(async () => ({
-      actualCreditedLiability: 0n,
+      actualCreditedLiability: "0",
       resolutionCode: "provider_accepted",
       state: "succeeded" as const,
       value: "must-not-escape",
@@ -1058,7 +1267,7 @@ describe("live-local Outreach immediate effect boundary", () => {
             request: request(1),
             recheckPrivateRequest: clear,
             call: async () => ({
-              actualCreditedLiability: 0n,
+              actualCreditedLiability: "0",
               resolutionCode: "provider_accepted",
               state: "succeeded" as const,
               value: "first",
@@ -1068,7 +1277,7 @@ describe("live-local Outreach immediate effect boundary", () => {
             request: { ...request(2), claimToken: id("32") },
             recheckPrivateRequest: clear,
             call: async () => ({
-              actualCreditedLiability: 0n,
+              actualCreditedLiability: "0",
               resolutionCode: "provider_unknown",
               state: "ambiguous" as const,
             }),
@@ -1099,7 +1308,7 @@ describe("live-local Outreach immediate effect boundary", () => {
       },
       recheckPrivateRequest: clear,
       call: async () => ({
-        actualCreditedLiability: 0n,
+        actualCreditedLiability: "0",
         resolutionCode: "provider_accepted",
         state: "succeeded" as const,
         value: "unexpected",
@@ -1127,7 +1336,7 @@ describe("live-local Outreach immediate effect boundary", () => {
       },
       recheckPrivateRequest: clear,
       call: async () => ({
-        actualCreditedLiability: 0n,
+        actualCreditedLiability: "0",
         resolutionCode: "provider_accepted",
         state: "succeeded" as const,
         value: "unexpected",
@@ -1163,7 +1372,7 @@ describe("live-local Outreach immediate effect boundary", () => {
       },
       recheckPrivateRequest: clear,
       call: async () => ({
-        actualCreditedLiability: 0n,
+        actualCreditedLiability: "0",
         resolutionCode: "provider_accepted",
         state: "succeeded" as const,
         value: "unexpected",
@@ -1191,7 +1400,7 @@ describe("live-local Outreach immediate effect boundary", () => {
       },
       recheckPrivateRequest: clear,
       call: async () => ({
-        actualCreditedLiability: 0n,
+        actualCreditedLiability: "0",
         resolutionCode: "provider_accepted",
         state: "succeeded" as const,
         value: "unexpected",
@@ -1210,7 +1419,7 @@ describe("live-local Outreach immediate effect boundary", () => {
   it("validates every work item before the first effect is reserved", async () => {
     const boundary = ledger();
     const first = vi.fn(async () => ({
-      actualCreditedLiability: 0n,
+      actualCreditedLiability: "0",
       resolutionCode: "provider_accepted",
       state: "succeeded" as const,
       value: "unexpected",

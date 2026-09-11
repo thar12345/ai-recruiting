@@ -44,6 +44,9 @@ export type LiveLocalOutreachProviderOperation = Exclude<
   "email_send_liability"
 >;
 
+/** Canonical provider credit evidence; never a JavaScript floating point value. */
+export type LiveLocalOutreachCreditDecimal = string;
+
 /** Exact signed campaign-mutation vocabulary carried by permit v1 claims. */
 export const liveLocalOutreachCampaignMutationForOperation = Object.freeze({
   instantly_campaign_activate: "activate",
@@ -79,13 +82,13 @@ export type LiveLocalOutreachReservationResult =
 
 export type LiveLocalOutreachEffectOutcome<T> =
   | Readonly<{
-      actualCreditedLiability: bigint;
+      actualCreditedLiability: LiveLocalOutreachCreditDecimal;
       resolutionCode: string;
       state: "succeeded";
       value: T;
     }>
   | Readonly<{
-      actualCreditedLiability: bigint;
+      actualCreditedLiability: LiveLocalOutreachCreditDecimal | null;
       resolutionCode: string;
       state: "ambiguous" | "failed";
     }>;
@@ -94,11 +97,13 @@ export type LiveLocalOutreachSettlementResult =
   | Readonly<{ outcome: "refused" }>
   | Readonly<{
       creditOverage: "none";
+      actualCreditedLiability: LiveLocalOutreachCreditDecimal;
       outcome: "replayed" | "settled";
       runState: "active";
     }>
   | Readonly<{
-      creditOverage: "cumulative" | "none" | "per_effect";
+      creditOverage: "cumulative" | "none" | "per_effect" | "unknown";
+      actualCreditedLiability: LiveLocalOutreachCreditDecimal | null;
       haltCode: string;
       outcome: "replayed" | "settled";
       runState: "halted";
@@ -161,7 +166,7 @@ export interface LiveLocalOutreachEffectLedgerPort {
    */
   readonly settleEffectAndHaltOnDispute: (
     request: Readonly<{
-      actualCreditedLiability: bigint;
+      actualCreditedLiability: LiveLocalOutreachCreditDecimal | null;
       claimToken: string;
       databaseIdentity: string;
       effectId: string;
@@ -203,7 +208,7 @@ export type RunLiveLocalOutreachEffectResult<T> =
       state: "ambiguous" | "failed" | "succeeded";
     }>
   | Readonly<{
-      creditOverage: "cumulative" | "none" | "per_effect";
+      creditOverage: "cumulative" | "none" | "per_effect" | "unknown";
       effectId: string;
       outcome: "settled_and_halted";
       reason: string;
@@ -230,6 +235,33 @@ const uuidPattern =
 const hashPattern = /^[0-9a-f]{64}$/u;
 const recipientDigestPattern = /^hmac-sha256:[0-9a-f]{64}$/u;
 const codePattern = /^[a-z][a-z0-9_]{2,63}$/u;
+const creditDecimalPattern = /^(0|[1-9][0-9]{0,9})(?:\.([0-9]{0,8}[1-9]))?$/u;
+
+function isCreditDecimal(
+  value: unknown,
+): value is LiveLocalOutreachCreditDecimal {
+  if (typeof value !== "string") return false;
+  const match = creditDecimalPattern.exec(value);
+  if (match === null || match[1] === undefined) return false;
+  const whole = BigInt(match[1]);
+  return (
+    whole < 1_000_000_000n ||
+    (whole === 1_000_000_000n && match[2] === undefined)
+  );
+}
+
+function exceedsReservedCredits(
+  actual: LiveLocalOutreachCreditDecimal | null,
+  reserved: bigint,
+): boolean {
+  if (actual === null) return true;
+  const [whole = "0", fraction] = actual.split(".");
+  const wholeCredits = BigInt(whole);
+  return (
+    wholeCredits > reserved ||
+    (wholeCredits === reserved && fraction !== undefined)
+  );
+}
 
 function capabilityForOperation(
   operation: unknown,
@@ -348,12 +380,11 @@ function validOutcome<T>(
     typeof value.resolutionCode === "string" &&
     codePattern.test(value.resolutionCode) &&
     "actualCreditedLiability" in value &&
-    typeof value.actualCreditedLiability === "bigint" &&
-    value.actualCreditedLiability >= 0n &&
-    value.actualCreditedLiability <= 1_000_000_000n &&
-    (capability === "contact_enrichment" ||
-      value.actualCreditedLiability === 0n) &&
-    (value.state !== "failed" || value.actualCreditedLiability === 0n) &&
+    (value.actualCreditedLiability === null ||
+      isCreditDecimal(value.actualCreditedLiability)) &&
+    (capability === "contact_enrichment"
+      ? value.state !== "succeeded" || value.actualCreditedLiability !== null
+      : value.actualCreditedLiability === "0") &&
     (value.state !== "succeeded" || "value" in value)
   );
 }
@@ -376,23 +407,41 @@ function validSettlement(
     !("creditOverage" in value) ||
     (value.creditOverage !== "none" &&
       value.creditOverage !== "per_effect" &&
-      value.creditOverage !== "cumulative")
+      value.creditOverage !== "cumulative" &&
+      value.creditOverage !== "unknown") ||
+    !("actualCreditedLiability" in value) ||
+    (value.actualCreditedLiability !== null &&
+      !isCreditDecimal(value.actualCreditedLiability))
   )
     return false;
   const keys = Object.keys(value);
   if (value.runState === "active")
     return (
       value.creditOverage === "none" &&
-      keys.length === 3 &&
+      value.actualCreditedLiability !== null &&
+      keys.length === 4 &&
       keys.every((key) =>
-        ["creditOverage", "outcome", "runState"].includes(key),
+        [
+          "actualCreditedLiability",
+          "creditOverage",
+          "outcome",
+          "runState",
+        ].includes(key),
       )
     );
   return (
     value.runState === "halted" &&
-    keys.length === 4 &&
+    (value.creditOverage === "unknown") ===
+      (value.actualCreditedLiability === null) &&
+    keys.length === 5 &&
     keys.every((key) =>
-      ["creditOverage", "haltCode", "outcome", "runState"].includes(key),
+      [
+        "actualCreditedLiability",
+        "creditOverage",
+        "haltCode",
+        "outcome",
+        "runState",
+      ].includes(key),
     ) &&
     "haltCode" in value &&
     typeof value.haltCode === "string" &&
@@ -417,7 +466,7 @@ async function settleRefusalBeforeCall<T>(
   try {
     const raw: unknown = await ledger.settleEffectAndHaltOnDispute({
       ...fence,
-      actualCreditedLiability: 0n,
+      actualCreditedLiability: "0",
       resolutionCode,
       state: "failed",
     });
@@ -591,13 +640,15 @@ export async function runLiveLocalOutreachEffect<T, TChecked>(
     effectOutcome = validOutcome<T>(raw, identity.capability)
       ? raw
       : {
-          actualCreditedLiability: 0n,
+          actualCreditedLiability:
+            identity.capability === "contact_enrichment" ? null : "0",
           resolutionCode: "provider_result_invalid",
           state: "ambiguous",
         };
   } catch {
     effectOutcome = {
-      actualCreditedLiability: 0n,
+      actualCreditedLiability:
+        identity.capability === "contact_enrichment" ? null : "0",
       resolutionCode: "provider_call_threw",
       state: "ambiguous",
     };
@@ -616,7 +667,10 @@ export async function runLiveLocalOutreachEffect<T, TChecked>(
     // Settlement is uncertain and must not be issued twice. The independent
     // run halt below prevents any fresh reservations under these claims.
   }
-  if (settlement.outcome === "refused") {
+  if (
+    settlement.outcome === "refused" ||
+    settlement.actualCreditedLiability !== effectOutcome.actualCreditedLiability
+  ) {
     await haltAfterDispute(ports.ledger, fence, "effect_settlement_required");
     return {
       effectId: reservation.effectId,
@@ -624,19 +678,16 @@ export async function runLiveLocalOutreachEffect<T, TChecked>(
       state: effectOutcome.state,
     };
   }
-  const perEffectCreditOverage =
-    effectOutcome.actualCreditedLiability >
-    input.request.reservedCreditedLiability;
-  if (
-    effectOutcome.state === "succeeded" &&
-    perEffectCreditOverage &&
-    settlement.runState !== "halted"
-  ) {
+  const perEffectCreditOverage = exceedsReservedCredits(
+    effectOutcome.actualCreditedLiability,
+    input.request.reservedCreditedLiability,
+  );
+  if (perEffectCreditOverage && settlement.runState !== "halted") {
     await haltAfterDispute(ports.ledger, fence, "credited_liability_overage");
     return {
       effectId: reservation.effectId,
       outcome: "settlement_required",
-      state: "succeeded",
+      state: effectOutcome.state,
     };
   }
   if (settlement.runState === "halted")
