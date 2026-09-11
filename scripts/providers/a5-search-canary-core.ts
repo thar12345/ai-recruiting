@@ -251,8 +251,14 @@ export async function executeA5SearchCanary(
       : actualMilliCredits !== returned * 30
         ? "mismatch"
         : "reconciled";
+  // The reviewed canary requests the V1 projection, so every accepted row is a
+  // version-1 snapshot.
   const semantics = inspectA5SearchSemantics(
-    normalized.accepted.map((profile) => profile.record.snapshot),
+    normalized.accepted.flatMap((profile) =>
+      profile.record.snapshot.schemaVersion === 1
+        ? [profile.record.snapshot]
+        : [],
+    ),
   );
   const contradicted =
     semantics.sameEmploymentTitleAlternativeTenureAndSize.contradicted > 0 ||

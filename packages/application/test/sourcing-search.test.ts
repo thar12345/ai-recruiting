@@ -367,6 +367,212 @@ const professional = {
 };
 
 describe("professional Search normalization", () => {
+  // Synthetic rows shaped like the observed V1/V2 Search output: timestamped
+  // dates, zero sentinels, blank strings, bare employer domains, nested
+  // location objects, float tenure and the additive V2 facts.
+  function observedSearchRow(ordinal: number) {
+    return {
+      crustdata_person_id: 9_000_000 + ordinal,
+      basic_profile: {
+        name: `Synthetic Search Person ${ordinal}`,
+        headline:
+          ordinal % 7 === 0
+            ? ""
+            : `Software engineer building systems ${ordinal}`,
+        current_title: "Senior Software Engineer",
+        normalized_title: ordinal % 4 === 0 ? null : "Software Engineer",
+        location: {
+          raw: "New York, New York, United States",
+          city: "New York",
+          state: "New York",
+          country: "United States",
+          continent: "North America",
+        },
+        profile_picture_permalink:
+          ordinal % 5 === 0
+            ? null
+            : `https://images.example.test/${ordinal}.jpg`,
+      },
+      metadata: { updated_at: "2026-08-30T12:34:56Z" },
+      profile_ranking: ordinal % 3 === 0 ? null : 1_000 + ordinal * 0.5,
+      social_handles: {
+        professional_network_identifier: {
+          profile_url: `https://www.linkedin.com/in/synthetic-search-${ordinal}`,
+        },
+      },
+      experience: {
+        employment_details: {
+          current: [
+            {
+              position_id: 10_000 + ordinal,
+              crustdata_company_id: 500 + ordinal,
+              name: "Synthetic Systems",
+              title: "Senior Software Engineer",
+              start_date: "2023-04-01T00:00:00",
+              end_date: null,
+              professional_network_id: "12345",
+              company_website: "synthetic.example.test",
+              company_profile_picture_permalink: "",
+              company_industries: ["Software Development", ""],
+              company_type: "Privately Held",
+              company_headcount_latest: 240,
+              company_headcount_range: "201-500",
+              company_status: "active",
+              seniority_level: "Senior",
+              function_category: "Engineering",
+              years_at_company_raw: 3,
+              employment_type: "Full-time",
+              is_default: true,
+              location: { raw: "New York, NY" },
+            },
+          ],
+          past: [
+            {
+              position_id: 0,
+              crustdata_company_id: 0,
+              name: "Former Synthetic",
+              title: "Software Engineer",
+              start_date: "2019-06",
+              end_date: "2023-03-31T00:00:00Z",
+              company_website: "",
+              company_headcount_latest: null,
+              company_status: "deleted",
+              seniority_level: null,
+              years_at_company_raw: 3.75,
+              is_default: false,
+              location: "Brooklyn, NY",
+            },
+          ],
+        },
+      },
+      education: {
+        schools: [
+          {
+            school: "Synthetic University",
+            degree: "Bachelor of Science",
+            field_of_study: null,
+            description: "",
+            start_year: 2012,
+            end_year: 0,
+            institute_logo_permalink: null,
+          },
+        ],
+      },
+    };
+  }
+
+  it.each([1, 2] as const)(
+    "never quarantines a whole valid observed Search response as schema %i",
+    async (profileSchemaVersion) => {
+      const rows = Array.from({ length: 100 }, (_, ordinal) =>
+        observedSearchRow(ordinal),
+      );
+      const result = await normalizeProfessionalSearchReceiptRows(rows, {
+        observedAt: "2026-09-11T12:00:00.000Z",
+        profileSchemaVersion,
+      });
+      expect(result.quarantined).toEqual([]);
+      expect(result.accepted).toHaveLength(100);
+      expect(
+        new Set(
+          result.accepted.map((row) => row.record.snapshot.schemaVersion),
+        ),
+      ).toEqual(new Set([profileSchemaVersion]));
+    },
+  );
+
+  it("keeps version-1 snapshots byte-identical when V2 facts are present", async () => {
+    const observed = observedSearchRow(1);
+    const withoutAdditiveFacts = structuredClone(observed) as Record<
+      string,
+      unknown
+    >;
+    delete withoutAdditiveFacts.metadata;
+    delete withoutAdditiveFacts.profile_ranking;
+    const input = { inputOrdinal: 0, observedAt: "2026-09-11T12:00:00.000Z" };
+    const [left, right] = await Promise.all([
+      normalizeProfessionalSearchProfile(observed, input),
+      normalizeProfessionalSearchProfile(withoutAdditiveFacts, input),
+    ]);
+    expect(left.ok && right.ok).toBe(true);
+    if (!left.ok || !right.ok) return;
+    expect(left.value.record.contentChecksum).toBe(
+      right.value.record.contentChecksum,
+    );
+    expect(left.value.record.snapshot).not.toHaveProperty("profileRanking");
+  });
+
+  it("reads V2 facts through the alias manifest", async () => {
+    const result = await normalizeProfessionalSearchProfile(
+      observedSearchRow(1),
+      {
+        inputOrdinal: 0,
+        observedAt: "2026-09-11T12:00:00.000Z",
+        profileSchemaVersion: 2,
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.value.record.snapshot.schemaVersion !== 2) return;
+    const snapshot = result.value.record.snapshot;
+    expect(snapshot).toMatchObject({
+      normalizedTitle: { availability: "present", value: "Software Engineer" },
+      profileRanking: { availability: "present", value: 1000.5 },
+      profileUpdatedAt: {
+        sourceFieldId: "basic_profile.profile_updated_at",
+        value: { precision: "day", value: "2026-08-30" },
+      },
+    });
+    expect(snapshot.currentEmployment[0]).toMatchObject({
+      companyHeadcountRange: { value: "201-500" },
+      companyStatus: { value: "active" },
+      employmentType: { value: "Full-time" },
+      functionCategory: { value: "Engineering" },
+      isDefault: { value: true },
+      location: { value: "New York, NY" },
+      seniorityLevel: { value: "Senior" },
+      yearsAtCompanyRaw: {
+        sourceFieldId: "employment.current.0.years_at_company_raw",
+        value: 3,
+      },
+    });
+    expect(snapshot.pastEmployment[0]).toMatchObject({
+      companyStatus: { value: "deleted" },
+      location: { value: "Brooklyn, NY" },
+      seniorityLevel: { availability: "absent", value: null },
+      yearsAtCompanyRaw: { value: 3.75 },
+    });
+  });
+
+  it("records an unfamiliar V2 wire type as one unsupported field, not a bad row", async () => {
+    const row = observedSearchRow(2);
+    Object.assign(row, {
+      metadata: { updated_at: 1_725_000_000 },
+      profile_ranking: "high",
+    });
+    Object.assign(row.experience.employment_details.current[0]!, {
+      is_default: "yes",
+      location: { raw: 42 },
+      seniority_level: ["Senior"],
+      years_at_company_raw: -1,
+    });
+    const result = await normalizeProfessionalSearchReceiptRows([row], {
+      observedAt: "2026-09-11T12:00:00.000Z",
+      profileSchemaVersion: 2,
+    });
+    expect(result.quarantined).toEqual([]);
+    const snapshot = result.accepted[0]?.record.snapshot;
+    expect(snapshot?.schemaVersion).toBe(2);
+    if (snapshot?.schemaVersion !== 2) return;
+    expect(snapshot.profileUpdatedAt.availability).toBe("unsupported");
+    expect(snapshot.profileRanking.availability).toBe("unsupported");
+    expect(snapshot.currentEmployment[0]).toMatchObject({
+      isDefault: { availability: "unsupported" },
+      location: { availability: "unsupported" },
+      seniorityLevel: { availability: "unsupported" },
+      yearsAtCompanyRaw: { availability: "unsupported" },
+    });
+  });
+
   it("normalizes the observed Search wire types without losing professional evidence", async () => {
     // Shapes observed on 2026-09-10; all identities and content are synthetic.
     const row = {

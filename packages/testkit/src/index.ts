@@ -100,6 +100,9 @@ export {
   sourcingReceiptConformanceFixtures,
   sourcingScoringArithmeticFixtures,
   sourcingScoringBoundaryFixtures,
+  sourcingProfessionalProfileV2Fixtures,
+  sourcingScoringPolicyV2ArithmeticFixtures,
+  sourcingStringAiCriterionEvidenceFixture,
 } from "./sourcing-fixtures.ts";
 export {
   FakeWebhookRouter,

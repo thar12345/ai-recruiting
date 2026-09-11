@@ -150,6 +150,7 @@ values
   ('strategy_content_sources'),
   ('strategy_conversations'),
   ('strategy_criteria'),
+  ('strategy_criterion_evidence_profiles'),
   ('strategy_expansion_proposals'),
   ('strategy_feedback_review_inputs'),
   ('strategy_feedback_reviews'),
@@ -1683,6 +1684,7 @@ values
   ('strategy_content_sources'),
   ('strategy_conversations'),
   ('strategy_criteria'),
+  ('strategy_criterion_evidence_profiles'),
   ('strategy_feedback_review_inputs'),
   ('strategy_message_sources'),
   ('strategy_messages'),
@@ -1829,7 +1831,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 42 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 43 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

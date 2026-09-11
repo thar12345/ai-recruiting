@@ -7,8 +7,16 @@ import {
   sourcingCrustSearchResponseEnvelopeSchema,
   sourcingProfessionalProfileSnapshotRecordSchema,
   sourcingProfessionalProfileSnapshotSchema,
+  sourcingProfessionalProfileSnapshotV2Schema,
   sourcingScoringPolicyV1,
+  sourcingScoringPolicyV2,
+  sourcingStoredProfessionalProfileSnapshotSchema,
 } from "@provena/contracts";
+import {
+  classifyStrategyCriterionEvidence,
+  tierForSourcingScore,
+  tierForSourcingScoreV2,
+} from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,9 +24,12 @@ import {
   sourcingCrustSearchRequestFixture,
   sourcingImportResolutionFixtures,
   sourcingProfessionalProfileFixtures,
+  sourcingProfessionalProfileV2Fixtures,
   sourcingReceiptConformanceFixtures,
   sourcingScoringArithmeticFixtures,
   sourcingScoringBoundaryFixtures,
+  sourcingScoringPolicyV2ArithmeticFixtures,
+  sourcingStringAiCriterionEvidenceFixture,
 } from "../src/sourcing-fixtures.ts";
 
 function tier(score: number): 1 | 2 | 3 {
@@ -149,6 +160,97 @@ describe("synthetic scoring policy corpus", () => {
         coverage: fixture.expectedCoverage,
       });
     });
+  });
+});
+
+describe("synthetic scoring policy v2 corpus", () => {
+  it("excludes unresolvable positives from the denominator and floors tiers by coverage", () => {
+    sourcingScoringPolicyV2ArithmeticFixtures.forEach((fixture) => {
+      const denominator = fixture.positives.reduce(
+        (sum, criterion) =>
+          sum + (criterion.resolvable ? criterion.magnitude : 0),
+        0,
+      );
+      const unresolvableWeight = fixture.positives.reduce(
+        (sum, criterion) =>
+          sum + (criterion.resolvable ? 0 : criterion.magnitude),
+        0,
+      );
+      const knownWeight = fixture.positives.reduce(
+        (sum, criterion) =>
+          sum + (criterion.outcome === "unknown" ? 0 : criterion.magnitude),
+        0,
+      );
+      const score =
+        denominator === 0
+          ? 0
+          : fixture.positives.reduce(
+              (sum, criterion) =>
+                sum +
+                (criterion.resolvable
+                  ? (100 * criterion.magnitude * criterion.fulfillment) /
+                    denominator
+                  : 0),
+              0,
+            );
+      const coverage = knownWeight / (denominator + unresolvableWeight);
+      const scoreText = score.toFixed(sourcingScoringPolicyV2.decimalPlaces);
+      const coverageText = coverage.toFixed(4);
+      const tier = tierForSourcingScoreV2(scoreText, coverageText);
+      expect({
+        coverage,
+        needsEnrichedEvidence:
+          denominator === 0 ||
+          (tier ?? 0) > (tierForSourcingScore(scoreText) ?? 0),
+        score,
+        tier,
+        unresolvableWeight,
+      }).toEqual({
+        coverage: fixture.expectedCoverage,
+        needsEnrichedEvidence: fixture.expectedNeedsEnrichedEvidence,
+        score: fixture.expectedScore,
+        tier: fixture.expectedTier,
+        unresolvableWeight: fixture.expectedUnresolvableWeight,
+      });
+    });
+  });
+
+  it("classifies the String AI criteria as four resolvable on Search and eleven prose", () => {
+    expect(sourcingStringAiCriterionEvidenceFixture).toHaveLength(15);
+    for (const criterion of sourcingStringAiCriterionEvidenceFixture) {
+      expect(classifyStrategyCriterionEvidence(criterion)).toEqual(
+        criterion.expected,
+      );
+    }
+    const resolvable = sourcingStringAiCriterionEvidenceFixture.filter(
+      (criterion) => criterion.expected.resolvableOnSearch,
+    );
+    expect(resolvable.map((criterion) => criterion.id)).toEqual([
+      "nyc_area_or_relocation_fit",
+      "senior_software_engineer_title",
+      "founder_or_executive_title",
+      "people_management_track",
+    ]);
+  });
+
+  it("keeps snapshot v2 fixtures readable while the v1 schema refuses them", () => {
+    Object.values(sourcingProfessionalProfileV2Fixtures).forEach((fixture) => {
+      expect(
+        sourcingProfessionalProfileSnapshotV2Schema.safeParse(fixture).success,
+      ).toBe(true);
+      expect(
+        sourcingStoredProfessionalProfileSnapshotSchema.safeParse(fixture)
+          .success,
+      ).toBe(true);
+      expect(
+        sourcingProfessionalProfileSnapshotSchema.safeParse(fixture).success,
+      ).toBe(false);
+    });
+    expect(
+      sourcingStoredProfessionalProfileSnapshotSchema.safeParse(
+        sourcingProfessionalProfileFixtures.strong,
+      ).success,
+    ).toBe(true);
   });
 });
 

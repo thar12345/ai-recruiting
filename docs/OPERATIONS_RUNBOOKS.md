@@ -1032,6 +1032,23 @@ history. Retry missing prices failed admitted attempts; a delivery that exhauste
 recovery before admission has no paid attempt to replace. Close that Run with
 its retained results, review its completion, then request a new Run.
 
+Migrations `20260911130000` and `20260911131000` (A5-17) add Search projection
+V2 with professional snapshot schema 2, per-Run criterion evidence profiles,
+derived tenure evidence and Candidate scoring policy 2. Inactive scorer prompt
+`a5080000-0000-4000-8000-000000000003` and cost policy
+`openai-gpt-5.6-terra-2026-09-11-v3` carry them; nothing changes while an
+earlier policy is active. The active policy selects both the Search projection
+and the scoring arithmetic of each new Run, and existing Runs keep their pinned
+policy. A separately authorized activation retires the v2 policy and prompt and
+activates the v3 pair in one transaction; verify
+`private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v3',2,1,…)`
+first. A policy-2 evaluation without a pinned evidence profile, or whose
+worker-recomputed classification differs from the pinned row, fails closed as
+`invalid_input`; the second indicates drift between
+`packages/domain/src/strategy-criterion-evidence.ts` and
+`private.classify_strategy_criterion_evidence`. Fix drift with a new classifier
+version, never by editing pinned rows or evaluations.
+
 Migrations `20260910202116` and `20260910202602` let feedback review use the exact immutable terminal
 completion of a completed, failed or cancelled Run. Cancellation no longer
 strands a Role behind “awaiting completion.” The active-Member review request

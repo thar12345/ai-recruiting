@@ -4,6 +4,7 @@ import {
   strategyCrustdataGoldenVectors,
   strategyCrustdataMappingContractId,
   type SourcingProfessionalProfileSnapshot,
+  type SourcingProfessionalProfileSnapshotV2,
 } from "@provena/contracts";
 
 type Availability = "absent" | "not_entitled" | "not_requested" | "unsupported";
@@ -229,6 +230,55 @@ export const sourcingProfessionalProfileFixtures = Object.freeze({
   }),
 } as const);
 
+function withSnapshotV2Facts(
+  snapshot: SourcingProfessionalProfileSnapshot,
+  normalizedTitle: string,
+): SourcingProfessionalProfileSnapshotV2 {
+  const employmentV2 = (
+    job: SourcingProfessionalProfileSnapshot["currentEmployment"][number],
+  ) => {
+    const prefix = `employment.${job.scope}.${job.ordinal}`;
+    return {
+      ...job,
+      seniorityLevel: present(`${prefix}.seniority_level`, "Senior"),
+      functionCategory: present(`${prefix}.function_category`, "Sales"),
+      yearsAtCompanyRaw: present(`${prefix}.years_at_company_raw`, 3),
+      companyStatus: present(`${prefix}.company_status`, "active"),
+      companyHeadcountRange: present(
+        `${prefix}.company_headcount_range`,
+        "51-200",
+      ),
+      employmentType: unavailable(`${prefix}.employment_type`, "absent"),
+      isDefault: present(`${prefix}.is_default`, job.scope === "current"),
+      location: unavailable(`${prefix}.location`, "absent"),
+    };
+  };
+  return {
+    ...snapshot,
+    schemaVersion: 2,
+    currentEmployment: snapshot.currentEmployment.map(employmentV2),
+    pastEmployment: snapshot.pastEmployment.map(employmentV2),
+    profileUpdatedAt: present("basic_profile.profile_updated_at", {
+      precision: "day" as const,
+      value: "2026-08-30",
+    }),
+    profileRanking: unavailable("basic_profile.profile_ranking", "absent"),
+    normalizedTitle: present("basic_profile.normalized_title", normalizedTitle),
+  };
+}
+
+/** Snapshot schema v2 produced by the V2 Search projection. */
+export const sourcingProfessionalProfileV2Fixtures = Object.freeze({
+  strong: withSnapshotV2Facts(
+    sourcingProfessionalProfileFixtures.strong,
+    "Sales Development Representative",
+  ),
+  thin: withSnapshotV2Facts(
+    sourcingProfessionalProfileFixtures.thin,
+    "Account Executive",
+  ),
+} as const);
+
 const sourcingFixtureVector = strategyCrustdataGoldenVectors[0];
 if (!sourcingFixtureVector)
   throw new TypeError("The sourcing fixture requires an A4 golden vector.");
@@ -294,6 +344,181 @@ export const sourcingScoringArithmeticFixtures = Object.freeze([
     penalties: [],
     expectedScore: 0,
     expectedCoverage: 0,
+  },
+] as const);
+
+/**
+ * Scoring policy v2: a positive criterion unresolvable on the evidence scope
+ * is unknown, leaves the score denominator and still counts against coverage;
+ * Tier 1 needs coverage 0.50 and Tier 2 needs 0.35.
+ */
+export const sourcingScoringPolicyV2ArithmeticFixtures = Object.freeze([
+  {
+    id: "unresolvable_excluded_from_denominator",
+    positives: [
+      { magnitude: 3, fulfillment: 1, outcome: "matched", resolvable: true },
+      { magnitude: 2, fulfillment: 0, outcome: "unknown", resolvable: false },
+    ],
+    penalties: [],
+    expectedScore: 100,
+    expectedCoverage: 0.6,
+    expectedTier: 1,
+    expectedNeedsEnrichedEvidence: false,
+    expectedUnresolvableWeight: 2,
+  },
+  {
+    id: "coverage_floor_caps_tier",
+    positives: [
+      { magnitude: 1, fulfillment: 1, outcome: "matched", resolvable: true },
+      { magnitude: 3, fulfillment: 0, outcome: "unknown", resolvable: false },
+    ],
+    penalties: [],
+    expectedScore: 100,
+    expectedCoverage: 0.25,
+    expectedTier: 3,
+    expectedNeedsEnrichedEvidence: true,
+    expectedUnresolvableWeight: 3,
+  },
+] as const);
+
+/**
+ * Synthetic reconstruction of the fifteen criteria behind the 2026-09-10
+ * String AI Sourcing Run diagnosis: location, a senior title and two
+ * management/founder title penalties are resolvable on Search; the remaining
+ * eleven need prose evidence Search does not return.
+ */
+export const sourcingStringAiCriterionEvidenceFixture = Object.freeze([
+  {
+    id: "nyc_area_or_relocation_fit",
+    effect: "positive",
+    magnitude: 3,
+    label: "NYC area or relocation fit",
+    description:
+      "Lives in the New York City metro area or states willingness to relocate there.",
+    expected: { evidenceKinds: ["location"], resolvableOnSearch: true },
+  },
+  {
+    id: "production_software_ownership",
+    effect: "positive",
+    magnitude: 3,
+    label: "Production software ownership",
+    description: "Owned production software used by customers.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
+  },
+  {
+    id: "end_to_end_delivery",
+    effect: "positive",
+    magnitude: 2,
+    label: "End-to-end delivery",
+    description: "Delivered features end-to-end from design through launch.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
+  },
+  {
+    id: "hands_on_ic_judgment",
+    effect: "positive",
+    magnitude: 3,
+    label: "Hands-on independent IC judgment",
+    description:
+      "Makes hands-on technical decisions independently as an individual contributor.",
+    expected: { evidenceKinds: ["prose", "title"], resolvableOnSearch: false },
+  },
+  {
+    id: "broad_responsibility_environment",
+    effect: "positive",
+    magnitude: 2,
+    label: "Broad responsibility environment",
+    description: "Took broad responsibility in a small team environment.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
+  },
+  {
+    id: "senior_software_engineer_title",
+    effect: "positive",
+    magnitude: 2,
+    label: "Senior software engineering title",
+    description: "Holds or held a senior software engineer title.",
+    expected: {
+      evidenceKinds: ["seniority", "title"],
+      resolvableOnSearch: true,
+    },
+  },
+  {
+    id: "backend_typescript_expertise",
+    effect: "positive",
+    magnitude: 2,
+    label: "Backend TypeScript expertise",
+    description: "Builds backend services in TypeScript.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
+  },
+  {
+    id: "distributed_systems_depth",
+    effect: "positive",
+    magnitude: 2,
+    label: "Distributed systems depth",
+    description: "Designed and operated distributed systems at scale.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
+  },
+  {
+    id: "early_stage_startup_pace",
+    effect: "positive",
+    magnitude: 1,
+    label: "Early-stage startup pace",
+    description:
+      "Thrives with ambiguity and fast iteration at early-stage startups.",
+    expected: {
+      evidenceKinds: ["company_size", "prose"],
+      resolvableOnSearch: false,
+    },
+  },
+  {
+    id: "product_collaboration",
+    effect: "positive",
+    magnitude: 1,
+    label: "Product collaboration",
+    description: "Collaborates closely with product and design partners.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
+  },
+  {
+    id: "peer_mentoring",
+    effect: "positive",
+    magnitude: 1,
+    label: "Peer mentoring",
+    description: "Mentors other engineers through code review.",
+    expected: { evidenceKinds: ["prose", "title"], resolvableOnSearch: false },
+  },
+  {
+    id: "founder_or_executive_title",
+    effect: "penalty",
+    magnitude: 3,
+    label: "Founder or executive title",
+    description:
+      "Current title is founder, co-founder, CEO, CTO or another chief executive title.",
+    expected: { evidenceKinds: ["title"], resolvableOnSearch: true },
+  },
+  {
+    id: "people_management_track",
+    effect: "penalty",
+    magnitude: 2,
+    label: "People management track",
+    description:
+      "Current title is engineering manager, director, VP or head of engineering.",
+    expected: { evidenceKinds: ["title"], resolvableOnSearch: true },
+  },
+  {
+    id: "no_recent_hands_on_coding",
+    effect: "penalty",
+    magnitude: 2,
+    label: "No recent hands-on coding",
+    description: "Has not written production code hands-on in recent roles.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
+  },
+  {
+    id: "consulting_only_background",
+    effect: "penalty",
+    magnitude: 1,
+    label: "Consulting-only background",
+    description:
+      "Career consists only of agency or consulting engagements without product ownership.",
+    expected: { evidenceKinds: ["prose"], resolvableOnSearch: false },
   },
 ] as const);
 

@@ -411,6 +411,8 @@ model candidate_evaluations {
   manual_review_required                                                                                                                            Boolean?
   ranking_reason_criterion_ids                                                                                                                      String[]                         @default([])
   ranking_reason_evidence_json                                                                                                                      Json?
+  needs_enriched_evidence                                                                                                                           Boolean?
+  unresolvable_weight                                                                                                                               Int?                             @db.SmallInt
   candidacies                                                                                                                                       candidacies[]
   ai_runs                                                                                                                                           ai_runs                          @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction)
   sourcing_evaluation_attempts                                                                                                                      sourcing_evaluation_attempts?    @relation(fields: [sourcing_evaluation_attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "candidate_evaluations_attempt_fkey")
@@ -825,6 +827,7 @@ model criterion_evaluations {
   fulfillment             Decimal?              @db.Decimal(9, 8)
   severity                Decimal?              @db.Decimal(9, 8)
   evidence_field_ids      String[]              @default([])
+  resolvable_on_scope     Boolean?
   candidate_evaluations   candidate_evaluations @relation(fields: [candidate_evaluation_id, strategy_version_id], references: [id, strategy_version_id], onUpdate: NoAction, map: "criterion_evaluations_candidate_evaluation_id_fkey")
   strategy_criteria       strategy_criteria     @relation(fields: [strategy_criterion_id, strategy_version_id], references: [id, strategy_version_id], onUpdate: NoAction, map: "criterion_evaluations_strategy_criterion_id_fkey")
 
@@ -2950,6 +2953,7 @@ model sourcing_runs {
   sourcing_search_settlements                                                                    sourcing_search_settlements[]
   strategy_expansion_proposals                                                                   strategy_expansion_proposals[]
   strategy_feedback_reviews_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs       strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs")
+  strategy_criterion_evidence_profiles                                                           strategy_criterion_evidence_profiles[]
 
   @@unique([id, role_id], map: "sourcing_runs_id_role_key")
   @@unique([id, role_id, strategy_version_id], map: "sourcing_runs_id_role_strategy_key")
@@ -3005,19 +3009,20 @@ model strategy_approvals {
 }
 
 model strategy_criteria {
-  id                         String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  strategy_version_id        String                  @db.Uuid
-  criterion_key              String
-  label                      String
-  description                String
-  effect                     String
-  weight_label               String?
-  weight                     Decimal?                @db.Decimal(8, 4)
-  ordinal                    Int
-  source_role_brain_item_key String?
-  hard_constraint_filter_ids String[]                @default([])
-  criterion_evaluations      criterion_evaluations[]
-  strategy_versions          strategy_versions       @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction, map: "strategy_criteria_version_id_fkey")
+  id                                   String                                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  strategy_version_id                  String                                 @db.Uuid
+  criterion_key                        String
+  label                                String
+  description                          String
+  effect                               String
+  weight_label                         String?
+  weight                               Decimal?                               @db.Decimal(8, 4)
+  ordinal                              Int
+  source_role_brain_item_key           String?
+  hard_constraint_filter_ids           String[]                               @default([])
+  criterion_evaluations                criterion_evaluations[]
+  strategy_versions                    strategy_versions                      @relation(fields: [strategy_version_id], references: [id], onUpdate: NoAction, map: "strategy_criteria_version_id_fkey")
+  strategy_criterion_evidence_profiles strategy_criterion_evidence_profiles[]
 
   @@unique([id, strategy_version_id], map: "strategy_criteria_id_strategy_key")
   @@unique([strategy_version_id, criterion_key], map: "strategy_criteria_version_criterion_key")
@@ -4890,6 +4895,25 @@ model strategy_indexed_value_attempts {
   @@index([strategy_indexed_value_check_id], map: "strategy_indexed_value_attempts_check_idx")
   @@index([provider_connection_id], map: "strategy_indexed_value_attempts_connection_idx")
   @@index([requested_by_member_id], map: "strategy_indexed_value_attempts_member_idx")
+  @@schema("app")
+}
+
+model strategy_criterion_evidence_profiles {
+  id                    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id       String            @db.Uuid
+  strategy_version_id   String            @db.Uuid
+  strategy_criterion_id String            @db.Uuid
+  criterion_key         String
+  classifier_version    String
+  evidence_kinds        String[]
+  resolvable_on_search  Boolean
+  created_at            DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  strategy_criteria     strategy_criteria @relation(fields: [strategy_criterion_id, strategy_version_id], references: [id, strategy_version_id], onUpdate: NoAction, map: "strategy_criterion_evidence_profiles_criterion_fkey")
+  sourcing_runs         sourcing_runs     @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "strategy_criterion_evidence_profiles_run_fkey")
+
+  @@unique([sourcing_run_id, strategy_criterion_id], map: "strategy_criterion_evidence_profiles_run_criterion_key")
+  @@unique([sourcing_run_id, criterion_key], map: "strategy_criterion_evidence_profiles_run_key_key")
+  @@index([strategy_criterion_id, strategy_version_id], map: "strategy_criterion_evidence_profiles_criterion_idx")
   @@schema("app")
 }
 

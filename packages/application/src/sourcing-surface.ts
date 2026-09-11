@@ -6,6 +6,7 @@ import {
   sourcingProfessionalProfileSnapshotSchema,
   sourcingRunHistorySchema,
   sourcingRunResultsPageSchema,
+  sourcingStoredProfessionalProfileSnapshotSchema,
   sourcingSurfaceSnapshotSchema,
   type ConfirmRecentContactOverrideRequest,
   type LoadSourcingRunHistoryRequest,
@@ -20,6 +21,7 @@ export {
   sourcingProfessionalProfileSnapshotSchema,
   sourcingRunHistorySchema,
   sourcingRunResultsPageSchema,
+  sourcingStoredProfessionalProfileSnapshotSchema,
 };
 
 export type {
@@ -29,6 +31,7 @@ export type {
   SourcingRunHistory,
   SourcingRunHistoryItem,
   SourcingProfessionalProfileSnapshot,
+  SourcingStoredProfessionalProfileSnapshot,
   SourcingRunResultCriterionEvaluation,
   SourcingRunResultEducation,
   SourcingRunResultEmployment,

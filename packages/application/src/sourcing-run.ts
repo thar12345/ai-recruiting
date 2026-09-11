@@ -1,8 +1,11 @@
 import {
   activateRoleForSourcingRequestSchema,
   sourcingContractVersion,
+  sourcingProfessionalSearchProjectionV1,
+  sourcingProfessionalSearchProjectionV2,
   sourcingRunPolicyV1,
   sourcingScoringPolicyVersion,
+  sourcingScoringPolicyVersionV2,
   sourcingThresholdsVersion,
   startSourcingRunRequestSchema,
   type ActivateRoleForSourcingRequest,
@@ -265,7 +268,12 @@ export type SourcingRunExecutionPolicy =
   | Readonly<{ outcome: "unavailable" }>
   | Readonly<{
       outcome: "available";
+      /** The snapshot schema the active policy reads; it selects the projection. */
+      profileSchemaVersion: 1 | 2;
       scoringCostPolicyId: string;
+      scoringPolicyVersion:
+        | typeof sourcingScoringPolicyVersion
+        | typeof sourcingScoringPolicyVersionV2;
       scoringReservationMilliUsdPerCandidate: number;
     }>;
 
@@ -325,7 +333,8 @@ export type PreparedSourcingRunIntent = Readonly<{
   roleId: string;
   scoringCostPolicyId: string;
   scoringMaximumMilliCredits: number;
-  scoringPolicyVersion: typeof sourcingScoringPolicyVersion;
+  scoringPolicyVersion:
+    typeof sourcingScoringPolicyVersion | typeof sourcingScoringPolicyVersionV2;
   searchAdmissionProof: SourcingSearchAdmissionProofV2;
   sourcingContractVersion: typeof sourcingContractVersion;
   strategyFeedbackReviewId: string | null;
@@ -549,6 +558,13 @@ export async function prepareSourcingRunRequest(
     !Number.isSafeInteger(
       policy.scoringReservationMilliUsdPerCandidate *
         request.requestedBatchSize,
+    ) ||
+    !(
+      (policy.scoringPolicyVersion === sourcingScoringPolicyVersion &&
+        policy.profileSchemaVersion === 1) ||
+      (policy.scoringPolicyVersion === sourcingScoringPolicyVersionV2 &&
+        (policy.profileSchemaVersion === 1 ||
+          policy.profileSchemaVersion === 2))
     )
   ) {
     return preparationError(
@@ -619,6 +635,10 @@ export async function prepareSourcingRunRequest(
     compiled: readiness.compiled,
     excludedLinkedInProfileUrls: input.preparation.excludedLinkedInProfileUrls,
     maximumExclusions: input.preparation.maximumExclusions,
+    projection:
+      policy.profileSchemaVersion === 2
+        ? sourcingProfessionalSearchProjectionV2
+        : sourcingProfessionalSearchProjectionV1,
     requestedBatchSize: request.requestedBatchSize,
   });
   if (!preparedRequest.ok) {
@@ -666,7 +686,7 @@ export async function prepareSourcingRunRequest(
       scoringMaximumMilliCredits:
         policy.scoringReservationMilliUsdPerCandidate *
         request.requestedBatchSize,
-      scoringPolicyVersion: sourcingScoringPolicyVersion,
+      scoringPolicyVersion: policy.scoringPolicyVersion,
       searchAdmissionProof,
       sourcingContractVersion,
       strategyFeedbackReviewId: review.value,

@@ -50,6 +50,15 @@ Actual billing must equal returned profile count × 30 milli-credits and remain 
 4. An operator-reviewed sparse professional cohort. Descriptions/summary/skills were not granted on the observed Search account. Ranking reasons must cite available evidence; the limited-evidence group stays visible and missing fields must not trigger automatic expansion. Evaluating actual profiles with OpenAI requires a separate reviewed data/spend packet; this synthetic canary grants none.
 5. The target Inngest environment's actual allowance for the checked 34-function registry, including derived failure handlers, plus its deployment/registration acceptance. Local registry tests do not prove hosted plan capacity.
 
+## A5-17 evidence-scope follow-ups
+
+A5-17 made no provider call and activated nothing. Scorer prompt `a5080000-0000-4000-8000-000000000003` and cost policy `openai-gpt-5.6-terra-2026-09-11-v3` (scoring policy 2, snapshot schema 2) are seeded inactive; until they are activated, new Runs keep the V1 projection and scoring policy 1. The Search preview above deliberately remains the reviewed V1 request and checksum. Before activating the v3 pair:
+
+1. Extend the Search canary preview to the V2 projection and review its new checksum, then, only under the execution prerequisites above, confirm that the workflows-selected key accepts `metadata.updated_at`, `profile_ranking` and `basic_profile.normalized_title` in `fields` and returns the per-employment facts. Record field presence booleans only.
+2. Extend the synthetic scoring canary to prompt v3 and evaluation input schema 2, with a sparse synthetic profile whose prose criteria are unresolvable, and confirm schema, grounding and the `unknown` rule for unresolvable criteria before any paid scoring.
+3. Activate through the reviewed prompt lifecycle: retire policy `openai-gpt-5.6-terra-2026-09-10-v2` and prompt `a5080000-0000-4000-8000-000000000002`, activate the v3 pair in the same transaction, and verify `private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v3',2,1,…)`.
+4. Run the plan's Phase 1 String AI acceptance only after A5-16 and A5-17 are both merged, sequentially and with its own authorization: regenerate the Strategy, re-request a 100-row Run and record the Run ID, Tier 1/2 count and median coverage in the plan's acceptance log. Expected: Tier 1/2 above zero, median coverage of at least 0.35, founders penalised and location resolved.
+
 ## Activation order and rollback
 
 The environment owner performs these steps only after the missing evidence is accepted. No command here was run against hosted state.

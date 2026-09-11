@@ -767,6 +767,29 @@ the reviewed prompt remains inactive and the production scoring gate is
 default-off, registering batch delivery and recovery does not activate paid
 production scoring.
 
+A5-17 makes scoring fair to sparse Search evidence without a new paid call.
+Scorer prompt `a5080000-0000-4000-8000-000000000003` and cost policy
+`openai-gpt-5.6-terra-2026-09-11-v3` are seeded inactive; while an earlier
+policy is active, new Runs and scoring are unchanged. The active policy's
+snapshot schema selects the Search projection: schema 2 requests projection V2,
+three additive profile fields beside the V1 fields, while Search admission proof
+still covers the V1 base. Ingestion then stores professional snapshot schema 2
+with per-employment seniority, function, raw tenure, company status, headcount
+range, employment type, default flag and location; an unfamiliar additive value
+is one `unsupported` field, never a quarantined row. Historical V1 requests,
+receipts and snapshots stay valid. Every Run pins a deterministic per-criterion
+evidence profile in `app.strategy_criterion_evidence_profiles` in its creating
+transaction, through the SQL mirror of
+`packages/domain/src/strategy-criterion-evidence.ts`; the scoring worker
+recomputes it and fails closed on drift. Under scoring policy 2 a criterion
+unresolvable on the snapshot's scope must stay unknown and leaves the score
+denominator, coverage still counts it, Tier 1 needs coverage 0.50 and Tier 2
+0.35, and `needs_enriched_evidence` records a coverage-capped or
+all-unresolvable result. The input adds current-role and company tenure spans
+derived from dates at the Run's frozen as-of date, which the database backstop
+recomputes. Earlier evaluations keep policy 1 and one evaluation per result
+remains.
+
 Candidate imports are live through the same A5 lane and downstream safety,
 evaluation and result contracts. An active Member can commit at most fifty
 selected CSV or LinkedIn/name-and-company rows; the command freezes private

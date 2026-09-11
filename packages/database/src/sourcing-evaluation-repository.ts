@@ -2,6 +2,7 @@ import {
   sourcingCandidateScoringModel,
   type CandidateScoringSettlement,
   type ClaimSourcingEvaluationResult,
+  type ExactSourcingCriterionEvidence,
   type ExactSourcingEvaluationWorkInput,
   type LoadSourcingEvaluationAttemptStateResult,
   type LoadSourcingEvaluationInputResult,
@@ -155,6 +156,73 @@ function closedOutcome<T extends string>(
   return value.outcome as T;
 }
 
+const evidenceKinds = [
+  "company_size",
+  "company_status",
+  "education",
+  "industry",
+  "location",
+  "prose",
+  "seniority",
+  "tenure",
+  "title",
+] as const;
+
+function criterionEvidence(
+  value: unknown,
+): ExactSourcingCriterionEvidence | null {
+  const evidence = record(value);
+  if (
+    evidence === null ||
+    typeof evidence.classifierVersion !== "string" ||
+    (evidence.evidenceScope !== "search" &&
+      evidence.evidenceScope !== "profile_enrich" &&
+      evidence.evidenceScope !== "import") ||
+    !Array.isArray(evidence.criteria) ||
+    evidence.criteria.length < 1 ||
+    evidence.criteria.length > 20
+  )
+    return null;
+  const criteria = evidence.criteria.map((item) => {
+    const criterion = record(item);
+    const criterionId =
+      criterion === null ? null : text(criterion.criterionId, 64);
+    const kinds = criterion?.evidenceKinds;
+    if (
+      criterionId === null ||
+      !criterionIdPattern.test(criterionId) ||
+      !Array.isArray(kinds) ||
+      kinds.length < 1 ||
+      kinds.some(
+        (kind, index) =>
+          !evidenceKinds.includes(kind as (typeof evidenceKinds)[number]) ||
+          (index > 0 &&
+            evidenceKinds.indexOf(kind as (typeof evidenceKinds)[number]) <=
+              evidenceKinds.indexOf(
+                kinds[index - 1] as (typeof evidenceKinds)[number],
+              )),
+      ) ||
+      typeof criterion?.resolvableOnSearch !== "boolean" ||
+      typeof criterion.resolvableOnThisScope !== "boolean"
+    )
+      return null;
+    return Object.freeze({
+      criterionId,
+      evidenceKinds: Object.freeze(kinds as (typeof evidenceKinds)[number][]),
+      resolvableOnSearch: criterion.resolvableOnSearch,
+      resolvableOnThisScope: criterion.resolvableOnThisScope,
+    });
+  });
+  if (criteria.some((criterion) => criterion === null)) return null;
+  return Object.freeze({
+    classifierVersion: evidence.classifierVersion,
+    criteria: Object.freeze(
+      criteria as NonNullable<(typeof criteria)[number]>[],
+    ),
+    evidenceScope: evidence.evidenceScope,
+  });
+}
+
 function mapLoadInput(
   value: Record<string, unknown>,
   correlationId: string,
@@ -206,6 +274,33 @@ function mapLoadInput(
   const maximumInputUtf8Bytes = integer(policy.maximumInputUtf8Bytes, 1);
   const maximumInputTokens = integer(policy.maximumInputTokens, 1);
   const maximumOutputTokens = integer(policy.maximumOutputTokens, 1);
+  const scoringPolicyVersion = integer(policy.scoringPolicyVersion, 1);
+  const inputSchemaVersion = integer(policy.inputSchemaVersion, 1);
+  const profileSchemaVersion = integer(policy.profileSchemaVersion, 1);
+  const asOfDateUtc =
+    typeof value.asOfDateUtc === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/u.test(value.asOfDateUtc)
+      ? value.asOfDateUtc
+      : null;
+  const pinnedEvidence =
+    value.criterionEvidence === null
+      ? null
+      : criterionEvidence(value.criterionEvidence);
+  if (
+    asOfDateUtc === null ||
+    policy.thresholdsVersion !== 1 ||
+    !(
+      (scoringPolicyVersion === 1 &&
+        inputSchemaVersion === 1 &&
+        profileSchemaVersion === 1 &&
+        value.criterionEvidence === null) ||
+      (scoringPolicyVersion === 2 &&
+        inputSchemaVersion === 2 &&
+        (profileSchemaVersion === 1 || profileSchemaVersion === 2) &&
+        pinnedEvidence !== null)
+    )
+  )
+    throw new Error("Invalid Candidate-scoring policy version result.");
   if (
     promptId === null ||
     promptTemplate === null ||
@@ -263,19 +358,23 @@ function mapLoadInput(
     throw new Error("Invalid Candidate-scoring criteria result.");
 
   const input: ExactSourcingEvaluationWorkInput = Object.freeze({
+    asOfDateUtc,
     correlationId,
     criteria: Object.freeze({
       items: Object.freeze(criteria),
       schemaVersion: 1,
     }),
     criteriaSchemaVersion: 1,
+    criterionEvidence: pinnedEvidence,
     expectedGeneration,
     policy: Object.freeze({
       costPolicyId: policyId,
       inputMaximumUtf8Bytes: maximumInputUtf8Bytes,
+      inputSchemaVersion: inputSchemaVersion as number,
       inputTokenReservation: maximumInputTokens,
       outputTokenMaximum: maximumOutputTokens,
-      scoringPolicyVersion: 1,
+      profileSchemaVersion: profileSchemaVersion as number,
+      scoringPolicyVersion: scoringPolicyVersion as number,
       thresholdsVersion: 1,
     }),
     profileContentChecksum,
@@ -393,7 +492,7 @@ function mapStoredEvaluation(
     rankingReason === null ||
     createdAt === null ||
     rankingReasonEvidence === null ||
-    value.scoringPolicyVersion !== 1 ||
+    (value.scoringPolicyVersion !== 1 && value.scoringPolicyVersion !== 2) ||
     value.thresholdsVersion !== 1 ||
     (value.tier !== 1 && value.tier !== 2 && value.tier !== 3) ||
     typeof value.hasLimitedEvidence !== "boolean" ||
@@ -474,7 +573,17 @@ function mapStoredEvaluation(
     )
   )
     throw new Error("Invalid protected Candidate-scoring criteria.");
-  const expectedTier = Number(score) >= 80 ? 1 : Number(score) >= 50 ? 2 : 3;
+  const scoreTier = Number(score) >= 80 ? 1 : Number(score) >= 50 ? 2 : 3;
+  // Policy v2 caps the score tier by coverage: Tier 1 needs 0.5, Tier 2 0.35.
+  const coverage = Number(evidenceCoverage);
+  const expectedTier =
+    value.scoringPolicyVersion === 1
+      ? scoreTier
+      : scoreTier === 1 && coverage >= 0.5
+        ? 1
+        : scoreTier <= 2 && coverage >= 0.35
+          ? 2
+          : 3;
   if (value.tier !== expectedTier)
     throw new Error("Invalid protected Candidate-scoring tier.");
 
@@ -492,7 +601,7 @@ function mapStoredEvaluation(
     rankingReasonEvidence,
     score,
     scoringCostPolicyId,
-    scoringPolicyVersion: 1,
+    scoringPolicyVersion: value.scoringPolicyVersion,
     sourcingRunResultId,
     strategyVersionId,
     thresholdsVersion: 1,
