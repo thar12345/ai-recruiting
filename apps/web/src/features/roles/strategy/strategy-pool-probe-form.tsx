@@ -14,11 +14,11 @@ import { Button } from "@/components/ui/button";
 import { estimateStrategyPoolSizeAction } from "@/features/roles/strategy/strategy-pool-probe-actions";
 
 const resultMessageKeys = Object.freeze({
-  estimated: "results.unavailable",
-  forbidden: "results.forbidden",
-  stale: "results.stale",
-  unavailable: "results.unavailable",
-  waiting: "results.waiting",
+  estimated: "poolProbe.results.unavailable",
+  forbidden: "poolProbe.results.forbidden",
+  stale: "poolProbe.results.stale",
+  unavailable: "poolProbe.results.unavailable",
+  waiting: "poolProbe.results.waiting",
 } as const);
 
 /** Explicit, identifier-only estimate of the exact Strategy version's pool. */
@@ -26,9 +26,7 @@ export function StrategyPoolProbeForm({
   roleId,
   strategyVersionId,
 }: Readonly<{ roleId: string; strategyVersionId: string }>) {
-  const t = useTranslations(
-    "Product.Role.sourcing.strategy.execution.poolProbe",
-  );
+  const t = useTranslations("Product.Role.sourcing.strategy.execution");
   const format = useFormatter();
   const [state, action, pending] = useActionState(
     estimateStrategyPoolSizeAction,
@@ -51,12 +49,12 @@ export function StrategyPoolProbeForm({
     >
       <input name="roleId" type="hidden" value={roleId} />
       <input name="strategyVersionId" type="hidden" value={strategyVersionId} />
-      <p className="type-label">{t("title")}</p>
+      <p className="type-label">{t("poolProbe.title")}</p>
       <Button disabled={pending} type="submit" variant="outline">
-        {pending ? t("estimating") : t("estimate")}
+        {pending ? t("poolProbe.estimating") : t("poolProbe.estimate")}
       </Button>
       <p className="type-caption text-muted-foreground">
-        {t("bound", {
+        {t("poolProbe.bound", {
           credits: format.number(
             strategyPoolProbePolicyV1.maximumCreditsMilli / 1_000,
           ),
@@ -67,10 +65,10 @@ export function StrategyPoolProbeForm({
           <p>{t(resultMessageKeys[state.outcome])}</p>
         ) : (
           <p>
-            {t("results.estimated", {
+            {t("poolProbe.results.estimated", {
               count: format.number(estimate.totalCount),
             })}{" "}
-            {t("results.observedAt", {
+            {t("poolProbe.results.observedAt", {
               time: format.dateTime(new Date(estimate.observedAt), {
                 dateStyle: "medium",
                 timeStyle: "short",
@@ -83,16 +81,18 @@ export function StrategyPoolProbeForm({
         <Alert variant="warning">
           <TriangleAlertIcon aria-hidden="true" />
           <AlertTitle>
-            {band === "too_broad" ? t("tooBroad.title") : t("tooNarrow.title")}
+            {band === "too_broad"
+              ? t("poolProbe.tooBroad.title")
+              : t("poolProbe.tooNarrow.title")}
           </AlertTitle>
           <AlertDescription>
             {band === "too_broad"
-              ? t("tooBroad.description", {
+              ? t("poolProbe.tooBroad.description", {
                   threshold: format.number(
                     strategyPoolProbePolicyV1.broadPoolAbove,
                   ),
                 })
-              : t("tooNarrow.description", {
+              : t("poolProbe.tooNarrow.description", {
                   threshold: format.number(
                     strategyPoolProbePolicyV1.narrowPoolBelow,
                   ),
