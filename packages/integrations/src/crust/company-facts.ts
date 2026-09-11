@@ -34,8 +34,8 @@ export const crustCompanyEnrichUrl =
 export const crustCompanyApiVersion = "2025-11-01" as const;
 
 /**
- * The reviewed projections. Neither requests people, employee reviews or news
- * bodies; their exact returned shape still requires the Company canary.
+ * The reviewed projections. Search takes dot paths; Enrich takes section
+ * groups only. Neither requests people, employee reviews or social posts.
  */
 export const crustCompanySearchFieldsV1 = Object.freeze([
   "crustdata_company_id",
@@ -47,11 +47,12 @@ export const crustCompanySearchFieldsV1 = Object.freeze([
   "revenue.acquisition_status",
 ] as const);
 export const crustCompanyEnrichFieldsV1 = Object.freeze([
-  ...crustCompanySearchFieldsV1,
-  "funding.rounds",
-  "job_openings.count",
-  "job_openings.growth_percent",
-  "news.title",
+  "basic_info",
+  "headcount",
+  "funding",
+  "revenue",
+  "hiring",
+  "news",
 ] as const);
 
 const searchResponseByteLimit = 2 * 1024 * 1024;
@@ -202,22 +203,47 @@ export function percentToBasisPoints(value: unknown): number | null {
     : null;
 }
 
-function searchObservation(
+/** Search reports growth windows as `1m`…`12m`; Enrich as `mom`…`yoy`. */
+const searchGrowthKeys = Object.freeze({
+  "1m": "1m",
+  "3m": "3m",
+  "6m": "6m",
+  "12m": "12m",
+});
+const enrichGrowthKeys = Object.freeze({
+  "1m": "mom",
+  "3m": "qoq",
+  "6m": "six_months",
+  "12m": "yoy",
+});
+
+function baseObservation(
   company: unknown,
-): EmployerFactSearchObservation | null {
+  growthKeys: Readonly<Record<"1m" | "3m" | "6m" | "12m", string>>,
+) {
   const growth = path(company, ["headcount", "growth_percent"]);
-  const candidate = employerFactSearchObservationSchema.safeParse({
+  return {
     acquisitionStatus: token(path(company, ["revenue", "acquisition_status"])),
     companyName: text(path(company, ["basic_info", "name"]), 500),
-    headcountGrowth12mBp: percentToBasisPoints(path(growth, ["12m"])),
-    headcountGrowth1mBp: percentToBasisPoints(path(growth, ["1m"])),
-    headcountGrowth3mBp: percentToBasisPoints(path(growth, ["3m"])),
-    headcountGrowth6mBp: percentToBasisPoints(path(growth, ["6m"])),
+    headcountGrowth12mBp: percentToBasisPoints(
+      path(growth, [growthKeys["12m"]]),
+    ),
+    headcountGrowth1mBp: percentToBasisPoints(path(growth, [growthKeys["1m"]])),
+    headcountGrowth3mBp: percentToBasisPoints(path(growth, [growthKeys["3m"]])),
+    headcountGrowth6mBp: percentToBasisPoints(path(growth, [growthKeys["6m"]])),
     headcountTotal: nonnegativeInteger(path(company, ["headcount", "total"])),
     lastFundingRoundType: token(path(company, ["funding", "last_round_type"])),
     lastFundraiseOn: isoDate(path(company, ["funding", "last_fundraise_date"])),
     providerCompanyId: path(company, ["crustdata_company_id"]),
-  });
+  };
+}
+
+function searchObservation(
+  company: unknown,
+): EmployerFactSearchObservation | null {
+  const candidate = employerFactSearchObservationSchema.safeParse(
+    baseObservation(company, searchGrowthKeys),
+  );
   return candidate.success ? candidate.data : null;
 }
 
@@ -248,9 +274,10 @@ function fundingRounds(value: unknown): readonly EmployerFundingRound[] | null {
 function newsTitles(value: unknown): readonly string[] | null {
   if (value === undefined || value === null || !Array.isArray(value))
     return null;
+  // Only the headline is read; article URLs, dates and any body stay behind.
   return Object.freeze(
     value
-      .map((item) => text(path(item, ["title"]), 300))
+      .map((item) => text(path(item, ["article_title"]), 300))
       .filter((title): title is string => title !== null)
       .slice(0, 10),
   );
@@ -259,16 +286,14 @@ function newsTitles(value: unknown): readonly string[] | null {
 function enrichObservation(
   company: unknown,
 ): EmployerFactEnrichObservation | null {
-  const base = searchObservation(company);
-  if (base === null) return null;
   const candidate = employerFactEnrichObservationSchema.safeParse({
-    ...base,
-    fundingRounds: fundingRounds(path(company, ["funding", "rounds"])),
+    ...baseObservation(company, enrichGrowthKeys),
+    fundingRounds: fundingRounds(path(company, ["funding", "funding_rounds"])),
     jobOpeningsCount: nonnegativeInteger(
-      path(company, ["job_openings", "count"]),
+      path(company, ["hiring", "openings_count"]),
     ),
     jobOpeningsGrowth6mBp: percentToBasisPoints(
-      path(company, ["job_openings", "growth_percent", "6m"]),
+      path(company, ["hiring", "openings_growth_percent", "six_months"]),
     ),
     newsTitles: newsTitles(path(company, ["news"])),
   });
@@ -308,13 +333,31 @@ export function parseCrustCompanySearchResponse(
   return projectCompanies(companies, requested, searchObservation);
 }
 
+/**
+ * Enrich answers one `{matched_on, match_type, matches[]}` entry per identifier;
+ * an empty `matches` is not found. Every match must carry a requested ID.
+ */
 export function parseCrustCompanyEnrichResponse(
   body: unknown,
   requested: readonly number[],
 ): ContractResult<readonly EmployerFactEnrichObservation[]> {
   if (!Array.isArray(body))
     return { ok: false, errorCode: "provider_response_malformed" };
-  return projectCompanies(body, requested, enrichObservation);
+  if (body.length > requested.length)
+    return { ok: false, errorCode: "provider_response_over_cardinality" };
+  const companies: unknown[] = [];
+  for (const entry of body) {
+    const matches = path(entry, ["matches"]);
+    if (!Array.isArray(matches))
+      return { ok: false, errorCode: "provider_response_malformed" };
+    for (const match of matches) {
+      const company = path(match, ["company_data"]);
+      if (record(company) === null)
+        return { ok: false, errorCode: "provider_response_malformed" };
+      companies.push(company);
+    }
+  }
+  return projectCompanies(companies, requested, enrichObservation);
 }
 
 export type CrustEmployerFactsOptions = Readonly<{

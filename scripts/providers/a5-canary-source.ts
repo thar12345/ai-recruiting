@@ -19,7 +19,7 @@ const commonSources = [
 export function verifyA5CanarySource(
   input: Readonly<{
     root: string;
-    kind: "search" | "scoring" | "import";
+    kind: "search" | "scoring" | "import" | "company";
     expectedSourceSha: string;
   }>,
 ): Readonly<{ sourceSha: string; journalDirectory: string }> {
@@ -28,7 +28,8 @@ export function verifyA5CanarySource(
       !/^[0-9a-f]{40}$/u.test(input.expectedSourceSha) ||
       (input.kind !== "search" &&
         input.kind !== "scoring" &&
-        input.kind !== "import")
+        input.kind !== "import" &&
+        input.kind !== "company")
     )
       throw new Error(failureMessage);
     const root = realpathSync(input.root);
@@ -66,6 +67,12 @@ export function verifyA5CanarySource(
       `scripts/providers/a5-${input.kind}-canary-core.ts`,
       ...(input.kind === "scoring"
         ? ["supabase/migrations/20260909010000_activate_candidate_scoring.sql"]
+        : []),
+      ...(input.kind === "company"
+        ? [
+            "packages/integrations/src/crust/company-facts.ts",
+            "packages/application/src/employer-facts.ts",
+          ]
         : []),
     ]);
     const commonDirectory = git(["rev-parse", "--git-common-dir"]);
