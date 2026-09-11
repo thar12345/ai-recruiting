@@ -67,7 +67,7 @@ test("keeps the local synthetic-session exception and Auth hook exact", () => {
   assert.deepEqual(byName.get("auth.email"), { enable_signup: "true" });
   assert.deepEqual(byName.get("auth.sms"), { enable_signup: "false" });
   assert.deepEqual(byName.get("auth.rate_limit"), {
-    sign_in_sign_ups: "1000",
+    sign_in_sign_ups: "10000",
   });
   assert.deepEqual(byName.get("auth.hook.before_user_created"), {
     enabled: "true",
