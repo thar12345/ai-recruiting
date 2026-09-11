@@ -21,6 +21,10 @@ import {
   deliverInitialSourcingEvaluationPage,
   type SourcingEvaluationDeliveryOutcome,
 } from "./sourcing-evaluation-delivery";
+import {
+  resolvePersistedEmployerFacts,
+  type EmployerFactsRuntime,
+} from "./resolve-employer-facts";
 
 export const sourcingRunExecuteRequestedEvent = eventType(
   sourcingRunExecuteRequestedEventName,
@@ -231,6 +235,7 @@ export function createExecuteSourcingRun(
   store: SourcingRunExecutionStore,
   provider: ProfessionalSearchPort,
   dependencies: ExecuteSourcingRunDependencies = productionDependencies,
+  employerFacts: EmployerFactsRuntime | null = null,
 ) {
   return inngest.createFunction(
     {
@@ -333,8 +338,22 @@ export function createExecuteSourcingRun(
                 return state;
               },
             );
+            // Company facts never delay scoring: they run after fan-out and
+            // reconciliation, and only when the gated provider was selected.
+            const employerFactsResult =
+              employerFacts === null
+                ? null
+                : await resolvePersistedEmployerFacts(
+                    employerFacts,
+                    step,
+                    command,
+                    dependencies,
+                  );
             return Object.freeze({
               ...publicSurfaceProgress(data.recordId, search, surfaced),
+              ...(employerFactsResult === null
+                ? {}
+                : { employerFacts: employerFactsResult }),
               evaluationDeliveryCount: delivery.deliveredCount,
               evaluationDeliveries: Object.freeze({
                 accepted: delivery.counts.accepted,
