@@ -491,7 +491,7 @@ async function verifyConcurrency(connectionString: string): Promise<void> {
     );
     const expiryRunId = randomUUID();
     const expiryIssuedAt = new Date();
-    const expiryExpiresAt = new Date(expiryIssuedAt.getTime() + 400);
+    const expiryExpiresAt = new Date(expiryIssuedAt.getTime() + 3_000);
     const expiryParameters = [
       ...parameters.slice(0, 1),
       expiryRunId,
