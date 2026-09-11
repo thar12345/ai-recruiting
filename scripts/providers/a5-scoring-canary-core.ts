@@ -247,7 +247,7 @@ export async function executeA5ScoringCanary(
   }
 }
 
-export type A5ScoringV3CanaryCase = "prompt_v3_engineer" | "prompt_v3_thin";
+export type A5ScoringV3CanaryCase = "scorer_v3_engineer" | "scorer_v3_thin";
 
 const promptV2TemplateChecksum =
   "a2a665159924499e5de53b65d9ed5458b30533f41991bb1253e90bfd167142d4";
@@ -433,7 +433,7 @@ export function a5ScoringV3CanaryPlan(
   });
   const built = buildSourcingEvaluationInputV2(
     evaluationSnapshot(
-      caseId === "prompt_v3_engineer"
+      caseId === "scorer_v3_engineer"
         ? sourcingEngineerProfileV2Fixture
         : sourcingProfessionalProfileV2Fixtures.thin,
     ),
@@ -578,7 +578,7 @@ export async function executeA5ScoringV3Canary(
       .filter((item) => !item.resolvableOnThisScope)
       .every((item) => item.outcome === "unknown");
     const structuredFieldsUsed =
-      plan.caseId === "prompt_v3_engineer"
+      plan.caseId === "scorer_v3_engineer"
         ? cites("nyc_area_or_relocation_fit", "location") &&
           cites("senior_software_engineer_title", "seniority") &&
           cites("current_role_tenure", "tenure")

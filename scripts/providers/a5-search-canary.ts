@@ -13,15 +13,24 @@ import {
   a5SearchProjectionV2CanaryPlan,
   executeA5SearchCanary,
   executeA5SearchProjectionV2Canary,
+  type A5SearchProjectionV2CanaryCase,
 } from "./a5-search-canary-core.ts";
 
+const projectionV2Cases: readonly A5SearchProjectionV2CanaryCase[] = [
+  "projection_v2_shape",
+  "projection_v2_rows",
+];
+
 /**
- * `--case projection_v2_shape` verifies the V2 projection under the user's
- * dated live-verification approval. It never asserts account isolation, so it
- * takes its own explicit authorization flag instead.
+ * `--case projection_v2_*` verifies the V2 projection under the user's dated
+ * live-verification approval. It never asserts account isolation, so it takes
+ * its own explicit authorization flag instead.
  */
-async function runA5SearchProjectionV2CanaryCommand(args: readonly string[]) {
-  const plan = await a5SearchProjectionV2CanaryPlan();
+async function runA5SearchProjectionV2CanaryCommand(
+  caseId: A5SearchProjectionV2CanaryCase,
+  args: readonly string[],
+) {
+  const plan = await a5SearchProjectionV2CanaryPlan(caseId);
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
     process.stdout.write(
       `${JSON.stringify(
@@ -69,6 +78,7 @@ async function runA5SearchProjectionV2CanaryCommand(args: readonly string[]) {
     const report = await executeA5SearchProjectionV2Canary(
       {
         authorizedRequestChecksum: args[4],
+        caseId,
         expectedSourceSha: args[2] ?? "",
         sourceSha,
       },
@@ -107,11 +117,12 @@ async function runA5SearchProjectionV2CanaryCommand(args: readonly string[]) {
 
 export async function runA5SearchCanaryCommand(args: readonly string[]) {
   if (args[0] === "--case") {
-    if (args[1] !== "projection_v2_shape") {
+    const caseId = projectionV2Cases.find((item) => item === args[1]);
+    if (caseId === undefined) {
       process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
       return 2;
     }
-    return runA5SearchProjectionV2CanaryCommand(args.slice(2));
+    return runA5SearchProjectionV2CanaryCommand(caseId, args.slice(2));
   }
   const plan = a5SearchCanaryPlan("search_semantics");
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {

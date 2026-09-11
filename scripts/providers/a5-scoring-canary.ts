@@ -15,14 +15,15 @@ import {
 } from "./a5-scoring-canary-core.ts";
 
 const v3Cases: readonly A5ScoringV3CanaryCase[] = [
-  "prompt_v3_engineer",
-  "prompt_v3_thin",
+  "scorer_v3_engineer",
+  "scorer_v3_thin",
 ];
 
 /**
- * `--case prompt_v3_*` exercises inactive scorer prompt v3 on synthetic
+ * `--case scorer_v3_*` exercises inactive scorer prompt v3 on synthetic
  * profiles under the user's dated live-verification approval. It never
- * activates a stored prompt or reads product data.
+ * activates a stored prompt or reads product data. The first prompt_v3_*
+ * attempts stay journaled: the adapter refused them before dispatch.
  */
 async function runA5ScoringV3CanaryCommand(
   caseId: A5ScoringV3CanaryCase,

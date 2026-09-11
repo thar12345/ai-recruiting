@@ -291,7 +291,36 @@ export async function executeA5SearchCanary(
   } as const;
 }
 
-export type A5SearchProjectionV2CanaryCase = "projection_v2_shape";
+export type A5SearchProjectionV2CanaryCase =
+  "projection_v2_rows" | "projection_v2_shape";
+
+/**
+ * A broad, reviewable current-title filter: the reviewed semantic canary's own
+ * title group, kept as the first outer group the wire contract requires. The
+ * synthetic golden-vector Strategy matched no profile on the observed account,
+ * which cannot prove a response shape; this case keeps the compiler's exact V2
+ * fields and sort.
+ */
+const broadRowsFilters = Object.freeze({
+  op: "and",
+  conditions: [
+    {
+      op: "or",
+      conditions: [
+        {
+          field: "experience.employment_details.current.title",
+          type: "[.]",
+          value: "Software Engineer",
+        },
+        {
+          field: "experience.employment_details.current.title",
+          type: "[.]",
+          value: "Platform Engineer",
+        },
+      ],
+    },
+  ],
+});
 
 /**
  * Live shape verification for Search projection V2. The request is the
@@ -299,7 +328,9 @@ export type A5SearchProjectionV2CanaryCase = "projection_v2_shape";
  * cut to three rows, so the account proves exactly the fields and sort a V2 Run
  * sends. A 200-credit balance reserve is refused before any paid call.
  */
-export async function a5SearchProjectionV2CanaryPlan() {
+export async function a5SearchProjectionV2CanaryPlan(
+  caseId: A5SearchProjectionV2CanaryCase = "projection_v2_shape",
+) {
   const compiled = await compileStrategyCrustdataFilters(
     sourcingCrustSearchCompilerInputFixture,
   );
@@ -315,6 +346,7 @@ export async function a5SearchProjectionV2CanaryPlan() {
   if (!prepared.ok) throw new Error("Synthetic Search request unavailable.");
   const request = sourcingCrustSearchTransportRequestSchema.parse({
     ...prepared.value.request,
+    ...(caseId === "projection_v2_rows" ? { filters: broadRowsFilters } : {}),
     limit: 3,
   });
   const requestChecksum = createHash("sha256")
@@ -322,7 +354,7 @@ export async function a5SearchProjectionV2CanaryPlan() {
     .digest("hex");
   return Object.freeze({
     apiVersion: "2025-11-01" as const,
-    caseId: "projection_v2_shape" as const,
+    caseId,
     compilerId: prepared.value.compilerId,
     maximumCalls: 1 as const,
     maximumMilliCredits: request.limit * 30,
@@ -516,12 +548,15 @@ export type A5SearchProjectionV2CanaryDependencies = Readonly<{
 export async function executeA5SearchProjectionV2Canary(
   command: Readonly<{
     authorizedRequestChecksum: string;
+    caseId?: A5SearchProjectionV2CanaryCase;
     expectedSourceSha: string;
     sourceSha: string;
   }>,
   dependencies: A5SearchProjectionV2CanaryDependencies,
 ) {
-  const plan = await a5SearchProjectionV2CanaryPlan();
+  const plan = await a5SearchProjectionV2CanaryPlan(
+    command.caseId ?? "projection_v2_shape",
+  );
   const base = {
     schemaVersion: 1,
     observedAt: new Date(dependencies.now()).toISOString(),

@@ -25,7 +25,7 @@ const promptV3Migration = migrationText(
   "20260911151000_candidate_scoring_policy_v2.sql",
 );
 const v3Plan = a5ScoringV3CanaryPlan(
-  "prompt_v3_engineer",
+  "scorer_v3_engineer",
   promptV2Migration,
   promptV3Migration,
 );
@@ -64,7 +64,7 @@ test("rebuilds inactive prompt v3 exactly and pins each criterion's evidence sco
   assert.throws(
     () =>
       a5ScoringV3CanaryPlan(
-        "prompt_v3_thin",
+        "scorer_v3_thin",
         promptV2Migration.replace("limited evidence", "sparse evidence"),
         promptV3Migration,
       ),

@@ -85,6 +85,37 @@ function projectionV2Harness(
   };
 }
 
+test("the V2 rows case keeps the compiler's fields and sort with only a broad title filter", async () => {
+  const shape = await a5SearchProjectionV2CanaryPlan("projection_v2_shape");
+  const rows = await a5SearchProjectionV2CanaryPlan("projection_v2_rows");
+  assert.equal(rows.caseId, "projection_v2_rows");
+  assert.deepEqual(rows.request.fields, shape.request.fields);
+  assert.deepEqual(rows.request.sorts, shape.request.sorts);
+  assert.equal(rows.request.limit, 3);
+  assert.equal(rows.maximumMilliCredits, 90);
+  assert.deepEqual(rows.request.filters, {
+    op: "and",
+    conditions: [
+      {
+        op: "or",
+        conditions: [
+          {
+            field: "experience.employment_details.current.title",
+            type: "[.]",
+            value: "Software Engineer",
+          },
+          {
+            field: "experience.employment_details.current.title",
+            type: "[.]",
+            value: "Platform Engineer",
+          },
+        ],
+      },
+    ],
+  });
+  assert.notEqual(rows.requestChecksum, shape.requestChecksum);
+});
+
 test("a refused balance preflight makes no paid Search", async () => {
   const plan = await a5SearchProjectionV2CanaryPlan();
   const dependencies = projectionV2Harness({ preflightRefused: true });
