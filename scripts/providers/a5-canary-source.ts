@@ -19,7 +19,7 @@ const commonSources = [
 export function verifyA5CanarySource(
   input: Readonly<{
     root: string;
-    kind: "search" | "scoring" | "import";
+    kind: "search" | "scoring" | "import" | "filters-v3";
     expectedSourceSha: string;
   }>,
 ): Readonly<{ sourceSha: string; journalDirectory: string }> {
@@ -28,7 +28,8 @@ export function verifyA5CanarySource(
       !/^[0-9a-f]{40}$/u.test(input.expectedSourceSha) ||
       (input.kind !== "search" &&
         input.kind !== "scoring" &&
-        input.kind !== "import")
+        input.kind !== "import" &&
+        input.kind !== "filters-v3")
     )
       throw new Error(failureMessage);
     const root = realpathSync(input.root);
