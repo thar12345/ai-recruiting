@@ -77,7 +77,6 @@ describe("deployment environment boundaries", () => {
     "CONTACT_ENRICHMENT_ENABLED",
     "A4_STRATEGY_GENERATION_AI_ENABLED",
     "A4_STRATEGY_AGENT_AI_ENABLED",
-    "SENDING_RELEASE_ENABLED",
     "SND06_INACTIVE_CAMPAIGN_ENABLED",
     "A5_SOURCING_SEARCH_ENABLED",
     "A5_CANDIDATE_SCORING_AI_ENABLED",
@@ -85,6 +84,17 @@ describe("deployment environment boundaries", () => {
     "A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {
     expect(() => assertWebDeploymentBoundary("staging", [name])).toThrow(name);
+  });
+
+  it("allows the shared Sending release decision on both runtime boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("staging", ["SENDING_RELEASE_ENABLED"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "SENDING_RELEASE_ENABLED",
+      ]),
+    ).not.toThrow();
   });
 
   it.each(["DATABASE_URL", "WORKFLOWS_INTERNAL_BASE_URL"])(

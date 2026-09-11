@@ -24,6 +24,7 @@ const workflowsConfigKeys = [
   "inngestSigningKey",
   "inngestSigningKeyFallback",
   "instantlyApiKey",
+  "instantlyProviderExecutionEnabled",
   "instantlyWebhookSecret",
   "internalServiceToken",
   "logLevel",
@@ -60,6 +61,7 @@ describe("workflows environment", () => {
       inngestDev: false,
       inngestSigningKeyFallback: "test-only-inngest-fallback-key",
       instantlyApiKey: "test-only-instantly-api-key",
+      instantlyProviderExecutionEnabled: false,
       instantlyWebhookSecret: "test-only-instantly-webhook-secret",
       internalServiceToken: "test-only-internal-service-token-long-enough",
       logLevel: "info",
@@ -84,6 +86,30 @@ describe("workflows environment", () => {
       }).sendingReleaseEnabled,
     ).toBe(true);
   });
+
+  it("defaults Instantly provider execution off and enables only the exact literal", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).instantlyProviderExecutionEnabled,
+    ).toBe(false);
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
+      }).instantlyProviderExecutionEnabled,
+    ).toBe(true);
+  });
+
+  it.each(["0", "true", "false", " ", " 1", "1 "])(
+    "rejects non-literal Instantly provider execution gate %j",
+    (value) => {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: value,
+        }),
+      ).toThrow(/INSTANTLY_PROVIDER_EXECUTION_ENABLED/u);
+    },
+  );
 
   it.each(["0", "true", "false", " ", " 1", "1 "])(
     "rejects non-literal release gate %j",

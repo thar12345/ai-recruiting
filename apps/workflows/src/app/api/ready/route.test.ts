@@ -35,6 +35,7 @@ const config = Object.freeze({
     "postgresql://provena_worker_login_blue.project:test-only@aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require",
   healthcheckToken: "test-only-healthcheck-token",
   contactEnrichmentEnabled: false,
+  instantlyProviderExecutionEnabled: false,
   snd06InactiveCampaignEnabled: false,
   sendingReleaseEnabled: false,
 } as const);
@@ -623,6 +624,7 @@ describe("workflows readiness route", () => {
     expect(response.status).toBe(200);
     await expectJson(response, {
       contactEnrichmentEnabled: false,
+      instantlyProviderExecutionEnabled: false,
       minimumRuntimeSchemaRevision: "20260827114317",
       runtimeMaximumSchemaRevision: MAX_SCHEMA_REVISION,
       runtimeMinimumSchemaRevision: WORKER_MIN_SCHEMA_REVISION,

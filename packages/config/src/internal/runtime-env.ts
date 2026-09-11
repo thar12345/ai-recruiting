@@ -41,6 +41,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_EVENT_KEY",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
+  "SENDING_RELEASE_ENABLED",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -64,6 +65,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "A4_STRATEGY_AGENT_AI_ENABLED",
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
   "SENDING_RELEASE_ENABLED",
+  "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
   "CONTACT_ENRICHMENT_ENABLED",
   "A5_SOURCING_SEARCH_ENABLED",
   "A5_CANDIDATE_SCORING_AI_ENABLED",
@@ -98,6 +100,7 @@ const webServerSchema = z.object({
   INNGEST_EVENT_KEY: nonEmptyStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
+  SENDING_RELEASE_ENABLED: optionalEnabledSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -121,6 +124,7 @@ const workflowsSchema = z.object({
   A4_STRATEGY_AGENT_AI_ENABLED: optionalEnabledSchema,
   SND06_INACTIVE_CAMPAIGN_ENABLED: optionalEnabledSchema,
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
+  INSTANTLY_PROVIDER_EXECUTION_ENABLED: optionalEnabledSchema,
   CONTACT_ENRICHMENT_ENABLED: optionalEnabledSchema,
   A5_SOURCING_SEARCH_ENABLED: optionalEnabledSchema,
   A5_CANDIDATE_SCORING_AI_ENABLED: optionalEnabledSchema,
@@ -158,6 +162,7 @@ export interface WebServerConfig {
   readonly inngestEventKey: string;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
+  readonly sendingReleaseEnabled: boolean;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -181,6 +186,7 @@ export interface WorkflowsConfig {
   readonly a4StrategyAgentAiEnabled: boolean;
   readonly snd06InactiveCampaignEnabled: boolean;
   readonly sendingReleaseEnabled: boolean;
+  readonly instantlyProviderExecutionEnabled: boolean;
   readonly contactEnrichmentEnabled: boolean;
   readonly a5SourcingSearchEnabled: boolean;
   readonly a5CandidateScoringAiEnabled: boolean;
@@ -301,6 +307,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     INNGEST_EVENT_KEY: environment.INNGEST_EVENT_KEY,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
+    SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -401,6 +408,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     inngestEventKey: parsed.INNGEST_EVENT_KEY,
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
+    sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),
@@ -440,6 +448,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     SND06_INACTIVE_CAMPAIGN_ENABLED:
       environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
+    INSTANTLY_PROVIDER_EXECUTION_ENABLED:
+      environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,
     CONTACT_ENRICHMENT_ENABLED: environment.CONTACT_ENRICHMENT_ENABLED,
     A5_SOURCING_SEARCH_ENABLED: environment.A5_SOURCING_SEARCH_ENABLED,
     A5_CANDIDATE_SCORING_AI_ENABLED:
@@ -622,6 +632,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     snd06InactiveCampaignEnabled:
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
+    instantlyProviderExecutionEnabled:
+      parsed.INSTANTLY_PROVIDER_EXECUTION_ENABLED === "1",
     contactEnrichmentEnabled: parsed.CONTACT_ENRICHMENT_ENABLED === "1",
     a5SourcingSearchEnabled: parsed.A5_SOURCING_SEARCH_ENABLED === "1",
     a5CandidateScoringAiEnabled: parsed.A5_CANDIDATE_SCORING_AI_ENABLED === "1",

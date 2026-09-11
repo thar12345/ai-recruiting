@@ -51,10 +51,23 @@ archived Role reads as stopped and withdraws every ordering and correction
 control on the tab, and the card names what is not recorded — release, send and
 delivery counts — instead of standing a zero or a cap in for it. The stored
 pause and resume commands remain on `private.pause_campaign` and
-`private.resume_campaign`, but the corresponding public controls share the
-temporary fail-closed runtime gate. Suppression on
+`private.resume_campaign`. Launch, Pause and Resume admit durable intent only
+when the web runtime parses exact `SENDING_RELEASE_ENABLED=1`; absent, blank,
+malformed or unreadable configuration keeps both the rendered controls and a
+direct Server Action POST closed. The worker independently requires the same
+gate plus its narrower provider capability gates. Suppression on
 the tab is a statement of the rule and a link to the Company page that owns the
 record; it holds no control of its own.
+
+The authenticated web readiness response includes the resolved
+`sendingReleaseEnabled` boolean. Staging candidate and canonical readiness must
+match that boolean to the reviewed GitHub variable, so split web/workflow
+configuration cannot silently pass. A dedicated provider-free browser lane
+sets only this web admission flag to exact `1`, drives Launch through the real
+Server Action, and proves the only new rows are the campaign transition and
+IDs-only outbox intent; provider credentials and execution gates stay blank and
+there is no provider campaign, effect, release batch, enrollment or outbound
+message. Production web forwarding is still an external release prerequisite.
 
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
@@ -67,11 +80,12 @@ Preview and serialization share the framework-free copy resolver, while the
 serializer validates canonical copy, leaves only the supported recipient-name
 merge field and enforces post-expansion bounds. `launch-campaign-v1` consumes
 that serializer to prepare one inactive provider campaign per ready mailbox and
-reconcile uncertain creation only when `SND06_INACTIVE_CAMPAIGN_ENABLED=1` and
-`INSTANTLY_API_KEY` are both configured. The gate is independent, exact-`1` and
-default-off; missing configuration leaves launch intent pending for an explicit
-replay after enablement, and provisioning and warm-up do not use it. The consumer cannot add
-leads or activate a campaign, so nothing sends. Immediately before creation it
+reconcile uncertain creation only when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`,
+`SND06_INACTIVE_CAMPAIGN_ENABLED=1`, and `INSTANTLY_API_KEY` are all configured.
+Both gates are independent, exact-`1` and default-off; missing configuration
+leaves launch intent pending for an explicit replay after enablement, and the
+narrower SND-06 gate does not control provisioning or warm-up. The consumer
+cannot add leads or activate a campaign, so nothing sends. Immediately before creation it
 locks and rechecks the active Role, current warming-or-ready owned domain,
 ready mailbox, campaign generation and the exact healthy global Instantly
 connection. An unknown create settlement is retained as a durable fence and is
@@ -87,8 +101,9 @@ pre-dispatch claim can be safely requeued; a marked or ambiguous claim remains
 reconcile-only. Definite permanent failure halts the mailbox and unauthorized
 failure disconnects the provider connection; both settle batch/control evidence
 and raise one deduplicated operator task atomically. The production adapter is
-selected only when `SENDING_RELEASE_ENABLED=1` and `INSTANTLY_API_KEY` are both
-present. The gate is independent, exact-`1`, default-off and not activated by
+selected only when `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1`,
+`SENDING_RELEASE_ENABLED=1`, and `INSTANTLY_API_KEY` are all present. Both gates
+are independent, exact-`1`, default-off and not activated by
 this checked implementation.
 
 The provider-free SND-19 production-port journey carries one persisted Role and
@@ -334,23 +349,25 @@ contacts no provider. The provider is reached on either side of it: by the
 dialog before the write, through the internal route described below, and by the
 worker after it. The generic `dispatch-outbox-v1` publishes that row to Inngest,
 where `provision-role-sending-v1` orders the Google done-for-you domain and its
-mailboxes at Instantly through a provider effect keyed on the event when
-`INSTANTLY_API_KEY` is configured; without one the order fails closed as
+mailboxes at Instantly through a provider effect keyed on the event when the
+exact `INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` gate and `INSTANTLY_API_KEY` are
+configured; without both the order fails closed as
 `provider_not_configured`. These are paid, irreversible orders. Adding a mailbox
 to an ordered domain appends its own outbox row, and the same consumer turns it
 into an extra-accounts order on the domain the Role already has. The worker-only
 warm-up sync functions exist in the database and the worker database handle
 implements the `SendingSyncStore` port over them; `reconcile-provider-v1`
-observes warm-up state from Instantly every fifteen minutes when
-`INSTANTLY_API_KEY` is configured, configures a newly set-up mailbox once, and
-carries an unsent mailbox's edited identity to the provider. Without a key the
-global connection row reads `disconnected`/`provider_not_configured` and no
-mailbox is touched.
+observes warm-up state from Instantly every fifteen minutes only when
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and `INSTANTLY_API_KEY` are configured,
+configures a newly set-up mailbox once, and carries an unsent mailbox's edited
+identity to the provider. Without the exact gate or key, the global connection
+row reads `disconnected`/`provider_not_configured` and no mailbox is touched.
 
 The workflows app also exposes one authenticated internal route,
 `POST /api/internal/sending-orders`, that checks a sending domain's availability
-or simulates an order through the Instantly adapter when `INSTANTLY_API_KEY` is
-configured and answers `unverified` otherwise; it places no order and returns no
+or simulates an order through the Instantly adapter when
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` and `INSTANTLY_API_KEY` are configured
+and answers `unverified` otherwise; it places no order and returns no
 price. The web app calls it from one server-only client with the shared
 `INTERNAL_SERVICE_TOKEN`: the Setup Sending dialog checks the domain when the
 CPL leaves the field (never per keystroke) and simulates the whole order before
@@ -1016,7 +1033,7 @@ execution paths that can make a provider network request. A4 and A5 require an
 independent exact-`1` gate per gated capability plus the shared key, and their
 inactive prompts still block new intent, so checked default composition makes
 no A4 or A5 call. The only other checked provider network paths are
-the no-order Instantly verification/simulation route,
+the globally default-off no-order Instantly verification/simulation route,
 `provision-role-sending-v1`'s domain and mailbox orders, the
 `reconcile-provider-v1` probe and warm-up sync, `stop-enrollment-v1`'s scoped
 lead Stop/Resume controls, and the member-enrichment Crust
@@ -1057,7 +1074,8 @@ probe was executed for this slice, and no runtime or scheduler calls the tool.
 
 The Instantly campaign adapter implements campaign/day configuration, scoped
 lead control, webhook metadata and mail-page retrieval. Production composition
-selects the SND-07 day-control subset only when `INSTANTLY_API_KEY` is present;
+selects the SND-07 day-control subset only when the exact
+`INSTANTLY_PROVIDER_EXECUTION_ENABLED=1` gate and `INSTANTLY_API_KEY` are present;
 reply sync remains unused. `execute-provider-command-v1` consumes one IDs-only,
 idempotent event for each authorized Launch, ready-mailbox Join, Pause, Resume
 and Resume-sends transition. Launch and Join enqueue only after inactive

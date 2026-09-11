@@ -111,6 +111,8 @@ async function checkReadiness(request: Request): Promise<Response> {
       runtimeMinimumSchemaRevision: WORKER_MIN_SCHEMA_REVISION,
       schemaRevision: compatibility.currentRevision,
       contactEnrichmentEnabled: config.contactEnrichmentEnabled,
+      instantlyProviderExecutionEnabled:
+        config.instantlyProviderExecutionEnabled,
       sendingReleaseEnabled: config.sendingReleaseEnabled,
       snd06InactiveCampaignEnabled: config.snd06InactiveCampaignEnabled,
       status: "ready",

@@ -20,7 +20,7 @@ import type {
   CampaignReviewErrorCode,
   CampaignReviewMutationState,
 } from "@/features/outreach/campaign-review-action-state";
-import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability";
+import { campaignReleaseRuntimeAvailable } from "@/features/outreach/campaign-runtime-availability.server";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 /**
@@ -196,7 +196,7 @@ export async function pauseCampaignAction(
   if (!input.success)
     return state({ code: "invalid-request", status: "error" });
 
-  if (!campaignReleaseRuntimeAvailable) {
+  if (!campaignReleaseRuntimeAvailable()) {
     return state({ code: "unavailable", status: "error" });
   }
 
@@ -238,7 +238,7 @@ export async function resumeCampaignAction(
   if (!input.success)
     return state({ code: "invalid-request", status: "error" });
 
-  if (!campaignReleaseRuntimeAvailable) {
+  if (!campaignReleaseRuntimeAvailable()) {
     return state({ code: "unavailable", status: "error" });
   }
 

@@ -20,6 +20,7 @@ describe("workflows readiness environment", () => {
       databaseUrl: hostedWorkflowsEnv.WORKER_DATABASE_URL,
       healthcheckToken: hostedWorkflowsEnv.HEALTHCHECK_TOKEN,
       contactEnrichmentEnabled: false,
+      instantlyProviderExecutionEnabled: false,
       sendingReleaseEnabled: false,
       snd06InactiveCampaignEnabled: false,
     });
@@ -89,6 +90,23 @@ describe("workflows readiness environment", () => {
           SENDING_RELEASE_ENABLED: value,
         }),
       ).toThrow(/SENDING_RELEASE_ENABLED/);
+    }
+  });
+
+  it("reports only an exact Instantly provider execution enablement", () => {
+    expect(
+      parseWorkflowsReadinessEnv({
+        ...hostedWorkflowsEnv,
+        INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
+      }).instantlyProviderExecutionEnabled,
+    ).toBe(true);
+    for (const value of ["0", "true", " 1", "1 "]) {
+      expect(() =>
+        parseWorkflowsReadinessEnv({
+          ...hostedWorkflowsEnv,
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: value,
+        }),
+      ).toThrow(/INSTANTLY_PROVIDER_EXECUTION_ENABLED/u);
     }
   });
 

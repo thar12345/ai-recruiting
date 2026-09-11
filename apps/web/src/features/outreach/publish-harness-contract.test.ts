@@ -33,7 +33,7 @@ describe("synthetic Publish executor boundary", () => {
     expect(await json(`${web}package.json`)).toMatchObject({
       scripts: {
         "test:e2e":
-          "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish",
+          "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release",
         "test:e2e:publish":
           "playwright test --config=playwright.publish.config.ts",
       },
@@ -46,7 +46,7 @@ describe("synthetic Publish executor boundary", () => {
       `${web}../../scripts/test/require-provider-free-ports.ts`,
       "utf8",
     );
-    expect(preflight).toContain("[3_001, 3_120, 8_288]");
+    expect(preflight).toContain("[3_001, 3_102, 3_120, 8_288]");
     expect(browser.webServer).toMatchObject({
       reuseExistingServer: false,
       env: { OPENAI_API_KEY: "", INSTANTLY_API_KEY: "" },

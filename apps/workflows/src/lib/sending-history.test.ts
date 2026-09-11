@@ -36,13 +36,41 @@ const compositionDependencies = {
 };
 
 describe("SND-15 provider history composition", () => {
+  it("keeps provider reads and webhook management unavailable with a retained key while the global gate is off", () => {
+    const fetchApi = vi.fn();
+    const config = {
+      instantlyApiKey: "synthetic-key",
+      instantlyProviderExecutionEnabled: false,
+      instantlyWebhookSecret: "synthetic-secret",
+      workflowsOrigin: "https://workflows.example.invalid",
+    } as const;
+
+    expect(createSendingProviderStateReadRuntime(config, fetchApi)).toBeNull();
+    expect(createSendingWebhookRecoveryRuntime(config, fetchApi)).toBeNull();
+    expect(
+      createSendingHistoryReadRuntime(config, {
+        ...compositionDependencies,
+        fetchApi,
+      }),
+    ).toBeNull();
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
   it("keeps campaign and lead readback unavailable without the API key", () => {
     const fetchApi = vi.fn();
-    expect(createSendingProviderStateReadRuntime({}, fetchApi)).toBeNull();
+    expect(
+      createSendingProviderStateReadRuntime(
+        { instantlyProviderExecutionEnabled: false },
+        fetchApi,
+      ),
+    ).toBeNull();
     expect(
       Object.keys(
         createSendingProviderStateReadRuntime(
-          { instantlyApiKey: "synthetic-key" },
+          {
+            instantlyApiKey: "synthetic-key",
+            instantlyProviderExecutionEnabled: true,
+          },
           fetchApi,
         ) ?? {},
       ).sort(),
@@ -52,11 +80,17 @@ describe("SND-15 provider history composition", () => {
 
   it("composes webhook mutations only with API key, secret, and worker origin", () => {
     const fetchApi = vi.fn();
-    expect(createSendingWebhookRecoveryRuntime({}, fetchApi)).toBeNull();
+    expect(
+      createSendingWebhookRecoveryRuntime(
+        { instantlyProviderExecutionEnabled: false },
+        fetchApi,
+      ),
+    ).toBeNull();
     expect(
       createSendingWebhookRecoveryRuntime(
         {
           instantlyApiKey: "synthetic-key",
+          instantlyProviderExecutionEnabled: true,
           instantlyWebhookSecret: "synthetic-secret",
         },
         fetchApi,
@@ -65,6 +99,7 @@ describe("SND-15 provider history composition", () => {
     const runtime = createSendingWebhookRecoveryRuntime(
       {
         instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
         instantlyWebhookSecret: "synthetic-secret",
         workflowsOrigin: "https://workflows.example.invalid",
       },
@@ -84,9 +119,15 @@ describe("SND-15 provider history composition", () => {
   });
 
   it.each([
-    [{}, null],
-    [{}, compositionDependencies],
-    [{ instantlyApiKey: "synthetic-key" }, null],
+    [{ instantlyProviderExecutionEnabled: false }, null],
+    [{ instantlyProviderExecutionEnabled: false }, compositionDependencies],
+    [
+      {
+        instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
+      },
+      null,
+    ],
   ] as const)(
     "stays unavailable without both provider and persistence boundaries",
     (config, dependencies) => {
@@ -97,7 +138,10 @@ describe("SND-15 provider history composition", () => {
   it("projects the real adapter to read-only mail, delivery, and subscription capabilities", () => {
     const fetchApi = vi.fn();
     const runtime = createSendingHistoryReadRuntime(
-      { instantlyApiKey: "synthetic-key" },
+      {
+        instantlyApiKey: "synthetic-key",
+        instantlyProviderExecutionEnabled: true,
+      },
       { ...compositionDependencies, fetchApi },
     );
 

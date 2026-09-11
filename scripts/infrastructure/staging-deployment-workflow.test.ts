@@ -60,14 +60,30 @@ function assertSignedRegistryProbe(source: string): void {
 function assertCurrentWorkflowReadinessContract(source: string): void {
   assert.match(
     source,
-    /"contactEnrichmentEnabled",\s+"minimumRuntimeSchemaRevision",[\s\S]*"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
+    /"contactEnrichmentEnabled",\s+"instantlyProviderExecutionEnabled",\s+"minimumRuntimeSchemaRevision",[\s\S]*"schemaRevision",\s+"sendingReleaseEnabled",\s+"snd06InactiveCampaignEnabled",\s+"status"/u,
   );
   assert.match(source, /[.]contactEnrichmentEnabled \| type == "boolean"/u);
+  assert.match(
+    source,
+    /[.]instantlyProviderExecutionEnabled \| type == "boolean"/u,
+  );
   assert.match(source, /[.]sendingReleaseEnabled \| type == "boolean"/u);
   assert.match(source, /[.]snd06InactiveCampaignEnabled \| type == "boolean"/u);
 }
 
 function assertExpectedSendingGateValues(source: string): void {
+  assert.match(
+    source,
+    /EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED \}\}/u,
+  );
+  assert.match(
+    source,
+    /--arg expected_instantly_provider_execution_enabled "\$\{EXPECTED_INSTANTLY_PROVIDER_EXECUTION_ENABLED\}"/u,
+  );
+  assert.match(
+    source,
+    /[.]instantlyProviderExecutionEnabled == \(\$expected_instantly_provider_execution_enabled == "1"\)/u,
+  );
   assert.match(
     source,
     /EXPECTED_CONTACT_ENRICHMENT_ENABLED: \$\{\{ vars[.]CONTACT_ENRICHMENT_ENABLED \}\}/u,
@@ -332,7 +348,27 @@ test("checks the workflow-only readiness gates across a compatible cutover", () 
   ] as const) {
     assert.doesNotMatch(
       step(name, nextName),
-      /contactEnrichmentEnabled|sendingReleaseEnabled/u,
+      /contactEnrichmentEnabled|instantlyProviderExecutionEnabled|snd06InactiveCampaignEnabled/u,
+    );
+  }
+});
+
+test("withholds both Instantly credentials unless provider execution is enabled", () => {
+  for (const [name, nextName] of [
+    [
+      "Preflight staging release configuration",
+      "Preflight staging Inngest API",
+    ],
+    ["Deploy staging workflow candidate", "Check staging workflow candidate"],
+  ] as const) {
+    const source = step(name, nextName);
+    assert.match(
+      source,
+      /INSTANTLY_API_KEY: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets[.]INSTANTLY_API_KEY \|\| '' \}\}/u,
+    );
+    assert.match(
+      source,
+      /INSTANTLY_WEBHOOK_SECRET: \$\{\{ vars[.]INSTANTLY_PROVIDER_EXECUTION_ENABLED == '1' && secrets[.]INSTANTLY_WEBHOOK_SECRET \|\| '' \}\}/u,
     );
   }
 });
@@ -510,6 +546,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INNGEST_SIGNING_KEY",
     "INNGEST_SIGNING_KEY_FALLBACK",
     "INSTANTLY_API_KEY",
+    "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
     "INSTANTLY_WEBHOOK_SECRET",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
@@ -645,6 +682,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_RELEASE_ENABLED",
     "SENTRY_DSN",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
@@ -659,10 +697,41 @@ test("builds and deploys the complete generic web runtime projection", () => {
     /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WEB_OTLP_HEADERS \}\}/u,
   );
   assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
+  assert.match(
+    deployment,
+    /SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+  );
   assert.doesNotMatch(
     deployment,
     /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WORKER_DATABASE_URL)=/u,
   );
+});
+
+test("verifies the resolved web sending gate before and after cutover", () => {
+  for (const readiness of [
+    step(
+      "Check staging web candidate readiness",
+      "Record staging web candidate identity",
+    ),
+    step(
+      "Check canonical staging web readiness",
+      "Activate reviewed staging Strategy prompts",
+    ),
+  ]) {
+    assert.match(
+      readiness,
+      /EXPECTED_SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+    );
+    assert.match(
+      readiness,
+      /--arg expected_sending_release_enabled "\$\{EXPECTED_SENDING_RELEASE_ENABLED\}"/u,
+    );
+    assert.match(readiness, /"sendingReleaseEnabled"/u);
+    assert.match(
+      readiness,
+      /[.]sendingReleaseEnabled == \(\$expected_sending_release_enabled == "1"\)/u,
+    );
+  }
 });
 
 test("builds workflow source maps without exposing release credentials", () => {

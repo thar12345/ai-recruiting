@@ -109,6 +109,10 @@ The GitHub `staging` environment contains these required secrets:
 `INNGEST_SIGNING_KEY_FALLBACK` is intentionally absent and is added only while
 rotating a signing key. `INSTANTLY_API_KEY` and `INSTANTLY_WEBHOOK_SECRET` are
 an optional pair added once the Instantly workspace issues the key. The
+nonsecret `INSTANTLY_PROVIDER_EXECUTION_ENABLED` variable stays absent/blank for
+provider-free releases; only exact `1` permits any outbound Instantly adapter,
+so the stored secret can remain installed without causing probes or other
+network activity. The narrower Sending gates do not bypass it. The
 environment also contains these exact Sentry
 variables:
 

@@ -135,6 +135,25 @@ function renderScreen(
 }
 
 describe("OutreachScreen", () => {
+  it("keeps launch closed when no server release decision is supplied", () => {
+    renderScreen({ sending: sending("published") });
+
+    expect(
+      screen.getByRole("button", { name: "Launch campaign" }),
+    ).toBeDisabled();
+  });
+
+  it("threads the server release decision to the launch control", () => {
+    renderScreen({
+      campaignControlsRuntimeAvailable: true,
+      sending: sending("published"),
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Launch campaign" }),
+    ).toBeEnabled();
+  });
+
   // The QA finding behind SND-17: the suppression panel named a sample
   // Company and offered a dialog that wrote nothing.
   it("names the role's own company on the suppression card", () => {

@@ -98,6 +98,102 @@ export async function readCampaignExecutionState(
   );
 }
 
+export type CampaignLaunchFootprint = Readonly<{
+  controlRequests: number;
+  launchOutboxEvents: number;
+  outboundMessages: number;
+  providerCampaigns: number;
+  providerEffects: number;
+  releaseBatches: number;
+  sequenceEnrollments: number;
+  status: string;
+  transitionCount: number;
+}>;
+
+/**
+ * Read every durable boundary a browser launch could cross. The launch command
+ * is allowed to change only campaign state, its transition ledger and the
+ * IDs-only outbox intent. Provider effects, provider campaigns, release work
+ * and recipient enrollment belong to workers and must remain absent in this
+ * provider-free browser lane.
+ */
+export async function readCampaignLaunchFootprint(
+  roleId: string,
+): Promise<CampaignLaunchFootprint> {
+  return withOwnerClient(
+    "provena_browser_campaign_launch_footprint",
+    async (owner) => {
+      await owner.query("begin transaction read only");
+      try {
+        await owner.query("set local role provena_migrator");
+        const result = await owner.query<{
+          control_requests: number;
+          launch_outbox_events: number;
+          outbound_messages: number;
+          provider_campaigns: number;
+          provider_effects: number;
+          release_batches: number;
+          sequence_enrollments: number;
+          status: string;
+          transition_count: number;
+        }>(
+          `select campaign.status::text as status,
+           (select count(*)::integer
+              from app.provider_campaign_transitions as transition
+             where transition.campaign_id = campaign.id) as transition_count,
+           (select count(*)::integer
+              from app.outbox_events as event_row
+             where event_row.event_type = 'provena/provider-campaign.launch.requested.v1'
+               and event_row.payload_json ->> 'roleId' = $1::text) as launch_outbox_events,
+           (select count(*)::integer
+              from app.provider_campaigns as provider_campaign
+             where provider_campaign.role_id = $1::uuid) as provider_campaigns,
+           (select count(*)::integer
+              from app.provider_campaign_control_requests as control_request
+              join app.provider_campaigns as provider_campaign
+                on provider_campaign.id = control_request.provider_campaign_id
+             where provider_campaign.role_id = $1::uuid) as control_requests,
+           (select count(*)::integer
+              from app.send_release_batches as release_batch
+             where release_batch.campaign_id = campaign.id) as release_batches,
+           (select count(*)::integer
+              from app.sequence_enrollments as enrollment
+              join app.campaign_memberships as membership
+                on membership.id = enrollment.campaign_membership_id
+             where membership.role_id = $1::uuid) as sequence_enrollments,
+           (select count(*)::integer
+              from app.messages as message
+             where message.role_id = $1::uuid
+               and message.direction = 'outbound') as outbound_messages,
+           (select count(*)::integer
+              from app.idempotency_records as effect
+             where effect.scope = 'provider_effect:instantly') as provider_effects
+          from app.campaigns as campaign
+         where campaign.role_id = $1::uuid`,
+          [roleId],
+        );
+        await owner.query("commit");
+        const row = result.rows[0];
+        if (row === undefined) throw new Error("Synthetic campaign missing");
+        return Object.freeze({
+          controlRequests: row.control_requests,
+          launchOutboxEvents: row.launch_outbox_events,
+          outboundMessages: row.outbound_messages,
+          providerCampaigns: row.provider_campaigns,
+          providerEffects: row.provider_effects,
+          releaseBatches: row.release_batches,
+          sequenceEnrollments: row.sequence_enrollments,
+          status: row.status,
+          transitionCount: row.transition_count,
+        });
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
 const fixtureFailureMessage = "Synthetic outreach fixture setup failed.";
 const missingPolicyMessage =
   "app.sending_policy holds no row, so the readiness gate has no threshold.";
