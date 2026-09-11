@@ -147,10 +147,7 @@ function textValue(
   truncation: { retainedCodePoints: number; originalCodePoints: number } | null;
 } | null {
   if (typeof value !== "string") return null;
-  const normalized = value
-    .replace(/[\r\n\t]+/gu, " ")
-    .trim()
-    .normalize("NFC");
+  const normalized = value.trim().normalize("NFC");
   if (normalized === "" || controlPattern.test(normalized)) return null;
   const points = [...normalized];
   const retained = points.slice(0, maximum).join("").trimEnd();
@@ -168,11 +165,7 @@ function textValue(
 }
 
 function textEvidence(value: unknown, sourceFieldId: string, maximum: number) {
-  if (
-    value === null ||
-    value === undefined ||
-    (typeof value === "string" && value.trim() === "")
-  )
+  if (value === null || value === undefined)
     return {
       availability: "absent" as const,
       sourceFieldId,
@@ -212,26 +205,13 @@ function scalarEvidence<T>(value: T | null | undefined, sourceFieldId: string) {
       };
 }
 
-function professionalUrl(value: unknown, allowHttp = false): string | null {
-  if (
-    value === null ||
-    value === undefined ||
-    (typeof value === "string" && value.trim() === "")
-  )
-    return null;
+function httpsUrl(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
   if (typeof value !== "string" || value.length > 2_048)
     throw new TypeError("invalid url");
-  // Search sometimes supplies a bare employer domain. Only this optional
-  // company-website field permits that form; identity and image URLs do not.
-  const bareDomain =
-    allowHttp &&
-    /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s]*)?$/iu.test(
-      value,
-    );
-  const parsed = new URL(bareDomain ? `https://${value}` : value);
+  const parsed = new URL(value);
   if (
-    (parsed.protocol !== "https:" &&
-      !(allowHttp && parsed.protocol === "http:")) ||
+    parsed.protocol !== "https:" ||
     parsed.username !== "" ||
     parsed.password !== ""
   )
@@ -249,34 +229,7 @@ function partialDate(
     return { precision: "month", value };
   if (/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u.test(value))
     return { precision: "day", value };
-  // Search serializes calendar dates as timestamps, including unzoned midnight.
-  const timestamp =
-    /^(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/u.exec(
-      value,
-    );
-  if (timestamp?.[1]) return { precision: "day", value: timestamp[1] };
   throw new TypeError("invalid date");
-}
-
-function educationYear(value: unknown): string | null {
-  if (value === null || value === undefined || value === 0 || value === "")
-    return null;
-  if (typeof value === "string" && /^\d{4}$/u.test(value)) return value;
-  if (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 1000 &&
-    value <= 9999
-  )
-    return String(value);
-  throw new TypeError("invalid education year");
-}
-
-function positionIdentifier(value: unknown): unknown {
-  if (value === 0) return null;
-  if (typeof value !== "number") return value;
-  const identifier = positiveInteger(value);
-  return identifier === null ? null : String(identifier);
 }
 
 function booleanValue(value: unknown): boolean | null {
@@ -306,11 +259,10 @@ function stringArray(
   if (value === null || value === undefined) return [];
   if (!Array.isArray(value)) throw new TypeError("invalid array");
   return Object.freeze(
-    value.slice(0, maximumItems).flatMap((item) => {
-      if (typeof item === "string" && item.trim() === "") return [];
+    value.slice(0, maximumItems).map((item) => {
       const normalized = textValue(item, maximumText);
       if (normalized === null) throw new TypeError("invalid array item");
-      return [normalized.value];
+      return normalized.value;
     }),
   );
 }
@@ -338,13 +290,9 @@ function employment(
       if (!isRecord(entry)) throw new TypeError("invalid employment");
       const prefix = `employment.${scope}.${ordinal}`;
       const industries = stringArray(entry.company_industries, 50, 200);
-      const website = professionalUrl(entry.company_website, true);
-      const logo = professionalUrl(entry.company_profile_picture_permalink);
-      // Zero is Search's unknown-employer sentinel; it is never a Person ID.
-      const companyProviderId =
-        entry.crustdata_company_id === 0
-          ? null
-          : positiveInteger(entry.crustdata_company_id);
+      const website = httpsUrl(entry.company_website);
+      const logo = httpsUrl(entry.company_profile_picture_permalink);
+      const companyProviderId = positiveInteger(entry.crustdata_company_id);
       const headcount = nonnegativeInteger(entry.company_headcount_latest);
       const startDate = partialDate(entry.start_date);
       const endDate = partialDate(entry.end_date);
@@ -353,7 +301,7 @@ function employment(
         ordinal,
         scope,
         positionId: textEvidence(
-          positionIdentifier(entry.position_id),
+          entry.position_id,
           `${prefix}.position_id`,
           200,
         ),
@@ -363,8 +311,7 @@ function employment(
         ),
         companyName: textEvidence(entry.name, `${prefix}.company_name`, 500),
         companyProfessionalNetworkId: textEvidence(
-          entry.professional_network_id ??
-            entry.company_professional_network_id,
+          entry.company_professional_network_id,
           `${prefix}.company_professional_network_id`,
           300,
         ),
@@ -429,15 +376,15 @@ function education(raw: readonly unknown[]): readonly unknown[] {
           5_000,
         ),
         startDate: scalarEvidence(
-          partialDate(entry.start_date ?? educationYear(entry.start_year)),
+          partialDate(entry.start_date),
           `${prefix}.start_date`,
         ),
         endDate: scalarEvidence(
-          partialDate(entry.end_date ?? educationYear(entry.end_year)),
+          partialDate(entry.end_date),
           `${prefix}.end_date`,
         ),
         logoUrl: scalarEvidence(
-          professionalUrl(entry.institute_logo_permalink),
+          httpsUrl(entry.institute_logo_permalink),
           `${prefix}.logo_url`,
         ),
       };
@@ -570,7 +517,7 @@ export async function normalizeProfessionalSearchProfile(
     const pastEmployment = employment(pastRaw, "past", 100);
     const educationRows = education(educationRaw);
     // Current Search returns this in basic_profile; retain older receipt support.
-    const photoUrl = professionalUrl(
+    const photoUrl = httpsUrl(
       basicRecord.profile_picture_permalink ??
         networkRecord.profile_picture_permalink,
     );
