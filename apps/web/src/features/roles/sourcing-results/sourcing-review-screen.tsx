@@ -8,7 +8,7 @@ import { useTranslations } from "next-intl";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -285,14 +285,13 @@ export function SourcingReviewScreen({
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-5 p-4 sm:p-6">
       <header className="flex flex-col gap-3 rounded-lg border bg-background p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <Button
-            render={<Link href={sourcingHref} />}
-            size="sm"
-            variant="ghost"
+          <Link
+            className={buttonVariants({ size: "sm", variant: "ghost" })}
+            href={sourcingHref}
           >
             <ArrowLeftIcon aria-hidden="true" />
             {t("back", { run: run.number })}
-          </Button>
+          </Link>
           <h1 className="mt-2 font-heading type-page-title font-semibold">
             {t("title", { run: run.number })}
           </h1>
@@ -327,22 +326,22 @@ export function SourcingReviewScreen({
           className="flex justify-between gap-3"
         >
           {state.page.number > 1 ? (
-            <Button
-              render={<Link href={reviewHref(state.page.number - 1)} />}
-              variant="outline"
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href={reviewHref(state.page.number - 1)}
             >
               {t("pagination.previous")}
-            </Button>
+            </Link>
           ) : (
             <span />
           )}
           {state.page.number < state.page.totalPages ? (
-            <Button
-              render={<Link href={reviewHref(state.page.number + 1)} />}
-              variant="outline"
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href={reviewHref(state.page.number + 1)}
             >
               {t("pagination.next")}
-            </Button>
+            </Link>
           ) : null}
         </nav>
       ) : null}
