@@ -225,6 +225,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-local-outreach-acceptance-concurrency.ts",
+    new Set(["argv", "exitCode", "stderr", "stdout"]),
+  ],
+  [
     "scripts/local/verify-strategy-review-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
