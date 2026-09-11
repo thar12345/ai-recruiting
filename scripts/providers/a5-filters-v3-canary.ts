@@ -8,7 +8,13 @@ import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
   a5FiltersV3CanaryPlan,
   executeA5FiltersV3Canary,
+  type A5FiltersV3CanaryCase,
 } from "./a5-filters-v3-canary-core.ts";
+
+const cases: readonly A5FiltersV3CanaryCase[] = [
+  "strategy_filters_account_shapes",
+  "strategy_filters_vocabulary_follow_up",
+];
 
 async function boundedJson(response: Response): Promise<unknown> {
   const text = await response.text();
@@ -29,14 +35,16 @@ function milliCredits(headers: Headers): number | null {
 }
 
 export async function runA5FiltersV3CanaryCommand(args: readonly string[]) {
-  const plan = await a5FiltersV3CanaryPlan();
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
+    const plans = [];
+    for (const caseId of cases) plans.push(await a5FiltersV3CanaryPlan(caseId));
     process.stdout.write(
       `${JSON.stringify(
         {
           phase: "preview",
-          plan,
+          plans,
           requirements: [
+            "exact_case",
             "exact_source_sha",
             "exact_request_checksum",
             "authorized_live_verification",
@@ -52,14 +60,20 @@ export async function runA5FiltersV3CanaryCommand(args: readonly string[]) {
     );
     return 0;
   }
+  const caseId = cases.find((candidate) => candidate === args[2]);
+  const plan =
+    caseId === undefined ? null : await a5FiltersV3CanaryPlan(caseId);
   if (
-    args.length !== 6 ||
+    caseId === undefined ||
+    plan === null ||
+    args.length !== 8 ||
     args[0] !== "--execute" ||
-    args[1] !== "--source-sha" ||
-    !/^[0-9a-f]{40}$/u.test(args[2] ?? "") ||
-    args[3] !== "--request-checksum" ||
-    args[4] !== plan.requestChecksum ||
-    args[5] !== "--isolated-account-confirmed"
+    args[1] !== "--case" ||
+    args[3] !== "--source-sha" ||
+    !/^[0-9a-f]{40}$/u.test(args[4] ?? "") ||
+    args[5] !== "--request-checksum" ||
+    args[6] !== plan.requestChecksum ||
+    args[7] !== "--isolated-account-confirmed"
   ) {
     process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
     return 2;
@@ -68,7 +82,7 @@ export async function runA5FiltersV3CanaryCommand(args: readonly string[]) {
   const { sourceSha, journalDirectory } = verifyA5CanarySource({
     root,
     kind: "filters-v3",
-    expectedSourceSha: args[2] ?? "",
+    expectedSourceSha: args[4] ?? "",
   });
   const journal = createA5CanaryJournal(journalDirectory, process.getuid?.());
   try {
@@ -82,8 +96,9 @@ export async function runA5FiltersV3CanaryCommand(args: readonly string[]) {
     };
     const report = await executeA5FiltersV3Canary(
       {
-        authorizedRequestChecksum: args[4],
-        expectedSourceSha: args[2] ?? "",
+        caseId,
+        authorizedRequestChecksum: args[6],
+        expectedSourceSha: args[4] ?? "",
         sourceSha,
       },
       {

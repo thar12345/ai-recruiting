@@ -85,6 +85,90 @@ const leafCases = [
   ],
 ] as const;
 
+export type A5FiltersV3CanaryCase =
+  "strategy_filters_account_shapes" | "strategy_filters_vocabulary_follow_up";
+
+/**
+ * Prefix queries leave labels unobserved, so the follow-up asks each reviewed
+ * label exactly. One known-unsupported filter field returns the provider's
+ * supported filter-field list with a free validation error.
+ */
+const followUpAutocompleteCases = [
+  {
+    id: "seniority_exact_manager",
+    vocabulary: "seniority" as const,
+    field: "experience.employment_details.current.seniority_level",
+    query: "Manager",
+  },
+  ...[
+    "Accounting",
+    "Administrative",
+    "Business Development",
+    "Community and Social Services",
+    "Education",
+    "Entrepreneurship",
+    "Healthcare Services",
+    "Information Technology",
+    "Media and Communication",
+    "Military and Protective Services",
+    "Program and Project Management",
+    "Purchasing",
+    "Quality Assurance",
+    "Real Estate",
+    "Support",
+  ].map((query) => ({
+    id: `function_exact_${query.toLowerCase().replace(/[^a-z]+/gu, "_")}`,
+    vocabulary: "function" as const,
+    field: "experience.employment_details.current.function_category",
+    query,
+  })),
+] as const;
+
+function packetChecksum(packet: unknown) {
+  return createHash("sha256")
+    .update(canonicalStrategyJson(packet))
+    .digest("hex");
+}
+
+function followUpPlan() {
+  const packet = {
+    apiVersion: "2025-11-01",
+    asOfDateUtc,
+    autocomplete: followUpAutocompleteCases,
+    explain: [
+      {
+        id: "explain_supported_filter_fields",
+        body: {
+          explain: true,
+          fields: ["crustdata_person_id"],
+          filters: {
+            conditions: [
+              {
+                field: "experience.employment_details.past.end_date",
+                type: "=>",
+                value: asOfDateUtc,
+              },
+            ],
+            op: "and",
+          },
+          limit: 1,
+        },
+      },
+    ],
+    probes: [] as readonly never[],
+    sortSample: null,
+  };
+  return Object.freeze({
+    ...packet,
+    caseId: "strategy_filters_vocabulary_follow_up" as const,
+    cumulativeMilliCreditCeiling,
+    estimatedMaximumMilliCredits: 30,
+    maximumReturnedProfiles: 1,
+    requestChecksum: packetChecksum(packet),
+    reserveCredits,
+  });
+}
+
 async function compileV3(filters: unknown) {
   const compiled = await compileStrategyCrustdataFilters({
     asOfDateUtc,
@@ -107,7 +191,10 @@ function goldenVector(id: string) {
 }
 
 /** Fixed, reviewable request packet. Nothing here pages, retries or replaces. */
-export async function a5FiltersV3CanaryPlan() {
+export async function a5FiltersV3CanaryPlan(
+  caseId: A5FiltersV3CanaryCase = "strategy_filters_account_shapes",
+) {
+  if (caseId === "strategy_filters_vocabulary_follow_up") return followUpPlan();
   const explain = [];
   for (const [field, leaf] of leafCases) {
     const compiled = await compileV3({
@@ -229,6 +316,29 @@ function providerMessage(json: unknown): string | null {
   return null;
 }
 
+/** Field names from a provider "Supported fields" validation list, narrowed to dates and history. */
+function supportedFilterFields(json: unknown): readonly string[] {
+  const message = isRecord(json)
+    ? isRecord(json.error)
+      ? json.error.message
+      : json.message
+    : null;
+  if (typeof message !== "string") return [];
+  const start = message.indexOf("Supported fields:");
+  if (start < 0) return [];
+  return [
+    ...new Set(
+      [...message.slice(start).matchAll(/'([A-Za-z0-9_.]{1,120})'/gu)]
+        .map((match) => match[1] ?? "")
+        .filter((field) =>
+          /date|end|past|recent|updated|change|tenure|years|employ/u.test(
+            field,
+          ),
+        ),
+    ),
+  ].sort();
+}
+
 function topLevelKeys(json: unknown): readonly string[] {
   return isRecord(json)
     ? Object.keys(json)
@@ -285,13 +395,14 @@ function suggestions(json: unknown): readonly string[] {
  */
 export async function executeA5FiltersV3Canary(
   command: Readonly<{
+    caseId: A5FiltersV3CanaryCase;
     authorizedRequestChecksum: string;
     expectedSourceSha: string;
     sourceSha: string;
   }>,
   dependencies: A5FiltersV3CanaryDependencies,
 ) {
-  const plan = await a5FiltersV3CanaryPlan();
+  const plan = await a5FiltersV3CanaryPlan(command.caseId);
   const base = {
     schemaVersion: 1,
     observedAt: new Date(dependencies.now()).toISOString(),
@@ -403,13 +514,15 @@ export async function executeA5FiltersV3Canary(
       totalCount: totalCount(result.json),
       returnedRows: rows(result.json).length,
       error: result.status >= 400 ? providerMessage(result.json) : null,
+      supportedFieldsMatching:
+        result.status >= 400 ? supportedFilterFields(result.json) : [],
     });
     if (result.status === 401 || result.status === 403)
       stopped = "unauthorized";
     await dependencies.sleep(2_100);
   }
 
-  if (stopped === null) {
+  if (stopped === null && plan.probes.length > 0) {
     const probe = await dependencies.createPoolProbe();
     for (const item of plan.probes) {
       if (stopped !== null) break;
@@ -428,7 +541,7 @@ export async function executeA5FiltersV3Canary(
     }
   }
 
-  if (stopped === null) {
+  if (stopped === null && plan.sortSample !== null) {
     const result = await dependencies.post(searchUrl, plan.sortSample.body);
     const returned = rows(result.json);
     const stamps = returned.map((row) => updatedAt(row));

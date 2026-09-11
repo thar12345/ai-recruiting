@@ -15,6 +15,8 @@ function harness(
   overrides: Partial<{
     credits: number | null;
     creditsMilli: number | null;
+    searchStatus: number;
+    searchJson: unknown;
   }> = {},
 ) {
   let claimed = false;
@@ -56,9 +58,9 @@ function harness(
           },
         };
       return {
-        status: 200,
+        status: overrides.searchStatus ?? 200,
         creditsMilli: overrides.creditsMilli ?? 0,
-        json: {
+        json: overrides.searchJson ?? {
           profiles: [
             {
               crustdata_person_id: 42,
@@ -85,8 +87,8 @@ test("the reviewed packet is deterministic and compiled by the production V3 com
   assert.match(first.caseId, /^[a-z_]+$/u);
   assert.equal(first.explain.length, 13);
   assert.equal(first.probes.length, 2);
-  assert.equal(first.sortSample.body.limit, 3);
-  assert.deepEqual(first.sortSample.body.sorts, [
+  assert.equal(first.sortSample?.body.limit, 3);
+  assert.deepEqual(first.sortSample?.body.sorts, [
     { field: "metadata.updated_at", order: "desc" },
     { field: "crustdata_person_id", order: "asc" },
   ]);
@@ -97,11 +99,25 @@ test("the reviewed packet is deterministic and compiled by the production V3 com
   );
 });
 
+test("the vocabulary follow-up is a free, separately journaled packet", async () => {
+  const shapes = await a5FiltersV3CanaryPlan();
+  const followUp = await a5FiltersV3CanaryPlan(
+    "strategy_filters_vocabulary_follow_up",
+  );
+  assert.match(followUp.caseId, /^[a-z_]+$/u);
+  assert.notEqual(followUp.requestChecksum, shapes.requestChecksum);
+  assert.equal(followUp.probes.length, 0);
+  assert.equal(followUp.sortSample, null);
+  assert.equal(followUp.explain.length, 1);
+  assert.ok(followUp.autocomplete.some((item) => item.query === "Manager"));
+});
+
 test("a mismatched authorization or retained attempt sends nothing", async () => {
   const plan = await a5FiltersV3CanaryPlan();
   const mismatch = harness();
   const refused = await executeA5FiltersV3Canary(
     {
+      caseId: "strategy_filters_account_shapes",
       authorizedRequestChecksum: "b".repeat(64),
       expectedSourceSha: sha,
       sourceSha: sha,
@@ -119,6 +135,7 @@ test("a mismatched authorization or retained attempt sends nothing", async () =>
   });
   const repeat = await executeA5FiltersV3Canary(
     {
+      caseId: "strategy_filters_account_shapes",
       authorizedRequestChecksum: plan.requestChecksum,
       expectedSourceSha: sha,
       sourceSha: sha,
@@ -134,6 +151,7 @@ test("a low balance stops before every potentially billed request", async () => 
   const low = harness({ credits: 150 });
   const report = await executeA5FiltersV3Canary(
     {
+      caseId: "strategy_filters_account_shapes",
       authorizedRequestChecksum: plan.requestChecksum,
       expectedSourceSha: sha,
       sourceSha: sha,
@@ -150,6 +168,7 @@ test("the report is an aggregate allowlist with ordering evidence only", async (
   const run = harness();
   const report = await executeA5FiltersV3Canary(
     {
+      caseId: "strategy_filters_account_shapes",
       authorizedRequestChecksum: plan.requestChecksum,
       expectedSourceSha: sha,
       sourceSha: sha,
@@ -169,11 +188,45 @@ test("the report is an aggregate allowlist with ordering evidence only", async (
   assert.equal(run.probes.length, 2);
 });
 
+test("the follow-up narrows a supported-field validation list to history fields", async () => {
+  const plan = await a5FiltersV3CanaryPlan(
+    "strategy_filters_vocabulary_follow_up",
+  );
+  const run = harness({
+    searchStatus: 400,
+    searchJson: {
+      error: {
+        type: "invalid_request",
+        message:
+          "Unsupported filter field: 'x'. Supported fields: ['basic_profile.headline', 'experience.employment_details.end_date', 'recently_changed_jobs']",
+      },
+    },
+  });
+  const report = await executeA5FiltersV3Canary(
+    {
+      caseId: "strategy_filters_vocabulary_follow_up",
+      authorizedRequestChecksum: plan.requestChecksum,
+      expectedSourceSha: sha,
+      sourceSha: sha,
+    },
+    run.dependencies,
+  );
+  const explain = report.calls.find(
+    (call) => call.id === "explain_supported_filter_fields",
+  );
+  assert.deepEqual(explain?.supportedFieldsMatching, [
+    "experience.employment_details.end_date",
+    "recently_changed_jobs",
+  ]);
+  assert.equal(run.probes.length, 0);
+});
+
 test("reported spend at the ceiling stops the remaining requests", async () => {
   const plan = await a5FiltersV3CanaryPlan();
   const expensive = harness({ creditsMilli: 3_000 });
   const report = await executeA5FiltersV3Canary(
     {
+      caseId: "strategy_filters_account_shapes",
       authorizedRequestChecksum: plan.requestChecksum,
       expectedSourceSha: sha,
       sourceSha: sha,
