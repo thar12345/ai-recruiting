@@ -674,6 +674,11 @@ Enrich keeps its independent permission mapping. The normalizer accepts current
 Search photos from `basic_profile`, retains older receipt support, and preserves
 the stable snapshot evidence ID. Stored requests and receipts are not rewritten.
 
+Strategy capability contexts preserve finite, nonnegative fractional credit
+balances exactly, matching account discovery and the existing SQL validator.
+Rate limits remain integers. A fractional balance after a per-profile charge
+does not make the account unavailable or change the stored spending ceilings.
+
 [`execute-sourcing-run-v1`](../apps/workflows/src/inngest/execute-sourcing-run.ts)
 registers the exact committed Run envelope, enters the database-paid-call fence,
 and consumes only the durable receipt after settlement. Admission reserves the
