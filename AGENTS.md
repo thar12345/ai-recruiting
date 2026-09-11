@@ -65,9 +65,10 @@ match that boolean to the reviewed GitHub variable, so split web/workflow
 configuration cannot silently pass. A dedicated provider-free browser lane
 sets only this web admission flag to exact `1`, drives Launch through the real
 Server Action, and proves the only new rows are the campaign transition and
-IDs-only outbox intent; provider credentials and execution gates stay blank and
-there is no provider campaign, effect, release batch, enrollment or outbound
-message. Production web forwarding is still an external release prerequisite.
+IDs-only outbox intent plus the inactive provider-campaign row that owns that
+transition; provider credentials and execution gates stay blank and there is no
+provider effect, release batch, enrollment or outbound message. Production web
+forwarding is still an external release prerequisite.
 
 A Role owns one live sending domain and up to three mailboxes on it, each
 mailbox carrying the person it sends as: a required first name, last name and
