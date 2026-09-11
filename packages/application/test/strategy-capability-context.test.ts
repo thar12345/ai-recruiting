@@ -59,6 +59,64 @@ function observation(
 }
 
 describe("Strategy Crust capability context", () => {
+  it.each([0.03, 346.94, 1000.125, null])(
+    "preserves the account's fractional or unknown balance %s without rounding",
+    async (creditsRemaining) => {
+      const context = projectStrategyCrustCapabilityContextV1({
+        capturedAt,
+        observation: observation({ creditsRemaining }),
+      });
+      expect(context?.search).toMatchObject({
+        status: "available",
+        creditsRemaining,
+      });
+      expect(parseStrategyCrustCapabilityContextV1(context)).toEqual(context);
+      await expect(
+        checksumStrategyCrustCapabilityContextV1(context!),
+      ).resolves.toMatch(/^[0-9a-f]{64}$/u);
+    },
+  );
+
+  it.each([
+    -0.03,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+    "346.94",
+  ])("rejects invalid credit balances %s", (creditsRemaining) => {
+    const context = projectStrategyCrustCapabilityContextV1({
+      capturedAt,
+      observation: observation(),
+    })!;
+    expect(
+      parseStrategyCrustCapabilityContextV1({
+        ...context,
+        search: { ...context.search, creditsRemaining },
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps rate limits integral and an empty account unavailable", () => {
+    const context = projectStrategyCrustCapabilityContextV1({
+      capturedAt,
+      observation: observation(),
+    })!;
+    for (const field of ["effectiveRateLimitRpm", "tokenLimitRpm"] as const) {
+      expect(
+        parseStrategyCrustCapabilityContextV1({
+          ...context,
+          search: { ...context.search, [field]: 0.5 },
+        }),
+      ).toBeNull();
+    }
+    expect(
+      projectStrategyCrustCapabilityContextV1({
+        capturedAt,
+        observation: observation({ creditsRemaining: 0 }),
+      })?.search.status,
+    ).toBe("unavailable");
+  });
+
   it("pins the exact V2 compiler target and independent evidence policy", async () => {
     const source = observation();
     Object.assign(source.endpoints.search, {

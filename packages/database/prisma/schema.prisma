@@ -286,10 +286,10 @@ model campaign_versions {
   campaigns_campaigns_current_version_id_id_company_idTocampaign_versions                           campaigns[]                        @relation("campaigns_current_version_id_id_company_idTocampaign_versions")
   campaigns_campaigns_launched_version_id_id_company_idTocampaign_versions                          campaigns[]                        @relation("campaigns_launched_version_id_id_company_idTocampaign_versions")
   feedback_events                                                                                   feedback_events[]
+  local_outreach_acceptance_runs                                                                    local_outreach_acceptance_runs[]
   provider_campaign_serializations                                                                  provider_campaign_serializations[]
   provider_campaigns                                                                                provider_campaigns[]
   send_release_batches                                                                              send_release_batches[]
-  local_outreach_acceptance_runs                                                                    local_outreach_acceptance_runs[]
 
   @@unique([campaign_id, version_number], map: "campaign_versions_campaign_version_key")
   @@unique([id, campaign_id, company_id], map: "campaign_versions_id_campaign_company_key")
@@ -325,10 +325,10 @@ model campaigns {
   roles                                                                            roles                            @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "campaigns_role_id_fkey")
   conversations                                                                    conversations[]
   exports                                                                          exports[]
+  local_outreach_acceptance_runs                                                   local_outreach_acceptance_runs[]
   provider_campaigns                                                               provider_campaigns[]
   replies                                                                          replies[]
   send_release_batches                                                             send_release_batches[]
-  local_outreach_acceptance_runs                                                   local_outreach_acceptance_runs[]
 
   @@unique([id, company_id], map: "campaigns_id_company_key")
   @@unique([id, role_id, company_id], map: "campaigns_id_role_company_key")
@@ -364,6 +364,7 @@ model candidacies {
   export_rows                                                                          export_rows[]
   feedback_events                                                                      feedback_events[]
   import_rows                                                                          import_rows[]
+  local_outreach_acceptance_recipients                                                 local_outreach_acceptance_recipients[]
   message_drafts                                                                       message_drafts[]
   messages_messages_candidacy_id_person_idTocandidacies                                messages[]                             @relation("messages_candidacy_id_person_idTocandidacies")
   messages_messages_candidacy_id_role_idTocandidacies                                  messages[]                             @relation("messages_candidacy_id_role_idTocandidacies")
@@ -374,7 +375,6 @@ model candidacies {
   sourcing_run_results                                                                 sourcing_run_results[]
   submissions                                                                          submissions[]
   triage_edge_cases                                                                    triage_edge_cases[]
-  local_outreach_acceptance_recipients                                                 local_outreach_acceptance_recipients[]
 
   @@unique([id, person_id], map: "candidacies_id_person_key")
   @@unique([id, role_id], map: "candidacies_id_role_key")
@@ -483,7 +483,6 @@ model companies {
   updated_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   archived_at                    DateTime?                        @db.Timestamptz(6)
   candidate_import_jobs          candidate_import_jobs[]
-  local_outreach_acceptance_runs local_outreach_acceptance_runs[]
   members                        members                          @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_brains                 company_brains?
   company_profile_facts          company_profile_facts[]
@@ -495,6 +494,7 @@ model companies {
   exports                        exports[]
   file_artifacts                 file_artifacts[]
   imports                        imports[]
+  local_outreach_acceptance_runs local_outreach_acceptance_runs[]
   message_drafts                 message_drafts[]
   messages                       messages[]
   operator_tasks                 operator_tasks[]
@@ -1611,8 +1611,8 @@ model members {
   file_artifacts                                                                            file_artifacts[]
   imports                                                                                   imports[]
   intake_transcripts                                                                        intake_transcripts[]
-  local_outreach_acceptance_runs                                                            local_outreach_acceptance_runs[]
   job_description_versions                                                                  job_description_versions[]
+  local_outreach_acceptance_runs                                                            local_outreach_acceptance_runs[]
   members_members_added_by_member_idTomembers                                               members?                                         @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_members_members_added_by_member_idTomembers                                         members[]                                        @relation("members_added_by_member_idTomembers")
   members_members_revoked_by_member_idTomembers                                             members?                                         @relation("members_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -2500,7 +2500,6 @@ model roles {
   paused_at                                                                              DateTime?                          @db.Timestamptz(6)
   archived_at                                                                            DateTime?                          @db.Timestamptz(6)
   campaigns                                                                              campaigns[]
-  local_outreach_acceptance_runs                                                         local_outreach_acceptance_runs[]
   candidacies                                                                            candidacies[]
   candidate_import_jobs                                                                  candidate_import_jobs[]
   candidate_state_events                                                                 candidate_state_events[]
@@ -2512,6 +2511,7 @@ model roles {
   imports                                                                                imports[]
   intake_transcripts                                                                     intake_transcripts[]
   job_description_versions_job_description_versions_role_idToroles                       job_description_versions[]         @relation("job_description_versions_role_idToroles")
+  local_outreach_acceptance_runs                                                         local_outreach_acceptance_runs[]
   message_drafts                                                                         message_drafts[]
   messages                                                                               messages[]
   operator_activity_intervals                                                            operator_activity_intervals[]
@@ -2603,8 +2603,8 @@ model sending_inboxes {
   halt_evidence_hash                String?
   health_acknowledged_evidence_hash String?
   halt_resumed_by_member_id         String?                          @db.Uuid
-  mailbox_send_ledger               mailbox_send_ledger[]
   local_outreach_acceptance_runs    local_outreach_acceptance_runs[]
+  mailbox_send_ledger               mailbox_send_ledger[]
   message_participants              message_participants[]
   messages                          messages[]
   provider_campaigns                provider_campaigns[]
