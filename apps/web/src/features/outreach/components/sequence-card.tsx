@@ -243,10 +243,13 @@ function StepRow({ step }: Readonly<{ step: CampaignSequenceStepView }>) {
 
 export function SequenceCard({
   preview,
+  runtimeAvailable = false,
   view,
 }: Readonly<{
   /** The senders and the facts the preview resolves a body against. */
   preview: CampaignPreviewContext;
+  /** Server-validated release admission; isolated renders fail closed. */
+  runtimeAvailable?: boolean;
   view: CampaignSequenceView;
 }>) {
   const t = useTranslations("Product.Outreach.sequence");
@@ -486,7 +489,11 @@ export function SequenceCard({
                     />
                   </div>
                 ) : null}
-                <SequenceEditor preview={preview} view={view} />
+                <SequenceEditor
+                  preview={preview}
+                  runtimeAvailable={runtimeAvailable}
+                  view={view}
+                />
               </div>
             ) : editable ? (
               <Empty className="min-h-36 border">
@@ -539,7 +546,10 @@ export function SequenceCard({
             */}
             {view.summaryLine.kind === "live" ? (
               control === null ? null : (
-                <PauseCampaignForm control={control} />
+                <PauseCampaignForm
+                  control={control}
+                  runtimeAvailable={runtimeAvailable}
+                />
               )
             ) : paused ? null : (
               <ClientReviewSection view={view} />

@@ -662,6 +662,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
+    "SENDING_RELEASE_ENABLED",
     "SENTRY_DSN",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "WORKFLOWS_ORIGIN",
@@ -676,6 +677,10 @@ test("builds and deploys the complete generic web runtime projection", () => {
     /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WEB_OTLP_HEADERS \}\}/u,
   );
   assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
+  assert.match(
+    deployment,
+    /SENDING_RELEASE_ENABLED: \$\{\{ vars[.]SENDING_RELEASE_ENABLED \}\}/u,
+  );
   assert.doesNotMatch(
     deployment,
     /--env="(?:DIRECT_URL|INNGEST_API_KEY|SENTRY_AUTH_TOKEN|SENTRY_ORG|SENTRY_PROJECT|VERCEL_TOKEN|WORKER_DATABASE_URL)=/u,

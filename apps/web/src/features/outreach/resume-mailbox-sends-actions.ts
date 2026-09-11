@@ -9,7 +9,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
-import { campaignReleaseRuntimeAvailable } from "./campaign-runtime-availability";
+import { campaignReleaseRuntimeAvailable } from "./campaign-runtime-availability.server";
 import type { ResumeMailboxSendsActionState } from "./resume-mailbox-sends-action-state";
 
 const schema = z
@@ -38,7 +38,7 @@ export async function resumeMailboxSendsAction(
   const actor = await requireActiveMember();
   const input = parse(formData);
   if (input === null) return { status: "error", code: "invalid_request" };
-  if (!campaignReleaseRuntimeAvailable) {
+  if (!campaignReleaseRuntimeAvailable()) {
     return { status: "error", code: "unavailable" };
   }
 

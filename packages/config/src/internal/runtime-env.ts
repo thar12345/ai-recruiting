@@ -41,6 +41,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "INNGEST_EVENT_KEY",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
+  "SENDING_RELEASE_ENABLED",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -99,6 +100,7 @@ const webServerSchema = z.object({
   INNGEST_EVENT_KEY: nonEmptyStringSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
+  SENDING_RELEASE_ENABLED: optionalEnabledSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -160,6 +162,7 @@ export interface WebServerConfig {
   readonly inngestEventKey: string;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
+  readonly sendingReleaseEnabled: boolean;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -304,6 +307,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     INNGEST_EVENT_KEY: environment.INNGEST_EVENT_KEY,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
+    SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -404,6 +408,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     inngestEventKey: parsed.INNGEST_EVENT_KEY,
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
+    sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),

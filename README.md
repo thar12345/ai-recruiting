@@ -235,6 +235,13 @@ thirty-a-day per-mailbox cap are stored rows, so moving either is a settings
 change. The same row stores the ramp, the sending window and the bounce and
 complaint halt thresholds.
 
+The public Launch, Pause and Resume controls use the same exact
+`SENDING_RELEASE_ENABLED=1` release decision on the web deployment before they
+can append durable control intent. Missing, blank, malformed or unreadable web
+configuration leaves the controls disabled and direct Server Action posts
+fail closed. That admission does not select a provider adapter: the workflows
+deployment must independently satisfy the release and narrower Instantly gates.
+
 SND-16 adds the protected Member Sending handoff consumed by Publish. Its
 page-scoped reader returns one facet per requested Campaign Membership and a
 Role-wide unmatched-reply count even for an empty page. A non-terminal

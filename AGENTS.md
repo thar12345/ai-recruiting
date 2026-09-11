@@ -51,8 +51,11 @@ archived Role reads as stopped and withdraws every ordering and correction
 control on the tab, and the card names what is not recorded — release, send and
 delivery counts — instead of standing a zero or a cap in for it. The stored
 pause and resume commands remain on `private.pause_campaign` and
-`private.resume_campaign`, but the corresponding public controls share the
-temporary fail-closed runtime gate. Suppression on
+`private.resume_campaign`. Launch, Pause and Resume admit durable intent only
+when the web runtime parses exact `SENDING_RELEASE_ENABLED=1`; absent, blank,
+malformed or unreadable configuration keeps both the rendered controls and a
+direct Server Action POST closed. The worker independently requires the same
+gate plus its narrower provider capability gates. Suppression on
 the tab is a statement of the rule and a link to the Company page that owns the
 record; it holds no control of its own.
 
