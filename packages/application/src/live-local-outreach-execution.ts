@@ -236,6 +236,9 @@ const hashPattern = /^[0-9a-f]{64}$/u;
 const recipientDigestPattern = /^hmac-sha256:[0-9a-f]{64}$/u;
 const codePattern = /^[a-z][a-z0-9_]{2,63}$/u;
 const creditDecimalPattern = /^(0|[1-9][0-9]{0,9})(?:\.([0-9]{0,8}[1-9]))?$/u;
+const zeroBigInt = BigInt(0);
+const twoBigInt = BigInt(2);
+const maximumCreditBigInt = BigInt(1_000_000_000);
 
 function isCreditDecimal(
   value: unknown,
@@ -245,8 +248,8 @@ function isCreditDecimal(
   if (match === null || match[1] === undefined) return false;
   const whole = BigInt(match[1]);
   return (
-    whole < 1_000_000_000n ||
-    (whole === 1_000_000_000n && match[2] === undefined)
+    whole < maximumCreditBigInt ||
+    (whole === maximumCreditBigInt && match[2] === undefined)
   );
 }
 
@@ -338,16 +341,16 @@ function requestMatchesClaims(
     !campaignMutationMatchesClaims(claims, request.operation) ||
     !uuidPattern.test(request.claimToken) ||
     !hashPattern.test(request.requestHash) ||
-    request.reservedCreditedLiability < 0n ||
+    request.reservedCreditedLiability < zeroBigInt ||
     request.reservedCreditedLiability >
       BigInt(claims.bounds.contactEnrichmentCredits) ||
     (identity.capability === "contact_enrichment" &&
-      request.reservedCreditedLiability > 2n) ||
+      request.reservedCreditedLiability > twoBigInt) ||
     !Number.isSafeInteger(request.reservedSendLiability) ||
     request.reservedSendLiability < 0 ||
     request.reservedSendLiability > 3 ||
     (identity.capability === "contact_enrichment") !==
-      request.reservedCreditedLiability > 0n ||
+      request.reservedCreditedLiability > zeroBigInt ||
     (identity.capability === "email_send") !==
       request.reservedSendLiability > 0 ||
     recipientBound !== (request.subject !== null)
@@ -744,7 +747,7 @@ function oneShotFitsClaims<T, TChecked>(
     ).length;
   const creditedLiability = work.reduce(
     (sum, item) => sum + item.request.reservedCreditedLiability,
-    0n,
+    zeroBigInt,
   );
   const sendLiability = work.reduce(
     (sum, item) => sum + item.request.reservedSendLiability,
