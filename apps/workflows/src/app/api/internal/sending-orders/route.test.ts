@@ -33,6 +33,7 @@ const baseConfig = Object.freeze({
   a5StrategyExpansionAiEnabled: false,
   a5StrategyFeedbackReviewAiEnabled: false,
   contactEnrichmentEnabled: false,
+  instantlyProviderExecutionEnabled: true,
   appEnv: "local",
   appOrigin: "http://127.0.0.1:3000",
   appVersion: "local-development",
@@ -238,6 +239,22 @@ describe("POST /api/internal/sending-orders", () => {
   describe("without a provider key", () => {
     it("answers unverified/not_configured and never constructs the adapter", async () => {
       loadConfig.mockReturnValue(baseConfig);
+
+      const body = await completed(await post(JSON.stringify(domainRequest)));
+
+      expect(body).toEqual({ outcome: "unverified", reason: "not_configured" });
+      expect(createAdapter).not.toHaveBeenCalled();
+      expect(fake.calls).toEqual([]);
+    });
+  });
+
+  describe("with provider execution disabled", () => {
+    it("answers unverified/not_configured and retains the unused key", async () => {
+      loadConfig.mockReturnValue({
+        ...baseConfig,
+        instantlyApiKey,
+        instantlyProviderExecutionEnabled: false,
+      });
 
       const body = await completed(await post(JSON.stringify(domainRequest)));
 

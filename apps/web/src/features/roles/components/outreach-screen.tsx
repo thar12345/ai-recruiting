@@ -50,6 +50,8 @@ import type { RoleLifecycleStatus } from "@provena/domain";
 export type OutreachDialog = "order";
 
 export type OutreachScreenProps = {
+  /** Server-validated admission for durable campaign control intent. */
+  campaignControlsRuntimeAvailable?: boolean;
   /** The Company the Role belongs to, which the preview's closing names. */
   companyName: string;
   /** Where suppression for this Company is actually added and revoked. */
@@ -87,11 +89,13 @@ function SendingSetup({
 }
 
 function Launch({
+  campaignControlsRuntimeAvailable,
   campaignSending,
   control,
   roleArchived,
   sending,
 }: {
+  campaignControlsRuntimeAvailable: boolean;
   campaignSending: CampaignSendingStateData;
   control: CampaignControlTarget | null;
   roleArchived: boolean;
@@ -107,7 +111,12 @@ function Launch({
       ? withSendingSetupMailboxes(campaignSending.view, sending.view.inboxes)
       : null;
   return (
-    <LaunchCard control={control} progress={progress} view={sending.view} />
+    <LaunchCard
+      control={control}
+      progress={progress}
+      runtimeAvailable={campaignControlsRuntimeAvailable}
+      view={sending.view}
+    />
   );
 }
 
@@ -115,15 +124,23 @@ function Launch({
 // that cannot be read leaves the sending cards standing, and the other way
 // round.
 function Sequence({
+  campaignControlsRuntimeAvailable,
   preview,
   sequence,
 }: {
+  campaignControlsRuntimeAvailable: boolean;
   preview: CampaignPreviewContext;
   sequence: CampaignSequenceData;
 }) {
   if (sequence.status === "unavailable") return <SequenceUnavailableCard />;
   if (sequence.status === "not_found") return <SequenceMissingRoleCard />;
-  return <SequenceCard preview={preview} view={sequence.view} />;
+  return (
+    <SequenceCard
+      preview={preview}
+      runtimeAvailable={campaignControlsRuntimeAvailable}
+      view={sequence.view}
+    />
+  );
 }
 
 /**
@@ -175,6 +192,7 @@ function SuppressionCard({
 }
 
 export function OutreachScreen({
+  campaignControlsRuntimeAvailable = false,
   companyName,
   companySlug,
   dialog,
@@ -220,9 +238,14 @@ export function OutreachScreen({
           roleArchived={roleArchived}
           sending={sending}
         />
-        <Sequence preview={preview} sequence={sequence} />
+        <Sequence
+          campaignControlsRuntimeAvailable={campaignControlsRuntimeAvailable}
+          preview={preview}
+          sequence={sequence}
+        />
         {members}
         <Launch
+          campaignControlsRuntimeAvailable={campaignControlsRuntimeAvailable}
           campaignSending={campaignSending}
           control={control}
           roleArchived={roleArchived}
@@ -230,7 +253,10 @@ export function OutreachScreen({
         />
         {sending.status === "ready" &&
         (sending.view.state === "live" || sending.view.state === "paused") ? (
-          <MailboxHealth block={mailboxHealth} />
+          <MailboxHealth
+            block={mailboxHealth}
+            runtimeAvailable={campaignControlsRuntimeAvailable}
+          />
         ) : null}
         {/* A campaign that has been launched is the point at which every send
             is checked against the Company's list, so the rule is stated where

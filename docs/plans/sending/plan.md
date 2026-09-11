@@ -794,6 +794,16 @@ live status while the default-off Resume-sends control remains focusable and
 truthfully unavailable. Axe passes at 320px. Together with the checked-boundary
 journey below, this closes the locally feasible SND-19 route/action proof. It
 does not authorize provider activation, release, real sends or candidate use.
+**Web launch-admission increment (2026-09-11):** A separate provider-free
+Chromium lane now reopens only the web `SENDING_RELEASE_ENABLED=1` boundary,
+drives Launch through the authenticated Role route and real Server Action, and
+checks PostgreSQL for the campaign transition plus its IDs-only launch outbox
+intent. All provider keys and provider-execution gates remain blank, while the
+case asserts no provider campaign/effect, release batch, sequence enrollment or
+outbound message. Authenticated web readiness exposes the resolved boolean and
+staging verifies it before and after cutover. Production web forwarding remains
+an explicit external SND-20 release prerequisite, not evidence completed here.
+
 **Owned paths:** Shared QA scenario contributions under lead lease, cross-project
 synthetic fixtures and regression tests, current-behavior documentation updates.
 
@@ -862,8 +872,9 @@ The command inventory below was verified at the merged SHA in the header.
 `pnpm check` uses `pnpm build:test` and `pnpm build:workflows:test`, which call
 `scripts/test/run-provider-free.ts` with the reviewed provider-free environment.
 `pnpm test:integration` uses the provider-free workflow build. Playwright injects
-`PROVIDER_FREE_TEST_OVERRIDES`, refuses server reuse and checks ports 3001/8288
-are free before the suite; production web runs on 3100. Do not point a browser
+`PROVIDER_FREE_TEST_OVERRIDES`, refuses server reuse and checks ports 3001, 3102,
+3120 and 8288 are free before the suite; production web runs on 3100. The
+isolated web launch-admission suite runs on 3102. Do not point a browser
 test at an ordinary provider-configured dev server. No runtime test, reset,
 provider call or new process was run while writing this plan.
 
