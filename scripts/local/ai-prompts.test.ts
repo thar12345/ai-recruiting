@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
@@ -16,6 +17,34 @@ import {
 } from "./ai-prompts.js";
 
 const expected = reviewedLocalStrategyPrompts[0]!;
+
+test("local activation pins the checked Filters V2 prompt definitions", async () => {
+  const migration = await readFile(
+    new URL(
+      "../../supabase/migrations/20260908094853_seed_strategy_filters_v2_prompts.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const definitions = Array.from(
+    migration.matchAll(
+      /prompt_id constant uuid := '([^']+)';[\s\S]*?expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+    ),
+  );
+  assert.equal(definitions.length, 2);
+  assert.deepEqual(
+    reviewedLocalStrategyPrompts.map((prompt) => [
+      prompt.id,
+      prompt.templateHash,
+      prompt.schemaHash,
+    ]),
+    definitions.map((definition) => definition.slice(1)),
+  );
+  assert.deepEqual(
+    reviewedLocalStrategyPrompts.map((prompt) => prompt.version),
+    [7, 3],
+  );
+});
 const runtime: ActiveLocalSupabaseRuntime = {
   desktop: false,
   docker: {
