@@ -900,6 +900,43 @@ deliberately unavailable regardless of credentials until A5-14/A5-15; injected
 fakes exercise the complete local boundary, no provider was called for A5-06,
 and no provider was called for A5-07.
 
+### Employer facts and company events (A5-19)
+
+Employer facts are a gated A5 slice. Revision `20260911140000` adds
+`app.employer_facts` (latest company-level Crust facts per provider company:
+headcount and growth in basis points, last funding round, acquisition status,
+and from Enrich at most twenty funding rounds, job openings and ten headlines;
+never employee reviews, news bodies or people), `app.employer_fact_requests`
+(per Run generation and tier, including `skipped_cached`, `unknown` and
+`skipped_budget`) and `app.company_events` (attributed layoffs, shutdowns,
+acquisitions, hiring freezes and RTO mandates with a unique record hash). Paid
+calls reuse `app.sourcing_provider_attempts` with endpoint `company` and work
+kind `employer_facts`, the `company` endpoint permit and the shared Crust token
+gate; `sourcing_run_jobs.employer_facts_maximum_milli_credits` pins a 36,000
+milli-credit Run ceiling. `execute-sourcing-run-v1` runs
+`register-employer-fact-requests` and one fenced call per
+`resolve-employer-facts-{n}` step only after evaluation fan-out and
+reconciliation, and only when `A5_EMPLOYER_FACTS_ENABLED=1` and
+`CRUSTDATA_API_KEY` select the Crust adapter; otherwise no employer-facts step
+runs. Admission commits `calling` before HTTP, an expired possible dispatch
+becomes terminal `unknown`, and no transport retry re-dispatches. The Company
+Search/Enrich wire shapes are unverified against the account: the returned-field
+canary is a recorded follow-up and the gate must stay off until it passes. The
+Sourcing page reads "employer facts loaded for N of M employers" from the
+persisted rows through `private.load_sourcing_run_employer_facts_summary`.
+
+Settings → Company events is live: an active Member imports one UTF-8 CSV of at
+most 500 rows (layoffs.fyi export, WARN notices or Member CSV) through the
+audited `private.import_company_events`, which refuses the whole file on any
+invalid row and inserts duplicates idempotently, and reads recent events with
+their stored attribution through `private.load_company_events`. The weekly
+`ingest-company-events-v1` cron is registered but inert unless
+`A5_COMPANY_EVENTS_FEED_ENABLED=1` and an HTTPS `A5_COMPANY_EVENTS_FEED_URL` are
+set; it performs one bounded GET and inserts layoffs.fyi rows through
+worker-only `private.ingest_company_events`. No receptivity signal reads these
+tables yet (A5-18). No provider, feed or hosted environment was called or
+activated for this change.
+
 ### Create Role and Company Brain (A3)
 
 Create Role can atomically persist a Draft for an existing

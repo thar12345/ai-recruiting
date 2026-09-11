@@ -22,6 +22,8 @@ const config = Object.freeze({
   a5CandidateScoringAiEnabled: false,
   a5StrategyExpansionAiEnabled: false,
   a5StrategyFeedbackReviewAiEnabled: false,
+  a5EmployerFactsEnabled: false,
+  a5CompanyEventsFeedEnabled: false,
   a5SourcingSearchEnabled: false,
   appEnv: "test",
   appOrigin: "http://127.0.0.1:3001",

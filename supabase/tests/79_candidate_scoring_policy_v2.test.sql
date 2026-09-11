@@ -14,7 +14,7 @@ set local role provena_migrator;
 
 select ok(exists(
   select 1 from app.schema_revisions
-  where revision='20260911131000' and minimum_runtime_revision='20260908022000'
+  where revision='20260911151000' and minimum_runtime_revision='20260908022000'
 ),'A5-17 scoring revision preserves the runtime floor');
 
 -- Scorer prompt v3 and cost policy v3.

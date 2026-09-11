@@ -9,7 +9,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260911130000','20260908022000',null);
+values('20260911150000','20260908022000',null);
 
 -- V2 appends three response fields to the exact V1 projection. Every other
 -- request rule, including the permitted sorts, stays owned by the V1 validator.

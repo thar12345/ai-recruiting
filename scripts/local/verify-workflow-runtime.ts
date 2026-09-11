@@ -47,7 +47,7 @@ const strategyCleanupTimeoutMilliseconds = 75_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 45;
+export const workflowRuntimeFunctionCount = 46;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const dispatchFixtureEventType = "provena/role-sending.setup.requested.v1";
@@ -104,6 +104,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["generate-strategy-v1", 1],
     ["generate-strategy-v1-failure", 1],
     ["infrastructure-canary", 0],
+    ["ingest-company-events-v1", 1],
     ["join-ready-sending-mailboxes-v1", 1],
     ["launch-campaign-v1", 1],
     ["launch-campaign-v1-failure", 1],

@@ -15,6 +15,8 @@ const workflowsConfigKeys = [
   "a5CandidateScoringAiEnabled",
   "a5StrategyExpansionAiEnabled",
   "a5StrategyFeedbackReviewAiEnabled",
+  "a5EmployerFactsEnabled",
+  "a5CompanyEventsFeedEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -56,6 +58,8 @@ describe("workflows environment", () => {
       a5CandidateScoringAiEnabled: false,
       a5StrategyExpansionAiEnabled: false,
       a5StrategyFeedbackReviewAiEnabled: false,
+      a5EmployerFactsEnabled: false,
+      a5CompanyEventsFeedEnabled: false,
       contactEnrichmentEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
@@ -247,6 +251,50 @@ describe("workflows environment", () => {
         A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED: "true",
       }),
     ).toThrow(/A5_STRATEGY_FEEDBACK_REVIEW_AI_ENABLED/u);
+  });
+
+  it("defaults the A5 employer facts gate off and accepts only literal one", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).a5EmployerFactsEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_EMPLOYER_FACTS_ENABLED: "1",
+      }).a5EmployerFactsEnabled,
+    ).toBe(true);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_EMPLOYER_FACTS_ENABLED: "true",
+      }),
+    ).toThrow(/A5_EMPLOYER_FACTS_ENABLED/u);
+  });
+
+  it("keeps the company events feed off and accepts only an HTTPS feed address", () => {
+    const defaults = parseWorkflowsEnv(hostedWorkflowsEnv);
+    expect(defaults.a5CompanyEventsFeedEnabled).toBe(false);
+    expect(defaults.a5CompanyEventsFeedUrl).toBeUndefined();
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_COMPANY_EVENTS_FEED_ENABLED: "1",
+      A5_COMPANY_EVENTS_FEED_URL: "https://feeds.example.test/layoffs.csv",
+    });
+    expect(enabled.a5CompanyEventsFeedEnabled).toBe(true);
+    expect(enabled.a5CompanyEventsFeedUrl).toBe(
+      "https://feeds.example.test/layoffs.csv",
+    );
+    for (const value of [
+      "http://feeds.example.test/layoffs.csv",
+      "https://user:secret@feeds.example.test/layoffs.csv",
+      "not a url",
+    ])
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          A5_COMPANY_EVENTS_FEED_URL: value,
+        }),
+      ).toThrow(/A5_COMPANY_EVENTS_FEED_URL/u);
   });
 
   it("defaults the A5 expansion gate off and accepts only the exact enabled value", () => {

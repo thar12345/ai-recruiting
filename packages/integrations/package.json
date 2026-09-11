@@ -7,6 +7,7 @@
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
+    "./company-events/layoffs-feed": "./src/company-events/layoffs-feed.ts",
     "./jd-extraction": {
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"

@@ -150,7 +150,7 @@ set local role provena_migrator;
 
 select ok(exists(
   select 1 from app.schema_revisions
-  where revision='20260911130000' and minimum_runtime_revision='20260908022000'
+  where revision='20260911150000' and minimum_runtime_revision='20260908022000'
 ),'A5-17 projection revision preserves the runtime floor');
 
 -- Search request projection versions.

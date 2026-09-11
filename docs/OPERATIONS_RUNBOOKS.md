@@ -1032,7 +1032,7 @@ history. Retry missing prices failed admitted attempts; a delivery that exhauste
 recovery before admission has no paid attempt to replace. Close that Run with
 its retained results, review its completion, then request a new Run.
 
-Migrations `20260911130000` and `20260911131000` (A5-17) add Search projection
+Migrations `20260911150000` and `20260911151000` (A5-17) add Search projection
 V2 with professional snapshot schema 2, per-Run criterion evidence profiles,
 derived tenure evidence and Candidate scoring policy 2. Inactive scorer prompt
 `a5080000-0000-4000-8000-000000000003` and cost policy
@@ -1176,6 +1176,42 @@ runtime cannot reach OpenAI.
    `generate-strategy-feedback-review-v1`, and pause only the A5 dispatcher if
    committed event publication must also stop. Preserve all accepted Strategy
    and review lineage; do not weaken the repeat-Run gate as a workaround.
+
+### Employer facts and company events safe-state triage
+
+A5-19 adds fenced Company Search/Company Enrich employer facts and an attributed
+company-event feed. `A5_EMPLOYER_FACTS_ENABLED`,
+`A5_COMPANY_EVENTS_FEED_ENABLED` and `A5_COMPANY_EVENTS_FEED_URL` are unset by
+default, so the checked runtime makes no company call and reads no feed.
+
+1. A Run with no employer-facts rows and no Sourcing summary line is the
+   expected safe state. Never set the gate to repair a Run; the Company canary in
+   `docs/plans/a5-crustdata-sourcing/canary-and-activation.md` must pass first.
+2. Inspect only protected request states and counts, opaque Run and attempt
+   IDs, closed error codes and measured-or-unknown credits. Claim tokens,
+   provider request IDs and raw provider output must not enter logs, alerts or
+   tickets.
+3. `pending` rows that never reached `calling` mean admission refused (stale
+   account proof, billing stop or insufficient credits) or the gate was cleared.
+   They do not retry on their own; a later Run registers its own requests and
+   reuses facts observed within thirty days.
+4. An expired `calling` attempt becomes terminal `unknown` at the next admission
+   for that Run. It is a possible dispatch: never delete it, clear its claim or
+   re-send its companies. Reconcile billing from provider evidence.
+5. `skipped_budget` means the Run's pinned 36,000 milli-credit ceiling was
+   reached. The pin is immutable; do not update it to buy more facts.
+6. Credits above an attempt's reservation latch `sourcingSearchBillingV1` on the
+   Crust connection and stop all paid Crust admission. Resolve it with the
+   provider; recovery never clears it.
+7. To stop new employer-facts spend, clear `A5_EMPLOYER_FACTS_ENABLED` and
+   release workflows. Later Run executions then register no employer-facts step;
+   stored facts and request history remain.
+8. A refused company-events file writes nothing. Re-importing the same records
+   is idempotent through `source_record_hash`. Do not edit or strip attribution
+   from stored rows; record a correction as a new Member CSV import.
+9. To stop the weekly feed, clear `A5_COMPANY_EVENTS_FEED_ENABLED`. Feed failures
+   (`feed_unavailable`, `feed_timeout`, `feed_response_malformed`,
+   `feed_response_oversized`) write nothing, and skipped rows are counted only.
 
 ### Candidate Import safe-state triage
 

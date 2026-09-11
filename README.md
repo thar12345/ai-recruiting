@@ -677,6 +677,21 @@ and frozen input corpus; free outcomes do not consume it. The dedicated feedback
 worker is registered, with an inactive prompt and default-off workflows gate.
 Proposal cost-policy activation and actual account acceptance remain A5-15 gates.
 
+A5-19 adds employer facts and an attributed company-event feed. When
+`A5_EMPLOYER_FACTS_ENABLED=1` and the workflows Crust key select the adapter,
+`execute-sourcing-run-v1` registers the Run's ranked employers after scoring
+fan-out and resolves them through fenced Company Search (at most fifteen exact
+IDs per call) and at most fifteen Company Enrich calls, reusing the shared
+`company` endpoint permit, token gate, 30-day cache and a pinned 36,000
+milli-credit Run ceiling. The Sourcing page shows "employer facts loaded for N
+of M employers" from persisted request rows. Settings → Company events imports
+an attributed CSV (layoffs.fyi export, WARN notices or a Member CSV) through a
+protected, audited command and lists recent events with their attribution. The
+weekly `ingest-company-events-v1` cron stays inert unless its own feed gate and
+HTTPS feed address are set. Every gate is default-off; the Company Search
+returned-field canary is a release follow-up, and no provider or feed was
+called for this change.
+
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains
 explicitly unavailable without failing the independently loaded dashboard. Company
@@ -1024,6 +1039,7 @@ that this blocked Campaign crossed the SND-20 release gate.
 | `/companies`                       | live persisted Company listing and detail links                                                           |
 | `/companies/[companyId]`           | live read-only Brain, Roles, and existing operations                                                      |
 | `/settings`                        | live member allowlist + stored provider health and Crust capability evidence                              |
+| `/settings/company-events`         | live attributed company-event CSV import and recent events                                                |
 | `/dev/design-system` (development) | colour, typography, and component reference                                                               |
 
 Route files stay thin under `apps/web/src/app`. Shared shell/header/brand
