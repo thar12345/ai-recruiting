@@ -402,20 +402,38 @@ const projectionSchema = z
       });
   });
 
+const providerIdentitySort = z
+  .object({
+    field: z.literal("crustdata_person_id"),
+    order: z.literal("asc"),
+  })
+  .strict();
+
+/**
+ * Closed sort set. Historical frozen requests keep the identity-only order;
+ * current Strategy requests read recently updated profiles first and break
+ * ties by provider identity so the order stays deterministic.
+ */
+export const sourcingCrustSearchSortsSchema = z.union([
+  z.tuple([providerIdentitySort]),
+  z.tuple([
+    z
+      .object({
+        field: z.literal("metadata.updated_at"),
+        order: z.literal("desc"),
+      })
+      .strict(),
+    providerIdentitySort,
+  ]),
+]);
+
 /** Fixed transport shape also supports separately bounded operator canaries. */
 export const sourcingCrustSearchTransportRequestSchema = z
   .object({
     filters: strategyCrustdataWireFilterSchema,
     fields: projectionSchema,
     limit: z.number().int().min(1).max(500),
-    sorts: z.tuple([
-      z
-        .object({
-          field: z.literal("crustdata_person_id"),
-          order: z.literal("asc"),
-        })
-        .strict(),
-    ]),
+    sorts: sourcingCrustSearchSortsSchema,
     post_processing: z
       .object({ exclude_profiles: z.array(linkedInProfileUrl).max(5_000) })
       .strict()

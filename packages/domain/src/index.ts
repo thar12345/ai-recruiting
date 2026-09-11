@@ -174,6 +174,12 @@ export {
   type StrategyWorkspaceState,
 } from "./strategy.ts";
 export {
+  strategyFiltersBoundLocation,
+  strategyRetrievalWarningCodes,
+  strategyRetrievalWarnings,
+  type StrategyRetrievalWarningCode,
+} from "./strategy-retrieval-boundary.ts";
+export {
   evaluateStrategyExpansionTrigger,
   strategyExpansionMaximumSourceReferences,
   strategyExpansionMinimumEvidenceCoverage,

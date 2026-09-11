@@ -58,10 +58,17 @@ export type StrategyExecutionView =
         | "upstream_stale";
     }>;
 
+/** Null when the independent coverage read is unavailable. */
+export type StrategyLocationRuleCoverageView = Readonly<{
+  locationRuleCovered: boolean;
+  strategyVersionId: string | null;
+}> | null;
+
 export type StrategyExecutionPanelState =
   | Readonly<{ status: "unavailable" }>
   | Readonly<{
       compatibility: StrategyCompatibilityReviewView;
+      locationRuleCoverage: StrategyLocationRuleCoverageView;
       readiness: StrategyExecutionView;
       status: "ready";
     }>;

@@ -51,3 +51,7 @@ export {
   type ProfessionalSearchContractResult,
 } from "./professional-search-contract.ts";
 export { createCrustStrategyAutocomplete } from "./strategy-autocomplete.ts";
+export {
+  createCrustStrategyPoolProbe,
+  parseCrustPoolProbeRequest,
+} from "./pool-probe.ts";

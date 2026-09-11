@@ -444,6 +444,30 @@ export {
   type StrategyAutocompleteObservation,
 } from "./strategy-indexed-preflight.ts";
 export {
+  classifyStrategyPoolSize,
+  strategyPoolProbeAdmissionSchema,
+  strategyPoolProbeBasisSchema,
+  strategyPoolProbeObservationSchema,
+  strategyPoolProbePolicyV1,
+  strategyPoolProbeRequestSchema,
+  strategyPoolProbeResponseSchema,
+  strategyPoolProbeSettlementSchema,
+  strategyPoolProbeWireRequestSchema,
+  strategyPoolSizeBands,
+  type StrategyPoolProbeAdmission,
+  type StrategyPoolProbeBasis,
+  type StrategyPoolProbeObservation,
+  type StrategyPoolProbeRequest,
+  type StrategyPoolProbeResponse,
+  type StrategyPoolProbeSettlement,
+  type StrategyPoolProbeWireRequest,
+  type StrategyPoolSizeBand,
+} from "./strategy-pool-probe.ts";
+export {
+  strategyLocationRuleCoverageSchema,
+  type StrategyLocationRuleCoverage,
+} from "./strategy-retrieval-boundary.ts";
+export {
   admitEmployerFactCallResultSchema,
   employerFactEnrichObservationSchema,
   employerFactRequestCountsSchema,

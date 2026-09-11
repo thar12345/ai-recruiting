@@ -32,6 +32,7 @@ describe("provider-free test environment", () => {
     expect(PROVIDER_FREE_TEST_OVERRIDES).toEqual({
       A4_STRATEGY_AGENT_AI_ENABLED: "",
       A4_STRATEGY_GENERATION_AI_ENABLED: "",
+      A4_STRATEGY_POOL_PROBE_ENABLED: "",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "",
       SENDING_RELEASE_ENABLED: "",
       CONTACT_ENRICHMENT_ENABLED: "",
@@ -51,6 +52,7 @@ describe("provider-free test environment", () => {
     const inherited = createWorkflowsTestEnv({
       A4_STRATEGY_AGENT_AI_ENABLED: "1",
       A4_STRATEGY_GENERATION_AI_ENABLED: "1",
+      A4_STRATEGY_POOL_PROBE_ENABLED: "1",
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
       SENDING_RELEASE_ENABLED: "1",
       CONTACT_ENRICHMENT_ENABLED: "1",
@@ -79,6 +81,7 @@ describe("provider-free test environment", () => {
     expect(inherited.CRUSTDATA_API_KEY).toBe("synthetic-crust-key");
     expect(parsed.a4StrategyAgentAiEnabled).toBe(false);
     expect(parsed.a4StrategyGenerationAiEnabled).toBe(false);
+    expect(parsed.a4StrategyPoolProbeEnabled).toBe(false);
     expect(parsed.snd06InactiveCampaignEnabled).toBe(false);
     expect(parsed.sendingReleaseEnabled).toBe(false);
     expect(parsed.contactEnrichmentEnabled).toBe(false);

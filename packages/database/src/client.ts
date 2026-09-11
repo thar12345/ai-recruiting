@@ -106,6 +106,8 @@ import type {
   StrategyCompatibilityReviewStore,
   StrategyGenerationCommandStore,
   StrategyGenerationStore,
+  StrategyLocationRuleCoverageStore,
+  StrategyPoolProbeStore,
   StrategyReviewCommandStore,
   StrategyReadStore,
   StrategyRecoveryStore,
@@ -132,6 +134,8 @@ import {
   createEnrichmentDiscoveryProbeRepository,
 } from "./enrichment-connection-repository.ts";
 import { createStrategyIndexedPreflightRepository } from "./strategy-indexed-preflight-repository.ts";
+import { createStrategyPoolProbeRepository } from "./strategy-pool-probe-repository.ts";
+import { createStrategyRetrievalBoundaryRepository } from "./strategy-retrieval-boundary-repository.ts";
 import {
   createCompanyEventsIngestRepository,
   createCompanyEventsRepository,
@@ -407,6 +411,8 @@ export interface Database
     StrategyExecutionReadinessStore,
     StrategyGenerationCommandStore,
     StrategyGenerationStore,
+    StrategyLocationRuleCoverageStore,
+    StrategyPoolProbeStore,
     StrategyReviewCommandStore,
     StrategyReadStore,
     StrategyRecoveryStore,
@@ -772,6 +778,13 @@ export function createDatabase(
   );
   const strategyIndexedPreflight = createStrategyIndexedPreflightRepository(
     executeMemberAccessQuery,
+  );
+  const strategyPoolProbe = createStrategyPoolProbeRepository(
+    executeMemberAccessQuery,
+  );
+  const strategyRetrievalBoundary = createStrategyRetrievalBoundaryRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
   );
   const employerFacts = createEmployerFactsRepository(executeMemberAccessQuery);
   const employerFactsSummary = createSourcingRunEmployerFactsReadRepository(
@@ -2784,6 +2797,25 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return strategyIndexedPreflight.settleStrategyIndexedPreflight(input);
+    },
+    loadStrategyPoolProbeBasis: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyPoolProbe.loadStrategyPoolProbeBasis(input);
+    },
+    admitStrategyPoolProbe: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyPoolProbe.admitStrategyPoolProbe(input);
+    },
+    settleStrategyPoolProbe: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyPoolProbe.settleStrategyPoolProbe(input);
+    },
+    loadStrategyLocationRuleCoverage: async (input) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return strategyRetrievalBoundary.loadStrategyLocationRuleCoverage(input);
     },
     registerEmployerFactRequests: async (
       ...arguments_: Parameters<

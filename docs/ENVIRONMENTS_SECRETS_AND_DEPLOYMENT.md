@@ -70,7 +70,7 @@ No recovery project exists today.
 - Install command: identical root frozen install
 - Build command: `pnpm --workspace-root build:workflows` (including deterministic database client generation)
 - Node version and region: identical to web
-- Routes: `/api/inngest`, `/api/internal/sending-orders`, `/api/webhooks/instantly/[connectionPublicId]`, `/api/health`, `/api/ready`; no operator pages
+- Routes: `/api/inngest`, `/api/internal/sending-orders`, `/api/internal/strategy-preflight`, `/api/internal/strategy-pool-probe`, `/api/webhooks/instantly/[connectionPublicId]`, `/api/health`, `/api/ready`; no operator pages
 - Database login: active `provena_worker_login_blue` or `provena_worker_login_green` slot through Supavisor transaction mode
 - `maxDuration`: initially 300 seconds on the Inngest route; durable functions split longer work into bounded steps/waits
 
@@ -111,6 +111,7 @@ exposing an error.
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`   | publishable Auth/Storage key                                                                                                                                                                                            | web browser/server       |
 | `A4_STRATEGY_GENERATION_AI_ENABLED`      | exact `1` selects the A4 generator only when the shared key is also present; absent/blank defaults off                                                                                                                  | workflows                |
 | `A4_STRATEGY_AGENT_AI_ENABLED`           | exact `1` selects the A4 agent only when the shared key is also present; absent/blank defaults off                                                                                                                      | workflows                |
+| `A4_STRATEGY_POOL_PROBE_ENABLED`         | exact `1` permits the explicit one-row Strategy pool-size probe only with the Crust key; independent of `A5_SOURCING_SEARCH_ENABLED`; absent/blank defaults off                                                         | workflows                |
 | `SENDING_RELEASE_ENABLED`                | exact `1` selects the sole lead-release adapter only with `INSTANTLY_API_KEY`; absent/blank defaults off                                                                                                                | workflows                |
 | `INSTANTLY_PROVIDER_EXECUTION_ENABLED`   | exact `1` permits any outbound Instantly adapter only with `INSTANTLY_API_KEY`; absent/blank keeps order, simulation, reconciliation, warm-up, campaign, lead-control, webhook-management and history reads unavailable | workflows                |
 | `CONTACT_ENRICHMENT_ENABLED`             | exact `1` selects paid member enrichment only with `CRUSTDATA_API_KEY`; absent/blank leaves key-only discovery available                                                                                                | workflows                |
@@ -842,6 +843,8 @@ activation. See [A5 acceptance evidence](plans/a5-crustdata-sourcing/acceptance-
 ### A5 account acceptance release boundary
 
 `A5_SOURCING_SEARCH_ENABLED=1` and the workflows-only `CRUSTDATA_API_KEY` select the reviewed Search and two-match name/company import adapters, and permit the authenticated indexed-value preflight route. Default configuration selects unavailable ports. Database admission still requires fresh explicit account proof, shared endpoint/token pacing, exact durable intent, an active scoring policy for new Search, and no billing stop. Disabling the runtime gate stops future provider selection after deployment; it does not cancel an in-flight call or erase committed intent.
+
+`A4_STRATEGY_POOL_PROBE_ENABLED=1` and the same workflows-only `CRUSTDATA_API_KEY` independently permit the authenticated Strategy pool-size probe route; the Search gate does not enable it and it does not enable Search. Each probe is one explicit Member action with a durable one-row, 30 milli-credit fence on the shared Search permit, fresh account proof, no billing stop and a 24-hour cached total per exact request. Keep it off until the live probe canary in the A5 canary packet passes.
 
 M15 adds inactive full-schema version-2 expansion and feedback prompts, preserving V1 history. Their separate complete-envelope policy reserves at most 128,000 input tokens and 4,000 output tokens: 40 milli-USD for `gpt-5-mini` at $0.25/$2 per million input/output tokens, or 304 milli-USD for a reviewed `gpt-5.6-terra` prompt at $2/$12. These values are not the Candidate scorer's 176 milli-USD policy. Every purpose retains unknown usage as null and keeps the original reservation after failure; a replacement requires its own protected explicit authorization. M15 changes source and local synthetic state only; no hosted prompt or gate was activated.
 

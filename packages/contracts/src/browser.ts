@@ -1,6 +1,12 @@
 // Browser-safe schemas and data contracts are exported from this boundary.
 export {};
 export {
+  classifyStrategyPoolSize,
+  strategyPoolProbePolicyV1,
+  type StrategyPoolProbeResponse,
+  type StrategyPoolSizeBand,
+} from "./strategy-pool-probe.ts";
+export {
   candidateImportArtifactSchema,
   candidateImportNormalizedRowSchema,
   candidateImportRepairableRowResolutions,

@@ -2,7 +2,9 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  actionState: vi.fn(),
   confirm: vi.fn(),
+  poolProbe: vi.fn(),
   preflight: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -18,6 +20,29 @@ vi.mock("@/features/roles/strategy/strategy-indexed-preflight-actions", () => ({
   checkStrategyIndexedValuesAction: mocks.preflight,
 }));
 
+vi.mock("@/features/roles/strategy/strategy-pool-probe-actions", () => ({
+  estimateStrategyPoolSizeAction: mocks.poolProbe,
+}));
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    useActionState: (
+      action: unknown,
+      initial: unknown,
+    ): ReturnType<typeof actual.useActionState> => {
+      const override = mocks.actionState(action, initial);
+      return override === undefined
+        ? actual.useActionState(
+            action as Parameters<typeof actual.useActionState>[0],
+            initial,
+          )
+        : override;
+    },
+  };
+});
+
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import type { StrategyExecutionPanelState } from "./strategy-execution-state";
@@ -29,24 +54,31 @@ const ids = Object.freeze({
   version: "33333333-3333-4333-8333-333333333333",
 });
 
+const supportedState: StrategyExecutionPanelState = Object.freeze({
+  compatibility: Object.freeze({ outcome: "not_required" }),
+  locationRuleCoverage: null,
+  readiness: Object.freeze({
+    exactVersionId: ids.version,
+    expectedMissingCandidateEvidence: Object.freeze([]),
+    outcome: "supported",
+  }),
+  status: "ready",
+});
+
 describe("StrategyExecutionPanel", () => {
   beforeEach(() => {
+    mocks.actionState.mockReset().mockReturnValue(undefined);
     mocks.confirm.mockReset();
+    mocks.poolProbe.mockReset();
     mocks.refresh.mockReset();
   });
 
   it("renders supported exact-version readiness without a candidate estimate", () => {
-    const state: StrategyExecutionPanelState = Object.freeze({
-      compatibility: Object.freeze({ outcome: "not_required" }),
-      readiness: Object.freeze({
-        exactVersionId: ids.version,
-        expectedMissingCandidateEvidence: Object.freeze([]),
-        outcome: "supported",
-      }),
-      status: "ready",
-    });
     renderWithIntl(
-      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        state={supportedState}
+      />,
     );
 
     const region = screen.getByRole("region", {
@@ -56,11 +88,128 @@ describe("StrategyExecutionPanel", () => {
     expect(region).toHaveTextContent(ids.version);
     expect(region).toHaveTextContent("does not estimate a candidate count");
     expect(region).not.toHaveTextContent(/estimated candidates/iu);
+    expect(
+      screen.queryByRole("button", { name: "Estimate pool size" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers an explicit identifier-only pool-size estimate", () => {
+    renderWithIntl(
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        roleId={ids.role}
+        state={supportedState}
+      />,
+    );
+
+    const estimate = screen.getByRole("button", {
+      name: "Estimate pool size",
+    });
+    const form = estimate.closest("form");
+    expect(
+      Array.from(form?.querySelectorAll("input") ?? [], (item) => item.name)
+        .filter(Boolean)
+        .sort(),
+    ).toEqual(["roleId", "strategyVersionId"]);
+    expect(form?.querySelector('[name="strategyVersionId"]')).toHaveValue(
+      ids.version,
+    );
+    expect(form).toHaveTextContent("up to 0.03 credits");
+    expect(mocks.poolProbe).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [60_001, "This pool is very broad", /More than 50,000 people match/u],
+    [12, "This pool is very narrow", /Fewer than 50 people match/u],
+  ] as const)(
+    "announces a %i-person estimate with its boundary warning",
+    (totalCount, title, description) => {
+      mocks.actionState.mockImplementation((action: unknown) =>
+        action === mocks.poolProbe
+          ? [
+              {
+                outcome: "estimated",
+                totalCount,
+                observedAt: "2026-09-11T12:00:00.000Z",
+              },
+              vi.fn(),
+              false,
+            ]
+          : undefined,
+      );
+      renderWithIntl(
+        <StrategyExecutionPanel
+          idempotencyKey={ids.idempotency}
+          roleId={ids.role}
+          state={supportedState}
+        />,
+      );
+
+      const form = screen
+        .getByRole("button", { name: "Estimate pool size" })
+        .closest("form");
+      expect(within(form!).getByRole("status")).toHaveTextContent(
+        /About .+ people match this Strategy\./u,
+      );
+      expect(within(form!).getByText(title)).toBeVisible();
+      expect(within(form!).getByText(description)).toBeVisible();
+    },
+  );
+
+  it("keeps a moderate estimate free of boundary warnings", () => {
+    mocks.actionState.mockImplementation((action: unknown) =>
+      action === mocks.poolProbe
+        ? [
+            {
+              outcome: "estimated",
+              totalCount: 4_210,
+              observedAt: "2026-09-11T12:00:00.000Z",
+            },
+            vi.fn(),
+            false,
+          ]
+        : undefined,
+    );
+    renderWithIntl(
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        roleId={ids.role}
+        state={supportedState}
+      />,
+    );
+    expect(screen.getByText(/About 4,210 people match/u)).toBeVisible();
+    expect(screen.queryByText(/very broad|very narrow/u)).toBeNull();
+  });
+
+  it("names an unavailable estimate without inventing a count", () => {
+    mocks.actionState.mockImplementation((action: unknown) =>
+      action === mocks.poolProbe
+        ? [
+            { outcome: "unavailable", totalCount: null, observedAt: null },
+            vi.fn(),
+            false,
+          ]
+        : undefined,
+    );
+    renderWithIntl(
+      <StrategyExecutionPanel
+        idempotencyKey={ids.idempotency}
+        roleId={ids.role}
+        state={supportedState}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "The pool size could not be estimated. The Strategy and any sourcing run are unchanged.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/people match/u)).toBeNull();
   });
 
   it("shows exact indexed values without issuing a request while typing", () => {
     const state: StrategyExecutionPanelState = Object.freeze({
       compatibility: Object.freeze({ outcome: "not_required" }),
+      locationRuleCoverage: null,
       readiness: Object.freeze({
         checks: Object.freeze([
           Object.freeze({
@@ -109,6 +258,7 @@ describe("StrategyExecutionPanel", () => {
   it("renders account blockers and missing-evidence fields separately", () => {
     const state: StrategyExecutionPanelState = Object.freeze({
       compatibility: Object.freeze({ outcome: "not_required" }),
+      locationRuleCoverage: null,
       readiness: Object.freeze({
         blockers: Object.freeze([
           Object.freeze({
@@ -172,6 +322,7 @@ describe("StrategyExecutionPanel", () => {
           }),
         ]),
       }),
+      locationRuleCoverage: null,
       readiness: Object.freeze({
         blockers: Object.freeze([
           Object.freeze({
@@ -258,6 +409,7 @@ describe("StrategyExecutionPanel", () => {
         ]),
         outcome: "manual_repair_required",
       }),
+      locationRuleCoverage: null,
       readiness: Object.freeze({
         blockers: Object.freeze([]),
         exactVersionId: ids.version,

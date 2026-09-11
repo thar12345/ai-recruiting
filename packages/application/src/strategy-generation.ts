@@ -14,6 +14,7 @@ import {
   normalizeStrategyContentV2,
   normalizeStrategyGroundingManifestV1,
   normalizeStrategyGroundingManifestV2,
+  strategyFiltersBoundLocation,
   type CompanyBrainCoverage,
   type CompanyBrainSection,
   type RoleBrainCoverage,
@@ -34,6 +35,7 @@ import {
   type StrategySameEmploymentGroupV2,
   type StrategySameEmploymentHardConstraintV1,
   type StrategySameEmploymentHardConstraintV2,
+  type StrategyRetrievalWarningCode,
   type StrategyValidationErrorCode,
 } from "@provena/domain";
 
@@ -433,6 +435,8 @@ export type RunStrategyGenerationResult = Readonly<{
   validationErrorCode: StrategyGenerationValidationErrorCode | null;
   versionId: string | null;
   versionNumber: number | null;
+  /** Visible review warnings; they never reject the generated Strategy. */
+  warningCodes: readonly StrategyRetrievalWarningCode[];
 }>;
 
 export type StrategyGenerationValidationErrorCode =
@@ -804,6 +808,7 @@ function safeRunResult(
     validationErrorCode: details.validationErrorCode ?? null,
     versionId: details.versionId ?? null,
     versionNumber: details.versionNumber ?? null,
+    warningCodes: Object.freeze([...(details.warningCodes ?? [])]),
   });
 }
 
@@ -956,6 +961,20 @@ function generatedAntiPatternsAreCovered(
     }
   }
   return required.every((item) => covered.has(item.sourceKey));
+}
+
+/**
+ * A covered location rule is eligibility. An unbounded result is kept as a
+ * visible review warning rather than a rejection.
+ */
+function generatedLocationRuleIsBounded(
+  input: ExactStrategyGenerationInput,
+  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+): boolean {
+  const covered =
+    input.roleBrain.coverage.location_rule === "covered" &&
+    input.roleBrain.items.some((item) => item.section === "location_rule");
+  return !covered || strategyFiltersBoundLocation(output.content.filters);
 }
 
 type StrategyFilterTreeNode =
@@ -1363,7 +1382,12 @@ export async function runStrategyGeneration(
     output,
   });
   if (completed.outcome === "created" || completed.outcome === "replayed") {
-    return safeRunResult(command.jobId, "completed", completed);
+    return safeRunResult(command.jobId, "completed", {
+      ...completed,
+      warningCodes: generatedLocationRuleIsBounded(loaded.input, output)
+        ? []
+        : ["strategy_location_rule_uncovered"],
+    });
   }
   if (
     completed.outcome === "claim_lost" ||

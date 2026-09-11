@@ -75,6 +75,7 @@ import type {
   SourcingRunLifecycleControlView,
   SourcingRunSummaryView,
 } from "@/features/roles/sourcing-run/sourcing-run-state";
+import { StrategyPoolProbeForm } from "@/features/roles/strategy/strategy-pool-probe-form";
 
 const activeStatuses = new Set([
   "queued",
@@ -767,6 +768,15 @@ export function SourcingRunPanel({
             </Button>
           </div>
         )}
+
+        {controls.status === "loaded" && controls.roleActive ? (
+          <div className="rounded-lg border p-4">
+            <StrategyPoolProbeForm
+              roleId={roleId}
+              strategyVersionId={controls.exactStrategy.strategyVersionId}
+            />
+          </div>
+        ) : null}
 
         {run !== null && lifecycle !== null && activeRun ? (
           <section

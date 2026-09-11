@@ -15,9 +15,15 @@ values('20260911140000','20260908022000',null);
 alter table app.sourcing_provider_attempts
   drop constraint sourcing_provider_attempts_owner_check,
   add constraint sourcing_provider_attempts_owner_check check((
-    (work_kind='sourcing_run' and sourcing_run_id=work_id and import_row_id is null) or
-    (work_kind='import_row' and import_row_id=work_id and sourcing_run_id is null) or
-    (work_kind='employer_facts' and sourcing_run_id=work_id and import_row_id is null)) is true),
+    (work_kind = 'sourcing_run' and sourcing_run_id = work_id
+      and import_row_id is null and strategy_pool_probe_id is null) or
+    (work_kind = 'import_row' and import_row_id = work_id
+      and sourcing_run_id is null and strategy_pool_probe_id is null) or
+    (work_kind = 'strategy_probe' and strategy_pool_probe_id = work_id
+      and sourcing_run_id is null and import_row_id is null
+      and request_cardinality = 1 and max_credits_milli = 30) or
+    (work_kind = 'employer_facts' and sourcing_run_id = work_id
+      and import_row_id is null and strategy_pool_probe_id is null)) is true),
   drop constraint sourcing_provider_attempts_endpoint_check,
   add constraint sourcing_provider_attempts_endpoint_check check((
     endpoint in ('search','profile','company')
