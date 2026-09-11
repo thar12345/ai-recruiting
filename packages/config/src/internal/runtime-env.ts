@@ -62,6 +62,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "OPENAI_API_KEY",
   "A4_STRATEGY_GENERATION_AI_ENABLED",
   "A4_STRATEGY_AGENT_AI_ENABLED",
+  "A4_STRATEGY_POOL_PROBE_ENABLED",
   "SND06_INACTIVE_CAMPAIGN_ENABLED",
   "SENDING_RELEASE_ENABLED",
   "INSTANTLY_PROVIDER_EXECUTION_ENABLED",
@@ -120,6 +121,7 @@ const workflowsSchema = z.object({
   OPENAI_API_KEY: optionalStringSchema,
   A4_STRATEGY_GENERATION_AI_ENABLED: optionalEnabledSchema,
   A4_STRATEGY_AGENT_AI_ENABLED: optionalEnabledSchema,
+  A4_STRATEGY_POOL_PROBE_ENABLED: optionalEnabledSchema,
   SND06_INACTIVE_CAMPAIGN_ENABLED: optionalEnabledSchema,
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
   INSTANTLY_PROVIDER_EXECUTION_ENABLED: optionalEnabledSchema,
@@ -181,6 +183,7 @@ export interface WorkflowsConfig {
   readonly openAiApiKey?: string;
   readonly a4StrategyGenerationAiEnabled: boolean;
   readonly a4StrategyAgentAiEnabled: boolean;
+  readonly a4StrategyPoolProbeEnabled: boolean;
   readonly snd06InactiveCampaignEnabled: boolean;
   readonly sendingReleaseEnabled: boolean;
   readonly instantlyProviderExecutionEnabled: boolean;
@@ -440,6 +443,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     A4_STRATEGY_GENERATION_AI_ENABLED:
       environment.A4_STRATEGY_GENERATION_AI_ENABLED,
     A4_STRATEGY_AGENT_AI_ENABLED: environment.A4_STRATEGY_AGENT_AI_ENABLED,
+    A4_STRATEGY_POOL_PROBE_ENABLED: environment.A4_STRATEGY_POOL_PROBE_ENABLED,
     SND06_INACTIVE_CAMPAIGN_ENABLED:
       environment.SND06_INACTIVE_CAMPAIGN_ENABLED,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
@@ -624,6 +628,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     a4StrategyGenerationAiEnabled:
       parsed.A4_STRATEGY_GENERATION_AI_ENABLED === "1",
     a4StrategyAgentAiEnabled: parsed.A4_STRATEGY_AGENT_AI_ENABLED === "1",
+    a4StrategyPoolProbeEnabled: parsed.A4_STRATEGY_POOL_PROBE_ENABLED === "1",
     snd06InactiveCampaignEnabled:
       parsed.SND06_INACTIVE_CAMPAIGN_ENABLED === "1",
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
