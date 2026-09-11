@@ -2068,6 +2068,71 @@ The database can retain the facts for each option, but these semantics cannot be
 22. **Field-encryption boundary:** Approve whether contact/message content needs application-level encryption beyond platform encryption at rest. If yes, define KMS ownership, rotation, blind-HMAC matching, search limitations, and deletion behavior before those columns hold live PII.
 23. **Paused Roles (resolved for V1):** The Active dashboard tab includes both `active` and `paused` Roles. Paused rows retain a visible Paused status; Draft and Archived continue to map to their exact lifecycle values.
 
+### Disposable local Outreach acceptance ledger
+
+Revision `20260909190000` adds an exported, operator-only ledger for a future
+three-subject live-local Publish → Contact Enrichment → Sending acceptance. It
+binds a SHA-256 local database identity, actor, Company, Role, Campaign, exactly
+three candidacy/person/keyed recipient-digest tuples, a short-lived phase and the
+permit vocabulary and absolute ceilings. `sending_setup` is exactly one
+Instantly order and a private-plan digest, whether its exact subjects remain in
+Ready Pool or have already been Published. `contact_enrichment` is a separate
+inbox-independent phase for the exact three Published, pending-enrichment
+members: it carries only one to three CE calls and at most two whole credits per
+subject. `outreach_execution` excludes order and enrichment authority and
+additionally snapshots, under one Campaign row lock, the exact current
+client-reviewed, sendable Campaign version and a healthy, warmed,
+provider-mapped Role inbox. The caller supplies that signed version and it must
+equal the locked current/client-reviewed/(when live) launched version. Any
+campaign-mutation capability also carries an exact closed JSON object for
+`create`, `update`, `configureDay`, `activate`, and `pause`; each operation is
+bounded to zero or one and the aggregate mutation ceiling equals their sum, so
+repeating any provider-control operation requires a fresh permit. Draft, ready,
+launched, and paused Campaigns are
+accepted only under their proper current/reviewed/launched version invariants,
+and both the global Instantly connection health check and selected inbox health
+sync must be no more than thirty minutes old (or one minute in the future to
+tolerate clock skew). This is snapshot admission only: the later provider-effect
+boundary must still recheck health immediately before an effect. Every subject
+must have an email-capable membership rather than a LinkedIn-only outcome, so a
+paused Campaign may receive a fresh resume permit. Provisioning,
+enrichment, and execution therefore require separately issued permits rather
+than one authority surviving warm-up. Reissue always means a fresh run ID,
+timestamps, signature, and counters; it never extends a prior run. A pause must
+block new reservations while permitting only settlement or reconciliation of
+already-reserved effects when the execution door is implemented.
+
+Revision `20260910120000` activates the ledger for operator-driven local
+acceptance without granting any product or runtime identity access. Its
+reserve-before-effect, claim-token, exact replay/conflict, settlement,
+monotonic halt and append-only reconciliation transitions are live database
+operations only; they contain no provider adapter. Reservations enforce the
+permit's lifetime counters, per-operation Campaign ceilings, distinct-recipient
+ceiling, one CE and one release per subject, and one release-linked send
+liability of at most three messages per subject. The call edge remains closed
+for every operation because the permit does not pin each capability's canonical
+feature-owned work item, generation, attempt, provider-effect fence, and shared
+call gate. Domain order cannot distinguish first dispatch from an uncertain
+order; Campaign mutation lacks the ordered provider-control fence; leads-add can
+trigger sends while release reserves no physical-send capacity; and a local CE
+call could race the canonical enrichment worker. Physical-send liability is a
+budget for later asynchronous admission rather than an immediate provider
+effect. A later schema/application slice must add exact feature-owned binding
+and post-lock production rechecks before selectively opening any operation.
+Non-CE settlements must report exact zero credits. Reserved CE liability stays
+a conservative whole-credit ceiling, while exact actual provider credit is a
+bounded decimal or explicit unknown. Dispatched failed and ambiguous effects
+retain nonzero or unknown credit evidence; unknown has its own dispute class,
+and unknown or actual overage atomically halts the run. Terminal replay compares
+the exact decimal/null evidence. Operator halt is monotonic, and reconciliation
+records observations without reopening a halted run. A future CE call-edge
+binding must find exactly one matching acceptance run, never choose an arbitrary
+row with `LIMIT 1`, or introduce a unique binding relation.
+Recipient email is never stored, only a keyed `hmac-sha256:` digest. All five
+tables are exported so operator-created authority and liability evidence survive
+restore; normal hosted databases contain no row unless an operator explicitly
+configures this provider-inert boundary.
+
 ## Official implementation references
 
 - [Supabase: Connect to PostgreSQL](https://supabase.com/docs/guides/database/connecting-to-postgres)

@@ -13,8 +13,8 @@ import {
 const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
-  it("A5-12 composes the Sourcing and Sending runtime floors", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260909180000");
+  it("keeps runtime floors stable beneath the inert local-acceptance revision", () => {
+    expect(MAX_SCHEMA_REVISION).toBe("20260910120000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260909180000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260909180000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");

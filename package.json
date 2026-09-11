@@ -44,6 +44,7 @@
     "test:auth-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-auth-member-access.ts",
     "test:ai-prompt-foundation": "tsx scripts/local/verify-ai-prompt-lifecycle.ts",
     "test:campaign-sequence-concurrency-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-campaign-sequence-concurrency.ts",
+    "test:local-outreach-acceptance-concurrency": "pnpm local:members:require-empty && tsx scripts/local/verify-local-outreach-acceptance-concurrency.ts",
     "test:strategy-review-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-strategy-review-concurrency.ts",
     "test:sending-launch-recovery": "tsx scripts/local/verify-sending-launch-recovery.ts",
     "test:enrollment-control-concurrency": "tsx scripts/local/verify-enrollment-control-concurrency.ts --database-port=54322",
