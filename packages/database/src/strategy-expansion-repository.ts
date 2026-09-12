@@ -7,7 +7,7 @@ import type {
   StrategyExpansionWorkerStore,
 } from "@provena/application";
 import {
-  parseStrategyExpansionContentV2,
+  parseStrategyExpansionContent,
   parseStrategyExpansionWorkspace,
 } from "@provena/application";
 
@@ -211,7 +211,7 @@ export function createStrategyExpansionRepository(
       const generation = value.generation;
       const inputValue = record(value.input);
       const metadata = record(value.metadata);
-      const baseContent = parseStrategyExpansionContentV2(
+      const baseContent = parseStrategyExpansionContent(
         inputValue?.baseContent,
       );
       const aggregates = record(inputValue?.aggregates);

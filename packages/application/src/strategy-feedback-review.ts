@@ -81,11 +81,6 @@ export const parseStrategyFeedbackReviewWorkspace = (value: unknown) => {
   return parsed.success ? parsed.data : null;
 };
 
-export const parseStrategyFeedbackReviewContentV2 = (value: unknown) => {
-  const parsed = strategyContentV2Schema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-};
-
 /** Parse a review base on either executable Filters contract it may carry. */
 export const parseStrategyFeedbackReviewContent = (
   value: unknown,

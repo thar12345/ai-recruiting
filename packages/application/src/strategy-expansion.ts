@@ -89,11 +89,6 @@ export const parseStrategyExpansionWorkspace = (value: unknown) => {
   return parsed.success ? parsed.data : null;
 };
 
-export const parseStrategyExpansionContentV2 = (value: unknown) => {
-  const parsed = strategyContentV2Schema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-};
-
 /** Parse an expansion base on either executable Filters contract it may carry. */
 export const parseStrategyExpansionContent = (
   value: unknown,
