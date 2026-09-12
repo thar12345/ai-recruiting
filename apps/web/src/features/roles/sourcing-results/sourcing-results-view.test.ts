@@ -50,6 +50,7 @@ function candidate(
       location: "Austin, Texas",
     },
     eligibility: "recent_contact",
+    enrichment: null,
     evaluation: { outcome: "not_applicable" },
     exclusionReason: "recent_contact_other_role",
     id: ids.result,
@@ -89,6 +90,7 @@ function candidate(
 
 const summary: SourcingRunResultsPage["summary"] = {
   candidateCount: 1,
+  enrichedCount: 0,
   evaluatedCount: 0,
   medianEvidenceCoverage: null,
   medianSignalCoverageBp: null,
@@ -287,6 +289,76 @@ describe("projectSourcingResultsPanel", () => {
       sort: "fit",
       summary: null,
     });
+  });
+
+  it("offers the server enrichment quote only on the latest Run's unsuppressed eligible result", () => {
+    const enrichment = {
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: null,
+      request: {
+        available: true,
+        generation: 1 as const,
+        priceMilliCredits: 3_000,
+        reason: "available" as const,
+        scoringReservationMilliUsd: 176,
+      },
+      source: null,
+      stage2Status: "not_registered" as const,
+      state: "not_requested" as const,
+    };
+    const eligible = candidate({
+      candidacyId: ids.candidacy,
+      currentReviewability: "reviewable",
+      eligibility: "eligible",
+      enrichment,
+      evaluation: {
+        failureCode: null,
+        outcome: "pending",
+        workGeneration: 1,
+        workItemId: ids.strategy,
+        workStatus: "pending",
+      },
+      exclusionReason: null,
+      recentContact: null,
+      reviewDisposition: "pending",
+    });
+    expect(
+      projectSourcingResultsPanel(page([eligible]), null).results[0]
+        ?.enrichment,
+    ).toEqual({
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: null,
+      request: {
+        generation: 1,
+        priceMilliCredits: 3_000,
+        scoringReservationMilliUsd: 176,
+      },
+      requestReason: "available",
+      source: null,
+      stage2Status: "not_registered",
+      state: "not_requested",
+    });
+    expect(
+      projectSourcingResultsPanel(page([eligible], false), null).results[0]
+        ?.enrichment?.request,
+    ).toBeNull();
+    expect(
+      projectSourcingResultsPanel(
+        page([
+          {
+            ...eligible,
+            currentReviewability: "suppressed",
+            currentSuppression: { suppressionId: ids.suppression },
+          },
+        ]),
+        null,
+      ).results[0]?.enrichment?.request,
+    ).toBeNull();
+    expect(
+      projectSourcingResultsPanel(page(), null).results[0]?.enrichment,
+    ).toBeNull();
   });
 
   it("represents no persisted Run without fabricating totals", () => {

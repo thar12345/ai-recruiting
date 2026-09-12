@@ -126,6 +126,9 @@ values
   ('slack_installations'),
   ('sourcing_batch_runtime_policy'),
   ('sourcing_endpoint_call_gates'),
+  ('sourcing_enrichment_authorizations'),
+  ('sourcing_enrichment_policies'),
+  ('sourcing_enrichment_work_items'),
   ('sourcing_evaluation_attempts'),
   ('sourcing_evaluation_call_permits'),
   ('sourcing_evaluation_replacement_authorizations'),
@@ -758,16 +761,10 @@ values
   (
     'candidate_evaluations',
     'candidate_evaluations_run_result_id_fkey',
-    array[
-      'sourcing_run_result_id',
-      'role_id',
-      'person_id',
-      'profile_snapshot_id',
-      'strategy_version_id'
-    ],
+    array['sourcing_run_result_id', 'role_id', 'person_id', 'strategy_version_id'],
     'app',
     'sourcing_run_results',
-    array['id', 'role_id', 'person_id', 'profile_snapshot_id', 'strategy_version_id']
+    array['id', 'role_id', 'person_id', 'strategy_version_id']
   ),
   (
     'candidate_evaluations',
@@ -1685,6 +1682,7 @@ values
   ('role_brain_items'),
   ('role_brain_versions'),
   ('role_target_events'),
+  ('sourcing_enrichment_authorizations'),
   ('sourcing_evaluation_replacement_authorizations'),
   ('sourcing_run_completion_revisions'),
   ('sourcing_run_retry_authorizations'),
@@ -1841,7 +1839,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 44 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 45 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

@@ -1862,6 +1862,47 @@ export {
   type SourcingSignalProbeStore,
 } from "./sourcing-signal-probe.ts";
 export {
+  executeSourcingEnrichmentCall,
+  parseAdmitSourcingEnrichmentCallResult,
+  parseRecoverSourcingEnrichmentWorkResult,
+  parseRegisterSourcingEnrichmentWorkResult,
+  parseSettleSourcingEnrichmentCallResult,
+  parseSkipSourcingEnrichmentWorkResult,
+  parseRequestSourcingRunEnrichmentResult,
+  registerSourcingEnrichmentWork,
+  unavailableSourcingPersonEnrich,
+  type ExecuteSourcingEnrichmentCallResult,
+  type RegisterSourcingEnrichmentWorkCommandResult,
+  type SourcingEnrichmentCallCommand,
+  type SourcingEnrichmentRegistrationCommand,
+  type SourcingEnrichmentSettlement,
+  type SourcingEnrichmentStore,
+  type SourcingPersonEnrichCallContext,
+  type SourcingPersonEnrichErrorCode,
+  type SourcingPersonEnrichMetadata,
+  type SourcingPersonEnrichOutcome,
+  type SourcingPersonEnrichPort,
+  type SourcingPersonEnrichReceipt,
+  type SourcingPersonEnrichRequest,
+} from "./sourcing-enrichment.ts";
+export {
+  parseRequestCandidateEnrichmentResult,
+  requestCandidateEnrichment,
+  type RequestCandidateEnrichmentCommand,
+  type RequestCandidateEnrichmentCommandResult,
+  type RequestCandidateEnrichmentErrorCode,
+  type RequestCandidateEnrichmentPortResult,
+  type RequestedCandidateEnrichment,
+  type SourcingEnrichmentRequestStore,
+} from "./sourcing-enrichment-request.ts";
+export {
+  normalizeSourcingDevPlatformEvidence,
+  normalizeSourcingEnrichedProfile,
+  type NormalizeSourcingDevPlatformEvidenceResult,
+  type NormalizeSourcingEnrichedProfileResult,
+  type SourcingDevPlatformEvidence,
+} from "./sourcing-enrichment-normalizer.ts";
+export {
   importCompanyEventsCsv,
   ingestCompanyEventsFeed,
   loadCompanyEvents,

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 import type {
@@ -10,9 +10,11 @@ import {
   a5ScoringCanaryPlan,
   a5ScoringV3CanaryPlan,
   a5ScoringV4CanaryPlan,
+  a5ScoringV5CanaryPlan,
   executeA5ScoringCanary,
   executeA5ScoringV3Canary,
   executeA5ScoringV4Canary,
+  executeA5ScoringV5Canary,
 } from "./a5-scoring-canary-core.ts";
 
 const migrationText = (name: string) =>
@@ -306,6 +308,154 @@ test("prompt v4 keeps an out-of-boundary relocation criterion unknown", async ()
   assert.equal(
     "validationErrorCode" in refused && refused.validationErrorCode,
     "sourcing_scoring_unresolvable_criterion_resolved",
+  );
+});
+
+/** The one migration that seeds scorer prompt v5 from v4 (A5-21). */
+function promptV5MigrationText(): string {
+  const directory = new URL("../../supabase/migrations/", import.meta.url);
+  const matches = readdirSync(directory)
+    .filter((name) => name.endsWith(".sql"))
+    .map((name) => readFileSync(new URL(name, directory), "utf8"))
+    .filter(
+      (text) =>
+        text.includes("||$v5_amendment$") && text.includes("candidate_scoring"),
+    );
+  assert.equal(matches.length, 1);
+  return matches[0]!;
+}
+
+function v5Plan(caseId: Parameters<typeof a5ScoringV5CanaryPlan>[0]) {
+  return a5ScoringV5CanaryPlan(
+    caseId,
+    promptV2Migration,
+    promptV3Migration,
+    promptV4Migration,
+    promptV5MigrationText(),
+  );
+}
+
+function v5Output(
+  plan: ReturnType<typeof v5Plan>,
+  outcomes: Readonly<Record<string, "matched" | "missed" | "unknown">>,
+  citations: Readonly<Record<string, string>>,
+) {
+  const reference = (fieldId: string) => {
+    const field = plan.input.professionalEvidence.find(
+      (item) => item.fieldId === fieldId,
+    );
+    if (field === undefined) throw new Error(`Missing ${fieldId}`);
+    return { fieldId, valueJson: field.valueJson };
+  };
+  const title = reference("employment.current.0.title");
+  // Unknown findings cite the absent summary, never a present value.
+  const summary = reference("basic_profile.profile_summary");
+  return {
+    schemaVersion: 1 as const,
+    assessments: plan.input.criteria.map((criterion) => {
+      const outcome = outcomes[criterion.id] ?? "unknown";
+      const matched = outcome === "matched" && criterion.effect === "positive";
+      const cited = citations[criterion.id];
+      return {
+        criterionId: criterion.id,
+        effect: criterion.effect,
+        magnitude: criterion.magnitude,
+        fulfillment: matched ? 1 : 0,
+        severity: 0,
+        outcome,
+        explanation: "Synthetic enriched evidence.",
+        evidence: [
+          cited !== undefined
+            ? reference(cited)
+            : outcome === "matched"
+              ? title
+              : summary,
+        ],
+      };
+    }),
+    reason: {
+      criterionIds: ["distributed_systems_depth"],
+      evidence: [summary],
+      text: "Distributed systems depth has insufficient evidence and requires manual review.",
+    },
+  };
+}
+
+test("rebuilds inactive prompt v5 and makes every enriched criterion resolvable", () => {
+  const plan = v5Plan("scorer_v5_enriched_engineer");
+  assert.equal(
+    plan.promptTemplateChecksum,
+    "004f0e089f0d8ff89e1f0aed2d0f9c90f2c3dc595cff99b0adbb5b648b675685",
+  );
+  assert.equal(plan.request.prompt.id, "a5080000-0000-4000-8000-000000000005");
+  assert.equal(plan.costPolicyId, "openai-gpt-5.6-terra-2026-09-12-v5");
+  assert.ok(plan.input.criteria.every((item) => item.resolvableOnThisScope));
+  const github = v5Plan("scorer_v5_thin_github");
+  assert.ok(
+    github.input.professionalEvidence.some(
+      (field) =>
+        field.fieldId === "basic_profile.dev_platform" &&
+        field.availability === "present",
+    ),
+  );
+  assert.doesNotMatch(
+    github.request.inputCanonicalJson,
+    /github\.com|https?:/u,
+  );
+  assert.throws(
+    () =>
+      a5ScoringV5CanaryPlan(
+        "scorer_v5_thin_github",
+        promptV2Migration,
+        promptV3Migration,
+        promptV4Migration,
+        promptV5MigrationText().replace("never missed", "rarely missed"),
+      ),
+    /prompt unavailable/u,
+  );
+});
+
+test("prompt v5 accepts GitHub support for hands-on work only and keeps missing GitHub unknown", async () => {
+  const command = (plan: ReturnType<typeof v5Plan>) => ({
+    sourceSha: "a".repeat(40),
+    expectedSourceSha: "a".repeat(40),
+    authorizedRequestChecksum: plan.requestChecksum,
+  });
+  const github = v5Plan("scorer_v5_thin_github");
+  const githubAccepted = await executeA5ScoringV5Canary(
+    github,
+    command(github),
+    v3Harness(
+      v5Output(
+        github,
+        {
+          senior_software_engineer_title: "matched",
+          hands_on_go_distributed_systems: "matched",
+        },
+        { hands_on_go_distributed_systems: "basic_profile.dev_platform" },
+      ),
+    ),
+  );
+  assert.equal(githubAccepted.outcome, "operator_quality_review_required");
+  const none = v5Plan("scorer_v5_thin_no_github");
+  const missed = await executeA5ScoringV5Canary(
+    none,
+    command(none),
+    v3Harness(
+      v5Output(
+        none,
+        {
+          senior_software_engineer_title: "matched",
+          hands_on_go_distributed_systems: "missed",
+        },
+        { hands_on_go_distributed_systems: "basic_profile.dev_platform" },
+      ),
+    ),
+  );
+  assert.equal(missed.outcome, "acceptance_blocked");
+  assert.equal(
+    "enrichedEvidenceRule" in missed && missed.enrichedEvidenceRule,
+    false,
   );
 });
 

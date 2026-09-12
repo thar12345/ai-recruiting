@@ -6,6 +6,10 @@ import {
   candidateResultsSortSchema,
   sourcingRunResultsSummarySchema,
 } from "./candidate-signals.ts";
+import {
+  sourcingEnrichmentSources,
+  sourcingEnrichmentStates,
+} from "./sourcing-enrichment.ts";
 import { sourcingRunStatusSchema } from "./sourcing-run.ts";
 import { sourcingFieldAvailabilitySchema } from "./sourcing.ts";
 
@@ -371,6 +375,8 @@ export const sourcingRunResultEvaluationSchema = z.discriminatedUnion(
           .min(1)
           .max(20),
         evidenceCoverage: sourcingReadDecimalSchema,
+        /** 1 scored Search or import evidence; 2 scored Person Enrich evidence. */
+        evidenceStage: z.union([z.literal(1), z.literal(2)]),
         hasLimitedEvidence: z.boolean(),
         manualReviewRequired: z.boolean(),
         /** Policy v2 only; null for policy v1 evaluations. */
@@ -403,6 +409,167 @@ export const sourcingRunResultEvaluationSchema = z.discriminatedUnion(
   ],
 );
 
+const readCountSchema = z.number().int().min(0).max(100_000_000);
+
+export const sourcingRunResultSkillsFactSchema = z
+  .object({
+    availability: sourcingFieldAvailabilitySchema,
+    fieldId: z
+      .string()
+      .max(160)
+      .regex(/^(?:basic_profile|professional_network)\.[a-z][a-z0-9_]*$/u),
+    values: z.array(canonicalText(300)).max(500),
+  })
+  .strict()
+  .superRefine((fact, context) => {
+    if (fact.availability !== "present" && fact.values.length !== 0) {
+      context.addIssue({
+        code: "custom",
+        message: "Unavailable skills evidence cannot carry values.",
+        path: ["values"],
+      });
+    }
+  });
+
+/** Identity-free GitHub totals; repository text never reaches the browser. */
+export const sourcingRunResultDevPlatformSchema = z
+  .object({
+    availability: z.enum(["present", "absent"]),
+    lastPushedOn: z.iso.date().nullable(),
+    maximumRepositoryStars: readCountSchema.nullable(),
+    primaryLanguages: z.array(canonicalText(50)).max(5),
+    repositoryCount: readCountSchema.nullable(),
+    totalStars: readCountSchema.nullable(),
+  })
+  .strict()
+  .superRefine((devPlatform, context) => {
+    if (
+      devPlatform.availability === "absent" &&
+      (devPlatform.lastPushedOn !== null ||
+        devPlatform.maximumRepositoryStars !== null ||
+        devPlatform.primaryLanguages.length !== 0 ||
+        devPlatform.repositoryCount !== null ||
+        devPlatform.totalStars !== null)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Absent GitHub evidence cannot carry values.",
+        path: ["availability"],
+      });
+    }
+  });
+
+/** The Stage-2 profile-enrich snapshot projected for display. */
+export const sourcingRunResultEnrichedProfileSchema =
+  sourcingRunResultProfileSchema
+    .extend({
+      /** Null when the snapshot never requested GitHub evidence. */
+      devPlatform: sourcingRunResultDevPlatformSchema.nullable(),
+      skills: sourcingRunResultSkillsFactSchema,
+    })
+    .strict();
+
+export const sourcingEnrichmentRequestReasons = Object.freeze([
+  "available",
+  "already_enriched",
+  "in_progress",
+  "not_eligible",
+  "not_latest",
+  "policy_unavailable",
+  "replacement_exhausted",
+  "run_active",
+  "suppressed",
+] as const);
+
+export const sourcingRunResultEnrichmentStage2Statuses = Object.freeze([
+  "not_registered",
+  "unavailable",
+  "awaiting_prompt",
+  "pending",
+  "processing",
+  "succeeded",
+  "failed",
+  "cancelled",
+] as const);
+
+const enrichmentGenerationSchema = z.union([z.literal(1), z.literal(2)]);
+const enrichmentPriceSchema = z.number().int().positive().max(10_000_000);
+
+/** Server-priced request availability; the browser never computes a price. */
+export const sourcingRunResultEnrichmentRequestSchema = z
+  .object({
+    available: z.boolean(),
+    generation: enrichmentGenerationSchema.nullable(),
+    priceMilliCredits: enrichmentPriceSchema.nullable(),
+    reason: z.enum(sourcingEnrichmentRequestReasons),
+    scoringReservationMilliUsd: enrichmentPriceSchema.nullable(),
+  })
+  .strict()
+  .superRefine((request, context) => {
+    if (request.available !== (request.reason === "available")) {
+      context.addIssue({
+        code: "custom",
+        message: "Request availability must agree with its reason.",
+        path: ["reason"],
+      });
+    }
+    if (
+      request.available &&
+      (request.generation === null ||
+        request.priceMilliCredits === null ||
+        request.scoringReservationMilliUsd === null)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "An available request needs its generation and server price.",
+        path: ["priceMilliCredits"],
+      });
+    }
+  });
+
+export const sourcingRunResultEnrichmentSchema = z
+  .object({
+    devPlatformState: z.enum(sourcingEnrichmentStates).nullable(),
+    enrichedProfile: sourcingRunResultEnrichedProfileSchema.nullable(),
+    generation: enrichmentGenerationSchema.nullable(),
+    request: sourcingRunResultEnrichmentRequestSchema,
+    source: z.enum(sourcingEnrichmentSources).nullable(),
+    stage2Status: z.enum(sourcingRunResultEnrichmentStage2Statuses),
+    state: z.enum(["not_requested", ...sourcingEnrichmentStates] as const),
+  })
+  .strict()
+  .superRefine((enrichment, context) => {
+    const requested = enrichment.state !== "not_requested";
+    if (
+      requested !== (enrichment.source !== null) ||
+      requested !== (enrichment.generation !== null)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Only requested enrichment carries its source and generation.",
+        path: ["state"],
+      });
+    }
+    if (
+      !requested &&
+      (enrichment.devPlatformState !== null ||
+        enrichment.stage2Status !== "not_registered")
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Unrequested enrichment cannot have follow-up work.",
+        path: ["stage2Status"],
+      });
+    }
+    if (enrichment.enrichedProfile !== null && enrichment.state !== "loaded") {
+      context.addIssue({
+        code: "custom",
+        message: "Only loaded enrichment carries an enriched profile.",
+        path: ["enrichedProfile"],
+      });
+    }
+  });
+
 export const sourcingRunResultsCandidateSchema = z
   .object({
     candidacyId: z.uuid().nullable(),
@@ -418,6 +585,8 @@ export const sourcingRunResultsCandidateSchema = z
       })
       .strict(),
     eligibility: sourcingSurfaceEligibilitySchema,
+    /** Stage-2 enrichment state and request availability for this result. */
+    enrichment: sourcingRunResultEnrichmentSchema.nullable(),
     evaluation: sourcingRunResultEvaluationSchema,
     exclusionReason: sourcingSurfaceExclusionReasonSchema.nullable(),
     id: z.uuid(),
@@ -465,6 +634,29 @@ export const sourcingRunResultsCandidateSchema = z
         code: "custom",
         message: "Exclusions require an immutable reason.",
         path: ["exclusionReason"],
+      });
+    }
+    if (
+      result.enrichment !== null &&
+      (result.enrichment.request.available
+        ? !eligible || result.currentSuppression !== null
+        : !eligible && result.enrichment.state !== "not_requested")
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Only an eligible, unsuppressed result can be enriched.",
+        path: ["enrichment"],
+      });
+    }
+    if (
+      result.evaluation.outcome === "available" &&
+      result.evaluation.evidenceStage === 2 &&
+      result.enrichment?.state !== "loaded"
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "An enriched evaluation requires loaded enrichment evidence.",
+        path: ["evaluation"],
       });
     }
     if (eligible === (result.evaluation.outcome === "not_applicable")) {
@@ -629,6 +821,71 @@ export const confirmRecentContactOverrideRequestSchema = z
   })
   .strict();
 
+/** Form input; price and scoring reservation are the server-supplied quote. */
+export const requestCandidateEnrichmentRequestSchema = z
+  .object({
+    expectedPriceMilliCredits: enrichmentPriceSchema,
+    expectedScoringReservationMilliUsd: enrichmentPriceSchema,
+    idempotencyKey: z.uuid(),
+    resultId: z.uuid(),
+    roleId: z.uuid(),
+    runId: z.uuid(),
+  })
+  .strict();
+
+export const requestCandidateEnrichmentFailureOutcomes = Object.freeze([
+  "already_enriched",
+  "forbidden",
+  "idempotency_conflict",
+  "in_progress",
+  "inactive",
+  "not_eligible",
+  "not_found",
+  "not_latest",
+  "policy_unavailable",
+  "price_changed",
+  "replacement_exhausted",
+  "run_active",
+  "suppressed",
+] as const);
+
+/** Closed answer of `private.request_candidate_enrichment`. */
+export const requestCandidateEnrichmentResultSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        completionRevision: z.number().int().min(1),
+        enrichmentWorkItemId: z.uuid(),
+        generation: enrichmentGenerationSchema,
+        outcome: z.enum(["requested", "replayed"]),
+        schemaVersion: z.literal(1),
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.enum(requestCandidateEnrichmentFailureOutcomes),
+        schemaVersion: z.literal(1),
+      })
+      .strict(),
+  ],
+);
+
+export type RequestCandidateEnrichmentRequest = z.output<
+  typeof requestCandidateEnrichmentRequestSchema
+>;
+export type RequestCandidateEnrichmentResult = z.output<
+  typeof requestCandidateEnrichmentResultSchema
+>;
+export type SourcingRunResultDevPlatform = z.output<
+  typeof sourcingRunResultDevPlatformSchema
+>;
+export type SourcingRunResultEnrichedProfile = z.output<
+  typeof sourcingRunResultEnrichedProfileSchema
+>;
+export type SourcingRunResultEnrichment = z.output<
+  typeof sourcingRunResultEnrichmentSchema
+>;
 export type ConfirmRecentContactOverrideRequest = z.output<
   typeof confirmRecentContactOverrideRequestSchema
 >;

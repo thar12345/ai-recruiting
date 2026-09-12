@@ -189,6 +189,68 @@ function projectProfile(
   });
 }
 
+function projectEnrichedProfile(
+  snapshot: SourcingStoredProfessionalProfileSnapshot,
+) {
+  const devPlatform =
+    snapshot.schemaVersion === 2 ? snapshot.devPlatform : undefined;
+  const skills = snapshot.skills;
+  return Object.freeze({
+    ...projectProfile(snapshot),
+    devPlatform:
+      devPlatform === undefined
+        ? null
+        : devPlatform.availability === "present" && devPlatform.value !== null
+          ? Object.freeze({
+              availability: "present" as const,
+              lastPushedOn: devPlatform.value.lastPushedOn,
+              maximumRepositoryStars: devPlatform.value.maximumRepositoryStars,
+              primaryLanguages: devPlatform.value.primaryLanguages,
+              repositoryCount: devPlatform.value.repositoryCount,
+              totalStars: devPlatform.value.totalStars,
+            })
+          : Object.freeze({
+              availability: "absent" as const,
+              lastPushedOn: null,
+              maximumRepositoryStars: null,
+              primaryLanguages: [],
+              repositoryCount: null,
+              totalStars: null,
+            }),
+    skills: Object.freeze({
+      availability: skills.availability,
+      fieldId: skills.sourceFieldId,
+      values:
+        skills.availability === "present" && Array.isArray(skills.value)
+          ? skills.value
+          : [],
+    }),
+  });
+}
+
+/**
+ * The database returns the stored profile-enrich snapshot; only its display
+ * projection crosses into the page contract.
+ */
+function projectEnrichment(value: unknown, createError: ErrorFactory): unknown {
+  const enrichment = record(value);
+  if (enrichment === null) return value;
+  if (!Object.hasOwn(enrichment, "enrichedProfileSnapshot"))
+    throw createError();
+  const { enrichedProfileSnapshot, ...rest } = enrichment;
+  if (enrichedProfileSnapshot === null)
+    return Object.freeze({ ...rest, enrichedProfile: null });
+  const parsed = sourcingStoredProfessionalProfileSnapshotSchema.safeParse(
+    enrichedProfileSnapshot,
+  );
+  if (!parsed.success || parsed.data.evidenceScope !== "profile_enrich")
+    throw createError();
+  return Object.freeze({
+    ...rest,
+    enrichedProfile: projectEnrichedProfile(parsed.data),
+  });
+}
+
 function mapHistory(
   value: JsonRecord,
   command: LoadSourcingRunHistoryCommand,
@@ -245,6 +307,7 @@ function mapResultsPage(
     delete candidate.profileSnapshot;
     return Object.freeze({
       ...candidate,
+      enrichment: projectEnrichment(row.enrichment, createError),
       profile: projectProfile(parsedProfile.data),
     });
   });

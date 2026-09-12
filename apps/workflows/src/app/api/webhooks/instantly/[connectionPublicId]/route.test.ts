@@ -25,6 +25,8 @@ const config = Object.freeze({
   a5EmployerFactsEnabled: false,
   a5CompanyEventsFeedEnabled: false,
   a5SignalProbeEnabled: false,
+  a5PersonEnrichEnabled: false,
+  a5GithubEnrichEnabled: false,
   a5RankedRouteEnabled: false,
   a5SourcingSearchEnabled: false,
   appEnv: "test",

@@ -73,6 +73,7 @@ describe("candidate signal contracts", () => {
   it("reconciles the Run summary", () => {
     const summary = {
       candidateCount: 3,
+      enrichedCount: 1,
       evaluatedCount: 2,
       medianEvidenceCoverage: "0.4500",
       medianSignalCoverageBp: 6111,

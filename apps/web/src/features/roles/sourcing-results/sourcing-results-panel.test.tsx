@@ -14,12 +14,17 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
+  enrich: vi.fn(),
   refresh: vi.fn(),
 }));
 
 vi.mock("@/features/roles/sourcing-results/sourcing-results-actions", () => ({
   confirmRecentContactOverrideAction: mocks.confirm,
 }));
+vi.mock(
+  "@/features/roles/sourcing-results/sourcing-enrichment-actions",
+  () => ({ requestCandidateEnrichmentAction: mocks.enrich }),
+);
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
@@ -66,6 +71,7 @@ function recentResult(
     currentSuppressed: false,
     currentTitle: "VP Sales",
     displayName: "Alex Rivera",
+    enrichment: null,
     evaluation: { outcome: "not_applicable" },
     exclusionReason: "recent_contact_other_role",
     headline: "Revenue leader",
@@ -158,6 +164,7 @@ function scoredResult(
         },
       ],
       evidenceCoverage: "0.4000",
+      evidenceStage: 1,
       hasLimitedEvidence: false,
       manualReviewRequired: false,
       needsEnrichedEvidence: true,
@@ -424,6 +431,96 @@ describe("SourcingResultsPanel", () => {
     expect(screen.queryByText(/Show ordinary Tier 3/u)).not.toBeInTheDocument();
   });
 
+  it("offers a server-priced enrichment request and explains its allowance", async () => {
+    const quote = {
+      generation: 1 as const,
+      priceMilliCredits: 3_000,
+      scoringReservationMilliUsd: 176,
+    };
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{ [ids.result]: ids.idempotency }}
+        state={state(
+          scoredResult({
+            enrichment: {
+              devPlatformState: null,
+              enrichedProfile: null,
+              generation: null,
+              request: quote,
+              requestReason: "available",
+              source: null,
+              stage2Status: "not_registered",
+              state: "not_requested",
+            },
+          }),
+        )}
+      />,
+    );
+    expect(screen.getByText("Scored on Search evidence")).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Enrich this candidate" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Enrich Alex Rivera?",
+    });
+    expect(within(dialog).getByText("Up to 3 Crustdata credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Up to 176 milli-USD scoring reservation"),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByText(/one replacement Provena allows/u),
+    ).not.toBeInTheDocument();
+    const hidden = (name: string) =>
+      dialog.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value;
+    expect(hidden("expectedPriceMilliCredits")).toBe("3000");
+    expect(hidden("expectedScoringReservationMilliUsd")).toBe("176");
+    expect(hidden("idempotencyKey")).toBe(ids.idempotency);
+    expect(hidden("resultId")).toBe(ids.result);
+  });
+
+  it("labels a replacement request and withholds enrichment from suppressed results", () => {
+    const replacement = {
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: 1 as const,
+      request: {
+        generation: 2 as const,
+        priceMilliCredits: 1_000,
+        scoringReservationMilliUsd: 176,
+      },
+      requestReason: "available" as const,
+      source: "automatic" as const,
+      stage2Status: "not_registered" as const,
+      state: "unknown" as const,
+    };
+    const { rerender } = renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{ [ids.result]: ids.idempotency }}
+        state={state(scoredResult({ enrichment: replacement }))}
+      />,
+    );
+    expect(screen.getByText("Enrichment outcome unknown")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry enrichment" }));
+    expect(
+      screen.getByText(/one replacement Provena allows for this result/u),
+    ).toBeVisible();
+    rerender(
+      <SourcingResultsPanel
+        idempotencyKeys={{ [ids.result]: ids.idempotency }}
+        state={state(
+          scoredResult({
+            currentReviewability: "suppressed",
+            currentSuppressed: true,
+            enrichment: replacement,
+          }),
+        )}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry enrichment" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("labels a ranked route's Search fit as retrieval context, apart from the score", () => {
     const { container, unmount } = renderPanel(
       scoredResult({ retrievalFit: "possible" }),
@@ -455,6 +552,7 @@ describe("SourcingResultsPanel", () => {
           ...state(scoredResult()),
           summary: {
             candidateCount: 2,
+            enrichedCount: 0,
             evaluatedCount: 1,
             medianEvidenceCoverage: "0.4000",
             medianSignalCoverageBp: 5556,
@@ -595,6 +693,7 @@ describe("SourcingResultsPanel", () => {
                   },
                 ],
                 evidenceCoverage: "1",
+                evidenceStage: 1,
                 hasLimitedEvidence: false,
                 manualReviewRequired: false,
                 needsEnrichedEvidence: null,

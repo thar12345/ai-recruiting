@@ -133,6 +133,8 @@ export const candidateResultSignalsSchema = z
 export const sourcingRunResultsSummarySchema = z
   .object({
     candidateCount: count,
+    /** Results whose accepted evaluation used enriched (Stage-2) evidence. */
+    enrichedCount: count,
     evaluatedCount: count,
     medianEvidenceCoverage: z
       .string()
@@ -148,6 +150,7 @@ export const sourcingRunResultsSummarySchema = z
   .refine(
     (summary) =>
       summary.evaluatedCount <= summary.candidateCount &&
+      summary.enrichedCount <= summary.evaluatedCount &&
       summary.signalsComputedCount <= summary.candidateCount &&
       summary.needsEnrichedEvidenceCount <= summary.evaluatedCount &&
       (summary.evaluatedCount === 0) ===
