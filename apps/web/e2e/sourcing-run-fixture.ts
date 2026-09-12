@@ -585,6 +585,13 @@ export async function seedSourcingResultEvidence(
           spec.limited,
         ],
       );
+      // Counts and the results page read the accepted evaluation, which the
+      // scoring settlement sets; the fixture writes the evaluation directly.
+      await owner.query(
+        `update app.sourcing_run_results set accepted_evaluation_id=$1::uuid
+         where id=$2::uuid`,
+        [evaluationId, resultId],
+      );
       await owner.query(
         `insert into app.candidate_signal_evaluations(
            id,sourcing_run_result_id,sourcing_run_id,person_id,
