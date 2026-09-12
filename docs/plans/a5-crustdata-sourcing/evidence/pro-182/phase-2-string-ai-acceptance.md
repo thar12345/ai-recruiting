@@ -13,6 +13,8 @@ no names, LinkedIn URLs, profile text, member identifiers or request IDs. It fol
   with the repository-pinned Supabase CLI (`migration up --include-all --local`), including
   the A5-18 migrations `20260911170000`–`20260911172000` that sort before the Phase 1 head.
   No conflict occurred. The head is now `20260912140200`, and `pnpm local:health` passed.
+  A5-21 (Person Enrich) merged to `main` at `d8824258` after this run started. The main
+  checkout stayed at `4db380d5`, and none of the A5-21 migrations were applied.
 - Activated locally:
   - generation v11 and agent v7, through `pnpm local:ai:prompts` with explicit ids and the
     reviewed hashes. This retired v9 and v5.
@@ -88,7 +90,8 @@ Tier 1/2 is low for a structural reason, not a scoring fault. Twelve of thirteen
 are prose, title, seniority or company size, and none of them resolves on Search evidence.
 Policy v2 caps Tier 1 at coverage 0.50 and Tier 2 at 0.35. With one resolvable positive
 criterion out of eleven, the best coverage is 0.0909, so a score of 100 still ranks as
-Tier 3. Person Enrich (A5-21) is the planned way to lift coverage.
+Tier 3. Person Enrich (A5-21) is the planned way to lift coverage. It merged after this run and was
+not part of this measurement.
 
 ## Defects
 
