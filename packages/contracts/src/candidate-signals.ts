@@ -5,7 +5,12 @@ import {
   candidateSignalMeasureKeys,
   candidateSignalOutcomes,
   candidateSignalPolicyV1,
+  candidateSignalPolicyV2,
   candidateSignalsSchemaVersion,
+  reviewedCandidateSignalPolicies,
+  reviewedCandidateSignalPolicy,
+  strategyRouteKindsV3,
+  strategyRouteMaximumCountV3,
   type CandidateSignalFlagKey,
   type CandidateSignalMeasureKey,
 } from "@provena/domain";
@@ -18,7 +23,10 @@ export {
   candidateSignalMeasureKeys,
   candidateSignalOutcomes,
   candidateSignalPolicyV1,
+  candidateSignalPolicyV2,
   candidateSignalsSchemaVersion,
+  reviewedCandidateSignalPolicies,
+  reviewedCandidateSignalPolicy,
 };
 
 const uuid = z.uuid();
@@ -130,8 +138,29 @@ export const candidateResultSignalsSchema = z
   })
   .strict();
 
+/** One retrieval route's own provider pool, from its selected receipt. */
+export const sourcingRunRoutePoolSchema = z
+  .object({
+    /**
+     * The pool estimate pinned when the Run was requested. A company cohort
+     * route's estimate counts its person template before the cohort narrows
+     * it, so it is an upper bound.
+     */
+    estimatedTotalCount: count.nullable(),
+    intent: z.string().min(1).max(320).nullable(),
+    kind: z.enum(strategyRouteKindsV3),
+    ordinal: z.number().int().min(0),
+    totalCount: count.nullable(),
+  })
+  .strict();
+
 export const sourcingRunResultsSummarySchema = z
   .object({
+    /**
+     * The sum of every route's pool, present only when each route reported
+     * one. A profile can match several routes, so it is not a distinct count.
+     */
+    aggregatePoolSize: count.nullable(),
     candidateCount: count,
     /** Results whose accepted evaluation used enriched (Stage-2) evidence. */
     enrichedCount: count,
@@ -142,8 +171,14 @@ export const sourcingRunResultsSummarySchema = z
       .nullable(),
     medianSignalCoverageBp: z.number().int().min(0).max(10_000).nullable(),
     needsEnrichedEvidenceCount: count,
-    poolSize: count.nullable(),
     quadrantCounts: exactKeyObject(candidateQuadrants, count),
+    /** Empty for a Run without Search routes, such as a candidate import. */
+    routePools: z
+      .array(sourcingRunRoutePoolSchema)
+      .max(strategyRouteMaximumCountV3)
+      .refine((pools) => pools.every((pool, index) => pool.ordinal === index), {
+        message: "Route pool ordinals must be contiguous from zero.",
+      }),
     signalsComputedCount: count,
   })
   .strict()
@@ -157,6 +192,21 @@ export const sourcingRunResultsSummarySchema = z
         (summary.medianEvidenceCoverage === null) &&
       (summary.signalsComputedCount === 0) ===
         (summary.medianSignalCoverageBp === null),
+  )
+  .refine(
+    (summary) =>
+      summary.aggregatePoolSize ===
+      (summary.routePools.length > 0 &&
+      summary.routePools.every((pool) => pool.totalCount !== null)
+        ? summary.routePools.reduce(
+            (total, pool) => total + (pool.totalCount ?? 0),
+            0,
+          )
+        : null),
+    {
+      message:
+        "The aggregate pool is the sum of reported route pools, or unavailable.",
+    },
   );
 
 const evidenceValueSchema = z

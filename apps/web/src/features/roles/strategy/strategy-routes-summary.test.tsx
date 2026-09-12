@@ -186,7 +186,7 @@ describe("StrategyRoutesSummary pool states", () => {
     );
     const cohort = routeItems()[1]!;
     expect(cohort).toHaveTextContent(
-      "Pool at generation: at most about 80,000 people.",
+      "Pool at generation: at most 80,000 people, the person template before the company cohort (an upper bound).",
     );
     expect(cohort).not.toHaveTextContent("above the 50,000 target");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

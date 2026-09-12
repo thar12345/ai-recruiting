@@ -8,6 +8,7 @@ import {
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputTokenReservation,
   sourcingEvaluationOutputTokenMaximum,
+  sourcingEvaluationProfessionalEvidenceMaximum,
   tierForSourcingScore,
   tierForSourcingScoreV2,
   type SourcingEvaluationInput,
@@ -1307,5 +1308,188 @@ describe("A5 professional-only evaluation input", () => {
     expect(result.value.completeEnvelopeUtf8ByteCount).toBeLessThanOrEqual(
       sourcingEvaluationInputMaximumUtf8Bytes,
     );
+  });
+});
+
+describe("A5 evaluation input evidence-field bound", () => {
+  function employmentV2(
+    scope: "current" | "past",
+    ordinal: number,
+    description = "Built reliable backend services.",
+  ) {
+    const prefix = `employment.${scope}.${ordinal}`;
+    return {
+      ...employment(scope, ordinal, description),
+      companyHeadcountRange: present(
+        `${prefix}.company_headcount_range`,
+        "51-200",
+      ),
+      companyStatus: present(`${prefix}.company_status`, "active"),
+      employmentType: present(`${prefix}.employment_type`, "Full-time"),
+      functionCategory: present(`${prefix}.function_category`, "Engineering"),
+      isDefault: present(`${prefix}.is_default`, ordinal === 0),
+      location: present(`${prefix}.location`, "New York, United States"),
+      seniorityLevel: present(`${prefix}.seniority_level`, "Senior"),
+      title: present(`${prefix}.title`, "Software Engineer"),
+      yearsAtCompanyRaw: present(`${prefix}.years_at_company_raw`, 2),
+    };
+  }
+
+  function education(ordinal: number) {
+    const prefix = `education.${ordinal}`;
+    return {
+      degree: present(`${prefix}.degree`, "BS"),
+      description: unavailable(`${prefix}.description`),
+      endDate: unavailable(`${prefix}.end_date`),
+      fieldOfStudy: present(`${prefix}.field_of_study`, "Computer Science"),
+      ordinal,
+      school: present(`${prefix}.school`, "Example University"),
+      startDate: unavailable(`${prefix}.start_date`),
+    };
+  }
+
+  function snapshotV2(
+    counts: Readonly<{ current: number; education: number; past: number }>,
+    extra: Partial<SourcingProfessionalSnapshotForEvaluation> = {},
+    description?: string,
+  ): SourcingProfessionalSnapshotForEvaluation {
+    return snapshot({
+      currentEmployment: Array.from({ length: counts.current }, (_, index) =>
+        employmentV2("current", index, description),
+      ) as never,
+      education: Array.from({ length: counts.education }, (_, index) =>
+        education(index),
+      ) as never,
+      normalizedTitle: present("basic_profile.normalized_title", "Engineer"),
+      pastEmployment: Array.from({ length: counts.past }, (_, index) =>
+        employmentV2("past", index, description),
+      ) as never,
+      profileRanking: unavailable("basic_profile.profile_ranking"),
+      profileUpdatedAt: present("basic_profile.profile_updated_at", {
+        precision: "day",
+        value: "2026-09-10",
+      }),
+      schemaVersion: 2,
+      ...extra,
+    });
+  }
+
+  const scopes = ["outbound_motion", "early_stage", "current_ae"].map(
+    (criterionId) => ({
+      criterionId,
+      evidenceKinds: ["title"] as const,
+      resolvableOnThisScope: true,
+    }),
+  );
+  // The Phase 2 Run's refused item carried these record counts and a pinned
+  // prompt of 5,980 bytes; its unbounded projection held 367 evidence fields.
+  const phaseTwoOverhead = Object.freeze({
+    manifestUtf8ByteCount: 230,
+    promptUtf8ByteCount: 5_980,
+  });
+
+  it("drops whole least-relevant records until the reviewed field cap holds", () => {
+    const result = buildSourcingEvaluationInputV2(
+      snapshotV2({ current: 7, education: 5, past: 17 }),
+      criteria(),
+      scopes,
+      phaseTwoOverhead,
+      { asOfDateUtc: "2026-09-12" },
+    );
+    if (!result.ok) throw new Error(result.error.code);
+    const input = result.value.input;
+    const fieldIds = input.professionalEvidence.map((field) => field.fieldId);
+    expect(fieldIds.length).toBeLessThanOrEqual(
+      sourcingEvaluationProfessionalEvidenceMaximum,
+    );
+    expect(input.truncation.omittedEducationOrdinals).toEqual([0, 1, 2, 3, 4]);
+    expect(input.truncation.omittedPastEmploymentOrdinals).toEqual([
+      9, 10, 11, 12, 13, 14, 15, 16,
+    ]);
+    expect(input.truncation.omittedCurrentEmploymentOrdinals).toEqual([]);
+    expect(fieldIds).toContain("employment.current.6.title");
+    expect(fieldIds).toContain("employment.past.8.title");
+    expect(fieldIds).not.toContain("employment.past.9.title");
+    expect(fieldIds).not.toContain("education.0.school");
+    expect(fieldIds).toEqual(
+      expect.arrayContaining([
+        "basic_profile.derived_current_tenure_months",
+        "basic_profile.derived_company_tenure_months",
+      ]),
+    );
+    expect(result.value.completeEnvelopeUtf8ByteCount).toBeLessThanOrEqual(
+      sourcingEvaluationInputMaximumUtf8Bytes,
+    );
+  });
+
+  it("keeps every record of a profile that already fits the cap", () => {
+    const result = buildSourcingEvaluationInputV2(
+      snapshotV2({ current: 2, education: 3, past: 11 }),
+      criteria(),
+      scopes,
+      phaseTwoOverhead,
+      { asOfDateUtc: "2026-09-12" },
+    );
+    if (!result.ok) throw new Error(result.error.code);
+    expect(result.value.input.truncation).toMatchObject({
+      omittedCurrentEmploymentOrdinals: [],
+      omittedEducationOrdinals: [],
+      omittedPastEmploymentOrdinals: [],
+    });
+  });
+
+  it("bounds an enriched Stage 2 snapshot by fields and bytes together", () => {
+    const result = buildSourcingEvaluationInputV2(
+      snapshotV2(
+        { current: 8, education: 8, past: 20 },
+        {
+          devPlatform: present("basic_profile.dev_platform", {
+            publicRepositories: 42,
+          }),
+          profileSummary: present(
+            "basic_profile.profile_summary",
+            "s".repeat(2_000),
+          ),
+        },
+        "d".repeat(1_900),
+      ),
+      criteria(),
+      scopes,
+      phaseTwoOverhead,
+      { asOfDateUtc: "2026-09-12" },
+    );
+    if (!result.ok) throw new Error(result.error.code);
+    expect(result.value.input.professionalEvidence.length).toBeLessThanOrEqual(
+      sourcingEvaluationProfessionalEvidenceMaximum,
+    );
+    expect(
+      result.value.input.professionalEvidence.map((field) => field.fieldId),
+    ).toContain("basic_profile.dev_platform");
+    expect(result.value.canonicalUtf8ByteCount).toBeLessThanOrEqual(
+      result.value.input.truncation.inputUtf8ByteMaximum,
+    );
+    expect(result.value.completeEnvelopeUtf8ByteCount).toBeLessThanOrEqual(
+      sourcingEvaluationInputMaximumUtf8Bytes,
+    );
+    expect(
+      result.value.input.professionalEvidence.some(
+        (field) => field.inputTruncated,
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses as too large when the prompt leaves no room for the rubric", () => {
+    expect(
+      buildSourcingEvaluationInputV2(
+        snapshotV2({ current: 1, education: 0, past: 0 }),
+        criteria(),
+        scopes,
+        { manifestUtf8ByteCount: 230, promptUtf8ByteCount: 63_000 },
+        { asOfDateUtc: "2026-09-12" },
+      ),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_input_too_large" },
+      ok: false,
+    });
   });
 });

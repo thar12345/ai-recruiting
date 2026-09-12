@@ -926,10 +926,34 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260912170200",
   }),
   Object.freeze({
-    filename: "20260912171000_strategy_route_pools_and_preflight_progress.sql",
-    name: "strategy_route_pools_and_preflight_progress",
+    filename: "20260912173000_candidate_scoring_input_too_large.sql",
+    name: "candidate_scoring_input_too_large",
     statements: Object.freeze(["select 144"]),
-    version: "20260912171000",
+    version: "20260912173000",
+  }),
+  Object.freeze({
+    filename: "20260912173100_sourcing_results_route_pools.sql",
+    name: "sourcing_results_route_pools",
+    statements: Object.freeze(["select 145"]),
+    version: "20260912173100",
+  }),
+  Object.freeze({
+    filename: "20260912173200_candidate_signal_policy_v2.sql",
+    name: "candidate_signal_policy_v2",
+    statements: Object.freeze(["select 146"]),
+    version: "20260912173200",
+  }),
+  Object.freeze({
+    filename: "20260912173300_candidate_evidence_classifier_v3.sql",
+    name: "candidate_evidence_classifier_v3",
+    statements: Object.freeze(["select 147"]),
+    version: "20260912173300",
+  }),
+  Object.freeze({
+    filename: "20260912174000_strategy_route_pools_and_preflight_progress.sql",
+    name: "strategy_route_pools_and_preflight_progress",
+    statements: Object.freeze(["select 148"]),
+    version: "20260912174000",
   }),
 ]);
 

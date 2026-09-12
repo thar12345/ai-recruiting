@@ -689,7 +689,7 @@ bounded PRO-184 canary showed the account sends a 60-second
 uses that cooldown as its next wait; its wait budget grows with the route count (five backed-off waits and 130 seconds per route,
 the backoff restarting whenever a retry counts another route). The first
 in-range candidate, or else the latest valid one, is persisted; before
-completion, revision `20260912171000`'s worker-only
+completion, revision `20260912174000`'s worker-only
 `private.record_strategy_generation_route_pools` freezes that candidate's
 per-route state in immutable `app.strategy_generation_route_pools`: measured
 with its count and band, reloaded from durable probe rows by exact request
@@ -1174,7 +1174,8 @@ Company Search `6m` or Enrich `six_months` percentages supply, stale funding
 within a year). An input that cannot settle a flag leaves it `unknown`;
 coverage is reported in basis points. Revision `20260911172000` stores the
 immutable, checksummed `app.candidate_signal_policies` (seeded active as
-`candidate-signals-2026-09-11-v1`, baseline 25, clamp 0–100) and immutable,
+`candidate-signals-2026-09-11-v1`, baseline 25, clamp 0–100, which PRO-185's
+v2 below supersedes) and immutable,
 default-deny `app.candidate_signal_evaluations` (one per result and policy).
 `execute-sourcing-run-v1` runs `compute-candidate-signals-{n}` steps only after
 scoring fan-out, reconciliation and any gated employer facts and retrieval
@@ -1186,8 +1187,10 @@ against the exact active policy and never rewrites an evaluation. Without
 web-only `private.load_sourcing_run_results_page` now takes a closed `fit`,
 `receptivity` or `quadrant` sort and returns row signals, a Fit × Receptivity
 quadrant (strong fit is Tier 1 or 2; likely to move is a score of at least 50),
-the policy-v2 needs-enriched-evidence flag and a whole-Run summary (Search pool
-size, median evidence and signal coverage, quadrant counts). The Sourcing page
+the policy-v2 needs-enriched-evidence flag and a whole-Run summary (each
+retrieval route's own provider pool with a separately labelled sum that is
+present only when every route reported one, median evidence and signal
+coverage, quadrant counts). The Sourcing page
 renders them read-only. Signals call no provider; existing evaluations are never
 rescored.
 
@@ -1283,6 +1286,53 @@ profile call and 2 per GitHub call, the match envelope and valid profile-enrich
 snapshots; `not_found`, `redacted` and multiple matches were not observed.
 Synthetic OpenAI canaries passed prompt v5 on enriched, thin-with-GitHub and
 thin-without-GitHub profiles. No gate or prompt was activated.
+
+### Scoring input bounds and route pools (PRO-185)
+
+The Phase 2 String AI Run refused one Search profile (7 current, 17 past and 5
+education records) before dispatch: its evaluation input carried 367 evidence
+fields against the reviewed input contract's cap of 300, and the adapter
+reported that as `provider_not_configured`. The evaluation input builder now
+bounds the projection to `sourcingEvaluationProfessionalEvidenceMaximum` by
+omitting whole records (education first, then the oldest past roles, then the
+oldest current roles, each recorded as an omitted ordinal) before trimming
+field values to the byte budget the pinned prompt and manifest leave inside the
+64,000-byte limit; Stage 1 and Stage 2 snapshots share that bound. Revision
+`20260912173000` makes an input that still cannot fit its own closed outcome:
+the adapter refuses an envelope, instructions-plus-input or evidence-field count
+past its bound as `input_too_large` without a provider call, settlement stores
+that attempt, work and AI-run outcome, exact pending work whose bounded input
+cannot be built fails before any claim through worker-only
+`private.fail_sourcing_candidate_evaluation_input_too_large`, and the Sourcing
+results page explains the state. Revision `20260912173100` replaces the results
+summary's single `poolSize`, which was one route's receipt total, with
+`routePools` (each route's ordinal, kind, intent, selected-receipt total and
+pinned pool estimate, which for an A5-24 company cohort route counts its person
+template and is shown as an upper bound) and
+`aggregatePoolSize`, a plain sum present only when every route reported a total
+and labelled as not a distinct-profile count. A synthetic near-limit scorer
+case (`scorer_v5_input_bounds`) exercises inactive prompt v5 on that shape.
+
+A bounded live canary (0.18 Crustdata credits) showed that Crust
+`metadata.updated_at` is the provider's profile refresh time, not candidate
+activity: the oldest values in a broad pool clustered on one refresh week years
+after those people last changed jobs, and every Phase 2 result was refreshed in
+the same three days while none had changed jobs in 90 days. Revision
+`20260912173200` therefore retires `candidate-signals-2026-09-11-v1` and
+activates immutable `candidate-signals-2026-09-12-v2`, identical except that
+`profile_updated_within_30d` weighs 0; existing signal evaluations keep their
+policy, the flag still counts toward coverage, and a met zero-weight flag is not
+shown as a chip. The retrieval `profile_updated` order therefore sorts by record
+freshness. Revision `20260912173300` pins criterion evidence classifier
+`strategy-criterion-evidence-v3` for new Runs; earlier Runs keep their pin. v3
+keeps every v2 keyword and kind and adds structured phrasings v2 filed as prose
+(company status, years in a role and years of professional experience, and job
+function, which resolves on `function_category` as a title-family field). An
+audit of String AI Strategy `eb767fee` found its criteria prose-framed rather
+than misclassified; the phrasings a Strategy prompt must produce for
+Search-resolvable criteria are in
+`docs/plans/a5-crustdata-sourcing/evidence/pro-185/criteria-resolvability-audit.md`.
+Scorer prompt v5 applies unchanged. No gate or prompt was activated.
 
 ### Create Role and Company Brain (A3)
 
@@ -1799,7 +1849,7 @@ hosted activation remain separate A5-15 gates.
 
 ### A5 M15 account acceptance boundary
 
-A5 Search, bounded name/company import lookup and the authenticated internal indexed-value preflight now select their reviewed Crust adapters only behind workflows-only `A5_SOURCING_SEARCH_ENABLED=1` plus the key. Defaults remain unavailable. New Search requires an exact active usable scorer and its stored reservation before spending. Explicit categorical preflight uses a closed autocomplete allowlist, at most five free calls per Member action, shared token/endpoint pacing, fresh account proof and a 24-hour vocabulary cache. The autocomplete adapter reports the rate-window reset as a cooldown only when the window is spent, unreported or refused. Within a 150-second action budget the action waits out such a cooldown, and an admission that finds the permit, token gate or a live claim held, whenever the wait ends inside the budget; otherwise the action answers `waiting` with the checked and remaining counts and the cooldown in seconds. Admission (revision `20260912171000`) reports the remaining value count and the held wait, a fresh check row is what marks a value done, so the next action continues with the remainder. The internal route and the Sourcing page allow 180 seconds. Separate durable attempt rows retain late billed/cooldown evidence after cache replacement. It changes no Strategy and estimates no candidate count. Free-text query matching does not require exact-label autocomplete.
+A5 Search, bounded name/company import lookup and the authenticated internal indexed-value preflight now select their reviewed Crust adapters only behind workflows-only `A5_SOURCING_SEARCH_ENABLED=1` plus the key. Defaults remain unavailable. New Search requires an exact active usable scorer and its stored reservation before spending. Explicit categorical preflight uses a closed autocomplete allowlist, at most five free calls per Member action, shared token/endpoint pacing, fresh account proof and a 24-hour vocabulary cache. The autocomplete adapter reports the rate-window reset as a cooldown only when the window is spent, unreported or refused. Within a 150-second action budget the action waits out such a cooldown, and an admission that finds the permit, token gate or a live claim held, whenever the wait ends inside the budget; otherwise the action answers `waiting` with the checked and remaining counts and the cooldown in seconds. Admission (revision `20260912174000`) reports the remaining value count and the held wait, a fresh check row is what marks a value done, so the next action continues with the remainder. The internal route and the Sourcing page allow 180 seconds. Separate durable attempt rows retain late billed/cooldown evidence after cache replacement. It changes no Strategy and estimates no candidate count. Free-text query matching does not require exact-label autocomplete.
 
 Name/company lookup commits a two-match/60-milli-credit calling fence before HTTP. A Member can select an exact stored ambiguous profile without another lookup; repair uses the current author's active membership and preserves source receipt/LinkedIn identity. Non-dispatched observations remain receipt history without consuming paid retry allowance. Expansion/feedback use inactive full-schema prompt V2 and purpose-specific 128k/4k cost pins; unknown usage remains null. An explicitly priced expansion replacement creates at most generation 2 and preserves the first AI run and reservation. The original event cannot claim, settle or dead-letter its successor.
 

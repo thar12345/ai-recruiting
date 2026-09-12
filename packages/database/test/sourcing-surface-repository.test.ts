@@ -223,7 +223,16 @@ function readyResultsPage() {
         medianEvidenceCoverage: null,
         medianSignalCoverageBp: null,
         needsEnrichedEvidenceCount: 0,
-        poolSize: 1200,
+        aggregatePoolSize: 1200,
+        routePools: [
+          {
+            estimatedTotalCount: 1250,
+            intent: null,
+            kind: "filtered",
+            ordinal: 0,
+            totalCount: 1200,
+          },
+        ],
         quadrantCounts: {
           strong_fit_less_likely: 0,
           strong_fit_likely_to_move: 0,

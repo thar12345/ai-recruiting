@@ -18,6 +18,7 @@ import {
   canonicalStrategyJson,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationOutputTokenMaximum,
+  sourcingEvaluationProfessionalEvidenceMaximum,
   type SourcingEvaluationInput,
   type SourcingEvaluationModelOutput,
 } from "@provena/domain";
@@ -172,19 +173,45 @@ function reviewedEvaluationInput(
   return parsed.success ? parsed.data : null;
 }
 
-function reviewedRequest(request: CandidateScoringRequest): boolean {
+/**
+ * A request past a bound it is measured against: the complete envelope, the
+ * provider request (instructions plus input) or the reviewed evidence-field
+ * count. It is its own closed failure, never missing configuration.
+ */
+function exceedsRequestBounds(
+  request: CandidateScoringRequest,
+  parsedInput: unknown,
+): boolean {
+  const evidence = isRecord(parsedInput)
+    ? parsedInput.professionalEvidence
+    : undefined;
+  return (
+    request.completeEnvelopeUtf8ByteCount >
+      sourcingEvaluationInputMaximumUtf8Bytes ||
+    new TextEncoder().encode(
+      request.prompt.template + request.inputCanonicalJson,
+    ).length > sourcingEvaluationInputMaximumUtf8Bytes ||
+    (Array.isArray(evidence) &&
+      evidence.length > sourcingEvaluationProfessionalEvidenceMaximum)
+  );
+}
+
+function reviewRequest(
+  request: CandidateScoringRequest,
+): "input_too_large" | "reviewed" | "unreviewed" {
   let parsedInput: unknown;
   try {
     parsedInput = JSON.parse(request.inputCanonicalJson);
   } catch {
-    return false;
+    return "unreviewed";
   }
-  return (
-    Number.isSafeInteger(request.completeEnvelopeUtf8ByteCount) &&
-    request.completeEnvelopeUtf8ByteCount > 0 &&
-    request.completeEnvelopeUtf8ByteCount <=
-      sourcingEvaluationInputMaximumUtf8Bytes &&
-    request.prompt.model === sourcingCandidateScoringModel &&
+  if (
+    !Number.isSafeInteger(request.completeEnvelopeUtf8ByteCount) ||
+    request.completeEnvelopeUtf8ByteCount <= 0
+  )
+    return "unreviewed";
+  if (exceedsRequestBounds(request, parsedInput)) return "input_too_large";
+  return request.prompt.model === sourcingCandidateScoringModel &&
     request.prompt.schemaVersion === 1 &&
     request.prompt.template.length > 0 &&
     request.prompt.template ===
@@ -198,7 +225,8 @@ function reviewedRequest(request: CandidateScoringRequest): boolean {
     new TextEncoder().encode(
       request.prompt.template + request.inputCanonicalJson,
     ).length <= request.completeEnvelopeUtf8ByteCount
-  );
+    ? "reviewed"
+    : "unreviewed";
 }
 
 /** Unknown positive findings require an application-owned evidence caveat. */
@@ -241,7 +269,10 @@ export function createOpenAICandidateScorerFromSender(
     configured: true,
     provider: "openai" as const,
     async score(request: CandidateScoringRequest) {
-      if (!reviewedRequest(request))
+      const review = reviewRequest(request);
+      if (review === "input_too_large")
+        return failure("input_too_large", false);
+      if (review !== "reviewed")
         return failure("provider_not_configured", false);
       let response: Response;
       try {

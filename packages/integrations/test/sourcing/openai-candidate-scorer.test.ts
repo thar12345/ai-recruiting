@@ -411,7 +411,7 @@ describe("OpenAI candidate scorer", () => {
     expect(JSON.stringify(result)).not.toContain("private refusal detail");
   });
 
-  it("makes no request when the canonical envelope exceeds the hard limit", async () => {
+  it("reports an envelope past the hard limit as input_too_large without a request", async () => {
     const sender = { create: vi.fn() };
     await expect(
       createOpenAICandidateScorerFromSender(sender).score({
@@ -419,7 +419,135 @@ describe("OpenAI candidate scorer", () => {
         completeEnvelopeUtf8ByteCount: 64_001,
         prompt: { ...request.prompt, template: "x".repeat(64_000) },
       }),
-    ).resolves.toMatchObject({ dispatched: false, outcome: "failed" });
+    ).resolves.toMatchObject({
+      dispatched: false,
+      errorCode: "input_too_large",
+      outcome: "failed",
+    });
     expect(sender.create).not.toHaveBeenCalled();
+  });
+
+  it("reports more evidence fields than the reviewed cap as input_too_large", async () => {
+    const crowded = {
+      ...evaluationInput,
+      professionalEvidence: Array.from({ length: 301 }, (_, index) => ({
+        availability: "absent" as const,
+        fieldId: `basic_profile.synthetic_${index}`,
+        inputTruncated: false,
+        sourceTruncated: false,
+        valueJson: null,
+      })),
+    };
+    const inputCanonicalJson = canonicalStrategyJson(crowded);
+    const sender = { create: vi.fn() };
+    await expect(
+      createOpenAICandidateScorerFromSender(sender).score({
+        ...request,
+        completeEnvelopeUtf8ByteCount:
+          new TextEncoder().encode(request.prompt.template + inputCanonicalJson)
+            .length + 200,
+        inputCanonicalJson,
+      }),
+    ).resolves.toMatchObject({
+      dispatched: false,
+      errorCode: "input_too_large",
+      outcome: "failed",
+    });
+    expect(sender.create).not.toHaveBeenCalled();
+  });
+
+  // The pinned prompt of the Phase 2 Run was 5,980 bytes. An input the domain
+  // bounds to exactly the request limit minus prompt and manifest must be sent.
+  describe.each([
+    [
+      "Stage 1 Search evidence",
+      [
+        "basic_profile.headline",
+        "employment.current.0.title",
+        "employment.current.0.description",
+        "employment.past.0.description",
+      ],
+    ],
+    [
+      "Stage 2 enriched evidence",
+      [
+        "basic_profile.profile_summary",
+        "basic_profile.dev_platform",
+        "employment.current.0.description",
+        "employment.past.0.description",
+      ],
+    ],
+  ])("at the exact request limit with %s", (_stage, fieldIds) => {
+    const template = `Assess every rubric criterion.${"x".repeat(5_950)}`;
+    const manifestBytes = 200;
+    const inputMaximum = 64_000 - 5_980 - manifestBytes;
+    // Each evidence value stays under the contract's 20,000-character cap.
+    const inputWith = (padding: number) => {
+      const lengths = fieldIds.map((_, index) =>
+        index === fieldIds.length - 1
+          ? padding
+          : Math.floor(inputMaximum / fieldIds.length) - 500,
+      );
+      return canonicalStrategyJson({
+        ...evaluationInput,
+        criteria: [
+          {
+            ...evaluationInput.criteria[0],
+            evidenceKinds: ["prose"],
+            resolvableOnThisScope: true,
+          },
+        ],
+        professionalEvidence: fieldIds.map((fieldId, index) => ({
+          availability: "present",
+          fieldId,
+          inputTruncated: false,
+          sourceTruncated: false,
+          valueJson: JSON.stringify("y".repeat(lengths[index]!)),
+        })),
+        schemaVersion: 2,
+        truncation: {
+          ...evaluationInput.truncation,
+          inputUtf8ByteMaximum: inputMaximum,
+          reservedManifestUtf8Bytes: manifestBytes,
+          reservedPromptUtf8Bytes: 5_980,
+        },
+      });
+    };
+    const bytes = (value: string) => new TextEncoder().encode(value).length;
+    const base = inputWith(1_000);
+    const exact = inputWith(1_000 + inputMaximum - bytes(base));
+    const scoring = (inputCanonicalJson: string) => ({
+      ...request,
+      completeEnvelopeUtf8ByteCount:
+        bytes(template) + bytes(inputCanonicalJson) + manifestBytes,
+      inputCanonicalJson,
+      prompt: { ...request.prompt, template },
+    });
+
+    it("dispatches the input that fills the limit", async () => {
+      expect(bytes(template)).toBe(5_980);
+      expect(scoring(exact).completeEnvelopeUtf8ByteCount).toBe(64_000);
+      const sender = {
+        create: vi.fn().mockResolvedValue(response(acceptedOutput)),
+      };
+      await expect(
+        createOpenAICandidateScorerFromSender(sender).score(scoring(exact)),
+      ).resolves.toMatchObject({ dispatched: true, outcome: "succeeded" });
+      expect(sender.create).toHaveBeenCalledOnce();
+    });
+
+    it("refuses one byte more as input_too_large", async () => {
+      const over = inputWith(1_001 + inputMaximum - bytes(base));
+      expect(scoring(over).completeEnvelopeUtf8ByteCount).toBe(64_001);
+      const sender = { create: vi.fn() };
+      await expect(
+        createOpenAICandidateScorerFromSender(sender).score(scoring(over)),
+      ).resolves.toMatchObject({
+        dispatched: false,
+        errorCode: "input_too_large",
+        outcome: "failed",
+      });
+      expect(sender.create).not.toHaveBeenCalled();
+    });
   });
 });

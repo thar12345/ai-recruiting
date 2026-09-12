@@ -1165,6 +1165,7 @@
             "manual": "Manual review",
             "pending": "Scoring pending",
             "failed": "Scoring unavailable",
+            "inputTooLarge": "This profile holds more evidence than one scoring request can carry, even after its oldest records were left out, so it was not sent for scoring.",
             "work": "Generation {generation, number} · {status}"
           },
           "receptivity": {
@@ -1223,9 +1224,23 @@
           },
           "summary": {
             "title": "Run quality summary",
-            "poolSize": "Provider pool size",
+            "aggregatePoolSize": "Route pools combined",
+            "aggregatePoolSizeValue": "{count, number} matching profiles across {routes, plural, one {# route} other {# routes}}",
+            "aggregatePoolSizeNote": "The combined figure adds each route's own pool. One profile can match more than one route, so it is not a count of distinct profiles.",
             "poolSizeValue": "{count, number} matching profiles",
             "poolSizeUnavailable": "Unavailable",
+            "routePools": "Pool by route",
+            "routePoolLabel": "Route {ordinal, number} · {kind} · {intent}",
+            "routePoolWholeStrategy": "Whole Strategy",
+            "routePoolUnavailable": "Pool not reported",
+            "routePoolEstimate": "Estimated when the Run was requested: {count, number}",
+            "routePoolUpperBound": "Person template before the company cohort: at most {count, number} (an upper bound)",
+            "routePoolsNone": "No route pool is recorded for this Run.",
+            "routeKinds": {
+              "company_cohort": "Company cohort",
+              "filtered": "Filtered",
+              "ranked": "Ranked"
+            },
             "evidenceCoverage": "Median evidence coverage",
             "evidenceCoverageUnavailable": "No scored candidates yet",
             "percentValue": "{percent, number, percent}",
@@ -1620,7 +1635,7 @@
               "within_range": "Pool at generation: about {count, number} people, inside the 50 to 50,000 target.",
               "too_broad": "Pool at generation: about {count, number} people, above the 50,000 target. A run reads only the first profiles of a pool this broad.",
               "too_narrow": "Pool at generation: about {count, number} people, below the 50 target.",
-              "cohortUpperBound": "Pool at generation: at most about {count, number} people. This counts the route before a run narrows it to the matching companies.",
+              "cohortUpperBound": "Pool at generation: at most {count, number} people, the person template before the company cohort (an upper bound).",
               "unmeasured": "Pool not measured: generation saved this version before this route could be counted.",
               "unmeasuredTitle": "{count, plural, one {# route pool wasn’t measured} other {# route pools weren’t measured}}",
               "unmeasuredDescription": "Generation ran out of time to count every route before saving this version, so it wasn’t checked against the 50 to 50,000 target. Estimate the pool size before requesting a run."

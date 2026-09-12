@@ -776,8 +776,8 @@ constant, and `app.candidate_signal_evaluations` stores one immutable evaluation
 per result and policy. When employer facts were not requested, their four
 signals stay unknown. The results page reads Fit, Receptivity or Quadrant order,
 shows signal chips, a Fit × Receptivity quadrant badge, the needs-enriched-
-evidence badge and a Run summary with pool size and median coverage; nothing on
-it mutates. Signals contact no provider. The open-to-work and
+evidence badge and a Run summary with each route's own pool, a labelled
+combined figure and median coverage; nothing on it mutates. Signals contact no provider. The open-to-work and
 recently-changed-jobs retrieval probe (fenced `signal_probe` Searches of at
 most 100 accepted identities per flag) runs only behind workflows-only
 `A5_SIGNAL_PROBE_ENABLED=1` plus the Crust key; bounded canaries (0.45 credits)
@@ -801,6 +801,19 @@ page. `A5_PERSON_ENRICH_ENABLED` and `A5_GITHUB_ENRICH_ENABLED` are
 workflows-only, exact-`1` and default-off; scorer prompt v5 and cost policy v5
 are seeded inactive. Bounded canaries on 2026-09-12 (5.12 credits) verified the
 Person Enrich shape and prices.
+
+PRO-185 keeps every scoring input inside its reviewed bounds. The evaluation
+input omits whole least-relevant records until it fits the 300-field input
+contract, then trims values to the bytes the pinned prompt and manifest leave;
+an input that still cannot fit ends as `input_too_large` (before a claim, or as
+an undispatched settled attempt) instead of `provider_not_configured`, and the
+results page says so. The results summary lists each retrieval route's own pool
+beside a combined figure that is only a sum of reported route pools. A bounded
+canary (0.18 credits) showed Crust `metadata.updated_at` is the provider's
+refresh time, so signal policy `candidate-signals-2026-09-12-v2` is active and
+gives `profile_updated_within_30d` no weight. New Runs pin criterion evidence
+classifier v3, which resolves structured company-status, tenure and job-function
+phrasings that v2 filed as prose.
 
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains
