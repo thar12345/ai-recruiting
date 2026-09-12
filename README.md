@@ -622,7 +622,12 @@ immutable. These manual calls did not activate prompts, persist product data or
 run through a hosted workflow. The live Role Sourcing page loads that persisted
 workspace through an active-Member-pair-checked read and submits exact generation
 or eligible retry
-commands without accepting a prompt. It distinguishes queued, processing,
+commands without accepting a prompt. When a newer generation prompt is active
+than the one behind the current Strategy's nearest generated version, or its
+Filters contract is older than the V3 execution contract that prompt targets,
+the same request is accepted for an exact-current Strategy and the page offers
+Regenerate with the latest Strategy prompt behind a confirmation; the result is
+a new unapproved version and earlier versions stay in history. It distinguishes queued, processing,
 retrying, unreviewed, stale, legacy, inactive, failed, dead-lettered, and
 transport-unavailable states and shows stored version, Brain, prompt, model,
 usage, and grounding-reference provenance without invented names. Its

@@ -108,6 +108,7 @@ export {
   strategyGroundingSchemaVersion,
   strategyProposalSchemaVersion,
   strategyReadinessFailureReasons,
+  strategyRegenerationReasons,
   strategySetFields,
   strategyTextFields,
   strategyWorkspaceStates,
@@ -171,6 +172,7 @@ export {
   type StrategyValidationResult,
   type StrategyVersionReadinessFacts,
   type StrategyWorkspaceInput,
+  type StrategyRegenerationReason,
   type StrategyWorkspaceState,
 } from "./strategy.ts";
 export {

@@ -707,7 +707,20 @@ A4 exception. An active Member loads
 the exact persisted Strategy workspace, can queue generation from the exact
 approved/current Brain pair, and can retry only the exact eligible terminal job;
 the actions carry no prompt control and wake the already-persisted A4 outbox
-best-effort after commit. The page renders supported content, provenance,
+best-effort after commit. An exact-current Strategy is also regenerable when
+the active `strategy_generation` prompt differs from the prompt of its nearest
+`brain_generation` ancestor (so direct edits, confirmed agent, expansion and
+feedback changes and compatibility reviews inherit their generated ancestor's
+prompt, and a lineage with no generated ancestor counts as superseded), or when
+its Filters pair is older than the V3 execution contract the active prompt
+targets. `private.strategy_version_regeneration_reason` is the one rule behind
+both `private.request_strategy_generation`, which still refuses
+`strategy_current` otherwise and keeps every other refusal, and the workspace
+read's `regenerationReason`. The page then keeps the current state and approval,
+explains the reason, and offers Regenerate with the latest Strategy prompt
+behind a confirmation that the result is a new unapproved version, relocks the
+approval gate once saved and keeps earlier versions, including human edits, in
+history; it uses the same idempotent, audited, IDs-only request. The page renders supported content, provenance,
 generation, stale, legacy, inactive, and controlled failure states without
 inventing friendly identities. An active Member can directly edit one Filters or
 Criteria block with a normalized reason; the bounded hard-exclusion bundle is the

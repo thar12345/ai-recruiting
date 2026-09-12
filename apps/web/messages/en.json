@@ -1308,6 +1308,23 @@
             "retrying": "Retrying…",
             "reload": "Reload Strategy"
           },
+          "latestPrompt": {
+            "promptSupersededTitle": "A newer Strategy prompt is active",
+            "promptSupersededDescription": "This Strategy was generated with an earlier Strategy prompt. It stays as it is unless you choose to regenerate it.",
+            "contractSupersededTitle": "This Strategy uses an older Filters format",
+            "contractSupersededDescription": "New sourcing runs need the Filters format the latest Strategy prompt generates. This Strategy stays as it is unless you choose to regenerate it.",
+            "action": "Regenerate with the latest Strategy prompt",
+            "dialog": {
+              "title": "Regenerate with the latest Strategy prompt?",
+              "description": "A new Strategy is generated from the approved Role Brain and current Company Brain using the latest Strategy prompt.",
+              "newVersion": "The result is saved as a new, unapproved Strategy version.",
+              "relock": "Once it is saved, the Strategy approval gate locks again until that version is reviewed and approved.",
+              "history": "Earlier versions, including human edits, stay in version history.",
+              "cancel": "Cancel",
+              "confirm": "Regenerate Strategy",
+              "close": "Close"
+            }
+          },
           "states": {
             "notStarted": {
               "label": "Not started",
@@ -1671,7 +1688,7 @@
               "retryRequired": "Retry the exact failed generation before requesting new work.",
               "roleBrainNotApproved": "Approve the exact current Role Brain before generating a Strategy.",
               "stale": "The Strategy or one of its Brain inputs changed. Reload before trying again.",
-              "strategyCurrent": "The current Strategy already matches the approved Brain inputs.",
+              "strategyCurrent": "The current Strategy already comes from the latest Strategy prompt and the approved Brain inputs.",
               "strategyRootMissing": "The Strategy workspace could not be initialized. Contact support.",
               "unavailable": "Strategy generation could not be queued. Reload and try again."
             }
