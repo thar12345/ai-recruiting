@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import {
   buildStrategyCrustdataSearchRequest,
   compileStrategyCrustdataFilters,
+  compileStrategyCrustdataRoutes,
   normalizeProfessionalSearchReceiptRows,
   type ProfessionalSearchPort,
 } from "@provena/application";
@@ -12,6 +13,8 @@ import {
   sourcingProfessionalProfileSnapshotV2Schema,
   sourcingProfessionalSearchProjectionV1,
   sourcingProfessionalSearchProjectionV2,
+  strategyCrustdataGoldenVectorsV3,
+  strategyCrustdataMappingContractIdV3,
   type SourcingProfessionalProfileSnapshot,
   type SourcingProfessionalProfileSnapshotV2,
 } from "@provena/contracts";
@@ -723,5 +726,391 @@ export async function executeA5SearchProjectionV2Canary(
     })),
     normalizedAvailability: inspectA5ProjectionV2Snapshots(snapshots),
     sourcePiiReachesScorer: false,
+  } as const;
+}
+
+/**
+ * A5-23 ranked-route shape canary. One journaled packet: the free account
+ * inventory, then at most five bounded Search samples (seven rows, 210
+ * milli-credits) that settle how the account treats a hybrid `search.query`
+ * inside an exact filter pool before the product request contract is frozen.
+ */
+export type A5RankedSearchCanaryCase = "ranked_route_shape";
+
+const rankedAsOfDateUtc = "2026-09-12";
+const rankedReserveCredits = 200;
+const rankedCumulativeMilliCreditCeiling = 1_000;
+const rankedSyntheticQuery =
+  "Senior Software Engineer building backend distributed systems in New York";
+/** A syntactically valid profile address that names nobody. */
+const rankedSyntheticExclusion =
+  "https://www.linkedin.com/in/provena-synthetic-exclusion";
+
+async function rankedCanaryRouteFilter() {
+  const vector = strategyCrustdataGoldenVectorsV3.find(
+    (candidate) => candidate.id === "nyc_senior_ic",
+  );
+  if (!vector) throw new Error("A reviewed canary vector is missing.");
+  const filters = {
+    ...vector.input.filters,
+    routes: [
+      {
+        childId: "senior_engineer",
+        intent: "Core NYC ICs",
+        kind: "filtered",
+        share: 60,
+        sort: "profile_updated",
+      },
+      {
+        childId: "staff_title",
+        intent: "Staff engineers",
+        kind: "filtered",
+        share: 40,
+        sort: "profile_updated",
+      },
+    ],
+  };
+  const compiled = await compileStrategyCrustdataFilters({
+    asOfDateUtc: rankedAsOfDateUtc,
+    filters: filters as Parameters<
+      typeof compileStrategyCrustdataFilters
+    >[0]["filters"],
+    mappingContractId: strategyCrustdataMappingContractIdV3,
+  });
+  if (!compiled.ok)
+    throw new Error("The reviewed canary Strategy did not compile.");
+  const routes = await compileStrategyCrustdataRoutes({
+    compiled: compiled.value,
+    filters: filters as Parameters<
+      typeof compileStrategyCrustdataRoutes
+    >[0]["filters"],
+  });
+  if (!routes.ok)
+    throw new Error("The reviewed canary routes did not compile.");
+  return routes.value[0]!.wireFilter;
+}
+
+export async function a5RankedSearchCanaryPlan() {
+  const filters = await rankedCanaryRouteFilter();
+  const ranked = {
+    fields: [...sourcingProfessionalSearchProjectionV2, "fit"],
+    filters,
+    limit: 3,
+    mode: "exact",
+    search: { mode: "hybrid", query: rankedSyntheticQuery },
+  };
+  const samples = [
+    { id: "ranked_hybrid_exact_fit_field", body: ranked },
+    {
+      id: "ranked_without_fit_field",
+      body: {
+        ...ranked,
+        fields: [...sourcingProfessionalSearchProjectionV2],
+        limit: 1,
+      },
+    },
+    {
+      id: "ranked_with_exclusions",
+      body: {
+        ...ranked,
+        limit: 1,
+        post_processing: { exclude_profiles: [rankedSyntheticExclusion] },
+      },
+    },
+    {
+      id: "ranked_with_sorts",
+      body: {
+        ...ranked,
+        limit: 1,
+        sorts: [
+          { field: "metadata.updated_at", order: "desc" },
+          { field: "crustdata_person_id", order: "asc" },
+        ],
+      },
+    },
+    {
+      id: "filter_only_total_count",
+      body: {
+        fields: ["crustdata_person_id"],
+        filters,
+        limit: 1,
+        sorts: [{ field: "crustdata_person_id", order: "asc" }],
+      },
+    },
+  ] as const;
+  const packet = {
+    apiVersion: "2025-11-01",
+    asOfDateUtc: rankedAsOfDateUtc,
+    samples,
+  } as const;
+  return Object.freeze({
+    ...packet,
+    caseId: "ranked_route_shape" as const,
+    accountInventoryCalls: 1,
+    cumulativeMilliCreditCeiling: rankedCumulativeMilliCreditCeiling,
+    estimatedMaximumMilliCredits: samples.reduce(
+      (total, sample) => total + sample.body.limit * 30,
+      0,
+    ),
+    maximumReturnedProfiles: samples.reduce(
+      (total, sample) => total + sample.body.limit,
+      0,
+    ),
+    requestChecksum: createHash("sha256")
+      .update(canonicalStrategyJson(packet))
+      .digest("hex"),
+    reserveCredits: rankedReserveCredits,
+  });
+}
+
+export type A5RankedSearchCanaryDependencies = Readonly<{
+  now: () => number;
+  sleep: (milliseconds: number) => Promise<void>;
+  /** Must durably commit an exclusive, non-reusable attempt before returning. */
+  claim: (
+    input: Readonly<{
+      caseId: string;
+      requestChecksum: string;
+      sourceSha: string;
+    }>,
+  ) => Promise<boolean>;
+  /** Free account read; remaining credits or null when unknown. */
+  readCredits: () => Promise<number | null>;
+  /** Free fixed-origin GET of the account endpoint inventory. */
+  readAccountEndpoints: () => Promise<
+    Readonly<{ status: number; json: unknown }>
+  >;
+  /** Fixed-origin Search POST; the command layer adds the credential. */
+  post: (
+    body: unknown,
+  ) => Promise<
+    Readonly<{ status: number; creditsMilli: number | null; json: unknown }>
+  >;
+}>;
+
+function isRankedRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const providerKeyPattern = /^[a-z][a-z0-9_]{0,63}$/u;
+
+/**
+ * Closed-token account evidence: search endpoint paths and statuses, rate
+ * limits and only the field names that concern ranked retrieval.
+ */
+export function inspectA5RankedAccountEndpoints(json: unknown) {
+  if (!isRankedRecord(json) || !Array.isArray(json.endpoints))
+    return Object.freeze({ readable: false as const });
+  const relevant = (field: unknown): field is string =>
+    typeof field === "string" &&
+    /^[a-zA-Z0-9_.]{1,256}$/u.test(field) &&
+    /(?:^|\.|_)(?:fit|search|semantic|hybrid|query|mode|lexical)(?:$|\.|_)/u.test(
+      field,
+    );
+  const endpoints = json.endpoints.flatMap((endpoint) => {
+    if (!isRankedRecord(endpoint) || typeof endpoint.path !== "string")
+      return [];
+    if (!/^\/[a-z0-9_/-]{1,120}$/u.test(endpoint.path)) return [];
+    if (!endpoint.path.includes("search")) return [];
+    const fields = isRankedRecord(endpoint.fields) ? endpoint.fields : {};
+    const enabled: unknown[] = Array.isArray(fields.enabled)
+      ? fields.enabled
+      : [];
+    const disabled: unknown[] = Array.isArray(fields.disabled)
+      ? fields.disabled
+      : [];
+    return [
+      Object.freeze({
+        path: endpoint.path,
+        status:
+          endpoint.status === "enabled" || endpoint.status === "disabled"
+            ? endpoint.status
+            : "other",
+        effectiveRateLimitRpm:
+          typeof endpoint.effective_rate_limit_rpm === "number"
+            ? endpoint.effective_rate_limit_rpm
+            : null,
+        rowKeys: Object.keys(endpoint)
+          .filter((key) => providerKeyPattern.test(key))
+          .sort(),
+        rankedFieldsEnabled: enabled.filter(relevant).sort(),
+        rankedFieldsDisabled: disabled.filter(relevant).sort(),
+      }),
+    ];
+  });
+  return Object.freeze({
+    readable: true as const,
+    apiVersion: typeof json.api_version === "string" ? json.api_version : null,
+    tokenLimitRpm:
+      typeof json.token_limit_rpm === "number" ? json.token_limit_rpm : null,
+    topLevelKeys: Object.keys(json)
+      .filter((key) => providerKeyPattern.test(key))
+      .sort(),
+    endpoints: Object.freeze(endpoints),
+  });
+}
+
+function rankedRows(json: unknown): readonly unknown[] {
+  return isRankedRecord(json) && Array.isArray(json.profiles)
+    ? json.profiles
+    : [];
+}
+
+/** Fit tokens and profile key names only; no provider value leaves. */
+export function inspectA5RankedRows(returned: readonly unknown[]) {
+  const fit: Record<string, number> = {};
+  const keys = new Set<string>();
+  for (const row of returned) {
+    if (!isRankedRecord(row)) continue;
+    for (const key of Object.keys(row))
+      if (providerKeyPattern.test(key)) keys.add(key);
+    const value = Object.hasOwn(row, "fit") ? row.fit : undefined;
+    const token =
+      value === undefined
+        ? "absent"
+        : value === null
+          ? "null"
+          : value === "strong" || value === "possible" || value === "weak"
+            ? value
+            : "other";
+    fit[token] = (fit[token] ?? 0) + 1;
+  }
+  return Object.freeze({
+    fit: Object.freeze(fit),
+    profileKeys: Object.freeze([...keys].sort()),
+  });
+}
+
+function rankedProviderMessage(json: unknown): string | null {
+  const candidates = isRankedRecord(json)
+    ? [json.error, json.message, json.detail, json.errors]
+    : [json];
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate === null) continue;
+    const text =
+      typeof candidate === "string" ? candidate : JSON.stringify(candidate);
+    return text
+      .replace(/https?:\/\/\S+/giu, "<url>")
+      .replace(/\S+@\S+/gu, "<email>")
+      .slice(0, 300);
+  }
+  return null;
+}
+
+/**
+ * A manual canary is not business Run intent. Output is an aggregate
+ * allowlist: no person identifier, profile value, request id or credential.
+ */
+export async function executeA5RankedSearchCanary(
+  command: Readonly<{
+    authorizedRequestChecksum: string;
+    expectedSourceSha: string;
+    sourceSha: string;
+  }>,
+  dependencies: A5RankedSearchCanaryDependencies,
+) {
+  const plan = await a5RankedSearchCanaryPlan();
+  const base = {
+    schemaVersion: 1,
+    observedAt: new Date(dependencies.now()).toISOString(),
+    caseId: plan.caseId,
+    sourceSha: command.sourceSha,
+    requestChecksum: plan.requestChecksum,
+    apiVersion: plan.apiVersion,
+  } as const;
+  if (
+    !/^[0-9a-f]{40}$/u.test(command.sourceSha) ||
+    command.expectedSourceSha !== command.sourceSha ||
+    command.authorizedRequestChecksum !== plan.requestChecksum
+  )
+    return { ...base, outcome: "authorization_mismatch", calls: [] } as const;
+  if (
+    !(await dependencies.claim({
+      caseId: plan.caseId,
+      requestChecksum: plan.requestChecksum,
+      sourceSha: command.sourceSha,
+    }))
+  )
+    return { ...base, outcome: "attempt_already_retained", calls: [] } as const;
+
+  const calls: Record<string, unknown>[] = [];
+  let spentMilli = 0;
+  let stopped: string | null = null;
+  const accountCreditsBefore = await dependencies.readCredits();
+  if (
+    accountCreditsBefore === null ||
+    accountCreditsBefore < plan.reserveCredits
+  )
+    stopped = "reserve_protected";
+
+  const inventory = await dependencies.readAccountEndpoints();
+  const account =
+    inventory.status === 200
+      ? inspectA5RankedAccountEndpoints(inventory.json)
+      : Object.freeze({
+          readable: false as const,
+          httpStatus: inventory.status,
+        });
+
+  for (const sample of plan.samples) {
+    if (stopped !== null) break;
+    await dependencies.sleep(2_100);
+    const result = await dependencies.post(sample.body);
+    const returned = rankedRows(result.json);
+    const envelope = isRankedRecord(result.json) ? result.json : {};
+    const rowsInspection = inspectA5RankedRows(returned);
+    let normalization: Record<string, unknown> | null = null;
+    if (result.status === 200 && sample.body.fields.length > 1) {
+      const normalized = await normalizeProfessionalSearchReceiptRows(
+        returned,
+        { observedAt: base.observedAt, profileSchemaVersion: 2 },
+      );
+      normalization = {
+        accepted: normalized.accepted.length,
+        quarantined: normalized.quarantined.map((item) => item.reason),
+      };
+    }
+    calls.push({
+      id: sample.id,
+      httpStatus: result.status,
+      creditsMilli: result.creditsMilli,
+      totalCount:
+        typeof envelope.total_count === "number" ? envelope.total_count : null,
+      totalCountRelation:
+        envelope.total_count_relation === "eq" ||
+        envelope.total_count_relation === "gte"
+          ? envelope.total_count_relation
+          : envelope.total_count_relation === undefined
+            ? "absent"
+            : "other",
+      nextCursorPresent:
+        typeof envelope.next_cursor === "string" &&
+        envelope.next_cursor.length > 0,
+      envelopeKeys: Object.keys(envelope)
+        .filter((key) => providerKeyPattern.test(key))
+        .sort(),
+      returnedRows: returned.length,
+      fit: rowsInspection.fit,
+      profileKeys: rowsInspection.profileKeys,
+      normalization,
+      error: result.status >= 400 ? rankedProviderMessage(result.json) : null,
+    });
+    if (typeof result.creditsMilli === "number")
+      spentMilli += result.creditsMilli;
+    if (result.status === 401 || result.status === 403)
+      stopped = "unauthorized";
+    if (spentMilli >= plan.cumulativeMilliCreditCeiling)
+      stopped = "budget_ceiling";
+  }
+
+  const accountCreditsAfter = await dependencies.readCredits();
+  return {
+    ...base,
+    outcome: stopped ?? "operator_review_required",
+    reportedMilliCredits: spentMilli,
+    accountCreditsBefore,
+    accountCreditsAfter,
+    account,
+    calls,
   } as const;
 }
