@@ -75,7 +75,7 @@
     },
     {
       "name": "app.candidate_signal_policies",
-      "disposition": "exported"
+      "disposition": "migration-recreated"
     },
     {
       "name": "app.candidate_state_events",

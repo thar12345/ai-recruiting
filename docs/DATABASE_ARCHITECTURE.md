@@ -2199,8 +2199,9 @@ signal.
 
 ### Receptivity signals (A5-18)
 
-Revision `20260911172000` adds two default-deny, backup-exported tables.
-`app.candidate_signal_policies` holds immutable, checksummed signal policies:
+Revision `20260911172000` adds two default-deny tables.
+`app.candidate_signal_policies` is migration-recreated for backup, like the
+other seeded policy tables, and holds immutable, checksummed signal policies:
 the content (`baselineScore`, `scoreMinimum`/`scoreMaximum`, eighteen integer
 `weights`, integer `thresholds` and the `quadrant` floor) is validated by a
 closed check, `policy_checksum` must equal the SHA-256 of its canonical JSON

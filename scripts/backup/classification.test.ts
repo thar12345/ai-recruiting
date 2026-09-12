@@ -48,6 +48,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.candidate_signal_policies",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.enrichment_policy",
     },
     {
@@ -75,7 +79,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 159);
+  assert.equal(exported.length, 158);
   for (const name of [
     "app.candidate_import_jobs",
     "app.candidate_import_lookup_receipts",
@@ -127,7 +131,6 @@ test("loads the checked production classification", () => {
     "app.employer_fact_requests",
     "app.employer_facts",
     "app.candidate_signal_evaluations",
-    "app.candidate_signal_policies",
   ]) {
     assert.deepEqual(
       exported.find((entry) => entry.name === name),
