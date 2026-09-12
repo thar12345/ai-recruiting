@@ -829,7 +829,15 @@ rows are quarantined independently with bounded, contact-free shape evidence.
 A crash after receipt persistence resumes ingestion without another Search. A
 possibly dispatched or consumed attempt requires the one server-priced,
 active-Member-authorized replacement; transport retries never grant paid-call
-permission.
+permission. Crust pacing is shared with preflights, probes and discovery, so a
+`rate_wait` or `endpoint_busy` admission reserves nothing: the worker sleeps
+outside the sensitive step and re-enters the same admission up to eight
+backed-off times (about eight minutes) before stopping with the closed code;
+employer facts, signal probes and Strategy pool refinement back off their waits
+the same way. Execution compares a Run's pinned capability context with the
+current one apart from the observation times and remaining credits a scheduled
+refresh replaces, and requires that current observation and Search proof to be
+valid, so a refresh during a wait or between routes no longer stops a Run.
 
 Once receipt ingestion completes, that same worker advances only the durable
 profile references through safety surfacing in chunks of at most fifty. Global
@@ -1375,6 +1383,11 @@ makes no provider call. Contact Enrichment also uses the separate account-discov
 factory in `apps/workflows/src/lib/contact-enrichment.ts`. The parent and existing
 reconciler share a persisted thirty-second lease, fifteen-minute minimum cadence
 and stable request identity before calling its bounded permissions/credits port.
+Account proofs live forty-five minutes, so one late scheduled refresh leaves no
+stale gap: a proof younger than the spacing is current, an older one answers
+only until spacing allows a refresh and stays consumable while that refresh is
+leased, and a proof is still cleared by a settled failure, billing stop,
+revocation or an expired unsettled lease.
 The optional workflows-only `CRUSTDATA_API_KEY` selects that port; absence records
 disconnected configuration without a network request. Endpoint access and both
 personal-email and per-address status grants must be explicit. Partial evidence

@@ -68,13 +68,18 @@ Observed while running at revision `40ebc454`. The status against `main` at `a5a
    proof expires 15 minutes after observation. A tick a second early logs `waiting`, so
    the proof is stale for about half of each 30-minute cycle and Run requests fail as
    `account_stale`. Fix: let the proof outlive the cadence, or refresh before expiry.
+   **Fixed by PRO-180:** proofs live forty-five minutes, are refreshed ahead of expiry once
+   spacing allows, and stay consumable while a refresh is leased.
 3. **A Run that hits `rate_wait` is stranded. Still present on `a5a3e566`.** A request made within the 60-second token
    cooldown left by indexed-value checks reached admission during that cooldown.
    `execute-sourcing-run-v1` returned `rate_wait` as a completed result, with no sleep or
    retry. Registration binds the job to the first Inngest run, so a rerun is `stale`, and
    `recover-a5-sourcing-v1` only resumes persisted receipts. The Run stays `queued` until a
    Member cancels it. Fix: sleep and re-enter admission on `rate_wait`, or let recovery
-   re-drive never-claimed queued Runs.
+   re-drive never-claimed queued Runs. **Fixed by PRO-180:** the worker sleeps outside the
+   sensitive step and re-enters admission up to eight backed-off times, and a scheduled
+   proof refresh during that wait no longer invalidates the Run's pinned capability. A Run
+   stranded before the fix still needs a Member to cancel it.
 4. **Scoring rejects `hard_exclude` criteria. Still present on `a5a3e566`**, where the A5-22
    route prompts also emit linked hard exclusions. `private.load_sourcing_candidate_evaluation_input`
    returns the Strategy's `hard_exclude` criterion, which has no magnitude. The mapper in

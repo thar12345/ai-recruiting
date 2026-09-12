@@ -522,6 +522,102 @@ describe("sourcing Run executor", () => {
     );
   });
 
+  it("sleeps through shared Crust pacing and re-enters the same admission", async () => {
+    let settled = false;
+    const executionStore = store({
+      settleSourcingSearchAttempt: vi.fn(async () => {
+        settled = true;
+        return {
+          acceptedCount: 120,
+          outcome: "receipt_stored" as const,
+          quarantinedCount: 0,
+        };
+      }),
+      // Nothing is reserved during a wait, so no receipt exists until the
+      // admitted call settles.
+      loadSourcingSearchReceipt: vi.fn(async () =>
+        settled
+          ? {
+              ingestedCount: 0,
+              nextOrdinal: 0,
+              outcome: "ready" as const,
+              quarantinedCount: 0,
+              returnedCount: 120,
+            }
+          : { outcome: "pending" as const },
+      ),
+    });
+    vi.mocked(executionStore.reserveSourcingSearchAttempt)
+      .mockResolvedValueOnce({ outcome: "rate_wait" })
+      .mockResolvedValueOnce({ outcome: "endpoint_busy" });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+      steps: [0, 1].map((wait) => ({
+        handler: () => undefined,
+        id: `wait-for-sourcing-search-pacing-0-${wait}`,
+      })),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      ingestedCount: 119,
+      outcome: "completed",
+    });
+    expect(executionStore.reserveSourcingSearchAttempt).toHaveBeenCalledTimes(
+      3,
+    );
+    expect(professionalSearch.search).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(result.ctx.step.sleep).mock.calls).toEqual([
+      ["wait-for-sourcing-search-pacing-0-0", "5s"],
+      ["wait-for-sourcing-search-pacing-0-1", "5s"],
+    ]);
+    expect(
+      vi.mocked(result.ctx.step.run).mock.calls.map(([id]) => String(id)),
+    ).toEqual(
+      expect.arrayContaining([
+        "execute-fenced-sourcing-search-0",
+        "execute-fenced-sourcing-search-0-paced-0",
+        "execute-fenced-sourcing-search-0-paced-1",
+      ]),
+    );
+  });
+
+  it("stops with the closed rate wait after its bounded pacing waits", async () => {
+    const executionStore = store({
+      reserveSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "rate_wait" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        outcome: "pending" as const,
+      })),
+    });
+    const professionalSearch = provider();
+    const waits = Array.from({ length: 8 }, (_, wait) => wait);
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+      steps: waits.map((wait) => ({
+        handler: () => undefined,
+        id: `wait-for-sourcing-search-pacing-0-${wait}`,
+      })),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "rate_wait",
+      runId: event.data.recordId,
+    });
+    expect(professionalSearch.search).not.toHaveBeenCalled();
+    expect(executionStore.reserveSourcingSearchAttempt).toHaveBeenCalledTimes(
+      9,
+    );
+    expect(
+      vi
+        .mocked(result.ctx.step.sleep)
+        .mock.calls.map(([, duration]) => duration),
+    ).toEqual(["5s", "5s", "15s", "30s", "65s", "125s", "125s", "125s"]);
+  });
+
   it("settles missing production configuration before dispatch and returns a closed code", async () => {
     const executionStore = store({
       settleSourcingSearchAttempt: vi.fn(async ({ result }) => ({

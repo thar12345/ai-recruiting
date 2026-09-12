@@ -28,6 +28,7 @@ import {
   type EmployerFactsRuntime,
 } from "./resolve-employer-facts";
 import { computePersistedCandidateSignals } from "./compute-candidate-signals";
+import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
 import {
   resolvePersistedSourcingSignalProbes,
   type SourcingSignalProbeRuntime,
@@ -136,6 +137,12 @@ export interface ExecuteSourcingRunDependencies {
 const productionDependencies: ExecuteSourcingRunDependencies = Object.freeze({
   now: () => new Date(),
 });
+
+/**
+ * Eight backed-off waits span a little over eight minutes: past a one-minute
+ * provider cooldown and a two-minute endpoint permit lease held by other work.
+ */
+const sourcingSearchPacingWaits = 8;
 
 type ReceiptProgress = Extract<
   LoadSourcingSearchReceiptResult | IngestSourcingSearchReceiptChunkResult,
@@ -474,31 +481,65 @@ export function createExecuteSourcingRun(
         throw new Error("sourcing_surface_chunk_bound_exceeded");
       };
 
+      const executeFencedSearch = (
+        stepId: string,
+        routeCommand: RunCommand & Readonly<{ routeOrdinal: number }>,
+      ) =>
+        step.run(stepId, async () => {
+          try {
+            const result = await executeSourcingSearch(
+              { provider, store },
+              routeCommand,
+              dependencies,
+            );
+            if (result.outcome === "unavailable")
+              throw new Error("sourcing_search_unavailable");
+            return result;
+          } catch {
+            // A retry re-enters durable admission. A calling/unknown
+            // attempt can never be dispatched by that admission again.
+            throw new Error("sourcing_search_execution_failed");
+          }
+        });
+
+      // Crust pacing is shared with preflights, probes and discovery, so a
+      // rate wait or a busy endpoint permit is transient: nothing was
+      // reserved, and the Run sleeps outside the sensitive step before
+      // re-entering the same admission within a bounded number of waits.
+      const executePacedFencedSearch = async (
+        suffix: string,
+        routeCommand: RunCommand & Readonly<{ routeOrdinal: number }>,
+      ) => {
+        let search = await executeFencedSearch(
+          `execute-fenced-sourcing-search-${suffix}`,
+          routeCommand,
+        );
+        for (
+          let wait = 0;
+          wait < sourcingSearchPacingWaits &&
+          (search.outcome === "rate_wait" ||
+            search.outcome === "endpoint_busy");
+          wait += 1
+        ) {
+          await step.sleep(
+            `wait-for-sourcing-search-pacing-${suffix}-${wait}`,
+            `${crustAdmissionWaitSeconds(wait, null)}s`,
+          );
+          search = await executeFencedSearch(
+            `execute-fenced-sourcing-search-${suffix}-paced-${wait}`,
+            routeCommand,
+          );
+        }
+        return search;
+      };
+
       const retrieveRoute = async (
         routeOrdinal: number,
       ): Promise<RouteRetrieval> => {
         const routeCommand = Object.freeze({ ...command, routeOrdinal });
         for (let admissionCycle = 0; admissionCycle < 3; admissionCycle += 1) {
           const suffix = routeStepSuffix(routeOrdinal, admissionCycle);
-          const search = await step.run(
-            `execute-fenced-sourcing-search-${suffix}`,
-            async () => {
-              try {
-                const result = await executeSourcingSearch(
-                  { provider, store },
-                  routeCommand,
-                  dependencies,
-                );
-                if (result.outcome === "unavailable")
-                  throw new Error("sourcing_search_unavailable");
-                return result;
-              } catch {
-                // A retry re-enters durable admission. A calling/unknown
-                // attempt can never be dispatched by that admission again.
-                throw new Error("sourcing_search_execution_failed");
-              }
-            },
-          );
+          const search = await executePacedFencedSearch(suffix, routeCommand);
 
           const receipt = await step.run(
             `load-sourcing-search-receipt-${suffix}`,

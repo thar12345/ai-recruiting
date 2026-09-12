@@ -13,7 +13,7 @@ import type {
   ContactEnrichmentDiscoveryOutcome,
   ContactEnrichmentDiscoveryReceipt,
 } from "./contact-enrichment-discovery.ts";
-import { enrichmentDiscoveryCooldownMs } from "./enrichment-connection.ts";
+import { crustAccountProofLifetimeMs } from "./enrichment-connection.ts";
 import {
   parseEnrichmentDiscoveryBillingEvidence,
   projectEnrichmentDiscoveryObservation,
@@ -577,7 +577,7 @@ function proofInterval(
     enrichmentTimestamp(expiresAt) &&
     Date.parse(expiresAt) > Date.parse(observedAt) &&
     Date.parse(expiresAt) - Date.parse(observedAt) <=
-      enrichmentDiscoveryCooldownMs
+      crustAccountProofLifetimeMs
   );
 }
 
@@ -748,9 +748,7 @@ function fieldAvailable(
 
 function expiresAt(observedAt: string): string | null {
   if (!enrichmentTimestamp(observedAt)) return null;
-  const result = new Date(
-    Date.parse(observedAt) + enrichmentDiscoveryCooldownMs,
-  );
+  const result = new Date(Date.parse(observedAt) + crustAccountProofLifetimeMs);
   return Number.isFinite(result.valueOf()) ? result.toISOString() : null;
 }
 
