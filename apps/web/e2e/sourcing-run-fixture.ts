@@ -1032,6 +1032,21 @@ export async function seedSourcingEnrichmentEvidence(
         [stages.at(-1)!.evaluationId, resultId],
       );
     }
+    // Reconciliation recounts eligible results against the Run's returned
+    // count, so the two seeded results are counted as returned too.
+    await owner.query(
+      "update app.sourcing_runs set returned_count=returned_count+2 where id=$1::uuid",
+      [runId],
+    );
+    // Enrichment is offered only for Runs pinned to a scoring policy that reads
+    // enriched evidence; the capability fixture requests the Run under v1.
+    await owner.query(
+      `update app.sourcing_run_jobs
+       set scoring_cost_policy_id='openai-gpt-5.6-terra-2026-09-11-v4',
+         scoring_policy_version=2
+       where sourcing_run_id=$1::uuid`,
+      [runId],
+    );
     await owner.query("reset role");
     await owner.query("set local session_replication_role=origin");
     await owner.query("commit");
