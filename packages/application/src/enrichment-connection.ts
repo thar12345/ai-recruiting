@@ -13,6 +13,13 @@ import {
 
 export const enrichmentDiscoveryLeaseMs = 30_000;
 export const enrichmentDiscoveryCooldownMs = 15 * 60_000;
+/**
+ * The scheduled probe runs every fifteen minutes and discovery keeps the
+ * fifteen-minute spacing above, so a refresh can land a whole cycle late. A
+ * proof outlives one late or skipped refresh; settled failure, billing stop,
+ * revocation and an expired unsettled lease still clear it before expiry.
+ */
+export const crustAccountProofLifetimeMs = 45 * 60_000;
 
 export const enrichmentConnectionErrorCodes = Object.freeze([
   "provider_not_configured",
@@ -107,7 +114,7 @@ export function parseEnrichmentAdmissionProof(
     tokenLimitRpm: input.tokenLimitRpm,
   });
   const span = Date.parse(input.expiresAt) - Date.parse(input.observedAt);
-  if (access === null || span <= 0 || span > enrichmentDiscoveryCooldownMs)
+  if (access === null || span <= 0 || span > crustAccountProofLifetimeMs)
     return null;
   return Object.freeze({
     schemaVersion: 1,

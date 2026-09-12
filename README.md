@@ -1171,7 +1171,9 @@ ordinals. The existing reconciler consumes independent bounded parent/child
 recovery scans before its Instantly step. Recovery preserves the original outbox
 intent and cannot directly redispatch a possibly paid attempt. Production parent
 discovery shares a thirty-second lease and fifteen-minute minimum cadence with
-the scheduled probe. A stable request identity cannot dispatch again on replay;
+the scheduled probe. Account proofs live forty-five minutes; one older than that
+cadence is refreshed ahead of expiry once the cadence allows, keeping the
+previous proof while the refresh is leased. A stable request identity cannot dispatch again on replay;
 retained safe evidence can retry settlement independently of Instantly. A positive
 discovery charge persists a stop and clears proof. Admission locks the connection
 after the global call gate, so billing/revocation and proof expiry cannot race

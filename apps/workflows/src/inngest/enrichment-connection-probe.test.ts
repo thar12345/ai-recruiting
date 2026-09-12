@@ -16,6 +16,7 @@ const probeToken = "00000000-0000-4000-8000-000000000002";
 const correlationId = "00000000-0000-4000-8000-000000000003";
 const at = "2026-09-07T12:00:00.000Z";
 const later = "2026-09-07T12:15:00.000Z";
+const proofExpiresAt = "2026-09-07T12:45:00.000Z";
 const lease = {
   connectionId,
   probeToken,
@@ -175,10 +176,10 @@ describe("shared Crust probe coordinator", () => {
         probeToken,
         correlationId,
         observation: {
-          searchAdmissionProof: { observedAt: at, expiresAt: later },
-          profileAdmissionProof: { observedAt: at, expiresAt: later },
+          searchAdmissionProof: { observedAt: at, expiresAt: proofExpiresAt },
+          profileAdmissionProof: { observedAt: at, expiresAt: proofExpiresAt },
           contactObservation: {
-            admissionProof: { observedAt: at, expiresAt: later },
+            admissionProof: { observedAt: at, expiresAt: proofExpiresAt },
           },
         },
       },
@@ -319,7 +320,7 @@ describe("shared Crust probe coordinator", () => {
   it("even a memoized recorded result cannot advertise an expired proof as current", async () => {
     const f = fixture();
     await f.run();
-    f.dependencies.now.mockReturnValue(new Date(later));
+    f.dependencies.now.mockReturnValue(new Date(proofExpiresAt));
     expect(await f.run()).toEqual({ outcome: "stale" });
     expect(f.discovery.discover).toHaveBeenCalledTimes(1);
   });
