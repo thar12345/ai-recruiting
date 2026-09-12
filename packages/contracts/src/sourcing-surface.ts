@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  candidateQuadrantSchema,
+  candidateResultSignalsSchema,
+  candidateResultsSortSchema,
+  sourcingRunResultsSummarySchema,
+} from "./candidate-signals.ts";
 import { sourcingRunStatusSchema } from "./sourcing-run.ts";
 import { sourcingFieldAvailabilitySchema } from "./sourcing.ts";
 
@@ -367,6 +373,8 @@ export const sourcingRunResultEvaluationSchema = z.discriminatedUnion(
         evidenceCoverage: sourcingReadDecimalSchema,
         hasLimitedEvidence: z.boolean(),
         manualReviewRequired: z.boolean(),
+        /** Policy v2 only; null for policy v1 evaluations. */
+        needsEnrichedEvidence: z.boolean().nullable(),
         outcome: z.literal("available"),
         rankingReason: canonicalText(1_000),
         rankingReasonEvidence: z
@@ -418,8 +426,10 @@ export const sourcingRunResultsCandidateSchema = z
     profile: sourcingRunResultProfileSchema,
     profileSnapshotId: z.uuid(),
     providerRank: z.number().int().positive().max(500).nullable(),
+    quadrant: candidateQuadrantSchema,
     recentContact: sourcingSurfaceRecentContactSchema.nullable(),
     reviewDisposition: sourcingSurfaceReviewDispositionSchema,
+    signals: candidateResultSignalsSchema.nullable(),
   })
   .strict()
   .superRefine((result, context) => {
@@ -429,6 +439,23 @@ export const sourcingRunResultsCandidateSchema = z
         code: "custom",
         message: "Eligibility must agree with the Candidacy identity.",
         path: ["eligibility"],
+      });
+    }
+    if (result.signals !== null && !eligible) {
+      context.addIssue({
+        code: "custom",
+        message: "Only eligible results carry receptivity signals.",
+        path: ["signals"],
+      });
+    }
+    if (
+      result.quadrant !== "unscored" &&
+      (result.signals === null || result.evaluation.outcome !== "available")
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "A quadrant requires both a fit evaluation and signals.",
+        path: ["quadrant"],
       });
     }
     if (eligible !== (result.exclusionReason === null)) {
@@ -547,6 +574,8 @@ export const sourcingRunResultsPageSchema = z
       })
       .strict(),
     schemaVersion: z.literal(1),
+    sort: candidateResultsSortSchema,
+    summary: sourcingRunResultsSummarySchema,
   })
   .strict()
   .superRefine((page, context) => {
@@ -579,6 +608,7 @@ export const loadSourcingRunResultsPageRequestSchema = z
     page: z.number().int().positive().max(1_000_000),
     roleId: z.uuid(),
     runId: z.uuid().nullable(),
+    sort: candidateResultsSortSchema,
   })
   .strict();
 

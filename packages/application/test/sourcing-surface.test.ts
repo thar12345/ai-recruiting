@@ -129,9 +129,31 @@ describe("Sourcing surface application", () => {
         page: 0,
         roleId: id("10"),
         runId: null,
+        sort: "fit",
+      }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    await expect(
+      loadSourcingRunResultsPage(store, {
+        ...actor,
+        page: 1,
+        roleId: id("10"),
+        runId: null,
+        sort: "random" as never,
       }),
     ).resolves.toEqual({ outcome: "invalid_request" });
     expect(store.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+    await expect(
+      loadSourcingRunResultsPage(store, {
+        ...actor,
+        page: 1,
+        roleId: id("10"),
+        runId: null,
+        sort: "quadrant",
+      }),
+    ).resolves.toEqual({ outcome: "no_runs", schemaVersion: 1 });
+    expect(store.loadSourcingRunResultsPage).toHaveBeenCalledWith(
+      expect.objectContaining({ sort: "quadrant" }),
+    );
   });
 
   it("loads an exact protected snapshot", async () => {

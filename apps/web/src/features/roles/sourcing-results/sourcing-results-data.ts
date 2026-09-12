@@ -12,7 +12,10 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 
-import type { SourcingResultsSlotState } from "@/features/roles/sourcing-results/sourcing-results-state";
+import type {
+  SourcingResultsSlotState,
+  SourcingResultsSort,
+} from "@/features/roles/sourcing-results/sourcing-results-state";
 import {
   emptySourcingResultsPanel,
   projectSourcingResultsPanel,
@@ -24,6 +27,7 @@ export type SourcingResultsSelection = Readonly<{
   explicit: boolean;
   page: number;
   runId: string | null;
+  sort: SourcingResultsSort;
 }>;
 
 type ResultInputs = Readonly<{
@@ -69,6 +73,7 @@ export async function loadSourcingResultsPanelData(
     explicit: false,
     page: 1,
     runId: null,
+    sort: "fit",
   }),
 ): Promise<SourcingResultsSlotState> {
   const actor = await requireActiveMember();
@@ -92,6 +97,7 @@ export async function loadSourcingResultsPanelData(
       page: selection.page,
       roleId,
       runId: selection.runId,
+      sort: selection.sort,
     });
     const progress =
       page.outcome === "ready"

@@ -263,6 +263,82 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       .click();
     await expect(tierThree).toBeVisible();
 
+    const tierOneCard = resultsPanel
+      .locator("article")
+      .filter({ hasText: evidence.tierOneName });
+    await expect(
+      tierOneCard.getByText(surface.receptivity.flags.between_jobs, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      tierOneCard.getByText(surface.quadrant.labels.strong_fit_likely_to_move, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      resultsPanel
+        .locator('[data-slot="sourcing-results-summary"]')
+        .getByRole("heading", { name: surface.summary.title }),
+    ).toBeVisible();
+    const sortNav = resultsPanel.getByRole("navigation", {
+      name: surface.sort.label,
+    });
+    await expect(
+      sortNav.getByRole("link", {
+        name: surface.sort.options.fit,
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-current", "page");
+    await sortNav
+      .getByRole("link", { name: surface.sort.options.quadrant, exact: true })
+      .click();
+    await expect(page).toHaveURL(/[?&]resultsSort=quadrant(?:&|$)/u);
+    await expect(
+      sortNav.getByRole("link", {
+        name: surface.sort.options.quadrant,
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-current", "page");
+    const quadrantSections = resultsPanel.locator(
+      '[data-slot="sourcing-results-quadrant-section"]',
+    );
+    await expect(quadrantSections.first()).toHaveAttribute(
+      "data-quadrant",
+      "strong_fit_likely_to_move",
+    );
+    await expect(
+      quadrantSections.first().getByRole("heading", {
+        exact: true,
+        name: surface.quadrant.sectionHeading
+          .replace("{label}", surface.quadrant.labels.strong_fit_likely_to_move)
+          .replace("{count, number}", "1"),
+      }),
+    ).toBeVisible();
+    await expect(
+      resultsPanel.getByText(evidence.ordinaryTierThreeName),
+    ).toBeVisible();
+    await expect(
+      resultsPanel
+        .locator("article")
+        .filter({ hasText: evidence.limitedName })
+        .getByText(surface.receptivity.needsEnrichedEvidence, { exact: true }),
+    ).toBeVisible();
+    await resultsPanel.screenshot({
+      path: test.info().outputPath("receptivity-quadrant-desktop.png"),
+    });
+    const resultsViewport = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(
+      tierOneCard.getByText(surface.receptivity.flags.between_jobs, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await resultsPanel.screenshot({
+      path: test.info().outputPath("receptivity-quadrant-mobile.png"),
+    });
+    if (resultsViewport) await page.setViewportSize(resultsViewport);
+
     await resultsPanel
       .getByRole("link", { name: surface.review, exact: true })
       .click();

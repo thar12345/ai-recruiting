@@ -1049,6 +1049,23 @@ worker-recomputed classification differs from the pinned row, fails closed as
 `private.classify_strategy_criterion_evidence`. Fix drift with a new classifier
 version, never by editing pinned rows or evaluations.
 
+Migration `20260911170000` (A5-18) adds classifier
+`strategy-criterion-evidence-v2`, mirrored by
+`private.classify_strategy_criterion_evidence_v2`; new Runs pin it and earlier
+Runs keep v1. It files a relocation or remote clause as the `relocation`
+evidence kind, and a positive criterion with that kind may be matched or
+unknown but never missed, in code and in
+`private.sourcing_candidate_evaluation_v2_validation`. Inactive scorer prompt
+`a5080000-0000-4000-8000-000000000004` and cost policy
+`openai-gpt-5.6-terra-2026-09-11-v4` teach the scorer that rule. A v2-pinned
+Run scored under the v3 pair can therefore see a relocation criterion refused
+as `invalid_evidence` when the model returns `missed`; activate the v4 pair
+in place of the v3 pair (retire v3 and activate v4 in one transaction, then
+verify
+`private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v4',2,1,…)`)
+before scoring Runs requested after this migration. Drift on a v2 pin points
+at `private.classify_strategy_criterion_evidence_v2`.
+
 Migrations `20260910202116` and `20260910202602` let feedback review use the exact immutable terminal
 completion of a completed, failed or cancelled Run. Cancellation no longer
 strands a Role behind “awaiting completion.” The active-Member review request
@@ -1215,6 +1232,31 @@ default, so the checked runtime makes no company call and reads no feed.
 9. To stop the weekly feed, clear `A5_COMPANY_EVENTS_FEED_ENABLED`. Feed failures
    (`feed_unavailable`, `feed_timeout`, `feed_response_malformed`,
    `feed_response_oversized`) write nothing, and skipped rows are counted only.
+
+### Receptivity signals safe-state triage
+
+A5-18 computes receptivity signals deterministically inside
+`execute-sourcing-run-v1` and calls no provider for them.
+
+1. An eligible result with no signals is pending, not zero receptivity. Signals
+   run only after scoring fan-out, reconciliation and any gated employer facts
+   and retrieval probe settle; a Run whose workflow stopped earlier shows
+   "signals not computed" until a later execution of the same Run generation
+   resumes the `compute-candidate-signals-{n}` steps.
+2. Inspect `app.candidate_signal_evaluations` only through counts, Run and result
+   IDs, the policy ID, closed flag outcomes, scores and coverage. The table holds
+   no person data; do not join it to profiles in tickets.
+3. Evaluations are immutable per result and policy. Never update or delete one
+   to "refresh" signals after late employer facts or an import; a new policy
+   version is the only path to different weights, thresholds or inputs.
+4. `policy_unavailable` from the input read or settlement means no active
+   policy or a checksum mismatch. Do not edit `app.candidate_signal_policies`;
+   insert a reviewed successor row and move activation in one transaction.
+5. `invalid_input` from settlement is a code defect (score or coverage disagreed
+   with the stored flags and policy); keep the refused chunk's Run for review and
+   fix the domain or SQL mirror, never loosen the check.
+6. A Person suppressed after surfacing is skipped at both read and settlement and
+   remains unscored.
 
 ### Candidate Import safe-state triage
 

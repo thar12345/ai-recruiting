@@ -723,6 +723,33 @@ admission requires the probe-recorded company-endpoint proof
 growth unit and the target account's recorded proof remain activation checks,
 and no feed has been called.
 
+A5-18 adds deterministic receptivity signals. After scoring fan-out,
+reconciliation and any gated employer facts and retrieval probe settle,
+`execute-sourcing-run-v1` computes each eligible, currently unsuppressed
+result's eighteen signals in `packages/domain/src/candidate-signals.ts` from
+dated employment (tenure, vesting windows, between jobs, recently left, title
+stagnation, management drift, shutdown status and founder history), profile
+recency, persisted employer facts, attributed layoff events and filter-only
+retrieval flags, in named `compute-candidate-signals-{n}` steps of at most fifty.
+An input that cannot settle a signal leaves it `unknown`, and coverage is
+reported. The receptivity score is the active immutable policy's baseline plus
+met weights, clamped to 0–100; `app.candidate_signal_policies` seeds
+`candidate-signals-2026-09-11-v1` active with a checksum shared with the domain
+constant, and `app.candidate_signal_evaluations` stores one immutable evaluation
+per result and policy. When employer facts were not requested, their four
+signals stay unknown. The results page reads Fit, Receptivity or Quadrant order,
+shows signal chips, a Fit × Receptivity quadrant badge, the needs-enriched-
+evidence badge and a Run summary with pool size and median coverage; nothing on
+it mutates. Signals contact no provider. The open-to-work and
+recently-changed-jobs retrieval probe (fenced `signal_probe` Searches of at
+most 100 accepted identities per flag) runs only behind workflows-only
+`A5_SIGNAL_PROBE_ENABLED=1` plus the Crust key; bounded canaries (0.45 credits)
+proved both flag filters beside an identity list of up to five with
+identity-only, per-match billing. Criterion evidence classifier v2 gives
+relocation or remote clauses their own `relocation` kind, which may be matched
+or unknown but never missed; scorer prompt v4 and cost policy v4 carry that
+rule and are seeded inactive.
+
 Contacted/In-sequence loads through Sending's protected
 `private.load_role_contact_counts` projection. Each Role's count failure remains
 explicitly unavailable without failing the independently loaded dashboard. Company

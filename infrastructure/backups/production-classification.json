@@ -70,6 +70,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.candidate_signal_evaluations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.candidate_signal_policies",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.candidate_state_events",
       "disposition": "exported"
     },
@@ -547,6 +555,10 @@
     },
     {
       "name": "app.sourcing_search_settlements",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.sourcing_signal_probes",
       "disposition": "exported"
     },
     {

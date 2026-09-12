@@ -44,6 +44,7 @@ import { createExecuteCandidateImport } from "../../../inngest/execute-candidate
 import { createIngestCompanyEvents } from "../../../inngest/ingest-company-events";
 import { createCompanyEventsFeedProvider } from "../../../lib/company-events-feed";
 import { createEmployerFactsProvider } from "../../../lib/employer-facts";
+import { createSourcingSignalProbeProvider } from "../../../lib/sourcing-signal-probe";
 import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
 import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
 import { createGenerateStrategyFeedbackReview } from "../../../inngest/generate-strategy-feedback-review";
@@ -183,6 +184,9 @@ function createHandlers(config: WorkflowsConfig) {
   const employerFacts = createEmployerFactsProvider(config, {
     fetchApi: fetch,
   });
+  const sourcingSignalProbes = createSourcingSignalProbeProvider(config, {
+    fetchApi: fetch,
+  });
   const companyEventsFeed = createCompanyEventsFeedProvider(config, {
     fetchApi: fetch,
   });
@@ -230,6 +234,9 @@ function createHandlers(config: WorkflowsConfig) {
           employerFacts === null
             ? null
             : { provider: employerFacts, store: database },
+          sourcingSignalProbes === null
+            ? null
+            : { provider: sourcingSignalProbes, store: database },
         ),
         createIngestCompanyEvents(client, database, companyEventsFeed),
         createExecuteCandidateImport(client, database, candidateImportLookup),

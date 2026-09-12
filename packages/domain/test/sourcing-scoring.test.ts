@@ -845,6 +845,81 @@ describe("A5 sourcing scoring policy v2", () => {
     });
   });
 
+  it("never lets Search location refute a relocation or remote criterion", () => {
+    const scopes = (outbound: readonly ("location" | "relocation")[]) => [
+      {
+        criterionId: "outbound_motion",
+        evidenceKinds: outbound,
+        resolvableOnThisScope: true,
+      },
+      {
+        criterionId: "early_stage",
+        evidenceKinds: ["prose"] as const,
+        resolvableOnThisScope: false,
+      },
+      {
+        criterionId: "current_ae",
+        evidenceKinds: ["title"] as const,
+        resolvableOnThisScope: true,
+      },
+    ];
+    const build = (outbound: readonly ("location" | "relocation")[]) => {
+      const result = buildSourcingEvaluationInputV2(
+        snapshot({
+          currentEmployment: [
+            employment("current", 0, "Owned a full-cycle territory") as never,
+          ],
+        }),
+        rubricV2({ early: 2, outbound: 3 }),
+        scopes(outbound),
+        overhead,
+        asOf,
+      );
+      if (!result.ok) throw new Error(result.error.code);
+      return result.value.input;
+    };
+    const missedOutbound = (input: SourcingEvaluationInputV2) => {
+      const base = matchedOutboundUnknownEarly(input, {
+        early: 2,
+        outbound: 3,
+      });
+      return {
+        ...base,
+        assessments: base.assessments.map((assessment) =>
+          assessment.criterionId === "outbound_motion"
+            ? {
+                ...assessment,
+                explanation: "The headline places the profile elsewhere.",
+                fulfillment: 0,
+                outcome: "missed" as const,
+              }
+            : assessment,
+        ),
+      };
+    };
+
+    const relocation = build(["location", "relocation"]);
+    expect(
+      evaluateSourcingAssessment(
+        relocation,
+        matchedOutboundUnknownEarly(relocation, { early: 2, outbound: 3 }),
+      ),
+    ).toMatchObject({ ok: true, value: { tier: 1 } });
+    expect(
+      evaluateSourcingAssessment(relocation, missedOutbound(relocation)),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_unresolvable_criterion_resolved" },
+      ok: false,
+    });
+    // A plain location criterion keeps the v1 rule: a complete miss stands.
+    const location = build(["location"]);
+    expect(
+      evaluateSourcingAssessment(location, missedOutbound(location)),
+    ).not.toMatchObject({
+      error: { code: "sourcing_scoring_unresolvable_criterion_resolved" },
+    });
+  });
+
   it("pins exact criterion scopes and derived tenure beside location evidence", () => {
     const input = inputV2({ early: false, outbound: true });
     expect(input.schemaVersion).toBe(2);

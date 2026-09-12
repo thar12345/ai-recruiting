@@ -6,6 +6,7 @@ import {
   crustSearchCapabilityFields,
   projectCrustCapabilityDiscoveryObservation,
 } from "@provena/application";
+import { candidateSignalFlagKeys } from "@provena/contracts/browser";
 import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
 import { sourcingProfessionalProfileFixtures } from "@provena/testkit";
 import { Client } from "pg";
@@ -13,6 +14,12 @@ import { Client } from "pg";
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
 
 const fixtureFailureMessage = "Synthetic sourcing Run fixture failed.";
+
+const unknownSignalFlags = Object.freeze(
+  Object.fromEntries(
+    candidateSignalFlagKeys.map((key) => [key, "unknown" as const]),
+  ),
+);
 
 export type SourcingRunFixtureEvidence = Readonly<{
   executeJobCount: number;
@@ -404,6 +411,8 @@ export async function seedSourcingResultEvidence(
   const tierOneName = "Synthetic Profile Tier One";
   const limitedName = "Synthetic Limited Evidence Profile";
   const ordinaryTierThreeName = "Synthetic Ordinary Tier Three";
+  // Signal rows use the seeded policy's arithmetic: baseline 25 plus met
+  // weights, and known flags over eighteen in basis points rounded half up.
   const specs = [
     {
       limited: false,
@@ -412,6 +421,23 @@ export async function seedSourcingResultEvidence(
       profile: sourcingProfessionalProfileFixtures.strong,
       reason: "Strong persisted outbound evidence.",
       score: "92",
+      signals: {
+        coverageBp: 6111,
+        flags: {
+          between_jobs: "met",
+          big_company_fully_vested: "not_met",
+          employer_status_deleted: "not_met",
+          founder_of_shutdown_company: "not_met",
+          fully_vested: "not_met",
+          management_drift: "not_met",
+          post_cliff_window: "not_met",
+          pre_cliff: "not_met",
+          recently_left: "met",
+          recently_started: "not_met",
+          title_stagnation: "not_met",
+        },
+        score: 65,
+      },
       tier: 1,
     },
     {
@@ -421,6 +447,7 @@ export async function seedSourcingResultEvidence(
       profile: sourcingProfessionalProfileFixtures.thin,
       reason: "Permission-limited evidence requires manual review.",
       score: "41",
+      signals: { coverageBp: 0, flags: {}, score: 25 },
       tier: 3,
     },
     {
@@ -430,6 +457,15 @@ export async function seedSourcingResultEvidence(
       profile: sourcingProfessionalProfileFixtures.weak,
       reason: "Persisted evidence produced an ordinary Tier 3 result.",
       score: "35",
+      signals: {
+        coverageBp: 1667,
+        flags: {
+          between_jobs: "not_met",
+          recently_left: "not_met",
+          recently_started: "met",
+        },
+        score: 0,
+      },
       tier: 3,
     },
   ] as const;
@@ -516,12 +552,13 @@ export async function seedSourcingResultEvidence(
            ranking_reason,thresholds_version,scoring_policy_version,
            evaluation_schema_version,evidence_coverage,has_limited_evidence,
            all_positive_evidence_unknown,manual_review_required,
-           ranking_reason_criterion_ids,ranking_reason_evidence_json
+           ranking_reason_criterion_ids,ranking_reason_evidence_json,
+           needs_enriched_evidence
          ) values(
            $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
            $8::uuid,$9::numeric,$10::smallint,$11::text,1,1,1,$12::numeric,
            $13::boolean,$14::boolean,$14::boolean,array[$15::text],
-           $16::jsonb
+           $16::jsonb,$17::boolean
          )`,
         [
           evaluationId,
@@ -545,6 +582,45 @@ export async function seedSourcingResultEvidence(
               value: spec.limited ? null : "Senior SDR",
             },
           ]),
+          spec.limited,
+        ],
+      );
+      await owner.query(
+        `insert into app.candidate_signal_evaluations(
+           id,sourcing_run_result_id,sourcing_run_id,person_id,
+           profile_snapshot_id,signal_policy_id,policy_checksum,
+           signals_schema_version,as_of_date_utc,signals_json,
+           receptivity_score,signal_coverage_bp,inputs_json,correlation_id
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,
+           'candidate-signals-2026-09-11-v1',
+           '1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+           1,current_date,$6::jsonb,$7::smallint,$8::integer,$9::jsonb,
+           $10::uuid
+         )`,
+        [
+          randomUUID(),
+          resultId,
+          runId,
+          personId,
+          profileId,
+          JSON.stringify({
+            flags: { ...unknownSignalFlags, ...spec.signals.flags },
+            measures: {
+              company_tenure_months: null,
+              current_role_tenure_months: null,
+            },
+            schemaVersion: 1,
+          }),
+          spec.signals.score,
+          spec.signals.coverageBp,
+          JSON.stringify({
+            companyEvents: "unavailable",
+            employerFacts: "not_requested",
+            retrievalFlags: "not_requested",
+            schemaVersion: 1,
+          }),
+          randomUUID(),
         ],
       );
       await owner.query(

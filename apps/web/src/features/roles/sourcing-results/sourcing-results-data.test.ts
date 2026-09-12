@@ -74,6 +74,8 @@ function readyPage() {
         strategyVersionId: ids.strategy,
       },
       schemaVersion: 1,
+      sort: "fit",
+      summary: null,
     },
     schemaVersion: 1,
   };
@@ -109,6 +111,7 @@ describe("loadSourcingResultsPanelData", () => {
       page: 1,
       roleId: ids.role,
       runId: null,
+      sort: "fit",
     });
     expect(mocks.loadProgress).toHaveBeenCalledWith(expect.anything(), {
       actorAuthUserId: ids.auth,
@@ -118,12 +121,27 @@ describe("loadSourcingResultsPanelData", () => {
     });
   });
 
+  it("passes the exact selected sort to the protected read", async () => {
+    mocks.loadPage.mockResolvedValue(readyPage());
+    await loadSourcingResultsPanelData(ids.role, {
+      explicit: true,
+      page: 2,
+      runId: ids.run,
+      sort: "receptivity",
+    });
+    expect(mocks.loadPage).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ page: 2, runId: ids.run, sort: "receptivity" }),
+    );
+  });
+
   it("does not query or substitute latest for a malformed explicit Run", async () => {
     await expect(
       loadSourcingResultsPanelData(ids.role, {
         explicit: true,
         page: 1,
         runId: null,
+        sort: "fit",
       }),
     ).resolves.toEqual({ status: "selection_not_found" });
     expect(mocks.loadPage).not.toHaveBeenCalled();
@@ -149,6 +167,7 @@ describe("loadSourcingResultsPanelData", () => {
         explicit: true,
         page: 2,
         runId: ids.run,
+        sort: "fit",
       }),
     ).resolves.toEqual({ status: "selection_not_found" });
   });

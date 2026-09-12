@@ -2053,6 +2053,7 @@ model people {
   audit_events                                                                             audit_events[]
   candidacies                                                                              candidacies[]
   candidate_import_profile_references                                                      candidate_import_profile_references[]
+  candidate_signal_evaluations                                                             candidate_signal_evaluations[]
   candidate_state_events                                                                   candidate_state_events[]
   company_suppressions_company_suppressions_created_by_person_idTopeople                   company_suppressions[]                @relation("company_suppressions_created_by_person_idTopeople")
   company_suppressions_company_suppressions_person_idTopeople                              company_suppressions[]                @relation("company_suppressions_person_idTopeople")
@@ -2124,6 +2125,7 @@ model person_profile_snapshots {
   candidacies                                                            candidacies[]
   candidate_evaluations                                                  candidate_evaluations[]
   candidate_import_profile_references                                    candidate_import_profile_references[]
+  candidate_signal_evaluations                                           candidate_signal_evaluations[]
   people_people_current_profile_snapshot_id_idToperson_profile_snapshots people[]                              @relation("people_current_profile_snapshot_id_idToperson_profile_snapshots")
   person_highlights                                                      person_highlights[]
   people_person_profile_snapshots_person_idTopeople                      people                                @relation("person_profile_snapshots_person_idTopeople", fields: [person_id], references: [id], onUpdate: NoAction)
@@ -2914,6 +2916,7 @@ model sourcing_run_jobs {
   authorized_scoring_ceiling_milli_usd   BigInt
   reserved_scoring_ceiling_milli_usd     BigInt                 @default(0)
   employer_facts_maximum_milli_credits   BigInt                 @default(36000)
+  signal_probe_maximum_milli_credits     BigInt                 @default(30000)
   company_brains                         company_brains         @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
   company_brain_versions                 company_brain_versions @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
   job_runs                               job_runs               @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_job_fkey")
@@ -2950,6 +2953,7 @@ model sourcing_run_results {
   reviewed_at                                                                                                                                        DateTime?                        @db.Timestamptz(6)
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results                                              candidate_evaluations[]          @relation("candidate_evaluations_sourcing_run_result_id_candidacy_idTosourcing_run_results")
   candidate_evaluations_candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results candidate_evaluations[]          @relation("candidate_evaluations_sourcing_run_result_id_role_id_person_id_profile_snapshot_id_strategy_version_idTosourcing_run_results")
+  candidate_signal_evaluations                                                                                                                       candidate_signal_evaluations[]
   contact_safety_checks_contact_safety_checks_sourcing_run_result_id_role_id_person_idTosourcing_run_results                                         contact_safety_checks[]          @relation("contact_safety_checks_sourcing_run_result_id_role_id_person_idTosourcing_run_results")
   review_actions                                                                                                                                     review_actions[]
   sourcing_evaluation_work_items                                                                                                                     sourcing_evaluation_work_items[]
@@ -2994,6 +2998,7 @@ model sourcing_runs {
   completion_revision                                                                            BigInt                                       @default(1)
   candidate_import_jobs                                                                          candidate_import_jobs?
   candidate_import_profile_references                                                            candidate_import_profile_references[]
+  candidate_signal_evaluations                                                                   candidate_signal_evaluations[]
   employer_fact_requests                                                                         employer_fact_requests[]
   imports_imports_sourcing_run_idTosourcing_runs                                                 imports[]                                    @relation("imports_sourcing_run_idTosourcing_runs")
   review_bulk_operations                                                                         review_bulk_operations[]
@@ -3018,6 +3023,7 @@ model sourcing_runs {
   sourcing_search_receipts                                                                       sourcing_search_receipts[]
   sourcing_search_replacement_authorizations                                                     sourcing_search_replacement_authorizations[]
   sourcing_search_settlements                                                                    sourcing_search_settlements[]
+  sourcing_signal_probes                                                                         sourcing_signal_probes[]
   strategy_criterion_evidence_profiles                                                           strategy_criterion_evidence_profiles[]
   strategy_expansion_proposals                                                                   strategy_expansion_proposals[]
   strategy_feedback_reviews_strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs       strategy_feedback_reviews[]                  @relation("strategy_feedback_reviews_after_sourcing_run_idTosourcing_runs")
@@ -4402,6 +4408,7 @@ model sourcing_provider_attempts {
   sourcing_search_receipts                   sourcing_search_receipts?
   sourcing_search_replacement_authorizations sourcing_search_replacement_authorizations?
   sourcing_search_settlements                sourcing_search_settlements?
+  sourcing_signal_probes                     sourcing_signal_probes[]
 
   @@unique([provider_connection_id, idempotency_key], map: "sourcing_provider_attempts_connection_idempotency_key")
   @@unique([work_kind, work_id, generation, endpoint, route_ordinal, attempt_number], map: "sourcing_provider_attempts_owner_number_key")
@@ -4596,6 +4603,74 @@ model sourcing_search_settlements {
   sourcing_runs              sourcing_runs              @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "sourcing_search_settlements_run_fkey")
 
   @@unique([provider_attempt_id, endpoint, sourcing_run_id, generation, claim_token, permit_id], map: "sourcing_search_settlements_attempt_scope_key")
+  @@schema("app")
+}
+
+model sourcing_signal_probes {
+  id                          String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_id             String                      @db.Uuid
+  generation                  BigInt
+  flag                        String
+  chunk_ordinal               Int
+  provider_person_ids         BigInt[]
+  state                       String
+  matched_provider_person_ids BigInt[]
+  attempt_id                  String?                     @db.Uuid
+  error_code                  String?
+  correlation_id              String                      @db.Uuid
+  created_at                  DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                  DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                DateTime?                   @db.Timestamptz(6)
+  sourcing_provider_attempts  sourcing_provider_attempts? @relation(fields: [attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_runs               sourcing_runs               @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
+
+  @@unique([sourcing_run_id, generation, flag, chunk_ordinal], map: "sourcing_signal_probes_run_flag_chunk_key")
+  @@index([attempt_id], map: "sourcing_signal_probes_attempt_idx", where: raw("(attempt_id IS NOT NULL)"))
+  @@index([sourcing_run_id, generation, state, flag, chunk_ordinal], map: "sourcing_signal_probes_work_idx")
+  @@schema("app")
+}
+
+model candidate_signal_evaluations {
+  id                        String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourcing_run_result_id    String                    @db.Uuid
+  sourcing_run_id           String                    @db.Uuid
+  person_id                 String                    @db.Uuid
+  profile_snapshot_id       String                    @db.Uuid
+  signal_policy_id          String
+  policy_checksum           String
+  signals_schema_version    Int                       @db.SmallInt
+  as_of_date_utc            DateTime                  @db.Date
+  signals_json              Json
+  receptivity_score         Int                       @db.SmallInt
+  signal_coverage_bp        Int
+  inputs_json               Json
+  correlation_id            String                    @db.Uuid
+  created_at                DateTime                  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  people                    people                    @relation(fields: [person_id], references: [id], onUpdate: NoAction)
+  person_profile_snapshots  person_profile_snapshots  @relation(fields: [profile_snapshot_id], references: [id], onUpdate: NoAction)
+  candidate_signal_policies candidate_signal_policies @relation(fields: [signal_policy_id], references: [id], onUpdate: NoAction)
+  sourcing_runs             sourcing_runs             @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction)
+  sourcing_run_results      sourcing_run_results      @relation(fields: [sourcing_run_result_id], references: [id], onUpdate: NoAction)
+
+  @@unique([sourcing_run_result_id, signal_policy_id], map: "candidate_signal_evaluations_result_policy_key")
+  @@index([person_id], map: "candidate_signal_evaluations_person_idx")
+  @@index([signal_policy_id], map: "candidate_signal_evaluations_policy_idx")
+  @@index([sourcing_run_id, sourcing_run_result_id], map: "candidate_signal_evaluations_run_idx")
+  @@index([profile_snapshot_id], map: "candidate_signal_evaluations_snapshot_idx")
+  @@schema("app")
+}
+
+model candidate_signal_policies {
+  id                           String                         @id
+  version_number               Int                            @unique(map: "candidate_signal_policies_version_key")
+  schema_version               Int                            @unique(map: "candidate_signal_policies_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))")) @db.SmallInt
+  policy_json                  Json
+  policy_checksum              String
+  created_at                   DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activated_at                 DateTime?                      @db.Timestamptz(6)
+  retired_at                   DateTime?                      @db.Timestamptz(6)
+  candidate_signal_evaluations candidate_signal_evaluations[]
+
   @@schema("app")
 }
 

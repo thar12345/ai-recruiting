@@ -4,10 +4,10 @@ import {
   canonicalStrategyJson,
   classifyStrategyCriterionEvidence,
   evaluateSourcingAssessment,
+  isStrategyCriterionEvidenceClassifierVersion,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputTokenReservation,
   sourcingEvaluationOutputTokenMaximum,
-  strategyCriterionEvidenceClassifierVersion,
   type BuildSourcingEvaluationInputResult,
   type SourcingCriterionEvidenceScope,
   type SourcingEvaluationInput as DomainSourcingEvaluationInput,
@@ -459,8 +459,9 @@ function exactLoadedInput(
 
 /**
  * The database pins criterion evidence per Run with its SQL mirror of the
- * domain classifier. Recomputing here makes any drift between the two
- * implementations fail closed before a paid call instead of mis-scoring.
+ * domain classifier. Recomputing here with the exact pinned classifier version
+ * makes any drift between the two implementations fail closed before a paid
+ * call instead of mis-scoring; an unknown version is refused.
  */
 function pinnedCriterionScopes(
   input: ExactSourcingEvaluationWorkInput,
@@ -468,9 +469,10 @@ function pinnedCriterionScopes(
   const pinned = input.criterionEvidence;
   if (
     pinned === null ||
-    pinned.classifierVersion !== strategyCriterionEvidenceClassifierVersion
+    !isStrategyCriterionEvidenceClassifierVersion(pinned.classifierVersion)
   )
     return null;
+  const classifierVersion = pinned.classifierVersion;
   const scoreable = input.criteria.items.filter(
     (criterion) => criterion.effect !== "hard_exclude",
   );
@@ -482,7 +484,10 @@ function pinnedCriterionScopes(
   const scopes: SourcingCriterionEvidenceScope[] = [];
   for (const criterion of scoreable) {
     const profile = byId.get(criterion.id);
-    const expected = classifyStrategyCriterionEvidence(criterion);
+    const expected = classifyStrategyCriterionEvidence(
+      criterion,
+      classifierVersion,
+    );
     if (
       profile === undefined ||
       profile.resolvableOnSearch !== expected.resolvableOnSearch ||

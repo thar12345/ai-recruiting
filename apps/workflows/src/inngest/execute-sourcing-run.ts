@@ -5,6 +5,7 @@ import {
   parseLoadSourcingEvaluationDeliveryPageResult,
   reconcileSourcingRun,
   surfaceSourcingRunResults,
+  type CandidateSignalsStore,
   type ProfessionalSearchPort,
   type SourcingSearchStore,
   type SourcingEvaluationDeliveryStore,
@@ -25,6 +26,11 @@ import {
   resolvePersistedEmployerFacts,
   type EmployerFactsRuntime,
 } from "./resolve-employer-facts";
+import { computePersistedCandidateSignals } from "./compute-candidate-signals";
+import {
+  resolvePersistedSourcingSignalProbes,
+  type SourcingSignalProbeRuntime,
+} from "./resolve-sourcing-signal-probes";
 
 export const sourcingRunExecuteRequestedEvent = eventType(
   sourcingRunExecuteRequestedEventName,
@@ -95,7 +101,8 @@ export interface SourcingRunExecutionStore
     SourcingSearchStore,
     SourcingSurfaceWorkerStore,
     SourcingEvaluationDeliveryStore,
-    SourcingRunReconciliationStore {
+    SourcingRunReconciliationStore,
+    CandidateSignalsStore {
   readonly registerSourcingRunWorkflow: (
     input: Readonly<{
       sourcingRunId: string;
@@ -279,6 +286,7 @@ export function createExecuteSourcingRun(
   provider: ProfessionalSearchPort,
   dependencies: ExecuteSourcingRunDependencies = productionDependencies,
   employerFacts: EmployerFactsRuntime | null = null,
+  signalProbes: SourcingSignalProbeRuntime | null = null,
 ) {
   return inngest.createFunction(
     {
@@ -392,11 +400,34 @@ export function createExecuteSourcingRun(
                     command,
                     dependencies,
                   );
+            // The filter-only retrieval probe runs only when its own gate
+            // selected the provider.
+            const signalProbesResult =
+              signalProbes === null
+                ? null
+                : await resolvePersistedSourcingSignalProbes(
+                    signalProbes,
+                    step,
+                    command,
+                    dependencies,
+                  );
+            // Signals are immutable per result and policy, so they compute
+            // only after the facts and flags they read have settled.
+            const candidateSignals = await computePersistedCandidateSignals(
+              store,
+              step,
+              command,
+              { includeEmployerFacts: employerFacts !== null },
+            );
             return Object.freeze({
               ...publicSurfaceProgress(data.recordId, search, surfaced),
               ...(employerFactsResult === null
                 ? {}
                 : { employerFacts: employerFactsResult }),
+              ...(signalProbesResult === null
+                ? {}
+                : { signalProbes: signalProbesResult }),
+              candidateSignals,
               evaluationDeliveryCount: delivery.deliveredCount,
               evaluationDeliveries: Object.freeze({
                 accepted: delivery.counts.accepted,
