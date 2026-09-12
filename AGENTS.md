@@ -679,11 +679,29 @@ Crust key select the probe adapter, `generate-strategy-v1` refines a Filters V3
 generation: each model call is its own execution attempt with a sourced AI run
 and an immutable `app.strategy_generation_candidates` row, a valid candidate's
 routes are counted by `private.admit_strategy_candidate_pool_probe` in
-`probe-strategy-candidate-pools-{i}`, and a route outside 50–50,000 triggers at
-most two regenerations with that pool evidence. The first in-range candidate,
-or else the latest valid one, is persisted; other candidates are superseded
-with their usage retained, a possibly dispatched regeneration is never retried,
-and with the gate off generation is unchanged. A synthetic OpenAI canary passed
+`probe-strategy-candidate-pools-{i}`, and a measured route outside 50–50,000
+triggers at most two regenerations with that pool evidence, even while another
+route is still unmeasured. Every candidate is counted, the last one too. Probe
+settlement holds the shared Search permit for a reported cooldown, which the
+probe adapter reports only for a spent, unreported or refused rate window (a
+bounded PRO-184 canary showed the account sends a 60-second
+`x-ratelimit-reset` on every answer while requests remain), and the workflow
+uses that cooldown as its next wait; its wait budget grows with the route count (five backed-off waits and 130 seconds per route,
+the backoff restarting whenever a retry counts another route). The first
+in-range candidate, or else the latest valid one, is persisted; before
+completion, revision `20260912174000`'s worker-only
+`private.record_strategy_generation_route_pools` freezes that candidate's
+per-route state in immutable `app.strategy_generation_route_pools`: measured
+with its count and band, reloaded from durable probe rows by exact request
+identity, or unmeasured when the budget ran out. The workspace read returns
+them as `generationRoutePools` for the current version, and the Filters block
+shows each route's pool and warns when any route was not measured. A
+`company_cohort` route's count is its person template before a Run resolves
+the cohort, so a too-broad cohort count never asks for a regeneration while a
+too-narrow one still does, and the Filters block labels it an upper bound. Other
+candidates are superseded with their usage retained, a possibly dispatched
+regeneration is never retried, and with the gate off generation is unchanged.
+A synthetic OpenAI canary passed
 v10's initial and pool-evidence regeneration cases three consecutive times; no
 prompt or gate was activated.
 Generation prompt
@@ -1833,7 +1851,7 @@ hosted activation remain separate A5-15 gates.
 
 ### A5 M15 account acceptance boundary
 
-A5 Search, bounded name/company import lookup and the authenticated internal indexed-value preflight now select their reviewed Crust adapters only behind workflows-only `A5_SOURCING_SEARCH_ENABLED=1` plus the key. Defaults remain unavailable. New Search requires an exact active usable scorer and its stored reservation before spending. Explicit categorical preflight uses a closed autocomplete allowlist, at most five free calls per Member action, shared token/endpoint pacing, fresh account proof and a 24-hour vocabulary cache. Separate durable attempt rows retain late billed/cooldown evidence after cache replacement. It changes no Strategy and estimates no candidate count. Free-text query matching does not require exact-label autocomplete.
+A5 Search, bounded name/company import lookup and the authenticated internal indexed-value preflight now select their reviewed Crust adapters only behind workflows-only `A5_SOURCING_SEARCH_ENABLED=1` plus the key. Defaults remain unavailable. New Search requires an exact active usable scorer and its stored reservation before spending. Explicit categorical preflight uses a closed autocomplete allowlist, at most five free calls per Member action, shared token/endpoint pacing, fresh account proof and a 24-hour vocabulary cache. The autocomplete adapter reports the rate-window reset as a cooldown only when the window is spent, unreported or refused. Within a 150-second action budget the action waits out such a cooldown, and an admission that finds the permit, token gate or a live claim held, whenever the wait ends inside the budget; otherwise the action answers `waiting` with the checked and remaining counts and the cooldown in seconds. Admission (revision `20260912174000`) reports the remaining value count and the held wait, a fresh check row is what marks a value done, so the next action continues with the remainder. The internal route and the Sourcing page allow 180 seconds. Separate durable attempt rows retain late billed/cooldown evidence after cache replacement. It changes no Strategy and estimates no candidate count. Free-text query matching does not require exact-label autocomplete.
 
 Name/company lookup commits a two-match/60-milli-credit calling fence before HTTP. A Member can select an exact stored ambiguous profile without another lookup; repair uses the current author's active membership and preserves source receipt/LinkedIn identity. Non-dispatched observations remain receipt history without consuming paid retry allowance. Expansion/feedback use inactive full-schema prompt V2 and purpose-specific 128k/4k cost pins; unknown usage remains null. An explicitly priced expansion replacement creates at most generation 2 and preserves the first AI run and reservation. The original event cannot claim, settle or dead-letter its successor.
 

@@ -21,6 +21,7 @@ describe("private indexed preflight repository", () => {
           claimToken: id(5),
           field: "current_company_type",
           requestedValue: "public",
+          remainingCount: 3,
         },
       },
     ]);
@@ -35,9 +36,23 @@ describe("private indexed preflight repository", () => {
     expect(sql.join("?")).toContain("private.admit_strategy_indexed_preflight");
     expect(parameters).toEqual([id(1), id(2), id(3), id(4), id(5), id(6)]);
   });
+  it("parses a waiting admission with its cooldown and remaining count", async () => {
+    const execute = vi.fn<StrategyExecutionQueryExecutor>().mockResolvedValue([
+      {
+        result: { outcome: "waiting", remainingCount: 2, retryAfterMs: 59_000 },
+      },
+    ]);
+    expect(
+      await createStrategyIndexedPreflightRepository(
+        execute,
+      ).admitStrategyIndexedPreflight(input),
+    ).toEqual({ outcome: "waiting", remainingCount: 2, retryAfterMs: 59_000 });
+  });
   it.each([
     [{ result: { outcome: "admitted", field: "invented" } }],
     [{ result: { outcome: "complete" }, extra: "private" }],
+    [{ result: { outcome: "waiting" } }],
+    [{ result: { outcome: "complete", remainingCount: 0 } }],
     [],
   ])("rejects malformed database evidence", async (rows) => {
     const execute = vi

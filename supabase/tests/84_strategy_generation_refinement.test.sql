@@ -512,6 +512,102 @@ select is(
   'not_found', 'evidence refuses routes that are not the candidate routes in order'
 );
 
+-- PRO-184: the candidate about to be persisted freezes each route's pool state.
+select ok(
+  (select relrowsecurity from pg_catalog.pg_class
+    where oid = 'app.strategy_generation_route_pools'::regclass)
+  and pg_catalog.has_table_privilege('provena_backup',
+    'app.strategy_generation_route_pools', 'SELECT')
+  and not exists (
+    select 1 from pg_catalog.unnest(array[
+      'public','anon','authenticated','service_role','authenticator',
+      'supabase_auth_admin','provena_web','provena_worker'
+    ]) caller(role_name)
+    where pg_catalog.has_table_privilege(caller.role_name,
+      'app.strategy_generation_route_pools', 'SELECT,INSERT,UPDATE,DELETE')
+  ),
+  'route pool states are backup-readable under row-level security only'
+);
+select ok(
+  pg_catalog.has_function_privilege('provena_worker',
+    'private.record_strategy_generation_route_pools(uuid,uuid,uuid,jsonb)', 'EXECUTE')
+  and not exists (
+    select 1 from pg_catalog.unnest(array[
+      'public','anon','authenticated','provena_web','provena_backup'
+    ]) caller(role_name)
+    where pg_catalog.has_function_privilege(caller.role_name,
+      'private.record_strategy_generation_route_pools(uuid,uuid,uuid,jsonb)', 'EXECUTE')
+  )
+  and not exists (
+    select 1 from pg_catalog.unnest(array[
+      'public','anon','authenticated','provena_web','provena_worker','provena_backup'
+    ]) caller(role_name)
+    where pg_catalog.has_function_privilege(caller.role_name,
+        'private.strategy_version_generation_route_pools(uuid)', 'EXECUTE')
+      or pg_catalog.has_function_privilege(caller.role_name,
+        'private.guard_strategy_generation_route_pool()', 'EXECUTE')
+      or pg_catalog.has_function_privilege(caller.role_name,
+        'private.strategy_indexed_preflight_wait_ms(timestamptz,timestamptz)', 'EXECUTE')
+  ),
+  'recording route pools is worker-only and the projection helpers have no caller'
+);
+select is(
+  private.record_strategy_generation_route_pools(:'a522_job'::uuid, pg_temp.a522_id(91),
+    (:'a522_second'::jsonb ->> 'candidateId')::uuid,
+    pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('routeId', 'swe', 'requestHash', repeat('a', 64)),
+      pg_catalog.jsonb_build_object('routeId', 'staff', 'requestHash', repeat('b', 64)))) ->> 'outcome',
+  'claim_lost', 'another job claim cannot record route pools'
+);
+select is(
+  private.record_strategy_generation_route_pools(:'a522_job'::uuid, pg_temp.a522_id(90),
+    (:'a522_second'::jsonb ->> 'candidateId')::uuid,
+    pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('routeId', 'staff', 'requestHash', repeat('b', 64)),
+      pg_catalog.jsonb_build_object('routeId', 'swe', 'requestHash', repeat('a', 64)))) ->> 'outcome',
+  'not_found', 'route pools are recorded only for the candidate routes in order'
+);
+select is(
+  private.record_strategy_generation_route_pools(:'a522_job'::uuid, pg_temp.a522_id(90),
+    (:'a522_second'::jsonb ->> 'candidateId')::uuid,
+    pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('routeId', 'swe', 'requestHash', repeat('a', 64)),
+      pg_catalog.jsonb_build_object('routeId', 'staff', 'requestHash', repeat('b', 64)))),
+  '{"outcome":"recorded","routes":[{"routeId":"swe","poolState":"measured","totalCount":70000},{"routeId":"staff","poolState":"unmeasured","totalCount":null}]}'::jsonb,
+  'a counted route is measured and a route with no fresh count is recorded as unmeasured'
+);
+select is(
+  (select pg_catalog.array_agg(pool.pool_band order by pool.route_ordinal)
+   from app.strategy_generation_route_pools pool
+   where pool.strategy_generation_candidate_id = (:'a522_second'::jsonb ->> 'candidateId')::uuid),
+  array['too_broad', null]::text[],
+  'the measured band follows the reviewed 50 to 50,000 pool policy'
+);
+select is(
+  private.record_strategy_generation_route_pools(:'a522_job'::uuid, pg_temp.a522_id(90),
+    (:'a522_second'::jsonb ->> 'candidateId')::uuid,
+    pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('routeId', 'swe', 'requestHash', repeat('c', 64)),
+      pg_catalog.jsonb_build_object('routeId', 'staff', 'requestHash', repeat('a', 64)))) -> 'routes',
+  '[{"routeId":"swe","poolState":"measured","totalCount":70000},{"routeId":"staff","poolState":"unmeasured","totalCount":null}]'::jsonb,
+  'a replay returns the first record unchanged'
+);
+select throws_ok(
+  $$update app.strategy_generation_route_pools set route_id = 'changed'$$,
+  '55000', 'Strategy generation route pools are immutable.',
+  'recorded route pool states cannot be rewritten'
+);
+select is(
+  private.strategy_version_generation_route_pools(pg_temp.a522_id(98)), null,
+  'a version without an accepted refinement candidate projects no route pools'
+);
+select ok(
+  pg_catalog.strpos(pg_catalog.pg_get_functiondef(
+    'private.load_role_strategy_workspace(uuid,uuid,uuid)'::regprocedure),
+    '''generationRoutePools'', case when current_version.id is null then null') > 0,
+  'the workspace read projects the current version route pools'
+);
+
 -- Settlement before completion.
 select is(
   private.supersede_strategy_generation_candidates(:'a522_job'::uuid, pg_temp.a522_id(90),

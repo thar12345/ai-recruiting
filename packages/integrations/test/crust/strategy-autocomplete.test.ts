@@ -89,9 +89,38 @@ describe("Crust exact indexed values", () => {
       retryAfterMs: 10000,
     });
   });
+  it("reports the rate-window reset as a cooldown only once the window is spent", async () => {
+    // The live account answers every autocomplete with a 60-second window
+    // reset while 299 of 300 requests remain.
+    const body = { suggestions: [{ value: "Synthetic Engines" }] };
+    const open = adapter(body, {
+      "x-ratelimit-limit": "300",
+      "x-ratelimit-remaining": "299",
+      "x-ratelimit-reset": "60",
+    });
+    expect(await open.provider.check(input)).toMatchObject({
+      outcome: "answered",
+      retryAfterMs: null,
+    });
+    const spent = adapter(body, {
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": "60",
+    });
+    expect(await spent.provider.check(input)).toMatchObject({
+      outcome: "answered",
+      retryAfterMs: 60_000,
+    });
+  });
   it("never retries HTTP refusal or missing configuration", async () => {
-    const f = adapter({ error: "PRIVATE_ERROR" }, {}, 429);
-    expect((await f.provider.check(input)).outcome).toBe("unverified");
+    const f = adapter(
+      { error: "PRIVATE_ERROR" },
+      { "x-ratelimit-remaining": "12", "x-ratelimit-reset": "45" },
+      429,
+    );
+    expect(await f.provider.check(input)).toMatchObject({
+      outcome: "unverified",
+      retryAfterMs: 45_000,
+    });
     expect(f.fetchApi).toHaveBeenCalledTimes(1);
     await createCrustStrategyAutocomplete({
       apiKey: undefined,

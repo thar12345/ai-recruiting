@@ -8,6 +8,7 @@ import type {
   ExactStrategyGenerationInput,
   StrategyGenerationStore,
   StrategyGenerator,
+  StrategyPoolProbePort,
 } from "@provena/application";
 import { strategyCrustdataMappingContractId } from "@provena/contracts";
 import {
@@ -591,7 +592,8 @@ describe("Strategy generation workflow", () => {
       expect(result.error).toBeUndefined();
       expect(result.result).toMatchObject({ outcome: "completed" });
       expect(generator.generate).toHaveBeenCalledTimes(3);
-      // The final candidate is persisted without spending on its routes.
+      // The final candidate is counted too, here entirely from fresh counts
+      // of the same route requests, so its persisted pool state is measured.
       expect(provider.requests).toHaveLength(4);
       expect(steps).toEqual([
         "register-strategy-workflow-run",
@@ -601,6 +603,7 @@ describe("Strategy generation workflow", () => {
         "generate-strategy-candidate-1",
         "probe-strategy-candidate-pools-1",
         "generate-strategy-candidate-2",
+        "probe-strategy-candidate-pools-2",
         "complete-strategy-generation",
       ]);
       expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
@@ -609,6 +612,10 @@ describe("Strategy generation workflow", () => {
         "accepted",
       ]);
       expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[2]!.aiRunId);
+      expect(fake.routePools.get(fake.candidates[2]!.candidateId)).toEqual([
+        { poolState: "measured", routeId: "core_titles", totalCount: 80_000 },
+        { poolState: "measured", routeId: "mover_titles", totalCount: 900 },
+      ]);
     });
 
     it("falls back to the earlier valid candidate after an invalid regeneration", async () => {
@@ -771,10 +778,11 @@ describe("Strategy generation workflow", () => {
       expect(result.error).toBeUndefined();
       expect(result.result).toMatchObject({ outcome: "completed" });
       expect(provider.requests).toHaveLength(2);
+      // Counting the second route restarts the backoff for the first.
       expect(vi.mocked(result.ctx.step.sleep).mock.calls).toEqual([
         [waits[0], "5s"],
         [waits[1], "5s"],
-        [waits[2], "15s"],
+        [waits[2], "5s"],
       ]);
       expect(result.ctx.step.run.mock.calls.map(([name]) => name)).toEqual([
         "register-strategy-workflow-run",
@@ -789,6 +797,412 @@ describe("Strategy generation workflow", () => {
       expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
         "accepted",
       ]);
+    });
+
+    describe("with three rate-paced routes", () => {
+      /**
+       * The PRO-182 String AI shape: a ranked New York route above the pool
+       * bound, then New Jersey and a Connecticut relocation route. Title
+       * handles choose each route's synthetic total.
+       */
+      function threeRouteOutput(newYorkTitle: string) {
+        const sources = [
+          {
+            contentChecksum: "a".repeat(64),
+            sourceKey: "role_source_001",
+            sourceKind: "role_brain_item",
+          },
+        ];
+        const base = routedStrategyGenerationOutput(
+          "Software Engineer",
+          "Platform Engineer",
+        );
+        const titleSet = (id: string, title: string) => ({
+          field: "current_title",
+          id,
+          kind: "set",
+          polarity: "include",
+          values: [title],
+        });
+        return {
+          ...base,
+          content: {
+            ...base.content,
+            filters: {
+              hardConstraints: [],
+              root: {
+                children: [
+                  titleSet("new_york", newYorkTitle),
+                  titleSet("new_jersey", "Software Engineer"),
+                  titleSet("connecticut", "Platform Engineer"),
+                ],
+                id: "region_routes",
+                kind: "any",
+              },
+              routes: [
+                {
+                  childId: "new_york",
+                  intent: "New York engineers by relevance",
+                  kind: "ranked",
+                  query: `${newYorkTitle} TypeScript`,
+                  share: 40,
+                },
+                {
+                  childId: "new_jersey",
+                  intent: "New Jersey engineers",
+                  kind: "filtered",
+                  share: 30,
+                  sort: "profile_updated",
+                },
+                {
+                  childId: "connecticut",
+                  intent: "Connecticut relocation",
+                  kind: "filtered",
+                  share: 30,
+                  sort: "role_started",
+                },
+              ],
+              schemaVersion: 3,
+            },
+          },
+          grounding: {
+            entries: [
+              { block: "filters", itemKey: "new_york", sources },
+              { block: "filters", itemKey: "new_jersey", sources },
+              { block: "filters", itemKey: "connecticut", sources },
+              { block: "criteria", itemKey: "typescript_depth", sources },
+            ],
+            schemaVersion: 1,
+          },
+        };
+      }
+
+      type RefinementStore = ReturnType<
+        typeof createStrategyGenerationRefinementStoreFake
+      >["store"];
+
+      /**
+       * Search pacing: every admitted probe holds the permit for the next
+       * `heldAdmissions` uncached admissions, and a route in `neverAdmitted`
+       * never gets the permit within the test. Counted routes stay cached.
+       */
+      function pacedStore(
+        store: RefinementStore,
+        options: Readonly<{
+          heldAdmissions: number;
+          neverAdmitted?: string;
+        }>,
+      ): RefinementStore {
+        let held = 0;
+        return {
+          ...store,
+          admitStrategyCandidatePoolProbe: async (command) => {
+            const admission =
+              await store.admitStrategyCandidatePoolProbe(command);
+            if (admission.outcome !== "admitted") return admission;
+            if (command.routeId === options.neverAdmitted || held > 0) {
+              held = Math.max(0, held - 1);
+              return { outcome: "waiting" as const };
+            }
+            held = options.heldAdmissions;
+            return admission;
+          },
+        };
+      }
+
+      async function runPaced(
+        generator: StrategyGenerator,
+        pace: (store: RefinementStore) => RefinementStore,
+        provider: StrategyPoolProbePort = createStrategyPoolProbeProviderFake(
+          poolTotals,
+        ),
+      ) {
+        const fake = createStrategyGenerationRefinementStoreFake(
+          await buildRoutedStrategyGenerationInput(),
+        );
+        const store = pace(fake.store);
+        const fn = createGenerateStrategy(
+          new Inngest({ id: "strategy-refinement-paced-test", isDev: true }),
+          store,
+          generator,
+          {
+            claimToken: () => ids.claim,
+            now: () => new Date("2026-09-12T12:00:00Z"),
+          },
+          { provider, store },
+        );
+        // Every permit wait the bounded budget can schedule resolves at once.
+        const waits = [0, 1, 2].flatMap((iteration) =>
+          Array.from({ length: 20 }, (_, wait) =>
+            wait === 0
+              ? `wait-for-strategy-candidate-pool-permit-${iteration}`
+              : `wait-for-strategy-candidate-pool-permit-${iteration}-${wait}`,
+          ),
+        );
+        const result = await new InngestTestEngine({
+          function: fn,
+          steps: waits.map((id) => ({ handler: () => undefined, id })),
+        }).execute({
+          events: [
+            {
+              ...event(),
+              data: {
+                ...event().data,
+                companyId: routedStrategyGenerationIds.company,
+                roleId: routedStrategyGenerationIds.role,
+              },
+            },
+          ],
+        });
+        const sleeps = vi
+          .mocked(result.ctx.step.sleep)
+          .mock.calls.map(([name, duration]) => ({
+            iteration: Number(/permit-(\d)/u.exec(String(name))?.[1]),
+            seconds: Number.parseInt(String(duration), 10),
+          }));
+        return { fake, result, sleeps };
+      }
+
+      const waitedSeconds = (
+        sleeps: readonly { iteration: number; seconds: number }[],
+        iteration: number,
+      ) =>
+        sleeps
+          .filter((sleep) => sleep.iteration === iteration)
+          .reduce((total, sleep) => total + sleep.seconds, 0);
+
+      it("counts every route before regenerating the one above the bound", async () => {
+        // Each count holds the permit for six further admissions: with only
+        // five waits per candidate the Connecticut route was never counted
+        // and the too-broad New York route was accepted without regeneration.
+        const generator = generatorReturning(
+          threeRouteOutput("Broad Engineer"),
+          threeRouteOutput("Staff Engineer"),
+        );
+        const { fake, result, sleeps } = await runPaced(generator, (store) =>
+          pacedStore(store, { heldAdmissions: 6 }),
+        );
+
+        expect(result.error).toBeUndefined();
+        expect(result.result).toMatchObject({ outcome: "completed" });
+        expect(generator.generate).toHaveBeenCalledTimes(2);
+        expect(
+          vi.mocked(generator.generate).mock.calls[1]![0].poolEvidence,
+        ).toEqual({
+          hardConstraints: [],
+          iteration: 1,
+          routes: [
+            {
+              band: "too_broad",
+              intent: "New York engineers by relevance",
+              kind: "ranked",
+              routeId: "new_york",
+              totalCount: 80_000,
+            },
+            {
+              band: "within_range",
+              intent: "New Jersey engineers",
+              kind: "filtered",
+              routeId: "new_jersey",
+              totalCount: 900,
+            },
+            {
+              band: "within_range",
+              intent: "Connecticut relocation",
+              kind: "filtered",
+              routeId: "connecticut",
+              totalCount: 900,
+            },
+          ],
+          schemaVersion: 1,
+          targetRange: { maximum: 50_000, minimum: 50 },
+        });
+        expect(sleeps.filter((sleep) => sleep.iteration === 0).length).toBe(9);
+        expect(waitedSeconds(sleeps, 0)).toBeLessThanOrEqual(3 * 130);
+        expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+          "superseded",
+          "accepted",
+        ]);
+        expect(fake.routePools.get(fake.candidates[1]!.candidateId)).toEqual([
+          { poolState: "measured", routeId: "new_york", totalCount: 900 },
+          { poolState: "measured", routeId: "new_jersey", totalCount: 900 },
+          { poolState: "measured", routeId: "connecticut", totalCount: 900 },
+        ]);
+      });
+
+      it("regenerates on a measured out-of-range route and records a route it never counted", async () => {
+        const generator = generatorReturning(
+          threeRouteOutput("Broad Engineer"),
+          threeRouteOutput("Staff Engineer"),
+        );
+        const { fake, result, sleeps } = await runPaced(generator, (store) =>
+          pacedStore(store, {
+            heldAdmissions: 0,
+            neverAdmitted: "connecticut",
+          }),
+        );
+
+        expect(result.error).toBeUndefined();
+        expect(result.result).toMatchObject({ outcome: "completed" });
+        expect(generator.generate).toHaveBeenCalledTimes(2);
+        const evidence = vi.mocked(generator.generate).mock.calls[1]![0]
+          .poolEvidence;
+        expect(evidence?.routes).toEqual([
+          expect.objectContaining({
+            band: "too_broad",
+            kind: "ranked",
+            totalCount: 80_000,
+          }),
+          expect.objectContaining({
+            band: "within_range",
+            kind: "filtered",
+            totalCount: 900,
+          }),
+          expect.objectContaining({
+            band: "unavailable",
+            kind: "filtered",
+            routeId: "connecticut",
+            totalCount: null,
+          }),
+        ]);
+        // The wait budget is bounded by the route count in waits and seconds.
+        for (const iteration of [0, 1]) {
+          const count = sleeps.filter(
+            (sleep) => sleep.iteration === iteration,
+          ).length;
+          expect(count).toBeGreaterThan(5);
+          expect(count).toBeLessThanOrEqual(3 * 5);
+          expect(waitedSeconds(sleeps, iteration)).toBeLessThanOrEqual(3 * 130);
+        }
+        expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+          "superseded",
+          "accepted",
+        ]);
+        expect(fake.routePools.get(fake.candidates[1]!.candidateId)).toEqual([
+          { poolState: "measured", routeId: "new_york", totalCount: 900 },
+          { poolState: "measured", routeId: "new_jersey", totalCount: 900 },
+          { poolState: "unmeasured", routeId: "connecticut", totalCount: null },
+        ]);
+      });
+
+      it("waits the provider's reported cooldown before counting the next route", async () => {
+        const base = createStrategyPoolProbeProviderFake(poolTotals);
+        const provider: StrategyPoolProbePort = {
+          probe: async (request) => ({
+            ...(await base.probe(request)),
+            retryAfterMs: 60_000,
+          }),
+        };
+        const generator = generatorReturning(
+          routedStrategyGenerationOutput(
+            "Software Engineer",
+            "Platform Engineer",
+          ),
+        );
+        const { fake, result, sleeps } = await runPaced(
+          generator,
+          (store) => pacedStore(store, { heldAdmissions: 1 }),
+          provider,
+        );
+
+        expect(result.error).toBeUndefined();
+        expect(generator.generate).toHaveBeenCalledOnce();
+        // The first count reported a one-minute cooldown: one wait covers it
+        // instead of a five-second retry that could only find the permit held.
+        expect(sleeps.map((sleep) => sleep.seconds)).toEqual([60]);
+        expect(
+          fake.routePools
+            .get(fake.candidates[0]!.candidateId)
+            ?.every((route) => route.poolState === "measured"),
+        ).toBe(true);
+      });
+    });
+
+    describe("with a company-first route", () => {
+      /** The mover route becomes a recently-left company cohort route. */
+      function cohortRouteOutput(cohortTitle: string) {
+        const base = routedStrategyGenerationOutput(
+          "Software Engineer",
+          cohortTitle,
+        );
+        return {
+          ...base,
+          content: {
+            ...base.content,
+            filters: {
+              ...base.content.filters,
+              routes: [
+                base.content.filters.routes[0]!,
+                {
+                  childId: "mover_titles",
+                  companyQuery: {
+                    acquisitionStatus: null,
+                    companyDomains: [],
+                    companyLimit: 20,
+                    companyNames: [],
+                    headcountGrowth: null,
+                    headcountTotal: null,
+                    industries: ["Software Development"],
+                    lastFundraiseBeforeMonths: null,
+                  },
+                  employment: "recently_left",
+                  intent: "Left a software company",
+                  kind: "company_cohort",
+                  leftWithinMonths: 6,
+                  share: 40,
+                  sort: "recently_changed_jobs",
+                },
+              ],
+            },
+          },
+        };
+      }
+
+      it("keeps a candidate whose only too-broad count is a company cohort upper bound", async () => {
+        const generator = generatorReturning(
+          cohortRouteOutput("Broad Engineer"),
+        );
+        const { fake, result } = await runRefinement(generator);
+
+        expect(result.error).toBeUndefined();
+        expect(result.result).toMatchObject({ outcome: "completed" });
+        expect(generator.generate).toHaveBeenCalledOnce();
+        expect(fake.routePools.get(fake.candidates[0]!.candidateId)).toEqual([
+          { poolState: "measured", routeId: "core_titles", totalCount: 900 },
+          {
+            poolState: "measured",
+            routeId: "mover_titles",
+            totalCount: 80_000,
+          },
+        ]);
+      });
+
+      it("regenerates when a company cohort count is already too narrow", async () => {
+        const generator = generatorReturning(
+          cohortRouteOutput("Rare Engineer"),
+          cohortRouteOutput("Platform Engineer"),
+        );
+        const { fake, result } = await runRefinement(generator);
+
+        expect(result.error).toBeUndefined();
+        expect(result.result).toMatchObject({ outcome: "completed" });
+        expect(generator.generate).toHaveBeenCalledTimes(2);
+        expect(
+          vi.mocked(generator.generate).mock.calls[1]![0].poolEvidence?.routes,
+        ).toEqual([
+          expect.objectContaining({ band: "within_range", kind: "filtered" }),
+          expect.objectContaining({
+            band: "too_narrow",
+            kind: "company_cohort",
+            routeId: "mover_titles",
+            totalCount: 12,
+          }),
+        ]);
+        expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+          "superseded",
+          "accepted",
+        ]);
+      });
     });
 
     it("persists the single candidate when the probe provider is unavailable", async () => {

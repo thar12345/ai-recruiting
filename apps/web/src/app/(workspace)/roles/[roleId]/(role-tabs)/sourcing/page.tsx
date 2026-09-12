@@ -25,6 +25,10 @@ import { StrategyPanelSkeleton } from "@/features/roles/strategy/strategy-panel"
 import { StrategySlot } from "@/features/roles/strategy/strategy-slot";
 import { requireMember } from "@/lib/auth/require-member";
 
+// Server Actions inherit this: the indexed-value check waits out provider
+// cooldowns for up to 150 seconds before it answers.
+export const maxDuration = 180;
+
 export default async function RoleSourcingPage(
   props: PageProps<"/roles/[roleId]/sourcing">,
 ) {

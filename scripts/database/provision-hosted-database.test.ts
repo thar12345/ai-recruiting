@@ -950,9 +950,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260912173300",
   }),
   Object.freeze({
+    filename: "20260912174000_strategy_route_pools_and_preflight_progress.sql",
+    name: "strategy_route_pools_and_preflight_progress",
+    statements: Object.freeze(["select 148"]),
+    version: "20260912174000",
+  }),
+  Object.freeze({
     filename: "20260912180000_seed_strategy_search_resolvable_prompts.sql",
     name: "seed_strategy_search_resolvable_prompts",
-    statements: Object.freeze(["select 148"]),
+    statements: Object.freeze(["select 149"]),
     version: "20260912180000",
   }),
 ]);

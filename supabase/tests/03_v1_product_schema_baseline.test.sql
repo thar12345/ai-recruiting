@@ -167,6 +167,7 @@ values
   ('strategy_feedback_reviews'),
   ('strategy_generation_candidates'),
   ('strategy_generation_jobs'),
+  ('strategy_generation_route_pools'),
   ('strategy_indexed_value_attempts'),
   ('strategy_indexed_value_checks'),
   ('strategy_message_sources'),
