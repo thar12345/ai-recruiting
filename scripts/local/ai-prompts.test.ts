@@ -18,22 +18,30 @@ import {
 
 const expected = reviewedLocalStrategyPrompts[0]!;
 
-test("local activation pins the checked Filters V3 prompt definitions", async () => {
-  const migration = await readFile(
-    new URL(
-      "../../supabase/migrations/20260911160100_seed_strategy_filters_v3_prompts.sql",
-      import.meta.url,
+test("local activation pins the checked Filters V3 and route-aware prompt definitions", async () => {
+  const migrations = await Promise.all(
+    [
+      "20260911160100_seed_strategy_filters_v3_prompts.sql",
+      "20260912100300_seed_strategy_route_prompts.sql",
+    ].map((file) =>
+      readFile(
+        new URL(`../../supabase/migrations/${file}`, import.meta.url),
+        "utf8",
+      ),
     ),
-    "utf8",
   );
-  // Each Strategy row carries its own reviewed V3 schema hash; the expansion
-  // and feedback-review rows are activated through their own lifecycle.
-  const definitions = Array.from(
-    migration.matchAll(
-      /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
-    ),
-  ).filter((definition) => definition[1]!.startsWith("a4000000-"));
-  assert.equal(definitions.length, 2);
+  // Each Strategy row carries its own reviewed schema hash; the expansion and
+  // feedback-review rows are activated through their own lifecycle.
+  const definitions = migrations
+    .flatMap((migration) =>
+      Array.from(
+        migration.matchAll(
+          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+        ),
+      ),
+    )
+    .filter((definition) => definition[1]!.startsWith("a4000000-"));
+  assert.equal(definitions.length, 4);
   assert.deepEqual(
     reviewedLocalStrategyPrompts.map((prompt) => [
       prompt.id,
@@ -44,7 +52,7 @@ test("local activation pins the checked Filters V3 prompt definitions", async ()
   );
   assert.deepEqual(
     reviewedLocalStrategyPrompts.map((prompt) => prompt.version),
-    [9, 5],
+    [9, 5, 10, 6],
   );
 });
 const runtime: ActiveLocalSupabaseRuntime = {
@@ -136,7 +144,7 @@ test("selects only reviewed prompt IDs and requires explicit activation confirma
   const firstId = reviewedLocalStrategyPrompts[0]?.id ?? "";
   assert.equal(
     selectReviewedLocalPrompts(["--", "preview"])?.expectations.length,
-    2,
+    4,
   );
   assert.deepEqual(
     selectReviewedLocalPrompts(["preview", firstId])?.expectations.map(
