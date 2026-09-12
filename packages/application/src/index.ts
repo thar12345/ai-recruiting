@@ -1798,6 +1798,15 @@ export {
   type StrategyLocationRuleCoverage,
   type StrategyLocationRuleCoverageStore,
 } from "./strategy-retrieval-boundary.ts";
+export {
+  loadSourcingRunHardExclusions,
+  parseSourcingRunHardExclusionCheck,
+  type LoadSourcingRunHardExclusionsCommand,
+  type LoadSourcingRunHardExclusionsResult,
+  type SourcingRunHardExclusionCheck,
+  type SourcingRunHardExclusions,
+  type SourcingRunHardExclusionStore,
+} from "./sourcing-hard-exclusions.ts";
 
 export { parseCandidateImportSelectedProfile } from "./candidate-import.ts";
 export {

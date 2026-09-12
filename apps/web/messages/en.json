@@ -1105,6 +1105,13 @@
             "title": "Run totals unavailable",
             "description": "This page of persisted rows remains readable, but complete totals and recorded cost could not be verified. They are not shown as zero."
           },
+          "hardExclusions": {
+            "title": "Check imported candidates against hard exclusions",
+            "description": "This run imported people without the Strategy's retrieval filters, and scores never weigh hard exclusions. Confirm each candidate against these before approving them:",
+            "item": "{label}: {description}",
+            "unavailableTitle": "Hard exclusions couldn't be loaded",
+            "unavailableDescription": "This run imported people without the Strategy's retrieval filters, and scores never weigh hard exclusions. Confirm each candidate against the approved Strategy's hard exclusions before approving them."
+          },
           "reviewability": {
             "title": "Historical versus current safety",
             "summary": "{historical, number} qualified at completion · {reviewable, number} reviewable now · {suppressed, number} suppressed since completion",
