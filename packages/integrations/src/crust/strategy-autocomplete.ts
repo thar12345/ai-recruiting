@@ -97,7 +97,15 @@ export function createCrustStrategyAutocomplete(
           ...metadata,
           creditsUsedMilli:
             milli !== null && Number.isSafeInteger(milli) ? milli : null,
-          retryAfterMs: observed.retryAfterMs,
+          // Every live answer carries the 60-second rate-window reset while
+          // requests remain (PRO-184 canary: 299 of 300); only a spent,
+          // unreported or refused window is a cooldown the gate must hold.
+          retryAfterMs:
+            response.status === 429 ||
+            observed.rateRemaining === null ||
+            observed.rateRemaining === 0
+              ? observed.retryAfterMs
+              : null,
         };
         if (
           !response.ok ||

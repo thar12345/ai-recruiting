@@ -23,11 +23,26 @@ const regions = ["New York", "New Jersey", "Connecticut"] as const;
 const syntheticUuid = (n: number) =>
   `a5184000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
+/**
+ * The first pair recorded pacing through the adapters as reviewed; the recheck
+ * pair repeats it after the adapters stopped reporting an open rate window's
+ * reset as a cooldown.
+ */
 export type A5StrategyPacingCanaryCase =
-  "strategy_pacing_region_autocomplete" | "strategy_pacing_route_probes";
+  | "strategy_pacing_region_autocomplete"
+  | "strategy_pacing_region_autocomplete_recheck"
+  | "strategy_pacing_route_probes"
+  | "strategy_pacing_route_probes_recheck";
 
 export const a5StrategyPacingCanaryCases: readonly A5StrategyPacingCanaryCase[] =
-  ["strategy_pacing_route_probes", "strategy_pacing_region_autocomplete"];
+  [
+    "strategy_pacing_route_probes",
+    "strategy_pacing_region_autocomplete",
+    "strategy_pacing_route_probes_recheck",
+    "strategy_pacing_region_autocomplete_recheck",
+  ];
+
+const recheckPurpose = "rate_window_reset_is_not_a_cooldown";
 
 /** Closed numeric rate headers only; no request identifier crosses. */
 export type ObservedHttp = Readonly<{
@@ -132,7 +147,10 @@ function checksum(packet: unknown): string {
     .digest("hex");
 }
 
-async function routeProbesPlan() {
+async function routeProbesPlan(
+  caseId:
+    "strategy_pacing_route_probes" | "strategy_pacing_route_probes_recheck",
+) {
   const filters = regionalRouteFilters() as Parameters<
     typeof compileStrategyCrustdataFilters
   >[0]["filters"];
@@ -168,10 +186,13 @@ async function routeProbesPlan() {
     asOfDateUtc,
     probes,
     spacing: "back_to_back",
+    ...(caseId === "strategy_pacing_route_probes_recheck"
+      ? { purpose: recheckPurpose }
+      : {}),
   };
   return Object.freeze({
     ...packet,
-    caseId: "strategy_pacing_route_probes" as const,
+    caseId,
     cumulativeMilliCreditCeiling,
     estimatedMaximumMilliCredits: probes.length * 30,
     maximumReturnedProfiles: probes.length,
@@ -180,17 +201,24 @@ async function routeProbesPlan() {
   });
 }
 
-function regionAutocompletePlan() {
+function regionAutocompletePlan(
+  caseId:
+    | "strategy_pacing_region_autocomplete"
+    | "strategy_pacing_region_autocomplete_recheck",
+) {
   const packet = {
     apiVersion: "2025-11-01",
     field: "person_region",
     policy: strategyIndexedPreflightPolicyV1,
     values: regions,
     insideCooldownRecheck: true,
+    ...(caseId === "strategy_pacing_region_autocomplete_recheck"
+      ? { purpose: recheckPurpose }
+      : {}),
   };
   return Object.freeze({
     ...packet,
-    caseId: "strategy_pacing_region_autocomplete" as const,
+    caseId,
     cumulativeMilliCreditCeiling: 0,
     estimatedMaximumMilliCredits: 0,
     maximumReturnedProfiles: 0,
@@ -203,9 +231,10 @@ function regionAutocompletePlan() {
 export async function a5StrategyPacingCanaryPlan(
   caseId: A5StrategyPacingCanaryCase,
 ) {
-  return caseId === "strategy_pacing_route_probes"
-    ? routeProbesPlan()
-    : regionAutocompletePlan();
+  return caseId === "strategy_pacing_route_probes" ||
+    caseId === "strategy_pacing_route_probes_recheck"
+    ? routeProbesPlan(caseId)
+    : regionAutocompletePlan(caseId);
 }
 
 export type A5StrategyPacingCanaryDependencies = Readonly<{
@@ -467,7 +496,7 @@ export async function executeA5StrategyPacingCanary(
       accountCreditsBefore,
     } as const;
   const observed =
-    plan.caseId === "strategy_pacing_route_probes"
+    "probes" in plan
       ? await executeRouteProbes(dependencies, plan)
       : await executeRegionAutocomplete(dependencies);
   const accountCreditsAfter = await dependencies.readCredits();

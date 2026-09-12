@@ -98,6 +98,26 @@ test("keeps each case's request checksum stable and credential-free", async () =
   );
   assert.notEqual(autocomplete.requestChecksum, probes.requestChecksum);
   assert.equal(autocomplete.estimatedMaximumMilliCredits, 0);
+  // The executed packets stay reproducible; each recheck is its own packet.
+  assert.equal(
+    probes.requestChecksum,
+    "f0573f1067c36f07c74334810674cfd2cae3bb06992e883707eb5d16b53b522a",
+  );
+  assert.equal(
+    autocomplete.requestChecksum,
+    "8b7aa9ff3be4bed277e9617e44b826880c0860d7df4fdc0e023def3526982b79",
+  );
+  const probesRecheck = await a5StrategyPacingCanaryPlan(
+    "strategy_pacing_route_probes_recheck",
+  );
+  const autocompleteRecheck = await a5StrategyPacingCanaryPlan(
+    "strategy_pacing_region_autocomplete_recheck",
+  );
+  assert.notEqual(probesRecheck.requestChecksum, probes.requestChecksum);
+  assert.notEqual(
+    autocompleteRecheck.requestChecksum,
+    autocomplete.requestChecksum,
+  );
 });
 
 test("makes no request without the exact authorization", async () => {
