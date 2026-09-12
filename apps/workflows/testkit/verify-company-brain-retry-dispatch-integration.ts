@@ -18,6 +18,10 @@ import {
   localWebDatabaseUrl,
   localWorkerDatabaseUrl,
 } from "../../../scripts/local/environment.js";
+import {
+  reportWorkflowRuntimeChildFailure,
+  type WorkflowRuntimeChildStage,
+} from "../../../scripts/local/workflow-runtime-diagnostics.js";
 
 const failureMessage =
   "The local Company Brain retry dispatch integration check failed.";
@@ -503,7 +507,10 @@ async function exerciseRetryDispatch(
 
 export async function verifyCompanyBrainRetryDispatchIntegration(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
-  if (!("session" in prepared)) fail();
+  if (!("session" in prepared)) {
+    reportWorkflowRuntimeChildFailure("prepare");
+    fail();
+  }
   const owner = new Client({
     application_name: "provena_company_brain_retry_integration_owner",
     connectionString: resolveLocalDatabaseConnectionUrl(),
@@ -516,26 +523,34 @@ export async function verifyCompanyBrainRetryDispatchIntegration(): Promise<void
   let ownerConnected = false;
   let fixtureInserted = false;
   let failed = false;
+  let stage: WorkflowRuntimeChildStage = "topology";
+  const cleanupFailed = (caught?: unknown): void => {
+    reportWorkflowRuntimeChildFailure("cleanup", caught);
+    failed = true;
+  };
 
   try {
     await requireReadyTopology(prepared.session.runtime);
+    stage = "fixture";
     await owner.connect();
     ownerConnected = true;
     web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
     worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
     await insertFixture(owner, fixture);
     fixtureInserted = true;
+    stage = "exercise";
     await exerciseRetryDispatch(owner, web, worker, fixture);
-  } catch {
+  } catch (caught) {
+    reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;
   } finally {
-    if (worker !== undefined) await worker.close().catch(() => (failed = true));
-    if (web !== undefined) await web.close().catch(() => (failed = true));
+    if (worker !== undefined) await worker.close().catch(cleanupFailed);
+    if (web !== undefined) await web.close().catch(cleanupFailed);
     if (ownerConnected && fixtureInserted) {
-      await removeFixture(owner, fixture).catch(() => (failed = true));
+      await removeFixture(owner, fixture).catch(cleanupFailed);
     }
-    if (ownerConnected) await owner.end().catch(() => (failed = true));
-    if (!prepared.session.dispose()) failed = true;
+    if (ownerConnected) await owner.end().catch(cleanupFailed);
+    if (!prepared.session.dispose()) cleanupFailed();
   }
   if (failed) fail();
 }

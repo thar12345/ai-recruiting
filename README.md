@@ -1241,10 +1241,12 @@ local foundation check as well:
 pnpm check:foundation
 ```
 
-This command resets the local database and verifies migrations, pgTAP, drift,
-runtime database access, formatting, architecture, types, tests, both builds,
-and the local Inngest canary. Database CI additionally smoke-tests isolated
-backup recovery before asserting that the worktree stayed clean.
+This command runs `pnpm check` (formatting, architecture, types, tests and both
+builds), then resets the local database and repeats the Database workflow's
+exact sequence: migrations, pgTAP, drift, runtime database access, concurrency
+lanes, isolated backup recovery and the local workflow integration run,
+re-provisioning where CI does. Database CI additionally asserts that the
+worktree stayed clean. Run `pnpm local:setup` before `pnpm test:e2e` afterwards.
 
 ## Hosted environments
 
