@@ -1,13 +1,40 @@
 import {
   sourcingCrustRouteSearchRequestSchema,
-  sourcingProfileSchemaVersionForProjection,
+  sourcingProfileSchemaVersionForSearchRequest,
+  sourcingRetrievalFitSchema,
   sourcingRunPolicyV2,
-  type SourcingCrustSearchRequest,
+  type SourcingCrustAnySearchRequest,
+  type SourcingRetrievalFit,
 } from "@provena/contracts";
 
-import { normalizeProfessionalSearchReceiptRows } from "./sourcing-search-normalizer.ts";
+import {
+  normalizeProfessionalSearchReceiptRows,
+  type ProfessionalSearchNormalizedProfile,
+} from "./sourcing-search-normalizer.ts";
 
-export type ProfessionalSearchRequest = SourcingCrustSearchRequest;
+/** One indexed or ranked Search; route admission decides which it may be. */
+export type ProfessionalSearchRequest = SourcingCrustAnySearchRequest;
+
+/**
+ * A ranked Search's accepted row keeps the provider's relevance tier. It is
+ * retrieval evidence about the query, never profile evidence; an indexed
+ * Search row carries no such key.
+ */
+export type SettledProfessionalSearchProfile =
+  ProfessionalSearchNormalizedProfile &
+    Readonly<{ retrievalFit?: SourcingRetrievalFit | null }>;
+
+/** The provider's reviewed relevance tier for one raw row, or null. */
+export function professionalSearchRetrievalFit(
+  row: unknown,
+): SourcingRetrievalFit | null {
+  if (typeof row !== "object" || row === null || Array.isArray(row))
+    return null;
+  const parsed = sourcingRetrievalFitSchema.safeParse(
+    (row as Record<string, unknown>).fit,
+  );
+  return parsed.success ? parsed.data : null;
+}
 
 export type ProfessionalSearchCallContext = Readonly<{
   correlationId: string;
@@ -165,7 +192,7 @@ export type SettledProfessionalSearchOutcome =
         nextCursor: string | null;
         cursorState: "more_available" | "provider_exhausted" | "unreported";
         returnedCount: number;
-        profiles: readonly import("./sourcing-search-normalizer.ts").ProfessionalSearchNormalizedProfile[];
+        profiles: readonly SettledProfessionalSearchProfile[];
         quarantines: readonly import("./sourcing-search-normalizer.ts").ProfessionalSearchQuarantine[];
       }>;
     }>
@@ -564,8 +591,8 @@ export async function executeSourcingSearch(
         : "unavailable",
     };
   if (!validFence(claim, command)) return { outcome: "unavailable" };
-  const profileSchemaVersion = sourcingProfileSchemaVersionForProjection(
-    claim.request.fields,
+  const profileSchemaVersion = sourcingProfileSchemaVersionForSearchRequest(
+    claim.request,
   );
   if (profileSchemaVersion === null) return { outcome: "unavailable" };
 
@@ -650,7 +677,19 @@ export async function executeSourcingSearch(
           nextCursor: result.value.nextCursor,
           cursorState: result.value.cursorState,
           returnedCount: result.value.profiles.length,
-          profiles: normalized.accepted,
+          // Only a ranked Search reports a relevance tier; indexed rows keep
+          // their historical settlement shape.
+          profiles:
+            "search" in claim.request
+              ? normalized.accepted.map((profile) =>
+                  Object.freeze({
+                    ...profile,
+                    retrievalFit: professionalSearchRetrievalFit(
+                      result.value.profiles[profile.inputOrdinal],
+                    ),
+                  }),
+                )
+              : normalized.accepted,
           quarantines: normalized.quarantined,
         }),
       };

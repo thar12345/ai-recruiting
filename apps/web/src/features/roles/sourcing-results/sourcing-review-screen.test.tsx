@@ -109,6 +109,7 @@ function state(): SourcingResultsPanelState {
         },
         providerRank: 1,
         quadrant: "unscored",
+        retrievalFit: null,
         recentContact: null,
         resultId: id("5"),
         reviewDisposition: "pending",

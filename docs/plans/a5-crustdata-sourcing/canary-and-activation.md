@@ -149,6 +149,38 @@ Each remaining item needs its own task approval:
 2. **Expansion and feedback-review activation.** Activate expansion v4 and feedback review v4 only through the reviewed prompt lifecycle release mechanism.
 3. **Hosted activation.** Release `20260912120000` to `20260912120300` in order; the web runtime requires `20260912120100` and the worker `20260912120300`. Keep every A4/A5 gate unchanged until items 1 and 2 pass.
 
+## A5-23 ranked routes (require approval)
+
+A5-23 (PRO-173) lets a Filters V3 route rank its exact filter pool by relevance to a grounded query instead of sorting it, keeps the provider's `fit` tier as retrieval context and adds ranked-route generation and agent prompts. Migrations `20260912140000` to `20260912140200` ship source and local synthetic evidence only; `A5_RANKED_ROUTE_ENABLED` stays unset.
+
+**Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-search-canary.ts --ranked`).** Two bounded, journaled packets spent 0.21 reported credits (balance 318.02 before the first request, 317.81 after the last); every request is in the shared spend log. Evidence holds closed tokens, counts and provider validation prose only: [first shape packet](evidence/a5-23/ranked-route-shape.json) and [aliased projection packet](evidence/a5-23/ranked-route-shape-aliased.json).
+
+| Question                         | Account evidence                                                                                                                                            | Change made                                                     |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Endpoint and tier field          | `/person/search` enabled at 30 rpm and lists `fit` as an enabled ranked field                                                                               | Ranked requests share the existing Search permits               |
+| Field spellings in semantic mode | The canary's `professional_network.profile_picture_permalink` spelling was refused (free 400); the adapter's `basic_profile.*` wire spellings were accepted | None: the adapter already sends the accepted spellings          |
+| Hybrid Search in exact mode      | Accepted; `total_count` 14,070 with relation `eq`, the same total as a filter-only request for that route filter                                            | A ranked route pins the same route pool probe as a filtered one |
+| Tier field                       | `fit` returned (`strong` on the top three rows) only when requested                                                                                         | The ranked projection adds `fit`, retained as `retrieval_fit`   |
+| Exclusions                       | `post_processing` exclusions accepted beside the query                                                                                                      | None: exclusions are spliced as for filtered routes             |
+| Sorts                            | Refused beside semantic Search (free 400)                                                                                                                   | A ranked request carries no sorts                               |
+| Billing                          | 30 milli-credits per returned row                                                                                                                           | None                                                            |
+
+The 100-result relevance window is the provider's documented bound; no request above three rows was made, so the cap is enforced in source rather than observed.
+
+**OpenAI generation canary (2026-09-12, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-generation-v11-canary.ts --execute` makes at most two `gpt-5.6-terra` calls on a synthetic NYC senior-IC Brain that permits relocation: an initial generation and a regeneration from synthetic `poolEvidence` that carries the measured hard constraints. It writes closed-token evidence to [`evidence/a5-23/strategy-generation-v11-canary-run-*.json`](evidence/a5-23/). Runs 1 to 4 used earlier drafts and failed: regeneration changed the hard constraints or dropped the ranked route, the relocation route was missing and a hard leaf was left unlinked. The pool evidence now carries the exact hard constraints and each route's kind, and the prompt requires both unchanged, a relocation route whose intent names relocation and explicit linking. Runs 5, 6 and 7 of the final template passed both cases consecutively at about 12.6k to 13.0k input and 5.2k to 8.4k output tokens per call. Every final-streak output had one ranked route, a relocation route, complete founder, executive and management exclusion families, nine hard constraints kept byte-for-byte across regeneration, every hard leaf linked, and filtered routes with distinct orders.
+
+| Prompt         | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| -------------- | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v11 | `a4000000-0000-4000-8000-000000000013` | `ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8` | `46d2f6dc41851cbe2bbcff773253e9c90602a7302bac75fdfc1371fcadf1bf95` |
+| Agent v7       | `a4000000-0000-4000-8000-000000000014` | `4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54` | `68d29dd32ce3b00e8b5884058aa76bb37c593950e4bbcc0fcfe47edb7e6bee6f` |
+
+Expansion v4 and feedback review v4 cannot express a ranked route, so a Strategy expansion or feedback proposal over a ranked base must not be confirmed until those prompts gain ranked-route schemas.
+
+Each remaining item needs its own task approval:
+
+1. **String AI ranked-route acceptance.** Locally activate generation v11 and agent v7 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000013 a4000000-0000-4000-8000-000000000014 --confirm-reviewed-local`, set `A5_RANKED_ROUTE_ENABLED=1` in the local workflows process only, regenerate the String AI Strategy, request one 100-row Run and record per-route returned counts and fit tiers in the plan's acceptance log.
+2. **Hosted activation.** Release `20260912140000` to `20260912140200` in order; the web runtime requires `20260912140100` and the worker `20260912140200`. Keep `A5_RANKED_ROUTE_ENABLED` unset until item 1 passes.
+
 ## A5-19 employer facts and company events
 
 ### Live shape verification (2026-09-11, PRO-175)

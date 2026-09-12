@@ -1,5 +1,7 @@
 import {
   sourcingCrustRouteSortWires,
+  sourcingRankedSearchFitField,
+  sourcingRankedSearchRowMaximum,
   sourcingCrustSearchRequestSchema,
   sourcingRunPolicyV2,
   sourcingRunRoutesEnvelopeSchema,
@@ -1066,18 +1068,27 @@ export async function buildStrategyCrustdataSearchRequest(
   });
 }
 
-/** One retrieval route compiled against the reviewed whole-Strategy filter. */
+/**
+ * One retrieval route compiled against the reviewed whole-Strategy filter. A
+ * filtered route carries its reviewed order; a ranked route carries the query
+ * the provider ranks its exact pool by.
+ */
 export type CompiledStrategyCrustdataRoute = Readonly<{
   childId: string | null;
   filterHash: string;
   intent: string | null;
-  kind: StrategyRetrievalRouteV3["kind"];
   ordinal: number;
   share: number;
-  sort: StrategyRouteSortV3;
-  sorts: (typeof sourcingCrustRouteSortWires)[StrategyRouteSortV3];
   wireFilter: StrategyCrustdataWireFilterV3;
-}>;
+}> &
+  (
+    | Readonly<{
+        kind: "filtered";
+        sort: StrategyRouteSortV3;
+        sorts: (typeof sourcingCrustRouteSortWires)[StrategyRouteSortV3];
+      }>
+    | Readonly<{ kind: "ranked"; query: string }>
+  );
 
 export type CompileStrategyCrustdataRoutesResult =
   | Readonly<{ ok: true; value: readonly CompiledStrategyCrustdataRoute[] }>
@@ -1150,25 +1161,32 @@ export async function compileStrategyCrustdataRoutes(
       return routeCompilerError("invalid_compiled_filter");
     }
     const wireFilter = freezeDeep(parsedWire.data);
-    routes.push(
-      Object.freeze({
-        childId: route.childId,
-        filterHash: await sha256(
-          canonicalFilterHashInput(
-            compiled.asOfDateUtc,
-            wireFilter,
-            compiled.compilerId,
-            compiled.mappingContractId,
-          ),
+    const base = {
+      childId: route.childId,
+      filterHash: await sha256(
+        canonicalFilterHashInput(
+          compiled.asOfDateUtc,
+          wireFilter,
+          compiled.compilerId,
+          compiled.mappingContractId,
         ),
-        intent: route.intent,
-        kind: route.kind,
-        ordinal: route.ordinal,
-        share: route.share,
-        sort: route.sort,
-        sorts: sourcingCrustRouteSortWires[route.sort],
-        wireFilter,
-      }),
+      ),
+      intent: route.intent,
+      ordinal: route.ordinal,
+      share: route.share,
+      wireFilter,
+    };
+    routes.push(
+      Object.freeze(
+        route.kind === "ranked"
+          ? { ...base, kind: "ranked" as const, query: route.query }
+          : {
+              ...base,
+              kind: "filtered" as const,
+              sort: route.sort,
+              sorts: sourcingCrustRouteSortWires[route.sort],
+            },
+      ),
     );
   }
   return Object.freeze({ ok: true as const, value: Object.freeze(routes) });
@@ -1187,6 +1205,7 @@ export type BuildStrategyCrustdataRouteRequestsResult =
         code:
           | BuildStrategyCrustdataSearchRequestErrorCode
           | "invalid_routes"
+          | "ranked_route_limit_exceeded"
           | "route_limit_below_minimum";
       }>;
       ok: false;
@@ -1210,17 +1229,30 @@ export async function buildStrategyCrustdataRouteRequests(
       ok: false as const,
     });
   }
-  const limits =
-    routes.length === 1
-      ? [command.requestedBatchSize]
-      : allocateStrategyRouteLimits({
-          batchSize: command.requestedBatchSize,
-          minimumLimit: sourcingRunPolicyV2.retrieval.routeLimitMinimum,
-          shares: routes.map((route) => route.share),
-        });
+  // A ranked route never asks for more rows than the provider's relevance
+  // window; the rest of the batch follows the shares of the other routes.
+  const shares = routes.map((route) => route.share);
+  const limits = allocateStrategyRouteLimits({
+    batchSize: command.requestedBatchSize,
+    maximumLimits: routes.map((route) =>
+      route.kind === "ranked" ? sourcingRankedSearchRowMaximum : null,
+    ),
+    minimumLimit: sourcingRunPolicyV2.retrieval.routeLimitMinimum,
+    shares,
+  });
   if (limits === null) {
+    const unbounded = allocateStrategyRouteLimits({
+      batchSize: command.requestedBatchSize,
+      minimumLimit: sourcingRunPolicyV2.retrieval.routeLimitMinimum,
+      shares,
+    });
     return Object.freeze({
-      error: Object.freeze({ code: "route_limit_below_minimum" as const }),
+      error: Object.freeze({
+        code:
+          unbounded === null
+            ? ("route_limit_below_minimum" as const)
+            : ("ranked_route_limit_exceeded" as const),
+      }),
       ok: false as const,
     });
   }
@@ -1229,12 +1261,24 @@ export async function buildStrategyCrustdataRouteRequests(
   const envelopeRoutes = [];
   for (const [index, route] of routes.entries()) {
     const limit = limits[index] ?? 0;
-    const request = {
-      fields: [...whole.value.request.fields],
-      filters: route.wireFilter,
-      limit,
-      sorts: route.sorts,
-    };
+    const request =
+      route.kind === "ranked"
+        ? {
+            fields: [
+              ...whole.value.request.fields,
+              sourcingRankedSearchFitField,
+            ],
+            filters: route.wireFilter,
+            limit,
+            mode: "exact",
+            search: { mode: "hybrid", query: route.query },
+          }
+        : {
+            fields: [...whole.value.request.fields],
+            filters: route.wireFilter,
+            limit,
+            sorts: route.sorts,
+          };
     const dispatched = {
       ...request,
       ...(exclusions.length === 0
@@ -1258,7 +1302,9 @@ export async function buildStrategyCrustdataRouteRequests(
         }),
       ),
       share: route.share,
-      sort: route.sort,
+      ...(route.kind === "ranked"
+        ? { query: route.query }
+        : { sort: route.sort }),
     });
   }
   const envelope = sourcingRunRoutesEnvelopeSchema.safeParse({

@@ -24,6 +24,7 @@ import {
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
   strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3RankedRoutes,
   strategyAgentOpenAIJsonSchemaV3Routes,
   withoutNullStrategyRoutesAt,
 } from "./openai-strategy-schemas.ts";
@@ -33,17 +34,26 @@ export {
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
   strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3RankedRoutes,
   strategyAgentOpenAIJsonSchemaV3Routes,
 };
 
 export const strategyAgentOpenAIMaxOutputTokens = 32_768 as const;
+
+/** Route-aware schemas answer `routes: null` for one implicit route. */
+function routeAware(outputSchema: Record<string, unknown>) {
+  return (
+    outputSchema === strategyAgentOpenAIJsonSchemaV3Routes ||
+    outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes
+  );
+}
 
 /** The capability context belongs to every executable-Filters prompt. */
 function requiresCapabilityContext(outputSchema: Record<string, unknown>) {
   return (
     outputSchema === strategyAgentOpenAIJsonSchemaV2 ||
     outputSchema === strategyAgentOpenAIJsonSchemaV3 ||
-    outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
+    routeAware(outputSchema)
   );
 }
 
@@ -87,6 +97,7 @@ function reviewedOutputSchema(
   )
     return (
       [
+        strategyAgentOpenAIJsonSchemaV3RankedRoutes,
         strategyAgentOpenAIJsonSchemaV3Routes,
         strategyAgentOpenAIJsonSchemaV3,
         strategyAgentOpenAIJsonSchemaV2,
@@ -105,7 +116,7 @@ function schemaMatchesMapping(
 ): boolean {
   if (
     outputSchema === strategyAgentOpenAIJsonSchemaV3 ||
-    outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
+    routeAware(outputSchema)
   )
     return mappingContractId === strategyCrustdataMappingContractIdV3;
   if (outputSchema === strategyAgentOpenAIJsonSchemaV2)
@@ -143,13 +154,15 @@ export function createOpenAIStrategyAgentFromSender(
         outputSchema,
         timeoutMilliseconds: 30_000,
         schemaName:
-          outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
-            ? "strategy_agent_response_filters_v3_routes"
-            : outputSchema === strategyAgentOpenAIJsonSchemaV3
-              ? "strategy_agent_response_filters_v3"
-              : outputSchema === strategyAgentOpenAIJsonSchemaV2
-                ? "strategy_agent_response_filters_v2"
-                : `strategy_agent_response_v${input.prompt.schemaVersion}`,
+          outputSchema === strategyAgentOpenAIJsonSchemaV3RankedRoutes
+            ? "strategy_agent_response_filters_v3_ranked_routes"
+            : outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
+              ? "strategy_agent_response_filters_v3_routes"
+              : outputSchema === strategyAgentOpenAIJsonSchemaV3
+                ? "strategy_agent_response_filters_v3"
+                : outputSchema === strategyAgentOpenAIJsonSchemaV2
+                  ? "strategy_agent_response_filters_v2"
+                  : `strategy_agent_response_v${input.prompt.schemaVersion}`,
       });
       if (response.outcome === "failed") return response;
       if (
@@ -164,13 +177,12 @@ export function createOpenAIStrategyAgentFromSender(
       return Object.freeze({
         inputTokenCount: response.inputTokenCount,
         outcome: "succeeded" as const,
-        output:
-          outputSchema === strategyAgentOpenAIJsonSchemaV3Routes
-            ? withoutNullStrategyRoutesAt(response.output.result, [
-                "proposal",
-                "filters",
-              ])
-            : response.output.result,
+        output: routeAware(outputSchema)
+          ? withoutNullStrategyRoutesAt(response.output.result, [
+              "proposal",
+              "filters",
+            ])
+          : response.output.result,
         outputTokenCount: response.outputTokenCount,
         providerResponseId: response.providerResponseId,
         usageMeasurementStatus: response.usageMeasurementStatus,

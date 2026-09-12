@@ -57,6 +57,7 @@ import {
   type RegisterStrategyWorkflowResult,
   type StrategyGenerationInvocationMetadata,
 } from "./strategy-generation.ts";
+import { strategyRankedRoutesWithUngroundedQueries } from "./strategy-ranked-route-grounding.ts";
 
 export const strategyAgentErrorCodes = Object.freeze([
   ...strategyGenerationErrorCodes,
@@ -1674,6 +1675,33 @@ export async function runStrategyAgent(
           errorCode: "strategy_output_invalid",
         });
       }
+    }
+    // A proposed ranked query is grounded like a generated one. The Member's
+    // own messages and the approved base queries also ground it.
+    const baseFilters = loaded.input.strategy.content.filters;
+    if (
+      strategyRankedRoutesWithUngroundedQueries(
+        evaluated.value.proposedContent.filters,
+        [
+          loaded.input.role.title,
+          loaded.input.company.name,
+          ...loaded.input.roleBrain.items.map((item) => item.text),
+          ...loaded.input.companyBrain.items.map((item) => item.text),
+          ...loaded.input.conversation.messages
+            .filter((message) => message.messageRole === "member")
+            .map((message) => message.content),
+          ...(baseFilters.schemaVersion === 3
+            ? (baseFilters.routes ?? []).flatMap((route) =>
+                route.kind === "ranked" ? [route.query] : [],
+              )
+            : []),
+        ],
+      ).length > 0
+    ) {
+      return persistFailure(store, claim, command.claimToken, {
+        ...response,
+        errorCode: "strategy_sources_invalid",
+      });
     }
     const readableDiff = Object.freeze({
       changedBlocks: output.proposal.changedBlocks,

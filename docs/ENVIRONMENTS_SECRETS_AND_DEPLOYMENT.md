@@ -127,6 +127,7 @@ exposing an error.
 | `A5_SIGNAL_PROBE_ENABLED`                | exact `1` selects the identity-only open-to-work and recently-changed-jobs Search probes after a Run surfaces, only with the Crust key; absent/blank registers no probe work                                            | workflows                |
 | `A5_PERSON_ENRICH_ENABLED`               | exact `1` selects Stage-2 Person Enrich for the policy-pinned top K of a completed Run and for Member enrichment requests, only with the Crust key; absent/blank ends pending enrichment work as skipped without a call | workflows                |
 | `A5_GITHUB_ENRICH_ENABLED`               | exact `1` also requests the GitHub dev-platform follow-up for thin engineering profiles, meaningful only with `A5_PERSON_ENRICH_ENABLED`; absent/blank requests none                                                    | workflows                |
+| `A5_RANKED_ROUTE_ENABLED`                | exact `1` lets the A5 Search adapter dispatch a ranked route's hybrid, exact-pool request; absent/blank refuses it before dispatch as `provider_not_configured` while filtered routes run unchanged                     | workflows                |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 

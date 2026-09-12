@@ -8,13 +8,166 @@ import {
   loadA5CanaryCrustAccount,
   readA5CanaryCrustBalance,
 } from "./a5-crustdata-canary-account.ts";
+import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
+  a5RankedSearchCanaryCases,
+  a5RankedSearchCanaryPlan,
   a5SearchCanaryPlan,
   a5SearchProjectionV2CanaryPlan,
+  executeA5RankedSearchCanary,
   executeA5SearchCanary,
   executeA5SearchProjectionV2Canary,
   type A5SearchProjectionV2CanaryCase,
 } from "./a5-search-canary-core.ts";
+
+const crustOrigin = "https://api.crustdata.com";
+
+async function boundedJson(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (text.length > 2 * 1024 * 1024) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function milliCredits(headers: Headers): number | null {
+  const raw = headers.get("x-credits-used");
+  if (raw === null || !/^\d+(?:\.\d{1,3})?$/u.test(raw)) return null;
+  const [whole = "0", fraction = ""] = raw.split(".");
+  const parsed = Number(`${whole}${fraction.padEnd(3, "0")}`);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+/**
+ * `--ranked` verifies the hybrid ranked-route request shape under the user's
+ * dated live-verification approval: one free account inventory and at most
+ * five bounded Search samples, journaled before any credential is read.
+ */
+async function runA5RankedSearchCanaryCommand(commandArgs: readonly string[]) {
+  const caseId =
+    commandArgs[0] === "--case"
+      ? a5RankedSearchCanaryCases.find(
+          (candidate) => candidate === commandArgs[1],
+        )
+      : "ranked_route_shape";
+  if (caseId === undefined) {
+    process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+    return 2;
+  }
+  const args = commandArgs[0] === "--case" ? commandArgs.slice(2) : commandArgs;
+  const plan = await a5RankedSearchCanaryPlan(caseId);
+  if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          phase: "preview",
+          plan,
+          requirements: [
+            "exact_source_sha",
+            "exact_request_checksum",
+            "live_verification_authorized",
+            "credits_reserve_200",
+          ],
+          journal: "<git-common-dir>/provena-a5-canaries/",
+          automaticRetry: false,
+          credentialIncludedInPlan: false,
+          operatorAssessment: "required",
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    return 0;
+  }
+  if (
+    args.length !== 6 ||
+    args[0] !== "--execute" ||
+    args[1] !== "--source-sha" ||
+    !/^[0-9a-f]{40}$/u.test(args[2] ?? "") ||
+    args[3] !== "--request-checksum" ||
+    args[4] !== plan.requestChecksum ||
+    args[5] !== "--live-verification-authorized"
+  ) {
+    process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+    return 2;
+  }
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const { sourceSha, journalDirectory } = verifyA5CanarySource({
+    root,
+    kind: "search",
+    expectedSourceSha: args[2] ?? "",
+  });
+  const journal = createA5CanaryJournal(journalDirectory, process.getuid?.());
+  try {
+    let apiKey: string | undefined;
+    const credential = async () => {
+      if (apiKey === undefined) {
+        apiKey = (await loadA5SelectedWorkflowsCrustConfig()).apiKey;
+        if (!apiKey) throw new Error("Canary configuration unavailable.");
+      }
+      return apiKey;
+    };
+    const headers = async () => ({
+      Authorization: `Bearer ${await credential()}`,
+      Accept: "application/json",
+      "x-api-version": "2025-11-01",
+    });
+    const report = await executeA5RankedSearchCanary(
+      {
+        authorizedRequestChecksum: args[4],
+        caseId,
+        expectedSourceSha: args[2] ?? "",
+        sourceSha,
+      },
+      {
+        claim: journal.claim,
+        now: Date.now,
+        sleep: (milliseconds) =>
+          new Promise((done) => setTimeout(done, milliseconds)),
+        readCredits: async () => readA5CanaryCrustBalance(await credential()),
+        readAccountEndpoints: async () => {
+          const response = await fetch(`${crustOrigin}/account/endpoints`, {
+            method: "GET",
+            redirect: "error",
+            cache: "no-store",
+            signal: AbortSignal.timeout(30_000),
+            headers: await headers(),
+          });
+          return {
+            status: response.status,
+            json: await boundedJson(response),
+          };
+        },
+        post: async (body) => {
+          const response = await fetch(`${crustOrigin}/person/search`, {
+            method: "POST",
+            redirect: "error",
+            cache: "no-store",
+            signal: AbortSignal.timeout(30_000),
+            headers: {
+              ...(await headers()),
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          });
+          return {
+            status: response.status,
+            creditsMilli: milliCredits(response.headers),
+            json: await boundedJson(response),
+          };
+        },
+      },
+    );
+    await journal.finish(report);
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    // A machine result never stands in for the required operator assessment.
+    return 2;
+  } finally {
+    await journal.close();
+  }
+}
 
 const projectionV2Cases: readonly A5SearchProjectionV2CanaryCase[] = [
   "projection_v2_shape",
@@ -117,6 +270,8 @@ async function runA5SearchProjectionV2CanaryCommand(
 }
 
 export async function runA5SearchCanaryCommand(args: readonly string[]) {
+  if (args[0] === "--ranked")
+    return runA5RankedSearchCanaryCommand(args.slice(1));
   if (args[0] === "--case") {
     const caseId = projectionV2Cases.find((item) => item === args[1]);
     if (caseId === undefined) {

@@ -23,7 +23,7 @@ $function$;
 set local role provena_migrator;
 
 select ok((select pg_catalog.count(*)=3 from app.schema_revisions
-  where revision in ('20260912130000','20260912131000','20260912132000')
+  where revision in ('20260912160000','20260912161000','20260912162000')
     and minimum_runtime_revision='20260908022000'),
   'A5-21 revisions preserve the runtime floor');
 select ok(not exists(select 1 from pg_catalog.unnest(array['sourcing_enrichment_policies',

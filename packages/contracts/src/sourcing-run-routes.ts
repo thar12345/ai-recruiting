@@ -1,4 +1,5 @@
 import {
+  strategyRouteKindsV3,
   strategyRouteMaximumCountV3,
   strategyRouteSortsV3,
   type StrategyRouteSortV3,
@@ -6,8 +7,10 @@ import {
 import { z } from "zod";
 
 import {
+  sourcingCrustRankedSearchTransportRequestSchema,
   sourcingCrustRouteSortWires,
   sourcingCrustSearchTransportRequestSchema,
+  sourcingRankedSearchRowMaximum,
   sourcingRunPolicyV1,
 } from "./sourcing.ts";
 
@@ -29,39 +32,52 @@ export const sourcingRunPolicyV2 = Object.freeze({
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 const filterKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
 
+const routeLimitSchema = (maximum: number) =>
+  z
+    .number()
+    .int()
+    .min(sourcingRunPolicyV2.retrieval.routeLimitMinimum)
+    .max(maximum);
+
+const filteredRouteRequestSchema = sourcingCrustSearchTransportRequestSchema
+  .omit({ post_processing: true })
+  .extend({
+    limit: routeLimitSchema(sourcingRunPolicyV1.requestedBatchSize.maximum),
+  });
+
+const rankedRouteRequestSchema = sourcingCrustRankedSearchTransportRequestSchema
+  .omit({ post_processing: true })
+  .extend({ limit: routeLimitSchema(sourcingRankedSearchRowMaximum) });
+
 /** A route request is stored without exclusions; they are spliced in at dispatch. */
-export const sourcingRunRouteRequestSchema =
-  sourcingCrustSearchTransportRequestSchema
-    .omit({ post_processing: true })
-    .extend({
-      limit: z
-        .number()
-        .int()
-        .min(sourcingRunPolicyV2.retrieval.routeLimitMinimum)
-        .max(sourcingRunPolicyV1.requestedBatchSize.maximum),
-    });
+export const sourcingRunRouteRequestSchema = z.union([
+  filteredRouteRequestSchema,
+  rankedRouteRequestSchema,
+]);
 
 /** The dispatched route request: the stored request plus the Run's exclusions. */
-export const sourcingCrustRouteSearchRequestSchema =
+export const sourcingCrustRouteSearchRequestSchema = z.union([
   sourcingCrustSearchTransportRequestSchema.extend({
-    limit: z
-      .number()
-      .int()
-      .min(sourcingRunPolicyV2.retrieval.routeLimitMinimum)
-      .max(sourcingRunPolicyV1.requestedBatchSize.maximum),
-  });
+    limit: routeLimitSchema(sourcingRunPolicyV1.requestedBatchSize.maximum),
+  }),
+  sourcingCrustRankedSearchTransportRequestSchema.extend({
+    limit: routeLimitSchema(sourcingRankedSearchRowMaximum),
+  }),
+]);
 
 const exclusionListSchema =
   sourcingCrustSearchTransportRequestSchema.shape.post_processing.unwrap().shape
     .exclude_profiles;
 
-export const sourcingRunRouteSchema = z
+const routeOrdinalSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(strategyRouteMaximumCountV3 - 1);
+
+const filteredRunRouteSchema = z
   .object({
-    ordinal: z
-      .number()
-      .int()
-      .min(0)
-      .max(strategyRouteMaximumCountV3 - 1),
+    ordinal: routeOrdinalSchema,
     childId: filterKeySchema.nullable(),
     intent: z.string().min(1).max(320).nullable(),
     kind: z.literal("filtered"),
@@ -69,15 +85,38 @@ export const sourcingRunRouteSchema = z
     sort: z.enum(strategyRouteSortsV3),
     limit: z.number().int().min(1).max(500),
     filterHash: sha256Schema,
-    request: sourcingRunRouteRequestSchema,
+    request: filteredRouteRequestSchema,
     /** Hash of the dispatched request, exclusions included. */
     requestHash: sha256Schema,
   })
   .strict();
 
+/** A ranked route always names one root child and never outgrows the fit window. */
+const rankedRunRouteSchema = z
+  .object({
+    ordinal: routeOrdinalSchema,
+    childId: filterKeySchema,
+    intent: z.string().min(1).max(320),
+    kind: z.literal("ranked"),
+    share: z.number().int().min(10).max(100),
+    query: z.string().min(1).max(200),
+    limit: routeLimitSchema(sourcingRankedSearchRowMaximum),
+    filterHash: sha256Schema,
+    request: rankedRouteRequestSchema,
+    /** Hash of the dispatched request, exclusions included. */
+    requestHash: sha256Schema,
+  })
+  .strict();
+
+export const sourcingRunRouteSchema = z.discriminatedUnion("kind", [
+  filteredRunRouteSchema,
+  rankedRunRouteSchema,
+]);
+
 /**
  * One Run's frozen retrieval plan. Exclusions are stored once; every route's
- * limits sum to the requested batch, and each route keeps its reviewed order.
+ * limits sum to the requested batch, and each route keeps its reviewed order
+ * or its reviewed ranking query.
  */
 export const sourcingRunRoutesEnvelopeSchema = z
   .object({
@@ -115,16 +154,34 @@ export const sourcingRunRoutesEnvelopeSchema = z
           "request",
           "limit",
         ]);
-      if (
-        JSON.stringify(route.request.sorts) !==
-        JSON.stringify(sourcingCrustRouteSortWires[route.sort])
-      )
-        issue("A route request must carry its reviewed sort.", [
+      if (route.kind === "filtered") {
+        if (
+          !("sorts" in route.request) ||
+          JSON.stringify(route.request.sorts) !==
+            JSON.stringify(sourcingCrustRouteSortWires[route.sort])
+        )
+          issue("A route request must carry its reviewed sort.", [
+            "routes",
+            index,
+            "request",
+            "sorts",
+          ]);
+        if ((route.childId === null) !== (route.intent === null))
+          issue("Only the implicit whole-root route has no child or intent.", [
+            "routes",
+            index,
+          ]);
+      } else if (
+        !("search" in route.request) ||
+        route.request.search.query !== route.query
+      ) {
+        issue("A ranked route request must carry its reviewed query.", [
           "routes",
           index,
           "request",
-          "sorts",
+          "search",
         ]);
+      }
       if (
         envelope.routes.length > 1 &&
         route.limit < sourcingRunPolicyV2.retrieval.routeLimitMinimum
@@ -133,11 +190,6 @@ export const sourcingRunRoutesEnvelopeSchema = z
           "routes",
           index,
           "limit",
-        ]);
-      if ((route.childId === null) !== (route.intent === null))
-        issue("Only the implicit whole-root route has no child or intent.", [
-          "routes",
-          index,
         ]);
     });
     if (
@@ -185,20 +237,32 @@ export const sourcingRunRouteIngestionStates = Object.freeze([
 const routeCountSchema = z.number().int().min(0).max(500);
 
 /**
+ * The provider's relevance tiers across one ranked route's selected receipt
+ * rows. `unreported` counts rows the provider returned without a tier. This is
+ * retrieval evidence about the query, never evidence about a profile.
+ */
+export const sourcingRunRouteRetrievalFitCountsSchema = z
+  .object({
+    strong: routeCountSchema,
+    possible: routeCountSchema,
+    weak: routeCountSchema,
+    unreported: routeCountSchema,
+  })
+  .strict();
+
+/**
  * One route's persisted retrieval progress. The probe total is the pool
  * estimate pinned when the Run was requested; the provider total is what that
  * route's own Search reported.
  */
 export const sourcingRunRouteProgressSchema = z
   .object({
-    ordinal: z
-      .number()
-      .int()
-      .min(0)
-      .max(strategyRouteMaximumCountV3 - 1),
+    ordinal: routeOrdinalSchema,
     childId: filterKeySchema.nullable(),
     intent: z.string().min(1).max(320).nullable(),
-    sort: z.enum(strategyRouteSortsV3),
+    kind: z.enum(strategyRouteKindsV3),
+    sort: z.enum(strategyRouteSortsV3).nullable(),
+    query: z.string().min(1).max(200).nullable(),
     share: z.number().int().min(10).max(100),
     requestedLimit: z.number().int().min(1).max(500),
     probeTotalCount: z.number().int().min(0).nullable(),
@@ -212,6 +276,7 @@ export const sourcingRunRouteProgressSchema = z
     ingestedCount: routeCountSchema,
     quarantinedCount: routeCountSchema,
     duplicateAcrossRoutesCount: routeCountSchema,
+    retrievalFitCounts: sourcingRunRouteRetrievalFitCountsSchema.nullable(),
   })
   .strict()
   .refine(
@@ -222,6 +287,15 @@ export const sourcingRunRouteProgressSchema = z
   .refine((route) => (route.childId === null) === (route.intent === null), {
     message: "Only the implicit whole-root route has no child or intent.",
   })
+  .refine(
+    (route) =>
+      route.kind === "ranked"
+        ? route.sort === null && route.query !== null && route.childId !== null
+        : route.sort !== null &&
+          route.query === null &&
+          route.retrievalFitCounts === null,
+    { message: "A route carries the order or query of its own kind." },
+  )
   .refine(
     (route) =>
       route.returnedCount === null ||
@@ -256,6 +330,9 @@ export const sourcingRunRoutesReadSchema = z.discriminatedUnion("outcome", [
 
 export type SourcingRunRouteProgress = z.output<
   typeof sourcingRunRouteProgressSchema
+>;
+export type SourcingRunRouteRetrievalFitCounts = z.output<
+  typeof sourcingRunRouteRetrievalFitCountsSchema
 >;
 export type SourcingRunRoutesRead = z.output<
   typeof sourcingRunRoutesReadSchema

@@ -86,6 +86,7 @@ function recentResult(
     profile: emptyProfile,
     providerRank: 1,
     quadrant: "unscored",
+    retrievalFit: null,
     recentContact: {
       channel: "email",
       checkedAt: "2026-09-08T16:00:00.000Z",
@@ -518,6 +519,29 @@ describe("SourcingResultsPanel", () => {
     expect(
       screen.queryByRole("button", { name: "Retry enrichment" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("labels a ranked route's Search fit as retrieval context, apart from the score", () => {
+    const { container, unmount } = renderPanel(
+      scoredResult({ retrievalFit: "possible" }),
+    );
+    const badge = container.querySelector(
+      '[data-slot="sourcing-result-retrieval-fit"]',
+    );
+    expect(badge).toHaveTextContent("Search fit: possible");
+    expect(badge).toHaveAttribute(
+      "title",
+      "How the ranked Search ranked this profile for its query. It is not evidence about the person and never decides a criterion.",
+    );
+    unmount();
+
+    const unranked = renderPanel(scoredResult());
+    expect(
+      unranked.container.querySelector(
+        '[data-slot="sourcing-result-retrieval-fit"]',
+      ),
+    ).toBeNull();
+    expect(screen.queryByText(/Search fit/u)).not.toBeInTheDocument();
   });
 
   it("renders the whole-Run summary with an unavailable pool size", () => {

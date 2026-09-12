@@ -9,7 +9,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions(revision,minimum_runtime_revision,release_sha)
-values('20260912130000','20260908022000',null);
+values('20260912160000','20260908022000',null);
 
 -- The snapshot a stage-2 evaluation reads is not the result's Search snapshot,
 -- so the composite keys that pinned the result snapshot are split: result

@@ -4483,6 +4483,7 @@ model sourcing_search_profile_references {
   profile_snapshot_id          String                       @db.Uuid
   created_at                   DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   route_ordinal                Int                          @default(0) @db.SmallInt
+  retrieval_fit                String?
   sourcing_search_receipts     sourcing_search_receipts     @relation(fields: [receipt_id], references: [id], onUpdate: NoAction, map: "sourcing_search_profile_references_receipt_fkey")
   sourcing_search_receipt_rows sourcing_search_receipt_rows @relation(fields: [receipt_row_id], references: [id], onUpdate: NoAction, map: "sourcing_search_profile_references_row_fkey")
   sourcing_runs                sourcing_runs                @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "sourcing_search_profile_references_run_fkey")
@@ -4528,6 +4529,7 @@ model sourcing_search_receipt_rows {
   profile_snapshot_id                String?                             @db.Uuid
   processed_at                       DateTime?                           @db.Timestamptz(6)
   created_at                         DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  retrieval_fit                      String?
   sourcing_search_profile_references sourcing_search_profile_references?
   people                             people?                             @relation(fields: [person_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_search_receipt_rows_person_fkey")
   sourcing_search_receipts           sourcing_search_receipts            @relation(fields: [receipt_id, sourcing_run_id, job_run_id, generation], references: [id, sourcing_run_id, job_run_id, generation], onUpdate: NoAction, map: "sourcing_search_receipt_rows_receipt_fkey")
@@ -5166,7 +5168,7 @@ model sourcing_run_routes {
   route_ordinal     Int           @db.SmallInt
   child_id          String?
   intent            String?
-  sort              String
+  sort              String?
   share_percent     Int
   requested_limit   Int
   filter_hash       String
@@ -5176,6 +5178,8 @@ model sourcing_run_routes {
   probe_total_count BigInt?
   probe_observed_at DateTime?     @db.Timestamptz(6)
   created_at        DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  kind              String        @default("filtered")
+  query             String?
   sourcing_runs     sourcing_runs @relation(fields: [sourcing_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_routes_run_fkey")
 
   @@id([sourcing_run_id, route_ordinal])

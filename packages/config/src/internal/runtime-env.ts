@@ -77,6 +77,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "A5_SIGNAL_PROBE_ENABLED",
   "A5_PERSON_ENRICH_ENABLED",
   "A5_GITHUB_ENRICH_ENABLED",
+  "A5_RANKED_ROUTE_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -163,6 +164,7 @@ const workflowsSchema = z.object({
   A5_SIGNAL_PROBE_ENABLED: optionalEnabledSchema,
   A5_PERSON_ENRICH_ENABLED: optionalEnabledSchema,
   A5_GITHUB_ENRICH_ENABLED: optionalEnabledSchema,
+  A5_RANKED_ROUTE_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -231,6 +233,7 @@ export interface WorkflowsConfig {
   readonly a5SignalProbeEnabled: boolean;
   readonly a5PersonEnrichEnabled: boolean;
   readonly a5GithubEnrichEnabled: boolean;
+  readonly a5RankedRouteEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -502,6 +505,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     A5_SIGNAL_PROBE_ENABLED: environment.A5_SIGNAL_PROBE_ENABLED,
     A5_PERSON_ENRICH_ENABLED: environment.A5_PERSON_ENRICH_ENABLED,
     A5_GITHUB_ENRICH_ENABLED: environment.A5_GITHUB_ENRICH_ENABLED,
+    A5_RANKED_ROUTE_ENABLED: environment.A5_RANKED_ROUTE_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -694,6 +698,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     a5SignalProbeEnabled: parsed.A5_SIGNAL_PROBE_ENABLED === "1",
     a5PersonEnrichEnabled: parsed.A5_PERSON_ENRICH_ENABLED === "1",
     a5GithubEnrichEnabled: parsed.A5_GITHUB_ENRICH_ENABLED === "1",
+    a5RankedRouteEnabled: parsed.A5_RANKED_ROUTE_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

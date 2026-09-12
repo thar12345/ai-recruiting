@@ -189,6 +189,7 @@ function readyResultsPage() {
           },
           profileSnapshot: normalizedProfile(),
           quadrant: "unscored",
+          retrievalFit: null,
           signals: null,
         },
       ],

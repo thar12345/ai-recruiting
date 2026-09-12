@@ -246,6 +246,7 @@ export {
   type StrategyGenerationRefinementStore,
   type SupersedeStrategyGenerationCandidatesResult,
 } from "./strategy-generation-refinement.ts";
+export { strategyRankedRoutesWithUngroundedQueries } from "./strategy-ranked-route-grounding.ts";
 export {
   loadStrategyWorkspace,
   type AuthorizedRoleInput,

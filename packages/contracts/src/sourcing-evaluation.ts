@@ -146,6 +146,11 @@ export const sourcingEvaluationInputV2Schema: z.ZodType<SourcingEvaluationInputV
       professionalEvidence: z
         .array(sourcingEvaluationEvidenceFieldSchema)
         .max(300),
+      /** Ranked-route retrieval context; never professional evidence. */
+      retrieval: z
+        .object({ fit: z.enum(["strong", "possible", "weak"]).nullable() })
+        .strict()
+        .exactOptional(),
       schemaVersion: z.literal(sourcingEvaluationInputSchemaVersionV2),
       truncation: evaluationTruncationSchema,
     })

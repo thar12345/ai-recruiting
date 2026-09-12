@@ -199,6 +199,7 @@ describe("Sourcing surface contracts", () => {
         state: "not_requested" as const,
       },
       quadrant: "strong_fit_likely_to_move" as const,
+      retrievalFit: null,
       signals,
     };
     const row: Partial<typeof candidate> = { ...candidate };
@@ -250,6 +251,25 @@ describe("Sourcing surface contracts", () => {
         rows: [{ ...row, quadrant: "unscored", signals: null }],
       }).success,
     ).toBe(true);
+    // A ranked route's closed relevance tier is the only retrieval evidence.
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        rows: [{ ...row, retrievalFit: "strong" }],
+      }).success,
+    ).toBe(true);
+    const withoutRetrievalFit = Object.fromEntries(
+      Object.entries(row).filter(([key]) => key !== "retrievalFit"),
+    );
+    for (const invalid of [
+      { ...row, retrievalFit: "excellent" },
+      withoutRetrievalFit,
+    ]) {
+      expect(
+        sourcingRunResultsPageSchema.safeParse({ ...page, rows: [invalid] })
+          .success,
+      ).toBe(false);
+    }
     expect(
       sourcingRunResultsPageSchema.safeParse({
         ...page,
