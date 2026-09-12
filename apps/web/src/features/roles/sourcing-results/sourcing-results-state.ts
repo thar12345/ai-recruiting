@@ -118,8 +118,28 @@ export type SourcingResultsProgressView = Readonly<{
   }>;
 }>;
 
+/**
+ * The selected Run's Strategy hard exclusions. Retrieval Filters enforce them
+ * for Crust Search; an import skips Filters and scoring never weighs them, so
+ * a Member confirms imported candidates against them by hand.
+ */
+export type SourcingRunHardExclusionsView =
+  | Readonly<{
+      enforcement: "not_checked" | "retrieval_filters";
+      exclusions: readonly Readonly<{
+        description: string;
+        id: string;
+        label: string;
+      }>[];
+      manualConfirmationRequired: boolean;
+      status: "loaded";
+    }>
+  | Readonly<{ status: "unavailable" }>;
+
 export type SourcingResultsPanelState = Readonly<{
   companyName: string | null;
+  /** Null exactly when no Run is selected. */
+  hardExclusions: SourcingRunHardExclusionsView | null;
   identityConflicts: readonly SourcingIdentityConflictView[];
   page: Readonly<{
     number: number;

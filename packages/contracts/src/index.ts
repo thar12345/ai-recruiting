@@ -607,6 +607,10 @@ export {
   type StrategyLocationRuleCoverage,
 } from "./strategy-retrieval-boundary.ts";
 export {
+  sourcingRunHardExclusionCheckSchema,
+  type SourcingRunHardExclusionCheck,
+} from "./sourcing-hard-exclusions.ts";
+export {
   admitEmployerFactCallResultSchema,
   employerFactEnrichObservationSchema,
   employerFactRequestCountsSchema,

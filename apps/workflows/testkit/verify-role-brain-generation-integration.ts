@@ -20,6 +20,10 @@ import {
   localWebDatabaseUrl,
   localWorkerDatabaseUrl,
 } from "../../../scripts/local/environment.js";
+import {
+  reportWorkflowRuntimeChildFailure,
+  type WorkflowRuntimeChildStage,
+} from "../../../scripts/local/workflow-runtime-diagnostics.js";
 import { createA2OutboxDispatcher } from "../src/inngest/a2-outbox-dispatcher.js";
 import { createGenerateRoleBrain } from "../src/inngest/generate-role-brain.js";
 
@@ -487,7 +491,10 @@ async function removeFixture(
 
 export async function verifyRoleBrainGenerationIntegration(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
-  if (!("session" in prepared)) fail();
+  if (!("session" in prepared)) {
+    reportWorkflowRuntimeChildFailure("prepare");
+    fail();
+  }
   const input = fixture();
   const owner = new Client({
     application_name: "provena_role_brain_generation_integration_owner",
@@ -500,28 +507,36 @@ export async function verifyRoleBrainGenerationIntegration(): Promise<void> {
   let connected = false;
   let inserted = false;
   let failed = false;
+  let stage: WorkflowRuntimeChildStage = "topology";
+  const cleanupFailed = (caught?: unknown): void => {
+    reportWorkflowRuntimeChildFailure("cleanup", caught);
+    failed = true;
+  };
   try {
     const topology = await verifyLocalSupabaseTopology(
       prepared.session.runtime,
     );
     if (!("state" in topology) || topology.state !== "ready") fail();
+    stage = "fixture";
     await owner.connect();
     connected = true;
     web = createDatabase(localWebDatabaseUrl, { runtime: "web" });
     worker = createDatabase(localWorkerDatabaseUrl, { runtime: "worker" });
     await insertFixture(owner, input);
     inserted = true;
+    stage = "exercise";
     await exercise(owner, web, worker, input);
-  } catch {
+  } catch (caught) {
+    reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;
   } finally {
-    if (worker !== undefined) await worker.close().catch(() => (failed = true));
-    if (web !== undefined) await web.close().catch(() => (failed = true));
+    if (worker !== undefined) await worker.close().catch(cleanupFailed);
+    if (web !== undefined) await web.close().catch(cleanupFailed);
     if (connected && inserted) {
-      await removeFixture(owner, input).catch(() => (failed = true));
+      await removeFixture(owner, input).catch(cleanupFailed);
     }
-    if (connected) await owner.end().catch(() => (failed = true));
-    if (!prepared.session.dispose()) failed = true;
+    if (connected) await owner.end().catch(cleanupFailed);
+    if (!prepared.session.dispose()) cleanupFailed();
   }
   if (failed) fail();
 }

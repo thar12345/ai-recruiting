@@ -1125,6 +1125,124 @@ describe("A5 sourcing scoring policy v2", () => {
   });
 });
 
+describe("A5 scoring with Strategy hard exclusions", () => {
+  const managementOnly = Object.freeze({
+    description: "Only manages people rather than building.",
+    effect: "hard_exclude" as const,
+    hardConstraintFilterIds: Object.freeze(["exclude_management_only"]),
+    id: "management_only_exclusion",
+    label: "Management only",
+    magnitude: null,
+    ordinal: 0,
+    weightLabel: null,
+  });
+
+  /** The whole Strategy block, with its hard exclusion first. */
+  function withLeadingHardExclusion(): StrategyCriteriaV1 {
+    return {
+      items: [
+        managementOnly,
+        ...criteria().items.map((item) => ({
+          ...item,
+          ordinal: item.ordinal + 1,
+        })),
+      ],
+      schemaVersion: 1,
+    };
+  }
+
+  /** What the scoring loader projects: weighted items at Strategy ordinals. */
+  function weightedProjection(): StrategyCriteriaV1 {
+    return {
+      items: withLeadingHardExclusion().items.filter(
+        (item) => item.effect !== "hard_exclude",
+      ),
+      schemaVersion: 1,
+    };
+  }
+
+  const profile = () =>
+    snapshot({
+      currentEmployment: [
+        employment("current", 0, "Owned a full-cycle territory") as never,
+      ],
+    });
+
+  it("scores the weighted criteria at their Strategy ordinals and never the exclusion", () => {
+    const whole = buildSourcingEvaluationInput(
+      profile(),
+      withLeadingHardExclusion(),
+      overhead,
+    );
+    const projected = buildSourcingEvaluationInput(
+      profile(),
+      weightedProjection(),
+      overhead,
+    );
+    if (!whole.ok || !projected.ok) throw new Error("rubric refused");
+    expect(
+      whole.value.input.criteria.map(({ id, ordinal }) => [id, ordinal]),
+    ).toEqual([
+      ["outbound_motion", 1],
+      ["early_stage", 2],
+      ["current_ae", 3],
+    ]);
+    expect(projected.value.canonicalJson).toBe(whole.value.canonicalJson);
+    expect(whole.value.canonicalJson).not.toContain(managementOnly.id);
+
+    const baseline = inputFor();
+    expect(
+      evaluateSourcingAssessment(
+        whole.value.input,
+        strongOutput(whole.value.input),
+      ),
+    ).toEqual(evaluateSourcingAssessment(baseline, strongOutput(baseline)));
+  });
+
+  it("builds the policy v2 envelope from the weighted projection", () => {
+    const result = buildSourcingEvaluationInputV2(
+      profile(),
+      weightedProjection(),
+      ["outbound_motion", "early_stage", "current_ae"].map((criterionId) => ({
+        criterionId,
+        evidenceKinds: ["title"] as const,
+        resolvableOnThisScope: true,
+      })),
+      overhead,
+      { asOfDateUtc: "2026-09-11" },
+    );
+    if (!result.ok) throw new Error(result.error.code);
+    expect(
+      result.value.input.criteria.map(({ id, ordinal }) => [id, ordinal]),
+    ).toEqual([
+      ["outbound_motion", 1],
+      ["early_stage", 2],
+      ["current_ae", 3],
+    ]);
+  });
+
+  it.each([
+    ["a repeated ordinal", [1, 1, 3]],
+    ["a decreasing ordinal", [2, 1, 3]],
+    ["an ordinal beyond the Strategy bound", [1, 2, 20]],
+  ])("refuses a rubric with %s", (_name, ordinals) => {
+    const items = weightedProjection().items.map((item, index) => ({
+      ...item,
+      ordinal: ordinals[index]!,
+    }));
+    expect(
+      buildSourcingEvaluationInput(
+        profile(),
+        { items, schemaVersion: 1 },
+        overhead,
+      ),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_rubric_invalid" },
+      ok: false,
+    });
+  });
+});
+
 describe("A5 professional-only evaluation input", () => {
   it("excludes identity/photo fields and reserves the complete prompt envelope", () => {
     const privateProfile = {

@@ -30,6 +30,12 @@ import {
   localWebDatabaseUrl,
   localWorkerDatabaseUrl,
 } from "../../../scripts/local/environment.js";
+import { syntheticPromptVersionNumber } from "../../../scripts/local/synthetic-prompt-versions.js";
+import {
+  reportWorkflowRuntimeChildFailure,
+  type WorkflowRuntimeChildStage,
+} from "../../../scripts/local/workflow-runtime-diagnostics.js";
+import { requireNoActiveLocalMembers } from "../../../scripts/members/local-members.js";
 import { createStrategyTestHarness } from "./strategy-harness.js";
 
 const integrationFailureMessage =
@@ -96,8 +102,7 @@ function createFixture(): StrategyFixture {
     agentCorrelationId: randomUUID(),
     agentIdempotencyKey: randomUUID(),
     agentPromptId,
-    agentPromptVersionNumber:
-      Number.parseInt(agentPromptId.slice(0, 7), 16) + 1,
+    agentPromptVersionNumber: syntheticPromptVersionNumber(agentPromptId),
     approvalCorrelationId: randomUUID(),
     authUserId: randomUUID(),
     companyBrainId: randomUUID(),
@@ -110,7 +115,7 @@ function createFixture(): StrategyFixture {
     idempotencyKey: randomUUID(),
     memberId: randomUUID(),
     promptId,
-    promptVersionNumber: Number.parseInt(promptId.slice(0, 7), 16) + 1,
+    promptVersionNumber: syntheticPromptVersionNumber(promptId),
     roleBrainAntiPatternItemId: randomUUID(),
     roleBrainEditCorrelationId: randomUUID(),
     roleBrainEditIdempotencyKey: randomUUID(),
@@ -182,10 +187,20 @@ async function insertFixture(
       fixture.authUserId,
     ]);
     await owner.query("set local role provena_migrator");
+    // The fixture activates its own prompts, and a real request made while
+    // they are active would pin one. Refuse anything but freshly provisioned
+    // local state: no active Member and no active Strategy prompt.
+    await requireNoActiveLocalMembers({
+      query: async (statement) => ({
+        rows: (await owner.query<Record<string, unknown>>(statement)).rows,
+      }),
+    });
     const activePrompt = await owner.query<{ readonly count: number }>(
       `select pg_catalog.count(*)::integer as count
        from app.ai_prompt_versions as prompt_row
-       where prompt_row.capability = 'strategy_generation'
+       where prompt_row.capability in (
+           'strategy_generation', 'strategy_agent_response'
+         )
          and prompt_row.activated_at is not null
          and prompt_row.retired_at is null`,
     );
@@ -370,6 +385,28 @@ async function insertFixture(
         JSON.stringify(fakePromptOutputSchema),
         promptSchemaHash,
       ],
+    );
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
+async function retireFixturePrompts(
+  owner: Client,
+  fixture: StrategyFixture,
+): Promise<void> {
+  await owner.query("begin");
+  try {
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `update app.ai_prompt_versions as prompt_row
+       set retired_at = pg_catalog.transaction_timestamp()
+       where prompt_row.id = any($1::uuid[])
+         and prompt_row.activated_at is not null
+         and prompt_row.retired_at is null`,
+      [[fixture.agentPromptId, fixture.promptId]],
     );
     await owner.query("commit");
   } catch (error) {
@@ -1501,7 +1538,10 @@ async function exerciseStrategyWorkflow(
 
 export async function verifyStrategyGenerationIntegration(): Promise<void> {
   const prepared = prepareLocalSupabaseSession();
-  if (!("session" in prepared)) fail();
+  if (!("session" in prepared)) {
+    reportWorkflowRuntimeChildFailure("prepare");
+    fail();
+  }
 
   const owner = new Client({
     application_name: "provena_strategy_integration_owner",
@@ -1521,10 +1561,16 @@ export async function verifyStrategyGenerationIntegration(): Promise<void> {
     termination.abort();
   };
   process.once("SIGTERM", handleTermination);
+  let stage: WorkflowRuntimeChildStage = "topology";
+  const cleanupFailed = (caught?: unknown): void => {
+    reportWorkflowRuntimeChildFailure("cleanup", caught);
+    failed = true;
+  };
 
   try {
     await requireReadyTopology(prepared.session.runtime);
     requireNotAborted(termination.signal);
+    stage = "fixture";
     await owner.connect();
     ownerConnected = true;
     requireNotAborted(termination.signal);
@@ -1534,6 +1580,7 @@ export async function verifyStrategyGenerationIntegration(): Promise<void> {
     await insertFixture(owner, fixture);
     fixtureInserted = true;
     requireNotAborted(termination.signal);
+    stage = "exercise";
     await exerciseStrategyWorkflow(
       owner,
       web,
@@ -1541,18 +1588,22 @@ export async function verifyStrategyGenerationIntegration(): Promise<void> {
       fixture,
       termination.signal,
     );
-  } catch {
+  } catch (caught) {
+    reportWorkflowRuntimeChildFailure(stage, caught);
     failed = true;
   } finally {
     if (worker !== undefined) {
-      await worker.close().catch(() => (failed = true));
+      await worker.close().catch(cleanupFailed);
     }
-    if (web !== undefined) await web.close().catch(() => (failed = true));
+    if (web !== undefined) await web.close().catch(cleanupFailed);
     if (ownerConnected && fixtureInserted) {
-      await removeFixture(owner, fixture).catch(() => (failed = true));
+      // Retire in its own transaction first: a refused removal rolls back
+      // whole, and the fake prompts must not stay active either way.
+      await retireFixturePrompts(owner, fixture).catch(cleanupFailed);
+      await removeFixture(owner, fixture).catch(cleanupFailed);
     }
-    if (ownerConnected) await owner.end().catch(() => (failed = true));
-    if (!prepared.session.dispose()) failed = true;
+    if (ownerConnected) await owner.end().catch(cleanupFailed);
+    if (!prepared.session.dispose()) cleanupFailed();
     process.removeListener("SIGTERM", handleTermination);
   }
 

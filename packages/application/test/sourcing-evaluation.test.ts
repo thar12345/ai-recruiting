@@ -221,6 +221,97 @@ function policyV2Input(
   };
 }
 
+describe("executeSourcingEvaluation with Strategy hard exclusions", () => {
+  // Strategy ordinal 0 is a hard exclusion enforced by retrieval Filters; the
+  // loader projects only weighted criteria, which keep their Strategy ordinals.
+  const projectedAfterHardExclusion: ExactSourcingEvaluationWorkInput = {
+    ...loadedInput,
+    criteria: {
+      items: [{ ...loadedInput.criteria.items[0]!, ordinal: 1 }],
+      schemaVersion: 1,
+    },
+  };
+
+  it("scores the weighted projection and keeps each Strategy ordinal", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: projectedAfterHardExclusion,
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    expect(f.claim.mock.calls[0]![0].inputManifest).toMatchObject({
+      evaluationInput: { criteria: [{ id: "outbound_sales", ordinal: 1 }] },
+    });
+    expect(
+      JSON.parse(f.score.mock.calls[0]![0].inputCanonicalJson),
+    ).toMatchObject({ criteria: [{ id: "outbound_sales", ordinal: 1 }] });
+  });
+
+  it("never sends a hard exclusion to the model or its denominator under policy v2", async () => {
+    const f = fixture();
+    f.load.mockResolvedValue({
+      input: {
+        ...policyV2Input("import", {
+          evidenceKinds: ["prose"],
+          resolvableOnSearch: false,
+          resolvableOnThisScope: true,
+        }),
+        criteria: {
+          items: [
+            {
+              description: "Only manages people.",
+              effect: "hard_exclude",
+              hardConstraintFilterIds: ["exclude_management_only"],
+              id: "management_only_exclusion",
+              label: "Management only",
+              magnitude: null,
+              ordinal: 0,
+              weightLabel: null,
+            },
+            { ...loadedInput.criteria.items[0]!, ordinal: 1 },
+          ],
+          schemaVersion: 1,
+        },
+      },
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+    const sent = f.score.mock.calls[0]![0].inputCanonicalJson;
+    expect(sent).not.toContain("management_only_exclusion");
+    expect(f.settle.mock.calls[0]![0].settlement).toMatchObject({
+      evaluation: { scoringPolicyVersion: 2, tier: 1, unresolvableWeight: 0 },
+      outcome: "accepted",
+    });
+  });
+
+  it("refuses a projection whose ordinals are not strictly increasing", async () => {
+    const f = fixture();
+    const item = loadedInput.criteria.items[0]!;
+    f.load.mockResolvedValue({
+      input: {
+        ...loadedInput,
+        criteria: {
+          items: [
+            { ...item, ordinal: 2 },
+            { ...item, id: "early_stage", label: "Early stage", ordinal: 1 },
+          ],
+          schemaVersion: 1,
+        },
+      },
+      outcome: "ready",
+    });
+    await expect(f.run()).resolves.toEqual({ outcome: "invalid_input" });
+    expect(f.claim).not.toHaveBeenCalled();
+    expect(f.score).not.toHaveBeenCalled();
+  });
+});
+
 describe("executeSourcingEvaluation under scoring policy v2", () => {
   it("builds the scoped v2 envelope and settles a v2 evaluation", async () => {
     const f = fixture();

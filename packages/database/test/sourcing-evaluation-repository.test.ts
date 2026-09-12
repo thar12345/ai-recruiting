@@ -245,6 +245,112 @@ describe("Sourcing evaluation repository", () => {
     ).rejects.toThrow();
   });
 
+  it("maps the scoreable projection when a hard exclusion precedes weighted criteria", async () => {
+    // Strategy ordinal 1 is `management_only_exclusion`, a hard exclusion the
+    // loader never projects, so the weighted items keep ordinals 0 and 2.
+    const execute = executor(
+      readyInput({
+        criteria: [
+          {
+            description: "Works as a senior individual contributor engineer.",
+            effect: "positive",
+            id: "senior_ic_scope",
+            label: "Senior IC scope",
+            magnitude: 3,
+            ordinal: 0,
+          },
+          {
+            description: "Mostly manages people rather than building.",
+            effect: "penalty",
+            id: "people_manager_drift",
+            label: "People manager drift",
+            magnitude: 2,
+            ordinal: 2,
+          },
+        ],
+      }),
+    );
+    await expect(
+      createSourcingEvaluationRepository(execute).loadSourcingEvaluationInput({
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      }),
+    ).resolves.toMatchObject({
+      input: {
+        criteria: {
+          items: [
+            { id: "senior_ic_scope", ordinal: 0, weightLabel: "high" },
+            { id: "people_manager_drift", ordinal: 2, weightLabel: "medium" },
+          ],
+        },
+      },
+      outcome: "ready",
+    });
+  });
+
+  it.each([
+    [
+      "a projected hard exclusion",
+      [
+        {
+          description: "Only manages people.",
+          effect: "hard_exclude",
+          id: "management_only_exclusion",
+          label: "Management only",
+          magnitude: null,
+          ordinal: 1,
+        },
+      ],
+    ],
+    [
+      "repeated ordinals",
+      [
+        {
+          description: "Has explicit outbound sales experience",
+          effect: "positive",
+          id: "outbound_sales",
+          label: "Outbound sales",
+          magnitude: 3,
+          ordinal: 1,
+        },
+        {
+          description: "Has early-stage experience",
+          effect: "positive",
+          id: "early_stage",
+          label: "Early stage",
+          magnitude: 2,
+          ordinal: 1,
+        },
+      ],
+    ],
+    [
+      "an ordinal beyond the twenty-item Strategy bound",
+      [
+        {
+          description: "Has explicit outbound sales experience",
+          effect: "positive",
+          id: "outbound_sales",
+          label: "Outbound sales",
+          magnitude: 3,
+          ordinal: 20,
+        },
+      ],
+    ],
+  ])("refuses a scoring projection with %s", async (_name, criteria) => {
+    await expect(
+      createSourcingEvaluationRepository(
+        executor(readyInput({ criteria })),
+      ).loadSourcingEvaluationInput({
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      }),
+    ).rejects.toThrow("Invalid Candidate-scoring criterion result.");
+  });
+
   it("maps the exact pinned professional-only worker input", async () => {
     const execute = executor(readyInput());
 

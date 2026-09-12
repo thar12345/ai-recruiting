@@ -365,6 +365,12 @@ function isEvidenceValue(
   );
 }
 
+/**
+ * The weighted rubric. Accepts the whole Strategy block or the loader's
+ * weighted projection, so ordinals must strictly increase but may skip the
+ * hard exclusions. Those are retrieval eligibility gates enforced by Filters:
+ * they never reach the model, the weighted denominator or coverage.
+ */
 function scoreableCriteria(
   criteria: StrategyCriteriaV1,
 ): readonly SourcingEvaluationRubricCriterion[] | null {
@@ -377,9 +383,12 @@ function scoreableCriteria(
   const ids = new Set<string>();
   const scoreable: SourcingEvaluationRubricCriterion[] = [];
   let positiveCount = 0;
-  for (const [index, criterion] of criteria.items.entries()) {
+  let previousOrdinal = -1;
+  for (const criterion of criteria.items) {
     if (
-      criterion.ordinal !== index ||
+      !Number.isSafeInteger(criterion.ordinal) ||
+      criterion.ordinal <= previousOrdinal ||
+      criterion.ordinal > 19 ||
       !criterionIdPattern.test(criterion.id) ||
       ids.has(criterion.id) ||
       !isCanonicalText(criterion.label, 120) ||
@@ -387,6 +396,7 @@ function scoreableCriteria(
     )
       return null;
     ids.add(criterion.id);
+    previousOrdinal = criterion.ordinal;
     if (criterion.effect === "hard_exclude") {
       if (criterion.magnitude !== null || criterion.weightLabel !== null)
         return null;

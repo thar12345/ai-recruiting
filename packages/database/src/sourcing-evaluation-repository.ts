@@ -321,11 +321,15 @@ function mapLoadInput(
     policy.sdkMaxRetries !== 0
   )
     throw new Error("Invalid Candidate-scoring policy result.");
-  const criteria = value.criteria.map((item, index) => {
+  // The loader projects only weighted criteria at their Strategy ordinals. Hard
+  // exclusions are retrieval eligibility, so their ordinals are gaps here.
+  let previousOrdinal = -1;
+  const criteria = value.criteria.map((item) => {
     const criterion = record(item);
     const id = criterion === null ? null : text(criterion.id, 64);
     const effect = criterion?.effect;
     const magnitude = criterion?.magnitude;
+    const ordinal = integer(criterion?.ordinal);
     const label = criterion === null ? null : text(criterion.label, 120);
     const description =
       criterion === null ? null : text(criterion.description, 500);
@@ -335,9 +339,12 @@ function mapLoadInput(
       (magnitude !== 1 && magnitude !== 2 && magnitude !== 3) ||
       label === null ||
       description === null ||
-      criterion?.ordinal !== index
+      ordinal === null ||
+      ordinal <= previousOrdinal ||
+      ordinal > 19
     )
       throw new Error("Invalid Candidate-scoring criterion result.");
+    previousOrdinal = ordinal;
     return Object.freeze({
       description,
       effect,
@@ -345,7 +352,7 @@ function mapLoadInput(
       id,
       label,
       magnitude,
-      ordinal: index,
+      ordinal,
       weightLabel:
         magnitude === 1
           ? ("low" as const)

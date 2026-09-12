@@ -713,6 +713,14 @@ and frozen input corpus; free outcomes do not consume it. The dedicated feedback
 worker is registered, with an inactive prompt and default-off workflows gate.
 Proposal cost-policy activation and actual account acceptance remain A5-15 gates.
 
+Strategy hard exclusions are retrieval eligibility gates, not scored criteria.
+Candidate scoring projects only weighted criteria at their Strategy ordinals, so
+a hard exclusion anywhere in the Criteria block never reaches the model, the
+score denominator or evidence coverage. Crust Search enforces hard exclusions in
+every route's Filters. Imports bypass Filters, so an import Run's results panel
+lists the pinned hard exclusions as not checked and asks the Member to confirm
+each imported candidate against them.
+
 A5-19 adds employer facts and an attributed company-event feed. When
 `A5_EMPLOYER_FACTS_ENABLED=1` and the workflows Crust key select the adapter,
 `execute-sourcing-run-v1` registers the Run's ranked employers after scoring
@@ -1242,10 +1250,12 @@ local foundation check as well:
 pnpm check:foundation
 ```
 
-This command resets the local database and verifies migrations, pgTAP, drift,
-runtime database access, formatting, architecture, types, tests, both builds,
-and the local Inngest canary. Database CI additionally smoke-tests isolated
-backup recovery before asserting that the worktree stayed clean.
+This command runs `pnpm check` (formatting, architecture, types, tests and both
+builds), then resets the local database and repeats the Database workflow's
+exact sequence: migrations, pgTAP, drift, runtime database access, concurrency
+lanes, isolated backup recovery and the local workflow integration run,
+re-provisioning where CI does. Database CI additionally asserts that the
+worktree stayed clean. Run `pnpm local:setup` before `pnpm test:e2e` afterwards.
 
 ## Hosted environments
 
