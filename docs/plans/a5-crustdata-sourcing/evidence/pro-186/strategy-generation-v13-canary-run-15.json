@@ -55,18 +55,10 @@
           "role_started",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "role_started"
-        ],
+        "filteredSorts": ["recently_changed_jobs", "role_started"],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -75,9 +67,7 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
@@ -97,9 +87,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -118,9 +106,7 @@
       "outcome": "failed",
       "rawRouteDiagnosis": {
         "routes": {
-          "failingChecks": [
-            "route_count_outside_two_to_four"
-          ],
+          "failingChecks": ["route_count_outside_two_to_four"],
           "routeCount": 0,
           "routeIds": [],
           "routeIntentLengths": [],
@@ -132,9 +118,7 @@
           "filtered_route_missing",
           "relocation_route_missing"
         ],
-        "companyCohortFailingChecks": [
-          "company_cohort_route_count_not_one"
-        ],
+        "companyCohortFailingChecks": ["company_cohort_route_count_not_one"],
         "routeKinds": null
       },
       "providerErrorCode": "strategy_output_invalid",
@@ -154,9 +138,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,

@@ -55,18 +55,10 @@
           "company_tenure",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "company_tenure"
-        ],
+        "filteredSorts": ["recently_changed_jobs", "company_tenure"],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -75,9 +67,7 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
@@ -97,9 +87,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -154,18 +142,10 @@
           "company_tenure",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "recently_changed_jobs",
-          "company_tenure"
-        ],
+        "filteredSorts": ["recently_changed_jobs", "company_tenure"],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -174,9 +154,7 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
@@ -196,9 +174,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,

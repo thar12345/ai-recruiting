@@ -21,9 +21,7 @@
       "providerErrorCode": null,
       "validationErrorCode": null,
       "semanticAccepted": false,
-      "failingChecks": [
-        "ranked_route_missing"
-      ],
+      "failingChecks": ["ranked_route_missing"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 14736,
@@ -57,12 +55,7 @@
           "profile_updated",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          30,
-          30,
-          20,
-          20
-        ],
+        "routeShares": [30, 30, 20, 20],
         "rankedRouteCount": 0,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -78,9 +71,7 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
@@ -124,9 +115,7 @@
       "providerErrorCode": null,
       "validationErrorCode": null,
       "semanticAccepted": false,
-      "failingChecks": [
-        "ranked_route_missing"
-      ],
+      "failingChecks": ["ranked_route_missing"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 15277,
@@ -160,12 +149,7 @@
           "profile_updated",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          30,
-          25,
-          20,
-          25
-        ],
+        "routeShares": [30, 25, 20, 25],
         "rankedRouteCount": 0,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -181,9 +165,7 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,

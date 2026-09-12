@@ -145,13 +145,11 @@ describe("Strategy generation pool evidence", () => {
       },
     );
 
-    expect(evidence?.routes.map((route) => [route.kind, route.band])).toEqual(
-      [
-        ["filtered", "too_broad"],
-        ["ranked", "within_range"],
-        ["company_cohort", "too_broad"],
-      ],
-    );
+    expect(evidence?.routes.map((route) => [route.kind, route.band])).toEqual([
+      ["filtered", "too_broad"],
+      ["ranked", "within_range"],
+      ["company_cohort", "too_broad"],
+    ]);
     expect(evidence?.routes[2]?.companyCohort).toEqual({
       companyQuery,
       employment: "recently_left",

@@ -21,9 +21,7 @@
       "providerErrorCode": null,
       "validationErrorCode": null,
       "semanticAccepted": false,
-      "failingChecks": [
-        "ranked_route_missing"
-      ],
+      "failingChecks": ["ranked_route_missing"],
       "warningCodes": [],
       "usage": {
         "inputTokens": 14735,
@@ -57,12 +55,7 @@
           "company_tenure",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          30,
-          25,
-          20,
-          25
-        ],
+        "routeShares": [30, 25, 20, 25],
         "rankedRouteCount": 0,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -78,9 +71,7 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
@@ -100,9 +91,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -149,9 +138,7 @@
           "seniority": 1,
           "tenure": 1
         },
-        "failingChecks": [
-          "title_criterion_not_resolvable"
-        ]
+        "failingChecks": ["title_criterion_not_resolvable"]
       },
       "filters": {
         "routeCount": 4,
@@ -161,12 +148,7 @@
           "provider_id",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 0,
         "filteredRouteCount": 3,
         "filteredSorts": [
@@ -182,9 +164,7 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
@@ -204,9 +184,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,

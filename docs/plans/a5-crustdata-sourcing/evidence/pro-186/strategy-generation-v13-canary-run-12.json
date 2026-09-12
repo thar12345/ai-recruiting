@@ -55,18 +55,10 @@
           "profile_updated",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "company_tenure",
-          "profile_updated"
-        ],
+        "filteredSorts": ["company_tenure", "profile_updated"],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -75,17 +67,13 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
             "industries": 0
           },
-          "boundsUsed": [
-            "acquisitionStatus"
-          ],
+          "boundsUsed": ["acquisitionStatus"],
           "companyLimit": 1,
           "namesGrounded": true,
           "domainsGrounded": true,
@@ -99,9 +87,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
@@ -156,18 +142,10 @@
           "profile_updated",
           "recently_changed_jobs"
         ],
-        "routeShares": [
-          35,
-          25,
-          20,
-          20
-        ],
+        "routeShares": [35, 25, 20, 20],
         "rankedRouteCount": 1,
         "filteredRouteCount": 2,
-        "filteredSorts": [
-          "company_tenure",
-          "profile_updated"
-        ],
+        "filteredSorts": ["company_tenure", "profile_updated"],
         "exclusionFamiliesComplete": {
           "executive": true,
           "founder": true,
@@ -176,17 +154,13 @@
         "relocationRoute": true,
         "companyCohort": {
           "cohortRouteCount": 1,
-          "employments": [
-            "recently_left"
-          ],
+          "employments": ["recently_left"],
           "anchorCounts": {
             "companyDomains": 0,
             "companyNames": 1,
             "industries": 0
           },
-          "boundsUsed": [
-            "acquisitionStatus"
-          ],
+          "boundsUsed": ["acquisitionStatus"],
           "companyLimit": 1,
           "namesGrounded": true,
           "domainsGrounded": true,
@@ -200,9 +174,7 @@
       "hardLeafPartition": {
         "duplicateReferenceCount": 0,
         "expectedHardLeafCount": 9,
-        "flatHardConstraintFields": [
-          "current_title:exclude"
-        ],
+        "flatHardConstraintFields": ["current_title:exclude"],
         "hardExcludeCriteriaWithoutReferences": 0,
         "nonHardExcludeCriteriaWithReferences": 0,
         "referencedHardLeafCount": 9,
