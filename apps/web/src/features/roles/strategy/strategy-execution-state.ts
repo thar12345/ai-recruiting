@@ -21,7 +21,7 @@ export type StrategyCompatibilityReviewView =
       base: Readonly<{
         expectedContentChecksum: string;
         expectedCurrentVersionId: string;
-        expectedFiltersSchemaVersion: 1;
+        expectedFiltersSchemaVersion: 1 | 2;
         expectedMappingContractId: string;
         expectedRootLockVersion: number;
         roleId: string;

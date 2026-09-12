@@ -20,6 +20,10 @@ vi.mock("@provena/application", () => ({
   activateRoleForSourcing: mocks.activate,
   cancelSourcingRun: mocks.cancelRun,
   closeSourcingRunWithFailures: mocks.closeRun,
+  currentStrategyExecutionContract: {
+    filtersSchemaVersion: 3,
+    mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
+  },
   requestSourcingRun: mocks.request,
   retrySourcingRunMissing: mocks.retryMissing,
 }));

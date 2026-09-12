@@ -203,10 +203,10 @@ function mapPreparation(
     roleLockVersion === null ||
     contentChecksum === null ||
     groundingChecksum === null ||
-    value.filtersSchemaVersion !== 2 ||
+    value.filtersSchemaVersion !== 3 ||
     value.criteriaSchemaVersion !== 1 ||
     value.mappingContractId !==
-      "crust-person-search-2025-11-01.strategy-filters-v2" ||
+      "crust-person-search-2025-11-01.strategy-filters-v3" ||
     typeof value.asOfDateUtc !== "string" ||
     !datePattern.test(value.asOfDateUtc) ||
     checks === null ||
@@ -263,10 +263,10 @@ function mapPreparation(
           companyId,
           contentChecksum,
           criteriaSchemaVersion: 1 as const,
-          filtersSchemaVersion: 2 as const,
+          filtersSchemaVersion: 3 as const,
           groundingChecksum,
           mappingContractId:
-            "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+            "crust-person-search-2025-11-01.strategy-filters-v3" as const,
           roleBrainVersionId,
           strategyId,
           strategyRootLockVersion,

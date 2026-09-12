@@ -63,6 +63,59 @@ describe("Strategy expansion contracts", () => {
     ).toBe(false);
   });
 
+  it("accepts a Filters V3 after-state and refuses V3 vocabulary under V2", () => {
+    const contentV3 = {
+      ...content,
+      filters: {
+        ...content.filters,
+        root: {
+          ...content.filters.root,
+          children: [
+            {
+              id: "current_job",
+              kind: "same_employment",
+              predicate: {
+                children: [
+                  content.filters.root.children[0],
+                  {
+                    field: "current_seniority",
+                    id: "seniority",
+                    kind: "enum_set",
+                    values: ["Director"],
+                  },
+                ],
+                id: "current_job_predicate",
+                kind: "all",
+              },
+              scope: "current",
+            },
+          ],
+        },
+        schemaVersion: 3,
+      },
+    };
+    const output = {
+      afterState: contentV3,
+      changedBlocks: ["filters"],
+      reason: "Correlate the reviewed seniority with the title route.",
+      schemaVersion: 1,
+      sourceReferences: [{ sourceKey: "title", sourceKind: "role_brain" }],
+      warnings: [],
+    };
+    expect(
+      strategyExpansionProviderOutputSchema.safeParse(output).success,
+    ).toBe(true);
+    expect(
+      strategyExpansionProviderOutputSchema.safeParse({
+        ...output,
+        afterState: {
+          ...contentV3,
+          filters: { ...contentV3.filters, schemaVersion: 2 },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
   it("pins request and confirmation to the completion checksum and base lock", () => {
     const shared = {
       baseStrategyVersionId: id(1),

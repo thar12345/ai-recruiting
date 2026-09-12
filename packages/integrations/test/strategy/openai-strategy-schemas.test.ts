@@ -1,17 +1,51 @@
 import { readFileSync } from "node:fs";
-import { canonicalStrategyJson } from "@provena/domain";
+import {
+  canonicalStrategyJson,
+  strategyBooleanFieldsV3,
+  strategyCompanyStatusVocabularyV3,
+  strategyEnumSetFieldsV3,
+  strategyFunctionVocabularyV3,
+  strategyIntegerBoundFieldsV3,
+  strategyRecencyFieldsV3,
+  strategySeniorityVocabularyV3,
+} from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
 import {
   strategyExpansionOpenAIJsonSchema,
+  strategyExpansionOpenAIJsonSchemaV3,
   strategyFeedbackReviewOpenAIJsonSchema,
+  strategyFeedbackReviewOpenAIJsonSchemaV3,
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
+  strategyAgentOpenAIJsonSchemaV3,
   strategyGenerationOpenAIJsonSchema,
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
+  strategyGenerationOpenAIJsonSchemaV3,
 } from "../../src/strategy/openai-strategy-schemas.js";
+
+type SchemaDefinitions = Record<string, Record<string, unknown>>;
+
+function definitionsOf(schema: Record<string, unknown>): SchemaDefinitions {
+  return schema.$defs as SchemaDefinitions;
+}
+
+/** Remove only the Filters-version and leaf vocabulary that V3 may change. */
+function withoutFiltersVocabulary(schema: Record<string, unknown>) {
+  const definitions = { ...definitionsOf(schema) };
+  for (const name of [
+    "employment_leaf",
+    "filter_leaf",
+    "filters",
+    "filters_schema_version_v2",
+    "filters_schema_version_v3",
+  ]) {
+    delete definitions[name];
+  }
+  return { ...schema, $defs: definitions };
+}
 
 function visitJson(
   value: unknown,
@@ -108,15 +142,21 @@ function maximumObjectDepth(
   return visit(schema, new Set());
 }
 
+const reviewedSchemas = [
+  ["expansion", strategyExpansionOpenAIJsonSchema],
+  ["expansion V3", strategyExpansionOpenAIJsonSchemaV3],
+  ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
+  ["feedback review V3", strategyFeedbackReviewOpenAIJsonSchemaV3],
+  ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
+  ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
+  ["generation V3", strategyGenerationOpenAIJsonSchemaV3],
+  ["agent V1", strategyAgentOpenAIJsonSchemaV1],
+  ["agent V2", strategyAgentOpenAIJsonSchemaV2],
+  ["agent V3", strategyAgentOpenAIJsonSchemaV3],
+] as const;
+
 describe("reviewed OpenAI Strategy schemas", () => {
-  it.each([
-    ["expansion", strategyExpansionOpenAIJsonSchema],
-    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
-    ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
-    ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
-    ["agent V1", strategyAgentOpenAIJsonSchemaV1],
-    ["agent V2", strategyAgentOpenAIJsonSchemaV2],
-  ] as const)(
+  it.each(reviewedSchemas)(
     "keeps the %s schema strict, provider-supported, and recursively immutable",
     (_name, schema) => {
       expect(schema).toMatchObject({
@@ -145,6 +185,7 @@ describe("reviewed OpenAI Strategy schemas", () => {
   it.each([
     ["V1", strategyAgentOpenAIJsonSchemaV1],
     ["V2", strategyAgentOpenAIJsonSchemaV2],
+    ["V3", strategyAgentOpenAIJsonSchemaV3],
   ] as const)(
     "wraps the four agent %s outcomes below a required result property",
     (_name, schema) => {
@@ -188,10 +229,87 @@ describe("reviewed OpenAI Strategy schemas", () => {
     );
   });
 
+  it("changes only Filters vocabulary between the V2 and V3 schemas", () => {
+    for (const [v2, v3] of [
+      [
+        strategyGenerationOpenAIJsonSchemaV2,
+        strategyGenerationOpenAIJsonSchemaV3,
+      ],
+      [strategyAgentOpenAIJsonSchemaV2, strategyAgentOpenAIJsonSchemaV3],
+      [strategyExpansionOpenAIJsonSchema, strategyExpansionOpenAIJsonSchemaV3],
+      [
+        strategyFeedbackReviewOpenAIJsonSchema,
+        strategyFeedbackReviewOpenAIJsonSchemaV3,
+      ],
+    ] as const) {
+      expect(withoutFiltersVocabulary(v3)).toEqual(
+        withoutFiltersVocabulary(v2),
+      );
+      const v3Definitions = definitionsOf(v3);
+      expect(v3Definitions.filters_schema_version_v3).toEqual({
+        enum: [3],
+        type: "integer",
+      });
+      expect(v3Definitions).not.toHaveProperty("filters_schema_version_v2");
+      expect(v3Definitions.filters).toEqual({
+        ...definitionsOf(v2).filters,
+        properties: {
+          ...(definitionsOf(v2).filters!.properties as Record<string, unknown>),
+          schemaVersion: { $ref: "#/$defs/filters_schema_version_v3" },
+        },
+      });
+      const v2Leaves = JSON.stringify([
+        definitionsOf(v2).filter_leaf,
+        definitionsOf(v2).employment_leaf,
+      ]);
+      const v3Leaves = JSON.stringify([
+        v3Definitions.filter_leaf,
+        v3Definitions.employment_leaf,
+      ]);
+      for (const field of [
+        ...strategyEnumSetFieldsV3,
+        ...strategyIntegerBoundFieldsV3,
+        ...strategyRecencyFieldsV3,
+        ...strategyBooleanFieldsV3,
+        "education_field_of_study",
+      ]) {
+        expect(v3Leaves).toContain(`"${field}"`);
+      }
+      for (const kind of ["enum_set", "recency_months"]) {
+        expect(v3Leaves).toContain(`"${kind}"`);
+        expect(v2Leaves).not.toContain(`"${kind}"`);
+      }
+      for (const label of [
+        ...strategySeniorityVocabularyV3,
+        ...strategyFunctionVocabularyV3,
+        ...strategyCompanyStatusVocabularyV3,
+      ]) {
+        expect(v3Leaves).toContain(JSON.stringify(label));
+        expect(v2Leaves).not.toContain(JSON.stringify(label));
+      }
+    }
+  });
+
+  it("keeps V1 and V2 byte-identical to the schemas they already pinned", () => {
+    expect(strategyExpansionOpenAIJsonSchemaV3).not.toBe(
+      strategyExpansionOpenAIJsonSchema,
+    );
+    expect(JSON.stringify(strategyGenerationOpenAIJsonSchemaV2)).not.toContain(
+      "filters_schema_version_v3",
+    );
+    expect(JSON.stringify(strategyAgentOpenAIJsonSchemaV2)).not.toContain(
+      "filters_schema_version_v3",
+    );
+  });
+
   it("stays within the provider's ten-level schema depth limit", () => {
     for (const schema of [
       strategyExpansionOpenAIJsonSchema,
+      strategyExpansionOpenAIJsonSchemaV3,
       strategyFeedbackReviewOpenAIJsonSchema,
+      strategyFeedbackReviewOpenAIJsonSchemaV3,
+      strategyGenerationOpenAIJsonSchemaV3,
+      strategyAgentOpenAIJsonSchemaV3,
     ]) {
       expect(maximumObjectDepth(schema, false)).toBeLessThanOrEqual(10);
       expect(maximumObjectDepth(schema, true)).toBeLessThanOrEqual(10);
@@ -226,14 +344,7 @@ describe("reviewed OpenAI Strategy schemas", () => {
     ).toBeLessThanOrEqual(10);
   });
 
-  it.each([
-    ["expansion", strategyExpansionOpenAIJsonSchema],
-    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
-    ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
-    ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
-    ["agent V1", strategyAgentOpenAIJsonSchemaV1],
-    ["agent V2", strategyAgentOpenAIJsonSchemaV2],
-  ] as const)(
+  it.each(reviewedSchemas)(
     "keeps the %s schema below the provider size limits",
     (_name, schema) => {
       const measured = providerSchemaSize(schema);

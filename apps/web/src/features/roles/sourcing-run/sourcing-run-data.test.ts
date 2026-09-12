@@ -45,10 +45,10 @@ const exactStrategy = Object.freeze({
   companyId: "00000000-0000-4000-8000-000000000003",
   contentChecksum: "a".repeat(64),
   criteriaSchemaVersion: 1 as const,
-  filtersSchemaVersion: 2 as const,
+  filtersSchemaVersion: 3 as const,
   groundingChecksum: "b".repeat(64),
   mappingContractId:
-    "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+    "crust-person-search-2025-11-01.strategy-filters-v3" as const,
   roleBrainVersionId: "00000000-0000-4000-8000-000000000004",
   strategyId: "00000000-0000-4000-8000-000000000005",
   strategyRootLockVersion: 7,

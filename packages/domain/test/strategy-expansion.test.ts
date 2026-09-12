@@ -214,6 +214,52 @@ describe("strategy expansion proposal", () => {
     });
   });
 
+  it("keeps a Filters V3 base on V3 and refuses a Filters version change", () => {
+    const baseV3 = {
+      ...base,
+      filters: { ...base.filters, schemaVersion: 3 },
+    } as const;
+    const groundingV3 = { ...grounding, baseContent: baseV3 };
+    const after = JSON.parse(JSON.stringify(baseV3)) as {
+      filters: { root: { children: Array<Record<string, unknown>> } };
+    };
+    after.filters.root.children = [
+      {
+        id: "current_job",
+        kind: "same_employment",
+        predicate: {
+          children: [
+            { ...base.filters.root.children[0], value: "Talent Lead" },
+            {
+              field: "current_seniority",
+              id: "seniority",
+              kind: "enum_set",
+              values: ["Director"],
+            },
+          ],
+          id: "current_job_predicate",
+          kind: "all",
+        },
+        scope: "current",
+      },
+    ];
+    expect(
+      validateStrategyExpansionProposal(groundingV3, output(after)).kind,
+    ).toBe("proposed_change");
+    expect(
+      validateStrategyExpansionProposal(groundingV3, output(base)),
+    ).toEqual({ kind: "invalid", reason: "after_state_invalid" });
+    expect(
+      validateStrategyExpansionProposal(grounding, output(baseV3)),
+    ).toEqual({ kind: "invalid", reason: "after_state_invalid" });
+    expect(
+      validateStrategyExpansionProposal(
+        grounding,
+        output({ ...after, filters: { ...after.filters, schemaVersion: 2 } }),
+      ),
+    ).toEqual({ kind: "invalid", reason: "after_state_invalid" });
+  });
+
   it("rejects a source key that was not supplied in the pinned input", () => {
     expect(
       validateStrategyExpansionProposal(grounding, {

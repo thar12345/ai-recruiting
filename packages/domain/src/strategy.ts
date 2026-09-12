@@ -3,6 +3,7 @@ import type { RoleLifecycleStatus } from "./role-dashboard.ts";
 export const strategyContentSchemaVersion = 2 as const;
 export const strategyFiltersSchemaVersion = 1 as const;
 export const strategyFiltersSchemaVersionV2 = 2 as const;
+export const strategyFiltersSchemaVersionV3 = 3 as const;
 export const strategyCriteriaSchemaVersion = 1 as const;
 export const strategyGroundingSchemaVersion = 1 as const;
 export const strategyProposalSchemaVersion = 1 as const;
@@ -282,6 +283,237 @@ export type StrategyFiltersV2 = Readonly<{
   schemaVersion: 2;
 }>;
 
+export const strategyTextFieldsV3 = Object.freeze([
+  ...strategyTextFields,
+  "education_field_of_study",
+] as const);
+
+export type StrategyTextFieldV3 = (typeof strategyTextFieldsV3)[number];
+
+/** Closed-vocabulary employment and company facts; every leaf is positive. */
+export const strategyEnumSetFieldsV3 = Object.freeze([
+  "current_seniority",
+  "past_seniority",
+  "any_seniority",
+  "current_function",
+  "past_function",
+  "any_function",
+  "current_company_status",
+] as const);
+
+export type StrategyEnumSetFieldV3 = (typeof strategyEnumSetFieldsV3)[number];
+
+export const strategyIntegerBoundFieldsV3 = Object.freeze([
+  "current_company_headcount",
+  "past_company_headcount",
+  "years_of_experience",
+  "current_company_tenure_years",
+] as const);
+
+export type StrategyIntegerBoundFieldV3 =
+  (typeof strategyIntegerBoundFieldsV3)[number];
+
+export const strategyRecencyFieldsV3 = Object.freeze([
+  "past_role_ended_within",
+  "profile_updated_within",
+] as const);
+
+export type StrategyRecencyFieldV3 = (typeof strategyRecencyFieldsV3)[number];
+
+export const strategyBooleanFieldsV3 = Object.freeze([
+  "current_role_is_primary",
+  "recently_changed_jobs",
+  "open_to_work",
+  "no_current_employment",
+] as const);
+
+export type StrategyBooleanFieldV3 = (typeof strategyBooleanFieldsV3)[number];
+
+export const strategyEmploymentFieldsV3 = Object.freeze([
+  ...strategyEmploymentFieldsV2,
+  "current_seniority",
+  "past_seniority",
+  "any_seniority",
+  "current_function",
+  "past_function",
+  "any_function",
+  "current_company_status",
+  "past_company_headcount",
+  "current_company_tenure_years",
+  "past_role_ended_within",
+] as const);
+
+export type StrategyEmploymentFieldV3 =
+  (typeof strategyEmploymentFieldsV3)[number];
+export type StrategyEmploymentScopeV3 = StrategyEmploymentScopeV1;
+
+/**
+ * Seniority labels the Crust account returned through Person Search
+ * autocomplete on 2026-09-11. A bare "Manager" query returns only the two
+ * manager levels, so a label outside this list is rejected rather than guessed.
+ */
+export const strategySeniorityVocabularyV3 = Object.freeze([
+  "CXO",
+  "Director",
+  "Entry Level",
+  "Entry Level Manager",
+  "Experienced Manager",
+  "In Training",
+  "Owner / Partner",
+  "Senior",
+  "Strategic",
+  "Vice President",
+] as const);
+
+/**
+ * Job-function labels the Crust account returned through autocomplete on
+ * 2026-09-11. Exact queries for the other published categories returned no
+ * suggestion, so they stay unexecutable until the account proves them.
+ */
+export const strategyFunctionVocabularyV3 = Object.freeze([
+  "Arts and Design",
+  "Consulting",
+  "Customer Success and Support",
+  "Engineering",
+  "Finance",
+  "Human Resources",
+  "Legal",
+  "Marketing",
+  "Operations",
+  "Product Management",
+  "Research",
+  "Sales",
+] as const);
+
+export const strategyCompanyStatusVocabularyV3 = Object.freeze([
+  "active",
+  "deleted",
+] as const);
+
+export const strategyEnumSetMaximumValuesV3 = 12 as const;
+
+/** Exact canonical vocabulary each closed-vocabulary field accepts. */
+export function strategyEnumSetVocabularyV3(
+  field: StrategyEnumSetFieldV3,
+): readonly string[] {
+  if (field === "current_company_status") {
+    return strategyCompanyStatusVocabularyV3;
+  }
+  return field.endsWith("_seniority")
+    ? strategySeniorityVocabularyV3
+    : strategyFunctionVocabularyV3;
+}
+
+export type StrategyTextFilterLeafV3 = Readonly<{
+  field: StrategyTextFieldV3;
+  id: FilterKey;
+  kind: "text";
+  match: "all_words" | "phrase";
+  polarity: "exclude" | "include";
+  value: string;
+}>;
+
+export type StrategyEnumSetFilterLeafV3 = Readonly<{
+  field: StrategyEnumSetFieldV3;
+  id: FilterKey;
+  kind: "enum_set";
+  values: readonly string[];
+}>;
+
+export type StrategyIntegerBoundFilterLeafV3 = Readonly<{
+  comparison: "gt" | "gte" | "lt" | "lte";
+  field: StrategyIntegerBoundFieldV3;
+  id: FilterKey;
+  kind: "integer_bound";
+  value: number;
+}>;
+
+export type StrategyRecencyFilterLeafV3 = Readonly<{
+  field: StrategyRecencyFieldV3;
+  id: FilterKey;
+  kind: "recency_months";
+  months: number;
+}>;
+
+export type StrategyBooleanFilterLeafV3 = Readonly<{
+  field: StrategyBooleanFieldV3;
+  id: FilterKey;
+  kind: "boolean";
+  value: true;
+}>;
+
+export type StrategyFilterLeafV3 =
+  | StrategyBooleanFilterLeafV3
+  | StrategyEnumSetFilterLeafV3
+  | StrategyIntegerBoundFilterLeafV3
+  | StrategyRadiusFilterLeafV1
+  | StrategyRecencyFilterLeafV3
+  | StrategySetFilterLeafV1
+  | StrategyTenureFilterLeafV1
+  | StrategyTextFilterLeafV3;
+
+type EmploymentTextFieldV3 = EmploymentTextFieldV2;
+type EmploymentIntegerBoundFieldV3 = Extract<
+  StrategyIntegerBoundFieldV3,
+  StrategyEmploymentFieldV3
+>;
+
+export type StrategyEmploymentFilterLeafV3 =
+  | (Omit<StrategyTextFilterLeafV3, "field"> &
+      Readonly<{ field: EmploymentTextFieldV3 }>)
+  | (Omit<StrategySetFilterLeafV1, "field"> &
+      Readonly<{ field: EmploymentSetFieldV2 }>)
+  | (Omit<StrategyIntegerBoundFilterLeafV3, "field"> &
+      Readonly<{ field: EmploymentIntegerBoundFieldV3 }>)
+  | (Omit<StrategyRecencyFilterLeafV3, "field"> &
+      Readonly<{ field: "past_role_ended_within" }>)
+  | (Omit<StrategyBooleanFilterLeafV3, "field"> &
+      Readonly<{ field: "current_role_is_primary" }>)
+  | StrategyEnumSetFilterLeafV3
+  | StrategyTenureFilterLeafV1;
+
+export type StrategyEmploymentPredicateGroupV3 = Readonly<{
+  children: readonly (
+    StrategyEmploymentFilterLeafV3 | StrategyEmploymentPredicateGroupV3
+  )[];
+  id: FilterKey;
+  kind: "all" | "any";
+}>;
+
+export type StrategySameEmploymentGroupV3 = Readonly<{
+  id: FilterKey;
+  kind: "same_employment";
+  predicate: StrategyEmploymentPredicateGroupV3;
+  scope: StrategyEmploymentScopeV3;
+}>;
+
+export type StrategyBooleanGroupV3 = Readonly<{
+  children: readonly (
+    | StrategyBooleanGroupV3
+    | StrategyFilterLeafV3
+    | StrategySameEmploymentGroupV3
+  )[];
+  id: FilterKey;
+  kind: "all" | "any";
+}>;
+
+export type StrategySameEmploymentHardConstraintV3 = Readonly<{
+  hardLeafIds: readonly FilterKey[];
+  id: FilterKey;
+  kind: "same_employment_hard";
+  predicate: StrategyEmploymentPredicateGroupV3;
+  scope: StrategyEmploymentScopeV3;
+}>;
+
+export type StrategyHardConstraintV3 =
+  StrategyFilterLeafV3 | StrategySameEmploymentHardConstraintV3;
+
+export type StrategyFiltersV3 = Readonly<{
+  hardConstraints: readonly StrategyHardConstraintV3[];
+  root: StrategyBooleanGroupV3;
+  schemaVersion: 3;
+}>;
+
 export type StrategyCriterionEffectV1 = "hard_exclude" | "penalty" | "positive";
 export type StrategyCriterionMagnitudeV1 = 1 | 2 | 3;
 export type StrategyCriterionWeightLabelV1 =
@@ -311,6 +543,11 @@ export type StrategyContentV1 = Readonly<{
 export type StrategyContentV2 = Readonly<{
   criteria: StrategyCriteriaV1;
   filters: StrategyFiltersV2;
+}>;
+
+export type StrategyContentV3 = Readonly<{
+  criteria: StrategyCriteriaV1;
+  filters: StrategyFiltersV3;
 }>;
 
 export type StrategyDirectEditV1 =
@@ -347,6 +584,25 @@ export type StrategyDirectEditV2 =
       changeKind: "hard_exclusion_bundle";
       criteria: StrategyCriteriaV1;
       filters: StrategyFiltersV2;
+      schemaVersion: 1;
+    }>;
+
+/** The edit envelope stays at V1; only its nested Filters contract advances. */
+export type StrategyDirectEditV3 =
+  | Readonly<{
+      changeKind: "filters";
+      filters: StrategyFiltersV3;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      changeKind: "criteria";
+      criteria: StrategyCriteriaV1;
+      schemaVersion: 1;
+    }>
+  | Readonly<{
+      changeKind: "hard_exclusion_bundle";
+      criteria: StrategyCriteriaV1;
+      filters: StrategyFiltersV3;
       schemaVersion: 1;
     }>;
 
@@ -387,6 +643,7 @@ export type StrategyValidationErrorCode =
   | "strategy_duplicate_key"
   | "strategy_employment_correlation_required"
   | "strategy_employment_scope_mismatch"
+  | "strategy_filter_conflict"
   | "strategy_filter_invalid"
   | "strategy_filters_invalid"
   | "strategy_grounding_invalid"
@@ -414,11 +671,43 @@ const checksumPattern = /^[0-9a-f]{64}$/u;
 const disallowedTextPattern = /[\p{Cc}\p{Cs}]/u;
 const executableTextPattern =
   /(?:\(\.\)|\[\.\]|\(!\)|=>|=<|\||\b[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\b)/u;
-const textFieldSet: ReadonlySet<string> = new Set(strategyTextFields);
-const setFieldSet: ReadonlySet<string> = new Set(strategySetFields);
-const employmentFieldSet: ReadonlySet<string> = new Set(
-  strategyEmploymentFields,
-);
+/**
+ * The field vocabulary one Filters schema version admits. Every structural
+ * rule is shared; a later version only widens which leaves may appear.
+ */
+type StrategyFilterVocabulary = Readonly<{
+  booleanFields: ReadonlySet<string>;
+  employmentFields: ReadonlySet<string>;
+  enumSetFields: ReadonlySet<string>;
+  integerBoundFields: ReadonlySet<string>;
+  recencyFields: ReadonlySet<string>;
+  schemaVersion: 1 | 3;
+  setFields: ReadonlySet<string>;
+  textFields: ReadonlySet<string>;
+}>;
+
+const strategyFilterVocabularyV1: StrategyFilterVocabulary = Object.freeze({
+  booleanFields: new Set<string>(["current_role_is_primary"]),
+  employmentFields: new Set<string>(strategyEmploymentFields),
+  enumSetFields: new Set<string>(),
+  integerBoundFields: new Set<string>(["current_company_headcount"]),
+  recencyFields: new Set<string>(),
+  schemaVersion: 1,
+  setFields: new Set<string>(strategySetFields),
+  textFields: new Set<string>(strategyTextFields),
+});
+
+const strategyFilterVocabularyV3: StrategyFilterVocabulary = Object.freeze({
+  booleanFields: new Set<string>(strategyBooleanFieldsV3),
+  employmentFields: new Set<string>(strategyEmploymentFieldsV3),
+  enumSetFields: new Set<string>(strategyEnumSetFieldsV3),
+  integerBoundFields: new Set<string>(strategyIntegerBoundFieldsV3),
+  recencyFields: new Set<string>(strategyRecencyFieldsV3),
+  schemaVersion: 3,
+  setFields: new Set<string>(strategySetFields),
+  textFields: new Set<string>(strategyTextFieldsV3),
+});
+
 const comparisonSet: ReadonlySet<string> = new Set(["gt", "gte", "lt", "lte"]);
 const scopeSet: ReadonlySet<string> = new Set(["any", "current", "past"]);
 const contentBlockSet: ReadonlySet<string> = new Set(strategyContentBlocks);
@@ -553,11 +842,35 @@ function registerKey(
   return valid(key);
 }
 
-function normalizeLeaf(
+function integerBoundRangeV3(
+  field: string,
+): readonly [minimum: number, maximum: number] {
+  return field === "years_of_experience" ||
+    field === "current_company_tenure_years"
+    ? [0, 60]
+    : [1, 10_000_000];
+}
+
+/** Map a literal onto its canonical label, tolerating case only. */
+function canonicalEnumSetValueV3(
+  field: StrategyEnumSetFieldV3,
+  value: unknown,
+): string | null {
+  const normalized = normalizeBoundedText(value, 200);
+  if (normalized === null) return null;
+  const vocabulary = strategyEnumSetVocabularyV3(field);
+  const exact = vocabulary.find((label) => label === normalized);
+  if (exact !== undefined) return exact;
+  const folded = normalized.toLowerCase();
+  return vocabulary.find((label) => label.toLowerCase() === folded) ?? null;
+}
+
+function normalizeLeafWithVocabulary(
   input: unknown,
   keys: Set<string>,
   path: string,
-): StrategyValidationResult<StrategyFilterLeafV1> {
+  vocabulary: StrategyFilterVocabulary,
+): StrategyValidationResult<StrategyFilterLeafV3> {
   if (!isRecord(input) || typeof input.kind !== "string") {
     return invalid("strategy_filter_invalid", path);
   }
@@ -575,10 +888,13 @@ function normalizeLeaf(
         "value",
       ]) ||
       typeof input.field !== "string" ||
-      !textFieldSet.has(input.field) ||
+      !vocabulary.textFields.has(input.field) ||
       (input.match !== "all_words" && input.match !== "phrase") ||
       (input.polarity !== "include" && input.polarity !== "exclude") ||
-      (input.polarity === "exclude" && input.match !== "phrase")
+      (input.polarity === "exclude" && input.match !== "phrase") ||
+      // Field of study is tokenized prose, not a label: all words only.
+      (input.field === "education_field_of_study" &&
+        (input.match !== "all_words" || input.polarity !== "include"))
     ) {
       return invalid("strategy_filter_invalid", path);
     }
@@ -587,7 +903,7 @@ function normalizeLeaf(
       return invalid("strategy_filter_invalid", `${path}.value`);
     return valid(
       Object.freeze({
-        field: input.field as StrategyTextFieldV1,
+        field: input.field as StrategyTextFieldV3,
         id: idResult.value,
         kind: "text" as const,
         match: input.match,
@@ -597,11 +913,64 @@ function normalizeLeaf(
     );
   }
 
+  if (input.kind === "enum_set") {
+    if (
+      !hasExactKeys(input, ["id", "kind", "field", "values"]) ||
+      typeof input.field !== "string" ||
+      !vocabulary.enumSetFields.has(input.field) ||
+      !Array.isArray(input.values) ||
+      input.values.length < 1 ||
+      input.values.length > strategyEnumSetMaximumValuesV3
+    ) {
+      return invalid("strategy_filter_invalid", path);
+    }
+    const field = input.field as StrategyEnumSetFieldV3;
+    const values: string[] = [];
+    const seen = new Set<string>();
+    for (const [index, rawValue] of input.values.entries()) {
+      const value = canonicalEnumSetValueV3(field, rawValue);
+      if (value === null || seen.has(value)) {
+        return invalid("strategy_filter_invalid", `${path}.values.${index}`);
+      }
+      seen.add(value);
+      values.push(value);
+    }
+    values.sort(compareUtf8);
+    return valid(
+      Object.freeze({
+        field,
+        id: idResult.value,
+        kind: "enum_set" as const,
+        values: Object.freeze(values),
+      }),
+    );
+  }
+
+  if (input.kind === "recency_months") {
+    const months = normalizeInteger(input.months, 1, 120);
+    if (
+      !hasExactKeys(input, ["id", "kind", "field", "months"]) ||
+      typeof input.field !== "string" ||
+      !vocabulary.recencyFields.has(input.field) ||
+      months === null
+    ) {
+      return invalid("strategy_filter_invalid", path);
+    }
+    return valid(
+      Object.freeze({
+        field: input.field as StrategyRecencyFieldV3,
+        id: idResult.value,
+        kind: "recency_months" as const,
+        months,
+      }),
+    );
+  }
+
   if (input.kind === "set") {
     if (
       !hasExactKeys(input, ["id", "kind", "field", "polarity", "values"]) ||
       typeof input.field !== "string" ||
-      !setFieldSet.has(input.field) ||
+      !vocabulary.setFields.has(input.field) ||
       (input.polarity !== "include" && input.polarity !== "exclude") ||
       !Array.isArray(input.values) ||
       input.values.length < 1 ||
@@ -635,10 +1004,12 @@ function normalizeLeaf(
   }
 
   if (input.kind === "integer_bound") {
-    const value = normalizeInteger(input.value, 1, 10_000_000);
+    const [minimum, maximum] = integerBoundRangeV3(String(input.field));
+    const value = normalizeInteger(input.value, minimum, maximum);
     if (
       !hasExactKeys(input, ["id", "kind", "field", "comparison", "value"]) ||
-      input.field !== "current_company_headcount" ||
+      typeof input.field !== "string" ||
+      !vocabulary.integerBoundFields.has(input.field) ||
       typeof input.comparison !== "string" ||
       !comparisonSet.has(input.comparison) ||
       value === null
@@ -648,7 +1019,7 @@ function normalizeLeaf(
     return valid(
       Object.freeze({
         comparison: input.comparison as "gt" | "gte" | "lt" | "lte",
-        field: "current_company_headcount" as const,
+        field: input.field as StrategyIntegerBoundFieldV3,
         id: idResult.value,
         kind: "integer_bound" as const,
         value,
@@ -749,12 +1120,13 @@ function normalizeLeaf(
   if (
     input.kind === "boolean" &&
     hasExactKeys(input, ["id", "kind", "field", "value"]) &&
-    input.field === "current_role_is_primary" &&
+    typeof input.field === "string" &&
+    vocabulary.booleanFields.has(input.field) &&
     input.value === true
   ) {
     return valid(
       Object.freeze({
-        field: "current_role_is_primary" as const,
+        field: input.field as StrategyBooleanFieldV3,
         id: idResult.value,
         kind: "boolean" as const,
         value: true as const,
@@ -765,21 +1137,20 @@ function normalizeLeaf(
   return invalid("strategy_filter_invalid", path);
 }
 
-function employmentScopeForField(
-  field: StrategyEmploymentFieldV1,
-): StrategyEmploymentScopeV1 {
+function employmentScopeForField(field: string): StrategyEmploymentScopeV1 {
   if (field.startsWith("past_")) return "past";
   if (field.startsWith("any_")) return "any";
   return "current";
 }
 
 function isEmploymentLeaf(
-  leaf: StrategyFilterLeafV1,
-): leaf is StrategyEmploymentFilterLeafV1 {
-  return employmentFieldSet.has(leaf.field);
+  leaf: StrategyFilterLeafV3,
+  vocabulary: StrategyFilterVocabulary,
+): leaf is StrategyEmploymentFilterLeafV3 {
+  return vocabulary.employmentFields.has(leaf.field);
 }
 
-function isPositiveLeaf(leaf: StrategyFilterLeafV1): boolean {
+function isPositiveLeaf(leaf: StrategyFilterLeafV3): boolean {
   if (leaf.kind === "text" || leaf.kind === "set") {
     return leaf.polarity === "include";
   }
@@ -794,8 +1165,9 @@ function normalizeEmploymentPredicate(
   scope: StrategyEmploymentScopeV1,
   depth: number,
   leafPaths: Map<string, readonly ("all" | "any")[]>,
+  vocabulary: StrategyFilterVocabulary,
   ancestors: readonly ("all" | "any")[] = [],
-): StrategyValidationResult<StrategyEmploymentPredicateGroupV1> {
+): StrategyValidationResult<StrategyEmploymentPredicateGroupV3> {
   if (depth > 4) return invalid("strategy_depth_exceeded", path);
   if (
     !isRecord(input) ||
@@ -814,7 +1186,7 @@ function normalizeEmploymentPredicate(
     input.kind,
   ]);
   const children: (
-    StrategyEmploymentFilterLeafV1 | StrategyEmploymentPredicateGroupV1
+    StrategyEmploymentFilterLeafV3 | StrategyEmploymentPredicateGroupV3
   )[] = [];
   for (const [index, child] of input.children.entries()) {
     const childPath = `${path}.children.${index}`;
@@ -826,16 +1198,22 @@ function normalizeEmploymentPredicate(
         scope,
         depth + 1,
         leafPaths,
+        vocabulary,
         nextAncestors,
       );
       if (!group.ok) return group;
       children.push(group.value);
       continue;
     }
-    const leaf = normalizeLeaf(child, keys, childPath);
+    const leaf = normalizeLeafWithVocabulary(
+      child,
+      keys,
+      childPath,
+      vocabulary,
+    );
     if (!leaf.ok) return leaf;
     if (
-      !isEmploymentLeaf(leaf.value) ||
+      !isEmploymentLeaf(leaf.value, vocabulary) ||
       !isPositiveLeaf(leaf.value) ||
       employmentScopeForField(leaf.value.field) !== scope
     ) {
@@ -855,33 +1233,38 @@ function normalizeEmploymentPredicate(
 
 function collectDocumentScopes(
   node:
-    | StrategyBooleanGroupV1
-    | StrategyFilterLeafV1
-    | StrategySameEmploymentGroupV1,
+    | StrategyBooleanGroupV3
+    | StrategyFilterLeafV3
+    | StrategySameEmploymentGroupV3,
+  vocabulary: StrategyFilterVocabulary,
 ): ReadonlySet<StrategyEmploymentScopeV1> {
   if (node.kind === "same_employment") return new Set([node.scope]);
   if (node.kind === "all" || node.kind === "any") {
     const scopes = new Set<StrategyEmploymentScopeV1>();
     for (const child of node.children) {
-      for (const scope of collectDocumentScopes(child)) scopes.add(scope);
+      for (const scope of collectDocumentScopes(child, vocabulary)) {
+        scopes.add(scope);
+      }
     }
     return scopes;
   }
-  const leaf = node as StrategyFilterLeafV1;
-  return isEmploymentLeaf(leaf) && isPositiveLeaf(leaf)
+  const leaf = node as StrategyFilterLeafV3;
+  return isEmploymentLeaf(leaf, vocabulary) && isPositiveLeaf(leaf)
     ? new Set([employmentScopeForField(leaf.field)])
     : new Set();
 }
 
 function validateDocumentCorrelation(
-  group: StrategyBooleanGroupV1,
+  group: StrategyBooleanGroupV3,
   path: string,
-): StrategyValidationResult<StrategyBooleanGroupV1> {
+  vocabulary: StrategyFilterVocabulary,
+): StrategyValidationResult<StrategyBooleanGroupV3> {
   for (const [index, child] of group.children.entries()) {
     if (child.kind === "all" || child.kind === "any") {
       const nested = validateDocumentCorrelation(
-        child as StrategyBooleanGroupV1,
+        child as StrategyBooleanGroupV3,
         `${path}.children.${index}`,
+        vocabulary,
       );
       if (!nested.ok) return nested;
     }
@@ -889,7 +1272,7 @@ function validateDocumentCorrelation(
   if (group.kind === "all") {
     const seen = new Set<StrategyEmploymentScopeV1>();
     for (const child of group.children) {
-      for (const scope of collectDocumentScopes(child)) {
+      for (const scope of collectDocumentScopes(child, vocabulary)) {
         if (seen.has(scope)) {
           return invalid("strategy_employment_correlation_required", path);
         }
@@ -905,7 +1288,8 @@ function normalizeDocumentGroup(
   keys: Set<string>,
   path: string,
   depth: number,
-): StrategyValidationResult<StrategyBooleanGroupV1> {
+  vocabulary: StrategyFilterVocabulary,
+): StrategyValidationResult<StrategyBooleanGroupV3> {
   if (depth > 4) return invalid("strategy_depth_exceeded", path);
   if (
     !isRecord(input) ||
@@ -919,11 +1303,17 @@ function normalizeDocumentGroup(
   }
   const idResult = registerKey(input.id, keys, `${path}.id`);
   if (!idResult.ok) return idResult;
-  const children: StrategyBooleanGroupV1["children"][number][] = [];
+  const children: StrategyBooleanGroupV3["children"][number][] = [];
   for (const [index, child] of input.children.entries()) {
     const childPath = `${path}.children.${index}`;
     if (isRecord(child) && (child.kind === "all" || child.kind === "any")) {
-      const group = normalizeDocumentGroup(child, keys, childPath, depth + 1);
+      const group = normalizeDocumentGroup(
+        child,
+        keys,
+        childPath,
+        depth + 1,
+        vocabulary,
+      );
       if (!group.ok) return group;
       children.push(group.value);
       continue;
@@ -947,6 +1337,7 @@ function normalizeDocumentGroup(
         child.scope as StrategyEmploymentScopeV1,
         depth + 1,
         leafPaths,
+        vocabulary,
       );
       if (!predicate.ok) return predicate;
       if (leafPaths.size < 2 || leafPaths.size > 20) {
@@ -962,7 +1353,12 @@ function normalizeDocumentGroup(
       );
       continue;
     }
-    const leaf = normalizeLeaf(child, keys, childPath);
+    const leaf = normalizeLeafWithVocabulary(
+      child,
+      keys,
+      childPath,
+      vocabulary,
+    );
     if (!leaf.ok) return leaf;
     if (!isPositiveLeaf(leaf.value)) {
       return invalid("strategy_hard_constraint_invalid", childPath);
@@ -974,53 +1370,70 @@ function normalizeDocumentGroup(
     id: idResult.value,
     kind: input.kind,
   });
-  return validateDocumentCorrelation(group, path);
+  return validateDocumentCorrelation(group, path, vocabulary);
 }
 
 function collectLeavesFromPredicate(
-  group: StrategyEmploymentPredicateGroupV1,
-): readonly StrategyEmploymentFilterLeafV1[] {
-  const leaves: StrategyEmploymentFilterLeafV1[] = [];
+  group: StrategyEmploymentPredicateGroupV3,
+): readonly StrategyEmploymentFilterLeafV3[] {
+  const leaves: StrategyEmploymentFilterLeafV3[] = [];
   for (const child of group.children) {
     if (child.kind === "all" || child.kind === "any") {
       leaves.push(
         ...collectLeavesFromPredicate(
-          child as StrategyEmploymentPredicateGroupV1,
+          child as StrategyEmploymentPredicateGroupV3,
         ),
       );
     } else {
-      leaves.push(child as StrategyEmploymentFilterLeafV1);
+      leaves.push(child as StrategyEmploymentFilterLeafV3);
     }
   }
   return leaves;
 }
 
 function collectLeavesFromDocument(
-  group: StrategyBooleanGroupV1,
-): readonly StrategyFilterLeafV1[] {
-  const leaves: StrategyFilterLeafV1[] = [];
+  group: StrategyBooleanGroupV3,
+): readonly StrategyFilterLeafV3[] {
+  const leaves: StrategyFilterLeafV3[] = [];
   for (const child of group.children) {
     if (child.kind === "all" || child.kind === "any") {
       leaves.push(
-        ...collectLeavesFromDocument(child as StrategyBooleanGroupV1),
+        ...collectLeavesFromDocument(child as StrategyBooleanGroupV3),
       );
     } else if (child.kind === "same_employment") {
       leaves.push(...collectLeavesFromPredicate(child.predicate));
     } else {
-      leaves.push(child as StrategyFilterLeafV1);
+      leaves.push(child as StrategyFilterLeafV3);
     }
   }
   return leaves;
 }
 
+type VocabularyFilters = Readonly<{
+  hardConstraints: readonly StrategyHardConstraintV3[];
+  root: StrategyBooleanGroupV3;
+  schemaVersion: StrategyFilterVocabulary["schemaVersion"];
+}>;
+
 /** Normalize and validate the complete provider-neutral Filters AST. */
 export function normalizeStrategyFiltersV1(
   input: unknown,
 ): StrategyValidationResult<StrategyFiltersV1> {
+  // The V1 vocabulary admits only V1 leaves, so the wider result is exactly V1.
+  return normalizeStrategyFiltersWithVocabulary(
+    input,
+    strategyFilterVocabularyV1,
+  ) as StrategyValidationResult<StrategyFiltersV1>;
+}
+
+function normalizeStrategyFiltersWithVocabulary(
+  input: unknown,
+  vocabulary: StrategyFilterVocabulary,
+): StrategyValidationResult<VocabularyFilters> {
   if (
     !isRecord(input) ||
     !hasExactKeys(input, ["schemaVersion", "root", "hardConstraints"]) ||
-    input.schemaVersion !== strategyFiltersSchemaVersion ||
+    input.schemaVersion !== vocabulary.schemaVersion ||
     !Array.isArray(input.hardConstraints) ||
     input.hardConstraints.length > 20
   ) {
@@ -1028,9 +1441,15 @@ export function normalizeStrategyFiltersV1(
   }
 
   const keys = new Set<string>();
-  const root = normalizeDocumentGroup(input.root, keys, "filters.root", 1);
+  const root = normalizeDocumentGroup(
+    input.root,
+    keys,
+    "filters.root",
+    1,
+    vocabulary,
+  );
   if (!root.ok) return root;
-  const hardConstraints: StrategyHardConstraintV1[] = [];
+  const hardConstraints: StrategyHardConstraintV3[] = [];
   const correlatedHardScopes = new Set<StrategyEmploymentScopeV1>();
   let logicalHardLeafCount = 0;
 
@@ -1064,6 +1483,7 @@ export function normalizeStrategyFiltersV1(
         clause.scope as StrategyEmploymentScopeV1,
         2,
         leafPaths,
+        vocabulary,
       );
       if (!predicate.ok) return predicate;
       if (leafPaths.size < 1 || leafPaths.size > 20) {
@@ -1103,9 +1523,12 @@ export function normalizeStrategyFiltersV1(
       continue;
     }
 
-    const leaf = normalizeLeaf(clause, keys, path);
+    const leaf = normalizeLeafWithVocabulary(clause, keys, path, vocabulary);
     if (!leaf.ok) return leaf;
-    if (isEmploymentLeaf(leaf.value) && isPositiveLeaf(leaf.value)) {
+    if (
+      isEmploymentLeaf(leaf.value, vocabulary) &&
+      isPositiveLeaf(leaf.value)
+    ) {
       return invalid("strategy_hard_constraint_invalid", path);
     }
     hardConstraints.push(leaf.value);
@@ -1119,7 +1542,7 @@ export function normalizeStrategyFiltersV1(
     );
   }
 
-  const rootScopes = collectDocumentScopes(root.value);
+  const rootScopes = collectDocumentScopes(root.value, vocabulary);
   for (const scope of correlatedHardScopes) {
     if (rootScopes.has(scope)) {
       return invalid(
@@ -1147,9 +1570,229 @@ export function normalizeStrategyFiltersV1(
     Object.freeze({
       hardConstraints: Object.freeze(hardConstraints),
       root: root.value,
-      schemaVersion: strategyFiltersSchemaVersion,
+      schemaVersion: vocabulary.schemaVersion,
     }),
   );
+}
+
+type ConflictLeafContext = Readonly<{
+  ancestors: readonly Readonly<{ id: string; kind: "all" | "any" }>[];
+  leaf: StrategyFilterLeafV3;
+  path: string;
+}>;
+
+/** Root and every hard constraint are conjoined by the implicit top group. */
+const implicitTopConjunction = Object.freeze({
+  id: "~top",
+  kind: "all" as const,
+});
+
+function collectConflictContexts(
+  filters: VocabularyFilters,
+): readonly ConflictLeafContext[] {
+  const contexts: ConflictLeafContext[] = [];
+  const visitPredicate = (
+    group: StrategyEmploymentPredicateGroupV3,
+    ancestors: ConflictLeafContext["ancestors"],
+    path: string,
+  ): void => {
+    const next = [...ancestors, { id: group.id, kind: group.kind }];
+    group.children.forEach((child, index) => {
+      const childPath = `${path}.children.${index}`;
+      if (child.kind === "all" || child.kind === "any") {
+        visitPredicate(
+          child as StrategyEmploymentPredicateGroupV3,
+          next,
+          childPath,
+        );
+      } else {
+        contexts.push({
+          ancestors: next,
+          leaf: child as StrategyFilterLeafV3,
+          path: childPath,
+        });
+      }
+    });
+  };
+  const visitDocument = (
+    group: StrategyBooleanGroupV3,
+    ancestors: ConflictLeafContext["ancestors"],
+    path: string,
+  ): void => {
+    const next = [...ancestors, { id: group.id, kind: group.kind }];
+    group.children.forEach((child, index) => {
+      const childPath = `${path}.children.${index}`;
+      if (child.kind === "all" || child.kind === "any") {
+        visitDocument(child as StrategyBooleanGroupV3, next, childPath);
+      } else if (child.kind === "same_employment") {
+        visitPredicate(child.predicate, next, `${childPath}.predicate`);
+      } else {
+        contexts.push({
+          ancestors: next,
+          leaf: child as StrategyFilterLeafV3,
+          path: childPath,
+        });
+      }
+    });
+  };
+  visitDocument(filters.root, [implicitTopConjunction], "filters.root");
+  filters.hardConstraints.forEach((constraint, index) => {
+    const path = `filters.hardConstraints.${index}`;
+    if (constraint.kind === "same_employment_hard") {
+      visitPredicate(
+        constraint.predicate,
+        [implicitTopConjunction],
+        `${path}.predicate`,
+      );
+    } else {
+      contexts.push({
+        ancestors: [implicitTopConjunction],
+        leaf: constraint,
+        path,
+      });
+    }
+  });
+  return contexts;
+}
+
+/**
+ * Two leaves share a retrieval route exactly when their lowest common group is
+ * a conjunction: every disjunction on the way down can choose their branches.
+ */
+function leavesShareRoute(
+  left: ConflictLeafContext,
+  right: ConflictLeafContext,
+): boolean {
+  let kind: "all" | "any" = "all";
+  const shared = Math.min(left.ancestors.length, right.ancestors.length);
+  for (let index = 0; index < shared; index += 1) {
+    if (left.ancestors[index]!.id !== right.ancestors[index]!.id) break;
+    kind = left.ancestors[index]!.kind;
+  }
+  return kind === "all";
+}
+
+function integerBoundInterval(
+  leaf: StrategyIntegerBoundFilterLeafV3,
+): readonly [number, number] {
+  switch (leaf.comparison) {
+    case "gt":
+      return [leaf.value + 1, Number.POSITIVE_INFINITY];
+    case "gte":
+      return [leaf.value, Number.POSITIVE_INFINITY];
+    case "lt":
+      return [Number.NEGATIVE_INFINITY, leaf.value - 1];
+    case "lte":
+      return [Number.NEGATIVE_INFINITY, leaf.value];
+  }
+}
+
+const conflictCheckedIntegerBoundFieldsV3: ReadonlySet<string> = new Set([
+  "past_company_headcount",
+  "years_of_experience",
+  "current_company_tenure_years",
+]);
+
+function requiresNoCurrentEmployment(leaf: StrategyFilterLeafV3): boolean {
+  return leaf.kind === "boolean" && leaf.field === "no_current_employment";
+}
+
+function requiresCurrentEmployment(leaf: StrategyFilterLeafV3): boolean {
+  return (
+    isEmploymentLeaf(leaf, strategyFilterVocabularyV3) &&
+    isPositiveLeaf(leaf) &&
+    employmentScopeForField(leaf.field) === "current"
+  );
+}
+
+/**
+ * The V3 conflict rule covers only V3-introduced leaves, so every valid V2
+ * document stays valid when upgraded.
+ */
+function leavesContradict(
+  left: StrategyFilterLeafV3,
+  right: StrategyFilterLeafV3,
+): boolean {
+  if (
+    (requiresNoCurrentEmployment(left) && requiresCurrentEmployment(right)) ||
+    (requiresNoCurrentEmployment(right) && requiresCurrentEmployment(left))
+  ) {
+    return true;
+  }
+  if (
+    left.kind === "integer_bound" &&
+    right.kind === "integer_bound" &&
+    left.field === right.field &&
+    conflictCheckedIntegerBoundFieldsV3.has(left.field)
+  ) {
+    const [leftMinimum, leftMaximum] = integerBoundInterval(left);
+    const [rightMinimum, rightMaximum] = integerBoundInterval(right);
+    return (
+      Math.max(leftMinimum, rightMinimum) > Math.min(leftMaximum, rightMaximum)
+    );
+  }
+  if (
+    left.kind === "enum_set" &&
+    right.kind === "enum_set" &&
+    left.field === right.field
+  ) {
+    const rightValues = new Set(right.values);
+    return !left.values.some((value) => rightValues.has(value));
+  }
+  return false;
+}
+
+function findStrategyFilterConflictV3(
+  filters: VocabularyFilters,
+): string | null {
+  const contexts = collectConflictContexts(filters);
+  for (let later = 1; later < contexts.length; later += 1) {
+    for (let earlier = 0; earlier < later; earlier += 1) {
+      const left = contexts[earlier]!;
+      const right = contexts[later]!;
+      if (
+        leavesShareRoute(left, right) &&
+        leavesContradict(left.leaf, right.leaf)
+      ) {
+        return right.path;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Normalize Filters V3: the V2 structure with a superset field vocabulary and
+ * a conflict rule that refuses a route no profile could satisfy.
+ */
+export function normalizeStrategyFiltersV3(
+  input: unknown,
+): StrategyValidationResult<StrategyFiltersV3> {
+  const normalized = normalizeStrategyFiltersWithVocabulary(
+    input,
+    strategyFilterVocabularyV3,
+  );
+  if (!normalized.ok) return normalized;
+  const conflictPath = findStrategyFilterConflictV3(normalized.value);
+  if (conflictPath !== null) {
+    return invalid("strategy_filter_conflict", conflictPath);
+  }
+  return valid(normalized.value as StrategyFiltersV3);
+}
+
+/**
+ * Upgrade reviewed Filters V2 without changing a single leaf: every V2 field
+ * keeps its exact V3 meaning, so only the schema version advances.
+ */
+export function upgradeStrategyFiltersV2ToV3(
+  filters: StrategyFiltersV2,
+): StrategyValidationResult<StrategyFiltersV3> {
+  const current = normalizeStrategyFiltersV2(filters);
+  if (!current.ok) return current;
+  return normalizeStrategyFiltersV3({
+    ...current.value,
+    schemaVersion: strategyFiltersSchemaVersionV3,
+  });
 }
 
 function translateDescriptionEmploymentForV1(
@@ -1287,7 +1930,7 @@ export function normalizeStrategyFiltersV2(
 }
 
 function logicalHardLeafIds(
-  filters: StrategyFiltersV1 | StrategyFiltersV2,
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3,
 ): readonly FilterKey[] {
   return filters.hardConstraints.flatMap((clause) =>
     clause.kind === "same_employment_hard" ? clause.hardLeafIds : [clause.id],
@@ -1306,7 +1949,7 @@ export function deriveStrategyWeightLabel(
 /** Normalize Criteria and prove its hard-exclusion partition against Filters. */
 export function normalizeStrategyCriteriaV1(
   input: unknown,
-  filters: StrategyFiltersV1 | StrategyFiltersV2,
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3,
 ): StrategyValidationResult<StrategyCriteriaV1> {
   if (
     !isRecord(input) ||
@@ -1479,8 +2122,57 @@ export function normalizeStrategyContentV2(
   );
 }
 
+/** Normalize complete Strategy content carrying the Filters V3 contract. */
+export function normalizeStrategyContentV3(
+  input: unknown,
+): StrategyValidationResult<StrategyContentV3> {
+  if (!isRecord(input) || !hasExactKeys(input, ["filters", "criteria"])) {
+    return invalid("strategy_content_invalid", "content");
+  }
+  const filters = normalizeStrategyFiltersV3(input.filters);
+  if (!filters.ok) return filters;
+  const criteria = normalizeStrategyCriteriaV1(input.criteria, filters.value);
+  if (!criteria.ok) return criteria;
+  return valid(
+    Object.freeze({ criteria: criteria.value, filters: filters.value }),
+  );
+}
+
+/** Carry reviewed V2 content to V3 with byte-identical leaves and Criteria. */
+export function upgradeStrategyContentV2ToV3(
+  content: StrategyContentV2,
+): StrategyValidationResult<StrategyContentV3> {
+  const current = normalizeStrategyContentV2(content);
+  if (!current.ok) return current;
+  const filters = upgradeStrategyFiltersV2ToV3(current.value.filters);
+  if (!filters.ok) return filters;
+  return normalizeStrategyContentV3({
+    criteria: current.value.criteria,
+    filters: filters.value,
+  });
+}
+
+/** Normalize content for the exact Filters schema version it declares. */
+export function normalizeStrategyContentForFiltersSchemaVersion(
+  input: unknown,
+  filtersSchemaVersion: number,
+): StrategyValidationResult<
+  StrategyContentV1 | StrategyContentV2 | StrategyContentV3
+> {
+  switch (filtersSchemaVersion) {
+    case strategyFiltersSchemaVersion:
+      return normalizeStrategyContentV1(input);
+    case strategyFiltersSchemaVersionV2:
+      return normalizeStrategyContentV2(input);
+    case strategyFiltersSchemaVersionV3:
+      return normalizeStrategyContentV3(input);
+    default:
+      return invalid("strategy_filters_invalid", "filters");
+  }
+}
+
 function strategyItemOrder(
-  content: StrategyContentV1 | StrategyContentV2,
+  content: StrategyContentV1 | StrategyContentV2 | StrategyContentV3,
 ): readonly Readonly<{
   block: StrategyContentBlock;
   itemKey: string;
@@ -1527,7 +2219,7 @@ function strategyItemOrder(
  */
 function normalizeStrategyGroundingManifest(
   input: unknown,
-  content: StrategyContentV1 | StrategyContentV2,
+  content: StrategyContentV1 | StrategyContentV2 | StrategyContentV3,
   creationChannel?: StrategyCreationChannel,
 ): StrategyValidationResult<StrategyGroundingManifestV1> {
   if (
@@ -1647,6 +2339,14 @@ export function normalizeStrategyGroundingManifestV2(
   return normalizeStrategyGroundingManifest(input, content, creationChannel);
 }
 
+export function normalizeStrategyGroundingManifestV3(
+  input: unknown,
+  content: StrategyContentV3,
+  creationChannel?: StrategyCreationChannel,
+): StrategyValidationResult<StrategyGroundingManifestV1> {
+  return normalizeStrategyGroundingManifest(input, content, creationChannel);
+}
+
 function canonicalJsonValue(value: unknown): string {
   if (value === null || typeof value === "boolean")
     return JSON.stringify(value);
@@ -1744,6 +2444,27 @@ export async function checksumStrategyContentV2(
   return sha256Hex(canonicalStrategyContentJsonV2(content, mappingContractId));
 }
 
+/** Stable JSON for Strategy content carrying Filters V3. */
+export function canonicalStrategyContentJsonV3(
+  content: StrategyContentV3,
+  mappingContractId: string,
+): string {
+  const normalized = normalizeStrategyContentV3(content);
+  if (!normalized.ok) throw new TypeError(normalized.error.code);
+  return canonicalJsonValue({
+    content: normalized.value,
+    mappingContractId: normalizeMappingContractId(mappingContractId),
+    schemaVersion: strategyContentSchemaVersion,
+  });
+}
+
+export async function checksumStrategyContentV3(
+  content: StrategyContentV3,
+  mappingContractId: string,
+): Promise<string> {
+  return sha256Hex(canonicalStrategyContentJsonV3(content, mappingContractId));
+}
+
 export async function checksumStrategyGroundingV1(
   grounding: StrategyGroundingManifestV1,
 ): Promise<string> {
@@ -1802,8 +2523,28 @@ function quoted(value: string): string {
   return JSON.stringify(value);
 }
 
-function renderLeaf(leaf: StrategyFilterLeafV1): string {
-  const label = displayFieldLabels[leaf.field];
+const displayFieldLabelsV3 = Object.freeze({
+  ...displayFieldLabels,
+  any_function: "function in any employment",
+  any_seniority: "seniority in any employment",
+  current_company_status: "current company status",
+  current_company_tenure_years: "current company tenure in years",
+  current_function: "current function",
+  current_seniority: "current seniority",
+  education_field_of_study: "education field of study",
+  no_current_employment: "no current employment",
+  open_to_work: "open to work",
+  past_company_headcount: "past company headcount",
+  past_function: "past function",
+  past_role_ended_within: "past role ended",
+  past_seniority: "past seniority",
+  profile_updated_within: "profile updated",
+  recently_changed_jobs: "recently changed jobs",
+  years_of_experience: "years of experience",
+} as const satisfies Record<StrategyFilterLeafV3["field"], string>);
+
+function renderLeaf(leaf: StrategyFilterLeafV3): string {
+  const label = displayFieldLabelsV3[leaf.field];
   switch (leaf.kind) {
     case "text":
       return `${label} ${
@@ -1815,10 +2556,14 @@ function renderLeaf(leaf: StrategyFilterLeafV1): string {
       } ${quoted(leaf.value)}`;
     case "set":
       return `${label} ${leaf.polarity === "include" ? "is any of" : "is none of"} ${leaf.values.map(quoted).join(", ")}`;
+    case "enum_set":
+      return `${label} is any of ${leaf.values.map(quoted).join(", ")}`;
     case "integer_bound":
       return `${label} ${leaf.comparison} ${leaf.value}`;
     case "tenure_months":
       return `${label} ${leaf.comparison} ${leaf.months} months`;
+    case "recency_months":
+      return `${label} within ${leaf.months} months`;
     case "radius": {
       const center =
         leaf.center.kind === "label"
@@ -1831,30 +2576,46 @@ function renderLeaf(leaf: StrategyFilterLeafV1): string {
   }
 }
 
-function renderPredicate(group: StrategyEmploymentPredicateGroupV1): string {
+function renderPredicate(group: StrategyEmploymentPredicateGroupV3): string {
   const joiner = group.kind === "all" ? " AND " : " OR ";
   return `(${group.children
     .map((child) =>
       child.kind === "all" || child.kind === "any"
-        ? renderPredicate(child as StrategyEmploymentPredicateGroupV1)
-        : renderLeaf(child as StrategyEmploymentFilterLeafV1),
+        ? renderPredicate(child as StrategyEmploymentPredicateGroupV3)
+        : renderLeaf(child as StrategyEmploymentFilterLeafV3),
     )
     .join(joiner)})`;
 }
 
-function renderDocumentGroup(group: StrategyBooleanGroupV1): string {
+function renderDocumentGroup(group: StrategyBooleanGroupV3): string {
   const joiner = group.kind === "all" ? " AND " : " OR ";
   return `(${group.children
     .map((child) => {
       if (child.kind === "all" || child.kind === "any") {
-        return renderDocumentGroup(child as StrategyBooleanGroupV1);
+        return renderDocumentGroup(child as StrategyBooleanGroupV3);
       }
       if (child.kind === "same_employment") {
         return `same ${child.scope} employment ${renderPredicate(child.predicate)}`;
       }
-      return renderLeaf(child as StrategyFilterLeafV1);
+      return renderLeaf(child as StrategyFilterLeafV3);
     })
     .join(joiner)})`;
+}
+
+export function renderStrategyFiltersV3(filters: StrategyFiltersV3): string {
+  const normalized = normalizeStrategyFiltersV3(filters);
+  if (!normalized.ok) throw new TypeError(normalized.error.code);
+  const lines = [`Targeting: ${renderDocumentGroup(normalized.value.root)}`];
+  for (const clause of normalized.value.hardConstraints) {
+    lines.push(
+      `Hard constraint: ${
+        clause.kind === "same_employment_hard"
+          ? `same ${clause.scope} employment ${renderPredicate(clause.predicate)} [hard: ${clause.hardLeafIds.join(", ")}]`
+          : renderLeaf(clause)
+      }`,
+    );
+  }
+  return lines.join("\n");
 }
 
 export function renderStrategyFiltersV1(filters: StrategyFiltersV1): string {
@@ -2356,7 +3117,7 @@ export function evaluateStrategyDirectEditV1(
 }
 
 function strategyContentItems(
-  content: StrategyContentV1 | StrategyContentV2,
+  content: StrategyContentV1 | StrategyContentV2 | StrategyContentV3,
 ): ReadonlyMap<string, unknown> {
   const items = new Map<string, unknown>();
   const filters = content.filters as StrategyFiltersV1;
@@ -2396,9 +3157,9 @@ export async function checksumStrategyAgentMemberMessage(
 
 async function deriveStrategyHumanGroundingV1(
   input: Readonly<{
-    baseContent: StrategyContentV1 | StrategyContentV2;
+    baseContent: StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
     baseGrounding: StrategyGroundingManifestV1;
-    editedContent: StrategyContentV1 | StrategyContentV2;
+    editedContent: StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
     reason: unknown;
   }>,
   source: Readonly<{
@@ -2407,24 +3168,21 @@ async function deriveStrategyHumanGroundingV1(
     sourceKind: "human_reason" | "member_message";
   }>,
 ): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
-  const usesV2 = input.baseContent.filters.schemaVersion === 2;
-  const base = usesV2
-    ? normalizeStrategyContentV2(input.baseContent)
-    : normalizeStrategyContentV1(input.baseContent);
+  const filtersSchemaVersion = input.baseContent.filters.schemaVersion;
+  const base = normalizeStrategyContentForFiltersSchemaVersion(
+    input.baseContent,
+    filtersSchemaVersion,
+  );
   if (!base.ok) return base;
-  const edited = usesV2
-    ? normalizeStrategyContentV2(input.editedContent)
-    : normalizeStrategyContentV1(input.editedContent);
+  const edited = normalizeStrategyContentForFiltersSchemaVersion(
+    input.editedContent,
+    filtersSchemaVersion,
+  );
   if (!edited.ok) return edited;
-  const grounding = usesV2
-    ? normalizeStrategyGroundingManifestV2(
-        input.baseGrounding,
-        base.value as StrategyContentV2,
-      )
-    : normalizeStrategyGroundingManifestV1(
-        input.baseGrounding,
-        base.value as StrategyContentV1,
-      );
+  const grounding = normalizeStrategyGroundingManifest(
+    input.baseGrounding,
+    base.value,
+  );
   if (!grounding.ok) return grounding;
   const reason = normalizeStrategyReason(input.reason);
   if (reason === null) return invalid("strategy_reason_invalid", "reason");
@@ -2465,25 +3223,19 @@ async function deriveStrategyHumanGroundingV1(
     entries: Object.freeze(entries),
     schemaVersion: strategyGroundingSchemaVersion,
   });
-  return usesV2
-    ? normalizeStrategyGroundingManifestV2(
-        manifest,
-        edited.value as StrategyContentV2,
-        source.creationChannel,
-      )
-    : normalizeStrategyGroundingManifestV1(
-        manifest,
-        edited.value as StrategyContentV1,
-        source.creationChannel,
-      );
+  return normalizeStrategyGroundingManifest(
+    manifest,
+    edited.value,
+    source.creationChannel,
+  );
 }
 
 /** Copy byte-stable item lineage and attribute every changed/new item to reason. */
 export async function deriveStrategyDirectEditGroundingV1(
   input: Readonly<{
-    baseContent: StrategyContentV1;
+    baseContent: StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
     baseGrounding: StrategyGroundingManifestV1;
-    editedContent: StrategyContentV1;
+    editedContent: StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
     reason: unknown;
   }>,
 ): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
@@ -2497,9 +3249,9 @@ export async function deriveStrategyDirectEditGroundingV1(
 /** Attribute changed proposal items only to the exact originating Member message. */
 export async function deriveStrategyAgentConfirmedGroundingV1(
   input: Readonly<{
-    baseContent: StrategyContentV1;
+    baseContent: StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
     baseGrounding: StrategyGroundingManifestV1;
-    editedContent: StrategyContentV1;
+    editedContent: StrategyContentV1 | StrategyContentV2 | StrategyContentV3;
     memberMessage: unknown;
   }>,
 ): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
@@ -2521,9 +3273,9 @@ export async function deriveStrategyAgentConfirmedGroundingV1(
 /** Preserve unchanged lineage and attribute only accepted expansion changes. */
 export async function deriveStrategyExpansionConfirmedGroundingV2(
   input: Readonly<{
-    baseContent: StrategyContentV2;
+    baseContent: StrategyContentV2 | StrategyContentV3;
     baseGrounding: StrategyGroundingManifestV1;
-    editedContent: StrategyContentV2;
+    editedContent: StrategyContentV2 | StrategyContentV3;
     reason: unknown;
   }>,
 ): Promise<StrategyValidationResult<StrategyGroundingManifestV1>> {
@@ -2682,6 +3434,148 @@ export function evaluateStrategyProposalV2(
     filters: declared.includes("filters") ? proposal.filters : base.filters,
   };
   const comparison = compareStrategyContentV2(base, proposed);
+  if (!comparison.ok) return comparison;
+  if (comparison.value.kind === "no_change") {
+    return valid(
+      Object.freeze({
+        changedBlocks: Object.freeze([] as const),
+        kind: "no_change" as const,
+        proposedContent: comparison.value.normalizedContent,
+      }),
+    );
+  }
+  if (
+    comparison.value.changedBlocks.length !== declared.length ||
+    comparison.value.changedBlocks.some(
+      (block, index) => block !== declared[index],
+    )
+  ) {
+    return invalid("strategy_proposal_invalid", "proposal.changedBlocks");
+  }
+  return valid(
+    Object.freeze({
+      changedBlocks: comparison.value.changedBlocks,
+      diffs: comparison.value.diffs,
+      kind: "proposed_change" as const,
+      proposedContent: comparison.value.normalizedContent,
+    }),
+  );
+}
+
+export type StrategyContentComparisonV3 =
+  | Readonly<{
+      changedBlocks: readonly [];
+      kind: "no_change";
+      normalizedContent: StrategyContentV3;
+    }>
+  | Readonly<{
+      changedBlocks: readonly StrategyContentBlock[];
+      diffs: readonly StrategyBlockDiffV1[];
+      kind: "changed";
+      normalizedContent: StrategyContentV3;
+    }>;
+
+export function compareStrategyContentV3(
+  current: StrategyContentV3,
+  proposed: unknown,
+): StrategyValidationResult<StrategyContentComparisonV3> {
+  const normalizedCurrent = normalizeStrategyContentV3(current);
+  const normalizedProposed = normalizeStrategyContentV3(proposed);
+  if (!normalizedCurrent.ok) return normalizedCurrent;
+  if (!normalizedProposed.ok) return normalizedProposed;
+  const diffs: StrategyBlockDiffV1[] = [];
+  for (const block of strategyContentBlocks) {
+    const beforeCanonicalJson = canonicalJsonValue(
+      normalizedCurrent.value[block],
+    );
+    const afterCanonicalJson = canonicalJsonValue(
+      normalizedProposed.value[block],
+    );
+    if (beforeCanonicalJson !== afterCanonicalJson) {
+      diffs.push(
+        Object.freeze({ afterCanonicalJson, beforeCanonicalJson, block }),
+      );
+    }
+  }
+  if (diffs.length === 0) {
+    return valid(
+      Object.freeze({
+        changedBlocks: Object.freeze([] as const),
+        kind: "no_change" as const,
+        normalizedContent: normalizedProposed.value,
+      }),
+    );
+  }
+  return valid(
+    Object.freeze({
+      changedBlocks: Object.freeze(diffs.map((diff) => diff.block)),
+      diffs: Object.freeze(diffs),
+      kind: "changed" as const,
+      normalizedContent: normalizedProposed.value,
+    }),
+  );
+}
+
+export type StrategyBlockProposalV3 = Readonly<{
+  changedBlocks: readonly StrategyContentBlock[];
+  criteria: StrategyCriteriaV1 | null;
+  filters: StrategyFiltersV3 | null;
+  schemaVersion: 1;
+}>;
+
+export type StrategyProposalEvaluationV3 =
+  | Readonly<{
+      changedBlocks: readonly [];
+      kind: "no_change";
+      proposedContent: StrategyContentV3;
+    }>
+  | Readonly<{
+      changedBlocks: readonly StrategyContentBlock[];
+      diffs: readonly StrategyBlockDiffV1[];
+      kind: "proposed_change";
+      proposedContent: StrategyContentV3;
+    }>;
+
+/** V1 proposal envelope carrying a complete Filters V3 after-state. */
+export function evaluateStrategyProposalV3(
+  base: StrategyContentV3,
+  proposal: unknown,
+): StrategyValidationResult<StrategyProposalEvaluationV3> {
+  if (
+    !isRecord(proposal) ||
+    !hasExactKeys(proposal, [
+      "schemaVersion",
+      "changedBlocks",
+      "filters",
+      "criteria",
+    ]) ||
+    proposal.schemaVersion !== strategyProposalSchemaVersion ||
+    !Array.isArray(proposal.changedBlocks) ||
+    proposal.changedBlocks.length < 1 ||
+    proposal.changedBlocks.length > 2 ||
+    proposal.changedBlocks.some(
+      (block) => typeof block !== "string" || !contentBlockSet.has(block),
+    ) ||
+    new Set(proposal.changedBlocks).size !== proposal.changedBlocks.length
+  ) {
+    return invalid("strategy_proposal_invalid", "proposal");
+  }
+  const submittedBlocks = proposal.changedBlocks as StrategyContentBlock[];
+  const declared = strategyContentBlocks.filter((block) =>
+    submittedBlocks.includes(block),
+  );
+  if (
+    declared.some((block, index) => submittedBlocks[index] !== block) ||
+    declared.includes("filters") !== (proposal.filters !== null) ||
+    declared.includes("criteria") !== (proposal.criteria !== null)
+  ) {
+    return invalid("strategy_proposal_invalid", "proposal.changedBlocks");
+  }
+  const proposed = {
+    criteria: declared.includes("criteria") ? proposal.criteria : base.criteria,
+    filters: declared.includes("filters") ? proposal.filters : base.filters,
+  };
+  const comparison = compareStrategyContentV3(base, proposed);
   if (!comparison.ok) return comparison;
   if (comparison.value.kind === "no_change") {
     return valid(

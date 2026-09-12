@@ -32,10 +32,47 @@ import type {
 } from "@provena/domain";
 import {
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   normalizeStrategyFiltersV2,
+  normalizeStrategyFiltersV3,
   normalizeStrategyGroundingManifestV2,
+  normalizeStrategyGroundingManifestV3,
+  strategyBooleanFieldsV3,
+  strategyEnumSetFieldsV3,
+  strategyEnumSetMaximumValuesV3,
+  strategyEnumSetVocabularyV3,
+  strategyIntegerBoundFieldsV3,
+  strategyRecencyFieldsV3,
+  strategyTextFieldsV3,
+  type StrategyBooleanGroupV3,
+  type StrategyContentV3,
+  type StrategyDirectEditV3,
+  type StrategyEmploymentFilterLeafV3,
+  type StrategyEmploymentPredicateGroupV3,
+  type StrategyFilterLeafV3,
+  type StrategyFiltersV3,
+  type StrategyHardConstraintV3,
+  type StrategySameEmploymentGroupV3,
+  type StrategySameEmploymentHardConstraintV3,
 } from "@provena/domain";
 import { z } from "zod";
+
+export type {
+  StrategyBooleanGroupV3,
+  StrategyContentV3,
+  StrategyDirectEditV3,
+  StrategyEmploymentFieldV3,
+  StrategyEmploymentFilterLeafV3,
+  StrategyEmploymentPredicateGroupV3,
+  StrategyEmploymentScopeV3,
+  StrategyEnumSetFieldV3,
+  StrategyFilterLeafV3,
+  StrategyFiltersV3,
+  StrategyHardConstraintV3,
+  StrategySameEmploymentGroupV3,
+  StrategySameEmploymentHardConstraintV3,
+  StrategyTextFieldV3,
+} from "@provena/domain";
 
 export type {
   CriterionKey,
@@ -78,6 +115,8 @@ export const strategyCrustdataMappingContractId =
   "crust-person-search-2025-11-01.strategy-filters-v1" as const;
 export const strategyCrustdataMappingContractIdV2 =
   "crust-person-search-2025-11-01.strategy-filters-v2" as const;
+export const strategyCrustdataMappingContractIdV3 =
+  "crust-person-search-2025-11-01.strategy-filters-v3" as const;
 
 export const strategyCrustdataContractPairSchema = z.discriminatedUnion(
   "filtersSchemaVersion",
@@ -92,6 +131,12 @@ export const strategyCrustdataContractPairSchema = z.discriminatedUnion(
       .object({
         filtersSchemaVersion: z.literal(2),
         mappingContractId: z.literal(strategyCrustdataMappingContractIdV2),
+      })
+      .strict(),
+    z
+      .object({
+        filtersSchemaVersion: z.literal(3),
+        mappingContractId: z.literal(strategyCrustdataMappingContractIdV3),
       })
       .strict(),
   ],
@@ -1720,10 +1765,483 @@ export const strategyReadyDtoV2Schema = z
     }
   });
 
+function normalizedIssuePath(path: string): (string | number)[] {
+  return path
+    .split(".")
+    .slice(1)
+    .map((part) => (/^\d+$/u.test(part) ? Number(part) : part));
+}
+
+const strategyTextFilterLeafV3Schema = z
+  .object({
+    field: z.enum(strategyTextFieldsV3),
+    id: filterKeySchema,
+    kind: z.literal("text"),
+    match: z.enum(["all_words", "phrase"]),
+    polarity: z.enum(["include", "exclude"]),
+    value: strategyLiteralSchema,
+  })
+  .strict()
+  .superRefine((leaf, context) => {
+    if (leaf.polarity === "exclude" && leaf.match !== "phrase") {
+      context.addIssue({
+        code: "custom",
+        message: "Excluded text must use phrase matching.",
+        path: ["match"],
+      });
+    }
+    if (
+      leaf.field === "education_field_of_study" &&
+      (leaf.match !== "all_words" || leaf.polarity !== "include")
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Field of study accepts included all-words text only.",
+        path: ["match"],
+      });
+    }
+  });
+
+const strategyEnumSetFilterLeafV3Schema = z
+  .object({
+    field: z.enum(strategyEnumSetFieldsV3),
+    id: filterKeySchema,
+    kind: z.literal("enum_set"),
+    values: z
+      .array(strategyLiteralSchema)
+      .min(1)
+      .max(strategyEnumSetMaximumValuesV3),
+  })
+  .strict()
+  .superRefine((leaf, context) => {
+    const vocabulary = new Set(strategyEnumSetVocabularyV3(leaf.field));
+    leaf.values.forEach((value, index) => {
+      if (!vocabulary.has(value)) {
+        context.addIssue({
+          code: "custom",
+          message: "Closed-vocabulary values must use a canonical label.",
+          path: ["values", index],
+        });
+      }
+    });
+    if (!isUniqueAndCanonicallySorted(leaf.values)) {
+      context.addIssue({
+        code: "custom",
+        message: "Set values must be unique and sorted by UTF-8 bytes.",
+        path: ["values"],
+      });
+    }
+  });
+
+const strategyIntegerBoundFilterLeafV3Schema = z
+  .object({
+    comparison: z.enum(["gt", "gte", "lt", "lte"]),
+    field: z.enum(strategyIntegerBoundFieldsV3),
+    id: filterKeySchema,
+    kind: z.literal("integer_bound"),
+    value: z.number().int().min(0).max(10_000_000),
+  })
+  .strict()
+  .superRefine((leaf, context) => {
+    const years =
+      leaf.field === "years_of_experience" ||
+      leaf.field === "current_company_tenure_years";
+    if (years ? leaf.value > 60 : leaf.value < 1) {
+      context.addIssue({
+        code: "custom",
+        message: "The bound is outside the range its field accepts.",
+        path: ["value"],
+      });
+    }
+  });
+
+const strategyRecencyFilterLeafV3Schema = z
+  .object({
+    field: z.enum(strategyRecencyFieldsV3),
+    id: filterKeySchema,
+    kind: z.literal("recency_months"),
+    months: z.number().int().min(1).max(120),
+  })
+  .strict();
+
+const strategyBooleanFilterLeafV3Schema = z
+  .object({
+    field: z.enum(strategyBooleanFieldsV3),
+    id: filterKeySchema,
+    kind: z.literal("boolean"),
+    value: z.literal(true),
+  })
+  .strict();
+
+export const strategyFilterLeafV3Schema: z.ZodType<StrategyFilterLeafV3> =
+  z.union([
+    strategyTextFilterLeafV3Schema,
+    strategySetFilterLeafSchema,
+    strategyEnumSetFilterLeafV3Schema,
+    strategyIntegerBoundFilterLeafV3Schema,
+    strategyTenureFilterLeafSchema,
+    strategyRecencyFilterLeafV3Schema,
+    strategyRadiusFilterLeafSchema,
+    strategyBooleanFilterLeafV3Schema,
+  ]);
+
+const strategyEmploymentTextLeafV3Schema =
+  strategyTextFilterLeafV3Schema.safeExtend({ field: employmentTextFieldsV2 });
+const strategyEmploymentIntegerBoundLeafV3Schema =
+  strategyIntegerBoundFilterLeafV3Schema.safeExtend({
+    field: z.enum([
+      "current_company_headcount",
+      "past_company_headcount",
+      "current_company_tenure_years",
+    ]),
+  });
+const strategyEmploymentRecencyLeafV3Schema =
+  strategyRecencyFilterLeafV3Schema.safeExtend({
+    field: z.literal("past_role_ended_within"),
+  });
+
+export const strategyEmploymentFilterLeafV3Schema: z.ZodType<StrategyEmploymentFilterLeafV3> =
+  z.union([
+    strategyEmploymentTextLeafV3Schema,
+    strategyEmploymentSetLeafSchema,
+    strategyEnumSetFilterLeafV3Schema,
+    strategyEmploymentIntegerBoundLeafV3Schema,
+    strategyTenureFilterLeafSchema,
+    strategyEmploymentRecencyLeafV3Schema,
+    strategyBooleanFilterLeafSchema,
+  ]);
+
+function createEmploymentPredicateGroupV3Schema(
+  remainingDepth: number,
+): z.ZodType<StrategyEmploymentPredicateGroupV3> {
+  const childSchema: z.ZodType<
+    StrategyEmploymentFilterLeafV3 | StrategyEmploymentPredicateGroupV3
+  > =
+    remainingDepth > 1
+      ? z.union([
+          createEmploymentPredicateGroupV3Schema(remainingDepth - 1),
+          strategyEmploymentFilterLeafV3Schema,
+        ])
+      : strategyEmploymentFilterLeafV3Schema;
+  return z
+    .object({
+      children: z.array(childSchema).min(1).max(20),
+      id: filterKeySchema,
+      kind: z.enum(["all", "any"]),
+    })
+    .strict();
+}
+
+export const strategyEmploymentPredicateGroupV3Schema =
+  createEmploymentPredicateGroupV3Schema(4);
+
+export const strategySameEmploymentGroupV3Schema: z.ZodType<StrategySameEmploymentGroupV3> =
+  z
+    .object({
+      id: filterKeySchema,
+      kind: z.literal("same_employment"),
+      predicate: strategyEmploymentPredicateGroupV3Schema,
+      scope: z.enum(["current", "past", "any"]),
+    })
+    .strict();
+
+export const strategySameEmploymentHardConstraintV3Schema: z.ZodType<StrategySameEmploymentHardConstraintV3> =
+  z
+    .object({
+      hardLeafIds: z
+        .array(filterKeySchema)
+        .min(1)
+        .max(20)
+        .refine(isUniqueAndCanonicallySorted, {
+          message: "Hard leaf IDs must be unique and canonically sorted.",
+        }),
+      id: filterKeySchema,
+      kind: z.literal("same_employment_hard"),
+      predicate: strategyEmploymentPredicateGroupV3Schema,
+      scope: z.enum(["current", "past", "any"]),
+    })
+    .strict();
+
+function createBooleanGroupV3Schema(
+  remainingDepth: number,
+): z.ZodType<StrategyBooleanGroupV3> {
+  const leafSchemas = [
+    strategySameEmploymentGroupV3Schema,
+    strategyFilterLeafV3Schema,
+  ] as const;
+  const childSchema: z.ZodType<
+    | StrategyBooleanGroupV3
+    | StrategySameEmploymentGroupV3
+    | StrategyFilterLeafV3
+  > =
+    remainingDepth > 1
+      ? z.union([
+          createBooleanGroupV3Schema(remainingDepth - 1),
+          ...leafSchemas,
+        ])
+      : z.union(leafSchemas);
+  return z
+    .object({
+      children: z.array(childSchema).min(1).max(20),
+      id: filterKeySchema,
+      kind: z.enum(["all", "any"]),
+    })
+    .strict();
+}
+
+export const strategyBooleanGroupV3Schema = createBooleanGroupV3Schema(4);
+
+export const strategyHardConstraintV3Schema: z.ZodType<StrategyHardConstraintV3> =
+  z.union([
+    strategyFilterLeafV3Schema,
+    strategySameEmploymentHardConstraintV3Schema,
+  ]);
+
+export const strategyFiltersV3Schema: z.ZodType<StrategyFiltersV3> = z
+  .object({
+    hardConstraints: z.array(strategyHardConstraintV3Schema).max(20),
+    root: strategyBooleanGroupV3Schema,
+    schemaVersion: z.literal(3),
+  })
+  .strict()
+  .superRefine((filters, context) => {
+    const normalized = normalizeStrategyFiltersV3(filters);
+    if (!normalized.ok) {
+      context.addIssue({
+        code: "custom",
+        message: normalized.error.code,
+        path: normalizedIssuePath(normalized.error.path),
+      });
+    }
+  });
+
+export const strategyContentV3Schema: z.ZodType<StrategyContentV3> = z
+  .object({
+    criteria: strategyCriteriaV1Schema,
+    filters: strategyFiltersV3Schema,
+  })
+  .strict()
+  .superRefine((content, context) => {
+    const normalized = normalizeStrategyContentV3(content);
+    if (!normalized.ok) {
+      context.addIssue({
+        code: "custom",
+        message: normalized.error.code,
+        path: normalizedIssuePath(normalized.error.path),
+      });
+    }
+  });
+
+export const strategyDirectEditV3Schema: z.ZodType<StrategyDirectEditV3> = z
+  .discriminatedUnion("changeKind", [
+    z
+      .object({
+        changeKind: z.literal("filters"),
+        filters: strategyFiltersV3Schema,
+        schemaVersion: z.literal(strategyDirectEditSchemaVersion),
+      })
+      .strict(),
+    z
+      .object({
+        changeKind: z.literal("criteria"),
+        criteria: strategyCriteriaV1Schema,
+        schemaVersion: z.literal(strategyDirectEditSchemaVersion),
+      })
+      .strict(),
+    z
+      .object({
+        changeKind: z.literal("hard_exclusion_bundle"),
+        criteria: strategyCriteriaV1Schema,
+        filters: strategyFiltersV3Schema,
+        schemaVersion: z.literal(strategyDirectEditSchemaVersion),
+      })
+      .strict(),
+  ])
+  .superRefine((edit, context) => {
+    if (
+      edit.changeKind === "hard_exclusion_bundle" &&
+      !strategyContentV3Schema.safeParse({
+        criteria: edit.criteria,
+        filters: edit.filters,
+      }).success
+    ) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "A hard-exclusion bundle must satisfy all cross-block invariants.",
+        path: ["criteria"],
+      });
+    }
+  });
+
+export const strategyGenerationOutputV3Schema = z
+  .object({
+    content: strategyContentV3Schema,
+    grounding: strategyGroundingManifestV1Schema,
+    schemaVersion: z.literal(1),
+  })
+  .strict()
+  .superRefine((output, context) => {
+    const grounding = normalizeStrategyGroundingManifestV3(
+      output.grounding,
+      output.content,
+      "brain_generation",
+    );
+    if (!grounding.ok) {
+      context.addIssue({
+        code: "custom",
+        message: grounding.error.code,
+        path: ["grounding"],
+      });
+    }
+  });
+
+/** Agent proposal envelope V1 carrying a Filters V3 complete after-state. */
+export const proposedBlockChangeV3Schema = z
+  .object({
+    changedBlocks: z
+      .array(strategyContentBlockSchema)
+      .min(1)
+      .max(2)
+      .refine(
+        (blocks) =>
+          new Set(blocks).size === blocks.length &&
+          (blocks.length === 1 ||
+            (blocks[0] === "filters" && blocks[1] === "criteria")),
+        { message: "Changed blocks must be unique and canonically ordered." },
+      ),
+    criteria: strategyCriteriaV1Schema.nullable(),
+    filters: strategyFiltersV3Schema.nullable(),
+    schemaVersion: z.literal(1),
+    sources: z.array(strategyAgentSourceRefV1Schema).min(1).max(100),
+  })
+  .strict()
+  .superRefine((proposal, context) => {
+    const hasFilters = proposal.changedBlocks.includes("filters");
+    const hasCriteria = proposal.changedBlocks.includes("criteria");
+    if (hasFilters !== (proposal.filters !== null)) {
+      context.addIssue({
+        code: "custom",
+        message: "Filters after-state must exist exactly when Filters changed.",
+        path: ["filters"],
+      });
+    }
+    if (hasCriteria !== (proposal.criteria !== null)) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Criteria after-state must exist exactly when Criteria changed.",
+        path: ["criteria"],
+      });
+    }
+    if (
+      proposal.filters !== null &&
+      proposal.criteria !== null &&
+      !strategyContentV3Schema.safeParse({
+        criteria: proposal.criteria,
+        filters: proposal.filters,
+      }).success
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "A two-block proposal must satisfy cross-block invariants.",
+        path: ["criteria"],
+      });
+    }
+  });
+
+/** Agent outcome envelope V1 carrying proposed Filters V3 after-states. */
+export const strategyAgentOutcomeV3Schema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("grounded_explanation"),
+      message: strategyAssistantMessageSchema,
+      proposal: z.null(),
+      schemaVersion: z.literal(1),
+      sources: strategyAgentSourcesSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("pushback_warning"),
+      message: strategyAssistantMessageSchema,
+      proposal: proposedBlockChangeV3Schema.nullable(),
+      schemaVersion: z.literal(1),
+      sources: strategyAgentSourcesSchema,
+      warningCode: z.literal("brain_contradiction"),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("out_of_scope_refusal"),
+      message: strategyAssistantMessageSchema,
+      proposal: z.null(),
+      schemaVersion: z.literal(1),
+      sources: z.tuple([]),
+      topic: z.enum(strategyAgentRefusalTopics),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("proposed_change"),
+      message: strategyAssistantMessageSchema,
+      proposal: proposedBlockChangeV3Schema,
+      schemaVersion: z.literal(1),
+      sources: strategyAgentSourcesSchema,
+    })
+    .strict(),
+]);
+
+export const strategyReadyDtoV3Schema = z
+  .object({
+    approvalId: strategyUuidSchema,
+    approvedAt: z.string().regex(isoDateTimePattern),
+    companyBrainVersionId: strategyUuidSchema,
+    companyId: strategyUuidSchema,
+    content: strategyContentV3Schema,
+    contentChecksum: strategyChecksumSchema,
+    criteriaSchemaVersion: z.literal(1),
+    filtersSchemaVersion: z.literal(3),
+    grounding: strategyGroundingManifestV1Schema,
+    groundingChecksum: strategyChecksumSchema,
+    mappingContractId: z.literal(strategyCrustdataMappingContractIdV3),
+    outcome: z.literal("ready"),
+    roleBrainVersionId: strategyUuidSchema,
+    roleId: strategyUuidSchema,
+    strategyId: strategyUuidSchema,
+    strategyRootLockVersion: z.number().int().min(0),
+    strategyVersionId: strategyUuidSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const grounding = normalizeStrategyGroundingManifestV3(
+      value.grounding,
+      value.content,
+    );
+    if (!grounding.ok) {
+      context.addIssue({
+        code: "custom",
+        message: grounding.error.code,
+        path: ["grounding", "entries"],
+      });
+    }
+  });
+
 export const strategyReadyDtoSchema = z.union([
   strategyReadyDtoV1Schema,
   strategyReadyDtoV2Schema,
+  strategyReadyDtoV3Schema,
 ]);
+
+export type StrategyGenerationOutputV3 = z.output<
+  typeof strategyGenerationOutputV3Schema
+>;
+export type ProposedBlockChangeV3 = z.output<
+  typeof proposedBlockChangeV3Schema
+>;
+export type StrategyAgentOutcomeV3 = z.output<
+  typeof strategyAgentOutcomeV3Schema
+>;
 
 export const strategyReadinessDtoSchema = z.union([
   strategyReadyDtoSchema,

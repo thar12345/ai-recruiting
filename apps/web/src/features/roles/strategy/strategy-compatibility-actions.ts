@@ -9,7 +9,10 @@ import {
   type ConfirmStrategyCompatibilityReviewResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
-import { strategyCrustdataMappingContractId } from "@provena/contracts";
+import {
+  strategyCrustdataMappingContractId,
+  strategyCrustdataMappingContractIdV2,
+} from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -40,8 +43,13 @@ const compatibilitySchema = z
   .object({
     expectedContentChecksum: z.string().regex(lowercaseSha256Pattern),
     expectedCurrentVersionId: canonicalUuidSchema,
-    expectedFiltersSchemaVersion: z.literal("1").transform(() => 1 as const),
-    expectedMappingContractId: z.literal(strategyCrustdataMappingContractId),
+    expectedFiltersSchemaVersion: z
+      .enum(["1", "2"])
+      .transform((value) => (value === "1" ? (1 as const) : (2 as const))),
+    expectedMappingContractId: z.enum([
+      strategyCrustdataMappingContractId,
+      strategyCrustdataMappingContractIdV2,
+    ]),
     expectedRootLockVersion: lockVersionSchema,
     idempotencyKey: canonicalUuidSchema,
     proposalChecksum: z.string().regex(lowercaseSha256Pattern),
@@ -49,7 +57,14 @@ const compatibilitySchema = z
     roleId: canonicalUuidSchema,
     warningAcknowledged: z.literal("true").transform(() => true as const),
   })
-  .strict();
+  .strict()
+  .refine(
+    (input) =>
+      input.expectedMappingContractId ===
+      (input.expectedFiltersSchemaVersion === 1
+        ? strategyCrustdataMappingContractId
+        : strategyCrustdataMappingContractIdV2),
+  );
 const compatibilityKeys = new Set([
   "expectedContentChecksum",
   "expectedCurrentVersionId",
