@@ -172,6 +172,21 @@ function readyResultsPage() {
           ...candidateResult,
           evaluation: { outcome: "not_applicable" },
           kind: "candidate",
+          enrichment: {
+            devPlatformState: null,
+            enrichedProfileSnapshot: null,
+            generation: null,
+            request: {
+              available: false,
+              generation: null,
+              priceMilliCredits: null,
+              reason: "not_eligible",
+              scoringReservationMilliUsd: null,
+            },
+            source: null,
+            stage2Status: "not_registered",
+            state: "not_requested",
+          },
           profileSnapshot: normalizedProfile(),
           quadrant: "unscored",
           retrievalFit: null,
@@ -203,6 +218,7 @@ function readyResultsPage() {
       sort: "fit",
       summary: {
         candidateCount: 1,
+        enrichedCount: 0,
         evaluatedCount: 0,
         medianEvidenceCoverage: null,
         medianSignalCoverageBp: null,
@@ -342,6 +358,143 @@ describe("Sourcing Surface repository", () => {
       ...normalizedProfile(),
       privateEmail: "hidden@example.test",
     };
+    await expect(
+      createSourcingSurfaceRepository(
+        vi.fn<SourcingSurfaceQueryExecutor>().mockResolvedValue([{ result }]),
+      ).loadSourcingRunResultsPage({
+        actorAuthUserId: ids.auth,
+        actorMemberId: ids.member,
+        page: 1,
+        roleId: ids.role,
+        runId: ids.run,
+        sort: "fit",
+      }),
+    ).rejects.toThrow("Invalid Sourcing Surface database result");
+  });
+
+  it("projects loaded Stage-2 enrichment evidence without repository text", async () => {
+    const result = readyResultsPage();
+    const enrichedSnapshot = {
+      ...normalizedProfile(),
+      devPlatform: {
+        availability: "present",
+        sourceFieldId: "basic_profile.dev_platform",
+        truncation: null,
+        value: {
+          lastPushedOn: "2026-08-30",
+          maximumRepositoryStars: 40,
+          platform: "github",
+          primaryLanguages: ["TypeScript", "Go"],
+          repositoryCount: 12,
+          topRepositories: [
+            {
+              description: "Synthetic distributed queue",
+              language: "Go",
+              stars: 40,
+              topics: ["queues"],
+            },
+          ],
+          totalStars: 55,
+        },
+      },
+      evidenceScope: "profile_enrich",
+      normalizedTitle: unavailable("basic_profile.normalized_title"),
+      profileRanking: unavailable("basic_profile.profile_ranking"),
+      profileSummary: {
+        availability: "present",
+        sourceFieldId: "basic_profile.profile_summary",
+        truncation: null,
+        value: "Builds reliable developer platforms.",
+      },
+      profileUpdatedAt: unavailable("basic_profile.profile_updated_at"),
+      schemaVersion: 2,
+      skills: {
+        availability: "present",
+        sourceFieldId: "professional_network.skills",
+        truncation: null,
+        value: ["TypeScript", "Kubernetes"],
+      },
+    };
+    const row = result.page.rows[0]! as Record<string, unknown>;
+    Object.assign(row, {
+      candidacyId: ids.candidacy,
+      currentReviewability: "reviewable",
+      eligibility: "eligible",
+      enrichment: {
+        devPlatformState: "loaded",
+        enrichedProfileSnapshot: enrichedSnapshot,
+        generation: 1,
+        request: {
+          available: false,
+          generation: null,
+          priceMilliCredits: null,
+          reason: "already_enriched",
+          scoringReservationMilliUsd: null,
+        },
+        source: "automatic",
+        stage2Status: "processing",
+        state: "loaded",
+      },
+      evaluation: {
+        failureCode: null,
+        outcome: "pending",
+        workGeneration: 1,
+        workItemId: ids.work,
+        workStatus: "pending",
+      },
+      exclusionReason: null,
+      recentContact: null,
+      reviewDisposition: "pending",
+    });
+    const loaded = await createSourcingSurfaceRepository(
+      vi.fn<SourcingSurfaceQueryExecutor>().mockResolvedValue([{ result }]),
+    ).loadSourcingRunResultsPage({
+      actorAuthUserId: ids.auth,
+      actorMemberId: ids.member,
+      page: 1,
+      roleId: ids.role,
+      runId: ids.run,
+      sort: "fit",
+    });
+    expect(loaded).toMatchObject({
+      outcome: "ready",
+      page: {
+        rows: [
+          {
+            enrichment: {
+              enrichedProfile: {
+                devPlatform: {
+                  availability: "present",
+                  primaryLanguages: ["TypeScript", "Go"],
+                  repositoryCount: 12,
+                  totalStars: 55,
+                },
+                profileSummary: {
+                  value: "Builds reliable developer platforms.",
+                },
+                skills: {
+                  availability: "present",
+                  values: ["TypeScript", "Kubernetes"],
+                },
+              },
+              state: "loaded",
+            },
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(loaded)).not.toContain("Synthetic distributed queue");
+    expect(JSON.stringify(loaded)).not.toContain("enrichedProfileSnapshot");
+
+    Object.assign(row, {
+      enrichment: {
+        ...(row.enrichment as Record<string, unknown>),
+        enrichedProfileSnapshot: {
+          ...enrichedSnapshot,
+          evidenceScope: "search",
+        },
+      },
+    });
     await expect(
       createSourcingSurfaceRepository(
         vi.fn<SourcingSurfaceQueryExecutor>().mockResolvedValue([{ result }]),

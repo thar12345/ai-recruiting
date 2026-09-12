@@ -405,6 +405,23 @@ export {
   type StrategyCriterionEvidenceProfile,
 } from "./strategy-criterion-evidence.ts";
 export {
+  rankSourcingEnrichmentCandidates,
+  roleEngineeringClassifierVersion,
+  roleEngineeringSections,
+  roleMarksEngineering,
+  sourcingDescriptionExceedsOneSentence,
+  sourcingEnrichedProfileIsThin,
+  sourcingEnrichmentQuadrantRanks,
+  sourcingEnrichmentRankValue,
+  sourcingEnrichmentRankingVersion,
+  sourcingScoreBasisPoints,
+  sourcingThinDescriptionMaximumCodePoints,
+  type RoleEngineeringInput,
+  type SourcingEnrichmentCandidate,
+  type SourcingEnrichmentQuadrant,
+  type SourcingThinProfileSubject,
+} from "./sourcing-enrichment.ts";
+export {
   nextCompanyBrainRefreshDueAt,
   planCompanyBrainRefreshMerge,
   refreshableCompanyBrainSections,

@@ -27,7 +27,7 @@ test("local activation pins the checked Filters V3, route-aware, ranked-route an
       "20260911160100_seed_strategy_filters_v3_prompts.sql",
       "20260912120300_seed_strategy_route_prompts.sql",
       "20260912140200_seed_strategy_ranked_route_prompts.sql",
-      "20260912150200_seed_strategy_company_cohort_prompts.sql",
+      "20260912170200_seed_strategy_company_cohort_prompts.sql",
     ].map((file) =>
       readFile(
         new URL(`../../supabase/migrations/${file}`, import.meta.url),

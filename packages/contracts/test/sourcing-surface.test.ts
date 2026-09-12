@@ -6,6 +6,9 @@ import {
 } from "../src/candidate-signals.ts";
 import {
   confirmRecentContactOverrideRequestSchema,
+  requestCandidateEnrichmentRequestSchema,
+  requestCandidateEnrichmentResultSchema,
+  sourcingRunResultEnrichmentSchema,
   sourcingRunResultEvaluationSchema,
   sourcingRunResultsPageSchema,
   sourcingSurfaceResultSchema,
@@ -81,6 +84,7 @@ const signals = Object.freeze({
 
 const summary = Object.freeze({
   candidateCount: 1,
+  enrichedCount: 0,
   evaluatedCount: 1,
   medianEvidenceCoverage: "1.0000",
   medianSignalCoverageBp: 1111,
@@ -150,6 +154,7 @@ describe("Sourcing surface contracts", () => {
         },
       ],
       evidenceCoverage: "1",
+      evidenceStage: 1 as 1 | 2,
       hasLimitedEvidence: false,
       manualReviewRequired: false,
       needsEnrichedEvidence: null,
@@ -177,6 +182,21 @@ describe("Sourcing surface contracts", () => {
         pastEmployment: [],
         photoState: "unavailable" as const,
         profileSummary: fact,
+      },
+      enrichment: {
+        devPlatformState: null,
+        enrichedProfile: null,
+        generation: null,
+        request: {
+          available: true,
+          generation: 1 as const,
+          priceMilliCredits: 3_000,
+          reason: "available" as const,
+          scoringReservationMilliUsd: 176,
+        },
+        source: null,
+        stage2Status: "not_registered" as const,
+        state: "not_requested" as const,
       },
       quadrant: "strong_fit_likely_to_move" as const,
       retrievalFit: null,
@@ -388,6 +408,107 @@ describe("Sourcing surface contracts", () => {
       confirmRecentContactOverrideRequestSchema.safeParse({
         ...request,
         bypassSuppression: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps enrichment state, server price and request answers closed", () => {
+    const request = {
+      available: true,
+      generation: 2 as const,
+      priceMilliCredits: 1_000,
+      reason: "available" as const,
+      scoringReservationMilliUsd: 176,
+    };
+    const notRequested = {
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: null,
+      request,
+      source: null,
+      stage2Status: "not_registered" as const,
+      state: "not_requested" as const,
+    };
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse(notRequested).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        request: { ...request, priceMilliCredits: null },
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        request: { ...request, reason: "run_active" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        state: "pending",
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        generation: 1,
+        request: { ...request, available: false, reason: "in_progress" },
+        source: "manual",
+        stage2Status: "not_registered",
+        state: "calling",
+      }).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        state: "invented",
+      }).success,
+    ).toBe(false);
+
+    const form = {
+      expectedPriceMilliCredits: 3_000,
+      expectedScoringReservationMilliUsd: 176,
+      idempotencyKey: id("30"),
+      resultId: id("31"),
+      roleId: id("32"),
+      runId: id("33"),
+    };
+    expect(
+      requestCandidateEnrichmentRequestSchema.safeParse(form).success,
+    ).toBe(true);
+    expect(
+      requestCandidateEnrichmentRequestSchema.safeParse({
+        ...form,
+        expectedPriceMilliCredits: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      requestCandidateEnrichmentRequestSchema.safeParse({
+        ...form,
+        skipSuppression: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      requestCandidateEnrichmentResultSchema.safeParse({
+        completionRevision: 2,
+        enrichmentWorkItemId: id("34"),
+        generation: 1,
+        outcome: "requested",
+        schemaVersion: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      requestCandidateEnrichmentResultSchema.safeParse({
+        outcome: "price_changed",
+        schemaVersion: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      requestCandidateEnrichmentResultSchema.safeParse({
+        outcome: "bypassed",
+        schemaVersion: 1,
       }).success,
     ).toBe(false);
   });

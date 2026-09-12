@@ -64,6 +64,17 @@ export {
   parseCrustPoolProbeRequest,
 } from "./pool-probe.ts";
 export {
+  createCrustPersonEnrich,
+  crustPersonEnrichApiVersion,
+  crustPersonEnrichFieldsV1,
+  crustPersonEnrichUrl,
+  parseCrustPersonEnrichRequest,
+  parseCrustPersonEnrichResponse,
+  type CrustPersonEnrichMatch,
+  type CrustPersonEnrichOptions,
+  type CrustPersonEnrichWireRequest,
+} from "./person-enrich.ts";
+export {
   createCrustSignalProbe,
   parseCrustSignalProbeRequest,
   projectCrustSignalProbeProfiles,

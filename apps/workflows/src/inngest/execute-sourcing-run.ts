@@ -8,6 +8,7 @@ import {
   type CandidateSignalsStore,
   type CompanyCohortStore,
   type ProfessionalSearchPort,
+  type SourcingEnrichmentStore,
   type SourcingSearchStore,
   type SourcingEvaluationDeliveryStore,
   type SourcingRunReconciliationStore,
@@ -113,7 +114,8 @@ export interface SourcingRunExecutionStore
     SourcingEvaluationDeliveryStore,
     SourcingRunReconciliationStore,
     CandidateSignalsStore,
-    CompanyCohortStore {
+    CompanyCohortStore,
+    Pick<SourcingEnrichmentStore, "requestSourcingRunEnrichment"> {
   readonly registerSourcingRunWorkflow: (
     input: Readonly<{
       sourcingRunId: string;
@@ -437,6 +439,20 @@ export function createExecuteSourcingRun(
               command,
               { includeEmployerFacts: employerFacts !== null },
             );
+            // Stage-2 selection ranks by receptivity, so the automatic
+            // enrichment request is offered only after the signal steps.
+            // Reconciliation offers it again when scoring completes; the
+            // later of the two appends it.
+            await step.run("request-sourcing-run-enrichment", async () => {
+              try {
+                return await store.requestSourcingRunEnrichment({
+                  correlationId: data.correlationId,
+                  sourcingRunId: data.recordId,
+                });
+              } catch {
+                throw new Error("sourcing_enrichment_request_unavailable");
+              }
+            });
             return Object.freeze({
               ...publicSurfaceProgress(data.recordId, search, surfaced),
               ...(employerFactsResult === null

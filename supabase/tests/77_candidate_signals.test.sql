@@ -224,6 +224,10 @@ insert into app.candidate_evaluations(
   (pg_temp.a518_id(1402),pg_temp.a518_id(1202),pg_temp.a518_id(30),pg_temp.a518_id(1002),
     pg_temp.a518_id(1302),pg_temp.a518_id(41),pg_temp.a518_id(1102),pg_catalog.gen_random_uuid(),
     30,3,'Synthetic limited fit.',1,1,1,0.3000,false,false,false,array['fit'],'[]',true);
+update app.sourcing_run_results set accepted_evaluation_id=case id
+    when pg_temp.a518_id(1201) then pg_temp.a518_id(1401)
+    when pg_temp.a518_id(1202) then pg_temp.a518_id(1402) end
+  where id in(pg_temp.a518_id(1201),pg_temp.a518_id(1202));
 insert into app.company_suppressions(id,company_id,person_id,reason,source_type,created_by_actor_kind,
   created_by_member_id)
 values(pg_temp.a518_id(1504),pg_temp.a518_id(20),pg_temp.a518_id(1004),'manual','a518_fixture','member',
@@ -439,7 +443,7 @@ select ok((select pg_catalog.bool_and(row_value->'signals'='null'::jsonb and row
     where row_value->>'id' in(pg_temp.a518_id(1203)::text,pg_temp.a518_id(1204)::text)),
   'excluded and not-yet-computed rows stay unscored without signals');
 select is(:'a518_fit'::jsonb#>'{page,summary}',
-  '{"poolSize":null,"candidateCount":4,"evaluatedCount":2,"medianEvidenceCoverage":"0.3000","needsEnrichedEvidenceCount":1,"signalsComputedCount":2,"medianSignalCoverageBp":9444,"quadrantCounts":{"strong_fit_likely_to_move":1,"strong_fit_less_likely":0,"weaker_fit_likely_to_move":1,"weaker_fit_less_likely":0,"unscored":2}}'::jsonb,
+  '{"poolSize":null,"candidateCount":4,"enrichedCount":0,"evaluatedCount":2,"medianEvidenceCoverage":"0.3000","needsEnrichedEvidenceCount":1,"signalsComputedCount":2,"medianSignalCoverageBp":9444,"quadrantCounts":{"strong_fit_likely_to_move":1,"strong_fit_less_likely":0,"weaker_fit_likely_to_move":1,"weaker_fit_less_likely":0,"unscored":2}}'::jsonb,
   'the summary counts the whole Run independently of the page');
 
 select * from finish();

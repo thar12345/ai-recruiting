@@ -174,7 +174,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 46,
+      function_count: 49,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -210,7 +210,7 @@ describe("Inngest serve route", () => {
     expect(createOpenAIStrategyAgent).not.toHaveBeenCalled();
   });
 
-  it("registers exactly the forty-six function ids the deploy workflows assert", async () => {
+  it("registers exactly the forty-nine function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
     const registrations: {
@@ -250,6 +250,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
+        ["provena-workflows-enrich-sourcing-top-k-v1", 1],
+        ["provena-workflows-enrich-sourcing-top-k-v1-failure", 1],
         ["provena-workflows-evaluate-sourcing-result-v1", 1],
         ["provena-workflows-evaluate-sourcing-result-v1-failure", 1],
         ["provena-workflows-execute-candidate-import-v1", 1],
@@ -279,6 +281,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
         ["provena-workflows-recover-a5-sourcing-v1", 2],
+        ["provena-workflows-recover-sourcing-enrichment-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
@@ -340,10 +343,29 @@ describe("Inngest serve route", () => {
           "provena-workflows-enrich-publication-v1",
           [{ event: "provena/publication.enrich.requested.v1" }],
         ],
+        [
+          "provena-workflows-enrich-sourcing-top-k-v1",
+          [{ event: "provena/sourcing-run.enrich.requested.v1" }],
+        ],
+        [
+          "provena-workflows-enrich-sourcing-top-k-v1-failure",
+          [
+            {
+              event: "inngest/function.failed",
+              expression:
+                "event.data.function_id == 'provena-workflows-enrich-sourcing-top-k-v1'",
+            },
+          ],
+        ],
+        [
+          "provena-workflows-recover-sourcing-enrichment-v1",
+          [{ cron: "*/5 * * * *" }],
+        ],
       ]);
       for (const name of [
         "provena/campaign-member.enrich.requested.v1",
         "provena/publication.enrich.requested.v1",
+        "provena/sourcing-run.enrich.requested.v1",
       ])
         expect(
           registered

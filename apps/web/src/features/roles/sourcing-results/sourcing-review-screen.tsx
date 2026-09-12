@@ -16,6 +16,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  SourcingEnrichedEvidence,
+  SourcingEnrichmentStatus,
+  SourcingEvidenceStageBadge,
+} from "@/features/roles/sourcing-results/sourcing-enrichment-evidence";
 import type {
   SourcingResultsPanelState,
   SourcingSurfaceResultView,
@@ -163,6 +168,7 @@ function EvaluationEvidence({
             tier: evaluation.tier,
           })}
         </Badge>
+        <SourcingEvidenceStageBadge evaluation={evaluation} />
         {evaluation.hasLimitedEvidence ? (
           <Badge variant="warning">{t("criteria.limited")}</Badge>
         ) : null}
@@ -260,6 +266,12 @@ function CandidateEvidence({
             </dd>
           </div>
         </dl>
+        <SourcingEnrichmentStatus enrichment={result.enrichment} />
+        <SourcingEnrichedEvidence
+          enrichment={result.enrichment}
+          headingLevel={3}
+          idPrefix={result.resultId}
+        />
         <EmploymentTimeline result={result} />
         <Education result={result} />
         <EvaluationEvidence result={result} />

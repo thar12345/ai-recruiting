@@ -1,0 +1,92 @@
+{
+  "caseId": "scorer_v5_enriched_engineer",
+  "sourceSha": "5bf006e06646c25998aaaf4d597044cd40137b11",
+  "requestChecksum": "b9cfec84e74a5c6ba027a4daf7c6193f2414a4c8349e43dfac4c3b8edda2f500",
+  "model": "gpt-5.6-terra",
+  "promptId": "a5080000-0000-4000-8000-000000000005",
+  "promptSchemaHash": "182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7",
+  "promptTemplateChecksum": "004f0e089f0d8ff89e1f0aed2d0f9c90f2c3dc595cff99b0adbb5b648b675685",
+  "costPolicyId": "openai-gpt-5.6-terra-2026-09-12-v5",
+  "scoringPolicyVersion": 2,
+  "maximumMilliUsd": 176,
+  "sourcePiiReachesScorer": false,
+  "observedAt": "2026-09-12T09:22:33.293Z",
+  "calls": 1,
+  "usageMeasurementStatus": "measured",
+  "inputTokenCount": 4061,
+  "outputTokenCount": 1190,
+  "actualMicroUsd": 22402,
+  "actualMilliUsd": 23,
+  "providerResponseIdPresent": true,
+  "providerOutcome": "succeeded",
+  "policyV2Accepted": true,
+  "validationErrorCode": null,
+  "unresolvableUnknown": true,
+  "relocationCriterionOutcome": "matched",
+  "enrichedEvidenceRule": true,
+  "structuredFieldsUsed": true,
+  "usageWithinBound": true,
+  "criteria": [
+    {
+      "criterionId": "nyc_area_or_relocation_fit",
+      "evidenceKinds": ["location", "relocation"],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": ["location"]
+    },
+    {
+      "criterionId": "senior_software_engineer_title",
+      "evidenceKinds": ["seniority", "title"],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": ["seniority"]
+    },
+    {
+      "criterionId": "current_role_tenure",
+      "evidenceKinds": ["tenure"],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": ["tenure"]
+    },
+    {
+      "criterionId": "production_software_ownership",
+      "evidenceKinds": ["prose"],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": ["prose"]
+    },
+    {
+      "criterionId": "distributed_systems_depth",
+      "evidenceKinds": ["prose"],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": ["prose"]
+    },
+    {
+      "criterionId": "founder_or_executive_title",
+      "evidenceKinds": ["title"],
+      "resolvableOnThisScope": true,
+      "outcome": "missed",
+      "citedFieldFamilies": ["seniority"]
+    },
+    {
+      "criterionId": "hands_on_go_distributed_systems",
+      "evidenceKinds": ["prose"],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": ["prose"]
+    }
+  ],
+  "aggregate": {
+    "score": "100.0000",
+    "tier": 1,
+    "evidenceCoverage": "1.0000",
+    "limitedEvidence": false,
+    "manualReviewRequired": false,
+    "needsEnrichedEvidence": false,
+    "unresolvableWeight": 0
+  },
+  "outcome": "operator_quality_review_required",
+  "sourceShaNote": "content checksum of the uncommitted canary core and v5 amendment (worktree run before commit)",
+  "input": "synthetic_fixture_only"
+}

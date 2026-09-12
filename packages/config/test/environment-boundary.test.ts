@@ -87,6 +87,8 @@ describe("deployment environment boundaries", () => {
     "A5_COMPANY_EVENTS_FEED_ENABLED",
     "A5_COMPANY_EVENTS_FEED_URL",
     "A5_SIGNAL_PROBE_ENABLED",
+    "A5_PERSON_ENRICH_ENABLED",
+    "A5_GITHUB_ENRICH_ENABLED",
     "A5_RANKED_ROUTE_ENABLED",
     "A5_COMPANY_COHORT_ROUTE_ENABLED",
   ])("rejects workflow-only %s from hosted web", (name) => {

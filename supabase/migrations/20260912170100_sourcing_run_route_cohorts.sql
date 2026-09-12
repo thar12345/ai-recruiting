@@ -12,7 +12,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260912150100', '20260908022000', null);
+values ('20260912170100', '20260908022000', null);
 
 create function private.a5_24_patch_function(
   p_function pg_catalog.regprocedure,

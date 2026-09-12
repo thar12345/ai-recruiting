@@ -68,6 +68,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.sourcing_enrichment_policies",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.sourcing_evaluation_call_permits",
     },
     {
@@ -79,7 +83,7 @@ test("loads the checked production classification", () => {
       name: "app.strategy_ai_submission_policies",
     },
   ]);
-  assert.equal(exported.length, 161);
+  assert.equal(exported.length, 163);
   for (const name of [
     "app.candidate_import_jobs",
     "app.candidate_import_lookup_receipts",

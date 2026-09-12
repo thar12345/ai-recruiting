@@ -10,7 +10,7 @@ set local role provena_migrator;
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260912150200'
+    where revision = '20260912170200'
       and minimum_runtime_revision = '20260908022000'
   ),
   'the inactive company-first prompts preserve the runtime compatibility floor'

@@ -50,7 +50,7 @@ export const strategyGenerationV12CanaryCase = Object.freeze({
 } as const);
 
 const companyCohortPromptFile =
-  "20260912150200_seed_strategy_company_cohort_prompts.sql";
+  "20260912170200_seed_strategy_company_cohort_prompts.sql";
 
 function migrationPiece(file: string, tag: string): string {
   const parts = readFileSync(

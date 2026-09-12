@@ -37,6 +37,13 @@ export function SourcingResultsSummaryCard({
       }),
     },
     {
+      key: "enriched",
+      value: t("enrichedValue", {
+        count: summary.enrichedCount,
+        evaluated: summary.evaluatedCount,
+      }),
+    },
+    {
       key: "signals",
       value: t("signalsValue", {
         candidates: summary.candidateCount,

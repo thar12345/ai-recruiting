@@ -1646,7 +1646,7 @@ describe("Strategy ranked-route prompts", () => {
 });
 
 const companyCohortPromptFile =
-  "20260912150200_seed_strategy_company_cohort_prompts.sql";
+  "20260912170200_seed_strategy_company_cohort_prompts.sql";
 
 describe("Strategy company-first route prompts", () => {
   it("rebuilds generation V12 and agent V8 from the exact ranked-route predecessors", () => {
@@ -1759,7 +1759,7 @@ describe("Strategy company-first route prompts", () => {
       expect(migration).toContain(`'${replacement}'`);
     }
     expect(migration.trimEnd()).toMatch(
-      /values \('20260912150200', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
+      /values \('20260912170200', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
     );
   });
 });

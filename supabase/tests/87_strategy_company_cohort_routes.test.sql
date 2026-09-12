@@ -11,12 +11,12 @@ set local role provena_migrator;
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260912150000'
+    where revision = '20260912170000'
       and minimum_runtime_revision = '20260908022000'
   )
   and exists (
     select 1 from app.schema_revisions
-    where revision = '20260912150100'
+    where revision = '20260912170100'
       and minimum_runtime_revision = '20260908022000'
   ),
   'both company cohort revisions preserve the runtime compatibility floor'

@@ -183,7 +183,7 @@ Each remaining item needs its own task approval:
 
 ## A5-24 company-first routes (require approval)
 
-A5-24 (PRO-174) adds `company_cohort` routes to Filters V3 and resolves each route's company cohort before its person Search. Migrations `20260912150000` to `20260912150200` ship source, local synthetic evidence and synthetic OpenAI canary evidence only; `A5_COMPANY_COHORT_ROUTE_ENABLED` stays unset everywhere.
+A5-24 (PRO-174) adds `company_cohort` routes to Filters V3 and resolves each route's company cohort before its person Search. Migrations `20260912170000` to `20260912170200` ship source, local synthetic evidence and synthetic OpenAI canary evidence only; `A5_COMPANY_COHORT_ROUTE_ENABLED` stays unset everywhere.
 
 **Why the existing `company` endpoint.** A cohort Company Search requests the employer-facts Search projection, so the Search tier of the probe-recorded `employerFactsAdmissionV1` proof already covers every response field it reads, and the `company` endpoint permit and shared token gate already pace Company Search at 30 requests a minute. A separate `company_search` endpoint would duplicate that permit without a different grant or rate; attempts are distinguished by work kind `company_cohort` and route ordinal instead.
 
@@ -210,7 +210,7 @@ Each remaining item needs its own task approval:
 
 1. **String AI cohort acceptance.** Locally activate generation v12 and agent v8 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000015 a4000000-0000-4000-8000-000000000016 --confirm-reviewed-local`, set `A5_COMPANY_COHORT_ROUTE_ENABLED=1` with the Crust key after the shared probe has recorded a fresh `employerFactsAdmissionV1`, approve a Strategy with one cohort route, request one 100-row Run and record the cohort outcome, company count, the route's provider total and returned, ingested and cross-route duplicate counts in the plan's acceptance log.
 2. **Pool estimate.** A route estimate still counts a cohort route's person template, an upper bound before the cohort narrows it; decide whether generation refinement should exempt cohort routes before enabling the gate beside `A4_STRATEGY_POOL_PROBE_ENABLED`.
-3. **Hosted activation.** Release `20260912150000` to `20260912150200` in order; the web runtime requires `20260912150100` and the worker `20260912150200`. Keep every A4/A5 gate and prompt unchanged until item 1 passes.
+3. **Hosted activation.** Release `20260912170000` to `20260912170200` in order; the web runtime requires `20260912170100` and the worker `20260912170200`. Keep every A4/A5 gate and prompt unchanged until item 1 passes.
 
 ## A5-19 employer facts and company events
 
@@ -364,6 +364,61 @@ thresholds or inputs needs a reviewed successor policy row.
    Record the Run ID in the plan's acceptance log.
 2. Enable employer facts and the signal probe only after their own canaries
    above pass; a Run executed with either gate off never gains those signals.
+
+## A5-21 Person Enrich and GitHub follow-ups
+
+### Live shape verification (2026-09-12, PRO-171)
+
+Bounded, user-approved canaries through `scripts/providers/a5-person-enrich-canary.ts`
+used the workflows-selected key and spent 5.12 Crustdata credits (balance 326.14 to
+321.02), each call logged in the shared spend log. Redacted shape evidence is in
+`evidence/a5-21/person-enrich-account.json`, `person-enrich-profile.json` and
+`person-enrich-dev-platform.json`.
+
+- `/person/enrich` is enabled at 15 rpm with a 1-credit base; `dev_platform_profiles`
+  adds 1 credit, so a GitHub follow-up costs 2 and the policy's 2,000 milli-credit
+  reservation holds. Contact and social-post fields are premium and are never
+  requested.
+- The profile projection (`crustdata_person_id`, `basic_profile`, the profile URL,
+  `experience`, `education`, `skills`, `honors`, `profile_ranking`, `metadata`)
+  returned one `matched` entry with one confidence-1 match per call. Summary, role
+  descriptions and skills came back; honors were empty; `profile_ranking` and
+  `metadata` were not returned; `certifications` is disabled on this account and
+  is stored as `not_entitled`. No contact key appeared, and all three responses
+  normalized to valid profile-enrich snapshots whose identity matched the request.
+- Dotted `dev_platform_profiles` sub-fields are honoured. The inventory also lists
+  identifying GitHub sub-fields (email, name, bio, URLs, handles, organisation
+  logins, repository names); none are requested, and repository descriptions are
+  redacted before storage. The provider always adds `basic_profile` and
+  `social_handles`, which the normalizers never copy.
+
+Synthetic OpenAI canaries passed scorer prompt v5 (template sha256
+`004f0e089f0d8ff89e1f0aed2d0f9c90f2c3dc595cff99b0adbb5b648b675685`) under policy v2
+on an enriched engineer (prose criteria matched from summary, description and
+skills), a thin profile with GitHub evidence (a hands-on criterion matched from
+`basic_profile.dev_platform`) and a thin profile without it (unknown, nothing missed).
+Evidence: `evidence/a5-21/scorer-v5-*.json`.
+
+### Remaining before `A5_PERSON_ENRICH_ENABLED` or `A5_GITHUB_ENRICH_ENABLED` is set anywhere
+
+1. Operator review of the v5 canary outcomes, including the thin-with-GitHub case
+   that also matched a distributed-systems criterion from repository topics; then
+   activate scorer prompt v5 with cost policy v5 (not v4) for Runs pinned by
+   classifier v2.
+2. Observe `not_found`, `redacted`, several matches and confidence below 1 on the
+   account. The adapter treats several or uncertain matches as terminal
+   `provider_identity_ambiguous`.
+3. Establish whether a GitHub call bills when no GitHub profile exists; the
+   reservation assumes 2,000 milli-credits either way.
+4. Confirm the shared capability probe records `sourcingProfileAdmissionV1` for the
+   target account; Person Enrich admission requires it.
+5. Run one gated local two-stage acceptance (orchestrator-owned) and check top-60
+   enrichment, Stage-2 median coverage of at least 0.7, prose criteria resolving and a
+   total Run cost of at most 100 credits.
+
+Rollback: unset both gates. Pending enrichment then ends `skipped_disabled` without a
+provider call and the Run completes; stored snapshots, evaluations and the accepted
+pointer remain.
 
 ## Activation order and rollback
 
