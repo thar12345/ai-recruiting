@@ -668,8 +668,8 @@ select is((:'a521_replacement'::jsonb->>'generation')::integer,2,'the replacemen
 
 set local session_replication_role=replica;
 set local role provena_migrator;
-update app.sourcing_provider_attempts set created_at=pg_catalog.clock_timestamp()-interval '10 minutes',
-  possible_dispatch_at=pg_catalog.clock_timestamp()-interval '10 minutes',
+update app.sourcing_provider_attempts set created_at=pg_catalog.transaction_timestamp()-interval '10 minutes',
+  possible_dispatch_at=pg_catalog.transaction_timestamp()-interval '10 minutes',
   lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
   where work_kind='enrichment';
 update app.sourcing_enrichment_work_items set created_at=pg_catalog.clock_timestamp()-interval '11 minutes',

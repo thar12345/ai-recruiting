@@ -279,8 +279,8 @@ select is(:'a518p_third'::jsonb->>'flag','recently_changed_jobs','the next flag 
 
 set local session_replication_role=replica;
 set local role provena_migrator;
-update app.sourcing_provider_attempts set created_at=pg_catalog.clock_timestamp()-interval '3 minutes',
-  possible_dispatch_at=pg_catalog.clock_timestamp()-interval '3 minutes',
+update app.sourcing_provider_attempts set created_at=pg_catalog.transaction_timestamp()-interval '3 minutes',
+  possible_dispatch_at=pg_catalog.transaction_timestamp()-interval '3 minutes',
   lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
   where id=(:'a518p_third'::jsonb->>'attemptId')::uuid;
 -- Leave room for less than the last five-identity chunk.
