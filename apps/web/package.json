@@ -11,7 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish",
-    "test:e2e:production": "playwright test",
+    "test:e2e:production": "pnpm --workspace-root run build:test && playwright test",
     "test:e2e:development": "playwright test --config=playwright.dev.config.ts",
     "test:e2e:install": "playwright install --with-deps --no-shell chromium",
     "test:e2e:publish": "playwright test --config=playwright.publish.config.ts"
