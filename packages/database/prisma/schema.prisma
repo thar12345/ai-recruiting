@@ -4406,10 +4406,10 @@ model sourcing_provider_attempts {
   import_rows                                import_rows?                                @relation(fields: [import_row_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   sourcing_runs                              sourcing_runs?                              @relation(fields: [sourcing_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   strategy_pool_probes                       strategy_pool_probes?                       @relation(fields: [strategy_pool_probe_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourcing_run_route_cohorts                 sourcing_run_route_cohorts?
   sourcing_search_receipts                   sourcing_search_receipts?
   sourcing_search_replacement_authorizations sourcing_search_replacement_authorizations?
   sourcing_search_settlements                sourcing_search_settlements?
-  sourcing_run_route_cohorts                 sourcing_run_route_cohorts?
   sourcing_signal_probes                     sourcing_signal_probes[]
 
   @@unique([provider_connection_id, idempotency_key], map: "sourcing_provider_attempts_connection_idempotency_key")
@@ -5157,7 +5157,7 @@ model sourcing_run_route_cohorts {
   correlation_id             String                      @db.Uuid
   created_at                 DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   sourcing_provider_attempts sourcing_provider_attempts? @relation(fields: [attempt_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_route_cohorts_attempt_fkey")
-  sourcing_run_routes        sourcing_run_routes         @relation(fields: [sourcing_run_id, route_ordinal], references: [sourcing_run_id, route_ordinal], onDelete: Restrict, onUpdate: NoAction, map: "sourcing_run_route_cohorts_route_fkey")
+  sourcing_run_routes        sourcing_run_routes         @relation(fields: [sourcing_run_id, route_ordinal], references: [sourcing_run_id, route_ordinal], onUpdate: NoAction, map: "sourcing_run_route_cohorts_route_fkey")
 
   @@id([sourcing_run_id, generation, route_ordinal])
   @@schema("app")
