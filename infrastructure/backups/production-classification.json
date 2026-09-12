@@ -530,6 +530,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_run_route_cohorts",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_routes",
       "disposition": "exported"
     },

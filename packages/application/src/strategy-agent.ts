@@ -57,6 +57,7 @@ import {
   type RegisterStrategyWorkflowResult,
   type StrategyGenerationInvocationMetadata,
 } from "./strategy-generation.ts";
+import { strategyCompanyCohortIsGrounded } from "./strategy-company-cohort.ts";
 import { strategyRankedRoutesWithUngroundedQueries } from "./strategy-ranked-route-grounding.ts";
 
 export const strategyAgentErrorCodes = Object.freeze([
@@ -1618,6 +1619,22 @@ export async function runStrategyAgent(
   }
   const output = parsed.data;
   if (!outputSourcesAreExact(loaded.input, output)) {
+    return persistFailure(store, claim, command.claimToken, {
+      ...response,
+      errorCode: "strategy_sources_invalid",
+    });
+  }
+  // A proposed company-first route may name only companies the Company Brain states.
+  const proposedFilters = output.proposal?.filters;
+  if (
+    proposedFilters !== undefined &&
+    proposedFilters !== null &&
+    proposedFilters.schemaVersion === 3 &&
+    !strategyCompanyCohortIsGrounded(
+      proposedFilters,
+      loaded.input.companyBrain.items,
+    )
+  ) {
     return persistFailure(store, claim, command.claimToken, {
       ...response,
       errorCode: "strategy_sources_invalid",

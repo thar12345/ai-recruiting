@@ -476,6 +476,27 @@ export {
   type SourcingRunRoutesRead,
 } from "./sourcing-run-routes.ts";
 export {
+  admitCompanyCohortCallResultSchema,
+  companyCohortObservationSchema,
+  companyCohortOutcomes,
+  crustCompanyCohortPersonConditionSchema,
+  crustCompanyCohortSearchRequestSchema,
+  refuseCompanyCohortRouteResultSchema,
+  settleCompanyCohortCallResultSchema,
+  sourcingRunRouteCohortPlanSchema,
+  sourcingRunRouteCohortSummarySchema,
+  strategyCompanyCohortPolicyV1,
+  strategyCompanyCohortRunReservationMilliCredits,
+  type AdmitCompanyCohortCallResult,
+  type CompanyCohortObservation,
+  type CompanyCohortOutcome,
+  type CrustCompanyCohortPersonCondition,
+  type CrustCompanyCohortSearchRequest,
+  type RefuseCompanyCohortRouteResult,
+  type SettleCompanyCohortCallResult,
+  type SourcingRunRouteCohortSummary,
+} from "./strategy-company-cohort.ts";
+export {
   confirmRecentContactOverrideRequestSchema,
   loadSourcingRunHistoryRequestSchema,
   loadSourcingRunResultsPageRequestSchema,

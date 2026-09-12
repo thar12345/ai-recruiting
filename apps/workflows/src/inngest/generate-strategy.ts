@@ -305,8 +305,13 @@ export function createGenerateStrategy(
         // target range: that alone asks for a regeneration while the
         // iteration cap allows one. Unmeasured routes are recorded at
         // completion instead of being accepted silently.
+        // A company-cohort count is an upper bound before the Run resolves
+        // its companies, so only a too-narrow cohort count is conclusive.
         const measuredOutOfRange = pools.routes.some(
-          (route) => route.totalCount !== null && route.band !== "within_range",
+          (route) =>
+            route.totalCount !== null &&
+            (route.band === "too_narrow" ||
+              (route.band === "too_broad" && route.kind !== "company_cohort")),
         );
         if (
           iteration === strategyGenerationRefinementMaximumIterations - 1 ||

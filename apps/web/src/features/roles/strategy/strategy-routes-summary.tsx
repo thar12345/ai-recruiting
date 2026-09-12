@@ -4,8 +4,9 @@ import type {
   StrategyWorkspaceGenerationRoutePoolsSnapshot,
   StrategyWorkspaceVersionSnapshot,
 } from "@provena/application";
+import type { StrategyCompanyCohortRouteV3 } from "@provena/contracts/browser";
 import { TriangleAlertIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
@@ -41,7 +42,9 @@ export function StrategyRoutesSummary({
     const pool = pools?.[index];
     return pool !== undefined && pool.routeId === routeId ? pool : null;
   };
-  const poolText = (pool: RoutePool | null) =>
+  // A company-first route's count is its person template before the Run
+  // resolves the cohort, so it is an upper bound rather than the route's pool.
+  const poolText = (pool: RoutePool | null, companyCohort = false) =>
     pool === null ? null : pool.poolState === "unmeasured" ? (
       <span className="type-caption" data-pool-state="unmeasured">
         {t("pools.unmeasured")}
@@ -51,7 +54,9 @@ export function StrategyRoutesSummary({
         className="type-caption text-muted-foreground"
         data-pool-state="measured"
       >
-        {t(`pools.${pool.band}`, { count: pool.totalCount })}
+        {companyCohort
+          ? t("pools.cohortUpperBound", { count: pool.totalCount })
+          : t(`pools.${pool.band}`, { count: pool.totalCount })}
       </span>
     );
   const unmeasuredCount =
@@ -107,12 +112,79 @@ export function StrategyRoutesSummary({
                         sort: t(`sorts.${route.sort}`),
                       })}
                 </span>
-                {poolText(poolFor(index, route.childId))}
+                {poolText(
+                  poolFor(index, route.childId),
+                  route.kind === "company_cohort",
+                )}
+                {route.kind === "company_cohort" ? (
+                  <StrategyCompanyCohortDetail route={route} />
+                ) : null}
               </li>
             ))}
           </ol>
         </>
       )}
+    </div>
+  );
+}
+
+/** The provider-neutral company query a company-first route resolves per Run. */
+function StrategyCompanyCohortDetail({
+  route,
+}: Readonly<{ route: StrategyCompanyCohortRouteV3 }>) {
+  const t = useTranslations("Product.Role.sourcing.strategy.routes.cohort");
+  const format = useFormatter();
+  const query = route.companyQuery;
+  const list = (values: readonly string[]) =>
+    format.list(values, { type: "disjunction" });
+  const lines: string[] = [];
+  if (query.companyNames.length > 0)
+    lines.push(t("names", { names: list(query.companyNames) }));
+  if (query.companyDomains.length > 0)
+    lines.push(t("domains", { domains: list(query.companyDomains) }));
+  if (query.industries.length > 0)
+    lines.push(t("industries", { industries: list(query.industries) }));
+  if (query.headcountTotal?.minimum != null)
+    lines.push(t("headcountMinimum", { count: query.headcountTotal.minimum }));
+  if (query.headcountTotal?.maximum != null)
+    lines.push(t("headcountMaximum", { count: query.headcountTotal.maximum }));
+  if (query.headcountGrowth !== null)
+    lines.push(
+      t(
+        query.headcountGrowth.comparison === "gte"
+          ? "growthAtLeast"
+          : "growthAtMost",
+        {
+          percent: query.headcountGrowth.percent,
+          window: t(`windows.${query.headcountGrowth.window}`),
+        },
+      ),
+    );
+  if (query.acquisitionStatus === "acquired") lines.push(t("acquired"));
+  if (query.lastFundraiseBeforeMonths !== null)
+    lines.push(
+      t("fundraiseBefore", { months: query.lastFundraiseBeforeMonths }),
+    );
+
+  return (
+    <div
+      className="flex flex-col gap-0.5 type-caption text-muted-foreground"
+      data-slot="strategy-route-company-cohort"
+    >
+      <span className="font-medium text-foreground">{t("label")}</span>
+      <span>
+        {route.employment === "current"
+          ? t("variantCurrent", { limit: query.companyLimit })
+          : t("variantRecentlyLeft", {
+              limit: query.companyLimit,
+              months: route.leftWithinMonths ?? 0,
+            })}
+      </span>
+      <ul className="flex flex-col gap-0.5">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
     </div>
   );
 }

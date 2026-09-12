@@ -61,8 +61,9 @@ const measuredAndUnmeasured: StrategyWorkspaceGenerationRoutePoolsSnapshot =
     versionId,
   });
 
+/** Route list items in order; a company-first route nests its own query list. */
 function routeItems() {
-  return within(screen.getByRole("list")).getAllByRole("listitem");
+  return within(screen.getAllByRole("list")[0]!).getAllByRole("listitem");
 }
 
 describe("StrategyRoutesSummary pool states", () => {
@@ -129,5 +130,65 @@ describe("StrategyRoutesSummary pool states", () => {
     renderWithIntl(<StrategyRoutesSummary version={version()} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(screen.queryByText(/Pool/u)).not.toBeInTheDocument();
+  });
+
+  it("labels a company-first route's count as an upper bound", () => {
+    const base = version();
+    const content = base.content as StrategyContentV3;
+    const routes = content.filters.routes!;
+    const cohortVersion: StrategyWorkspaceVersionSnapshot = Object.freeze({
+      ...base,
+      content: {
+        ...content,
+        filters: {
+          ...content.filters,
+          routes: [
+            routes[0]!,
+            {
+              childId: "mover_titles",
+              companyQuery: {
+                acquisitionStatus: null,
+                companyDomains: [],
+                companyLimit: 20,
+                companyNames: [],
+                headcountGrowth: null,
+                headcountTotal: null,
+                industries: ["Software Development"],
+                lastFundraiseBeforeMonths: null,
+              },
+              employment: "recently_left",
+              intent: "Left a software company",
+              kind: "company_cohort",
+              leftWithinMonths: 6,
+              share: 40,
+              sort: "recently_changed_jobs",
+            },
+          ],
+        },
+      } as StrategyContentV3,
+    });
+    renderWithIntl(
+      <StrategyRoutesSummary
+        routePools={{
+          routes: [
+            measuredAndUnmeasured.routes[0]!,
+            {
+              band: "too_broad",
+              poolState: "measured",
+              routeId: "mover_titles",
+              totalCount: 80_000,
+            },
+          ],
+          versionId,
+        }}
+        version={cohortVersion}
+      />,
+    );
+    const cohort = routeItems()[1]!;
+    expect(cohort).toHaveTextContent(
+      "Pool at generation: at most about 80,000 people.",
+    );
+    expect(cohort).not.toHaveTextContent("above the 50,000 target");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

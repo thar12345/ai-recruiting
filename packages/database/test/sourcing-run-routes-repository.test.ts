@@ -33,6 +33,8 @@ const route = Object.freeze({
   quarantinedCount: 0,
   duplicateAcrossRoutesCount: 0,
   retrievalFitCounts: null,
+  cohortPlan: null,
+  cohort: null,
 });
 
 describe("createSourcingRunRoutesRepository", () => {

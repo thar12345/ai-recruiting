@@ -118,6 +118,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
   [
+    "scripts/providers/a5-company-cohort-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
     "scripts/providers/a5-strategy-pacing-canary.ts",
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
@@ -145,6 +149,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["apps/web/e2e/sourcing-workflow-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/sourcing-run-harness-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/sourcing-company-cohort-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/sourcing-run-harness.ts", new Set(["exit", "once", "send"])],
   ["apps/web/e2e/strategy-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/strategy-harness.ts", new Set(["exit", "once", "send"])],
@@ -243,6 +248,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   [
     "scripts/local/strategy-generation-v11-canary.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
+  [
+    "scripts/local/strategy-generation-v12-canary.ts",
     new Set(["argv", "exitCode", "stdout"]),
   ],
   ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],

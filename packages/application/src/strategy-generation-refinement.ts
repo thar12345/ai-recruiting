@@ -251,6 +251,11 @@ export type StrategyGenerationCandidateStepResult =
 
 export type StrategyCandidatePoolRoute = Readonly<{
   band: "too_broad" | "too_narrow" | "unavailable" | "within_range";
+  /**
+   * A `company_cohort` route's count is its person template before a Run
+   * resolves the cohort: an upper bound, so only too narrow is conclusive.
+   */
+  kind: CompiledStrategyCrustdataRoute["kind"];
   outcome: StrategyPoolProbeOutcome;
   routeId: string | null;
   totalCount: number | null;
@@ -880,6 +885,7 @@ export async function probeStrategyCandidatePools(
       result?.outcome === "estimated" ? (result.totalCount ?? null) : null;
     return Object.freeze({
       band: bandOf(totalCount),
+      kind: route.kind,
       outcome: result?.outcome ?? ("unavailable" as const),
       routeId: route.childId,
       totalCount,

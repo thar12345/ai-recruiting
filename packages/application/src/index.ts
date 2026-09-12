@@ -540,6 +540,30 @@ export {
   type StrategyCrustdataFilterExplanation,
 } from "./strategy-crustdata-compiler.ts";
 export {
+  parseAdmitCompanyCohortCallResult,
+  parseRefuseCompanyCohortRouteResult,
+  parseSettleCompanyCohortCallResult,
+  refuseCompanyCohortRoute,
+  resolveCompanyCohort,
+  unavailableCompanyCohortSearch,
+  type CompanyCohortCommand,
+  type CompanyCohortSearchOutcome,
+  type CompanyCohortSearchPort,
+  type CompanyCohortSearchReceipt,
+  type CompanyCohortSettlement,
+  type CompanyCohortStore,
+  type ResolveCompanyCohortResult,
+} from "./company-cohort-search.ts";
+export {
+  buildStrategyCompanyCohortPersonCondition,
+  compileStrategyCompanyCohortSearchRequest,
+  strategyCompanyCohortIsGrounded,
+  strategyCompanyCohortRouteLimits,
+  strategyHasCompanyCohortRoute,
+  type CompileCompanyCohortSearchResult,
+  type StrategyCompanyCohortGroundingItem,
+} from "./strategy-company-cohort.ts";
+export {
   checksumStrategyCrustCapabilityContextV1,
   parseStrategyCrustCapabilityContextV1,
   projectStrategyCrustCapabilityContextV1,

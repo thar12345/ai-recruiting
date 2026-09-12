@@ -1118,6 +1118,93 @@ describe("Strategy generation workflow", () => {
       });
     });
 
+    describe("with a company-first route", () => {
+      /** The mover route becomes a recently-left company cohort route. */
+      function cohortRouteOutput(cohortTitle: string) {
+        const base = routedStrategyGenerationOutput(
+          "Software Engineer",
+          cohortTitle,
+        );
+        return {
+          ...base,
+          content: {
+            ...base.content,
+            filters: {
+              ...base.content.filters,
+              routes: [
+                base.content.filters.routes[0]!,
+                {
+                  childId: "mover_titles",
+                  companyQuery: {
+                    acquisitionStatus: null,
+                    companyDomains: [],
+                    companyLimit: 20,
+                    companyNames: [],
+                    headcountGrowth: null,
+                    headcountTotal: null,
+                    industries: ["Software Development"],
+                    lastFundraiseBeforeMonths: null,
+                  },
+                  employment: "recently_left",
+                  intent: "Left a software company",
+                  kind: "company_cohort",
+                  leftWithinMonths: 6,
+                  share: 40,
+                  sort: "recently_changed_jobs",
+                },
+              ],
+            },
+          },
+        };
+      }
+
+      it("keeps a candidate whose only too-broad count is a company cohort upper bound", async () => {
+        const generator = generatorReturning(
+          cohortRouteOutput("Broad Engineer"),
+        );
+        const { fake, result } = await runRefinement(generator);
+
+        expect(result.error).toBeUndefined();
+        expect(result.result).toMatchObject({ outcome: "completed" });
+        expect(generator.generate).toHaveBeenCalledOnce();
+        expect(fake.routePools.get(fake.candidates[0]!.candidateId)).toEqual([
+          { poolState: "measured", routeId: "core_titles", totalCount: 900 },
+          {
+            poolState: "measured",
+            routeId: "mover_titles",
+            totalCount: 80_000,
+          },
+        ]);
+      });
+
+      it("regenerates when a company cohort count is already too narrow", async () => {
+        const generator = generatorReturning(
+          cohortRouteOutput("Rare Engineer"),
+          cohortRouteOutput("Platform Engineer"),
+        );
+        const { fake, result } = await runRefinement(generator);
+
+        expect(result.error).toBeUndefined();
+        expect(result.result).toMatchObject({ outcome: "completed" });
+        expect(generator.generate).toHaveBeenCalledTimes(2);
+        expect(
+          vi.mocked(generator.generate).mock.calls[1]![0].poolEvidence?.routes,
+        ).toEqual([
+          expect.objectContaining({ band: "within_range", kind: "filtered" }),
+          expect.objectContaining({
+            band: "too_narrow",
+            kind: "company_cohort",
+            routeId: "mover_titles",
+            totalCount: 12,
+          }),
+        ]);
+        expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+          "superseded",
+          "accepted",
+        ]);
+      });
+    });
+
     it("persists the single candidate when the probe provider is unavailable", async () => {
       const generator = generatorReturning(
         routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),

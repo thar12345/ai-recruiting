@@ -47,6 +47,7 @@ describe("provider-free test environment", () => {
       A5_PERSON_ENRICH_ENABLED: "",
       A5_GITHUB_ENRICH_ENABLED: "",
       A5_RANKED_ROUTE_ENABLED: "",
+      A5_COMPANY_COHORT_ROUTE_ENABLED: "",
       INSTANTLY_API_KEY: "",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "",
       INSTANTLY_WEBHOOK_SECRET: "",
@@ -71,6 +72,7 @@ describe("provider-free test environment", () => {
       A5_PERSON_ENRICH_ENABLED: "1",
       A5_GITHUB_ENRICH_ENABLED: "1",
       A5_RANKED_ROUTE_ENABLED: "1",
+      A5_COMPANY_COHORT_ROUTE_ENABLED: "1",
       INSTANTLY_API_KEY: "synthetic-instantly-key",
       INSTANTLY_PROVIDER_EXECUTION_ENABLED: "1",
       INSTANTLY_WEBHOOK_SECRET: "synthetic-instantly-webhook-secret",
@@ -102,5 +104,6 @@ describe("provider-free test environment", () => {
     expect(parsed.a5CompanyEventsFeedUrl).toBeUndefined();
     expect(parsed.a5SignalProbeEnabled).toBe(false);
     expect(parsed.a5RankedRouteEnabled).toBe(false);
+    expect(parsed.a5CompanyCohortRouteEnabled).toBe(false);
   });
 });

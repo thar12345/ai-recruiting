@@ -23,6 +23,7 @@ import {
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3CohortRoutes,
   strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
   strategyGenerationOpenAIJsonSchemaV3Routes,
   withoutNullStrategyRoutesAt,
@@ -33,6 +34,7 @@ export {
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3CohortRoutes,
   strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
   strategyGenerationOpenAIJsonSchemaV3Routes,
 };
@@ -43,7 +45,8 @@ export const strategyGenerationOpenAIMaxOutputTokens = 65_536 as const;
 function routeAware(outputSchema: Record<string, unknown>) {
   return (
     outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes ||
-    outputSchema === strategyGenerationOpenAIJsonSchemaV3RankedRoutes
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3RankedRoutes ||
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3CohortRoutes
   );
 }
 
@@ -105,6 +108,7 @@ function reviewedOutputSchema(
   )
     return (
       [
+        strategyGenerationOpenAIJsonSchemaV3CohortRoutes,
         strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
         strategyGenerationOpenAIJsonSchemaV3Routes,
         strategyGenerationOpenAIJsonSchemaV3,
@@ -166,15 +170,17 @@ export function createOpenAIStrategyGeneratorFromSender(
         // Leave thirty seconds of the two-minute claim for validation and settlement.
         timeoutMilliseconds: 90_000,
         schemaName:
-          outputSchema === strategyGenerationOpenAIJsonSchemaV3RankedRoutes
-            ? "strategy_generation_filters_v3_ranked_routes"
-            : outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
-              ? "strategy_generation_filters_v3_routes"
-              : outputSchema === strategyGenerationOpenAIJsonSchemaV3
-                ? "strategy_generation_filters_v3"
-                : outputSchema === strategyGenerationOpenAIJsonSchemaV2
-                  ? "strategy_generation_filters_v2"
-                  : `strategy_generation_v${input.prompt.schemaVersion}`,
+          outputSchema === strategyGenerationOpenAIJsonSchemaV3CohortRoutes
+            ? "strategy_generation_filters_v3_cohort_routes"
+            : outputSchema === strategyGenerationOpenAIJsonSchemaV3RankedRoutes
+              ? "strategy_generation_filters_v3_ranked_routes"
+              : outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+                ? "strategy_generation_filters_v3_routes"
+                : outputSchema === strategyGenerationOpenAIJsonSchemaV3
+                  ? "strategy_generation_filters_v3"
+                  : outputSchema === strategyGenerationOpenAIJsonSchemaV2
+                    ? "strategy_generation_filters_v2"
+                    : `strategy_generation_v${input.prompt.schemaVersion}`,
       });
       return response.outcome === "succeeded" && routeAware(outputSchema)
         ? Object.freeze({

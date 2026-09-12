@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   checkStrategyIndexedValues,
+  editStrategy,
   generateStrategyFeedbackReview,
   requestSourcingRun,
   type StrategyFeedbackReviewAgent,
@@ -45,13 +46,36 @@ type HarnessRequest =
       scenario: "no_change" | "changed";
       outboxEventId: string;
       reviewId: string;
-    }>;
+    }>
+  | Readonly<{
+      authUserId: string;
+      kind: "add-company-cohort";
+      memberId: string;
+      roleId: string;
+    }>
+  | Readonly<{ kind: "refuse-company-cohort"; runId: string }>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isRequest(value: unknown): value is HarnessRequest {
+  if (
+    isRecord(value) &&
+    value.kind === "add-company-cohort" &&
+    Object.keys(value).sort().join(",") === "authUserId,kind,memberId,roleId"
+  ) {
+    return [value.authUserId, value.memberId, value.roleId].every(
+      (id) => typeof id === "string" && uuidPattern.test(id),
+    );
+  }
+  if (
+    isRecord(value) &&
+    value.kind === "refuse-company-cohort" &&
+    Object.keys(value).sort().join(",") === "kind,runId"
+  ) {
+    return typeof value.runId === "string" && uuidPattern.test(value.runId);
+  }
   if (
     isRecord(value) &&
     Object.keys(value).sort().join(",") ===
@@ -147,6 +171,141 @@ async function settleSyntheticStrategyFeedbackReview(
     );
   } finally {
     await database.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Split the current repaired Strategy into two named routes through the real
+ * direct-edit command: the Role's target employment, and a company-first
+ * route for people who recently left a synthetic competitor.
+ */
+async function addSyntheticCompanyCohortRoute(
+  request: Extract<HarnessRequest, { kind: "add-company-cohort" }>,
+) {
+  const database = createDatabase(localWebDatabaseUrl, { runtime: "web" });
+  const owner = new Client({
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+  });
+  let ownerConnected = false;
+  try {
+    await owner.connect();
+    ownerConnected = true;
+    await owner.query("set role provena_migrator");
+    const current = await owner.query<{
+      contentChecksum: string;
+      filters: Record<string, unknown>;
+      lockVersion: string;
+      versionId: string;
+    }>(
+      `select strategy_row.current_version_id::text as "versionId",
+         strategy_row.lock_version::text as "lockVersion",
+         version_row.content_checksum as "contentChecksum",
+         version_row.filters_json as filters
+       from app.strategies strategy_row
+       join app.strategy_versions version_row
+         on version_row.id=strategy_row.current_version_id
+       where strategy_row.role_id=$1::uuid`,
+      [request.roleId],
+    );
+    const row = current.rows[0];
+    const root = row?.filters.root as
+      { children?: { id?: unknown }[] } | undefined;
+    const [target, cohort] = root?.children ?? [];
+    if (
+      row === undefined ||
+      root?.children?.length !== 2 ||
+      typeof target?.id !== "string" ||
+      typeof cohort?.id !== "string"
+    )
+      throw new HarnessError("preparation");
+    const filters = {
+      ...row.filters,
+      root: { ...root, kind: "any" },
+      routes: [
+        {
+          childId: target.id,
+          intent: "Reviewed targets",
+          kind: "filtered",
+          share: 60,
+          sort: "profile_updated",
+        },
+        {
+          childId: cohort.id,
+          companyQuery: {
+            acquisitionStatus: null,
+            companyDomains: ["synthetic-competitor.example"],
+            companyLimit: 2,
+            companyNames: [],
+            headcountGrowth: null,
+            headcountTotal: null,
+            industries: [],
+            lastFundraiseBeforeMonths: null,
+          },
+          employment: "recently_left",
+          intent: "Recently left a competitor",
+          kind: "company_cohort",
+          leftWithinMonths: 12,
+          share: 40,
+          sort: "role_started",
+        },
+      ],
+    };
+    const edited = await editStrategy(database, {
+      actorAuthUserId: request.authUserId,
+      actorMemberId: request.memberId,
+      correlationId: randomUUID(),
+      edit: { changeKind: "filters", filters, schemaVersion: 1 } as never,
+      expectedContentChecksum: row.contentChecksum,
+      expectedCurrentVersionId: row.versionId,
+      expectedRootLockVersion: Number(row.lockVersion),
+      idempotencyKey: randomUUID(),
+      reason: "Add a company-first route for recent competitor alumni",
+      roleId: request.roleId,
+    });
+    if (!("ok" in edited) || edited.ok !== true)
+      throw new HarnessError(
+        "request",
+        "error" in edited ? String(edited.error.code) : undefined,
+      );
+  } finally {
+    await database.close().catch(() => undefined);
+    if (ownerConnected) await owner.end().catch(() => undefined);
+  }
+}
+
+/** Record the worker's gate-off refusal for the Run's company-first route. */
+async function refuseSyntheticCompanyCohortRoute(
+  request: Extract<HarnessRequest, { kind: "refuse-company-cohort" }>,
+) {
+  const owner = new Client({
+    connectionString: resolveLocalDatabaseConnectionUrl(),
+  });
+  await owner.connect();
+  try {
+    await owner.query("set role provena_migrator");
+    const job = await owner.query<{ correlationId: string }>(
+      `select job_row.correlation_id::text as "correlationId"
+       from app.sourcing_run_jobs detail_row
+       join app.job_runs job_row on job_row.id=detail_row.job_run_id
+       where detail_row.sourcing_run_id=$1::uuid`,
+      [request.runId],
+    );
+    const correlationId = job.rows[0]?.correlationId;
+    if (correlationId === undefined) throw new HarnessError("preparation");
+    const refused = await owner.query<{ result: { outcome?: unknown } }>(
+      `select private.refuse_company_cohort_route(
+         $1::uuid,1,1,'capability_disabled',$2::uuid
+       ) as result`,
+      [request.runId, correlationId],
+    );
+    const outcome = refused.rows[0]?.result.outcome;
+    if (outcome !== "refused")
+      throw new HarnessError(
+        "request",
+        typeof outcome === "string" ? outcome : undefined,
+      );
+  } finally {
+    await owner.end().catch(() => undefined);
   }
 }
 
@@ -284,6 +443,34 @@ function sendResult(message: unknown, exitCode: number): void {
 process.once("message", (message: unknown) => {
   if (!isRequest(message)) {
     sendResult({ kind: "error" }, 1);
+    return;
+  }
+  if (message.kind === "add-company-cohort") {
+    void addSyntheticCompanyCohortRoute(message).then(
+      () => sendResult({ kind: "cohort-added" }, 0),
+      (error: unknown) =>
+        sendResult(
+          {
+            kind: "error",
+            detail: error instanceof HarnessError ? error.detail : undefined,
+          },
+          1,
+        ),
+    );
+    return;
+  }
+  if (message.kind === "refuse-company-cohort") {
+    void refuseSyntheticCompanyCohortRoute(message).then(
+      () => sendResult({ kind: "cohort-refused" }, 0),
+      (error: unknown) =>
+        sendResult(
+          {
+            kind: "error",
+            detail: error instanceof HarnessError ? error.detail : undefined,
+          },
+          1,
+        ),
+    );
     return;
   }
   if (message.kind === "settle-feedback") {

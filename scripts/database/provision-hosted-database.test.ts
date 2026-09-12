@@ -908,9 +908,27 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260912162000",
   }),
   Object.freeze({
+    filename: "20260912170000_strategy_company_cohort_routes.sql",
+    name: "strategy_company_cohort_routes",
+    statements: Object.freeze(["select 141"]),
+    version: "20260912170000",
+  }),
+  Object.freeze({
+    filename: "20260912170100_sourcing_run_route_cohorts.sql",
+    name: "sourcing_run_route_cohorts",
+    statements: Object.freeze(["select 142"]),
+    version: "20260912170100",
+  }),
+  Object.freeze({
+    filename: "20260912170200_seed_strategy_company_cohort_prompts.sql",
+    name: "seed_strategy_company_cohort_prompts",
+    statements: Object.freeze(["select 143"]),
+    version: "20260912170200",
+  }),
+  Object.freeze({
     filename: "20260912171000_strategy_route_pools_and_preflight_progress.sql",
     name: "strategy_route_pools_and_preflight_progress",
-    statements: Object.freeze(["select 141"]),
+    statements: Object.freeze(["select 144"]),
     version: "20260912171000",
   }),
 ]);

@@ -9,6 +9,7 @@ import type {
   CompanyEventsIngestStore,
   CompanyEventsReadStore,
   CandidateSignalsStore,
+  CompanyCohortStore,
   EmployerFactsStore,
   SourcingRunEmployerFactsReadStore,
   SourcingEnrichmentStore,
@@ -152,6 +153,7 @@ import {
   createEmployerFactsRepository,
   createSourcingRunEmployerFactsReadRepository,
 } from "./employer-facts-repository.ts";
+import { createCompanyCohortRepository } from "./company-cohort-repository.ts";
 import { createCandidateSignalsRepository } from "./candidate-signals-repository.ts";
 import { createSourcingSignalProbeRepository } from "./sourcing-signal-probe-repository.ts";
 import { createSourcingEnrichmentRepository } from "./sourcing-enrichment-repository.ts";
@@ -434,6 +436,7 @@ export interface Database
     StrategyReadStore,
     StrategyRecoveryStore,
     EmployerFactsStore,
+    CompanyCohortStore,
     SourcingRunEmployerFactsReadStore,
     CandidateSignalsStore,
     CompanyEventsCommandStore,
@@ -814,6 +817,9 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const employerFacts = createEmployerFactsRepository(executeMemberAccessQuery);
+  const companyCohorts = createCompanyCohortRepository(
+    executeMemberAccessQuery,
+  );
   const candidateSignals = createCandidateSignalsRepository(
     executeMemberAccessQuery,
   );
@@ -3042,6 +3048,27 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return employerFacts.settleEmployerFactCall(...arguments_);
+    },
+    admitCompanyCohortCall: async (
+      ...arguments_: Parameters<CompanyCohortStore["admitCompanyCohortCall"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return companyCohorts.admitCompanyCohortCall(...arguments_);
+    },
+    settleCompanyCohortCall: async (
+      ...arguments_: Parameters<CompanyCohortStore["settleCompanyCohortCall"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return companyCohorts.settleCompanyCohortCall(...arguments_);
+    },
+    refuseCompanyCohortRoute: async (
+      ...arguments_: Parameters<CompanyCohortStore["refuseCompanyCohortRoute"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return companyCohorts.refuseCompanyCohortRoute(...arguments_);
     },
     loadSourcingRunEmployerFactsSummary: async (
       ...arguments_: Parameters<

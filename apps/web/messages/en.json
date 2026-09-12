@@ -936,6 +936,26 @@
               "pending": "Waiting to ingest",
               "processing": "Ingesting",
               "completed": "Ingested"
+            },
+            "cohort": {
+              "planCurrent": "Company-first: up to {limit, number} companies, people who work there now",
+              "planRecentlyLeft": "Company-first: up to {limit, number} companies, people who left in the last {months, plural, one {# month} other {# months}}",
+              "pending": "Company cohort not resolved yet.",
+              "resolved": "{count, plural, one {# company} other {# companies}} matched: {names}",
+              "more": "and {count, number} more",
+              "empty": "No company matched the cohort, so this route searched no one.",
+              "refusedWithReason": "Company cohort refused: {reason}",
+              "unknownWithReason": "Company cohort outcome unknown: {reason}",
+              "unnamedCompany": "Unnamed company",
+              "refusalCodes": {
+                "capability_disabled": "company-first routes are turned off.",
+                "capability_unavailable": "company search access could not be confirmed.",
+                "company_cohort_budget_exhausted": "the run's company search budget is spent.",
+                "company_cohort_attempt_limit": "the company search attempt limit was reached.",
+                "company_cohort_request_invalid": "the matched companies could not form a person search.",
+                "provider_call_ambiguous": "the company search may have been sent, so it is not retried.",
+                "provider": "the company search did not complete."
+              }
             }
           },
           "failure": {
@@ -1600,9 +1620,29 @@
               "within_range": "Pool at generation: about {count, number} people, inside the 50 to 50,000 target.",
               "too_broad": "Pool at generation: about {count, number} people, above the 50,000 target. A run reads only the first profiles of a pool this broad.",
               "too_narrow": "Pool at generation: about {count, number} people, below the 50 target.",
+              "cohortUpperBound": "Pool at generation: at most about {count, number} people. This counts the route before a run narrows it to the matching companies.",
               "unmeasured": "Pool not measured: generation saved this version before this route could be counted.",
               "unmeasuredTitle": "{count, plural, one {# route pool wasn’t measured} other {# route pools weren’t measured}}",
               "unmeasuredDescription": "Generation ran out of time to count every route before saving this version, so it wasn’t checked against the 50 to 50,000 target. Estimate the pool size before requesting a run."
+            },
+            "cohort": {
+              "label": "Company-first route",
+              "variantCurrent": "People who work now at up to {limit, number} matching companies",
+              "variantRecentlyLeft": "People who left one of up to {limit, number} matching companies in the last {months, plural, one {# month} other {# months}}",
+              "names": "Companies: {names}",
+              "domains": "Company domains: {domains}",
+              "industries": "Industries: {industries}",
+              "headcountMinimum": "At least {count, number} employees",
+              "headcountMaximum": "At most {count, number} employees",
+              "growthAtLeast": "{window} headcount growth of at least {percent, number}%",
+              "growthAtMost": "{window} headcount growth of at most {percent, number}%",
+              "windows": {
+                "3m": "3-month",
+                "6m": "6-month",
+                "12m": "12-month"
+              },
+              "acquired": "Acquired companies",
+              "fundraiseBefore": "Last fundraise more than {months, plural, one {# month} other {# months}} ago"
             }
           },
           "inputs": {
