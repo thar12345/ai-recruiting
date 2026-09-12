@@ -591,9 +591,10 @@ function rankedHarness(
 
 test("the ranked plan pins hybrid exact requests at three rows or fewer", async () => {
   const plan = await a5RankedSearchCanaryPlan();
-  const [first] = plan.samples;
+  const first = plan.samples[0];
+  assert.ok(first !== undefined && "search" in first.body);
   assert.equal(first.body.mode, "exact");
-  assert.deepEqual(first.body.search.mode, "hybrid");
+  assert.equal(first.body.search.mode, "hybrid");
   assert.ok(plan.samples.every((sample) => sample.body.limit <= 3));
   assert.ok(!("sorts" in first.body));
   assert.equal(plan.estimatedMaximumMilliCredits, 210);
@@ -636,4 +637,72 @@ test("a ranked canary below the credit reserve makes no paid Search", async () =
   );
   assert.equal(report.outcome, "reserve_protected");
   assert.equal(posts.length, 0);
+});
+
+test("the first ranked packet keeps its reviewed checksum", async () => {
+  const plan = await a5RankedSearchCanaryPlan("ranked_route_shape");
+  assert.equal(
+    plan.requestChecksum,
+    "467f10b82225e8b302fb8e51e8139825d02cb8561ddb65e21777d40e192fb7ce",
+  );
+});
+
+test("the aliased ranked packet sends adapter wire fields and no sort sample", async () => {
+  const plan = await a5RankedSearchCanaryPlan("ranked_route_shape_aliased");
+  assert.equal(plan.caseId, "ranked_route_shape_aliased");
+  assert.deepEqual(
+    plan.samples.map((sample) => sample.id),
+    [
+      "ranked_hybrid_exact_fit_field",
+      "ranked_without_fit_field",
+      "ranked_with_exclusions",
+      "filter_only_total_count",
+    ],
+  );
+  const fields = plan.samples[0]?.body.fields ?? [];
+  assert.ok(fields.includes("basic_profile.profile_picture_permalink"));
+  assert.ok(!fields.includes("professional_network.profile_picture_permalink"));
+  assert.equal(plan.estimatedMaximumMilliCredits, 180);
+  assert.notEqual(
+    plan.requestChecksum,
+    "467f10b82225e8b302fb8e51e8139825d02cb8561ddb65e21777d40e192fb7ce",
+  );
+});
+
+test("a refused ranked sample reports only the provider's field names", async () => {
+  const plan = await a5RankedSearchCanaryPlan("ranked_route_shape_aliased");
+  const { dependencies } = rankedHarness();
+  const refusing: A5RankedSearchCanaryDependencies = {
+    ...dependencies,
+    post: async () => ({
+      status: 400,
+      creditsMilli: 0,
+      json: {
+        error: {
+          type: "invalid_request",
+          message: "Invalid fields: example",
+          metadata: [
+            {
+              available_fields: [
+                "basic_profile.headline",
+                "fit",
+                "not a field name",
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  };
+  const report = await executeA5RankedSearchCanary(
+    {
+      authorizedRequestChecksum: plan.requestChecksum,
+      caseId: "ranked_route_shape_aliased",
+      expectedSourceSha: sha,
+      sourceSha: sha,
+    },
+    refusing,
+  );
+  const [first] = report.calls;
+  assert.deepEqual(first?.availableFields, ["basic_profile.headline", "fit"]);
 });

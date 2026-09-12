@@ -10,6 +10,7 @@ import {
 } from "./a5-crustdata-canary-account.ts";
 import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
+  a5RankedSearchCanaryCases,
   a5RankedSearchCanaryPlan,
   a5SearchCanaryPlan,
   a5SearchProjectionV2CanaryPlan,
@@ -44,8 +45,19 @@ function milliCredits(headers: Headers): number | null {
  * dated live-verification approval: one free account inventory and at most
  * five bounded Search samples, journaled before any credential is read.
  */
-async function runA5RankedSearchCanaryCommand(args: readonly string[]) {
-  const plan = await a5RankedSearchCanaryPlan();
+async function runA5RankedSearchCanaryCommand(commandArgs: readonly string[]) {
+  const caseId =
+    commandArgs[0] === "--case"
+      ? a5RankedSearchCanaryCases.find(
+          (candidate) => candidate === commandArgs[1],
+        )
+      : "ranked_route_shape";
+  if (caseId === undefined) {
+    process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+    return 2;
+  }
+  const args = commandArgs[0] === "--case" ? commandArgs.slice(2) : commandArgs;
+  const plan = await a5RankedSearchCanaryPlan(caseId);
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
     process.stdout.write(
       `${JSON.stringify(
@@ -105,6 +117,7 @@ async function runA5RankedSearchCanaryCommand(args: readonly string[]) {
     const report = await executeA5RankedSearchCanary(
       {
         authorizedRequestChecksum: args[4],
+        caseId,
         expectedSourceSha: args[2] ?? "",
         sourceSha,
       },

@@ -735,7 +735,8 @@ export async function executeA5SearchProjectionV2Canary(
  * milli-credits) that settle how the account treats a hybrid `search.query`
  * inside an exact filter pool before the product request contract is frozen.
  */
-export type A5RankedSearchCanaryCase = "ranked_route_shape";
+export type A5RankedSearchCanaryCase =
+  "ranked_route_shape" | "ranked_route_shape_aliased";
 
 const rankedAsOfDateUtc = "2026-09-12";
 const rankedReserveCredits = 200;
@@ -790,54 +791,75 @@ async function rankedCanaryRouteFilter() {
   return routes.value[0]!.wireFilter;
 }
 
-export async function a5RankedSearchCanaryPlan() {
+export const a5RankedSearchCanaryCases = Object.freeze([
+  "ranked_route_shape",
+  "ranked_route_shape_aliased",
+] as const);
+
+/**
+ * The first packet sent the reviewed projection names unaliased, and semantic
+ * mode refused the photo field. The aliased packet sends the adapter's wire
+ * names (`crustSearchFieldPath`) and drops the settled sort sample.
+ */
+function rankedWireFields(caseId: A5RankedSearchCanaryCase): string[] {
+  return caseId === "ranked_route_shape"
+    ? [...sourcingProfessionalSearchProjectionV2]
+    : sourcingProfessionalSearchProjectionV2.map((field) =>
+        field === "professional_network.profile_picture_permalink"
+          ? "basic_profile.profile_picture_permalink"
+          : field,
+      );
+}
+
+export async function a5RankedSearchCanaryPlan(
+  caseId: A5RankedSearchCanaryCase = "ranked_route_shape",
+) {
   const filters = await rankedCanaryRouteFilter();
+  const fields = rankedWireFields(caseId);
   const ranked = {
-    fields: [...sourcingProfessionalSearchProjectionV2, "fit"],
+    fields: [...fields, "fit"],
     filters,
     limit: 3,
     mode: "exact",
     search: { mode: "hybrid", query: rankedSyntheticQuery },
   };
-  const samples = [
-    { id: "ranked_hybrid_exact_fit_field", body: ranked },
-    {
-      id: "ranked_without_fit_field",
-      body: {
-        ...ranked,
-        fields: [...sourcingProfessionalSearchProjectionV2],
-        limit: 1,
-      },
+  const fitSample = { id: "ranked_hybrid_exact_fit_field", body: ranked };
+  const withoutFitSample = {
+    id: "ranked_without_fit_field",
+    body: { ...ranked, fields: [...fields], limit: 1 },
+  };
+  const exclusionSample = {
+    id: "ranked_with_exclusions",
+    body: {
+      ...ranked,
+      limit: 1,
+      post_processing: { exclude_profiles: [rankedSyntheticExclusion] },
     },
-    {
-      id: "ranked_with_exclusions",
-      body: {
-        ...ranked,
-        limit: 1,
-        post_processing: { exclude_profiles: [rankedSyntheticExclusion] },
-      },
+  };
+  const sortsSample = {
+    id: "ranked_with_sorts",
+    body: {
+      ...ranked,
+      limit: 1,
+      sorts: [
+        { field: "metadata.updated_at", order: "desc" },
+        { field: "crustdata_person_id", order: "asc" },
+      ],
     },
-    {
-      id: "ranked_with_sorts",
-      body: {
-        ...ranked,
-        limit: 1,
-        sorts: [
-          { field: "metadata.updated_at", order: "desc" },
-          { field: "crustdata_person_id", order: "asc" },
-        ],
-      },
+  };
+  const countSample = {
+    id: "filter_only_total_count",
+    body: {
+      fields: ["crustdata_person_id"],
+      filters,
+      limit: 1,
+      sorts: [{ field: "crustdata_person_id", order: "asc" }],
     },
-    {
-      id: "filter_only_total_count",
-      body: {
-        fields: ["crustdata_person_id"],
-        filters,
-        limit: 1,
-        sorts: [{ field: "crustdata_person_id", order: "asc" }],
-      },
-    },
-  ] as const;
+  };
+  const samples =
+    caseId === "ranked_route_shape"
+      ? [fitSample, withoutFitSample, exclusionSample, sortsSample, countSample]
+      : [fitSample, withoutFitSample, exclusionSample, countSample];
   const packet = {
     apiVersion: "2025-11-01",
     asOfDateUtc: rankedAsOfDateUtc,
@@ -845,7 +867,7 @@ export async function a5RankedSearchCanaryPlan() {
   } as const;
   return Object.freeze({
     ...packet,
-    caseId: "ranked_route_shape" as const,
+    caseId,
     accountInventoryCalls: 1,
     cumulativeMilliCreditCeiling: rankedCumulativeMilliCreditCeiling,
     estimatedMaximumMilliCredits: samples.reduce(
@@ -1001,15 +1023,49 @@ function rankedProviderMessage(json: unknown): string | null {
  * A manual canary is not business Run intent. Output is an aggregate
  * allowlist: no person identifier, profile value, request id or credential.
  */
+/** Provider schema field names listed by a refused request; never values. */
+export function rankedAvailableFields(json: unknown): readonly string[] {
+  const error =
+    isRankedRecord(json) && isRankedRecord(json.error) ? json.error : null;
+  const metadata: unknown[] =
+    error !== null && Array.isArray(error.metadata) ? error.metadata : [];
+  const names = new Set<string>();
+  for (const entry of metadata) {
+    if (!isRankedRecord(entry) || !Array.isArray(entry.available_fields))
+      continue;
+    for (const field of entry.available_fields as unknown[])
+      if (
+        typeof field === "string" &&
+        /^[a-z][a-z0-9_]{0,63}(?:\.[a-z0-9_]{1,64}){0,6}$/u.test(field)
+      )
+        names.add(field);
+  }
+  return Object.freeze([...names].sort().slice(0, 1024));
+}
+
+function rankedClosedToken(value: unknown): string {
+  if (value === undefined) return "absent";
+  return typeof value === "string" && /^[a-z_]{1,24}$/u.test(value)
+    ? value
+    : "other";
+}
+
+function rankedValueKind(value: unknown): string {
+  if (value === undefined) return "absent";
+  if (value === null) return "null";
+  return Array.isArray(value) ? "array" : typeof value;
+}
+
 export async function executeA5RankedSearchCanary(
   command: Readonly<{
     authorizedRequestChecksum: string;
+    caseId?: A5RankedSearchCanaryCase;
     expectedSourceSha: string;
     sourceSha: string;
   }>,
   dependencies: A5RankedSearchCanaryDependencies,
 ) {
-  const plan = await a5RankedSearchCanaryPlan();
+  const plan = await a5RankedSearchCanaryPlan(command.caseId);
   const base = {
     schemaVersion: 1,
     observedAt: new Date(dependencies.now()).toISOString(),
@@ -1076,13 +1132,8 @@ export async function executeA5RankedSearchCanary(
       creditsMilli: result.creditsMilli,
       totalCount:
         typeof envelope.total_count === "number" ? envelope.total_count : null,
-      totalCountRelation:
-        envelope.total_count_relation === "eq" ||
-        envelope.total_count_relation === "gte"
-          ? envelope.total_count_relation
-          : envelope.total_count_relation === undefined
-            ? "absent"
-            : "other",
+      totalCountRelation: rankedClosedToken(envelope.total_count_relation),
+      remarksKind: rankedValueKind(envelope.remarks),
       nextCursorPresent:
         typeof envelope.next_cursor === "string" &&
         envelope.next_cursor.length > 0,
@@ -1094,6 +1145,8 @@ export async function executeA5RankedSearchCanary(
       profileKeys: rowsInspection.profileKeys,
       normalization,
       error: result.status >= 400 ? rankedProviderMessage(result.json) : null,
+      availableFields:
+        result.status >= 400 ? rankedAvailableFields(result.json) : [],
     });
     if (typeof result.creditsMilli === "number")
       spentMilli += result.creditsMilli;
