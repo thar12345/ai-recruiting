@@ -3101,16 +3101,17 @@ export function renderStrategyFiltersV3(filters: StrategyFiltersV3): string {
  */
 function renderCompanyCohortRouteV3(route: StrategyCompanyCohortRouteV3) {
   const query = route.companyQuery;
-  const clauses: string[] = [];
+  const anchors: string[] = [];
   if (query.companyNames.length > 0) {
-    clauses.push(`names ${query.companyNames.map(quoted).join(", ")}`);
+    anchors.push(`names ${query.companyNames.map(quoted).join(", ")}`);
   }
   if (query.companyDomains.length > 0) {
-    clauses.push(`domains ${query.companyDomains.join(", ")}`);
+    anchors.push(`domains ${query.companyDomains.join(", ")}`);
   }
   if (query.industries.length > 0) {
-    clauses.push(`industries ${query.industries.map(quoted).join(", ")}`);
+    anchors.push(`industries ${query.industries.map(quoted).join(", ")}`);
   }
+  const clauses: string[] = [];
   if (query.headcountTotal?.minimum != null) {
     clauses.push(`headcount at least ${query.headcountTotal.minimum}`);
   }
@@ -3137,7 +3138,8 @@ function renderCompanyCohortRouteV3(route: StrategyCompanyCohortRouteV3) {
     route.employment === "current"
       ? `currently at ${cohort}`
       : `who left ${cohort} within ${route.leftWithinMonths} months`;
-  return `from people ${who} with ${clauses.join("; ")}`;
+  const bounds = clauses.length === 0 ? "" : ` and ${clauses.join("; ")}`;
+  return `from people ${who} with any of ${anchors.join("; ")}${bounds}`;
 }
 
 export function renderStrategyFiltersV1(filters: StrategyFiltersV1): string {

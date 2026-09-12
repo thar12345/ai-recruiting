@@ -536,6 +536,15 @@ export {
   type StrategyCrustdataFilterExplanation,
 } from "./strategy-crustdata-compiler.ts";
 export {
+  buildStrategyCompanyCohortPersonCondition,
+  compileStrategyCompanyCohortSearchRequest,
+  strategyCompanyCohortIsGrounded,
+  strategyCompanyCohortRouteLimits,
+  strategyHasCompanyCohortRoute,
+  type CompileCompanyCohortSearchResult,
+  type StrategyCompanyCohortGroundingItem,
+} from "./strategy-company-cohort.ts";
+export {
   checksumStrategyCrustCapabilityContextV1,
   parseStrategyCrustCapabilityContextV1,
   projectStrategyCrustCapabilityContextV1,

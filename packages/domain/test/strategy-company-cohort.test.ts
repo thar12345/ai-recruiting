@@ -244,5 +244,5 @@ const PARITY_RENDERING = [
   'Targeting: (current title is any of "Software Engineer" OR current title is any of "Backend Engineer")',
   'Hard constraint: region is any of "New York"',
   'Route: "Core NYC ICs" retrieves core_ic by profile_updated for 60% of the batch',
-  'Route: "Recently left a competitor" retrieves competitor_alumni by recently_changed_jobs for 40% of the batch from people who left one of up to 25 companies within 12 months with names "Mercury", "Ramp"; domains brex.com, plaid.com; headcount at least 100; headcount at most 5000; 6m headcount growth at most -10%; last fundraise more than 24 months ago',
+  'Route: "Recently left a competitor" retrieves competitor_alumni by recently_changed_jobs for 40% of the batch from people who left one of up to 25 companies within 12 months with any of names "Mercury", "Ramp"; domains brex.com, plaid.com and headcount at least 100; headcount at most 5000; 6m headcount growth at most -10%; last fundraise more than 24 months ago',
 ];

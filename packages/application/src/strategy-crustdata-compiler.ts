@@ -248,7 +248,11 @@ function daysInMonthUtc(year: number, month: number): number {
   );
 }
 
-function subtractClampedUtcMonths(asOfDateUtc: string, months: number): string {
+/** The same calendar day `months` earlier, clamped to that month's last day. */
+export function subtractClampedUtcMonths(
+  asOfDateUtc: string,
+  months: number,
+): string {
   const year = Number(asOfDateUtc.slice(0, 4));
   const month = Number(asOfDateUtc.slice(5, 7));
   const day = Number(asOfDateUtc.slice(8, 10));
