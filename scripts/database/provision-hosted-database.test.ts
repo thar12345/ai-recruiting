@@ -811,6 +811,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 124"]),
     version: "20260911161000",
   }),
+  Object.freeze({
+    filename: "20260912110000_regenerate_strategy_under_newer_prompt.sql",
+    name: "regenerate_strategy_under_newer_prompt",
+    statements: Object.freeze(["select 125"]),
+    version: "20260912110000",
+  }),
 ]);
 
 // A rebase can merge this inventory without a conflict and still leave it

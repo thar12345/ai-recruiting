@@ -3735,6 +3735,19 @@ export const strategyWorkspaceStates = Object.freeze([
 
 export type StrategyWorkspaceState = (typeof strategyWorkspaceStates)[number];
 
+/**
+ * Why an exact-current Strategy may still be regenerated: its lineage came
+ * from a prompt other than the active generation prompt, or its Filters
+ * contract is older than the execution contract the active prompt targets.
+ */
+export const strategyRegenerationReasons = Object.freeze([
+  "prompt_superseded",
+  "contract_superseded",
+] as const);
+
+export type StrategyRegenerationReason =
+  (typeof strategyRegenerationReasons)[number];
+
 export type StrategyWorkspaceInput = Readonly<{
   availability: "available" | "unavailable";
   currentVersion: Readonly<{
