@@ -155,6 +155,12 @@ function EvaluationSummary({
     return (
       <div className="rounded-md border bg-muted/30 p-3 text-sm">
         <p className="font-medium">{t(`evaluation.${evaluation.outcome}`)}</p>
+        {evaluation.outcome === "failed" &&
+        evaluation.failureCode === "input_too_large" ? (
+          <p className="text-muted-foreground">
+            {t("evaluation.inputTooLarge")}
+          </p>
+        ) : null}
         <p className="type-caption text-muted-foreground">
           {t("evaluation.work", {
             generation: evaluation.workGeneration,

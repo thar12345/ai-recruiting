@@ -7,6 +7,13 @@ import {
 
 import { SourcingQuadrantBadge } from "@/features/roles/sourcing-results/sourcing-quadrant-badge";
 
+type RoutePoolKind = SourcingRunResultsSummary["routePools"][number]["kind"];
+
+const routeKindLabelKeys = {
+  filtered: "routeKinds.filtered",
+  ranked: "routeKinds.ranked",
+} as const satisfies Record<RoutePoolKind, string>;
+
 /** Whole-Run quality totals; unavailable values are labelled, never zero. */
 export function SourcingResultsSummaryCard({
   summary,
@@ -14,11 +21,14 @@ export function SourcingResultsSummaryCard({
   const t = useTranslations("Product.Role.sourcing.surface.summary");
   const items = [
     {
-      key: "poolSize",
+      key: "aggregatePoolSize",
       value:
-        summary.poolSize === null
+        summary.aggregatePoolSize === null
           ? t("poolSizeUnavailable")
-          : t("poolSizeValue", { count: summary.poolSize }),
+          : t("aggregatePoolSizeValue", {
+              count: summary.aggregatePoolSize,
+              routes: summary.routePools.length,
+            }),
     },
     {
       key: "evidenceCoverage",
@@ -77,6 +87,47 @@ export function SourcingResultsSummaryCard({
           </div>
         ))}
       </dl>
+      <div className="flex flex-col gap-2" data-slot="sourcing-route-pools">
+        <p className="type-label" id="sourcing-results-route-pools">
+          {t("routePools")}
+        </p>
+        {summary.routePools.length === 0 ? (
+          <p className="type-caption text-muted-foreground">
+            {t("routePoolsNone")}
+          </p>
+        ) : (
+          <>
+            <ul
+              aria-labelledby="sourcing-results-route-pools"
+              className="flex flex-col gap-1"
+            >
+              {summary.routePools.map((pool) => (
+                <li
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm"
+                  data-route-ordinal={pool.ordinal}
+                  key={pool.ordinal}
+                >
+                  <span>
+                    {t("routePoolLabel", {
+                      intent: pool.intent ?? t("routePoolWholeStrategy"),
+                      kind: t(routeKindLabelKeys[pool.kind]),
+                      ordinal: pool.ordinal + 1,
+                    })}
+                  </span>
+                  <span className="tabular-nums">
+                    {pool.totalCount === null
+                      ? t("routePoolUnavailable")
+                      : t("poolSizeValue", { count: pool.totalCount })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="type-caption text-muted-foreground">
+              {t("aggregatePoolSizeNote")}
+            </p>
+          </>
+        )}
+      </div>
       <div className="flex flex-col gap-2">
         <p className="type-label">{t("quadrants")}</p>
         <ul className="flex flex-wrap gap-2">

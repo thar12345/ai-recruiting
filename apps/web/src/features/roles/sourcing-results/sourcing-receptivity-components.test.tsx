@@ -77,6 +77,42 @@ describe("SourcingReceptivityChips", () => {
     ).toBeVisible();
   });
 
+  it("omits a met signal whose reviewed weight is retired under policy v2", () => {
+    renderWithIntl(
+      <SourcingReceptivityChips
+        signals={signals(
+          { between_jobs: "met", profile_updated_within_30d: "met" },
+          "candidate-signals-2026-09-12-v2",
+        )}
+      />,
+    );
+    const list = screen.getByRole("list", {
+      name: "Receptivity signals that were met",
+    });
+    const chips = within(list).getAllByRole("listitem");
+    expect(chips).toHaveLength(1);
+    expect(chips[0]).toHaveTextContent("Between jobs+35raises receptivity");
+    expect(
+      within(list).queryByText("Profile updated in the last 30 days"),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        "2 of 18 signals known (11.1%). Unknown signals are never counted as met.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("keeps the profile-updated chip for an evaluation pinned to policy v1", () => {
+    renderWithIntl(
+      <SourcingReceptivityChips
+        signals={signals({ profile_updated_within_30d: "met" })}
+      />,
+    );
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "Profile updated in the last 30 days+5raises receptivity",
+    );
+  });
+
   it("never invents a weight for an unfamiliar policy or an empty set", () => {
     const rendered = renderWithIntl(
       <SourcingReceptivityChips
@@ -119,7 +155,8 @@ describe("SourcingResultsSummaryCard", () => {
           medianEvidenceCoverage: null,
           medianSignalCoverageBp: null,
           needsEnrichedEvidenceCount: 0,
-          poolSize: null,
+          aggregatePoolSize: null,
+          routePools: [],
           quadrantCounts: {
             strong_fit_less_likely: 0,
             strong_fit_likely_to_move: 0,
@@ -135,10 +172,13 @@ describe("SourcingResultsSummaryCard", () => {
     expect(screen.getByText("No scored candidates yet")).toBeVisible();
     expect(screen.getByText("No signals computed yet")).toBeVisible();
     expect(screen.getByText("0 of 3 candidates")).toBeVisible();
+    expect(
+      screen.getByText("No route pool is recorded for this Run."),
+    ).toBeVisible();
   });
 
-  it("formats a known pool size and median coverage", () => {
-    renderWithIntl(
+  it("lists each route's own pool beside a labelled combined figure", () => {
+    const { container } = renderWithIntl(
       <SourcingResultsSummaryCard
         summary={{
           candidateCount: 3,
@@ -147,7 +187,27 @@ describe("SourcingResultsSummaryCard", () => {
           medianEvidenceCoverage: "0.3500",
           medianSignalCoverageBp: 6111,
           needsEnrichedEvidenceCount: 1,
-          poolSize: 4200,
+          aggregatePoolSize: 80_164,
+          routePools: [
+            {
+              intent: "New York engineers",
+              kind: "ranked",
+              ordinal: 0,
+              totalCount: 56_643,
+            },
+            {
+              intent: "New Jersey engineers",
+              kind: "filtered",
+              ordinal: 1,
+              totalCount: 17_935,
+            },
+            {
+              intent: "Connecticut relocation",
+              kind: "filtered",
+              ordinal: 2,
+              totalCount: 5_586,
+            },
+          ],
           quadrantCounts: {
             strong_fit_less_likely: 1,
             strong_fit_likely_to_move: 1,
@@ -159,10 +219,60 @@ describe("SourcingResultsSummaryCard", () => {
         }}
       />,
     );
-    expect(screen.getByText("4,200 matching profiles")).toBeVisible();
+    expect(screen.getByText("Route pools combined")).toBeVisible();
+    expect(
+      screen.getByText("80,164 matching profiles across 3 routes"),
+    ).toBeVisible();
+    const pools = screen.getByRole("list", { name: "Pool by route" });
+    const items = within(pools).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Route 1 · Ranked · New York engineers56,643 matching profiles",
+      "Route 2 · Filtered · New Jersey engineers17,935 matching profiles",
+      "Route 3 · Filtered · Connecticut relocation5,586 matching profiles",
+    ]);
+    expect(
+      container.querySelector('[data-route-ordinal="2"]'),
+    ).toHaveTextContent("5,586 matching profiles");
+    expect(
+      screen.getByText(
+        "The combined figure adds each route's own pool. One profile can match more than one route, so it is not a count of distinct profiles.",
+      ),
+    ).toBeVisible();
     expect(screen.getByText("35%")).toBeVisible();
     expect(screen.getByText("61.1%")).toBeVisible();
     expect(screen.getByText("1 of 2 scored candidates")).toBeVisible();
+  });
+
+  it("names an unreported route pool and withholds the combined figure", () => {
+    renderWithIntl(
+      <SourcingResultsSummaryCard
+        summary={{
+          candidateCount: 1,
+          enrichedCount: 0,
+          evaluatedCount: 0,
+          medianEvidenceCoverage: null,
+          medianSignalCoverageBp: null,
+          needsEnrichedEvidenceCount: 0,
+          aggregatePoolSize: null,
+          routePools: [
+            { intent: null, kind: "filtered", ordinal: 0, totalCount: null },
+          ],
+          quadrantCounts: {
+            strong_fit_less_likely: 0,
+            strong_fit_likely_to_move: 0,
+            unscored: 1,
+            weaker_fit_less_likely: 0,
+            weaker_fit_likely_to_move: 0,
+          },
+          signalsComputedCount: 0,
+        }}
+      />,
+    );
+    expect(screen.getByText("Unavailable")).toBeVisible();
+    expect(
+      screen.getByText("Route 1 · Filtered · Whole Strategy"),
+    ).toBeVisible();
+    expect(screen.getByText("Pool not reported")).toBeVisible();
   });
 });
 

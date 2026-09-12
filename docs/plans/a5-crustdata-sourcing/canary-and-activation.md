@@ -334,6 +334,33 @@ thresholds or inputs needs a reviewed successor policy row.
 2. Enable employer facts and the signal probe only after their own canaries
    above pass; a Run executed with either gate off never gains those signals.
 
+## PRO-185 profile-updated recency
+
+A bounded canary on 2026-09-12 cost 0.18 credits: two three-row Searches
+ordered by `metadata.updated_at` ascending and descending. Its redacted
+evidence is in
+[`evidence/pro-185/profile-updated-canary.md`](evidence/pro-185/profile-updated-canary.md).
+It shows that Search `metadata.updated_at` is the provider's refresh time for
+its cached record, not the person's own profile activity. The oldest values in
+a broad software-engineer pool are a three-day batch about nineteen months old.
+The newest share the observation day. Neither sits near an employment change.
+
+- **Signals.** Migration `20260912163200` retires
+  `candidate-signals-2026-09-11-v1` and activates
+  `candidate-signals-2026-09-12-v2`
+  (`72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502`). The
+  only change is a `profile_updated_within_30d` weight of 0. The flag is still
+  computed and counts toward coverage, but no longer moves receptivity and is
+  not shown as a met chip. Evaluations pinned to v1 keep their scores.
+- **Retrieval (docs note only; no retrieval code changed).** The A5-16
+  `metadata.updated_at desc` Run order and the A5-22 `profile_updated` route
+  sort read most recently refreshed records first. That is a provider
+  freshness order, not a candidate-activity order, and it should not be
+  described as surfacing recently active people. The A5-20 recency leaf on
+  `metadata.updated_at` likewise bounds record freshness.
+  `basic_profile.last_updated` is documented as filterable only and was not
+  verified as an activity field.
+
 ## A5-21 Person Enrich and GitHub follow-ups
 
 ### Live shape verification (2026-09-12, PRO-171)

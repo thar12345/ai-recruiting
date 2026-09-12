@@ -60,15 +60,16 @@ select ok(not exists(select 1
       'private.candidate_signal_receptivity_score(jsonb,jsonb)','EXECUTE')),
   'the projection and arithmetic helpers remain internal');
 
--- The seeded policy equals the domain constant candidateSignalPolicyV1.
-select ok((select activated_at is not null and retired_at is null and version_number=1
+-- The seeded policy equals the domain constant candidateSignalPolicyV1; PRO-185
+-- retired it when v2 was activated.
+select ok((select activated_at is not null and retired_at is not null and version_number=1
     and policy_checksum='1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b'
     and private.strategy_sha256(private.strategy_canonical_json(policy_json))=policy_checksum
     and policy_json#>>'{weights,between_jobs}'='35'
     and policy_json#>>'{weights,recently_started}'='-25'
     and policy_json->>'baselineScore'='25'
   from app.candidate_signal_policies where id='candidate-signals-2026-09-11-v1'),
-  'the active seed policy has the reviewed weights and the shared checksum');
+  'the retired seed policy keeps the reviewed weights and the shared checksum');
 select throws_ok($sql$update app.candidate_signal_policies set policy_checksum=repeat('0',64)
   where id='candidate-signals-2026-09-11-v1'$sql$,
   '55000',null,'policy content is immutable');
@@ -77,7 +78,7 @@ select throws_ok($sql$delete from app.candidate_signal_policies
   '55000',null,'policies cannot be deleted');
 select throws_ok($sql$insert into app.candidate_signal_policies(id,version_number,schema_version,
     policy_json,policy_checksum,activated_at)
-  select 'candidate-signals-duplicate-active',2,1,policy_json,policy_checksum,now()
+  select 'candidate-signals-duplicate-active',9,1,policy_json,policy_checksum,now()
   from app.candidate_signal_policies where id='candidate-signals-2026-09-11-v1'$sql$,
   '23505',null,'only one policy can be active');
 select throws_ok($sql$insert into app.candidate_signal_policies(id,version_number,schema_version,
@@ -267,7 +268,7 @@ select is((select pg_catalog.array_agg(item->>'resultId' order by item->>'result
 select is(:'a518_loaded'::jsonb->>'asOfDateUtc','2026-09-11','the Run as-of date is frozen');
 select is(:'a518_loaded'::jsonb->>'roleTitle','Senior Software Engineer','the Role title is supplied');
 select is(:'a518_loaded'::jsonb#>>'{policy,checksum}',
-  '1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b','the active policy is pinned');
+  '72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502','the active policy is pinned');
 select ok(:'a518_loaded'::jsonb->>'employerFacts'='incomplete'
     and :'a518_loaded'::jsonb->>'companyEvents'='loaded'
     and :'a518_loaded'::jsonb->>'retrievalFlags'='incomplete',
@@ -312,7 +313,7 @@ create function pg_temp.a518_payload(p_generation integer,p_checksum text,p_item
 returns jsonb language sql immutable as $function$
   select pg_catalog.jsonb_build_object('schemaVersion',1,'sourcingRunId',pg_temp.a518_id(40),
     'expectedGeneration',p_generation,'correlationId',pg_temp.a518_id(50),
-    'policyId','candidate-signals-2026-09-11-v1','policyChecksum',p_checksum,'evaluations',p_items)
+    'policyId','candidate-signals-2026-09-12-v2','policyChecksum',p_checksum,'evaluations',p_items)
 $function$;
 select pg_temp.a518_item(1201,1101,pg_temp.a518_signals(array['between_jobs','recently_left'],array[]::text[]),65,10000)
   as a518_item_one \gset
@@ -325,21 +326,21 @@ select pg_temp.a518_item(1203,1103,pg_temp.a518_signals(array[]::text[],array[]:
   as a518_item_excluded \gset
 -- Payloads are composed before switching role: the worker may execute only
 -- the protected settlement function.
-select pg_temp.a518_payload(1,'1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+select pg_temp.a518_payload(1,'72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   pg_catalog.jsonb_build_array(:'a518_item_one'::jsonb||'{"receptivityScore":70}')) as a518_payload_bad_score \gset
-select pg_temp.a518_payload(1,'1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+select pg_temp.a518_payload(1,'72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   pg_catalog.jsonb_build_array(:'a518_item_one'::jsonb||'{"signalCoverageBp":9000}')) as a518_payload_bad_coverage \gset
 select pg_temp.a518_payload(1,repeat('0',64),
   pg_catalog.jsonb_build_array(:'a518_item_one'::jsonb)) as a518_payload_bad_policy \gset
-select pg_temp.a518_payload(2,'1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+select pg_temp.a518_payload(2,'72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   pg_catalog.jsonb_build_array(:'a518_item_one'::jsonb)) as a518_payload_bad_generation \gset
-select pg_temp.a518_payload(1,'1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+select pg_temp.a518_payload(1,'72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   pg_catalog.jsonb_build_array(:'a518_item_excluded'::jsonb)) as a518_payload_excluded \gset
-select pg_temp.a518_payload(1,'1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+select pg_temp.a518_payload(1,'72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   pg_catalog.jsonb_build_array(:'a518_item_one'::jsonb,:'a518_item_one'::jsonb)) as a518_payload_duplicate \gset
-select pg_temp.a518_payload(1,'1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+select pg_temp.a518_payload(1,'72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   pg_catalog.jsonb_build_array(:'a518_item_one'::jsonb,:'a518_item_two'::jsonb)) as a518_payload_valid \gset
-select pg_temp.a518_payload(1,'1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b',
+select pg_temp.a518_payload(1,'72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502',
   pg_catalog.jsonb_build_array(:'a518_item_suppressed'::jsonb)) as a518_payload_suppressed \gset
 reset role;
 
@@ -368,7 +369,7 @@ select is(:'a518_settled'::jsonb,
 select is(:'a518_replayed'::jsonb->>'replayedCount','2','a replay writes nothing');
 select is(:'a518_suppressed'::jsonb->>'skippedCount','1','a currently suppressed Person is skipped at settlement');
 select ok((select receptivity_score=90 and signal_coverage_bp=9444 and as_of_date_utc=date '2026-09-11'
-    and signal_policy_id='candidate-signals-2026-09-11-v1'
+    and signal_policy_id='candidate-signals-2026-09-12-v2'
     and signals_json#>>'{flags,employer_layoff_event}'='met'
     and person_id=pg_temp.a518_id(1002) and profile_snapshot_id=pg_temp.a518_id(1102)
   from app.candidate_signal_evaluations where sourcing_run_result_id=pg_temp.a518_id(1202)),
@@ -426,7 +427,7 @@ select is(:'a518_forged'::jsonb->>'outcome','forbidden','a forged Member pair re
 select ok((select row_value->>'quadrant'='strong_fit_likely_to_move'
       and row_value#>>'{signals,receptivityScore}'='65'
       and row_value#>>'{signals,signalCoverageBp}'='10000'
-      and row_value#>>'{signals,policyId}'='candidate-signals-2026-09-11-v1'
+      and row_value#>>'{signals,policyId}'='candidate-signals-2026-09-12-v2'
       and row_value#>>'{signals,flags,between_jobs}'='met'
       and row_value#>>'{signals,inputs,employerFacts}'='incomplete'
       and row_value#>'{evaluation,needsEnrichedEvidence}'='false'::jsonb
@@ -443,7 +444,7 @@ select ok((select pg_catalog.bool_and(row_value->'signals'='null'::jsonb and row
     where row_value->>'id' in(pg_temp.a518_id(1203)::text,pg_temp.a518_id(1204)::text)),
   'excluded and not-yet-computed rows stay unscored without signals');
 select is(:'a518_fit'::jsonb#>'{page,summary}',
-  '{"poolSize":null,"candidateCount":4,"enrichedCount":0,"evaluatedCount":2,"medianEvidenceCoverage":"0.3000","needsEnrichedEvidenceCount":1,"signalsComputedCount":2,"medianSignalCoverageBp":9444,"quadrantCounts":{"strong_fit_likely_to_move":1,"strong_fit_less_likely":0,"weaker_fit_likely_to_move":1,"weaker_fit_less_likely":0,"unscored":2}}'::jsonb,
+  '{"aggregatePoolSize":null,"routePools":[{"ordinal":0,"kind":"filtered","intent":null,"totalCount":null}],"candidateCount":4,"enrichedCount":0,"evaluatedCount":2,"medianEvidenceCoverage":"0.3000","needsEnrichedEvidenceCount":1,"signalsComputedCount":2,"medianSignalCoverageBp":9444,"quadrantCounts":{"strong_fit_likely_to_move":1,"strong_fit_less_likely":0,"weaker_fit_likely_to_move":1,"weaker_fit_less_likely":0,"unscored":2}}'::jsonb,
   'the summary counts the whole Run independently of the page');
 
 select * from finish();

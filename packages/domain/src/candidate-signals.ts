@@ -167,6 +167,45 @@ export const candidateSignalPolicyV1 = Object.freeze({
   versionNumber: 1,
 } as const);
 
+/**
+ * V1 with `profile_updated_within_30d` retired. Search `metadata.updated_at`
+ * is the provider's refresh time for its cached record, not the person's
+ * activity (PRO-185 canary), so the flag is still computed and shown as known
+ * but no longer moves the score.
+ */
+export const candidateSignalPolicyV2Content: CandidateSignalPolicyContent =
+  Object.freeze({
+    ...candidateSignalPolicyV1Content,
+    weights: Object.freeze({
+      ...candidateSignalPolicyV1Content.weights,
+      profile_updated_within_30d: 0,
+    }),
+  });
+
+/** SHA-256 of `canonicalStrategyJson(candidateSignalPolicyV2Content)`, seeded by migration `20260912163200`. */
+export const candidateSignalPolicyV2 = Object.freeze({
+  checksum: "72732dd96eee5c27c4fe0c98f2165969bcc185c6ecc9e4bcde6a0975572a8502",
+  content: candidateSignalPolicyV2Content,
+  id: "candidate-signals-2026-09-12-v2",
+  versionNumber: 2,
+} as const);
+
+export type ReviewedCandidateSignalPolicy =
+  typeof candidateSignalPolicyV1 | typeof candidateSignalPolicyV2;
+
+/** Every reviewed policy, oldest first; an evaluation keeps the policy it pinned. */
+export const reviewedCandidateSignalPolicies: readonly ReviewedCandidateSignalPolicy[] =
+  Object.freeze([candidateSignalPolicyV1, candidateSignalPolicyV2]);
+
+/** The reviewed policy with this exact id, or null for an unfamiliar one. */
+export function reviewedCandidateSignalPolicy(
+  id: string,
+): ReviewedCandidateSignalPolicy | null {
+  return (
+    reviewedCandidateSignalPolicies.find((policy) => policy.id === id) ?? null
+  );
+}
+
 export type CandidateSignalFlags = Readonly<
   Record<CandidateSignalFlagKey, CandidateSignalOutcome>
 >;

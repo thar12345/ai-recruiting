@@ -415,6 +415,26 @@ test("rebuilds inactive prompt v5 and makes every enriched criterion resolvable"
   );
 });
 
+test("bounds the Phase 2 near-limit shape within the field cap and request limit", () => {
+  const plan = v5Plan("scorer_v5_near_limit");
+  const bytes = (value: string) => Buffer.byteLength(value);
+  assert.ok(plan.input.professionalEvidence.length <= 300);
+  assert.ok(plan.request.completeEnvelopeUtf8ByteCount <= 64_000);
+  assert.ok(plan.request.completeEnvelopeUtf8ByteCount >= 60_000);
+  assert.ok(
+    bytes(plan.request.prompt.template) +
+      bytes(plan.request.inputCanonicalJson) <=
+      64_000,
+  );
+  assert.ok(plan.input.truncation.omittedPastEmploymentOrdinals.length > 0);
+  assert.deepEqual(plan.input.truncation.omittedCurrentEmploymentOrdinals, []);
+  assert.ok(
+    plan.input.professionalEvidence.some(
+      (field) => field.fieldId === "employment.current.6.title",
+    ),
+  );
+});
+
 test("prompt v5 accepts GitHub support for hands-on work only and keeps missing GitHub unknown", async () => {
   const command = (plan: ReturnType<typeof v5Plan>) => ({
     sourceSha: "a".repeat(40),

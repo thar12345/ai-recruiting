@@ -259,6 +259,7 @@ export type A5ScoringV4CanaryCase =
   "scorer_v4_nyc_engineer" | "scorer_v4_remote_engineer";
 export type A5ScoringV5CanaryCase =
   | "scorer_v5_enriched_engineer"
+  | "scorer_v5_near_limit"
   | "scorer_v5_thin_github"
   | "scorer_v5_thin_no_github";
 type A5ScoringPolicyV2CanaryCase =
@@ -618,7 +619,65 @@ export function a5ScoringEnrichedEngineerSnapshot(
   };
 }
 
+function isEvidenceRecord(
+  value: unknown,
+): value is Record<string, unknown> & { sourceFieldId: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { sourceFieldId?: unknown }).sourceFieldId === "string"
+  );
+}
+
+/** A copy of one synthetic role at another ordinal of the same scope. */
+function renumberedJob<
+  T extends Readonly<{ ordinal: number; scope: "current" | "past" }>,
+>(job: T, ordinal: number): T {
+  const copy = structuredClone(job);
+  for (const value of Object.values(copy)) {
+    if (isEvidenceRecord(value))
+      value.sourceFieldId = value.sourceFieldId.replace(
+        /^employment\.(current|past)\.\d+\./u,
+        `employment.$1.${ordinal}.`,
+      );
+  }
+  return { ...copy, ordinal };
+}
+
+/**
+ * The shape of the Phase 2 item the adapter refused: 7 current and 17 past
+ * roles with long enriched descriptions. The domain bound must leave its
+ * request within the evidence-field cap and close to the byte limit.
+ */
+function nearLimitSnapshot(): SourcingProfessionalProfileSnapshotV2 {
+  const description =
+    "Designed, built and operated a multi-region payments pipeline with idempotent retries, on-call ownership and measured latency budgets. "
+      .repeat(14)
+      .trim();
+  const base = a5ScoringEnrichedEngineerSnapshot({
+    currentDescription: description,
+    github: syntheticGithub,
+    pastDescription: description,
+    skills: ["Go", "Kafka", "Distributed Systems", "PostgreSQL"],
+    summary: description,
+  });
+  const current = base.currentEmployment[0];
+  const past = base.pastEmployment[0];
+  if (current === undefined || past === undefined)
+    throw new Error("Synthetic near-limit profile unavailable.");
+  return {
+    ...base,
+    currentEmployment: Array.from({ length: 7 }, (_, ordinal) =>
+      renumberedJob(current, ordinal),
+    ),
+    pastEmployment: Array.from({ length: 17 }, (_, ordinal) =>
+      renumberedJob(past, ordinal),
+    ),
+  };
+}
+
 function v5Snapshot(caseId: A5ScoringV5CanaryCase) {
+  if (caseId === "scorer_v5_near_limit") return nearLimitSnapshot();
   if (caseId === "scorer_v5_enriched_engineer")
     return a5ScoringEnrichedEngineerSnapshot({
       currentDescription:

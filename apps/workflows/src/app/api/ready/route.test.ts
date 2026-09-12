@@ -532,6 +532,9 @@ function databaseHandle(
     loadSourcingEvaluationInput: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),
+    failSourcingEvaluationInputTooLarge: vi
+      .fn()
+      .mockResolvedValue({ outcome: "unavailable" }),
     claimSourcingEvaluation: vi
       .fn()
       .mockResolvedValue({ outcome: "unavailable" }),

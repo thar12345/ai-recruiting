@@ -1145,6 +1145,7 @@
             "manual": "Manual review",
             "pending": "Scoring pending",
             "failed": "Scoring unavailable",
+            "inputTooLarge": "This profile holds more evidence than one scoring request can carry, even after its oldest records were left out, so it was not sent for scoring.",
             "work": "Generation {generation, number} · {status}"
           },
           "receptivity": {
@@ -1203,9 +1204,20 @@
           },
           "summary": {
             "title": "Run quality summary",
-            "poolSize": "Provider pool size",
+            "aggregatePoolSize": "Route pools combined",
+            "aggregatePoolSizeValue": "{count, number} matching profiles across {routes, plural, one {# route} other {# routes}}",
+            "aggregatePoolSizeNote": "The combined figure adds each route's own pool. One profile can match more than one route, so it is not a count of distinct profiles.",
             "poolSizeValue": "{count, number} matching profiles",
             "poolSizeUnavailable": "Unavailable",
+            "routePools": "Pool by route",
+            "routePoolLabel": "Route {ordinal, number} · {kind} · {intent}",
+            "routePoolWholeStrategy": "Whole Strategy",
+            "routePoolUnavailable": "Pool not reported",
+            "routePoolsNone": "No route pool is recorded for this Run.",
+            "routeKinds": {
+              "filtered": "Filtered",
+              "ranked": "Ranked"
+            },
             "evidenceCoverage": "Median evidence coverage",
             "evidenceCoverageUnavailable": "No scored candidates yet",
             "percentValue": "{percent, number, percent}",
