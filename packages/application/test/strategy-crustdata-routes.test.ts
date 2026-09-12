@@ -178,7 +178,7 @@ describe("Strategy Crustdata retrieval routes", () => {
     expect(
       envelope.routes.every((route) => !("post_processing" in route.request)),
     ).toBe(true);
-    // supabase/tests/85_sourcing_run_routes.test.sql pins these hashes for the
+    // supabase/tests/86_sourcing_run_routes.test.sql pins these hashes for the
     // database's own derivation of the same request.
     expect(
       envelope.routes.map((route) => [route.filterHash, route.requestHash]),

@@ -812,34 +812,34 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20260911161000",
   }),
   Object.freeze({
-    filename: "20260912100000_strategy_filters_v3_routes.sql",
-    name: "strategy_filters_v3_routes",
-    statements: Object.freeze(["select 125"]),
-    version: "20260912100000",
-  }),
-  Object.freeze({
-    filename: "20260912100100_sourcing_run_routes.sql",
-    name: "sourcing_run_routes",
-    statements: Object.freeze(["select 126"]),
-    version: "20260912100100",
-  }),
-  Object.freeze({
-    filename: "20260912100200_strategy_generation_refinement.sql",
-    name: "strategy_generation_refinement",
-    statements: Object.freeze(["select 127"]),
-    version: "20260912100200",
-  }),
-  Object.freeze({
-    filename: "20260912100300_seed_strategy_route_prompts.sql",
-    name: "seed_strategy_route_prompts",
-    statements: Object.freeze(["select 128"]),
-    version: "20260912100300",
-  }),
-  Object.freeze({
     filename: "20260912110000_regenerate_strategy_under_newer_prompt.sql",
     name: "regenerate_strategy_under_newer_prompt",
-    statements: Object.freeze(["select 129"]),
+    statements: Object.freeze(["select 125"]),
     version: "20260912110000",
+  }),
+  Object.freeze({
+    filename: "20260912120000_strategy_filters_v3_routes.sql",
+    name: "strategy_filters_v3_routes",
+    statements: Object.freeze(["select 126"]),
+    version: "20260912120000",
+  }),
+  Object.freeze({
+    filename: "20260912120100_sourcing_run_routes.sql",
+    name: "sourcing_run_routes",
+    statements: Object.freeze(["select 127"]),
+    version: "20260912120100",
+  }),
+  Object.freeze({
+    filename: "20260912120200_strategy_generation_refinement.sql",
+    name: "strategy_generation_refinement",
+    statements: Object.freeze(["select 128"]),
+    version: "20260912120200",
+  }),
+  Object.freeze({
+    filename: "20260912120300_seed_strategy_route_prompts.sql",
+    name: "seed_strategy_route_prompts",
+    statements: Object.freeze(["select 129"]),
+    version: "20260912120300",
   }),
 ]);
 

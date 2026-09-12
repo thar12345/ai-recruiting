@@ -10,7 +10,7 @@ set local role provena_migrator;
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260912100100'
+    where revision = '20260912120100'
       and minimum_runtime_revision = '20260908022000'
   ),
   'the Sourcing Run routes revision preserves the runtime compatibility floor'

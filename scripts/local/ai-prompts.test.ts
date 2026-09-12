@@ -23,7 +23,7 @@ test("local activation pins the checked Filters V3 and route-aware prompt defini
   const migrations = await Promise.all(
     [
       "20260911160100_seed_strategy_filters_v3_prompts.sql",
-      "20260912100300_seed_strategy_route_prompts.sql",
+      "20260912120300_seed_strategy_route_prompts.sql",
     ].map((file) =>
       readFile(
         new URL(`../../supabase/migrations/${file}`, import.meta.url),

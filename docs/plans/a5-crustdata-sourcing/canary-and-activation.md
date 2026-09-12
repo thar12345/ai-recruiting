@@ -115,7 +115,7 @@ Each remaining item needs its own task approval under this packet's rules:
 
 ## A5-22 named retrieval routes (require approval)
 
-A5-22 (PRO-172) adds named routes inside Filters V3, per-route Run execution, generation refinement against route pool counts and route-aware prompts. Migrations `20260912100000` to `20260912100300` ship source and local synthetic evidence only.
+A5-22 (PRO-172) adds named routes inside Filters V3, per-route Run execution, generation refinement against route pool counts and route-aware prompts. Migrations `20260912120000` to `20260912120300` ship source and local synthetic evidence only.
 
 **Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-routes-canary.ts`).** Three bounded, journaled packets spent 0.48 reported credits (balance 326.65 before the first billed request, 326.17 after the last); every request is in the shared spend log. Evidence holds closed tokens, counts, ordering flags and provider validation prose only: [account shapes](evidence/a5-22/routes-account-shapes.json), [sort-field inventory](evidence/a5-22/routes-sort-field-inventory.json) and [sort recheck](evidence/a5-22/routes-sort-recheck.json).
 
@@ -139,7 +139,7 @@ Each remaining item needs its own task approval:
 
 1. **String AI routes acceptance.** Locally activate generation v10 and agent v6 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000011 a4000000-0000-4000-8000-000000000012 --confirm-reviewed-local`, regenerate the String AI Strategy with the pool-probe gate on, confirm each route's estimate, request one 100-row Run and record per-route returned, ingested and cross-route duplicate counts in the plan's acceptance log.
 2. **Expansion and feedback-review activation.** Activate expansion v4 and feedback review v4 only through the reviewed prompt lifecycle release mechanism.
-3. **Hosted activation.** Release `20260912100000` to `20260912100300` in order; the web runtime requires `20260912100100` and the worker `20260912100300`. Keep every A4/A5 gate unchanged until items 1 and 2 pass.
+3. **Hosted activation.** Release `20260912120000` to `20260912120300` in order; the web runtime requires `20260912120100` and the worker `20260912120300`. Keep every A4/A5 gate unchanged until items 1 and 2 pass.
 
 ## A5-19 employer facts and company events
 

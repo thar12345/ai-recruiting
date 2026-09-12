@@ -1342,7 +1342,7 @@ function filtersV3AgentPrompt(): string {
   );
 }
 
-const routePromptFile = "20260912100300_seed_strategy_route_prompts.sql";
+const routePromptFile = "20260912120300_seed_strategy_route_prompts.sql";
 
 describe("Strategy route-aware prompts", () => {
   it("rebuilds generation V10, agent V6, expansion V4 and feedback review V4 from exact predecessors", () => {
@@ -1520,7 +1520,7 @@ describe("Strategy route-aware prompts", () => {
       "drop function private.a5_22_prompt_patch_function(",
     );
     expect(migration.trimEnd()).toMatch(
-      /values \('20260912100300', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
+      /values \('20260912120300', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
     );
   });
 });

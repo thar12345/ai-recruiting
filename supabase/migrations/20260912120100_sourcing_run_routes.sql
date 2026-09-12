@@ -10,7 +10,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260912100100', '20260908022000', null);
+values ('20260912120100', '20260908022000', null);
 
 -- Apply every exact marker replacement to one reviewed definition and execute
 -- it once. A marker that does not match its expected count aborts. A changed

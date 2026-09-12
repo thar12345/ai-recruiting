@@ -10,7 +10,7 @@ set local role provena_migrator;
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260912100300'
+    where revision = '20260912120300'
       and minimum_runtime_revision = '20260908022000'
   ),
   'the inactive route-aware prompts preserve the runtime compatibility floor'

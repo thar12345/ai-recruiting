@@ -10,7 +10,7 @@ set role provena_migrator;
 set search_path = '';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260912100200', '20260908022000', null);
+values ('20260912120200', '20260908022000', null);
 
 -- Reviewed function bodies are patched in place so every untouched line keeps
 -- its reviewed bytes. A patch that does not match its exact expected

@@ -432,7 +432,7 @@ drop function private.a5_22_prompt_patch_function(
 );
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20260912100300', '20260908022000', null);
+values ('20260912120300', '20260908022000', null);
 
 reset search_path;
 reset role;

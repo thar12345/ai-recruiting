@@ -45,7 +45,7 @@ export const strategyGenerationV10CanaryCase = Object.freeze({
     "db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c",
 } as const);
 
-const routePromptFile = "20260912100300_seed_strategy_route_prompts.sql";
+const routePromptFile = "20260912120300_seed_strategy_route_prompts.sql";
 
 function migrationPiece(file: string, tag: string): string {
   const parts = readFileSync(

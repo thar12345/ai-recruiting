@@ -15,7 +15,7 @@ set local role provena_migrator;
 select ok(
   exists (
     select 1 from app.schema_revisions
-    where revision = '20260912100200'
+    where revision = '20260912120200'
       and minimum_runtime_revision = '20260908022000'
   ),
   'the refinement revision preserves the runtime compatibility floor'
