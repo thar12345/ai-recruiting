@@ -157,7 +157,7 @@ describe("RoleSourcingPage", () => {
     });
     expect(mocks.resultsSlot).toHaveBeenCalledWith({
       roleId,
-      selection: { explicit: false, page: 1, runId: null },
+      selection: { explicit: false, page: 1, runId: null, sort: "fit" },
     });
   });
 

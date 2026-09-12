@@ -40,8 +40,29 @@ export type SourcingSearchReceiptProgress = Readonly<{
 export type LoadSourcingSearchReceiptInput = Readonly<{
   sourcingRunId: string;
   expectedGeneration: number;
+  routeOrdinal: number;
   correlationId: string;
 }>;
+
+export type LoadSourcingRunRoutePlanInput = Readonly<{
+  sourcingRunId: string;
+  expectedGeneration: number;
+  correlationId: string;
+}>;
+
+export type LoadSourcingRunRoutePlanResult =
+  | Readonly<{ outcome: "ready"; routeCount: number }>
+  | Readonly<{ outcome: "not_found" | "stale" }>;
+
+export type FinishSourcingRunRouteRetrievalResult =
+  | Readonly<{
+      outcome: "evaluating";
+      completedRouteCount: number | null;
+      failedRouteCount: number | null;
+    }>
+  | Readonly<{
+      outcome: "incomplete" | "no_receipt" | "not_found" | "stale";
+    }>;
 
 export type LoadSourcingSearchReceiptResult =
   | (SourcingSearchReceiptProgress &
@@ -53,6 +74,7 @@ export type LoadSourcingSearchReceiptResult =
 export type IngestSourcingSearchReceiptChunkInput = Readonly<{
   sourcingRunId: string;
   expectedGeneration: number;
+  routeOrdinal: number;
   maximumRows: number;
   correlationId: string;
 }>;
@@ -72,6 +94,12 @@ export interface SourcingSearchWorkflowStore {
   readonly ingestSourcingSearchReceiptChunk: (
     input: IngestSourcingSearchReceiptChunkInput,
   ) => Promise<IngestSourcingSearchReceiptChunkResult>;
+  readonly loadSourcingRunRoutePlan: (
+    input: LoadSourcingRunRoutePlanInput,
+  ) => Promise<LoadSourcingRunRoutePlanResult>;
+  readonly finishSourcingRunRouteRetrieval: (
+    input: LoadSourcingRunRoutePlanInput,
+  ) => Promise<FinishSourcingRunRouteRetrievalResult>;
 }
 
 export type SourcingSearchRepository = SourcingSearchStore &
@@ -203,7 +231,7 @@ export function createSourcingSearchRepository(
       const value = result(
         await execute`select private.reserve_sourcing_search_attempt(
         ${input.sourcingRunId}::uuid, ${input.expectedGeneration}::bigint,
-        ${input.correlationId}::uuid
+        ${input.routeOrdinal}::integer, ${input.correlationId}::uuid
       ) as result`,
       );
       if (value.outcome !== "reserved") {
@@ -247,6 +275,7 @@ export function createSourcingSearchRepository(
           expectedGeneration,
           jobRunId,
           permitId,
+          routeOrdinal: input.routeOrdinal,
           runId,
         }),
         leaseExpiresAt: value.leaseExpiresAt,
@@ -262,6 +291,7 @@ export function createSourcingSearchRepository(
         await execute`select private.mark_sourcing_search_attempt_calling(
         ${input.fence.attemptId}::uuid, ${input.fence.jobRunId}::uuid,
         ${input.fence.runId}::uuid, ${input.fence.expectedGeneration}::bigint,
+        ${input.fence.routeOrdinal}::integer,
         ${input.fence.claimToken}::uuid, ${input.fence.permitId}::uuid,
         ${input.correlationId}::uuid
       ) as result`,
@@ -282,6 +312,7 @@ export function createSourcingSearchRepository(
         await execute`select private.settle_sourcing_search_attempt(
         ${input.fence.attemptId}::uuid, ${input.fence.jobRunId}::uuid,
         ${input.fence.runId}::uuid, ${input.fence.expectedGeneration}::bigint,
+        ${input.fence.routeOrdinal}::integer,
         ${input.fence.claimToken}::uuid, ${input.fence.permitId}::uuid,
         ${input.correlationId}::uuid, ${JSON.stringify(input.result)}::jsonb
       ) as result`,
@@ -350,7 +381,7 @@ export function createSourcingSearchRepository(
       const value = result(
         await execute`select private.load_sourcing_search_receipt(
         ${input.sourcingRunId}::uuid, ${input.expectedGeneration}::bigint,
-        ${input.correlationId}::uuid
+        ${input.routeOrdinal}::integer, ${input.correlationId}::uuid
       ) as result`,
       );
       const outcome = closedOutcome(value, [
@@ -370,7 +401,8 @@ export function createSourcingSearchRepository(
       const value = result(
         await execute`select private.ingest_sourcing_search_receipt_chunk(
         ${input.sourcingRunId}::uuid, ${input.expectedGeneration}::bigint,
-        ${input.maximumRows}::integer, ${input.correlationId}::uuid
+        ${input.routeOrdinal}::integer, ${input.maximumRows}::integer,
+        ${input.correlationId}::uuid
       ) as result`,
       );
       const outcome = closedOutcome(value, [
@@ -383,6 +415,47 @@ export function createSourcingSearchRepository(
       return outcome === "advanced" || outcome === "completed"
         ? Object.freeze({ outcome, ...mapProgress(value) })
         : Object.freeze({ outcome });
+    },
+
+    async loadSourcingRunRoutePlan(input) {
+      const value = result(
+        await execute`select private.load_sourcing_run_route_plan(
+        ${input.sourcingRunId}::uuid, ${input.expectedGeneration}::bigint,
+        ${input.correlationId}::uuid
+      ) as result`,
+      );
+      const outcome = closedOutcome(value, [
+        "ready",
+        "not_found",
+        "stale",
+      ] as const);
+      if (outcome !== "ready") return Object.freeze({ outcome });
+      const routeCount = integer(value.routeCount);
+      if (routeCount === null || routeCount < 1 || routeCount > 4)
+        throw new Error("Invalid Sourcing Run route plan.");
+      return Object.freeze({ outcome, routeCount });
+    },
+
+    async finishSourcingRunRouteRetrieval(input) {
+      const value = result(
+        await execute`select private.finish_sourcing_run_route_retrieval(
+        ${input.sourcingRunId}::uuid, ${input.expectedGeneration}::bigint,
+        ${input.correlationId}::uuid
+      ) as result`,
+      );
+      const outcome = closedOutcome(value, [
+        "evaluating",
+        "incomplete",
+        "no_receipt",
+        "not_found",
+        "stale",
+      ] as const);
+      if (outcome !== "evaluating") return Object.freeze({ outcome });
+      return Object.freeze({
+        completedRouteCount: integer(value.completedRouteCount),
+        failedRouteCount: integer(value.failedRouteCount),
+        outcome,
+      });
     },
   } satisfies SourcingSearchRepository);
 }

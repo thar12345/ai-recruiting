@@ -1,15 +1,22 @@
 import {
   buildSourcingEvaluationInput,
+  buildSourcingEvaluationInputV2,
   canonicalStrategyJson,
+  classifyStrategyCriterionEvidence,
   evaluateSourcingAssessment,
+  isStrategyCriterionEvidenceClassifierVersion,
   sourcingEvaluationInputMaximumUtf8Bytes,
   sourcingEvaluationInputTokenReservation,
   sourcingEvaluationOutputTokenMaximum,
+  type BuildSourcingEvaluationInputResult,
+  type SourcingCriterionEvidenceScope,
   type SourcingEvaluationInput as DomainSourcingEvaluationInput,
   type SourcingEvaluationModelOutput,
+  type SourcingEvaluationRetrievalContext,
   type SourcingProfessionalSnapshotForEvaluation,
   type SourcingScoringResult,
   type StrategyCriteriaV1,
+  type StrategyCriterionEvidenceKind,
 } from "@provena/domain";
 
 export const sourcingCandidateScoringModel = "gpt-5.6-terra" as const;
@@ -105,16 +112,36 @@ export type SourcingEvaluationManifest = Readonly<{
   strategyVersionId: string;
 }>;
 
+/** One criterion's Run-pinned evidence profile, scoped to the snapshot. */
+export type PinnedSourcingCriterionEvidence = Readonly<{
+  criterionId: string;
+  evidenceKinds: readonly StrategyCriterionEvidenceKind[];
+  resolvableOnSearch: boolean;
+  resolvableOnThisScope: boolean;
+}>;
+
+export type ExactSourcingCriterionEvidence = Readonly<{
+  classifierVersion: string;
+  criteria: readonly PinnedSourcingCriterionEvidence[];
+  evidenceScope: "import" | "profile_enrich" | "search";
+}>;
+
 export type ExactSourcingEvaluationWorkInput = Readonly<{
+  /** The Run's frozen as-of date; derived tenure never reads a clock. */
+  asOfDateUtc: string;
   correlationId: string;
   criteria: StrategyCriteriaV1;
   criteriaSchemaVersion: 1;
+  /** Present exactly for scoring policy v2. */
+  criterionEvidence: ExactSourcingCriterionEvidence | null;
   expectedGeneration: number;
   policy: Readonly<{
     costPolicyId: string;
     inputMaximumUtf8Bytes: number;
+    inputSchemaVersion: number;
     inputTokenReservation: number;
     outputTokenMaximum: number;
+    profileSchemaVersion: number;
     scoringPolicyVersion: number;
     thresholdsVersion: number;
   }>;
@@ -122,6 +149,11 @@ export type ExactSourcingEvaluationWorkInput = Readonly<{
   profileSnapshot: SourcingProfessionalSnapshotForEvaluation;
   profileSnapshotId: string;
   prompt: CandidateScoringPrompt;
+  /**
+   * A ranked route's relevance tier for this result, or null for a result no
+   * ranked route retrieved. Retrieval context only, never evidence.
+   */
+  retrieval: SourcingEvaluationRetrievalContext | null;
   strategyVersionId: string;
   workItemId: string;
 }>;
@@ -290,7 +322,7 @@ export type StoredSourcingCandidateEvaluation = Readonly<{
   rankingReasonEvidence: readonly StoredSourcingEvaluationEvidence[];
   score: string;
   scoringCostPolicyId: string;
-  scoringPolicyVersion: 1;
+  scoringPolicyVersion: 1 | 2;
   sourcingRunResultId: string;
   strategyVersionId: string;
   thresholdsVersion: 1;
@@ -414,10 +446,75 @@ function exactLoadedInput(
     input.policy.inputTokenReservation ===
       sourcingEvaluationInputTokenReservation &&
     input.policy.outputTokenMaximum === sourcingEvaluationOutputTokenMaximum &&
-    input.policy.scoringPolicyVersion === 1 &&
+    ((input.policy.scoringPolicyVersion === 1 &&
+      input.policy.inputSchemaVersion === 1 &&
+      input.policy.profileSchemaVersion === 1 &&
+      input.criterionEvidence === null &&
+      input.retrieval === null) ||
+      (input.policy.scoringPolicyVersion === 2 &&
+        input.policy.inputSchemaVersion === 2 &&
+        (input.policy.profileSchemaVersion === 1 ||
+          input.policy.profileSchemaVersion === 2) &&
+        input.criterionEvidence !== null)) &&
+    /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u.test(
+      input.asOfDateUtc,
+    ) &&
     input.policy.thresholdsVersion === 1 &&
     /^[a-z0-9._:-]{1,200}$/u.test(input.policy.costPolicyId)
   );
+}
+
+/**
+ * The database pins criterion evidence per Run with its SQL mirror of the
+ * domain classifier. Recomputing here with the exact pinned classifier version
+ * makes any drift between the two implementations fail closed before a paid
+ * call instead of mis-scoring; an unknown version is refused.
+ */
+function pinnedCriterionScopes(
+  input: ExactSourcingEvaluationWorkInput,
+): readonly SourcingCriterionEvidenceScope[] | null {
+  const pinned = input.criterionEvidence;
+  if (
+    pinned === null ||
+    !isStrategyCriterionEvidenceClassifierVersion(pinned.classifierVersion)
+  )
+    return null;
+  const classifierVersion = pinned.classifierVersion;
+  const scoreable = input.criteria.items.filter(
+    (criterion) => criterion.effect !== "hard_exclude",
+  );
+  const byId = new Map(
+    pinned.criteria.map((criterion) => [criterion.criterionId, criterion]),
+  );
+  if (byId.size !== pinned.criteria.length || byId.size !== scoreable.length)
+    return null;
+  const scopes: SourcingCriterionEvidenceScope[] = [];
+  for (const criterion of scoreable) {
+    const profile = byId.get(criterion.id);
+    const expected = classifyStrategyCriterionEvidence(
+      criterion,
+      classifierVersion,
+    );
+    if (
+      profile === undefined ||
+      profile.resolvableOnSearch !== expected.resolvableOnSearch ||
+      profile.evidenceKinds.length !== expected.evidenceKinds.length ||
+      profile.evidenceKinds.some(
+        (kind, index) => kind !== expected.evidenceKinds[index],
+      ) ||
+      profile.resolvableOnThisScope !==
+        (pinned.evidenceScope === "search" ? expected.resolvableOnSearch : true)
+    )
+      return null;
+    scopes.push(
+      Object.freeze({
+        criterionId: criterion.id,
+        evidenceKinds: profile.evidenceKinds,
+        resolvableOnThisScope: profile.resolvableOnThisScope,
+      }),
+    );
+  }
+  return Object.freeze(scopes);
 }
 
 async function sha256(value: string): Promise<string> {
@@ -562,14 +659,33 @@ export async function executeSourcingEvaluation(
   if (!exactLoadedInput(loaded.input, command))
     return { outcome: "unavailable" };
 
-  const built = buildSourcingEvaluationInput(
-    loaded.input.profileSnapshot,
-    loaded.input.criteria,
-    {
-      manifestUtf8ByteCount: manifestOverheadUtf8Bytes(loaded.input),
-      promptUtf8ByteCount: utf8ByteCount(loaded.input.prompt.template),
-    },
-  );
+  const overhead = Object.freeze({
+    manifestUtf8ByteCount: manifestOverheadUtf8Bytes(loaded.input),
+    promptUtf8ByteCount: utf8ByteCount(loaded.input.prompt.template),
+  });
+  let built: BuildSourcingEvaluationInputResult<DomainSourcingEvaluationInput>;
+  if (loaded.input.policy.scoringPolicyVersion === 2) {
+    const scopes = pinnedCriterionScopes(loaded.input);
+    if (scopes === null) return { outcome: "invalid_input" };
+    built = buildSourcingEvaluationInputV2(
+      loaded.input.profileSnapshot,
+      loaded.input.criteria,
+      scopes,
+      overhead,
+      {
+        asOfDateUtc: loaded.input.asOfDateUtc,
+        ...(loaded.input.retrieval === null
+          ? {}
+          : { retrieval: loaded.input.retrieval }),
+      },
+    );
+  } else {
+    built = buildSourcingEvaluationInput(
+      loaded.input.profileSnapshot,
+      loaded.input.criteria,
+      overhead,
+    );
+  }
   if (!built.ok) return { outcome: "invalid_input" };
   const completeInputBytes = built.value.completeEnvelopeUtf8ByteCount;
   if (

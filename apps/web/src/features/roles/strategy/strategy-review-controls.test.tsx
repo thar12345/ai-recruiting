@@ -2,6 +2,7 @@ import type { StrategyWorkspaceSnapshot } from "@provena/application";
 import type {
   StrategyContentV1,
   StrategyContentV2,
+  StrategyContentV3,
 } from "@provena/contracts/browser";
 import {
   syntheticStrategyContent,
@@ -86,6 +87,7 @@ function workspace(
     }),
     generationEligible: false,
     latestApproval: null,
+    regenerationReason: null,
     latestGeneration: null,
     role: Object.freeze({
       id: ids.role,
@@ -202,6 +204,65 @@ function executableV2Content(): StrategyContentV2 {
       schemaVersion: 2 as const,
     }),
   });
+}
+
+function executableV3Content(): StrategyContentV3 {
+  const content = executableV2Content();
+  return Object.freeze({
+    ...content,
+    filters: Object.freeze({ ...content.filters, schemaVersion: 3 as const }),
+  });
+}
+
+function filtersV3Workspace() {
+  const current = workspace().currentVersion!;
+  return workspace({
+    currentVersion: Object.freeze({
+      ...current,
+      content: executableV3Content(),
+      filtersSchemaVersion: 3,
+      mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
+    }),
+  });
+}
+
+function routedV3Content(): StrategyContentV3 {
+  const content = executableV3Content();
+  const children = content.filters.root.children;
+  return Object.freeze({
+    ...content,
+    filters: Object.freeze({
+      ...content.filters,
+      root: Object.freeze({ ...content.filters.root, kind: "any" as const }),
+      routes: Object.freeze(
+        children.map((child, index) =>
+          Object.freeze({
+            childId: child.id,
+            intent: index === 0 ? "Core targets" : "Adjacent profiles",
+            kind: "filtered" as const,
+            share: index === 0 ? 70 : 30,
+            sort:
+              index === 0
+                ? ("profile_updated" as const)
+                : ("company_tenure" as const),
+          }),
+        ),
+      ),
+    }),
+  });
+}
+
+function routedV3Workspace() {
+  const current = filtersV3Workspace().currentVersion!;
+  return workspace({
+    currentVersion: Object.freeze({ ...current, content: routedV3Content() }),
+  });
+}
+
+function optionLabels(select: HTMLElement) {
+  return within(select)
+    .getAllByRole("option")
+    .map((option) => option.textContent);
 }
 
 function correlatedHardContent(
@@ -377,6 +438,273 @@ describe("StrategyReviewControls", () => {
     });
     expect(JSON.stringify(edit)).toContain("current_role_description");
     expect(JSON.stringify(edit)).toContain("distributed data systems");
+  });
+
+  it("edits a Filters V3 closed-list condition inside its employment scope", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview(filtersV3Workspace());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Filters" });
+    const condition = within(dialog)
+      .getByDisplayValue("Current role description")
+      .closest(".grid") as HTMLElement | null;
+    expect(condition).not.toBeNull();
+    fireEvent.change(within(condition!).getByLabelText("Condition type"), {
+      target: { value: "enum_set" },
+    });
+    expect(
+      optionLabels(within(condition!).getByLabelText("Profile field")),
+    ).toEqual([
+      "Current seniority",
+      "Current job function",
+      "Current company status",
+    ]);
+    fireEvent.click(
+      within(condition!).getByRole("checkbox", { name: "Senior" }),
+    );
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Require the reviewed seniority" },
+    });
+
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeEnabled();
+    const edit = JSON.parse(hiddenValue(save.closest("form")!, "editSnapshot"));
+    expect(edit).toMatchObject({
+      changeKind: "filters",
+      filters: { schemaVersion: 3 },
+      schemaVersion: 1,
+    });
+    expect(JSON.stringify(edit)).toContain(
+      '{"field":"current_seniority","id":"target_description","kind":"enum_set","values":["Senior"]}',
+    );
+  });
+
+  it("explains a Filters V3 route that requires and forbids current employment", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview(filtersV3Workspace());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Filters" });
+    fireEvent.change(within(dialog).getAllByLabelText("Group rule")[0]!, {
+      target: { value: "all" },
+    });
+    fireEvent.click(
+      within(dialog).getAllByRole("button", { name: "Add condition" })[0]!,
+    );
+    const kind = within(dialog).getAllByLabelText("Condition type").at(-1)!;
+    fireEvent.change(kind, { target: { value: "boolean" } });
+    const condition = kind.closest(".grid") as HTMLElement;
+    fireEvent.change(within(condition).getByLabelText("Profile field"), {
+      target: { value: "no_current_employment" },
+    });
+    expect(condition).toHaveTextContent(
+      "Requires the profile to have no current employment.",
+    );
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Target people between roles" },
+    });
+
+    expect(dialog).toHaveTextContent("These conditions contradict each other");
+    expect(dialog).not.toHaveTextContent("Finish the mechanical fields");
+    expect(
+      within(dialog).getByRole("button", { name: "Save new version" }),
+    ).toBeDisabled();
+  });
+
+  it("shows named retrieval routes beside the Filters block", () => {
+    renderReview(routedV3Workspace());
+
+    const block = screen.getByRole("region", {
+      name: "Filters — who is in the pool",
+    });
+    const routes = within(block).getByRole("list");
+    expect(block).toHaveTextContent("Retrieval routes");
+    const items = within(routes).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Route 1 · Core targets");
+    expect(items[0]).toHaveTextContent(
+      "Recently updated profiles first · 70% of the batch",
+    );
+    expect(items[1]).toHaveTextContent("Route 2 · Adjacent profiles");
+    expect(items[1]).toHaveTextContent(
+      "Longest company tenure first · 30% of the batch",
+    );
+  });
+
+  it("shows a ranked route's query and its relevance window instead of an order", () => {
+    const content = routedV3Content();
+    const [core, adjacent] = content.filters.routes!;
+    const current = filtersV3Workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: Object.freeze({
+            ...content,
+            filters: Object.freeze({
+              ...content.filters,
+              routes: Object.freeze([
+                core!,
+                Object.freeze({
+                  childId: adjacent!.childId,
+                  intent: "Most relevant profiles",
+                  kind: "ranked" as const,
+                  query: "Staff Software Engineer distributed systems",
+                  share: 30,
+                }),
+              ]),
+            }),
+          }),
+        }),
+      }),
+    );
+
+    const items = within(
+      within(
+        screen.getByRole("region", { name: "Filters — who is in the pool" }),
+      ).getByRole("list"),
+    ).getAllByRole("listitem");
+    expect(items[1]).toHaveTextContent("Route 2 · Most relevant profiles");
+    expect(items[1]).toHaveTextContent(
+      "by relevance to “Staff Software Engineer distributed systems” · 30% of the batch, at most 100 people",
+    );
+    expect(items[1]).not.toHaveTextContent("first ·");
+  });
+
+  it("explains that Filters V3 without routes runs as one whole-root route", () => {
+    renderReview(filtersV3Workspace());
+    expect(
+      within(
+        screen.getByRole("region", { name: "Filters — who is in the pool" }),
+      ).getByText(
+        "This Strategy runs as one route: the whole Filters tree, with recently updated profiles first.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("offers removing named routes when an edit regroups the routed alternatives", () => {
+    renderReview(routedV3Workspace());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Filters" });
+    fireEvent.change(within(dialog).getAllByLabelText("Group rule")[0]!, {
+      target: { value: "all" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Search the whole tree as one route" },
+    });
+
+    expect(dialog).toHaveTextContent(
+      "Named routes no longer match these Filters",
+    );
+    expect(dialog).toHaveTextContent(
+      "Routes Core targets and Adjacent profiles each retrieve",
+    );
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove named routes" }),
+    );
+
+    expect(dialog).not.toHaveTextContent(
+      "Named routes no longer match these Filters",
+    );
+    const form = dialog.querySelector("form")!;
+    const snapshot = JSON.parse(hiddenValue(form, "editSnapshot")) as {
+      filters: Record<string, unknown>;
+    };
+    expect(Object.hasOwn(snapshot.filters, "routes")).toBe(false);
+    expect(save).toBeEnabled();
+  });
+
+  it("keeps Filters V3 field of study an included all-words condition", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview(filtersV3Workspace());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Filters" });
+    fireEvent.click(
+      within(dialog).getAllByRole("button", { name: "Add condition" })[0]!,
+    );
+    const kind = within(dialog).getAllByLabelText("Condition type").at(-1)!;
+    fireEvent.change(kind, { target: { value: "text" } });
+    const condition = kind.closest(".grid") as HTMLElement;
+    fireEvent.change(within(condition).getByLabelText("Profile field"), {
+      target: { value: "education_field_of_study" },
+    });
+    const match = within(condition).getByLabelText("Text match");
+    expect(match).toHaveValue("all_words");
+    expect(optionLabels(match)).toEqual(["All words"]);
+    expect(
+      optionLabels(within(condition).getByLabelText("Rule behavior")),
+    ).toEqual(["Include"]);
+    expect(condition).toHaveTextContent(
+      "Field of study always includes every word you enter.",
+    );
+    fireEvent.change(within(condition).getByLabelText("Value"), {
+      target: { value: "computer science" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Prefer a computer science background" },
+    });
+
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeEnabled();
+    expect(hiddenValue(save.closest("form")!, "editSnapshot")).toContain(
+      '"field":"education_field_of_study"',
+    );
+  });
+
+  it("limits Filters V3 top-level hard numbers to person-scope fields", () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    renderReview(filtersV3Workspace());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit hard exclusions" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Edit hard exclusions",
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add hard exclusion" }),
+    );
+    const kind = within(dialog).getAllByLabelText("Condition type").at(-1)!;
+    expect(
+      within(kind)
+        .getAllByRole("option")
+        .map((option) => option.getAttribute("value")),
+    ).toEqual([
+      "text",
+      "set",
+      "integer_bound",
+      "recency_months",
+      "radius",
+      "boolean",
+    ]);
+    fireEvent.change(kind, { target: { value: "integer_bound" } });
+    const condition = kind.closest(".grid") as HTMLElement;
+    expect(
+      optionLabels(within(condition).getByLabelText("Profile field")),
+    ).toEqual(["Years of experience"]);
+    const years = within(condition).getByLabelText("Years");
+    expect(years).toHaveAttribute("min", "0");
+    expect(years).toHaveAttribute("max", "60");
   });
 
   it("counts reason length by Unicode code points without truncating the draft", () => {

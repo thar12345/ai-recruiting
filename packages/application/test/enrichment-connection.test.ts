@@ -44,7 +44,7 @@ describe("M4 admission proof operand", () => {
     { schemaVersion: 2 },
     { observedAt: "2026-09-07T12:00:00Z" },
     { expiresAt: observedAt },
-    { expiresAt: "2026-09-07T12:15:00.001Z" },
+    { expiresAt: "2026-09-07T12:45:00.001Z" },
     { creditsRemaining: -1 },
     { creditsRemaining: Infinity },
     { creditsRemaining: Number.MAX_SAFE_INTEGER + 1 },

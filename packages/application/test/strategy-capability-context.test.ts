@@ -117,7 +117,36 @@ describe("Strategy Crust capability context", () => {
     ).toBe("unavailable");
   });
 
-  it("pins the exact V2 compiler target and independent evidence policy", async () => {
+  it("keeps contexts pinned to the V2 target parseable for in-flight jobs", () => {
+    const context = projectStrategyCrustCapabilityContextV1({
+      capturedAt,
+      observation: observation(),
+    })!;
+    const pinnedV2 = {
+      ...context,
+      target: {
+        apiVersion: "2025-11-01",
+        compilerContractId: "strategy-crustdata-compiler-v2",
+        filtersSchemaVersion: 2,
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+        preflightPolicyVersion: 2,
+      },
+    };
+    expect(parseStrategyCrustCapabilityContextV1(pinnedV2)?.target).toEqual(
+      pinnedV2.target,
+    );
+    expect(
+      parseStrategyCrustCapabilityContextV1({
+        ...pinnedV2,
+        target: {
+          ...pinnedV2.target,
+          compilerContractId: "strategy-crustdata-compiler-v3",
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("pins the exact V3 compiler target and independent evidence policy", async () => {
     const source = observation();
     Object.assign(source.endpoints.search, {
       fields: source.endpoints.search.fields.map((entry) =>
@@ -137,9 +166,9 @@ describe("Strategy Crust capability context", () => {
       search: { endpointAccess: "granted", status: "available" },
       target: {
         apiVersion: "2025-11-01",
-        compilerContractId: "strategy-crustdata-compiler-v2",
-        filtersSchemaVersion: 2,
-        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v2",
+        compilerContractId: "strategy-crustdata-compiler-v3",
+        filtersSchemaVersion: 3,
+        mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
         preflightPolicyVersion: 2,
       },
     });

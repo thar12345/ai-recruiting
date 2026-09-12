@@ -50,6 +50,32 @@ Actual billing must equal returned profile count × 30 milli-credits and remain 
 4. An operator-reviewed sparse professional cohort. Descriptions/summary/skills were not granted on the observed Search account. Ranking reasons must cite available evidence; the limited-evidence group stays visible and missing fields must not trigger automatic expansion. Evaluating actual profiles with OpenAI requires a separate reviewed data/spend packet; this synthetic canary grants none.
 5. The target Inngest environment's actual allowance for the checked 34-function registry, including derived failure handlers, plus its deployment/registration acceptance. Local registry tests do not prove hosted plan capacity.
 
+## A5-17 evidence-scope follow-ups
+
+A5-17 activated nothing. Scorer prompt `a5080000-0000-4000-8000-000000000003` and cost policy `openai-gpt-5.6-terra-2026-09-11-v3` (scoring policy 2, snapshot schema 2) are seeded inactive; until they are activated, new Runs keep the V1 projection and scoring policy 1. The Search preview above deliberately remains the reviewed V1 request and checksum.
+
+**Live verification, 2026-09-11 (user-approved, bounded).** The `--case projection_v2_*` Search canaries and `--case scorer_v3_*` scoring canaries ran with the workflows-selected credentials from clean commits, each behind the shared journal. Crustdata spend was 0.18 credits (balance 327.37 before the first paid call and 327.19 after the last, above the 200-credit reserve). Redacted reports are in [evidence/a5-17](evidence/a5-17/).
+
+- Search accepted the compiler's exact V2 request, including `metadata.updated_at`, `profile_ranking`, `basic_profile.normalized_title` and the recency-first sort. The golden-vector synthetic Strategy matched no profile; two broad reviewed title groups each returned three rows with zero quarantines and three valid snapshot-v2 records.
+- Every per-employment V2 fact was returned with the expected type (`seniority_level`, `function_category`, `years_at_company_raw`, `company_status`, `company_headcount_range`, `employment_type`, `is_default`, `company_headcount_latest`, `company_type`, employment `location` as an object); blank strings normalize to absent. `profile_ranking` was not returned on Search.
+- `basic_profile.normalized_title` is an object (`confident`, `department`, `matched_title`, `similarity`, `sub_department`), so the first normalizer recorded it as `unsupported`. It now reads `matched_title`; the second live run returned it present on all three rows.
+- The OpenAI scorer adapter accepted only evaluation input schema 1, so every policy-2 call would have been refused before dispatch; it now accepts exactly schema 1 or 2. The first `prompt_v3_*` attempts stay journaled with zero dispatch. The canary journal also refused case ids containing digits; that is fixed.
+- Prompt v3 on the synthetic senior engineer passed policy v2: prose criteria stayed `unknown`, location, seniority and tenure were cited, score 100, Tier 1, coverage 0.6364. On the thin profile it passed policy v2 with prose `unknown`, but returned the NYC criterion `unknown` rather than citing location. That criterion includes a willingness-to-relocate clause, which is prose; the classifier currently files "relocate" under location.
+
+Remaining before and after activating the v3 pair:
+
+1. Decide whether a relocation clause should classify as prose (a new classifier version on both sides) before String AI acceptance relies on location resolution.
+2. Activate through the reviewed prompt lifecycle: retire policy `openai-gpt-5.6-terra-2026-09-10-v2` and prompt `a5080000-0000-4000-8000-000000000002`, activate the v3 pair in the same transaction, and verify `private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v3',2,1,…)`. Search admission proof still covers only the V1 base projection.
+3. Run the plan's Phase 1 String AI acceptance only after A5-16 and A5-17 are both merged, sequentially and with its own authorization: regenerate the Strategy, re-request a 100-row Run and record the Run ID, Tier 1/2 count and median coverage in the plan's acceptance log. Expected: Tier 1/2 above zero, median coverage of at least 0.35, founders penalised and location resolved.
+
+## A5-18 classifier v2 (resolves A5-17 follow-up 1)
+
+Migration `20260911170000` answers item 1 above without filing the clause as prose, which would have made every such location criterion unresolvable. Classifier `strategy-criterion-evidence-v2` files a relocation or remote clause as a separate `relocation` evidence kind beside `location`, so the NYC criterion pins `["location","relocation"]` and stays resolvable on Search. A positive relocation criterion is matched when the location is inside the boundary and otherwise `unknown`, never `missed`; code and `private.sourcing_candidate_evaluation_v2_validation` refuse a `missed` finding. New Runs pin v2; earlier Runs keep v1.
+
+Scorer prompt `a5080000-0000-4000-8000-000000000004` (template `1acb6335e7f703f0a8bcb057b6765b79651aaa04265f719ad62fae8d7e242658`, v3 plus the relocation amendment, unchanged schema `182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7`) and cost policy `openai-gpt-5.6-terra-2026-09-11-v4` are seeded inactive. Activate the v4 pair instead of the v3 pair for Runs requested after this migration: under the v3 prompt the model can still return `missed` for an out-of-boundary relocation criterion, which settles as `invalid_evidence`.
+
+The `--case scorer_v4_nyc_engineer` and `--case scorer_v4_remote_engineer` scoring canaries rebuild prompt v4 from the migration and score the synthetic New York engineer (expected `matched` from location) and the same engineer at a synthetic Austin location (expected `unknown`). Preview checksums: `2c657ccb48d4868e46d87c4909863638cecd9816cface7eccbe37c68eeb4935d` and `d5ddd6fbf2a6e783dd24d831556549658ddda88831d76dfeeb868d1245d1ea9d`. **Executed 2026-09-12 (user-approved OpenAI verification)** from clean commit `77b1d8422f9ff55e397bdb82371e1ef87f5db5f7`: both cases passed policy v2 with structured fields cited and prose criteria `unknown`. The New York engineer's relocation criterion was `matched` from location (score 100.0000, Tier 1, coverage 0.6364); the Austin engineer's was `unknown` rather than `missed` (score 57.1429, Tier 2, coverage 0.3636). Usage was 3,721/712 and 3,717/768 input/output tokens (16 and 17 milli-USD, within the 176 milli-USD bound). Redacted reports: [scoring-v4-nyc-engineer.json](evidence/a5-18/scoring-v4-nyc-engineer.json) and [scoring-v4-remote-engineer.json](evidence/a5-18/scoring-v4-remote-engineer.json). No prompt or policy was activated.
+
 ## A5-16 retrieval boundary follow-ups (require approval)
 
 A5-16 (PRO-166) ships source and local synthetic evidence only: migrations `20260911120000` (inactive generation prompt v8 `a4000000-0000-4000-8000-00000000000d`, template `5f4c7dd800529921a01b2558709985cbd99578305923294d9c9dfa9c56cddfab`; inactive agent prompt v4 `a4000000-0000-4000-8000-00000000000e`, template `c0bf56949b7b675a893b39da16efbb231df12987a946c02f5eb18039b687bd66`; both keep the reviewed Filters V2 schema hashes) and `20260911120100` (recency-first sort validator, `app.strategy_pool_probes`, probe admission/settlement and the location-coverage read). No provider request, prompt activation, gate change or String AI regeneration occurred. Each item below needs its own task approval under this packet's rules:
@@ -59,31 +85,309 @@ A5-16 (PRO-166) ships source and local synthetic evidence only: migrations `2026
 3. **String AI Phase 1 acceptance.** Locally activate v8/v4 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-00000000000d a4000000-0000-4000-8000-00000000000e --confirm-reviewed-local`, regenerate the String AI Strategy, expect hard constraints with the New York boundary and management exclusions plus `current_title` routes, estimate its pool (expect low thousands), then request one 100-row Run. Record the Run id and outcome in the plan's acceptance log. Acceptance runs against String AI are sequential across tickets.
 4. **Hosted activation.** Release both migrations in order, keep the probe gate off until item 1 passes, and activate prompts only through the reviewed prompt lifecycle release mechanism.
 
-## A5-19 employer facts and company events follow-ups
+## A5-20 Filters V3 follow-ups (require approval)
 
-Nothing in A5-19 has contacted Crust or a layoffs feed. Before
-`A5_EMPLOYER_FACTS_ENABLED` is set anywhere:
+A5-20 (PRO-170) ships source and local synthetic evidence only. Migration `20260911160100` seeds four inactive prompts, each from its exact reviewed predecessor:
 
-1. Run a bounded Company Search canary (`crustdata_company_id in` with at most
-   five synthetic-safe public company IDs, `limit` equal to the ID count) and
-   record which of `crustdata_company_id`, `basic_info.name`,
-   `headcount.total`, `headcount.growth_percent`, `funding.last_round_type`,
-   `funding.last_fundraise_date` and `revenue.acquisition_status` return, their
-   value formats (percent versus fraction, date shape), the response envelope
-   key, and the billed credits per returned company. Update
-   `packages/integrations/src/crust/company-facts.ts` and its tests before
-   enablement if any path differs.
-2. Run one Company Enrich canary for a single public company and confirm the
-   request body (`crustdata_company_ids`), the top-level array response, the
-   `funding.rounds`, `job_openings` and `news` paths, that employee reviews and
-   news bodies are not returned for the requested fields, and the 2-credit
-   charge.
-3. Confirm the workflows-selected account grants `/company/search` and
-   `/company/enrich` and their rate limits (30 and 15 rpm). Runtime admission
-   currently reuses the Search account proof and cannot observe these grants.
+| Prompt             | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v9      | `a4000000-0000-4000-8000-00000000000f` | `cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c` | `31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e` |
+| Agent v5           | `a4000000-0000-4000-8000-000000000010` | `da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b` | `3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab` |
+| Expansion v3       | `a5120000-0000-4000-8000-000000000003` | `e091db0a2f5150d9d39788c07fda668fc30425bacc1ba9abf3abc75c12d16e38` | `d93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582` |
+| Feedback review v3 | `a5130000-0000-4000-8000-000000000003` | `cf2b7ef9d6ca687674441ba3aaa1409400a7f600c3151b04567c06242e3aeaff` | `666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9` |
+
+**OpenAI generation canary (2026-09-11, synthetic NYC senior IC, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-generation-v9-canary.ts --execute` rebuilds the pinned v9 bytes and V3 schema, runs `createOpenAIStrategyGenerator` inside `runStrategyGeneration` with an in-memory store, and writes closed-token evidence to [`evidence/a5-20/strategy-generation-prompt-canary-run-*.json`](evidence/a5-20/); v8 runs beside it only as a non-gating reference because it is merged. Runs 1–16 exposed the Criteria/hard-constraint partition, the 20-entry `hardConstraints` limit, the 40-leaf document limit, the two-leaf `same_employment` minimum and uncorrelated current-job leaves; each is now covered by the v9 amendment pinned above. Runs 17, 18 and 19 of the final v9 passed schema, grounding and semantic checks consecutively (person-location boundary on every route, `current_title` anchor, founder, executive and management hard exclusions) with 10,273–10,275 input and 4,965–6,236 output tokens. v8 failed validation in those same runs; its reliability is a merged-prompt follow-up outside A5-20.
+
+Generation and agent schema hashes use the `output_schema_json::text` rendering; expansion and feedback-review hashes use `private.strategy_sha256(private.strategy_canonical_json(...))`, which the purpose cost policy now accepts beside the V2 hashes. No prompt activation or gate change occurred.
+
+**Live Crust verification (2026-09-11, `node --conditions=react-server --import tsx scripts/providers/a5-filters-v3-canary.ts`).** Three bounded, journaled packets ran against the workflows-selected account under the epic's live-verification authorization, spending 0.57 reported credits in total; the balance was read before the first billed request and after the last, and every request is in the shared spend log. Evidence is limited to closed tokens, counts, supported filter-field names and provider validation prose: [account shapes](evidence/a5-20/filters-v3-account-shapes.json), [vocabulary follow-up](evidence/a5-20/filters-v3-vocabulary-follow-up.json) and [mapping recheck](evidence/a5-20/filters-v3-mapping-recheck.json).
+
+| Question                                                         | Account evidence                                                                                                                                                                                                                                                                                                                   | Change made                                                                   |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Seniority vocabulary                                             | Autocomplete returned CXO, Director, Entry Level, Entry Level Manager, Experienced Manager, In Training, Owner / Partner, Senior, Strategic and Vice President; a bare `Manager` query returned only the two manager levels and `seniority_level = "Manager"` matched nobody                                                       | Removed `Manager` from the V3 vocabulary, SQL validator, prompts and schemas  |
+| Function vocabulary                                              | Twelve labels observed: Arts and Design, Consulting, Customer Success and Support, Engineering, Finance, Human Resources, Legal, Marketing, Operations, Product Management, Research, Sales; exact queries for the other fifteen published categories returned no suggestion and `function_category = "Accounting"` matched nobody | Restricted the V3 function vocabulary to the twelve observed labels           |
+| Company status and open to work                                  | `active`, `deleted` and `CAREER_INTEREST` observed                                                                                                                                                                                                                                                                                 | None                                                                          |
+| `metadata.updated_at =>` ISO date                                | Accepted; returned values are ISO date-times                                                                                                                                                                                                                                                                                       | None                                                                          |
+| Past-role end recency                                            | `experience.employment_details.past.end_date` refused as an unsupported filter field; `experience.employment_details.end_date =>` accepted                                                                                                                                                                                         | `past_role_ended_within` compiles to `experience.employment_details.end_date` |
+| Other V3 leaves                                                  | `is_null` current title, `open_to_cards in ["CAREER_INTEREST"]`, `recently_changed_jobs = true`, seniority/function/status `=`, headcount/tenure/years `=>` and field of study `(.)` each accepted with `explain: true, limit: 1`                                                                                                  | None                                                                          |
+| `explain: true` cost                                             | Returns one row and bills 0.03 credits, like `limit: 1`; an empty result billed zero                                                                                                                                                                                                                                               | Documented; it is not a free preview                                          |
+| A5-16 sort `[metadata.updated_at desc, crustdata_person_id asc]` | Accepted; a three-row sample came back non-increasing by `updated_at`                                                                                                                                                                                                                                                              | None                                                                          |
+| Pool-probe adapter                                               | The closed `limit: 1` request returned bounded totals for the compiled NYC senior IC and full V3 coverage vectors at 0.03 credits each                                                                                                                                                                                             | The probe wire schema accepts V3 filters                                      |
+
+Each remaining item needs its own task approval under this packet's rules:
+
+1. **Filters V3 account canary.** Done; see the verification above. The credential-free `pnpm exec tsx scripts/providers/a5-crustdata-probe.ts --strategy-filters-v3-canary-plan` preview remains the operator plan for rechecking vocabulary after a provider taxonomy change.
+2. **String AI Filters V3 acceptance.** After item 1 passes, locally activate v9/v5 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-00000000000f a4000000-0000-4000-8000-000000000010 --confirm-reviewed-local`, run the compatibility review for the existing V2 Strategy, regenerate the String AI Strategy, estimate its pool and request one 100-row Run. Record the Run id and outcome in the plan's acceptance log. Acceptance runs against String AI are sequential across tickets.
+3. **Expansion and feedback-review activation.** Activate expansion v3 and feedback review v3 only through the reviewed prompt lifecycle release mechanism, after confirming the purpose cost policy returns the V3 schema hash for each.
+4. **Hosted activation.** Release `20260911160000` and `20260911160100` in order and keep every A4/A5 gate unchanged until items 1 to 3 pass.
+
+## A5-22 named retrieval routes (require approval)
+
+A5-22 (PRO-172) adds named routes inside Filters V3, per-route Run execution, generation refinement against route pool counts and route-aware prompts. Migrations `20260912120000` to `20260912120300` ship source and local synthetic evidence only.
+
+**Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-routes-canary.ts`).** Three bounded, journaled packets spent 0.48 reported credits (balance 326.65 before the first billed request, 326.17 after the last); every request is in the shared spend log. Evidence holds closed tokens, counts, ordering flags and provider validation prose only: [account shapes](evidence/a5-22/routes-account-shapes.json), [sort-field inventory](evidence/a5-22/routes-sort-field-inventory.json) and [sort recheck](evidence/a5-22/routes-sort-recheck.json).
+
+| Question                                 | Account evidence                                                                                                                                                  | Change made                                                                                                               |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Route pool probe                         | The closed `limit: 1` probe returned bounded totals for three route filters of one Strategy at 0.03 credits each                                                  | None                                                                                                                      |
+| `recently_changed_jobs desc` order       | Accepted; a three-row sample returned                                                                                                                             | None                                                                                                                      |
+| Current-employment start date and tenure | `experience.employment_details.current.start_date` and `.current.years_at_company_raw` refused as unsupported sort fields (free 400 listing the supported fields) | Role-started and company-tenure orders use `experience.employment_details.start_date` and `.years_at_company_raw` instead |
+| Employment start date and tenure orders  | Both accepted; descending start date orders by each profile's latest employment start across every employment, and descending tenure orders by years at company   | Recorded: the role-started order is "most recent employment start", not current role only                                 |
+
+**OpenAI generation canary (2026-09-12, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-generation-v10-canary.ts --execute` makes at most two `gpt-5.6-terra` calls: an initial generation and a regeneration from synthetic `poolEvidence`. It writes closed-token evidence to [`evidence/a5-22/strategy-generation-v10-canary-run-*.json`](evidence/a5-22/). Runs 1 to 5 exposed a hard-leaf partition failure and duplicate leaf ids across routes; the prompt now requires ids unique across the document and asks regeneration to keep route ids and intents without weakening a hard constraint. Runs 6, 7 and 8 of the final wording passed both cases consecutively at about 11.4k input and 4.8k to 6.3k output tokens per call. Every final-streak output used two routes and the `profile_updated` order, and run 8's regeneration changed the hard-constraint count, so sort diversity and hard-constraint preservation under regeneration remain unmeasured.
+
+| Prompt             | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| ------------------ | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v10     | `a4000000-0000-4000-8000-000000000011` | `db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c` | `32e30b6380424cef4a6c0bfec82156a11bd808804c621ab774cfb8312756baa0` |
+| Agent v6           | `a4000000-0000-4000-8000-000000000012` | `5b06f7237b7c55d7e2bc7adfdd1bd01b01a1906e8b9ea365fa7e775356fedc2b` | `6484c42f19c8bcd1c56cd0e8db934ae63e28bc62edc8f66f575ed333436db1ce` |
+| Expansion v4       | `a5120000-0000-4000-8000-000000000004` | `5e6c6a1f36ee427f9cd3d33820a69a89dc6149eb29c41cceb540d800f8110994` | `60dc7364cd43d53e7a69f664ce1375a7ef289ad7efc6946f4ed49c2afed5f0f5` |
+| Feedback review v4 | `a5130000-0000-4000-8000-000000000004` | `54b87e0b25cd01afc1cd3c2c5412ce5e364020c4373fc9d404a04c100d69de20` | `fefecd96d74a3f1ed112bb36fec08320059614267a576f7a1d022700852a53d8` |
+
+Each remaining item needs its own task approval:
+
+1. **String AI routes acceptance.** Locally activate generation v10 and agent v6 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000011 a4000000-0000-4000-8000-000000000012 --confirm-reviewed-local`, regenerate the String AI Strategy with the pool-probe gate on, confirm each route's estimate, request one 100-row Run and record per-route returned, ingested and cross-route duplicate counts in the plan's acceptance log.
+2. **Expansion and feedback-review activation.** Activate expansion v4 and feedback review v4 only through the reviewed prompt lifecycle release mechanism.
+3. **Hosted activation.** Release `20260912120000` to `20260912120300` in order; the web runtime requires `20260912120100` and the worker `20260912120300`. Keep every A4/A5 gate unchanged until items 1 and 2 pass.
+
+## A5-23 ranked routes (require approval)
+
+A5-23 (PRO-173) lets a Filters V3 route rank its exact filter pool by relevance to a grounded query instead of sorting it, keeps the provider's `fit` tier as retrieval context and adds ranked-route generation and agent prompts. Migrations `20260912140000` to `20260912140200` ship source and local synthetic evidence only; `A5_RANKED_ROUTE_ENABLED` stays unset.
+
+**Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-search-canary.ts --ranked`).** Two bounded, journaled packets spent 0.21 reported credits (balance 318.02 before the first request, 317.81 after the last); every request is in the shared spend log. Evidence holds closed tokens, counts and provider validation prose only: [first shape packet](evidence/a5-23/ranked-route-shape.json) and [aliased projection packet](evidence/a5-23/ranked-route-shape-aliased.json).
+
+| Question                         | Account evidence                                                                                                                                            | Change made                                                     |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Endpoint and tier field          | `/person/search` enabled at 30 rpm and lists `fit` as an enabled ranked field                                                                               | Ranked requests share the existing Search permits               |
+| Field spellings in semantic mode | The canary's `professional_network.profile_picture_permalink` spelling was refused (free 400); the adapter's `basic_profile.*` wire spellings were accepted | None: the adapter already sends the accepted spellings          |
+| Hybrid Search in exact mode      | Accepted; `total_count` 14,070 with relation `eq`, the same total as a filter-only request for that route filter                                            | A ranked route pins the same route pool probe as a filtered one |
+| Tier field                       | `fit` returned (`strong` on the top three rows) only when requested                                                                                         | The ranked projection adds `fit`, retained as `retrieval_fit`   |
+| Exclusions                       | `post_processing` exclusions accepted beside the query                                                                                                      | None: exclusions are spliced as for filtered routes             |
+| Sorts                            | Refused beside semantic Search (free 400)                                                                                                                   | A ranked request carries no sorts                               |
+| Billing                          | 30 milli-credits per returned row                                                                                                                           | None                                                            |
+
+The 100-result relevance window is the provider's documented bound; no request above three rows was made, so the cap is enforced in source rather than observed.
+
+**OpenAI generation canary (2026-09-12, synthetic, no persistence).** `node --conditions=react-server --import tsx scripts/local/strategy-generation-v11-canary.ts --execute` makes at most two `gpt-5.6-terra` calls on a synthetic NYC senior-IC Brain that permits relocation: an initial generation and a regeneration from synthetic `poolEvidence` that carries the measured hard constraints. It writes closed-token evidence to [`evidence/a5-23/strategy-generation-v11-canary-run-*.json`](evidence/a5-23/). Runs 1 to 4 used earlier drafts and failed: regeneration changed the hard constraints or dropped the ranked route, the relocation route was missing and a hard leaf was left unlinked. The pool evidence now carries the exact hard constraints and each route's kind, and the prompt requires both unchanged, a relocation route whose intent names relocation and explicit linking. Runs 5, 6 and 7 of the final template passed both cases consecutively at about 12.6k to 13.0k input and 5.2k to 8.4k output tokens per call. Every final-streak output had one ranked route, a relocation route, complete founder, executive and management exclusion families, nine hard constraints kept byte-for-byte across regeneration, every hard leaf linked, and filtered routes with distinct orders.
+
+| Prompt         | Id                                     | Template sha256                                                    | Schema hash                                                        |
+| -------------- | -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| Generation v11 | `a4000000-0000-4000-8000-000000000013` | `ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8` | `46d2f6dc41851cbe2bbcff773253e9c90602a7302bac75fdfc1371fcadf1bf95` |
+| Agent v7       | `a4000000-0000-4000-8000-000000000014` | `4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54` | `68d29dd32ce3b00e8b5884058aa76bb37c593950e4bbcc0fcfe47edb7e6bee6f` |
+
+Expansion v4 and feedback review v4 cannot express a ranked route, so a Strategy expansion or feedback proposal over a ranked base must not be confirmed until those prompts gain ranked-route schemas.
+
+Each remaining item needs its own task approval:
+
+1. **String AI ranked-route acceptance.** Locally activate generation v11 and agent v7 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000013 a4000000-0000-4000-8000-000000000014 --confirm-reviewed-local`, set `A5_RANKED_ROUTE_ENABLED=1` in the local workflows process only, regenerate the String AI Strategy, request one 100-row Run and record per-route returned counts and fit tiers in the plan's acceptance log.
+2. **Hosted activation.** Release `20260912140000` to `20260912140200` in order; the web runtime requires `20260912140100` and the worker `20260912140200`. Keep `A5_RANKED_ROUTE_ENABLED` unset until item 1 passes.
+
+## A5-19 employer facts and company events
+
+### Live shape verification (2026-09-11, PRO-175)
+
+`scripts/providers/a5-company-canary.ts` previews by default. `--execute`
+requires the clean committed source SHA and the previewed request checksum,
+journals Identify, Search and Enrich attempts under
+`<git-common-dir>/provena-a5-canaries/`, runs a free account preflight that
+requires the exact company endpoint grant and a balance above the 200-credit
+acceptance reserve, and drives Search and Enrich through the production adapter
+and `executeEmployerFactsCall` against an in-memory store. Raw bodies stay in
+memory; the redacted result is [live shapes](evidence/a5-19/live-shapes.json).
+Paid spend was 4.09 credits: one Company Search returning three companies (0.09)
+and two Company Enrich calls (2 each), each reconciled from `x-credits-used`.
+The account inventory, credits and Company Identify reads were free.
+
+Proven on the workflows-selected account:
+
+1. `/company/search` (30 rpm, 0.03 per result), `/company/enrich` (15 rpm, 2
+   base; `social_posts` +5 and `technographics` +2 are premium and never
+   requested) and `/company/identify` (30 rpm, free) are granted.
+   `token_limit_rpm` is unreported. `/company/professional_network/search/live`
+   is not granted, so company grants are per endpoint and independent of person
+   Search.
+2. Company Search accepts `crustdata_company_id in [...]` with the adapter's
+   dot-path `fields` and `limit` equal to the ID count, answering `companies[]`,
+   `next_cursor` (a string even when every ID returned; never followed) and
+   `total_count`. Headcount growth `1m`/`3m`/`6m`/`12m` are percentages,
+   `funding.last_round_type` is a snake token, and a company that was not
+   acquired returns an empty acquisition status, which stays unobserved.
+3. The inventory names Search response grants under `companies.` while listing
+   the unprefixed request paths as disabled; all ten response fields the
+   adapter reads are enabled.
+4. Company Enrich takes section groups, not dot paths, and answers
+   `[{matched_on, match_type, matches: [{confidence_score, company_data}]}]`.
+   Funding rounds are `funding.milestones[]` (`round_type`, `funding_date`,
+   `date`, `amount_usd`, `is_fund`), not `funding.funding_rounds`; hiring is
+   `hiring.openings_count` and `hiring.openings_growth_percent.{mom,qoq,yoy}`
+   with no six-month window; news items carry `article_title`,
+   `article_publish_date` and `article_url`; acquisition status is `acquired`
+   or null. Enrich headcount `growth_percent.{mom,six_months,yoy}` matched the
+   provider's own weekly headcount series as percentages (`qoq` was zero).
+5. The requested groups also return investor names, a funding contact email and
+   phone, news URLs and publishers, and recent job titles. The adapter reads
+   none of them and keeps only the ten most recent headlines. Employee reviews,
+   people and social posts were neither requested nor returned. One Enrich body
+   was about 140 KB, mostly headcount breakdowns.
+
+Changed as a result: the Enrich request and projection, the openings growth
+conversion (`fractionToBasisPoints`), `app.employer_facts` openings columns
+`job_openings_growth_3m_bp` and `job_openings_growth_12m_bp` (revision
+`20260911161000`), and admission. `private.admit_employer_fact_call` now
+requires the tier's `employerFactsAdmissionV1` proof, which the shared
+capability probe records from the same free inventory only when that endpoint
+is granted at the fixed call spacing with every read field enabled. The person
+Search proof no longer admits a company call.
+
+### Remaining before `A5_EMPLOYER_FACTS_ENABLED` is set anywhere
+
+1. Openings growth units. The observed openings growth values are non-integer
+   magnitudes below 1 against integer openings counts of at most 100, which only
+   fractions can produce, but the in-memory series cross-check could not run:
+   the acquired company reported no hiring data and the verification budget
+   allowed two Enrich calls. Confirm the unit with one Enrich for a hiring
+   company before any signal (A5-18) reads `job_openings_growth_*_bp`.
+2. Release migration `20260911161000` together with the workflows build, then
+   confirm the scheduled probe records `employerFactsAdmissionV1` for both tiers
+   on the target account before enabling. Without it every company call is
+   refused as `capability_unavailable`.
+3. During the first gated Run, confirm a fifteen-ID Search chunk bills exactly
+   returned × 30 milli-credits and that no Enrich body exceeds the 4 MiB bound.
 4. For the feed, choose an attributed layoffs.fyi CSV export address, confirm
    its content type, size under 2 MiB and header names, then set
    `A5_COMPANY_EVENTS_FEED_ENABLED` and `A5_COMPANY_EVENTS_FEED_URL` together.
+   No feed has been called.
+
+## A5-18 signal probe follow-ups
+
+Migration `20260911171000` and `createCrustSignalProbe` add the open-to-work and
+recently-changed-jobs retrieval probes behind workflows-only
+`A5_SIGNAL_PROBE_ENABLED=1` plus the Crust key; the gate is off everywhere. A
+probe is one Search with `crustdata_person_id in [...]` (at most 100 accepted
+identities) beside `recently_changed_jobs = true` or
+`professional_network.open_to_cards in ["CAREER_INTEREST"]`,
+`fields: ["crustdata_person_id"]`, reserved at 30 milli-credits per identity.
+A5-20's canary proved both flag conditions are accepted as filters; it did not
+prove them beside an identity `in` list.
+
+The bounded `signal_probe_in_filter` canary seeds at most five identities from
+a five-row current-title Search (V1 projection, identities kept in memory
+only), then runs one production-adapter probe per flag with those identities.
+It reports only closed outcomes, counts, whether every returned identity was
+requested, response field names and billed milli-credits against 30 per
+match; maximum 450 milli-credits with a 200-credit balance reserve. Preview:
+
+```sh
+node --conditions=react-server --import tsx scripts/providers/a5-signal-probe-canary.ts --preview
+```
+
+Preview request checksum:
+`e084aa6ab6748c0368848b88ac0ea29dfce12e71e8c48545061876718f4a044b`. Execution
+needs a clean committed source SHA and
+`--execute --source-sha <sha> --request-checksum <checksum> --live-verification-authorized`.
+
+**Executed 2026-09-12 (user-approved, bounded; 0.45 Crustdata credits, balance
+327.10 before the first paid call and 326.65 after the last).**
+
+- `signal_probe_in_filter` (commit `77b1d8422f9ff55e397bdb82371e1ef87f5db5f7`):
+  the five-row seed returned four identities (one quarantined row) for 150
+  milli-credits; both probes with `crustdata_person_id in [4 ids]` beside each
+  flag were accepted, matched none and billed zero. Report:
+  [signal-probe-in-filter.json](evidence/a5-18/signal-probe-in-filter.json).
+- `signal_probe_matching` (commit `4989193acf6042aa90b86a4b6a32c79b72baa414`,
+  checksum `df43e98704f9f0b9f0dfe42e2b57349c6ed7c31a3100d30566fb524c1deeccfd`)
+  seeds five identities that already satisfy `recently_changed_jobs` through a
+  fixed raw body. The recently-changed probe returned all five, each profile
+  carried only `crustdata_person_id`, and billing was exactly 150 milli-credits
+  (30 per match); the open-to-work probe matched none and billed zero. Report:
+  [signal-probe-matching.json](evidence/a5-18/signal-probe-matching.json).
+
+Before `A5_SIGNAL_PROBE_ENABLED` is set anywhere:
+
+1. Done: both flag conditions are accepted beside an identity `in` list of up
+   to five, return identity-only profiles and bill 30 milli-credits per match
+   with zero for no match.
+2. Prove the `in` operator with a realistic chunk (up to 100 identities)
+   without exceeding the ticket budget; the checked chunk size of 100 is
+   unproven beyond five identities.
+3. Confirm the probe does not share hidden per-request minimum charges with a
+   zero-match response.
+
+## A5-18 receptivity signals follow-ups
+
+Migration `20260911172000` seeds signal policy `candidate-signals-2026-09-11-v1`
+(checksum `1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b`)
+active, because signals are deterministic and call no provider; there is no
+signal gate. Signals read employer facts only when `A5_EMPLOYER_FACTS_ENABLED`
+selected them for the Run and read retrieval flags only when
+`A5_SIGNAL_PROBE_ENABLED` did; otherwise those flags stay `unknown` and coverage
+falls accordingly. Evaluations are immutable per result and policy, so a Run
+executed before a gate is enabled keeps its signals; changing weights,
+thresholds or inputs needs a reviewed successor policy row.
+
+1. Run the plan's Phase 2 String AI acceptance only after this ticket merges,
+   sequentially and with its own authorization. Activate the scorer v4 pair
+   (not v3) before requesting the Run, because new Runs pin classifier v2.
+   Expect every eligible result to carry signals and a quadrant, chips and the
+   Run summary to render, the Quadrant sort to place strong-fit likely movers
+   first, and between-jobs or recently-left results to be detected from dates.
+   Record the Run ID in the plan's acceptance log.
+2. Enable employer facts and the signal probe only after their own canaries
+   above pass; a Run executed with either gate off never gains those signals.
+
+## A5-21 Person Enrich and GitHub follow-ups
+
+### Live shape verification (2026-09-12, PRO-171)
+
+Bounded, user-approved canaries through `scripts/providers/a5-person-enrich-canary.ts`
+used the workflows-selected key and spent 5.12 Crustdata credits (balance 326.14 to
+321.02), each call logged in the shared spend log. Redacted shape evidence is in
+`evidence/a5-21/person-enrich-account.json`, `person-enrich-profile.json` and
+`person-enrich-dev-platform.json`.
+
+- `/person/enrich` is enabled at 15 rpm with a 1-credit base; `dev_platform_profiles`
+  adds 1 credit, so a GitHub follow-up costs 2 and the policy's 2,000 milli-credit
+  reservation holds. Contact and social-post fields are premium and are never
+  requested.
+- The profile projection (`crustdata_person_id`, `basic_profile`, the profile URL,
+  `experience`, `education`, `skills`, `honors`, `profile_ranking`, `metadata`)
+  returned one `matched` entry with one confidence-1 match per call. Summary, role
+  descriptions and skills came back; honors were empty; `profile_ranking` and
+  `metadata` were not returned; `certifications` is disabled on this account and
+  is stored as `not_entitled`. No contact key appeared, and all three responses
+  normalized to valid profile-enrich snapshots whose identity matched the request.
+- Dotted `dev_platform_profiles` sub-fields are honoured. The inventory also lists
+  identifying GitHub sub-fields (email, name, bio, URLs, handles, organisation
+  logins, repository names); none are requested, and repository descriptions are
+  redacted before storage. The provider always adds `basic_profile` and
+  `social_handles`, which the normalizers never copy.
+
+Synthetic OpenAI canaries passed scorer prompt v5 (template sha256
+`004f0e089f0d8ff89e1f0aed2d0f9c90f2c3dc595cff99b0adbb5b648b675685`) under policy v2
+on an enriched engineer (prose criteria matched from summary, description and
+skills), a thin profile with GitHub evidence (a hands-on criterion matched from
+`basic_profile.dev_platform`) and a thin profile without it (unknown, nothing missed).
+Evidence: `evidence/a5-21/scorer-v5-*.json`.
+
+### Remaining before `A5_PERSON_ENRICH_ENABLED` or `A5_GITHUB_ENRICH_ENABLED` is set anywhere
+
+1. Operator review of the v5 canary outcomes, including the thin-with-GitHub case
+   that also matched a distributed-systems criterion from repository topics; then
+   activate scorer prompt v5 with cost policy v5 (not v4) for Runs pinned by
+   classifier v2.
+2. Observe `not_found`, `redacted`, several matches and confidence below 1 on the
+   account. The adapter treats several or uncertain matches as terminal
+   `provider_identity_ambiguous`.
+3. Establish whether a GitHub call bills when no GitHub profile exists; the
+   reservation assumes 2,000 milli-credits either way.
+4. Confirm the shared capability probe records `sourcingProfileAdmissionV1` for the
+   target account; Person Enrich admission requires it.
+5. Run one gated local two-stage acceptance (orchestrator-owned) and check top-60
+   enrichment, Stage-2 median coverage of at least 0.7, prose criteria resolving and a
+   total Run cost of at most 100 credits.
+
+Rollback: unset both gates. Pending enrichment then ends `skipped_disabled` without a
+provider call and the Run completes; stored snapshots, evaluations and the accepted
+pointer remain.
 
 ## Activation order and rollback
 

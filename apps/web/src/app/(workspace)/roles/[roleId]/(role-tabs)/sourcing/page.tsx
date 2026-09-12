@@ -16,6 +16,7 @@ import { SourcingRunHistorySlot } from "@/features/roles/sourcing-results/sourci
 import {
   parseExplicitRunId,
   parseSourcingResultsPage,
+  parseSourcingResultsSort,
 } from "@/features/roles/sourcing-results/sourcing-results-view";
 import { SourcingBoundary } from "@/features/roles/strategy/sourcing-boundaries";
 import { StrategyAgentPanelSkeleton } from "@/features/roles/strategy/strategy-agent-panel";
@@ -32,6 +33,7 @@ export default async function RoleSourcingPage(
   const searchParams = await props.searchParams;
   const runSelection = parseExplicitRunId(searchParams.runId);
   const resultsPage = parseSourcingResultsPage(searchParams.resultsPage);
+  const resultsSort = parseSourcingResultsSort(searchParams.resultsSort);
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 p-4 md:p-6">
@@ -84,6 +86,7 @@ export default async function RoleSourcingPage(
               explicit: runSelection.explicit,
               page: resultsPage,
               runId: runSelection.runId,
+              sort: resultsSort,
             }}
           />
         </Suspense>

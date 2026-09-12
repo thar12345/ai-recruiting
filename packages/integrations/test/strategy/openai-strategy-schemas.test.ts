@@ -1,17 +1,60 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { canonicalStrategyJson } from "@provena/domain";
+import {
+  canonicalStrategyJson,
+  strategyBooleanFieldsV3,
+  strategyCompanyStatusVocabularyV3,
+  strategyEnumSetFieldsV3,
+  strategyFunctionVocabularyV3,
+  strategyIntegerBoundFieldsV3,
+  strategyRecencyFieldsV3,
+  strategyRouteSortsV3,
+  strategySeniorityVocabularyV3,
+} from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
 import {
+  reviewedStrategyAfterStateSchema,
   strategyExpansionOpenAIJsonSchema,
+  strategyExpansionOpenAIJsonSchemaV3,
+  strategyExpansionOpenAIJsonSchemaV3Routes,
   strategyFeedbackReviewOpenAIJsonSchema,
+  strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV1,
   strategyAgentOpenAIJsonSchemaV2,
+  strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3Routes,
   strategyGenerationOpenAIJsonSchema,
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
+  strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3Routes,
+  withoutNullStrategyRoutes,
+  withoutNullStrategyRoutesAt,
 } from "../../src/strategy/openai-strategy-schemas.js";
+
+type SchemaDefinitions = Record<string, Record<string, unknown>>;
+
+function definitionsOf(schema: Record<string, unknown>): SchemaDefinitions {
+  return schema.$defs as SchemaDefinitions;
+}
+
+/** Remove only the Filters-version and leaf vocabulary that V3 may change. */
+function withoutFiltersVocabulary(schema: Record<string, unknown>) {
+  const definitions = { ...definitionsOf(schema) };
+  for (const name of [
+    "employment_leaf",
+    "filter_leaf",
+    "filters",
+    "filters_schema_version_v2",
+    "filters_schema_version_v3",
+  ]) {
+    delete definitions[name];
+  }
+  return { ...schema, $defs: definitions };
+}
 
 function visitJson(
   value: unknown,
@@ -108,15 +151,140 @@ function maximumObjectDepth(
   return visit(schema, new Set());
 }
 
+const reviewedSchemas = [
+  ["expansion", strategyExpansionOpenAIJsonSchema],
+  ["expansion V3", strategyExpansionOpenAIJsonSchemaV3],
+  ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
+  ["feedback review V3", strategyFeedbackReviewOpenAIJsonSchemaV3],
+  ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
+  ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
+  ["generation V3", strategyGenerationOpenAIJsonSchemaV3],
+  ["agent V1", strategyAgentOpenAIJsonSchemaV1],
+  ["agent V2", strategyAgentOpenAIJsonSchemaV2],
+  ["agent V3", strategyAgentOpenAIJsonSchemaV3],
+  ["expansion V3 routes", strategyExpansionOpenAIJsonSchemaV3Routes],
+  ["feedback review V3 routes", strategyFeedbackReviewOpenAIJsonSchemaV3Routes],
+  ["generation V3 routes", strategyGenerationOpenAIJsonSchemaV3Routes],
+  ["agent V3 routes", strategyAgentOpenAIJsonSchemaV3Routes],
+] as const;
+
+describe("route-aware Filters V3 schemas", () => {
+  it("add only a nullable route list and a route definition to each V3 schema", () => {
+    for (const [v3, routes] of [
+      [
+        strategyGenerationOpenAIJsonSchemaV3,
+        strategyGenerationOpenAIJsonSchemaV3Routes,
+      ],
+      [strategyAgentOpenAIJsonSchemaV3, strategyAgentOpenAIJsonSchemaV3Routes],
+      [
+        strategyExpansionOpenAIJsonSchemaV3,
+        strategyExpansionOpenAIJsonSchemaV3Routes,
+      ],
+      [
+        strategyFeedbackReviewOpenAIJsonSchemaV3,
+        strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+      ],
+    ] as const) {
+      const v3Definitions = definitionsOf(v3);
+      const routeDefinitions = definitionsOf(routes);
+      const {
+        filters: routeFilters,
+        route,
+        ...otherRouteDefinitions
+      } = routeDefinitions;
+      const { filters: v3Filters, ...otherV3Definitions } = v3Definitions;
+      expect(otherRouteDefinitions).toEqual(otherV3Definitions);
+      expect({ ...routes, $defs: {} }).toEqual({ ...v3, $defs: {} });
+      const routeProperties = routeFilters!.properties as Record<
+        string,
+        unknown
+      >;
+      const { routes: routeList, ...otherFilterProperties } = routeProperties;
+      expect(otherFilterProperties).toEqual(v3Filters!.properties);
+      expect(routeFilters!.required).toEqual([
+        "hardConstraints",
+        "root",
+        "routes",
+        "schemaVersion",
+      ]);
+      expect(routeList).toEqual({
+        anyOf: [
+          {
+            items: { $ref: "#/$defs/route" },
+            maxItems: 4,
+            minItems: 1,
+            type: "array",
+          },
+          { type: "null" },
+        ],
+      });
+      expect(route).toEqual({
+        additionalProperties: false,
+        properties: {
+          childId: { $ref: "#/$defs/key" },
+          intent: { type: "string" },
+          kind: { enum: ["filtered"], type: "string" },
+          share: { maximum: 100, minimum: 10, type: "integer" },
+          sort: { enum: [...strategyRouteSortsV3], type: "string" },
+        },
+        required: ["childId", "intent", "kind", "share", "sort"],
+        type: "object",
+      });
+      expect(maximumObjectDepth(routes, false)).toBeLessThanOrEqual(10);
+      expect(maximumObjectDepth(routes, true)).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("maps a null route list to an absent key without touching other values", () => {
+    const filters = { root: { id: "root" }, routes: null, schemaVersion: 3 };
+    expect(withoutNullStrategyRoutes(filters)).toEqual({
+      root: { id: "root" },
+      schemaVersion: 3,
+    });
+    const named = { ...filters, routes: [{ childId: "a" }] };
+    expect(withoutNullStrategyRoutes(named)).toBe(named);
+    expect(
+      withoutNullStrategyRoutesAt({ content: { filters } }, [
+        "content",
+        "filters",
+      ]),
+    ).toEqual({
+      content: { filters: { root: { id: "root" }, schemaVersion: 3 } },
+    });
+    const noProposal = { proposal: null };
+    expect(
+      withoutNullStrategyRoutesAt(noProposal, ["proposal", "filters"]),
+    ).toEqual(noProposal);
+  });
+
+  it("selects an after-state schema only from the pinned canonical hash", async () => {
+    const hash = (schema: unknown) =>
+      createHash("sha256").update(canonicalStrategyJson(schema)).digest("hex");
+    const schemas = {
+      v2: strategyExpansionOpenAIJsonSchema,
+      v3: strategyExpansionOpenAIJsonSchemaV3,
+      v3Routes: strategyExpansionOpenAIJsonSchemaV3Routes,
+    };
+    await expect(
+      reviewedStrategyAfterStateSchema(3, hash(schemas.v3Routes), schemas),
+    ).resolves.toBe(schemas.v3Routes);
+    await expect(
+      reviewedStrategyAfterStateSchema(3, hash(schemas.v3), schemas),
+    ).resolves.toBe(schemas.v3);
+    await expect(
+      reviewedStrategyAfterStateSchema(2, hash(schemas.v2), schemas),
+    ).resolves.toBe(schemas.v2);
+    await expect(
+      reviewedStrategyAfterStateSchema(2, hash(schemas.v3Routes), schemas),
+    ).resolves.toBeNull();
+    await expect(
+      reviewedStrategyAfterStateSchema(1, hash(schemas.v2), schemas),
+    ).resolves.toBeNull();
+  });
+});
+
 describe("reviewed OpenAI Strategy schemas", () => {
-  it.each([
-    ["expansion", strategyExpansionOpenAIJsonSchema],
-    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
-    ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
-    ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
-    ["agent V1", strategyAgentOpenAIJsonSchemaV1],
-    ["agent V2", strategyAgentOpenAIJsonSchemaV2],
-  ] as const)(
+  it.each(reviewedSchemas)(
     "keeps the %s schema strict, provider-supported, and recursively immutable",
     (_name, schema) => {
       expect(schema).toMatchObject({
@@ -145,6 +313,7 @@ describe("reviewed OpenAI Strategy schemas", () => {
   it.each([
     ["V1", strategyAgentOpenAIJsonSchemaV1],
     ["V2", strategyAgentOpenAIJsonSchemaV2],
+    ["V3", strategyAgentOpenAIJsonSchemaV3],
   ] as const)(
     "wraps the four agent %s outcomes below a required result property",
     (_name, schema) => {
@@ -188,10 +357,87 @@ describe("reviewed OpenAI Strategy schemas", () => {
     );
   });
 
+  it("changes only Filters vocabulary between the V2 and V3 schemas", () => {
+    for (const [v2, v3] of [
+      [
+        strategyGenerationOpenAIJsonSchemaV2,
+        strategyGenerationOpenAIJsonSchemaV3,
+      ],
+      [strategyAgentOpenAIJsonSchemaV2, strategyAgentOpenAIJsonSchemaV3],
+      [strategyExpansionOpenAIJsonSchema, strategyExpansionOpenAIJsonSchemaV3],
+      [
+        strategyFeedbackReviewOpenAIJsonSchema,
+        strategyFeedbackReviewOpenAIJsonSchemaV3,
+      ],
+    ] as const) {
+      expect(withoutFiltersVocabulary(v3)).toEqual(
+        withoutFiltersVocabulary(v2),
+      );
+      const v3Definitions = definitionsOf(v3);
+      expect(v3Definitions.filters_schema_version_v3).toEqual({
+        enum: [3],
+        type: "integer",
+      });
+      expect(v3Definitions).not.toHaveProperty("filters_schema_version_v2");
+      expect(v3Definitions.filters).toEqual({
+        ...definitionsOf(v2).filters,
+        properties: {
+          ...(definitionsOf(v2).filters!.properties as Record<string, unknown>),
+          schemaVersion: { $ref: "#/$defs/filters_schema_version_v3" },
+        },
+      });
+      const v2Leaves = JSON.stringify([
+        definitionsOf(v2).filter_leaf,
+        definitionsOf(v2).employment_leaf,
+      ]);
+      const v3Leaves = JSON.stringify([
+        v3Definitions.filter_leaf,
+        v3Definitions.employment_leaf,
+      ]);
+      for (const field of [
+        ...strategyEnumSetFieldsV3,
+        ...strategyIntegerBoundFieldsV3,
+        ...strategyRecencyFieldsV3,
+        ...strategyBooleanFieldsV3,
+        "education_field_of_study",
+      ]) {
+        expect(v3Leaves).toContain(`"${field}"`);
+      }
+      for (const kind of ["enum_set", "recency_months"]) {
+        expect(v3Leaves).toContain(`"${kind}"`);
+        expect(v2Leaves).not.toContain(`"${kind}"`);
+      }
+      for (const label of [
+        ...strategySeniorityVocabularyV3,
+        ...strategyFunctionVocabularyV3,
+        ...strategyCompanyStatusVocabularyV3,
+      ]) {
+        expect(v3Leaves).toContain(JSON.stringify(label));
+        expect(v2Leaves).not.toContain(JSON.stringify(label));
+      }
+    }
+  });
+
+  it("keeps V1 and V2 byte-identical to the schemas they already pinned", () => {
+    expect(strategyExpansionOpenAIJsonSchemaV3).not.toBe(
+      strategyExpansionOpenAIJsonSchema,
+    );
+    expect(JSON.stringify(strategyGenerationOpenAIJsonSchemaV2)).not.toContain(
+      "filters_schema_version_v3",
+    );
+    expect(JSON.stringify(strategyAgentOpenAIJsonSchemaV2)).not.toContain(
+      "filters_schema_version_v3",
+    );
+  });
+
   it("stays within the provider's ten-level schema depth limit", () => {
     for (const schema of [
       strategyExpansionOpenAIJsonSchema,
+      strategyExpansionOpenAIJsonSchemaV3,
       strategyFeedbackReviewOpenAIJsonSchema,
+      strategyFeedbackReviewOpenAIJsonSchemaV3,
+      strategyGenerationOpenAIJsonSchemaV3,
+      strategyAgentOpenAIJsonSchemaV3,
     ]) {
       expect(maximumObjectDepth(schema, false)).toBeLessThanOrEqual(10);
       expect(maximumObjectDepth(schema, true)).toBeLessThanOrEqual(10);
@@ -226,14 +472,7 @@ describe("reviewed OpenAI Strategy schemas", () => {
     ).toBeLessThanOrEqual(10);
   });
 
-  it.each([
-    ["expansion", strategyExpansionOpenAIJsonSchema],
-    ["feedback review", strategyFeedbackReviewOpenAIJsonSchema],
-    ["generation V1", strategyGenerationOpenAIJsonSchemaV1],
-    ["generation V2", strategyGenerationOpenAIJsonSchemaV2],
-    ["agent V1", strategyAgentOpenAIJsonSchemaV1],
-    ["agent V2", strategyAgentOpenAIJsonSchemaV2],
-  ] as const)(
+  it.each(reviewedSchemas)(
     "keeps the %s schema below the provider size limits",
     (_name, schema) => {
       const measured = providerSchemaSize(schema);

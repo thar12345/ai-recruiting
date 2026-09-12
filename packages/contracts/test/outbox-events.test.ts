@@ -47,6 +47,7 @@ describe("outbox event registry", () => {
       "provena/role-sending.mailbox.requested.v1",
       "provena/role-sending.setup.requested.v1",
       "provena/sending.reconcile.requested.v1",
+      "provena/sourcing-run.enrich.requested.v1",
       "provena/sourcing-run.execute.requested.v1",
       "provena/strategy-agent.respond.requested.v1",
       "provena/strategy-expansion.generate.requested.v1",
@@ -289,6 +290,7 @@ describe("outbox event registry", () => {
     });
     expect(a5SourcingOutboxEventNames).toEqual([
       "provena/candidate-import.execute.requested.v1",
+      "provena/sourcing-run.enrich.requested.v1",
       name,
       "provena/strategy-expansion.generate.requested.v1",
       "provena/strategy-feedback-review.generate.requested.v1",
@@ -441,6 +443,7 @@ describe("outbox event registry", () => {
     ]);
     expect(a5SourcingOutboxEventNames).toEqual([
       "provena/candidate-import.execute.requested.v1",
+      "provena/sourcing-run.enrich.requested.v1",
       "provena/sourcing-run.execute.requested.v1",
       "provena/strategy-expansion.generate.requested.v1",
       "provena/strategy-feedback-review.generate.requested.v1",

@@ -1,20 +1,49 @@
 import {
+  partialDateDayBounds,
+  partialDateMonthSpan,
+  wholeMonthsBetweenDays,
+  type CalendarDay,
+  type PartialCalendarDate,
+  type PartialDateMonthSpan,
+} from "./partial-date-months.ts";
+import {
+  isStrategyCriterionEvidenceKinds,
+  type StrategyCriterionEvidenceKind,
+} from "./strategy-criterion-evidence.ts";
+import {
   canonicalStrategyJson,
   type StrategyCriteriaV1,
   type StrategyCriterionMagnitudeV1,
 } from "./strategy.ts";
 
 export const sourcingEvaluationSchemaVersion = 1 as const;
+export const sourcingEvaluationInputSchemaVersionV2 = 2 as const;
 export const sourcingScoringPolicyVersion = 1 as const;
+export const sourcingScoringPolicyVersionV2 = 2 as const;
 export const sourcingThresholdsVersion = 1 as const;
 export const sourcingEvaluationInputMaximumUtf8Bytes = 64_000 as const;
 export const sourcingEvaluationInputTokenReservation = 64_000 as const;
 export const sourcingEvaluationOutputTokenMaximum = 4_000 as const;
 
+/** Policy v2 tier eligibility floors on rounded evidence coverage. */
+export const sourcingScoringCoverageFloorsV2 = Object.freeze({
+  tier1Minimum: "0.5000",
+  tier2Minimum: "0.3500",
+} as const);
+
+/** Derived from snapshot dates and the Run's frozen as-of date, never a clock. */
+export const sourcingDerivedTenureFieldIds = Object.freeze({
+  company: "basic_profile.derived_company_tenure_months",
+  currentRole: "basic_profile.derived_current_tenure_months",
+} as const);
+
 const fractionScale = BigInt(10_000);
 const scoreScale = BigInt(10_000);
 const zero = BigInt(0);
 const scoreMaximumScaled = BigInt(100) * scoreScale;
+const tier1CoverageFloorUnits = BigInt(5_000);
+const tier2CoverageFloorUnits = BigInt(3_500);
+const companyTenureGapMonthsMaximum = 3;
 const sourceFieldIdPattern =
   /^(?:basic_profile|employment\.(?:current|past)\.\d{1,3}|education\.\d{1,2})\.[a-z][a-z0-9_]*$/u;
 const criterionIdPattern = /^[a-z][a-z0-9_]{0,63}$/u;
@@ -40,26 +69,65 @@ export type SourcingEvaluationRubricCriterion = Readonly<{
   ordinal: number;
 }>;
 
-export type SourcingEvaluationInput = Readonly<{
+/** A criterion as scored on one evidence scope under policy v2. */
+export type SourcingEvaluationRubricCriterionV2 =
+  SourcingEvaluationRubricCriterion &
+    Readonly<{
+      evidenceKinds: readonly StrategyCriterionEvidenceKind[];
+      resolvableOnThisScope: boolean;
+    }>;
+
+export type SourcingCriterionEvidenceScope = Readonly<{
+  criterionId: string;
+  evidenceKinds: readonly StrategyCriterionEvidenceKind[];
+  resolvableOnThisScope: boolean;
+}>;
+
+export type SourcingEvaluationTruncation = Readonly<{
+  completeEnvelopeMaximumUtf8Bytes: typeof sourcingEvaluationInputMaximumUtf8Bytes;
+  inputUtf8ByteMaximum: number;
+  omittedCurrentEmploymentOrdinals: readonly number[];
+  omittedEducationOrdinals: readonly number[];
+  omittedPastEmploymentOrdinals: readonly number[];
+  reservedManifestUtf8Bytes: number;
+  reservedPromptUtf8Bytes: number;
+}>;
+
+export type SourcingEvaluationInputV1 = Readonly<{
   criteria: readonly SourcingEvaluationRubricCriterion[];
   professionalEvidence: readonly SourcingEvaluationEvidenceField[];
   schemaVersion: typeof sourcingEvaluationSchemaVersion;
-  truncation: Readonly<{
-    completeEnvelopeMaximumUtf8Bytes: typeof sourcingEvaluationInputMaximumUtf8Bytes;
-    inputUtf8ByteMaximum: number;
-    omittedCurrentEmploymentOrdinals: readonly number[];
-    omittedEducationOrdinals: readonly number[];
-    omittedPastEmploymentOrdinals: readonly number[];
-    reservedManifestUtf8Bytes: number;
-    reservedPromptUtf8Bytes: number;
-  }>;
+  truncation: SourcingEvaluationTruncation;
 }>;
 
-export type SourcingEvaluationInputMeasurement = Readonly<{
+/**
+ * How a ranked retrieval route ranked this profile. It describes the Search
+ * query, not the person: it is never professional evidence, no assessment can
+ * cite it, and it never decides a criterion outcome.
+ */
+export type SourcingEvaluationRetrievalContext = Readonly<{
+  fit: "possible" | "strong" | "weak" | null;
+}>;
+
+export type SourcingEvaluationInputV2 = Readonly<{
+  criteria: readonly SourcingEvaluationRubricCriterionV2[];
+  professionalEvidence: readonly SourcingEvaluationEvidenceField[];
+  /** Present only for a result retrieved by a ranked route. */
+  retrieval?: SourcingEvaluationRetrievalContext;
+  schemaVersion: typeof sourcingEvaluationInputSchemaVersionV2;
+  truncation: SourcingEvaluationTruncation;
+}>;
+
+export type SourcingEvaluationInput =
+  SourcingEvaluationInputV1 | SourcingEvaluationInputV2;
+
+export type SourcingEvaluationInputMeasurement<
+  T extends SourcingEvaluationInput = SourcingEvaluationInput,
+> = Readonly<{
   canonicalJson: string;
   canonicalUtf8ByteCount: number;
   completeEnvelopeUtf8ByteCount: number;
-  input: SourcingEvaluationInput;
+  input: T;
 }>;
 
 export type SourcingEvaluationEnvelopeOverhead = Readonly<{
@@ -104,21 +172,29 @@ export type AcceptedSourcingCriterionAssessment = Readonly<{
   severity: string;
 }>;
 
+type SourcingScoringCommonValue = Readonly<{
+  assessments: readonly AcceptedSourcingCriterionAssessment[];
+  evidenceCoverage: string;
+  limitedEvidence: boolean;
+  manualReviewRequired: boolean;
+  reason: string;
+  score: string;
+  thresholdsVersion: typeof sourcingThresholdsVersion;
+  tier: 1 | 2 | 3;
+}>;
+
+export type SourcingScoringAcceptedValue =
+  | (SourcingScoringCommonValue &
+      Readonly<{ scoringPolicyVersion: typeof sourcingScoringPolicyVersion }>)
+  | (SourcingScoringCommonValue &
+      Readonly<{
+        needsEnrichedEvidence: boolean;
+        scoringPolicyVersion: typeof sourcingScoringPolicyVersionV2;
+        unresolvableWeight: number;
+      }>);
+
 export type SourcingScoringResult =
-  | Readonly<{
-      ok: true;
-      value: Readonly<{
-        assessments: readonly AcceptedSourcingCriterionAssessment[];
-        evidenceCoverage: string;
-        limitedEvidence: boolean;
-        manualReviewRequired: boolean;
-        reason: string;
-        score: string;
-        scoringPolicyVersion: typeof sourcingScoringPolicyVersion;
-        thresholdsVersion: typeof sourcingThresholdsVersion;
-        tier: 1 | 2 | 3;
-      }>;
-    }>
+  | Readonly<{ ok: true; value: SourcingScoringAcceptedValue }>
   | Readonly<{
       error: Readonly<{
         code: SourcingScoringErrorCode;
@@ -136,10 +212,13 @@ export type SourcingScoringErrorCode =
   | "sourcing_scoring_input_invalid"
   | "sourcing_scoring_input_too_large"
   | "sourcing_scoring_reason_invalid"
-  | "sourcing_scoring_rubric_invalid";
+  | "sourcing_scoring_rubric_invalid"
+  | "sourcing_scoring_unresolvable_criterion_resolved";
 
-export type BuildSourcingEvaluationInputResult =
-  | Readonly<{ ok: true; value: SourcingEvaluationInputMeasurement }>
+export type BuildSourcingEvaluationInputResult<
+  T extends SourcingEvaluationInput = SourcingEvaluationInputV1,
+> =
+  | Readonly<{ ok: true; value: SourcingEvaluationInputMeasurement<T> }>
   | Readonly<{
       error: Readonly<{
         code:
@@ -163,6 +242,8 @@ export type SourcingSnapshotEvidenceValue = Readonly<{
 
 export type SourcingProfessionalSnapshotForEvaluation = Readonly<{
   certifications: SourcingSnapshotEvidenceValue;
+  /** Profile-enrich snapshots only; absent everywhere else. */
+  devPlatform?: SourcingSnapshotEvidenceValue | undefined;
   currentEmployment: readonly Readonly<
     Record<string, unknown> & { ordinal: number; scope: "current" }
   >[];
@@ -170,11 +251,14 @@ export type SourcingProfessionalSnapshotForEvaluation = Readonly<{
   headline: SourcingSnapshotEvidenceValue;
   honors: SourcingSnapshotEvidenceValue;
   location: Readonly<Record<string, unknown>>;
+  normalizedTitle?: SourcingSnapshotEvidenceValue;
   pastEmployment: readonly Readonly<
     Record<string, unknown> & { ordinal: number; scope: "past" }
   >[];
+  profileRanking?: SourcingSnapshotEvidenceValue;
   profileSummary: SourcingSnapshotEvidenceValue;
-  schemaVersion: 1;
+  profileUpdatedAt?: SourcingSnapshotEvidenceValue;
+  schemaVersion: 1 | 2;
   skills: SourcingSnapshotEvidenceValue;
 }>;
 
@@ -184,6 +268,12 @@ const topLevelEvidenceKeys = [
   "skills",
   "honors",
   "certifications",
+] as const;
+const topLevelEvidenceKeysV2 = [
+  ...topLevelEvidenceKeys,
+  "normalizedTitle",
+  "profileRanking",
+  "profileUpdatedAt",
 ] as const;
 const locationEvidenceKeys = ["raw", "city", "region", "country"] as const;
 const employmentEvidenceKeys = [
@@ -196,6 +286,17 @@ const employmentEvidenceKeys = [
   "industries",
   "companyType",
   "companyHeadcount",
+] as const;
+const employmentEvidenceKeysV2 = [
+  ...employmentEvidenceKeys,
+  "seniorityLevel",
+  "functionCategory",
+  "yearsAtCompanyRaw",
+  "companyStatus",
+  "companyHeadcountRange",
+  "employmentType",
+  "isDefault",
+  "location",
 ] as const;
 const educationEvidenceKeys = [
   "school",
@@ -266,6 +367,12 @@ function isEvidenceValue(
   );
 }
 
+/**
+ * The weighted rubric. Accepts the whole Strategy block or the loader's
+ * weighted projection, so ordinals must strictly increase but may skip the
+ * hard exclusions. Those are retrieval eligibility gates enforced by Filters:
+ * they never reach the model, the weighted denominator or coverage.
+ */
 function scoreableCriteria(
   criteria: StrategyCriteriaV1,
 ): readonly SourcingEvaluationRubricCriterion[] | null {
@@ -278,9 +385,12 @@ function scoreableCriteria(
   const ids = new Set<string>();
   const scoreable: SourcingEvaluationRubricCriterion[] = [];
   let positiveCount = 0;
-  for (const [index, criterion] of criteria.items.entries()) {
+  let previousOrdinal = -1;
+  for (const criterion of criteria.items) {
     if (
-      criterion.ordinal !== index ||
+      !Number.isSafeInteger(criterion.ordinal) ||
+      criterion.ordinal <= previousOrdinal ||
+      criterion.ordinal > 19 ||
       !criterionIdPattern.test(criterion.id) ||
       ids.has(criterion.id) ||
       !isCanonicalText(criterion.label, 120) ||
@@ -288,6 +398,7 @@ function scoreableCriteria(
     )
       return null;
     ids.add(criterion.id);
+    previousOrdinal = criterion.ordinal;
     if (criterion.effect === "hard_exclude") {
       if (criterion.magnitude !== null || criterion.weightLabel !== null)
         return null;
@@ -401,20 +512,20 @@ function validOrdinals(
   );
 }
 
-function omitFieldValues(
-  input: SourcingEvaluationInput,
+function omitFieldValues<T extends SourcingEvaluationInput>(
+  input: T,
   fields: readonly SourcingEvaluationEvidenceField[],
   inputUtf8ByteMaximum: number,
   completeEnvelopeOverhead: number,
-): SourcingEvaluationInputMeasurement | null {
+): SourcingEvaluationInputMeasurement<T> | null {
   const mutable = fields.map((field) => ({ ...field }));
-  const measure = (): SourcingEvaluationInputMeasurement => {
-    const measuredInput: SourcingEvaluationInput = Object.freeze({
+  const measure = (): SourcingEvaluationInputMeasurement<T> => {
+    const measuredInput = Object.freeze({
       ...input,
       professionalEvidence: Object.freeze(
         mutable.map((field) => Object.freeze({ ...field })),
       ),
-    });
+    }) as T;
     const canonicalJson = canonicalStrategyJson(measuredInput);
     return Object.freeze({
       canonicalJson,
@@ -441,53 +552,166 @@ function omitFieldValues(
   return null;
 }
 
-/**
- * Build the provider-neutral, professional-only scoring envelope. Personal
- * names, profile/photo URLs, provider IDs and employment/education logos are
- * deliberately unreachable from this projection.
- */
-export function buildSourcingEvaluationInput(
-  snapshot: SourcingProfessionalSnapshotForEvaluation,
-  criteria: StrategyCriteriaV1,
-  overhead: SourcingEvaluationEnvelopeOverhead,
-): BuildSourcingEvaluationInputResult {
-  const rubric = scoreableCriteria(criteria);
-  if (rubric === null) return invalid("sourcing_scoring_rubric_invalid");
-  if (
-    !Number.isSafeInteger(overhead.promptUtf8ByteCount) ||
-    overhead.promptUtf8ByteCount < 1 ||
-    !Number.isSafeInteger(overhead.manifestUtf8ByteCount) ||
-    overhead.manifestUtf8ByteCount < 0 ||
-    overhead.promptUtf8ByteCount + overhead.manifestUtf8ByteCount >=
-      sourcingEvaluationInputMaximumUtf8Bytes
-  )
-    return invalid("sourcing_scoring_input_invalid");
-  const completeEnvelopeOverhead =
-    overhead.promptUtf8ByteCount + overhead.manifestUtf8ByteCount;
-  const inputUtf8ByteMaximum =
-    sourcingEvaluationInputMaximumUtf8Bytes - completeEnvelopeOverhead;
-  if (
-    !isRecord(snapshot) ||
-    snapshot.schemaVersion !== 1 ||
-    !isRecord(snapshot.location) ||
-    !Array.isArray(snapshot.currentEmployment) ||
-    !Array.isArray(snapshot.pastEmployment) ||
-    !Array.isArray(snapshot.education) ||
-    !validOrdinals(snapshot.currentEmployment) ||
-    !validOrdinals(snapshot.pastEmployment) ||
-    !validOrdinals(snapshot.education) ||
-    snapshot.currentEmployment.some((record) => record.scope !== "current") ||
-    snapshot.pastEmployment.some((record) => record.scope !== "past")
-  )
-    return invalid("sourcing_scoring_input_invalid");
+type EmploymentForEvaluation = Readonly<
+  Record<string, unknown> & { ordinal: number; scope: "current" | "past" }
+>;
 
+function presentPartialDate(value: unknown): PartialCalendarDate | null {
+  if (
+    !isEvidenceValue(value) ||
+    value.availability !== "present" ||
+    !isRecord(value.value)
+  )
+    return null;
+  const precision = value.value.precision;
+  const text = value.value.value;
+  if (
+    (precision !== "year" && precision !== "month" && precision !== "day") ||
+    typeof text !== "string"
+  )
+    return null;
+  const date = Object.freeze({ precision, value: text });
+  return partialDateDayBounds(date) === null ? null : date;
+}
+
+function presentText(value: unknown): string | null {
+  return isEvidenceValue(value) &&
+    value.availability === "present" &&
+    typeof value.value === "string"
+    ? value.value
+    : null;
+}
+
+function compareDays(left: CalendarDay, right: CalendarDay): number {
+  return (
+    left.year - right.year || left.month - right.month || left.day - right.day
+  );
+}
+
+/**
+ * Tenure spans derived from employment dates at the frozen as-of date. The
+ * current role is the lowest-ordinal current employment with a start date.
+ * Company tenure walks back through same-named employments whose end falls
+ * within three months of the running start; overlaps always join.
+ */
+export function deriveSourcingTenureMonthSpans(
+  snapshot: Pick<
+    SourcingProfessionalSnapshotForEvaluation,
+    "currentEmployment" | "pastEmployment"
+  >,
+  asOfDateUtc: string,
+): Readonly<{
+  company: PartialDateMonthSpan | null;
+  currentRole: PartialDateMonthSpan | null;
+}> | null {
+  const asOf = Object.freeze({ precision: "day" as const, value: asOfDateUtc });
+  if (partialDateDayBounds(asOf) === null) return null;
+  const anchor = [...snapshot.currentEmployment]
+    .sort((left, right) => left.ordinal - right.ordinal)
+    .map((record) => ({ record, start: presentPartialDate(record.startDate) }))
+    .find((candidate) => candidate.start !== null);
+  if (anchor === undefined || anchor.start === null)
+    return Object.freeze({ company: null, currentRole: null });
+  const currentRole = partialDateMonthSpan(anchor.start, asOf);
+  const companyName = presentText(anchor.record.companyName);
+  if (companyName === null)
+    return Object.freeze({ company: null, currentRole });
+
+  const employments: readonly EmploymentForEvaluation[] = [
+    ...snapshot.currentEmployment,
+    ...snapshot.pastEmployment,
+  ];
+  const sameCompany = employments
+    .filter(
+      (record) =>
+        record !== anchor.record &&
+        presentText(record.companyName) === companyName,
+    )
+    .flatMap((record) => {
+      const start = presentPartialDate(record.startDate);
+      const bounds = start === null ? null : partialDateDayBounds(start);
+      return start === null || bounds === null
+        ? []
+        : [{ bounds, record, start }];
+    })
+    .sort(
+      (left, right) =>
+        compareDays(right.bounds.earliest, left.bounds.earliest) ||
+        (left.record.scope === right.record.scope
+          ? 0
+          : left.record.scope === "current"
+            ? -1
+            : 1) ||
+        left.record.ordinal - right.record.ordinal,
+    );
+  let chainStart = anchor.start;
+  for (const candidate of sameCompany) {
+    const chainBounds = partialDateDayBounds(chainStart)!;
+    if (compareDays(candidate.bounds.earliest, chainBounds.earliest) >= 0)
+      continue;
+    const end = presentPartialDate(candidate.record.endDate);
+    if (
+      end !== null &&
+      wholeMonthsBetweenDays(
+        partialDateDayBounds(end)!.latest,
+        chainBounds.earliest,
+      ) > companyTenureGapMonthsMaximum
+    )
+      break;
+    chainStart = candidate.start;
+  }
+  return Object.freeze({
+    company: partialDateMonthSpan(chainStart, asOf),
+    currentRole,
+  });
+}
+
+function derivedEvidenceField(
+  fieldId: string,
+  span: PartialDateMonthSpan | null,
+): SourcingEvaluationEvidenceField {
+  return Object.freeze({
+    availability: span === null ? ("absent" as const) : ("present" as const),
+    fieldId,
+    inputTruncated: false,
+    sourceTruncated: false,
+    valueJson:
+      span === null
+        ? null
+        : canonicalStrategyJson({
+            maximumMonths: span.maximumMonths,
+            minimumMonths: span.minimumMonths,
+          }),
+  });
+}
+
+type ProjectedProfessionalEvidence = Readonly<{
+  fields: readonly SourcingEvaluationEvidenceField[];
+  omittedCurrentEmploymentOrdinals: readonly number[];
+  omittedEducationOrdinals: readonly number[];
+  omittedPastEmploymentOrdinals: readonly number[];
+}>;
+
+function projectProfessionalEvidence(
+  snapshot: SourcingProfessionalSnapshotForEvaluation,
+  derivedFields: readonly SourcingEvaluationEvidenceField[],
+): ProjectedProfessionalEvidence | null {
   const fields: SourcingEvaluationEvidenceField[] = [];
   const snapshotRecord = snapshot as Readonly<Record<string, unknown>>;
+  const version2 = snapshot.schemaVersion === 2;
   if (
-    !collectRecordEvidence(snapshotRecord, topLevelEvidenceKeys, fields) ||
-    !collectRecordEvidence(snapshot.location, locationEvidenceKeys, fields)
+    !collectRecordEvidence(
+      snapshotRecord,
+      version2 ? topLevelEvidenceKeysV2 : topLevelEvidenceKeys,
+      fields,
+    ) ||
+    !collectRecordEvidence(snapshot.location, locationEvidenceKeys, fields) ||
+    (version2 &&
+      snapshot.devPlatform !== undefined &&
+      !collectRecordEvidence(snapshotRecord, ["devPlatform"], fields))
   )
-    return invalid("sourcing_scoring_input_invalid");
+    return null;
+  fields.push(...derivedFields);
 
   const orderedCurrent = [...snapshot.currentEmployment].sort(
     (left, right) => left.ordinal - right.ordinal,
@@ -502,48 +726,216 @@ export function buildSourcingEvaluationInput(
   const retainedPast = orderedPast.slice(0, pastEmploymentMaximum);
   const retainedEducation = orderedEducation.slice(0, educationMaximum);
   for (const record of [...retainedCurrent, ...retainedPast]) {
-    if (!collectRecordEvidence(record, employmentEvidenceKeys, fields))
-      return invalid("sourcing_scoring_input_invalid");
+    if (
+      !collectRecordEvidence(
+        record,
+        version2 ? employmentEvidenceKeysV2 : employmentEvidenceKeys,
+        fields,
+      )
+    )
+      return null;
   }
   for (const record of retainedEducation) {
     if (!collectRecordEvidence(record, educationEvidenceKeys, fields))
-      return invalid("sourcing_scoring_input_invalid");
+      return null;
   }
   const ids = fields.map((field) => field.fieldId);
-  if (new Set(ids).size !== ids.length)
-    return invalid("sourcing_scoring_input_invalid");
+  if (new Set(ids).size !== ids.length) return null;
+  return Object.freeze({
+    fields: Object.freeze(fields),
+    omittedCurrentEmploymentOrdinals: Object.freeze(
+      orderedCurrent
+        .slice(currentEmploymentMaximum)
+        .map((record) => record.ordinal),
+    ),
+    omittedEducationOrdinals: Object.freeze(
+      orderedEducation.slice(educationMaximum).map((record) => record.ordinal),
+    ),
+    omittedPastEmploymentOrdinals: Object.freeze(
+      orderedPast.slice(pastEmploymentMaximum).map((record) => record.ordinal),
+    ),
+  });
+}
 
-  const input: SourcingEvaluationInput = Object.freeze({
+function validSnapshotShape(
+  snapshot: SourcingProfessionalSnapshotForEvaluation,
+  allowedVersions: readonly (1 | 2)[],
+): boolean {
+  return (
+    isRecord(snapshot) &&
+    allowedVersions.includes(snapshot.schemaVersion) &&
+    isRecord(snapshot.location) &&
+    Array.isArray(snapshot.currentEmployment) &&
+    Array.isArray(snapshot.pastEmployment) &&
+    Array.isArray(snapshot.education) &&
+    validOrdinals(snapshot.currentEmployment) &&
+    validOrdinals(snapshot.pastEmployment) &&
+    validOrdinals(snapshot.education) &&
+    !snapshot.currentEmployment.some((record) => record.scope !== "current") &&
+    !snapshot.pastEmployment.some((record) => record.scope !== "past")
+  );
+}
+
+function envelopeBounds(
+  overhead: SourcingEvaluationEnvelopeOverhead,
+): Readonly<{
+  completeEnvelopeOverhead: number;
+  inputUtf8ByteMaximum: number;
+}> | null {
+  if (
+    !Number.isSafeInteger(overhead.promptUtf8ByteCount) ||
+    overhead.promptUtf8ByteCount < 1 ||
+    !Number.isSafeInteger(overhead.manifestUtf8ByteCount) ||
+    overhead.manifestUtf8ByteCount < 0 ||
+    overhead.promptUtf8ByteCount + overhead.manifestUtf8ByteCount >=
+      sourcingEvaluationInputMaximumUtf8Bytes
+  )
+    return null;
+  const completeEnvelopeOverhead =
+    overhead.promptUtf8ByteCount + overhead.manifestUtf8ByteCount;
+  return Object.freeze({
+    completeEnvelopeOverhead,
+    inputUtf8ByteMaximum:
+      sourcingEvaluationInputMaximumUtf8Bytes - completeEnvelopeOverhead,
+  });
+}
+
+function truncationFor(
+  projected: ProjectedProfessionalEvidence,
+  overhead: SourcingEvaluationEnvelopeOverhead,
+  inputUtf8ByteMaximum: number,
+): SourcingEvaluationTruncation {
+  return Object.freeze({
+    completeEnvelopeMaximumUtf8Bytes: sourcingEvaluationInputMaximumUtf8Bytes,
+    inputUtf8ByteMaximum,
+    omittedCurrentEmploymentOrdinals:
+      projected.omittedCurrentEmploymentOrdinals,
+    omittedEducationOrdinals: projected.omittedEducationOrdinals,
+    omittedPastEmploymentOrdinals: projected.omittedPastEmploymentOrdinals,
+    reservedManifestUtf8Bytes: overhead.manifestUtf8ByteCount,
+    reservedPromptUtf8Bytes: overhead.promptUtf8ByteCount,
+  });
+}
+
+/**
+ * Build the provider-neutral, professional-only scoring envelope. Personal
+ * names, profile/photo URLs, provider IDs and employment/education logos are
+ * deliberately unreachable from this projection.
+ */
+export function buildSourcingEvaluationInput(
+  snapshot: SourcingProfessionalSnapshotForEvaluation,
+  criteria: StrategyCriteriaV1,
+  overhead: SourcingEvaluationEnvelopeOverhead,
+): BuildSourcingEvaluationInputResult<SourcingEvaluationInputV1> {
+  const rubric = scoreableCriteria(criteria);
+  if (rubric === null) return invalid("sourcing_scoring_rubric_invalid");
+  const bounds = envelopeBounds(overhead);
+  if (bounds === null) return invalid("sourcing_scoring_input_invalid");
+  if (!validSnapshotShape(snapshot, [1]))
+    return invalid("sourcing_scoring_input_invalid");
+  const projected = projectProfessionalEvidence(snapshot, []);
+  if (projected === null) return invalid("sourcing_scoring_input_invalid");
+
+  const input: SourcingEvaluationInputV1 = Object.freeze({
     criteria: rubric,
-    professionalEvidence: Object.freeze(fields),
+    professionalEvidence: projected.fields,
     schemaVersion: sourcingEvaluationSchemaVersion,
-    truncation: Object.freeze({
-      completeEnvelopeMaximumUtf8Bytes: sourcingEvaluationInputMaximumUtf8Bytes,
-      inputUtf8ByteMaximum,
-      omittedCurrentEmploymentOrdinals: Object.freeze(
-        orderedCurrent
-          .slice(currentEmploymentMaximum)
-          .map((record) => record.ordinal),
-      ),
-      omittedEducationOrdinals: Object.freeze(
-        orderedEducation
-          .slice(educationMaximum)
-          .map((record) => record.ordinal),
-      ),
-      omittedPastEmploymentOrdinals: Object.freeze(
-        orderedPast
-          .slice(pastEmploymentMaximum)
-          .map((record) => record.ordinal),
-      ),
-      reservedManifestUtf8Bytes: overhead.manifestUtf8ByteCount,
-      reservedPromptUtf8Bytes: overhead.promptUtf8ByteCount,
-    }),
+    truncation: truncationFor(projected, overhead, bounds.inputUtf8ByteMaximum),
   });
   const measured = omitFieldValues(
     input,
-    fields,
-    inputUtf8ByteMaximum,
-    completeEnvelopeOverhead,
+    projected.fields,
+    bounds.inputUtf8ByteMaximum,
+    bounds.completeEnvelopeOverhead,
+  );
+  return measured === null
+    ? invalid("sourcing_scoring_input_too_large")
+    : Object.freeze({ ok: true as const, value: measured });
+}
+
+/**
+ * Policy v2 envelope: every scoreable criterion carries the Run-pinned evidence
+ * kinds and whether it is resolvable on this snapshot's scope, and the evidence
+ * gains tenure spans derived at the Run's frozen as-of date.
+ */
+export function buildSourcingEvaluationInputV2(
+  snapshot: SourcingProfessionalSnapshotForEvaluation,
+  criteria: StrategyCriteriaV1,
+  criterionEvidence: readonly SourcingCriterionEvidenceScope[],
+  overhead: SourcingEvaluationEnvelopeOverhead,
+  context: Readonly<{
+    asOfDateUtc: string;
+    /** A ranked route's relevance tier; absent for every other result. */
+    retrieval?: SourcingEvaluationRetrievalContext;
+  }>,
+): BuildSourcingEvaluationInputResult<SourcingEvaluationInputV2> {
+  const rubric = scoreableCriteria(criteria);
+  if (rubric === null) return invalid("sourcing_scoring_rubric_invalid");
+  if (
+    context.retrieval !== undefined &&
+    (!isRecord(context.retrieval) ||
+      !(
+        context.retrieval.fit === null ||
+        context.retrieval.fit === "strong" ||
+        context.retrieval.fit === "possible" ||
+        context.retrieval.fit === "weak"
+      ))
+  )
+    return invalid("sourcing_scoring_input_invalid");
+  const scopes = new Map<string, SourcingCriterionEvidenceScope>();
+  for (const scope of criterionEvidence) {
+    if (
+      !isRecord(scope) ||
+      scopes.has(scope.criterionId) ||
+      !isStrategyCriterionEvidenceKinds(scope.evidenceKinds) ||
+      typeof scope.resolvableOnThisScope !== "boolean"
+    )
+      return invalid("sourcing_scoring_rubric_invalid");
+    scopes.set(scope.criterionId, scope);
+  }
+  if (
+    scopes.size !== rubric.length ||
+    rubric.some((criterion) => !scopes.has(criterion.id))
+  )
+    return invalid("sourcing_scoring_rubric_invalid");
+  const bounds = envelopeBounds(overhead);
+  if (bounds === null) return invalid("sourcing_scoring_input_invalid");
+  if (!validSnapshotShape(snapshot, [1, 2]))
+    return invalid("sourcing_scoring_input_invalid");
+  const tenure = deriveSourcingTenureMonthSpans(snapshot, context.asOfDateUtc);
+  if (tenure === null) return invalid("sourcing_scoring_input_invalid");
+  const projected = projectProfessionalEvidence(snapshot, [
+    derivedEvidenceField(
+      sourcingDerivedTenureFieldIds.currentRole,
+      tenure.currentRole,
+    ),
+    derivedEvidenceField(sourcingDerivedTenureFieldIds.company, tenure.company),
+  ]);
+  if (projected === null) return invalid("sourcing_scoring_input_invalid");
+
+  const input: SourcingEvaluationInputV2 = Object.freeze({
+    criteria: Object.freeze(
+      rubric.map((criterion) => {
+        const scope = scopes.get(criterion.id)!;
+        return Object.freeze({
+          ...criterion,
+          evidenceKinds: Object.freeze([...scope.evidenceKinds]),
+          resolvableOnThisScope: scope.resolvableOnThisScope,
+        });
+      }),
+    ),
+    professionalEvidence: projected.fields,
+    ...(context.retrieval === undefined
+      ? {}
+      : { retrieval: Object.freeze({ fit: context.retrieval.fit }) }),
+    schemaVersion: sourcingEvaluationInputSchemaVersionV2,
+    truncation: truncationFor(projected, overhead, bounds.inputUtf8ByteMaximum),
+  });
+  const measured = omitFieldValues(
+    input,
+    projected.fields,
+    bounds.inputUtf8ByteMaximum,
+    bounds.completeEnvelopeOverhead,
   );
   return measured === null
     ? invalid("sourcing_scoring_input_too_large")
@@ -717,15 +1109,53 @@ export function tierForSourcingScore(score: string): 1 | 2 | 3 | null {
 }
 
 /**
+ * Policy v2 tier: the V1 score tier, capped by exact four-decimal evidence
+ * coverage (Tier 1 needs at least 0.5000, Tier 2 at least 0.3500).
+ */
+export function tierForSourcingScoreV2(
+  score: string,
+  evidenceCoverage: string,
+): 1 | 2 | 3 | null {
+  const scoreTier = tierForSourcingScore(score);
+  const coverage = /^(0\.\d{4}|1\.0000)$/u.exec(evidenceCoverage);
+  if (scoreTier === null || coverage === null) return null;
+  const coverageUnits = BigInt(evidenceCoverage.replace(".", ""));
+  if (scoreTier === 1 && coverageUnits >= tier1CoverageFloorUnits) return 1;
+  if (scoreTier <= 2 && coverageUnits >= tier2CoverageFloorUnits) return 2;
+  return 3;
+}
+
+function validRubricCriterion(
+  criterion: SourcingEvaluationRubricCriterion,
+): boolean {
+  return (
+    criterionIdPattern.test(criterion.id) &&
+    isCanonicalText(criterion.label, 120) &&
+    isCanonicalText(criterion.description, 500) &&
+    (criterion.effect === "positive" || criterion.effect === "penalty") &&
+    (criterion.magnitude === 1 ||
+      criterion.magnitude === 2 ||
+      criterion.magnitude === 3) &&
+    Number.isSafeInteger(criterion.ordinal) &&
+    criterion.ordinal >= 0 &&
+    criterion.ordinal <= 19
+  );
+}
+
+/**
  * Resolve and score a strict model assessment against its exact pinned input.
- * No model-provided score or tier crosses this boundary.
+ * No model-provided score or tier crosses this boundary. A v2 input excludes
+ * criteria unresolvable on its evidence scope from the score denominator,
+ * requires them to stay unknown and caps tiers by evidence coverage.
  */
 export function evaluateSourcingAssessment(
   input: SourcingEvaluationInput,
   output: SourcingEvaluationModelOutput,
 ): SourcingScoringResult {
+  const version2 =
+    input.schemaVersion === sourcingEvaluationInputSchemaVersionV2;
   if (
-    input.schemaVersion !== sourcingEvaluationSchemaVersion ||
+    (input.schemaVersion !== sourcingEvaluationSchemaVersion && !version2) ||
     output.schemaVersion !== sourcingEvaluationSchemaVersion ||
     input.criteria.length < 1 ||
     input.criteria.length > 20 ||
@@ -734,22 +1164,23 @@ export function evaluateSourcingAssessment(
     return invalid("sourcing_scoring_criterion_mismatch");
 
   const inputCriterionIds = new Set<string>();
+  const resolvableById = new Map<string, boolean>();
+  const relocationCriterionIds = new Set<string>();
   let positiveCriterionCount = 0;
   for (const criterion of input.criteria) {
-    if (
-      !criterionIdPattern.test(criterion.id) ||
-      inputCriterionIds.has(criterion.id) ||
-      !isCanonicalText(criterion.label, 120) ||
-      !isCanonicalText(criterion.description, 500) ||
-      (criterion.effect !== "positive" && criterion.effect !== "penalty") ||
-      (criterion.magnitude !== 1 &&
-        criterion.magnitude !== 2 &&
-        criterion.magnitude !== 3) ||
-      !Number.isSafeInteger(criterion.ordinal) ||
-      criterion.ordinal < 0 ||
-      criterion.ordinal > 19
-    )
+    if (!validRubricCriterion(criterion) || inputCriterionIds.has(criterion.id))
       return invalid("sourcing_scoring_rubric_invalid");
+    if (version2) {
+      const scoped = criterion as SourcingEvaluationRubricCriterionV2;
+      if (
+        !isStrategyCriterionEvidenceKinds(scoped.evidenceKinds) ||
+        typeof scoped.resolvableOnThisScope !== "boolean"
+      )
+        return invalid("sourcing_scoring_rubric_invalid");
+      resolvableById.set(criterion.id, scoped.resolvableOnThisScope);
+      if (scoped.evidenceKinds.includes("relocation"))
+        relocationCriterionIds.add(criterion.id);
+    }
     inputCriterionIds.add(criterion.id);
     if (criterion.effect === "positive") positiveCriterionCount += 1;
   }
@@ -794,6 +1225,7 @@ export function evaluateSourcingAssessment(
   }
 
   let denominator = zero;
+  let unresolvableWeight = zero;
   let positiveNumerator = zero;
   let penaltyUnits = zero;
   let knownPositiveWeight = zero;
@@ -809,6 +1241,17 @@ export function evaluateSourcingAssessment(
       !oneSentence(assessment.explanation)
     )
       return invalid("sourcing_scoring_criterion_mismatch");
+    const resolvable = !version2 || resolvableById.get(criterion.id) === true;
+    if (!resolvable && assessment.outcome !== "unknown")
+      return invalid("sourcing_scoring_unresolvable_criterion_resolved");
+    // Search location can confirm a boundary but cannot refute a relocation
+    // or remote alternative, so such a positive criterion is never missed.
+    if (
+      criterion.effect === "positive" &&
+      relocationCriterionIds.has(criterion.id) &&
+      assessment.outcome === "missed"
+    )
+      return invalid("sourcing_scoring_unresolvable_criterion_resolved");
     const fulfillment = fractionUnits(assessment.fulfillment);
     const severity = fractionUnits(assessment.severity);
     if (fulfillment === null || severity === null)
@@ -876,7 +1319,8 @@ export function evaluateSourcingAssessment(
 
     const weight = BigInt(criterion.magnitude);
     if (criterion.effect === "positive") {
-      denominator += weight;
+      if (resolvable) denominator += weight;
+      else unresolvableWeight += weight;
       positiveNumerator += BigInt(100) * weight * fulfillment;
       if (assessment.outcome === "unknown") unknownPositiveCount += 1;
       else knownPositiveWeight += weight;
@@ -903,17 +1347,30 @@ export function evaluateSourcingAssessment(
     );
   }
 
-  if (denominator === zero) return invalid("sourcing_scoring_rubric_invalid");
-  const signedNumerator = positiveNumerator - denominator * penaltyUnits;
-  const unclampedScore =
-    signedNumerator <= zero
-      ? zero
-      : roundedRatio(signedNumerator, denominator * fractionScale);
-  const scoreUnits =
-    unclampedScore > scoreMaximumScaled ? scoreMaximumScaled : unclampedScore;
+  if (denominator === zero && !version2)
+    return invalid("sourcing_scoring_rubric_invalid");
+  let scoreUnits = zero;
+  if (denominator !== zero) {
+    const signedNumerator = positiveNumerator - denominator * penaltyUnits;
+    const unclampedScore =
+      signedNumerator <= zero
+        ? zero
+        : roundedRatio(signedNumerator, denominator * fractionScale);
+    scoreUnits =
+      unclampedScore > scoreMaximumScaled ? scoreMaximumScaled : unclampedScore;
+  }
   const score = fixedDecimal(scoreUnits);
-  const tier = tierForSourcingScore(score);
-  if (tier === null) return invalid("sourcing_scoring_fraction_invalid");
+  const evidenceCoverageUnits = roundedRatio(
+    knownPositiveWeight,
+    denominator + unresolvableWeight,
+  );
+  const evidenceCoverage = fixedDecimal(evidenceCoverageUnits);
+  const scoreTier = tierForSourcingScore(score);
+  const tier = version2
+    ? tierForSourcingScoreV2(score, evidenceCoverage)
+    : scoreTier;
+  if (tier === null || scoreTier === null)
+    return invalid("sourcing_scoring_fraction_invalid");
 
   const reasonCriterionIds = new Set(output.reason.criterionIds);
   const reasonEvidenceIds = new Set(
@@ -975,10 +1432,12 @@ export function evaluateSourcingAssessment(
     !reasonIncludesEvidenceAtom(output.reason.text, resolvedReasonEvidence)
   )
     return invalid("sourcing_scoring_reason_invalid");
+  const rubricCriteria: readonly SourcingEvaluationRubricCriterion[] =
+    input.criteria;
   if (
     reasonHasUnsupportedProperNoun(
       output.reason.text,
-      input.criteria.filter((criterion) =>
+      rubricCriteria.filter((criterion) =>
         reasonCriterionIds.has(criterion.id),
       ),
       resolvedReasonEvidence,
@@ -988,7 +1447,7 @@ export function evaluateSourcingAssessment(
   if (
     reasonHasUnsupportedAchievement(
       output.reason.text,
-      input.criteria.filter((criterion) =>
+      rubricCriteria.filter((criterion) =>
         reasonCriterionIds.has(criterion.id),
       ),
       resolvedReasonEvidence,
@@ -1003,22 +1462,28 @@ export function evaluateSourcingAssessment(
   )
     return invalid("sourcing_scoring_reason_invalid");
 
-  const evidenceCoverageUnits = roundedRatio(knownPositiveWeight, denominator);
+  const common = {
+    assessments: Object.freeze(accepted),
+    evidenceCoverage,
+    limitedEvidence: unknownPositiveCount > 0,
+    manualReviewRequired: unknownPositiveCount === positiveCriterionCount,
+    reason: output.reason.text,
+    score,
+    thresholdsVersion: sourcingThresholdsVersion,
+    tier,
+  };
   return Object.freeze({
     ok: true as const,
-    value: Object.freeze({
-      assessments: Object.freeze(accepted),
-      evidenceCoverage: fixedDecimal(evidenceCoverageUnits),
-      limitedEvidence: unknownPositiveCount > 0,
-      manualReviewRequired:
-        unknownPositiveCount ===
-        input.criteria.filter((criterion) => criterion.effect === "positive")
-          .length,
-      reason: output.reason.text,
-      score,
-      scoringPolicyVersion: sourcingScoringPolicyVersion,
-      thresholdsVersion: sourcingThresholdsVersion,
-      tier,
-    }),
+    value: version2
+      ? Object.freeze({
+          ...common,
+          needsEnrichedEvidence: denominator === zero || tier > scoreTier,
+          scoringPolicyVersion: sourcingScoringPolicyVersionV2,
+          unresolvableWeight: Number(unresolvableWeight),
+        })
+      : Object.freeze({
+          ...common,
+          scoringPolicyVersion: sourcingScoringPolicyVersion,
+        }),
   });
 }

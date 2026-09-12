@@ -5,6 +5,7 @@ import {
   emptySourcingResultsPanel,
   parseExplicitRunId,
   parseSourcingResultsPage,
+  parseSourcingResultsSort,
   projectSourcingResultsPanel,
 } from "./sourcing-results-view";
 
@@ -49,6 +50,7 @@ function candidate(
       location: "Austin, Texas",
     },
     eligibility: "recent_contact",
+    enrichment: null,
     evaluation: { outcome: "not_applicable" },
     exclusionReason: "recent_contact_other_role",
     id: ids.result,
@@ -68,6 +70,8 @@ function candidate(
     },
     profileSnapshotId: ids.snapshot,
     providerRank: 1,
+    quadrant: "unscored",
+    retrievalFit: null,
     recentContact: {
       channel: "email",
       checkedAt: "2026-09-08T16:00:00.000Z",
@@ -79,13 +83,33 @@ function candidate(
       windowDays: 90,
     },
     reviewDisposition: "not_reviewable",
+    signals: null,
     ...overrides,
   };
 }
 
+const summary: SourcingRunResultsPage["summary"] = {
+  candidateCount: 1,
+  enrichedCount: 0,
+  evaluatedCount: 0,
+  medianEvidenceCoverage: null,
+  medianSignalCoverageBp: null,
+  needsEnrichedEvidenceCount: 0,
+  poolSize: 4200,
+  quadrantCounts: {
+    strong_fit_less_likely: 0,
+    strong_fit_likely_to_move: 0,
+    unscored: 1,
+    weaker_fit_less_likely: 0,
+    weaker_fit_likely_to_move: 0,
+  },
+  signalsComputedCount: 0,
+};
+
 function page(
   rows: SourcingRunResultsPage["rows"] = [candidate()],
   isLatest = true,
+  sort: SourcingRunResultsPage["sort"] = "fit",
 ): SourcingRunResultsPage {
   return {
     company: { id: ids.company, name: "Acme" },
@@ -119,6 +143,8 @@ function page(
       strategyVersionId: ids.strategy,
     },
     schemaVersion: 1,
+    sort,
+    summary,
   };
 }
 
@@ -194,6 +220,145 @@ describe("projectSourcingResultsPanel", () => {
     });
     expect(parseSourcingResultsPage(["2"])).toBe(1);
     expect(parseSourcingResultsPage("2")).toBe(2);
+  });
+
+  it("accepts only the three closed sorts and defaults to fit", () => {
+    expect(parseSourcingResultsSort(undefined)).toBe("fit");
+    expect(parseSourcingResultsSort("quadrant")).toBe("quadrant");
+    expect(parseSourcingResultsSort("receptivity")).toBe("receptivity");
+    expect(parseSourcingResultsSort(["quadrant"])).toBe("fit");
+    expect(parseSourcingResultsSort("score desc")).toBe("fit");
+  });
+
+  it("projects receptivity, quadrant, sort and whole-Run summary unchanged", () => {
+    const signals = {
+      flags: {
+        between_jobs: "met",
+        big_company_fully_vested: "unknown",
+        employer_acquired: "unknown",
+        employer_headcount_decline_6m: "unknown",
+        employer_layoff_event: "unknown",
+        employer_next_round_trigger: "unknown",
+        employer_status_deleted: "unknown",
+        founder_of_shutdown_company: "not_met",
+        fully_vested: "not_met",
+        management_drift: "not_met",
+        open_to_work_retrieved: "unknown",
+        post_cliff_window: "not_met",
+        pre_cliff: "not_met",
+        profile_updated_within_30d: "unknown",
+        recently_left: "met",
+        recently_started: "not_met",
+        stale_funding: "unknown",
+        title_stagnation: "not_met",
+      },
+      inputs: {
+        companyEvents: "unavailable",
+        employerFacts: "not_requested",
+        retrievalFlags: "not_requested",
+        schemaVersion: 1,
+      },
+      measures: {
+        company_tenure_months: null,
+        current_role_tenure_months: null,
+      },
+      policyId: "candidate-signals-2026-09-11-v1",
+      receptivityScore: 65,
+      signalCoverageBp: 5556,
+    } as const;
+    const projected = projectSourcingResultsPanel(
+      page(
+        [
+          candidate({
+            quadrant: "strong_fit_likely_to_move",
+            signals,
+          }),
+        ],
+        true,
+        "quadrant",
+      ),
+      null,
+    );
+    expect(projected.sort).toBe("quadrant");
+    expect(projected.summary).toEqual(summary);
+    expect(projected.results[0]).toMatchObject({
+      quadrant: "strong_fit_likely_to_move",
+      signals,
+    });
+    expect(emptySourcingResultsPanel(ids.role)).toMatchObject({
+      sort: "fit",
+      summary: null,
+    });
+  });
+
+  it("offers the server enrichment quote only on the latest Run's unsuppressed eligible result", () => {
+    const enrichment = {
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: null,
+      request: {
+        available: true,
+        generation: 1 as const,
+        priceMilliCredits: 3_000,
+        reason: "available" as const,
+        scoringReservationMilliUsd: 176,
+      },
+      source: null,
+      stage2Status: "not_registered" as const,
+      state: "not_requested" as const,
+    };
+    const eligible = candidate({
+      candidacyId: ids.candidacy,
+      currentReviewability: "reviewable",
+      eligibility: "eligible",
+      enrichment,
+      evaluation: {
+        failureCode: null,
+        outcome: "pending",
+        workGeneration: 1,
+        workItemId: ids.strategy,
+        workStatus: "pending",
+      },
+      exclusionReason: null,
+      recentContact: null,
+      reviewDisposition: "pending",
+    });
+    expect(
+      projectSourcingResultsPanel(page([eligible]), null).results[0]
+        ?.enrichment,
+    ).toEqual({
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: null,
+      request: {
+        generation: 1,
+        priceMilliCredits: 3_000,
+        scoringReservationMilliUsd: 176,
+      },
+      requestReason: "available",
+      source: null,
+      stage2Status: "not_registered",
+      state: "not_requested",
+    });
+    expect(
+      projectSourcingResultsPanel(page([eligible], false), null).results[0]
+        ?.enrichment?.request,
+    ).toBeNull();
+    expect(
+      projectSourcingResultsPanel(
+        page([
+          {
+            ...eligible,
+            currentReviewability: "suppressed",
+            currentSuppression: { suppressionId: ids.suppression },
+          },
+        ]),
+        null,
+      ).results[0]?.enrichment?.request,
+    ).toBeNull();
+    expect(
+      projectSourcingResultsPanel(page(), null).results[0]?.enrichment,
+    ).toBeNull();
   });
 
   it("represents no persisted Run without fabricating totals", () => {

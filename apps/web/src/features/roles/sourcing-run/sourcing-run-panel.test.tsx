@@ -32,6 +32,8 @@ vi.mock("@/features/roles/strategy/strategy-pool-probe-actions", () => ({
 
 import { renderWithIntl } from "@/test/render-with-intl";
 
+import type { SourcingRunRouteProgress } from "@provena/contracts/browser";
+
 import type { SourcingRunPanelState } from "./sourcing-run-state";
 import { SourcingRunPanel } from "./sourcing-run-panel";
 
@@ -41,10 +43,10 @@ const exactStrategy = Object.freeze({
   companyId: "00000000-0000-4000-8000-000000000003",
   contentChecksum: "a".repeat(64),
   criteriaSchemaVersion: 1 as const,
-  filtersSchemaVersion: 2 as const,
+  filtersSchemaVersion: 3 as const,
   groundingChecksum: "b".repeat(64),
   mappingContractId:
-    "crust-person-search-2025-11-01.strategy-filters-v2" as const,
+    "crust-person-search-2025-11-01.strategy-filters-v3" as const,
   roleBrainVersionId: "00000000-0000-4000-8000-000000000004",
   strategyId: "00000000-0000-4000-8000-000000000005",
   strategyRootLockVersion: 7,
@@ -72,11 +74,41 @@ function state(
       defaultBatchSize: 300,
       searchMilliCreditsPerProfile: 30,
     }),
+    routes: Object.freeze({ status: "none" as const }),
     summary: Object.freeze({
       controls: null,
       run: null,
       status: "loaded" as const,
     }),
+  });
+}
+
+function routeProgress(
+  ordinal: number,
+  overrides: Partial<SourcingRunRouteProgress> = {},
+): SourcingRunRouteProgress {
+  return Object.freeze({
+    attemptCount: 1,
+    childId: "core_ic",
+    duplicateAcrossRoutesCount: 0,
+    ingestedCount: 170,
+    ingestionState: "completed" as const,
+    intent: "Core NYC ICs",
+    kind: "filtered" as const,
+    query: null,
+    retrievalFitCounts: null,
+    ordinal,
+    probeObservedAt: "2026-09-08T17:00:00.000Z",
+    probeTotalCount: 14_065,
+    providerTotalCount: 14_070,
+    quarantinedCount: 10,
+    replacementAuthorized: false,
+    requestedLimit: 180,
+    returnedCount: 180,
+    searchState: "succeeded" as const,
+    share: 60,
+    sort: "profile_updated" as const,
+    ...overrides,
   });
 }
 
@@ -320,6 +352,157 @@ describe("SourcingRunPanel", () => {
       ),
     ).toBeVisible();
     expect(screen.getByText(/unknown or timed-out outcome/u)).toBeVisible();
+  });
+
+  it("renders each retrieval route's persisted progress in one table", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun("partially_completed"),
+        routes: Object.freeze({
+          routes: Object.freeze([
+            routeProgress(0),
+            routeProgress(1, {
+              attemptCount: 1,
+              childId: "active_movers",
+              duplicateAcrossRoutesCount: 0,
+              ingestedCount: 0,
+              ingestionState: null,
+              intent: "Active movers",
+              probeObservedAt: null,
+              probeTotalCount: null,
+              providerTotalCount: null,
+              quarantinedCount: 0,
+              replacementAuthorized: true,
+              requestedLimit: 120,
+              returnedCount: null,
+              searchState: "refused",
+              share: 40,
+              sort: "recently_changed_jobs",
+            }),
+          ]),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+
+    const table = screen.getByRole("table", {
+      name: "Retrieval routes for this run",
+    });
+    const rows = within(table).getAllByRole("row");
+    expect(
+      within(rows[0]!)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual([
+      "Route",
+      "Intent",
+      "Order",
+      "Share",
+      "Profile limit",
+      "Pool estimate at request",
+      "Provider total",
+      "Returned",
+      "Ingested",
+      "Found by an earlier route",
+      "Search fit",
+      "Status",
+    ]);
+    expect(rows[1]).toHaveTextContent("Route 1");
+    expect(rows[1]).toHaveTextContent("Recently updated profiles first");
+    expect(rows[1]).toHaveTextContent("14,065");
+    expect(rows[1]).toHaveTextContent("Search complete");
+    expect(rows[2]).toHaveTextContent("Active movers");
+    expect(rows[2]).toHaveTextContent("Recent job changers first");
+    expect(rows[2]).toHaveTextContent("40%");
+    expect(rows[2]).toHaveTextContent("Not recorded");
+    expect(rows[2]).toHaveTextContent("Search refused");
+    expect(rows[2]).toHaveTextContent("Replacement authorized");
+  });
+
+  it("shows a ranked route's query and its Search fit tiers beside a filtered route", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun(),
+        routes: Object.freeze({
+          routes: Object.freeze([
+            routeProgress(0),
+            routeProgress(1, {
+              childId: "ranked_core",
+              intent: "Most relevant engineers",
+              kind: "ranked" as const,
+              query: "Staff Software Engineer distributed systems",
+              requestedLimit: 100,
+              retrievalFitCounts: Object.freeze({
+                possible: 20,
+                strong: 70,
+                unreported: 1,
+                weak: 9,
+              }),
+              returnedCount: 100,
+              share: 40,
+              sort: null,
+            }),
+          ]),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+
+    const rows = within(
+      screen.getByRole("table", { name: "Retrieval routes for this run" }),
+    ).getAllByRole("row");
+    expect(
+      within(rows[0]!)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toContain("Search fit");
+    expect(rows[1]).toHaveTextContent("Recently updated profiles first");
+    expect(rows[1]).toHaveTextContent("Not ranked");
+    expect(rows[2]).toHaveTextContent("Ranked by relevance");
+    expect(rows[2]).toHaveTextContent(
+      "To “Staff Software Engineer distributed systems”",
+    );
+    expect(rows[2]).toHaveTextContent(
+      "70 strong · 20 possible · 9 weak · 1 without a tier",
+    );
+  });
+
+  it("labels a historical Run's single route and keeps the summary when routes are unavailable", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun(),
+        routes: Object.freeze({
+          routes: Object.freeze([
+            routeProgress(0, {
+              childId: null,
+              intent: null,
+              probeObservedAt: null,
+              probeTotalCount: null,
+              share: 100,
+            }),
+          ]),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+    expect(
+      within(
+        screen.getByRole("table", { name: "Retrieval routes for this run" }),
+      ).getByText("Whole Strategy"),
+    ).toBeVisible();
+
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun(),
+        routes: Object.freeze({ status: "unavailable" as const }),
+      }),
+    );
+    expect(
+      screen.getByText(
+        "Route progress couldn't be loaded. The run summary above is unaffected.",
+      ),
+    ).toBeVisible();
+    expect(screen.getAllByText("Run 1")[0]).toBeVisible();
   });
 
   it("shows the exact server quote without posting prices or work IDs", () => {

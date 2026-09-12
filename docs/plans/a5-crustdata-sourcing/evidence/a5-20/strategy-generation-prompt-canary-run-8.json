@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-11T23:44:19.609Z",
+  "provider": "openai",
+  "automaticRetry": false,
+  "outcome": "under_test_failed",
+  "referenceCasesPassed": true,
+  "providerCalls": 2,
+  "cases": [
+    {
+      "caseId": "strategy-generation-v9-nyc-senior-ic",
+      "promptId": "a4000000-0000-4000-8000-00000000000f",
+      "promptVersion": 9,
+      "role": "under_test",
+      "model": "gpt-5.6-terra",
+      "mappingContractId": "crust-person-search-2025-11-01.strategy-filters-v3",
+      "templateHashMatched": true,
+      "schemaHashMatched": true,
+      "providerCalls": 1,
+      "outcome": "failed",
+      "providerErrorCode": "strategy_output_invalid",
+      "validationErrorCode": "strategy_hard_leaf_partition_invalid",
+      "schemaAccepted": false,
+      "groundingAccepted": null,
+      "semanticAccepted": null,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 9949,
+        "outputTokens": 5867,
+        "status": "reported"
+      },
+      "criterionCount": 0,
+      "sourceCount": 0,
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 20,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "headline:exclude",
+          "person_region:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 20,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 1,
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "filters": null,
+      "passed": false
+    },
+    {
+      "caseId": "strategy-generation-v8-nyc-senior-ic",
+      "promptId": "a4000000-0000-4000-8000-00000000000d",
+      "promptVersion": 8,
+      "role": "reference_merged_out_of_scope",
+      "model": "gpt-5.6-terra",
+      "mappingContractId": "crust-person-search-2025-11-01.strategy-filters-v2",
+      "templateHashMatched": true,
+      "schemaHashMatched": true,
+      "providerCalls": 1,
+      "outcome": "completed",
+      "providerErrorCode": null,
+      "validationErrorCode": null,
+      "schemaAccepted": true,
+      "groundingAccepted": true,
+      "semanticAccepted": true,
+      "failingChecks": [],
+      "warningCodes": [],
+      "usage": {
+        "inputTokens": 7935,
+        "outputTokens": 7459,
+        "status": "reported"
+      },
+      "criterionCount": 9,
+      "sourceCount": 53,
+      "hardLeafPartition": {
+        "duplicateReferenceCount": 0,
+        "expectedHardLeafCount": 15,
+        "flatHardConstraintFields": [
+          "current_title:exclude",
+          "headline:exclude",
+          "person_region:include"
+        ],
+        "hardExcludeCriteriaWithoutReferences": 0,
+        "nonHardExcludeCriteriaWithReferences": 0,
+        "referencedHardLeafCount": 15,
+        "sameEmploymentHardClauseCount": 0,
+        "sameEmploymentHardLeafIdsMissingFromPredicate": 0,
+        "unknownReferenceCount": 0,
+        "unreferencedHardLeafCount": 0
+      },
+      "filterDiagnosis": null,
+      "filters": {
+        "filtersSchemaVersion": 2,
+        "routeCount": 14,
+        "routesWithCurrentTitleAnchor": 14,
+        "locationBounded": true,
+        "hardConstraintCount": 15,
+        "exclusions": {
+          "executive": true,
+          "founder": true,
+          "management": true
+        },
+        "leafFieldInventory": [
+          "current_title",
+          "headline",
+          "person_region",
+          "skill"
+        ],
+        "v3LeafFieldsUsed": []
+      },
+      "passed": true
+    }
+  ]
+}

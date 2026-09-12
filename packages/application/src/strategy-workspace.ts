@@ -1,12 +1,14 @@
 import type {
   StrategyContentV1,
   StrategyContentV2,
+  StrategyContentV3,
   StrategyGroundingManifestV1,
   StrategyWorkspaceState,
 } from "@provena/contracts";
 import type {
   RoleLifecycleStatus,
   StrategyCreationChannel,
+  StrategyRegenerationReason,
 } from "@provena/domain";
 
 export type AuthorizedRoleInput = Readonly<{
@@ -50,14 +52,14 @@ export type StrategyWorkspaceAiRunSnapshot = Readonly<{
 export type StrategyWorkspaceVersionSnapshot = Readonly<{
   aiRun: StrategyWorkspaceAiRunSnapshot | null;
   companyBrainVersionId: string | null;
-  content: StrategyContentV1 | StrategyContentV2 | null;
+  content: StrategyContentV1 | StrategyContentV2 | StrategyContentV3 | null;
   contentChecksum: string | null;
   createdAt: Date;
   creationChannel: StrategyCreationChannel | null;
   criteriaDisplayText: string;
   criteriaSchemaVersion: 1 | null;
   filtersDisplayText: string;
-  filtersSchemaVersion: 1 | 2 | null;
+  filtersSchemaVersion: 1 | 2 | 3 | null;
   grounding: StrategyGroundingManifestV1 | null;
   groundingChecksum: string | null;
   id: string;
@@ -115,6 +117,8 @@ export type StrategyWorkspaceSnapshot = Readonly<{
   generationEligible: boolean;
   latestApproval: StrategyWorkspaceApprovalSnapshot | null;
   latestGeneration: StrategyWorkspaceGenerationSnapshot | null;
+  /** Non-null only while the current version is upstream-current. */
+  regenerationReason: StrategyRegenerationReason | null;
   role: Readonly<{
     id: string;
     status: RoleLifecycleStatus;

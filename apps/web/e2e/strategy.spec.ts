@@ -12,6 +12,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
 import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
+  activateNewerStrategyFixturePrompt,
   advanceStrategyFixtureRoleBrain,
   createStrategyFixture,
   readStrategyFixtureEvidence,
@@ -382,7 +383,7 @@ test.describe("persisted Strategy workspace", () => {
       strategy.execution.repair.beforeFiltersV1,
     );
     await expect(dialog).toContainText(
-      strategy.execution.repair.afterFiltersV2,
+      strategy.execution.repair.afterFiltersV3,
     );
     const postedNames = await dialog
       .locator("form input[name]")
@@ -707,6 +708,127 @@ test.describe("persisted Strategy workspace", () => {
       strategyId: null,
       strategyVersionId: null,
     });
+  });
+
+  test("confirms regeneration of a current Strategy after a newer prompt is activated", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.slow();
+    const fixture = await createStrategyFixture(syntheticSession.ids, {
+      prerequisite: "approved",
+    });
+    await page.setViewportSize({ height: 900, width: 1_280 });
+    await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await page
+      .getByRole("button", { name: strategy.actions.generate, exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: strategy.actions.queued, exact: true }),
+    ).toBeDisabled();
+    await settleLatestStrategyJob(fixture.roleId, "success");
+    await page.reload();
+    await waitForLandmark(strategyHeading(page, 1));
+    const workspace = workspaceMain(page);
+    const latestPromptAction = workspace.getByRole("button", {
+      name: strategy.latestPrompt.action,
+      exact: true,
+    });
+    await expect(
+      workspace.getByText(strategy.states.generatedUnreviewed.label, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(latestPromptAction).toHaveCount(0);
+
+    await activateNewerStrategyFixturePrompt();
+    await page.reload();
+    await waitForLandmark(strategyHeading(page, 1));
+    await expect(
+      workspace.getByText(strategy.latestPrompt.promptSupersededTitle, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      workspace.getByText(strategy.states.generatedUnreviewed.label, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(page.getByLabel(/prompt/iu)).toHaveCount(0);
+
+    await tabTo(page, latestPromptAction);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", {
+      name: strategy.latestPrompt.dialog.title,
+    });
+    await expect(dialog).toBeVisible();
+    for (const consequence of [
+      strategy.latestPrompt.dialog.newVersion,
+      strategy.latestPrompt.dialog.relock,
+      strategy.latestPrompt.dialog.history,
+    ]) {
+      await expect(
+        dialog.getByText(consequence, { exact: true }),
+      ).toBeVisible();
+    }
+    await expectNoAccessibilityViolations({
+      attachmentName: "strategy-latest-prompt-dialog-axe-results",
+      page,
+      testInfo,
+    });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(latestPromptAction).toBeFocused();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      bucketSubmissionCount: 1,
+      jobCount: 1,
+      versionCount: 1,
+    });
+
+    await page.setViewportSize({ height: 800, width: 390 });
+    await latestPromptAction.click();
+    await expect(dialog).toBeVisible();
+    await expectNoHorizontalOverflow(page, 390);
+    await dialog
+      .getByRole("button", {
+        name: strategy.latestPrompt.dialog.confirm,
+        exact: true,
+      })
+      .click();
+    await expect(
+      workspace.getByRole("button", {
+        name: strategy.actions.queued,
+        exact: true,
+      }),
+    ).toBeDisabled();
+    await expect(readStrategyFixtureEvidence(fixture)).resolves.toMatchObject({
+      bucketSubmissionCount: 2,
+      jobCount: 2,
+      outboxCount: 2,
+      versionCount: 1,
+    });
+
+    const regenerated = await settleLatestStrategyJob(
+      fixture.roleId,
+      "success",
+    );
+    expect(regenerated).toMatchObject({
+      outcome: "completed",
+      versionNumber: 2,
+    });
+    await page.reload();
+    await waitForLandmark(strategyHeading(page, 2));
+    await expect(
+      workspace.getByText(strategy.states.generatedUnreviewed.label, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(latestPromptAction).toHaveCount(0);
+    await expect(
+      workspace.getByText(strategy.latestPrompt.promptSupersededTitle, {
+        exact: true,
+      }),
+    ).toHaveCount(0);
   });
 
   test("keeps locked, inactive, and unknown Role routes distinct", async ({

@@ -13,6 +13,17 @@ import {
   strategyCrustdataWireFilterSchema,
   type StrategyGenerationOutputV1,
 } from "@provena/contracts";
+import {
+  canonicalStrategyJson,
+  strategyBooleanFieldsV3,
+  strategyCompanyStatusVocabularyV3,
+  strategyEnumSetFieldsV3,
+  strategyFunctionVocabularyV3,
+  strategyIntegerBoundFieldsV3,
+  strategyRecencyFieldsV3,
+  strategyRouteSortsV3,
+  strategySeniorityVocabularyV3,
+} from "@provena/domain";
 import type {
   RoleBrainSection,
   StrategyBooleanGroupV1,
@@ -27,6 +38,18 @@ import {
   createOpenAIStrategyGeneratorFromSender,
   strategyGenerationOpenAIJsonSchema,
 } from "../../src/strategy/openai-strategy.js";
+import {
+  strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3RankedRoutes,
+  strategyAgentOpenAIJsonSchemaV3Routes,
+  strategyExpansionOpenAIJsonSchemaV3,
+  strategyExpansionOpenAIJsonSchemaV3Routes,
+  strategyFeedbackReviewOpenAIJsonSchemaV3,
+  strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+  strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
+  strategyGenerationOpenAIJsonSchemaV3Routes,
+} from "../../src/strategy/openai-strategy-schemas.js";
 import {
   exactGenerationInput,
   openAIResponse,
@@ -1074,5 +1097,548 @@ describe("Strategy generation retrieval boundary (V8)", () => {
       outcome: "completed",
       warningCodes: ["strategy_location_rule_uncovered"],
     });
+  });
+});
+
+const retrievalBoundaryFile =
+  "20260911120000_seed_strategy_retrieval_boundary_prompts.sql";
+const filtersV3PromptFile =
+  "20260911160100_seed_strategy_filters_v3_prompts.sql";
+
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+function compareJsonbKeys(left: string, right: string): number {
+  return (
+    Buffer.byteLength(left) - Buffer.byteLength(right) ||
+    Buffer.compare(Buffer.from(left), Buffer.from(right))
+  );
+}
+
+/** PostgreSQL's jsonb::text rendering, which the Strategy schema hash covers. */
+function postgresJsonbText(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value))
+    return `[${value.map(postgresJsonbText).join(", ")}]`;
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort(compareJsonbKeys)
+      .map((key) => `${JSON.stringify(key)}: ${postgresJsonbText(record[key])}`)
+      .join(", ")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function migrationText(file: string): string {
+  return readFileSync(
+    new URL(`../../../../supabase/migrations/${file}`, import.meta.url),
+    "utf8",
+  );
+}
+
+/** Read a single-quoted SQL prompt template seeded by an insert values row. */
+function quotedPromptTemplate(file: string, id: string): string {
+  const match = new RegExp(
+    `'${id}'(?:\\s*,\\s*(?:'[^']*'|\\d+)){4}\\s*,\\s*'((?:[^']|'')*)'`,
+    "u",
+  ).exec(migrationText(file));
+  if (match === null) throw new Error(`Missing prompt template ${id}`);
+  return match[1]!.replaceAll("''", "'");
+}
+
+describe("Strategy Filters V3 prompts", () => {
+  it("rebuilds generation V9 from the reviewed V8 bytes and names every V3 leaf", () => {
+    const v9 = filtersV3GenerationPrompt();
+    const amendment = migrationPiece(filtersV3PromptFile, "v9_amendment");
+    expect(sha256(v9)).toBe(
+      "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
+    );
+    expect(v9).not.toContain("seniority enums");
+    expect(v9).not.toContain("total-years-of-experience field");
+    expect(v9).toContain("and schemaVersion 3 for Filters.");
+    for (let index = 1; index <= 7; index += 1) {
+      expect(v9).toContain(
+        migrationPiece(retrievalBoundaryFile, `r${index}_new`),
+      );
+    }
+    expect(v9).toContain(migrationPiece(retrievalBoundaryFile, "v8_amendment"));
+    for (const name of [
+      ...strategyEnumSetFieldsV3,
+      ...strategyIntegerBoundFieldsV3,
+      ...strategyRecencyFieldsV3,
+      ...strategyBooleanFieldsV3,
+      "education_field_of_study",
+      ...strategySeniorityVocabularyV3,
+      ...strategyFunctionVocabularyV3,
+      ...strategyCompanyStatusVocabularyV3,
+    ]) {
+      expect(amendment).toContain(name);
+    }
+    expect(
+      amendment.startsWith("\n\n## Filters V3 vocabulary amendment (v9)\n"),
+    ).toBe(true);
+    expect(amendment).toMatch(
+      /\n\nBefore returning, additionally verify: Filters schemaVersion is 3;[^\n]*Return only the structured object\.$/u,
+    );
+  });
+
+  it("rebuilds agent V5, expansion V3 and feedback review V3 from exact predecessors", () => {
+    const agentV4 =
+      migrationPiece(
+        "20260905211702_seed_strategy_agent_prompt_v2.sql",
+        "agent_prompt",
+      ) +
+      migrationPiece(
+        "20260908094853_seed_strategy_filters_v2_prompts.sql",
+        "v3_amendment",
+      ) +
+      migrationPiece(retrievalBoundaryFile, "v4_amendment");
+    expect(sha256(agentV4)).toBe(
+      "c0bf56949b7b675a893b39da16efbb231df12987a946c02f5eb18039b687bd66",
+    );
+    expect(
+      sha256(agentV4 + migrationPiece(filtersV3PromptFile, "v5_amendment")),
+    ).toBe("da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b");
+
+    for (const [file, predecessorId, predecessorHash, tag, expected] of [
+      [
+        "20260909150000_strategy_expansion.sql",
+        "a5120000-0000-4000-8000-000000000001",
+        "0b6978ca86108acfd8b3258ba1fad99ebdc3fe51fedf56a2596f9198afc48830",
+        "expansion_v3_amendment",
+        "e091db0a2f5150d9d39788c07fda668fc30425bacc1ba9abf3abc75c12d16e38",
+      ],
+      [
+        "20260909160000_strategy_feedback_review.sql",
+        "a5130000-0000-4000-8000-000000000001",
+        "4eb6ba4afa93b7847f2df3d11456960129bf6ffdb8f4799e71ccad54e87178d7",
+        "feedback_v3_amendment",
+        "cf2b7ef9d6ca687674441ba3aaa1409400a7f600c3151b04567c06242e3aeaff",
+      ],
+    ] as const) {
+      const predecessor = quotedPromptTemplate(file, predecessorId);
+      expect(sha256(predecessor)).toBe(predecessorHash);
+      const amendment = migrationPiece(filtersV3PromptFile, tag);
+      expect(amendment).toContain(
+        "keep the base Strategy's Filters schemaVersion",
+      );
+      expect(sha256(predecessor + amendment)).toBe(expected);
+    }
+  });
+
+  it("pins the reviewed V3 schemas, row constants and cost policy in the migration", () => {
+    const pinned = [
+      [
+        "v9_schema",
+        strategyGenerationOpenAIJsonSchemaV3,
+        sha256(postgresJsonbText(strategyGenerationOpenAIJsonSchemaV3)),
+        "31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e",
+      ],
+      [
+        "v5_schema",
+        strategyAgentOpenAIJsonSchemaV3,
+        sha256(postgresJsonbText(strategyAgentOpenAIJsonSchemaV3)),
+        "3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab",
+      ],
+      [
+        "expansion_schema",
+        strategyExpansionOpenAIJsonSchemaV3,
+        sha256(canonicalStrategyJson(strategyExpansionOpenAIJsonSchemaV3)),
+        "d93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582",
+      ],
+      [
+        "feedback_schema",
+        strategyFeedbackReviewOpenAIJsonSchemaV3,
+        sha256(canonicalStrategyJson(strategyFeedbackReviewOpenAIJsonSchemaV3)),
+        "666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9",
+      ],
+    ] as const;
+    for (const [tag, schema, computed, expected] of pinned) {
+      expect(migrationPiece(filtersV3PromptFile, tag)).toBe(
+        canonicalStrategyJson(schema),
+      );
+      expect(computed).toBe(expected);
+    }
+
+    const migration = migrationText(filtersV3PromptFile);
+    expect(
+      Array.from(
+        migration.matchAll(
+          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+        ),
+        (definition) => definition.slice(1),
+      ),
+    ).toEqual([
+      [
+        "a4000000-0000-4000-8000-00000000000f",
+        "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
+        pinned[0][3],
+      ],
+      [
+        "a4000000-0000-4000-8000-000000000010",
+        "da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b",
+        pinned[1][3],
+      ],
+      [
+        "a5120000-0000-4000-8000-000000000003",
+        "e091db0a2f5150d9d39788c07fda668fc30425bacc1ba9abf3abc75c12d16e38",
+        pinned[2][3],
+      ],
+      [
+        "a5130000-0000-4000-8000-000000000003",
+        "cf2b7ef9d6ca687674441ba3aaa1409400a7f600c3151b04567c06242e3aeaff",
+        pinned[3][3],
+      ],
+    ]);
+
+    expect(
+      migrationText("20260909180000_sourcing_account_acceptance.sql"),
+    ).toContain(migrationPiece(filtersV3PromptFile, "cost_marker"));
+    const costReplacement = migrationPiece(
+      filtersV3PromptFile,
+      "cost_replacement",
+    );
+    for (const hash of [
+      "0f0ac62a7b22279619cf24c6aa0c29e50bbcb3510cb355351591ac43be2e6dec",
+      "b63fc1624ca4374b9e9b12b136b736b0ad356aa144173981679fdc8089aceedd",
+      pinned[2][3],
+      pinned[3][3],
+    ]) {
+      expect(costReplacement).toContain(hash);
+    }
+    // The prompt-to-contract mapping for V9 and V5 belongs to 20260911160000.
+    expect(migration).not.toContain("strategy_prompt_mapping_contract_id");
+    expect(migration.trimEnd()).toMatch(
+      /values \('20260911160100', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
+    );
+  });
+});
+
+function filtersV3GenerationPrompt(): string {
+  let v9 = retrievalBoundaryPrompt();
+  for (const index of [1, 2, 3]) {
+    const before = migrationPiece(filtersV3PromptFile, `g${index}_old`);
+    expect(v9.split(before)).toHaveLength(2);
+    v9 = v9.replace(
+      before,
+      migrationPiece(filtersV3PromptFile, `g${index}_new`),
+    );
+  }
+  return v9 + migrationPiece(filtersV3PromptFile, "v9_amendment");
+}
+
+function filtersV3AgentPrompt(): string {
+  return (
+    migrationPiece(
+      "20260905211702_seed_strategy_agent_prompt_v2.sql",
+      "agent_prompt",
+    ) +
+    migrationPiece(
+      "20260908094853_seed_strategy_filters_v2_prompts.sql",
+      "v3_amendment",
+    ) +
+    migrationPiece(retrievalBoundaryFile, "v4_amendment") +
+    migrationPiece(filtersV3PromptFile, "v5_amendment")
+  );
+}
+
+const routePromptFile = "20260912120300_seed_strategy_route_prompts.sql";
+
+describe("Strategy route-aware prompts", () => {
+  it("rebuilds generation V10, agent V6, expansion V4 and feedback review V4 from exact predecessors", () => {
+    const generation = migrationPiece(routePromptFile, "v10_amendment");
+    expect(sha256(filtersV3GenerationPrompt() + generation)).toBe(
+      "db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c",
+    );
+    expect(
+      generation.startsWith("\n\n## Named retrieval routes amendment (v10)\n"),
+    ).toBe(true);
+    expect(generation).toContain("\n\n## Pool feedback amendment (v10)\n");
+    expect(generation).toContain("poolEvidence");
+    expect(generation).toMatch(
+      /\n\nBefore returning, additionally verify: routes is null or lists 2 to 4 routes;[^\n]*Return only the structured object\.$/u,
+    );
+
+    const agent = migrationPiece(routePromptFile, "v6_amendment");
+    expect(sha256(filtersV3AgentPrompt() + agent)).toBe(
+      "5b06f7237b7c55d7e2bc7adfdd1bd01b01a1906e8b9ea365fa7e775356fedc2b",
+    );
+    expect(
+      agent.startsWith("\n\n## Named retrieval routes amendment (v6)\n"),
+    ).toBe(true);
+    for (const sort of strategyRouteSortsV3) {
+      expect(generation).toContain(sort);
+      expect(agent).toContain(sort);
+    }
+
+    for (const [file, predecessorId, v3Tag, v4Tag, expected] of [
+      [
+        "20260909150000_strategy_expansion.sql",
+        "a5120000-0000-4000-8000-000000000001",
+        "expansion_v3_amendment",
+        "expansion_v4_amendment",
+        "5e6c6a1f36ee427f9cd3d33820a69a89dc6149eb29c41cceb540d800f8110994",
+      ],
+      [
+        "20260909160000_strategy_feedback_review.sql",
+        "a5130000-0000-4000-8000-000000000001",
+        "feedback_v3_amendment",
+        "feedback_v4_amendment",
+        "54b87e0b25cd01afc1cd3c2c5412ce5e364020c4373fc9d404a04c100d69de20",
+      ],
+    ] as const) {
+      const amendment = migrationPiece(routePromptFile, v4Tag);
+      expect(amendment.startsWith("\n\nNamed routes amendment (v4):")).toBe(
+        true,
+      );
+      expect(amendment).toContain("Every hard constraint binds every route.");
+      expect(
+        sha256(
+          quotedPromptTemplate(file, predecessorId) +
+            migrationPiece(filtersV3PromptFile, v3Tag) +
+            amendment,
+        ),
+      ).toBe(expected);
+    }
+  });
+
+  it("pins the route-aware schemas, row constants, cost policy and function patches", () => {
+    const pinned = [
+      [
+        "v10_schema",
+        strategyGenerationOpenAIJsonSchemaV3Routes,
+        sha256(postgresJsonbText(strategyGenerationOpenAIJsonSchemaV3Routes)),
+        "32e30b6380424cef4a6c0bfec82156a11bd808804c621ab774cfb8312756baa0",
+      ],
+      [
+        "v6_schema",
+        strategyAgentOpenAIJsonSchemaV3Routes,
+        sha256(postgresJsonbText(strategyAgentOpenAIJsonSchemaV3Routes)),
+        "6484c42f19c8bcd1c56cd0e8db934ae63e28bc62edc8f66f575ed333436db1ce",
+      ],
+      [
+        "expansion_schema",
+        strategyExpansionOpenAIJsonSchemaV3Routes,
+        sha256(
+          canonicalStrategyJson(strategyExpansionOpenAIJsonSchemaV3Routes),
+        ),
+        "60dc7364cd43d53e7a69f664ce1375a7ef289ad7efc6946f4ed49c2afed5f0f5",
+      ],
+      [
+        "feedback_schema",
+        strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
+        sha256(
+          canonicalStrategyJson(strategyFeedbackReviewOpenAIJsonSchemaV3Routes),
+        ),
+        "fefecd96d74a3f1ed112bb36fec08320059614267a576f7a1d022700852a53d8",
+      ],
+    ] as const;
+    for (const [tag, schema, computed, expected] of pinned) {
+      expect(migrationPiece(routePromptFile, tag)).toBe(
+        canonicalStrategyJson(schema),
+      );
+      expect(computed).toBe(expected);
+    }
+
+    const migration = migrationText(routePromptFile);
+    expect(
+      Array.from(
+        migration.matchAll(
+          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+        ),
+        (definition) => definition.slice(1),
+      ),
+    ).toEqual([
+      [
+        "a4000000-0000-4000-8000-000000000011",
+        "db8354936467624534056b9d72ebcb2233f0475709967f2f8d29a07f62b52f7c",
+        pinned[0][3],
+      ],
+      [
+        "a4000000-0000-4000-8000-000000000012",
+        "5b06f7237b7c55d7e2bc7adfdd1bd01b01a1906e8b9ea365fa7e775356fedc2b",
+        pinned[1][3],
+      ],
+      [
+        "a5120000-0000-4000-8000-000000000004",
+        "5e6c6a1f36ee427f9cd3d33820a69a89dc6149eb29c41cceb540d800f8110994",
+        pinned[2][3],
+      ],
+      [
+        "a5130000-0000-4000-8000-000000000004",
+        "54b87e0b25cd01afc1cd3c2c5412ce5e364020c4373fc9d404a04c100d69de20",
+        pinned[3][3],
+      ],
+    ]);
+
+    expect(migrationPiece(filtersV3PromptFile, "cost_replacement")).toContain(
+      migrationPiece(routePromptFile, "cost_marker"),
+    );
+    const costReplacement = migrationPiece(routePromptFile, "cost_replacement");
+    for (const hash of [
+      "0f0ac62a7b22279619cf24c6aa0c29e50bbcb3510cb355351591ac43be2e6dec",
+      "b63fc1624ca4374b9e9b12b136b736b0ad356aa144173981679fdc8089aceedd",
+      "d93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582",
+      "666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9",
+      pinned[2][3],
+      pinned[3][3],
+    ]) {
+      expect(costReplacement).toContain(hash);
+    }
+
+    // Each marker must occur exactly once in the reviewed body it patches.
+    for (const [file, marker] of [
+      [
+        "20260911160000_strategy_filters_v3_contract.sql",
+        "and prompt_row.version_number = 9",
+      ],
+      [
+        "20260911160000_strategy_filters_v3_contract.sql",
+        "and prompt_row.version_number = 5",
+      ],
+      [
+        "20260909150000_strategy_expansion.sql",
+        "'promptTemplate',prompt_record.prompt_template,'maximumOutputTokens',4000",
+      ],
+      [
+        "20260909160000_strategy_feedback_review.sql",
+        "'promptTemplate',prompt_row.prompt_template,'maximumOutputTokens',4000",
+      ],
+    ] as const) {
+      expect(migrationText(file).split(marker)).toHaveLength(2);
+      expect(migration).toContain(`$old$${marker}$old$`);
+    }
+    expect(migration).toContain(
+      "$new$and prompt_row.version_number between 9 and 10$new$",
+    );
+    expect(migration).toContain(
+      "$new$and prompt_row.version_number between 5 and 6$new$",
+    );
+    expect(migration).toContain("'promptSchemaHash',prompt_record.schema_hash");
+    expect(migration).toContain("'promptSchemaHash',prompt_row.schema_hash");
+    expect(migration).toContain(
+      "drop function private.a5_22_prompt_patch_function(",
+    );
+    expect(migration.trimEnd()).toMatch(
+      /values \('20260912120300', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
+    );
+  });
+});
+
+const rankedRoutePromptFile =
+  "20260912140200_seed_strategy_ranked_route_prompts.sql";
+
+describe("Strategy ranked-route prompts", () => {
+  it("rebuilds generation V11 and agent V7 from the exact route-aware predecessors", () => {
+    const generation = migrationPiece(
+      rankedRoutePromptFile,
+      "strategy_generation_prompt_v11_amendment",
+    );
+    expect(
+      sha256(
+        filtersV3GenerationPrompt() +
+          migrationPiece(routePromptFile, "v10_amendment") +
+          generation,
+      ),
+    ).toBe("ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8");
+    expect(
+      generation.startsWith("\n\n## Ranked retrieval routes amendment (v11)\n"),
+    ).toBe(true);
+    for (const heading of [
+      "## Route order amendment (v11)",
+      "## Exclusions, relocation and criteria amendment (v11)",
+      "## Pool feedback amendment (v11)",
+    ]) {
+      expect(generation).toContain(`\n\n${heading}\n`);
+    }
+    expect(generation).toContain("poolEvidence.hardConstraints");
+    expect(generation).toContain(
+      "\n\nBefore returning, additionally verify: every route has kind filtered or ranked;",
+    );
+
+    const agent = migrationPiece(
+      rankedRoutePromptFile,
+      "strategy_agent_prompt_v7_amendment",
+    );
+    expect(
+      sha256(
+        filtersV3AgentPrompt() +
+          migrationPiece(routePromptFile, "v6_amendment") +
+          agent,
+      ),
+    ).toBe("4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54");
+    expect(
+      agent.startsWith("\n\n## Ranked retrieval routes amendment (v7)\n"),
+    ).toBe(true);
+  });
+
+  it("pins the ranked-route schemas, row constants and mapping patch", () => {
+    const pinned = [
+      [
+        "strategy_generation_prompt_v11_schema",
+        strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
+        "46d2f6dc41851cbe2bbcff773253e9c90602a7302bac75fdfc1371fcadf1bf95",
+      ],
+      [
+        "strategy_agent_prompt_v7_schema",
+        strategyAgentOpenAIJsonSchemaV3RankedRoutes,
+        "68d29dd32ce3b00e8b5884058aa76bb37c593950e4bbcc0fcfe47edb7e6bee6f",
+      ],
+    ] as const;
+    for (const [tag, schema, expected] of pinned) {
+      expect(migrationPiece(rankedRoutePromptFile, tag)).toBe(
+        canonicalStrategyJson(schema),
+      );
+      expect(sha256(postgresJsonbText(schema))).toBe(expected);
+    }
+
+    const migration = migrationText(rankedRoutePromptFile);
+    expect(
+      Array.from(
+        migration.matchAll(
+          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+        ),
+        (definition) => definition.slice(1),
+      ),
+    ).toEqual([
+      [
+        "a4000000-0000-4000-8000-000000000013",
+        "ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8",
+        pinned[0][2],
+      ],
+      [
+        "a4000000-0000-4000-8000-000000000014",
+        "4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54",
+        pinned[1][2],
+      ],
+    ]);
+    expect(migration).toContain(
+      "where prompt_row.id = 'a4000000-0000-4000-8000-000000000011'::uuid",
+    );
+    expect(migration).toContain(
+      "where prompt_row.id = 'a4000000-0000-4000-8000-000000000012'::uuid",
+    );
+
+    // The A5-22 mapping replacements are the markers this migration patches.
+    const routeMigration = migrationText(routePromptFile);
+    for (const [marker, replacement] of [
+      [
+        "and prompt_row.version_number between 9 and 10",
+        "and prompt_row.version_number between 9 and 11",
+      ],
+      [
+        "and prompt_row.version_number between 5 and 6",
+        "and prompt_row.version_number between 5 and 7",
+      ],
+    ] as const) {
+      expect(routeMigration).toContain(`$new$${marker}$new$`);
+      expect(migration).toContain(`'${marker}'`);
+      expect(migration).toContain(`'${replacement}'`);
+    }
+    expect(migration.trimEnd()).toMatch(
+      /values \('20260912140200', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
+    );
   });
 });

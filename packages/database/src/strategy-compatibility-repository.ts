@@ -3,7 +3,10 @@ import type {
   PersistStrategyCompatibilityReviewResult,
   StrategyCompatibilityReviewStore,
 } from "@provena/application";
-import { normalizeStrategyContentV1 } from "@provena/domain";
+import {
+  normalizeStrategyContentV1,
+  normalizeStrategyContentV2,
+} from "@provena/domain";
 
 export type StrategyCompatibilityQueryExecutor = (
   query: TemplateStringsArray,
@@ -17,6 +20,8 @@ const uuidPattern =
 const checksumPattern = /^[0-9a-f]{64}$/u;
 const strategyCrustdataMappingContractId =
   "crust-person-search-2025-11-01.strategy-filters-v1" as const;
+const strategyCrustdataMappingContractIdV2 =
+  "crust-person-search-2025-11-01.strategy-filters-v2" as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -48,10 +53,13 @@ function lockVersion(value: unknown): number | null {
   return null;
 }
 
+function invalidBase(): never {
+  throw new Error("Invalid Strategy compatibility base projection.");
+}
+
+/** A compatibility base is a historical V1 or V2 Strategy; V3 needs no review. */
 function mapBase(value: unknown) {
-  if (!isRecord(value) || typeof value.outcome !== "string") {
-    throw new Error("Invalid Strategy compatibility base projection.");
-  }
+  if (!isRecord(value) || typeof value.outcome !== "string") invalidBase();
   if (value.outcome !== "loaded") {
     return Object.freeze({
       outcome: value.outcome === "forbidden" ? "forbidden" : "not_found",
@@ -63,34 +71,57 @@ function mapBase(value: unknown) {
   const rootLockVersion = lockVersion(value.strategyRootLockVersion);
   const strategyId = uuid(value.strategyId);
   const strategyVersionId = uuid(value.strategyVersionId);
-  const content = normalizeStrategyContentV1(value.content);
   if (
     companyBrainVersionId === null ||
     contentChecksum === null ||
     roleBrainVersionId === null ||
     rootLockVersion === null ||
     strategyId === null ||
-    strategyVersionId === null ||
-    value.filtersSchemaVersion !== 1 ||
-    value.mappingContractId !== strategyCrustdataMappingContractId ||
-    !content.ok
+    strategyVersionId === null
   ) {
-    throw new Error("Invalid Strategy compatibility base projection.");
+    invalidBase();
   }
-  return Object.freeze({
-    base: Object.freeze({
-      companyBrainVersionId,
-      content: content.value,
-      contentChecksum,
-      filtersSchemaVersion: 1 as const,
-      mappingContractId: strategyCrustdataMappingContractId,
-      roleBrainVersionId,
-      rootLockVersion,
-      strategyId,
-      strategyVersionId,
-    }),
-    outcome: "loaded" as const,
-  });
+  const common = {
+    companyBrainVersionId,
+    contentChecksum,
+    roleBrainVersionId,
+    rootLockVersion,
+    strategyId,
+    strategyVersionId,
+  };
+  if (
+    value.filtersSchemaVersion === 1 &&
+    value.mappingContractId === strategyCrustdataMappingContractId
+  ) {
+    const content = normalizeStrategyContentV1(value.content);
+    if (!content.ok) invalidBase();
+    return Object.freeze({
+      base: Object.freeze({
+        ...common,
+        content: content.value,
+        filtersSchemaVersion: 1 as const,
+        mappingContractId: strategyCrustdataMappingContractId,
+      }),
+      outcome: "loaded" as const,
+    });
+  }
+  if (
+    value.filtersSchemaVersion === 2 &&
+    value.mappingContractId === strategyCrustdataMappingContractIdV2
+  ) {
+    const content = normalizeStrategyContentV2(value.content);
+    if (!content.ok) invalidBase();
+    return Object.freeze({
+      base: Object.freeze({
+        ...common,
+        content: content.value,
+        filtersSchemaVersion: 2 as const,
+        mappingContractId: strategyCrustdataMappingContractIdV2,
+      }),
+      outcome: "loaded" as const,
+    });
+  }
+  return invalidBase();
 }
 
 function mapConfirm(value: unknown): PersistStrategyCompatibilityReviewResult {

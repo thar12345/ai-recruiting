@@ -82,6 +82,72 @@ describe("Strategy feedback review proposal", () => {
     ).toMatchObject({ kind: "strategy_changed" });
   });
 
+  it("keeps a Filters V3 base on V3 and refuses a Filters version change", () => {
+    const baseV3 = {
+      ...base,
+      filters: { ...base.filters, schemaVersion: 3 },
+    } as const;
+    const changed = (schemaVersion: 2 | 3) => ({
+      ...base,
+      filters: {
+        ...base.filters,
+        root: {
+          ...base.filters.root,
+          children: [
+            {
+              id: "current_job",
+              kind: "same_employment",
+              predicate: {
+                children: [
+                  {
+                    ...base.filters.root.children[0],
+                    value: "Engineering leader",
+                  },
+                  {
+                    field: "current_function",
+                    id: "function",
+                    kind: "enum_set",
+                    values: ["Engineering"],
+                  },
+                ],
+                id: "current_job_predicate",
+                kind: "all",
+              },
+              scope: "current",
+            },
+          ],
+        },
+        schemaVersion,
+      },
+    });
+    const proposal = (afterState: unknown) => ({
+      afterState,
+      changedBlocks: ["filters"],
+      reason: "Correlate the engineering function with the leader title.",
+      schemaVersion: 1,
+      sourceFeedbackEventIds: [id(1)],
+      warnings: [],
+    });
+    expect(
+      validateStrategyFeedbackReviewProposal(
+        { baseContent: baseV3, feedbackInputs },
+        proposal(changed(3)),
+      ),
+    ).toMatchObject({ kind: "strategy_changed" });
+    for (const [baseContent, afterState] of [
+      [baseV3, base],
+      [base, baseV3],
+      [base, changed(2)],
+    ] as const) {
+      expect(
+        validateStrategyFeedbackReviewProposal(
+          { baseContent, feedbackInputs },
+          proposal(afterState),
+        ),
+      ).toMatchObject({ kind: "invalid" });
+    }
+  });
+
   it("rejects a citation outside the persisted input set", () => {
     expect(
       validateStrategyFeedbackReviewProposal(

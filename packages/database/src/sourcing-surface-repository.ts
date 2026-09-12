@@ -1,7 +1,7 @@
 import {
-  sourcingProfessionalProfileSnapshotSchema,
   sourcingRunHistorySchema,
   sourcingRunResultsPageSchema,
+  sourcingStoredProfessionalProfileSnapshotSchema,
   type ConfirmRecentContactOverrideCommand,
   type ConfirmRecentContactOverridePortResult,
   type LoadSourcingRunHistoryCommand,
@@ -10,8 +10,8 @@ import {
   type LoadSourcingRunResultsPagePortResult,
   type LoadSourcingSurfaceSnapshotCommand,
   type LoadSourcingSurfaceSnapshotPortResult,
-  type SourcingProfessionalProfileSnapshot,
   type SourcingRunResultProfile,
+  type SourcingStoredProfessionalProfileSnapshot,
   type SourcingRunResultsPage,
   type SourcingSurfaceResult,
   type SourcingSurfaceSnapshot,
@@ -132,12 +132,21 @@ function profileDateFact(
 }
 
 function projectProfile(
-  snapshot: SourcingProfessionalProfileSnapshot,
+  snapshot: SourcingStoredProfessionalProfileSnapshot,
 ): SourcingRunResultProfile {
   const employment = (
-    rows:
-      | SourcingProfessionalProfileSnapshot["currentEmployment"]
-      | SourcingProfessionalProfileSnapshot["pastEmployment"],
+    rows: readonly Readonly<
+      Pick<
+        SourcingStoredProfessionalProfileSnapshot["currentEmployment"][number],
+        | "companyName"
+        | "description"
+        | "endDate"
+        | "ordinal"
+        | "scope"
+        | "startDate"
+        | "title"
+      >
+    >[],
   ) =>
     rows.map((row) =>
       Object.freeze({
@@ -177,6 +186,68 @@ function projectProfile(
         ? "available"
         : "unavailable",
     profileSummary: profileTextFact(snapshot.profileSummary),
+  });
+}
+
+function projectEnrichedProfile(
+  snapshot: SourcingStoredProfessionalProfileSnapshot,
+) {
+  const devPlatform =
+    snapshot.schemaVersion === 2 ? snapshot.devPlatform : undefined;
+  const skills = snapshot.skills;
+  return Object.freeze({
+    ...projectProfile(snapshot),
+    devPlatform:
+      devPlatform === undefined
+        ? null
+        : devPlatform.availability === "present" && devPlatform.value !== null
+          ? Object.freeze({
+              availability: "present" as const,
+              lastPushedOn: devPlatform.value.lastPushedOn,
+              maximumRepositoryStars: devPlatform.value.maximumRepositoryStars,
+              primaryLanguages: devPlatform.value.primaryLanguages,
+              repositoryCount: devPlatform.value.repositoryCount,
+              totalStars: devPlatform.value.totalStars,
+            })
+          : Object.freeze({
+              availability: "absent" as const,
+              lastPushedOn: null,
+              maximumRepositoryStars: null,
+              primaryLanguages: [],
+              repositoryCount: null,
+              totalStars: null,
+            }),
+    skills: Object.freeze({
+      availability: skills.availability,
+      fieldId: skills.sourceFieldId,
+      values:
+        skills.availability === "present" && Array.isArray(skills.value)
+          ? skills.value
+          : [],
+    }),
+  });
+}
+
+/**
+ * The database returns the stored profile-enrich snapshot; only its display
+ * projection crosses into the page contract.
+ */
+function projectEnrichment(value: unknown, createError: ErrorFactory): unknown {
+  const enrichment = record(value);
+  if (enrichment === null) return value;
+  if (!Object.hasOwn(enrichment, "enrichedProfileSnapshot"))
+    throw createError();
+  const { enrichedProfileSnapshot, ...rest } = enrichment;
+  if (enrichedProfileSnapshot === null)
+    return Object.freeze({ ...rest, enrichedProfile: null });
+  const parsed = sourcingStoredProfessionalProfileSnapshotSchema.safeParse(
+    enrichedProfileSnapshot,
+  );
+  if (!parsed.success || parsed.data.evidenceScope !== "profile_enrich")
+    throw createError();
+  return Object.freeze({
+    ...rest,
+    enrichedProfile: projectEnrichedProfile(parsed.data),
   });
 }
 
@@ -227,14 +298,16 @@ function mapResultsPage(
   const rows = rawPage.rows.map((rawRow) => {
     const row = record(rawRow);
     if (row === null || row.kind !== "candidate") return rawRow;
-    const parsedProfile = sourcingProfessionalProfileSnapshotSchema.safeParse(
-      row.profileSnapshot,
-    );
+    const parsedProfile =
+      sourcingStoredProfessionalProfileSnapshotSchema.safeParse(
+        row.profileSnapshot,
+      );
     if (!parsedProfile.success) throw createError();
     const candidate = { ...row };
     delete candidate.profileSnapshot;
     return Object.freeze({
       ...candidate,
+      enrichment: projectEnrichment(row.enrichment, createError),
       profile: projectProfile(parsedProfile.data),
     });
   });
@@ -778,7 +851,7 @@ export function createSourcingSurfaceRepository(
         await execute`select private.load_sourcing_run_results_page(
           ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
           ${command.roleId}::uuid, ${command.runId}::uuid,
-          ${command.page}::integer
+          ${command.page}::integer, ${command.sort}::text
         ) as result`,
         createError,
       );

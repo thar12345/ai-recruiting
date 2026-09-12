@@ -1,20 +1,24 @@
+import { strategyRouteMaximumCountV3 } from "@provena/domain";
 import { z } from "zod";
 
-import { strategyCrustdataMappingContractIdV2 } from "./strategy.ts";
-import { strategyCrustdataWireFilterSchema } from "./strategy-crustdata.ts";
+import { strategyCrustdataMappingContractIdV3 } from "./strategy.ts";
+import { strategyCrustdataWireFilterSchemaV3 } from "./strategy-crustdata.ts";
 
 /**
- * Reviewed bounds for one explicit Member pool-size estimate: one `limit: 1`
- * Search whose only retained evidence is `total_count`.
+ * Reviewed bounds for one explicit pool-size estimate: one `limit: 1` Search
+ * per retrieval route whose only retained evidence is `total_count`.
  */
 export const strategyPoolProbePolicyV1 = Object.freeze({
   schemaVersion: 1,
   limit: 1,
   requestCardinality: 1,
   maximumCreditsMilli: 30,
+  maximumRoutes: strategyRouteMaximumCountV3,
   cacheTtlHours: 24,
   broadPoolAbove: 50_000,
   narrowPoolBelow: 50,
+  /** One Search permit per 30 requests a minute, plus scheduling slack. */
+  routeAdmissionWaitMilliseconds: 2_100,
 } as const);
 
 export const strategyPoolSizeBands = Object.freeze([
@@ -42,7 +46,8 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 export const strategyPoolProbeWireRequestSchema = z
   .object({
     fields: z.tuple([z.literal("crustdata_person_id")]),
-    filters: strategyCrustdataWireFilterSchema,
+    // The V3 wire schema is a superset, so frozen V2 probe requests still parse.
+    filters: strategyCrustdataWireFilterSchemaV3,
     limit: z.literal(strategyPoolProbePolicyV1.limit),
     sorts: z.tuple([
       z
@@ -72,23 +77,65 @@ export type StrategyPoolProbeRequest = z.output<
   typeof strategyPoolProbeRequestSchema
 >;
 
-export const strategyPoolProbeResponseSchema = z
+export const strategyPoolProbeOutcomes = Object.freeze([
+  "estimated",
+  "waiting",
+  "forbidden",
+  "stale",
+  "unavailable",
+] as const);
+export type StrategyPoolProbeOutcome =
+  (typeof strategyPoolProbeOutcomes)[number];
+
+const estimateIsCoherent = (
+  value: Readonly<{
+    outcome: StrategyPoolProbeOutcome;
+    totalCount: number | null;
+    observedAt: string | null;
+  }>,
+) =>
+  value.outcome === "estimated"
+    ? value.totalCount !== null && value.observedAt !== null
+    : value.totalCount === null && value.observedAt === null;
+
+/** One retrieval route's count; the whole-root route of unrouted content has no id. */
+export const strategyPoolProbeRouteResultSchema = z
   .object({
-    outcome: z.enum([
-      "estimated",
-      "waiting",
-      "forbidden",
-      "stale",
-      "unavailable",
-    ]),
+    routeId: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,63}$/u)
+      .nullable(),
+    intent: z.string().min(1).max(320).nullable(),
+    outcome: z.enum(strategyPoolProbeOutcomes),
     totalCount: count.nullable(),
     observedAt: timestamp.nullable(),
   })
   .strict()
-  .refine((value) =>
-    value.outcome === "estimated"
-      ? value.totalCount !== null && value.observedAt !== null
-      : value.totalCount === null && value.observedAt === null,
+  .refine(estimateIsCoherent);
+export type StrategyPoolProbeRouteResult = z.output<
+  typeof strategyPoolProbeRouteResultSchema
+>;
+
+/**
+ * The action estimates every route. Its total is the sum of route counts when
+ * every route was counted: routes may share people, so it is an upper bound.
+ */
+export const strategyPoolProbeResponseSchema = z
+  .object({
+    outcome: z.enum(strategyPoolProbeOutcomes),
+    totalCount: count.nullable(),
+    observedAt: timestamp.nullable(),
+    routes: z
+      .array(strategyPoolProbeRouteResultSchema)
+      .max(strategyPoolProbePolicyV1.maximumRoutes),
+  })
+  .strict()
+  .refine(estimateIsCoherent)
+  .refine(
+    (value) =>
+      value.outcome !== "estimated" ||
+      (value.routes.length > 0 &&
+        value.routes.every((route) => route.outcome === "estimated")),
   );
 export type StrategyPoolProbeResponse = z.output<
   typeof strategyPoolProbeResponseSchema
@@ -99,8 +146,8 @@ export const strategyPoolProbeBasisSchema = z.discriminatedUnion("outcome", [
     .object({
       outcome: z.literal("ready"),
       asOfDateUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-      filtersSchemaVersion: z.literal(2),
-      mappingContractId: z.literal(strategyCrustdataMappingContractIdV2),
+      filtersSchemaVersion: z.literal(3),
+      mappingContractId: z.literal(strategyCrustdataMappingContractIdV3),
       filters: z.unknown(),
     })
     .strict(),

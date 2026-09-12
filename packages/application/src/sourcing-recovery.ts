@@ -26,6 +26,8 @@ function natural(value: unknown): value is number {
 export type SourcingReceiptRecoveryTarget = Readonly<{
   correlationId: string;
   generation: number;
+  /** Routes whose selected receipt still awaits ingestion, in route order. */
+  routeOrdinals: readonly number[];
   sourcingRunId: string;
 }>;
 
@@ -147,10 +149,23 @@ export function parseRecoverSourcingWorkResult(
   const runIds = new Set<string>();
   for (const item of value.receiptRuns) {
     if (
-      !exactRecord(item, ["correlationId", "generation", "sourcingRunId"]) ||
+      !exactRecord(item, [
+        "correlationId",
+        "generation",
+        "routeOrdinals",
+        "sourcingRunId",
+      ]) ||
       !uuidPattern.test(String(item.correlationId)) ||
       !natural(item.generation) ||
       item.generation < 1 ||
+      !Array.isArray(item.routeOrdinals) ||
+      item.routeOrdinals.length > 4 ||
+      !item.routeOrdinals.every(
+        (ordinal, index, ordinals) =>
+          natural(ordinal) &&
+          ordinal < 4 &&
+          (index === 0 || ordinal > Number(ordinals[index - 1])),
+      ) ||
       !uuidPattern.test(String(item.sourcingRunId)) ||
       runIds.has(String(item.sourcingRunId))
     )
@@ -159,6 +174,7 @@ export function parseRecoverSourcingWorkResult(
     receiptRuns.push({
       correlationId: String(item.correlationId),
       generation: item.generation,
+      routeOrdinals: Object.freeze([...(item.routeOrdinals as number[])]),
       sourcingRunId: String(item.sourcingRunId),
     });
   }

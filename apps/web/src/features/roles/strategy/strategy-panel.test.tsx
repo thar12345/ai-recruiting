@@ -143,6 +143,7 @@ function workspace(
     currentVersion: version(),
     generationEligible: false,
     latestApproval: null,
+    regenerationReason: null,
     latestGeneration: generation(),
     role: Object.freeze({
       id: ids.role,
@@ -410,6 +411,52 @@ describe("StrategyPanel", () => {
     );
 
     expect(screen.getByRole("button", { name: "Regenerate" })).toBeEnabled();
+  });
+
+  it("offers a confirmed latest-prompt regeneration for an upstream-current Strategy", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({
+          generationEligible: true,
+          regenerationReason: "prompt_superseded",
+        })}
+      />,
+    );
+
+    expect(
+      document.getElementById("strategy-latest-prompt-notice"),
+    ).toHaveTextContent("A newer Strategy prompt is active");
+    const action = screen.getByRole("button", {
+      name: "Regenerate with the latest Strategy prompt",
+    });
+    expect(action).toBeEnabled();
+    expect(action).toHaveAttribute(
+      "aria-describedby",
+      "strategy-latest-prompt-notice",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Regenerate" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("explains an older Filters contract without an action when a request is not eligible", () => {
+    renderWithIntl(
+      <StrategyPanel
+        initialIdempotencyKey={ids.idempotency}
+        workspace={workspace({ regenerationReason: "contract_superseded" })}
+      />,
+    );
+
+    expect(
+      document.getElementById("strategy-latest-prompt-notice"),
+    ).toHaveTextContent("This Strategy uses an older Filters format");
+    expect(
+      screen.queryByRole("button", {
+        name: "Regenerate with the latest Strategy prompt",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("distinguishes exhausted delivery from a retryable failure", () => {

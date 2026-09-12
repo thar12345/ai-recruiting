@@ -10,6 +10,7 @@ const unavailable: StrategyPoolProbeResponse = Object.freeze({
   outcome: "unavailable",
   totalCount: null,
   observedAt: null,
+  routes: [],
 });
 
 /** IDs only cross this boundary; the compiled request stays in workflows. */
@@ -27,7 +28,7 @@ export async function requestStrategyPoolProbe(
         method: "POST",
         redirect: "error",
         cache: "no-store",
-        signal: AbortSignal.timeout(40_000),
+        signal: AbortSignal.timeout(55_000),
         headers: {
           authorization: `Bearer ${config.internalServiceToken}`,
           "content-type": "application/json",

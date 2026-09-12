@@ -111,7 +111,7 @@ select ok(not exists(
 ),'identity, message and work composition helpers stay ungranted');
 
 select ok(pg_catalog.pg_get_functiondef(
-  'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,uuid)'::regprocedure
+  'private.ingest_sourcing_search_receipt_chunk(uuid,bigint,integer,integer,uuid)'::regprocedure
   ) like '%perform private.lock_person_identity_subjects(%',
   'the live A5-06 Search ingester locks absent canonical identities first');
 

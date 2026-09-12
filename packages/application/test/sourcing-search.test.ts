@@ -22,6 +22,7 @@ const ids = {
 const command = {
   sourcingRunId: ids.run,
   expectedGeneration: 1,
+  routeOrdinal: 0,
   correlationId: "synthetic-correlation",
 };
 const request: ProfessionalSearchRequest = {
@@ -51,6 +52,7 @@ const fence = {
   permitId: ids.permit,
   expectedGeneration: 1,
   claimToken: "synthetic_claim_token_1234",
+  routeOrdinal: 0,
 };
 const reserved = {
   outcome: "reserved" as const,
@@ -114,6 +116,67 @@ function fixture() {
       }),
   };
 }
+
+describe("ranked Search retrieval fit", () => {
+  const rankedRequest: ProfessionalSearchRequest = {
+    fields: [...sourcingProfessionalSearchProjectionV1, "fit"],
+    filters: request.filters,
+    limit: 100,
+    mode: "exact",
+    search: { mode: "hybrid", query: "Backend engineer distributed systems" },
+  };
+
+  function settledProfiles(
+    searchRequest: ProfessionalSearchRequest,
+    profiles: readonly unknown[],
+  ) {
+    const f = fixture();
+    f.reserve.mockResolvedValue({ ...reserved, request: searchRequest });
+    const acceptedOutcome = accepted as Extract<
+      ProfessionalSearchOutcome,
+      { outcome: "accepted" }
+    >;
+    f.search.mockResolvedValue({
+      ...acceptedOutcome,
+      value: {
+        ...acceptedOutcome.value,
+        profiles: [...profiles],
+        totalCount: 14_070,
+      },
+    });
+    return f.run().then(() => {
+      const settled = f.settle.mock.calls[0]?.[0].result;
+      if (settled?.outcome !== "accepted")
+        throw new Error("Expected an accepted settlement");
+      return settled.value.profiles;
+    });
+  }
+
+  it("keeps the provider's reviewed tier beside each ranked row", async () => {
+    const profiles = await settledProfiles(rankedRequest, [
+      { crustdata_person_id: 42, fit: "strong" },
+      { crustdata_person_id: 43, fit: "unreviewed-tier" },
+      { crustdata_person_id: 44 },
+    ]);
+    expect(profiles.map((profile) => profile.retrievalFit)).toEqual([
+      "strong",
+      null,
+      null,
+    ]);
+    // The tier is retrieval evidence beside the snapshot, never inside it.
+    expect(
+      JSON.stringify(profiles.map((profile) => profile.record)),
+    ).not.toMatch(/strong|fit/u);
+  });
+
+  it("adds no retrieval key to an indexed Search row", async () => {
+    const profiles = await settledProfiles(request, [
+      { crustdata_person_id: 42, fit: "strong" },
+    ]);
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]).not.toHaveProperty("retrievalFit");
+  });
+});
 
 describe("executeSourcingSearch", () => {
   it("fences one call and sends the private receipt only to atomic settlement", async () => {
@@ -367,6 +430,255 @@ const professional = {
 };
 
 describe("professional Search normalization", () => {
+  // Synthetic rows shaped like the observed V1/V2 Search output: timestamped
+  // dates, zero sentinels, blank strings, bare employer domains, nested
+  // location objects, float tenure and the additive V2 facts.
+  function observedSearchRow(ordinal: number) {
+    return {
+      crustdata_person_id: 9_000_000 + ordinal,
+      basic_profile: {
+        name: `Synthetic Search Person ${ordinal}`,
+        headline:
+          ordinal % 7 === 0
+            ? ""
+            : `Software engineer building systems ${ordinal}`,
+        current_title: "Senior Software Engineer",
+        normalized_title:
+          ordinal % 4 === 0
+            ? null
+            : {
+                department: "Engineering",
+                matched_title: "Software Engineer",
+                sub_department: ordinal % 6 === 0 ? "" : "Software Development",
+              },
+        location: {
+          raw: "New York, New York, United States",
+          city: "New York",
+          state: "New York",
+          country: "United States",
+          continent: "North America",
+        },
+        profile_picture_permalink:
+          ordinal % 5 === 0
+            ? null
+            : `https://images.example.test/${ordinal}.jpg`,
+      },
+      metadata: { updated_at: "2026-08-30T12:34:56Z" },
+      profile_ranking: ordinal % 3 === 0 ? null : 1_000 + ordinal * 0.5,
+      social_handles: {
+        professional_network_identifier: {
+          profile_url: `https://www.linkedin.com/in/synthetic-search-${ordinal}`,
+        },
+      },
+      experience: {
+        employment_details: {
+          current: [
+            {
+              position_id: 10_000 + ordinal,
+              crustdata_company_id: 500 + ordinal,
+              name: "Synthetic Systems",
+              title: "Senior Software Engineer",
+              start_date: "2023-04-01T00:00:00",
+              end_date: null,
+              professional_network_id: "12345",
+              company_website: "synthetic.example.test",
+              company_profile_picture_permalink: "",
+              company_industries: ["Software Development", ""],
+              company_type: "Privately Held",
+              company_headcount_latest: 240,
+              company_headcount_range: "201-500",
+              company_status: "active",
+              seniority_level: "Senior",
+              function_category: "Engineering",
+              years_at_company_raw: 3,
+              employment_type: "Full-time",
+              is_default: true,
+              location: { raw: "New York, NY" },
+            },
+          ],
+          past: [
+            {
+              position_id: 0,
+              crustdata_company_id: 0,
+              name: "Former Synthetic",
+              title: "Software Engineer",
+              start_date: "2019-06",
+              end_date: "2023-03-31T00:00:00Z",
+              company_website: "",
+              company_headcount_latest: null,
+              company_status: "deleted",
+              seniority_level: null,
+              years_at_company_raw: 3.75,
+              is_default: false,
+              location: "Brooklyn, NY",
+            },
+          ],
+        },
+      },
+      education: {
+        schools: [
+          {
+            school: "Synthetic University",
+            degree: "Bachelor of Science",
+            field_of_study: null,
+            description: "",
+            start_year: 2012,
+            end_year: 0,
+            institute_logo_permalink: null,
+          },
+        ],
+      },
+    };
+  }
+
+  it.each([1, 2] as const)(
+    "never quarantines a whole valid observed Search response as schema %i",
+    async (profileSchemaVersion) => {
+      const rows = Array.from({ length: 100 }, (_, ordinal) =>
+        observedSearchRow(ordinal),
+      );
+      const result = await normalizeProfessionalSearchReceiptRows(rows, {
+        observedAt: "2026-09-11T12:00:00.000Z",
+        profileSchemaVersion,
+      });
+      expect(result.quarantined).toEqual([]);
+      expect(result.accepted).toHaveLength(100);
+      expect(
+        new Set(
+          result.accepted.map((row) => row.record.snapshot.schemaVersion),
+        ),
+      ).toEqual(new Set([profileSchemaVersion]));
+    },
+  );
+
+  it("keeps version-1 snapshots byte-identical when V2 facts are present", async () => {
+    const observed = observedSearchRow(1);
+    const withoutAdditiveFacts = structuredClone(observed) as Record<
+      string,
+      unknown
+    >;
+    delete withoutAdditiveFacts.metadata;
+    delete withoutAdditiveFacts.profile_ranking;
+    const input = { inputOrdinal: 0, observedAt: "2026-09-11T12:00:00.000Z" };
+    const [left, right] = await Promise.all([
+      normalizeProfessionalSearchProfile(observed, input),
+      normalizeProfessionalSearchProfile(withoutAdditiveFacts, input),
+    ]);
+    expect(left.ok && right.ok).toBe(true);
+    if (!left.ok || !right.ok) return;
+    expect(left.value.record.contentChecksum).toBe(
+      right.value.record.contentChecksum,
+    );
+    expect(left.value.record.snapshot).not.toHaveProperty("profileRanking");
+  });
+
+  it("reads V2 facts through the alias manifest", async () => {
+    const result = await normalizeProfessionalSearchProfile(
+      observedSearchRow(1),
+      {
+        inputOrdinal: 0,
+        observedAt: "2026-09-11T12:00:00.000Z",
+        profileSchemaVersion: 2,
+      },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.value.record.snapshot.schemaVersion !== 2) return;
+    const snapshot = result.value.record.snapshot;
+    expect(snapshot).toMatchObject({
+      normalizedTitle: { availability: "present", value: "Software Engineer" },
+      profileRanking: { availability: "present", value: 1000.5 },
+      profileUpdatedAt: {
+        sourceFieldId: "basic_profile.profile_updated_at",
+        value: { precision: "day", value: "2026-08-30" },
+      },
+    });
+    expect(snapshot.currentEmployment[0]).toMatchObject({
+      companyHeadcountRange: { value: "201-500" },
+      companyStatus: { value: "active" },
+      employmentType: { value: "Full-time" },
+      functionCategory: { value: "Engineering" },
+      isDefault: { value: true },
+      location: { value: "New York, NY" },
+      seniorityLevel: { value: "Senior" },
+      yearsAtCompanyRaw: {
+        sourceFieldId: "employment.current.0.years_at_company_raw",
+        value: 3,
+      },
+    });
+    expect(snapshot.pastEmployment[0]).toMatchObject({
+      companyStatus: { value: "deleted" },
+      location: { value: "Brooklyn, NY" },
+      seniorityLevel: { availability: "absent", value: null },
+      yearsAtCompanyRaw: { value: 3.75 },
+    });
+  });
+
+  it("records an unfamiliar V2 wire type as one unsupported field, not a bad row", async () => {
+    const row = observedSearchRow(2);
+    Object.assign(row, {
+      metadata: { updated_at: 1_725_000_000 },
+      profile_ranking: "high",
+    });
+    Object.assign(row.experience.employment_details.current[0]!, {
+      is_default: "yes",
+      location: { raw: 42 },
+      seniority_level: ["Senior"],
+      years_at_company_raw: -1,
+    });
+    const result = await normalizeProfessionalSearchReceiptRows([row], {
+      observedAt: "2026-09-11T12:00:00.000Z",
+      profileSchemaVersion: 2,
+    });
+    expect(result.quarantined).toEqual([]);
+    const snapshot = result.accepted[0]?.record.snapshot;
+    expect(snapshot?.schemaVersion).toBe(2);
+    if (snapshot?.schemaVersion !== 2) return;
+    expect(snapshot.profileUpdatedAt.availability).toBe("unsupported");
+    expect(snapshot.profileRanking.availability).toBe("unsupported");
+    expect(snapshot.currentEmployment[0]).toMatchObject({
+      isDefault: { availability: "unsupported" },
+      location: { availability: "unsupported" },
+      seniorityLevel: { availability: "unsupported" },
+      yearsAtCompanyRaw: { availability: "unsupported" },
+    });
+  });
+
+  it("reads the live object-shaped normalized title and an omitted ranking", async () => {
+    // Shapes observed by the 2026-09-11 live V2 canary; values are synthetic.
+    const shapes = [
+      {
+        title: { department: "Engineering", matched_title: "Staff Engineer" },
+        expected: { availability: "present", value: "Staff Engineer" },
+      },
+      {
+        title: { department: "Engineering" },
+        expected: { availability: "absent", value: null },
+      },
+      {
+        title: { matched_title: 42 },
+        expected: { availability: "unsupported", value: null },
+      },
+    ] as const;
+    for (const shape of shapes) {
+      const row = observedSearchRow(5);
+      delete (row as { profile_ranking?: unknown }).profile_ranking;
+      row.basic_profile.normalized_title = shape.title as never;
+      const result = await normalizeProfessionalSearchReceiptRows([row], {
+        observedAt: "2026-09-11T12:00:00.000Z",
+        profileSchemaVersion: 2,
+      });
+      expect(result.quarantined).toEqual([]);
+      const snapshot = result.accepted[0]?.record.snapshot;
+      expect(snapshot?.schemaVersion).toBe(2);
+      if (snapshot?.schemaVersion !== 2) return;
+      expect(snapshot.normalizedTitle).toMatchObject({
+        ...shape.expected,
+        sourceFieldId: "basic_profile.normalized_title",
+      });
+      expect(snapshot.profileRanking.availability).toBe("absent");
+    }
+  });
+
   it("normalizes the observed Search wire types without losing professional evidence", async () => {
     // Shapes observed on 2026-09-10; all identities and content are synthetic.
     const row = {

@@ -3,7 +3,9 @@ export {};
 export {
   classifyStrategyPoolSize,
   strategyPoolProbePolicyV1,
+  type StrategyPoolProbeOutcome,
   type StrategyPoolProbeResponse,
+  type StrategyPoolProbeRouteResult,
   type StrategyPoolSizeBand,
 } from "./strategy-pool-probe.ts";
 export {
@@ -28,9 +30,16 @@ export {
   sourcingRunResultCriterionEvaluationSchema,
   sourcingRunResultEvaluationSchema,
   sourcingRunResultProfileSchema,
+  requestCandidateEnrichmentRequestSchema,
+  sourcingEnrichmentRequestReasons,
+  sourcingRunResultEnrichmentStage2Statuses,
   sourcingRunResultsCandidateSchema,
   sourcingRunResultsPageSchema,
   sourcingRunResultsRowSchema,
+  type RequestCandidateEnrichmentRequest,
+  type SourcingRunResultDevPlatform,
+  type SourcingRunResultEnrichedProfile,
+  type SourcingRunResultEnrichment,
   type SourcingRunHistory,
   type SourcingRunHistoryItem,
   type SourcingRunResultCriterionEvaluation,
@@ -42,6 +51,18 @@ export {
   type SourcingRunResultsPage,
   type SourcingRunResultsRow,
 } from "./sourcing-surface.ts";
+export {
+  candidateQuadrants,
+  candidateResultSignalsSchema,
+  candidateResultsSorts,
+  candidateResultsSortSchema,
+  candidateSignalFlagKeys,
+  candidateSignalOutcomes,
+  candidateSignalPolicyV1,
+  sourcingRunResultsSummarySchema,
+  type CandidateResultSignals,
+  type SourcingRunResultsSummary,
+} from "./candidate-signals.ts";
 export {
   activateRoleForSourcingRequestSchema,
   exactSourcingStrategyIdentitySchema,
@@ -55,6 +76,10 @@ export {
   type SourcingRunStatus,
   type StartSourcingRunRequest,
 } from "./sourcing-run.ts";
+export {
+  type SourcingRunRouteProgress,
+  type SourcingRunRouteSearchState,
+} from "./sourcing-run-routes.ts";
 export {
   confirmStrategyExpansionSchema,
   rejectStrategyExpansionSchema,
@@ -166,6 +191,37 @@ export {
   type StrategySetFieldV1,
   type StrategyTextFieldV1,
   type StrategyWorkspaceState,
+} from "./strategy.ts";
+export {
+  proposedBlockChangeV3Schema,
+  strategyAgentOutcomeV3Schema,
+  strategyBooleanGroupV3Schema,
+  strategyContentV3Schema,
+  strategyCrustdataMappingContractIdV3,
+  strategyDirectEditV3Schema,
+  strategyEmploymentFilterLeafV3Schema,
+  strategyEmploymentPredicateGroupV3Schema,
+  strategyFilterLeafV3Schema,
+  strategyFiltersV3Schema,
+  strategyHardConstraintV3Schema,
+  strategySameEmploymentGroupV3Schema,
+  strategySameEmploymentHardConstraintV3Schema,
+  type ProposedBlockChangeV3,
+  type StrategyAgentOutcomeV3,
+  type StrategyBooleanGroupV3,
+  type StrategyContentV3,
+  type StrategyDirectEditV3,
+  type StrategyEmploymentFieldV3,
+  type StrategyEmploymentFilterLeafV3,
+  type StrategyEmploymentPredicateGroupV3,
+  type StrategyEmploymentScopeV3,
+  type StrategyEnumSetFieldV3,
+  type StrategyFilterLeafV3,
+  type StrategyFiltersV3,
+  type StrategyHardConstraintV3,
+  type StrategySameEmploymentGroupV3,
+  type StrategySameEmploymentHardConstraintV3,
+  type StrategyTextFieldV3,
 } from "./strategy.ts";
 export {
   companyEventAttribution,

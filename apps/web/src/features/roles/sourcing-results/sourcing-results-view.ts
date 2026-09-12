@@ -1,14 +1,25 @@
 import type { SourcingRunProgress } from "@provena/application";
-import type {
-  SourcingRunResultsCandidate,
-  SourcingRunResultsPage,
+import {
+  candidateResultsSorts,
+  type SourcingRunResultsCandidate,
+  type SourcingRunResultsPage,
 } from "@provena/contracts/browser";
 
 import type {
   SourcingResultsPanelState,
+  SourcingRunHardExclusionsView,
   SourcingResultsProgressView,
+  SourcingResultsSort,
+  SourcingEnrichmentView,
   SourcingSurfaceResultView,
 } from "@/features/roles/sourcing-results/sourcing-results-state";
+
+/** An absent, repeated or unknown sort falls back to the fit order. */
+export function parseSourcingResultsSort(
+  value: string | string[] | undefined,
+): SourcingResultsSort {
+  return candidateResultsSorts.find((sort) => sort === value) ?? "fit";
+}
 
 export function parseSourcingResultsPage(
   value: string | string[] | undefined,
@@ -34,6 +45,47 @@ export function parseExplicitRunId(
   return Object.freeze({ explicit: true, runId: value });
 }
 
+/**
+ * The persisted enrichment state plus the exact server quote. A request is
+ * offered only on the latest Run's eligible, currently unsuppressed result.
+ */
+function projectEnrichment(
+  page: SourcingRunResultsPage,
+  result: SourcingRunResultsCandidate,
+): SourcingEnrichmentView | null {
+  const enrichment = result.enrichment;
+  if (enrichment === null) return null;
+  const quote = enrichment.request;
+  const offered =
+    quote.available &&
+    page.run.isLatest &&
+    result.eligibility === "eligible" &&
+    result.currentSuppression === null &&
+    quote.generation !== null &&
+    quote.priceMilliCredits !== null &&
+    quote.scoringReservationMilliUsd !== null;
+  return Object.freeze({
+    devPlatformState: enrichment.devPlatformState,
+    enrichedProfile: enrichment.enrichedProfile,
+    generation: enrichment.generation,
+    request:
+      offered &&
+      quote.generation !== null &&
+      quote.priceMilliCredits !== null &&
+      quote.scoringReservationMilliUsd !== null
+        ? Object.freeze({
+            generation: quote.generation,
+            priceMilliCredits: quote.priceMilliCredits,
+            scoringReservationMilliUsd: quote.scoringReservationMilliUsd,
+          })
+        : null,
+    requestReason: quote.reason,
+    source: enrichment.source,
+    stage2Status: enrichment.stage2Status,
+    state: enrichment.state,
+  });
+}
+
 function projectResult(
   page: SourcingRunResultsPage,
   result: SourcingRunResultsCandidate,
@@ -56,6 +108,7 @@ function projectResult(
     currentSuppressed: result.currentSuppression !== null,
     currentTitle: result.display.currentTitle,
     displayName: result.display.fullName,
+    enrichment: projectEnrichment(page, result),
     evaluation: result.evaluation,
     exclusionReason: result.exclusionReason,
     headline: result.display.headline,
@@ -72,6 +125,8 @@ function projectResult(
     personId: result.personId,
     profile: result.profile,
     providerRank: result.providerRank,
+    quadrant: result.quadrant,
+    retrievalFit: result.retrievalFit,
     recentContact:
       contact === null
         ? null
@@ -88,6 +143,7 @@ function projectResult(
     reviewDisposition: result.reviewDisposition,
     roleId: page.role.id,
     runId: page.run.id,
+    signals: result.signals,
   });
 }
 
@@ -115,6 +171,9 @@ function projectProgress(
 export function projectSourcingResultsPanel(
   page: SourcingRunResultsPage,
   progress: SourcingRunProgress | null,
+  hardExclusions: SourcingRunHardExclusionsView = Object.freeze({
+    status: "unavailable" as const,
+  }),
 ): SourcingResultsPanelState {
   const identityConflicts = Object.freeze(
     page.rows
@@ -134,6 +193,7 @@ export function projectSourcingResultsPanel(
   );
   return Object.freeze({
     companyName: page.company.name,
+    hardExclusions,
     identityConflicts,
     page: Object.freeze({
       number: page.page.number,
@@ -161,6 +221,8 @@ export function projectSourcingResultsPanel(
       status: page.run.status,
       strategyVersionId: page.run.strategyVersionId,
     }),
+    sort: page.sort,
+    summary: page.summary,
   });
 }
 
@@ -169,6 +231,7 @@ export function emptySourcingResultsPanel(
 ): SourcingResultsPanelState {
   return Object.freeze({
     companyName: null,
+    hardExclusions: null,
     identityConflicts: Object.freeze([]),
     page: Object.freeze({ number: 1, totalPages: 0, totalRows: 0 }),
     progress: null,
@@ -176,5 +239,7 @@ export function emptySourcingResultsPanel(
     roleId,
     roleTitle: null,
     run: null,
+    sort: "fit",
+    summary: null,
   });
 }

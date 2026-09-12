@@ -7,7 +7,7 @@ import type {
   StrategyFeedbackReviewWorkerStore,
 } from "@provena/application";
 import {
-  parseStrategyFeedbackReviewContentV2,
+  parseStrategyFeedbackReviewContent,
   parseStrategyFeedbackReviewWorkspace,
 } from "@provena/application";
 
@@ -220,7 +220,7 @@ export function createStrategyFeedbackReviewRepository(
         return Object.freeze({ outcome: value.outcome });
       const inputValue = record(value.input);
       const metadata = record(value.metadata);
-      const baseContent = parseStrategyFeedbackReviewContentV2(
+      const baseContent = parseStrategyFeedbackReviewContent(
         inputValue?.baseContent,
       );
       if (
@@ -239,6 +239,8 @@ export function createStrategyFeedbackReviewRepository(
         !Array.isArray(inputValue.feedbackInputs) ||
         typeof metadata.model !== "string" ||
         typeof metadata.promptTemplate !== "string" ||
+        typeof metadata.promptSchemaHash !== "string" ||
+        !checksum.test(metadata.promptSchemaHash) ||
         !Number.isSafeInteger(metadata.maximumOutputTokens)
       )
         throw createError();
@@ -285,6 +287,7 @@ export function createStrategyFeedbackReviewRepository(
         metadata: Object.freeze({
           maximumOutputTokens: metadata.maximumOutputTokens as number,
           model: metadata.model,
+          promptSchemaHash: metadata.promptSchemaHash,
           promptTemplate: metadata.promptTemplate,
         }),
         outcome: "claimed" as const,

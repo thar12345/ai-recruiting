@@ -14,12 +14,17 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
+  enrich: vi.fn(),
   refresh: vi.fn(),
 }));
 
 vi.mock("@/features/roles/sourcing-results/sourcing-results-actions", () => ({
   confirmRecentContactOverrideAction: mocks.confirm,
 }));
+vi.mock(
+  "@/features/roles/sourcing-results/sourcing-enrichment-actions",
+  () => ({ requestCandidateEnrichmentAction: mocks.enrich }),
+);
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
@@ -66,6 +71,7 @@ function recentResult(
     currentSuppressed: false,
     currentTitle: "VP Sales",
     displayName: "Alex Rivera",
+    enrichment: null,
     evaluation: { outcome: "not_applicable" },
     exclusionReason: "recent_contact_other_role",
     headline: "Revenue leader",
@@ -79,6 +85,8 @@ function recentResult(
     personId: ids.person,
     profile: emptyProfile,
     providerRank: 1,
+    quadrant: "unscored",
+    retrievalFit: null,
     recentContact: {
       channel: "email",
       checkedAt: "2026-09-08T16:00:00.000Z",
@@ -92,13 +100,108 @@ function recentResult(
     roleId: ids.role,
     runId: ids.run,
     reviewDisposition: "not_reviewable",
+    signals: null,
     ...overrides,
   };
+}
+
+const metSignals = {
+  flags: {
+    between_jobs: "met",
+    big_company_fully_vested: "unknown",
+    employer_acquired: "unknown",
+    employer_headcount_decline_6m: "unknown",
+    employer_layoff_event: "unknown",
+    employer_next_round_trigger: "unknown",
+    employer_status_deleted: "unknown",
+    founder_of_shutdown_company: "not_met",
+    fully_vested: "not_met",
+    management_drift: "not_met",
+    open_to_work_retrieved: "unknown",
+    post_cliff_window: "not_met",
+    pre_cliff: "not_met",
+    profile_updated_within_30d: "unknown",
+    recently_left: "met",
+    recently_started: "not_met",
+    stale_funding: "unknown",
+    title_stagnation: "not_met",
+  },
+  inputs: {
+    companyEvents: "unavailable",
+    employerFacts: "not_requested",
+    retrievalFlags: "not_requested",
+    schemaVersion: 1,
+  },
+  measures: { company_tenure_months: null, current_role_tenure_months: null },
+  policyId: "candidate-signals-2026-09-11-v1",
+  receptivityScore: 65,
+  signalCoverageBp: 5556,
+} as const;
+
+function scoredResult(
+  overrides: Partial<SourcingSurfaceResultView> = {},
+): SourcingSurfaceResultView {
+  return recentResult({
+    candidacyId: "00000000-0000-4000-8000-000000000011",
+    currentReviewability: "reviewable",
+    evaluation: {
+      allPositiveEvidenceUnknown: false,
+      candidateEvaluationId: ids.idempotency,
+      createdAt: "2026-09-08T17:00:00.000Z",
+      criteria: [
+        {
+          criterionId: "relevant_experience",
+          description: "Relevant leadership experience",
+          effect: "positive",
+          evidence: [],
+          explanation: "The persisted profile supports the criterion.",
+          fulfillment: "1",
+          label: "Relevant experience",
+          magnitude: 2,
+          outcome: "matched",
+          scoreContribution: "20",
+          severity: "0",
+        },
+      ],
+      evidenceCoverage: "0.4000",
+      evidenceStage: 1,
+      hasLimitedEvidence: false,
+      manualReviewRequired: false,
+      needsEnrichedEvidence: true,
+      outcome: "available",
+      rankingReason: "Strong relevant experience.",
+      rankingReasonEvidence: [],
+      score: "90",
+      scoringPolicyVersion: 2,
+      thresholdsVersion: 1,
+      tier: 2,
+    },
+    exclusionReason: null,
+    immutableEligibility: "eligible",
+    override: null,
+    quadrant: "strong_fit_likely_to_move",
+    recentContact: null,
+    reviewDisposition: "pending",
+    signals: metSignals,
+    ...overrides,
+  });
 }
 
 function state(result = recentResult()): SourcingResultsPanelState {
   return {
     companyName: "Acme",
+    hardExclusions: {
+      enforcement: "retrieval_filters",
+      exclusions: [
+        {
+          description: "Only manages people rather than building.",
+          id: "management_only_exclusion",
+          label: "Management only",
+        },
+      ],
+      manualConfirmationRequired: false,
+      status: "loaded",
+    },
     identityConflicts: [],
     page: { number: 1, totalPages: 1, totalRows: 1 },
     progress: null,
@@ -126,6 +229,8 @@ function state(result = recentResult()): SourcingResultsPanelState {
       status: "completed",
       strategyVersionId: ids.run,
     },
+    sort: "fit",
+    summary: null,
   };
 }
 
@@ -141,6 +246,74 @@ function renderPanel(result = recentResult()) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.confirm.mockResolvedValue({ status: "idle" });
+});
+
+describe("SourcingResultsPanel hard exclusions", () => {
+  const importState = (
+    hardExclusions: SourcingResultsPanelState["hardExclusions"],
+  ): SourcingResultsPanelState => {
+    const base = state(scoredResult());
+    return {
+      ...base,
+      hardExclusions,
+      run: { ...base.run!, source: "candidate_csv" },
+    };
+  };
+  const title = "Check imported candidates against hard exclusions";
+  const unavailableTitle = "Hard exclusions couldn't be loaded";
+
+  it("asks for manual confirmation of each hard exclusion an import did not check", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={importState({
+          enforcement: "not_checked",
+          exclusions: [
+            {
+              description: "Only manages people rather than building.",
+              id: "management_only_exclusion",
+              label: "Management only",
+            },
+          ],
+          manualConfirmationRequired: true,
+          status: "loaded",
+        })}
+      />,
+    );
+    const alert = screen.getByText(title).closest('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(
+      within(alert as HTMLElement).getByText(
+        "Management only: Only manages people rather than building.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(unavailableTitle)).toBeNull();
+  });
+
+  it("says so when an import Run's hard exclusions could not be read", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={importState({ status: "unavailable" })}
+      />,
+    );
+    expect(screen.getByText(unavailableTitle)).toBeVisible();
+    expect(screen.queryByText(title)).toBeNull();
+  });
+
+  it("adds no notice when Crust Search retrieval enforced the hard exclusions", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={{
+          ...state(scoredResult()),
+          hardExclusions: { status: "unavailable" },
+        }}
+      />,
+    );
+    expect(screen.queryByText(title)).toBeNull();
+    expect(screen.queryByText(unavailableTitle)).toBeNull();
+  });
 });
 
 describe("SourcingResultsPanel", () => {
@@ -181,6 +354,229 @@ describe("SourcingResultsPanel", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it("keeps the selected sort on pagination and marks the active sort link", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={{
+          ...state(scoredResult()),
+          page: { number: 2, totalPages: 3, totalRows: 101 },
+          sort: "receptivity",
+        }}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Next 50" })).toHaveAttribute(
+      "href",
+      `/roles/${ids.role}/sourcing?runId=${ids.run}&resultsPage=3&resultsSort=receptivity`,
+    );
+    const sortNav = screen.getByRole("navigation", {
+      name: "Sort sourcing results",
+    });
+    expect(
+      within(sortNav).getByRole("link", { name: "Receptivity" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      within(sortNav).getByRole("link", { name: "Quadrant" }),
+    ).toHaveAttribute(
+      "href",
+      `/roles/${ids.role}/sourcing?runId=${ids.run}&resultsPage=1&resultsSort=quadrant`,
+    );
+    expect(
+      within(sortNav).getByRole("link", { name: "Fit" }),
+    ).not.toHaveAttribute("aria-current");
+    expect(
+      screen.getByRole("heading", { name: "Ordered by receptivity (1)" }),
+    ).toBeVisible();
+  });
+
+  it("groups quadrant order by section and shows receptivity evidence", () => {
+    const { container } = renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={{
+          ...state(scoredResult()),
+          results: [
+            scoredResult(),
+            scoredResult({
+              displayName: "Pending Signals Person",
+              quadrant: "unscored",
+              resultId: "00000000-0000-4000-8000-000000000013",
+              signals: null,
+            }),
+          ],
+          sort: "quadrant",
+        }}
+      />,
+    );
+    const sections = [
+      ...container.querySelectorAll(
+        '[data-slot="sourcing-results-quadrant-section"] > h3',
+      ),
+    ].map((heading) => heading.textContent);
+    expect(sections).toEqual([
+      "Strong fit, likely to move (1)",
+      "Not yet ranked (1)",
+    ]);
+    expect(screen.getByText("Between jobs")).toBeVisible();
+    expect(screen.getAllByText("+35")[0]).toBeVisible();
+    expect(screen.getByText("Receptivity 65 of 100")).toBeVisible();
+    expect(screen.getAllByText("Needs enriched evidence")[0]).toBeVisible();
+    expect(
+      screen.getByText(
+        "Receptivity signals have not been computed for this result yet.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Show ordinary Tier 3/u)).not.toBeInTheDocument();
+  });
+
+  it("offers a server-priced enrichment request and explains its allowance", async () => {
+    const quote = {
+      generation: 1 as const,
+      priceMilliCredits: 3_000,
+      scoringReservationMilliUsd: 176,
+    };
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{ [ids.result]: ids.idempotency }}
+        state={state(
+          scoredResult({
+            enrichment: {
+              devPlatformState: null,
+              enrichedProfile: null,
+              generation: null,
+              request: quote,
+              requestReason: "available",
+              source: null,
+              stage2Status: "not_registered",
+              state: "not_requested",
+            },
+          }),
+        )}
+      />,
+    );
+    expect(screen.getByText("Scored on Search evidence")).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Enrich this candidate" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Enrich Alex Rivera?",
+    });
+    expect(within(dialog).getByText("Up to 3 Crustdata credits")).toBeVisible();
+    expect(
+      within(dialog).getByText("Up to 176 milli-USD scoring reservation"),
+    ).toBeVisible();
+    expect(
+      within(dialog).queryByText(/one replacement Provena allows/u),
+    ).not.toBeInTheDocument();
+    const hidden = (name: string) =>
+      dialog.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value;
+    expect(hidden("expectedPriceMilliCredits")).toBe("3000");
+    expect(hidden("expectedScoringReservationMilliUsd")).toBe("176");
+    expect(hidden("idempotencyKey")).toBe(ids.idempotency);
+    expect(hidden("resultId")).toBe(ids.result);
+  });
+
+  it("labels a replacement request and withholds enrichment from suppressed results", () => {
+    const replacement = {
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: 1 as const,
+      request: {
+        generation: 2 as const,
+        priceMilliCredits: 1_000,
+        scoringReservationMilliUsd: 176,
+      },
+      requestReason: "available" as const,
+      source: "automatic" as const,
+      stage2Status: "not_registered" as const,
+      state: "unknown" as const,
+    };
+    const { rerender } = renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{ [ids.result]: ids.idempotency }}
+        state={state(scoredResult({ enrichment: replacement }))}
+      />,
+    );
+    expect(screen.getByText("Enrichment outcome unknown")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry enrichment" }));
+    expect(
+      screen.getByText(/one replacement Provena allows for this result/u),
+    ).toBeVisible();
+    rerender(
+      <SourcingResultsPanel
+        idempotencyKeys={{ [ids.result]: ids.idempotency }}
+        state={state(
+          scoredResult({
+            currentReviewability: "suppressed",
+            currentSuppressed: true,
+            enrichment: replacement,
+          }),
+        )}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry enrichment" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("labels a ranked route's Search fit as retrieval context, apart from the score", () => {
+    const { container, unmount } = renderPanel(
+      scoredResult({ retrievalFit: "possible" }),
+    );
+    const badge = container.querySelector(
+      '[data-slot="sourcing-result-retrieval-fit"]',
+    );
+    expect(badge).toHaveTextContent("Search fit: possible");
+    expect(badge).toHaveAttribute(
+      "title",
+      "How the ranked Search ranked this profile for its query. It is not evidence about the person and never decides a criterion.",
+    );
+    unmount();
+
+    const unranked = renderPanel(scoredResult());
+    expect(
+      unranked.container.querySelector(
+        '[data-slot="sourcing-result-retrieval-fit"]',
+      ),
+    ).toBeNull();
+    expect(screen.queryByText(/Search fit/u)).not.toBeInTheDocument();
+  });
+
+  it("renders the whole-Run summary with an unavailable pool size", () => {
+    renderWithIntl(
+      <SourcingResultsPanel
+        idempotencyKeys={{}}
+        state={{
+          ...state(scoredResult()),
+          summary: {
+            candidateCount: 2,
+            enrichedCount: 0,
+            evaluatedCount: 1,
+            medianEvidenceCoverage: "0.4000",
+            medianSignalCoverageBp: 5556,
+            needsEnrichedEvidenceCount: 1,
+            poolSize: null,
+            quadrantCounts: {
+              strong_fit_less_likely: 0,
+              strong_fit_likely_to_move: 1,
+              unscored: 1,
+              weaker_fit_less_likely: 0,
+              weaker_fit_likely_to_move: 0,
+            },
+            signalsComputedCount: 1,
+          },
+        }}
+      />,
+    );
+    const summary = screen.getByRole("region", {
+      name: "Run quality summary",
+    });
+    expect(within(summary).getByText("Unavailable")).toBeVisible();
+    expect(within(summary).getByText("40%")).toBeVisible();
+    expect(within(summary).getByText("1 of 1 scored candidates")).toBeVisible();
+    expect(within(summary).getByText("1 of 2 candidates")).toBeVisible();
   });
 
   it("shows readable exact contact evidence and submits only its bound DTO", async () => {
@@ -297,8 +693,10 @@ describe("SourcingResultsPanel", () => {
                   },
                 ],
                 evidenceCoverage: "1",
+                evidenceStage: 1,
                 hasLimitedEvidence: false,
                 manualReviewRequired: false,
+                needsEnrichedEvidence: null,
                 outcome: "available",
                 rankingReason: "Strong relevant experience.",
                 rankingReasonEvidence: [],

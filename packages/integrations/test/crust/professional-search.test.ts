@@ -145,6 +145,76 @@ describe("Crust Professional Search", () => {
     expect(fetchApi).not.toHaveBeenCalled();
   });
 
+  function rankedRequest() {
+    return {
+      fields: [...sourcingProfessionalSearchProjectionV1, "fit"],
+      filters: request().filters,
+      limit: 3,
+      mode: "exact",
+      search: { mode: "hybrid", query: "Backend engineer distributed systems" },
+    };
+  }
+
+  it("refuses a ranked request before dispatch unless its gate selected it", async () => {
+    const fetchApi = vi.fn<typeof fetch>();
+    const provider = createCrustProfessionalSearch({
+      apiKey: "synthetic-key",
+      fetchApi,
+      now: () => Date.parse("2026-09-08T14:00:00.000Z"),
+    });
+    const result = await provider.search(rankedRequest() as never, context);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorCode: "provider_not_configured",
+      dispatched: false,
+    });
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
+  it("sends an exact-pool hybrid request with fit when the ranked gate is on", async () => {
+    const body = {
+      profiles: [{ crustdata_person_id: 42, fit: "strong" }],
+      total_count: 14_070,
+      total_count_relation: "eq",
+    };
+    const fetchApi = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse(body));
+    const provider = createCrustProfessionalSearch({
+      apiKey: "synthetic-key",
+      fetchApi,
+      now: () => Date.parse("2026-09-08T14:00:00.000Z"),
+      random: () => 0,
+      rankedRoutesEnabled: true,
+    });
+    const result = await provider.search(rankedRequest() as never, context);
+    expect(result.outcome).toBe("accepted");
+    expect(fetchApi).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(String(fetchApi.mock.calls[0]?.[1]?.body));
+    expect(sent).toEqual({
+      ...rankedRequest(),
+      fields: [
+        "crustdata_person_id",
+        "basic_profile.name",
+        "basic_profile.headline",
+        "basic_profile.current_title",
+        "basic_profile.location",
+        "basic_profile.profile_picture_permalink",
+        "social_handles.professional_network_identifier.profile_url",
+        "experience.employment_details.current",
+        "experience.employment_details.past",
+        "education.schools",
+        "fit",
+      ],
+    });
+    expect(sent).not.toHaveProperty("sorts");
+    if (result.outcome === "accepted") {
+      // Rows stay opaque here; the application retains the tier beside them.
+      expect(result.value.profiles).toEqual(body.profiles);
+      expect(result.value.totalCount).toBe(14_070);
+    }
+  });
+
   it("aborts at thirty seconds and never retries an ambiguous call", async () => {
     vi.useFakeTimers();
     const fetchApi = vi.fn<typeof fetch>().mockImplementation(

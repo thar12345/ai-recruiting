@@ -7,7 +7,7 @@ import type {
   StrategyExpansionWorkerStore,
 } from "@provena/application";
 import {
-  parseStrategyExpansionContentV2,
+  parseStrategyExpansionContent,
   parseStrategyExpansionWorkspace,
 } from "@provena/application";
 
@@ -211,7 +211,7 @@ export function createStrategyExpansionRepository(
       const generation = value.generation;
       const inputValue = record(value.input);
       const metadata = record(value.metadata);
-      const baseContent = parseStrategyExpansionContentV2(
+      const baseContent = parseStrategyExpansionContent(
         inputValue?.baseContent,
       );
       const aggregates = record(inputValue?.aggregates);
@@ -231,6 +231,8 @@ export function createStrategyExpansionRepository(
         metadata === null ||
         typeof metadata.model !== "string" ||
         typeof metadata.promptTemplate !== "string" ||
+        typeof metadata.promptSchemaHash !== "string" ||
+        !checksum.test(metadata.promptSchemaHash) ||
         !Number.isSafeInteger(metadata.maximumOutputTokens)
       )
         throw createError();
@@ -266,6 +268,7 @@ export function createStrategyExpansionRepository(
         metadata: Object.freeze({
           maximumOutputTokens: metadata.maximumOutputTokens as number,
           model: metadata.model,
+          promptSchemaHash: metadata.promptSchemaHash,
           promptTemplate: metadata.promptTemplate,
         }),
         outcome: "claimed" as const,

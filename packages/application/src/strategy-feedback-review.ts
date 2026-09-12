@@ -3,6 +3,7 @@ import {
   requestStrategyFeedbackReviewSchema,
   resolveStrategyFeedbackReviewSchema,
   strategyContentV2Schema,
+  strategyContentV3Schema,
   strategyFeedbackReviewWorkspaceSchema,
   type RequestStrategyFeedbackReview,
   type ResolveStrategyFeedbackReview,
@@ -11,6 +12,7 @@ import {
 import {
   validateStrategyFeedbackReviewProposal,
   type StrategyContentV2,
+  type StrategyContentV3,
   type StrategyFeedbackReviewInput,
   type StrategyFeedbackReviewProviderOutput,
 } from "@provena/domain";
@@ -79,9 +81,14 @@ export const parseStrategyFeedbackReviewWorkspace = (value: unknown) => {
   return parsed.success ? parsed.data : null;
 };
 
-export const parseStrategyFeedbackReviewContentV2 = (value: unknown) => {
-  const parsed = strategyContentV2Schema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+/** Parse a review base on either executable Filters contract it may carry. */
+export const parseStrategyFeedbackReviewContent = (
+  value: unknown,
+): StrategyContentV2 | StrategyContentV3 | null => {
+  const v3 = strategyContentV3Schema.safeParse(value);
+  if (v3.success) return v3.data;
+  const v2 = strategyContentV2Schema.safeParse(value);
+  return v2.success ? v2.data : null;
 };
 
 export async function loadStrategyFeedbackReview(
@@ -150,7 +157,7 @@ export const rejectStrategyFeedbackReview = (
 ) => resolve(store, "rejectStrategyFeedbackReview", command);
 
 export type StrategyFeedbackReviewAgentInput = Readonly<{
-  baseContent: StrategyContentV2;
+  baseContent: StrategyContentV2 | StrategyContentV3;
   completionRevisionId: string;
   feedbackInputs: readonly StrategyFeedbackReviewInput[];
   reviewId: string;
@@ -183,6 +190,8 @@ export interface StrategyFeedbackReviewAgent {
     metadata: Readonly<{
       maximumOutputTokens: number;
       model: string;
+      /** Canonical hash of the claimed prompt row's reviewed output schema. */
+      promptSchemaHash: string;
       promptTemplate: string;
       timeoutMilliseconds: number;
     }>,
@@ -197,6 +206,7 @@ export type StrategyFeedbackReviewClaimResult =
       metadata: Readonly<{
         maximumOutputTokens: number;
         model: string;
+        promptSchemaHash: string;
         promptTemplate: string;
       }>;
       outcome: "claimed";

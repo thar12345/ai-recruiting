@@ -988,7 +988,11 @@ An eligible result creates or attaches a Candidacy and receives the initial `sur
 
 #### `candidate_evaluations`
 
-One AI evaluation of a Run result. Columns: `id`, `sourcing_run_result_id`, copied `role_id` and `person_id`, nullable `candidacy_id`, `strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score`, `tier`, `ranking_reason`, `scoring_policy_version`, `thresholds_version`, `evidence_coverage`, `has_limited_evidence`, `created_at`. UQ `(sourcing_run_result_id, ai_run_id)`. One composite FK requires the result, Role, Person, Profile Snapshot, and Strategy provenance to match; a second preserves the result's nullable Candidacy identity when present. Checks constrain score and tier. The agent returns one grounded outcome and bounded fulfillment/severity for every exact Criterion; it cannot set score or tier. Policy version 1 uses all positive magnitude weights in one fixed denominator, maximum penalty deductions 10/25/50, one four-decimal rounding after clamping to `0..100`, and code-owned thresholds Tier 1 `>=80`, Tier 2 `>=50` and `<80`, Tier 3 `<50`. Unknown positives earn no evidence point without shrinking the denominator; unknown penalties deduct zero. Evidence coverage is stored separately, and any all-unknown evaluation is exposed for manual review rather than treated as a confident Tier 3 rejection.
+One AI evaluation of a Run result. Columns: `id`, `sourcing_run_result_id`, copied `role_id` and `person_id`, nullable `candidacy_id`, `strategy_version_id`, `profile_snapshot_id`, `ai_run_id`, `score`, `tier`, `ranking_reason`, `scoring_policy_version`, `thresholds_version`, `evidence_coverage`, `has_limited_evidence`, `created_at`. UQ `(sourcing_run_result_id, ai_run_id)`. One composite FK requires the result, Role, Person, Profile Snapshot, and Strategy provenance to match; a second preserves the result's nullable Candidacy identity when present. Checks constrain score and tier. The agent returns one grounded outcome and bounded fulfillment/severity for every exact Criterion; it cannot set score or tier. Policy version 1 uses all positive magnitude weights in one fixed denominator, maximum penalty deductions 10/25/50, one four-decimal rounding after clamping to `0..100`, and code-owned thresholds Tier 1 `>=80`, Tier 2 `>=50` and `<80`, Tier 3 `<50`. Unknown positives earn no evidence point without shrinking the denominator; unknown penalties deduct zero. Evidence coverage is stored separately, and any all-unknown evaluation is exposed for manual review rather than treated as a confident Tier 3 rejection. Policy version 2 (revision `20260911151000`) adds nullable `needs_enriched_evidence` and `unresolvable_weight` and a versioned check: a positive criterion that its Run's pinned evidence profile marks unresolvable on the snapshot scope must be unknown and leaves the score denominator, coverage divides known positive weight by all positive weight, Tier 1 requires coverage of at least 0.5 and Tier 2 at least 0.35, and `needs_enriched_evidence` records a coverage-capped or all-unresolvable result. `criterion_evaluations.resolvable_on_scope` records each criterion's scope; policy-1 rows keep the new columns null.
+
+#### `strategy_criterion_evidence_profiles`
+
+Immutable per-Run classification of each scoreable Strategy criterion. Columns: `id`, `sourcing_run_id`, `strategy_version_id`, `strategy_criterion_id`, `criterion_key`, `classifier_version`, sorted `evidence_kinds`, `resolvable_on_search`, `created_at`. UQ `(sourcing_run_id, strategy_criterion_id)` and `(sourcing_run_id, criterion_key)`. An after-insert trigger on `sourcing_runs` writes the rows in the Run-creating transaction through the SQL mirror of the domain classifier. RLS is enabled with backup-only direct reads.
 
 #### `criterion_evaluations`
 
@@ -2160,8 +2164,12 @@ Revision `20260911140000` adds three default-deny, backup-exported tables.
 `(provider, provider_company_id)`: name, total headcount, 1/3/6/12-month
 headcount growth in basis points, last funding round type and date,
 acquisition status, and from Company Enrich at most twenty funding rounds, job
-openings and at most ten news headlines. A null column is unobserved, never a
-zero; a later non-null observation replaces and a null preserves.
+openings with quarter and year openings growth, and at most ten news headlines.
+A null column is unobserved, never a zero; a later non-null observation
+replaces and a null preserves. Revision `20260911161000` replaced the
+six-month openings column, which the provider never reports, with
+`job_openings_growth_3m_bp` and `job_openings_growth_12m_bp`, after a live
+canary verified the Company Enrich shape.
 `search_observed_at` and `enrich_observed_at` drive the 30-day cache. Employee
 reviews, news bodies and people are not representable. The table is not
 `app.company_profile_facts`, which is keyed to client Companies.
@@ -2175,7 +2183,13 @@ work kind `employer_facts` (attempt numbers 1–64 per Run generation), the
 `app.sourcing_run_jobs.employer_facts_maximum_milli_credits` pins the Run
 ceiling (36,000). Worker-only `private.register_employer_fact_requests`,
 `private.admit_employer_fact_call` and `private.settle_employer_fact_call`
-own the lifecycle; `private.list_sourcing_run_employers` derives ranked
+own the lifecycle. Admission reads `config_json.employerFactsAdmissionV1` on
+the global Crust connection through `private.employer_facts_admission_proof`,
+per tier: the shared `private.record_crust_capability_probe` settlement may
+carry an optional `employerFactsAdmissionProof`, validated against its account
+observation, and every writer that clears the other admission proofs clears it
+too. The person Search proof never admits a company call.
+`private.list_sourcing_run_employers` derives ranked
 employers from eligible results (current employers, or the most recently ended
 past employer for a Person between jobs). The web-only
 `private.load_sourcing_run_employer_facts_summary` reads the latest Crust
@@ -2192,6 +2206,70 @@ unique `source_record_hash` is the replay identity of the normalized record.
 validated insert; `private.load_company_events` reads the latest fifty or
 fewer. Receptivity signals (A5-18) read these tables; this revision computes no
 signal.
+
+### Receptivity signals (A5-18)
+
+Revision `20260911172000` adds two default-deny tables.
+`app.candidate_signal_policies` is migration-recreated for backup, like the
+other seeded policy tables, and holds immutable, checksummed signal policies:
+the content (`baselineScore`, `scoreMinimum`/`scoreMaximum`, eighteen integer
+`weights`, integer `thresholds` and the `quadrant` floor) is validated by a
+closed check, `policy_checksum` must equal the SHA-256 of its canonical JSON
+(the same value as `candidateSignalPolicyV1.checksum` in `packages/domain`), a
+partial unique index admits one active row, and a trigger allows only one-way
+activation and retirement. `candidate-signals-2026-09-11-v1` is seeded active.
+
+`app.candidate_signal_evaluations` stores one immutable evaluation per
+`(sourcing_run_result_id, signal_policy_id)`: the Run, Person and snapshot it
+describes, the policy checksum, the Run's as-of date, `signals_json`
+(`schemaVersion`, eighteen closed `met`/`not_met`/`unknown` flags and two
+tenure month spans), `receptivity_score` (0–100), `signal_coverage_bp` (checked
+against the flags) and `inputs_json` (whether employer facts, company events
+and retrieval flags were loaded, incomplete, unavailable or not requested). It
+holds no person data. Worker-only `private.load_candidate_signal_inputs(run,
+generation, after_result, maximum_rows ≤ 50, include_employer_facts,
+correlation)` returns eligible, currently unsuppressed results without an
+evaluation under the active policy, each with a professional employment
+projection (no names, identifiers, photos, URLs, descriptions or education), the
+persisted employer facts for its provider companies, attributed layoff events
+matched by provider company or normalized name within 400 days, and the settled
+`app.sourcing_signal_probes` flags. Worker-only
+`private.settle_candidate_signal_evaluations(jsonb)` refuses a chunk whose shape,
+coverage, score (recomputed from the exact active policy) or result ownership
+disagrees, skips a Person suppressed since the read, and inserts idempotently.
+
+`private.load_sourcing_run_results_page(member, auth_user, role, run, page,
+sort)` replaces the five-argument read. `sort` is `fit` (the A5-10 order),
+`receptivity` or `quadrant`; each candidate row adds `signals` (the latest
+policy's evaluation or null) and `quadrant`, evaluations add
+`needsEnrichedEvidence`, and the page adds a whole-Run `summary` (selected
+receipt `provider_total_count`, candidate/evaluated/signal counts, lower-median
+evidence and signal coverage, needs-enriched count and quadrant counts).
+
+### A5-18 signal probe
+
+Revision `20260911171000` adds `app.sourcing_signal_probes`, one row per Crust
+Run generation, flag (`open_to_work` or `recently_changed_jobs`) and chunk
+ordinal (0–4). Each row freezes an ascending, unique list of 1–100 provider
+person identities and records `pending`, `calling`, `loaded`, `failed`,
+`unknown` or `skipped_budget`; a `loaded` row keeps the ascending subset of
+identities the flag matched, and no other state keeps one. A consumer reads a
+result's flag as unknown unless a `loaded` row of the Run's current generation
+contains its identity. The table is default-deny and backup-exported.
+
+Paid probes reuse `app.sourcing_provider_attempts` with work kind
+`signal_probe`, the `search` endpoint, attempt numbers 1–64 and `work_id` set to
+the Run; `sourcing_run_id` stays null so Run Search accounting, replacement and
+reconciliation never see a probe. The owner check pins cardinality 1–100 and 30
+milli-credits per identity. `app.sourcing_run_jobs.signal_probe_maximum_milli_credits`
+pins the Run ceiling (30,000). Worker-only
+`private.register_sourcing_signal_probes`,
+`private.admit_sourcing_signal_probe_call` and
+`private.settle_sourcing_signal_probe_call` own the lifecycle: registration is
+replay-safe and reads eligible, currently unsuppressed results; admission
+shares the `search` permit, token gate, account proof and billing stops with
+Search; settlement validates the closed result, keeps only requested identities
+and releases the permit.
 
 ### Sourcing preparation cost policy (A5-14)
 

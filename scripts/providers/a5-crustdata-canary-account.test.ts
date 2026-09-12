@@ -115,6 +115,17 @@ for (const metadata of [
       /unavailable/u,
     );
   });
+test("a reserved balance refuses a paid canary below the reserve", () => {
+  const balance = (creditsRemaining: number) => ({
+    ...available,
+    value: { ...available.value, creditsRemaining },
+  });
+  assert.equal(validateA5CanaryCrustAccount(balance(200), 90, 200), null);
+  assert.throws(
+    () => validateA5CanaryCrustAccount(balance(199.99), 90, 200),
+    /preflight unavailable/u,
+  );
+});
 for (const creditsRemaining of [null, 0.059])
   test(`balance ${creditsRemaining} cannot authorize two import matches`, () => {
     assert.throws(

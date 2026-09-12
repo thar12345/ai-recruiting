@@ -65,6 +65,28 @@ test("journal appends aggregate evidence without removing the dispatch claim", a
   }
 });
 
+test("versioned case ids claim while path-like case ids write nothing", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "provena-a5-journal-"));
+  try {
+    for (const caseId of ["projection_v2_shape", "prompt_v3_engineer"]) {
+      const journal = createA5CanaryJournal(directory, undefined);
+      assert.equal(await journal.claim({ ...input, caseId }), true);
+      await journal.close();
+    }
+    for (const caseId of ["../escape", "case.v2", "Case_v2", "2_case", ""]) {
+      const journal = createA5CanaryJournal(directory, undefined);
+      assert.equal(await journal.claim({ ...input, caseId }), false);
+      await journal.close();
+    }
+    assert.deepEqual((await readdir(directory)).sort(), [
+      `projection_v2_shape-${input.requestChecksum}.jsonl`,
+      `prompt_v3_engineer-${input.requestChecksum}.jsonl`,
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("journal refuses public permissions and symbolic directories", async () => {
   const parent = await mkdtemp(join(tmpdir(), "provena-a5-journal-"));
   const alias = `${parent}-alias`;

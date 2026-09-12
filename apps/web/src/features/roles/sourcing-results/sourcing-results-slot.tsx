@@ -27,7 +27,11 @@ export async function SourcingResultsSlot({
   const idempotencyKeys = Object.freeze(
     Object.fromEntries(
       state.panel.results
-        .filter((result) => result.override !== null)
+        .filter(
+          (result) =>
+            result.override !== null ||
+            (result.enrichment !== null && result.enrichment.request !== null),
+        )
         .map((result) => [result.resultId, randomUUID()]),
     ),
   );

@@ -6,7 +6,11 @@ import type {
 
 export type A5CrustProbeRequest = Readonly<{
   phase:
-    "preview" | "free_discovery" | "search_canary_plan" | "profile_canary_plan";
+    | "preview"
+    | "free_discovery"
+    | "search_canary_plan"
+    | "profile_canary_plan"
+    | "strategy_filters_v3_canary_plan";
 }>;
 
 export type A5CrustProbeDependencies = Readonly<{
@@ -35,6 +39,117 @@ export const a5ProfileCanaryPlanV1 = Object.freeze({
   authorizationRequiredBeforeExecution: true,
 } as const);
 
+function freezeDeep<Value>(value: Value): Value {
+  if (typeof value === "object" && value !== null) {
+    Object.values(value).forEach(freezeDeep);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+const crustHeadersWithoutCredential = {
+  Accept: "application/json",
+  "Content-Type": "application/json",
+  "x-api-version": "2025-11-01",
+};
+
+function autocompleteRequest(id: string, field: string, query: string) {
+  return {
+    id,
+    billing: "documented_free",
+    method: "POST",
+    url: "https://api.crustdata.com/person/search/autocomplete",
+    headers: crustHeadersWithoutCredential,
+    body: { field, query, limit: 10 },
+    checks: [
+      "compare every suggestion exactly with the reviewed Filters V3 vocabulary",
+      "record a suggestion outside the vocabulary; never add it automatically",
+    ],
+  };
+}
+
+function explainRequest(
+  id: string,
+  filters: Readonly<{ field: string; type: string; value: unknown }>,
+  checks: readonly string[],
+) {
+  return {
+    id,
+    billing: "explain_unverified_stop_on_reported_credits",
+    method: "POST",
+    url: "https://api.crustdata.com/person/search",
+    headers: crustHeadersWithoutCredential,
+    body: {
+      explain: true,
+      fields: ["crustdata_person_id"],
+      filters,
+      limit: 1,
+    },
+    checks,
+  };
+}
+
+/**
+ * Filters V3 paths, operators and vocabulary the provider has not yet
+ * confirmed. The plan is printed without a credential; every live request
+ * needs its own approval, and a reported charge on any request stops the run.
+ */
+export const a5StrategyFiltersV3CanaryPlanV1 = freezeDeep({
+  apiVersion: "2025-11-01",
+  authorizationRequiredBeforeExecution: true,
+  automaticPagination: false,
+  automaticReplacement: false,
+  credentialIncludedInPlan: false,
+  maximumRequests: 6,
+  maximumReturnedProfiles: 2,
+  estimatedMaximumMilliCredits: 60,
+  stopOnReportedCredits: true,
+  requests: [
+    autocompleteRequest(
+      "seniority_vocabulary_senior",
+      "experience.employment_details.current.seniority_level",
+      "Senior",
+    ),
+    autocompleteRequest(
+      "seniority_vocabulary_director",
+      "experience.employment_details.current.seniority_level",
+      "Director",
+    ),
+    autocompleteRequest(
+      "function_vocabulary_engineering",
+      "experience.employment_details.current.function_category",
+      "Engineering",
+    ),
+    autocompleteRequest(
+      "function_vocabulary_sales",
+      "experience.employment_details.current.function_category",
+      "Sales",
+    ),
+    explainRequest(
+      "profile_updated_at_value_format",
+      { field: "metadata.updated_at", type: "=>", value: "2026-03-11" },
+      [
+        "the ISO calendar-date value is accepted without a validation error",
+        "explain shows an on-or-after date comparison on metadata.updated_at",
+        "reported credits are zero; otherwise stop before the next request",
+      ],
+    ),
+    explainRequest(
+      "no_current_employment_is_null",
+      {
+        field: "experience.employment_details.current.title",
+        type: "is_null",
+        value: null,
+      },
+      [
+        "is_null with a null value is accepted without a validation error",
+        "explain shows a missing current title, not an empty-string match",
+        "reported credits are zero; otherwise stop before the next request",
+      ],
+    ),
+  ],
+} as const);
+
 export function parseA5CrustProbeArguments(
   args: readonly string[],
 ): A5CrustProbeRequest | null {
@@ -48,6 +163,8 @@ export function parseA5CrustProbeArguments(
       return { phase: "search_canary_plan" };
     case "--profile-canary-plan":
       return { phase: "profile_canary_plan" };
+    case "--strategy-filters-v3-canary-plan":
+      return { phase: "strategy_filters_v3_canary_plan" };
     default:
       return null;
   }
@@ -126,6 +243,14 @@ export async function runA5CrustProbe(
     return {
       exitCode: 2,
       report: report("profile_canary_blocked", a5ProfileCanaryPlanV1),
+    };
+  if (request.phase === "strategy_filters_v3_canary_plan")
+    return {
+      exitCode: 0,
+      report: report(
+        "strategy_filters_v3_canary_requires_authorization",
+        a5StrategyFiltersV3CanaryPlanV1,
+      ),
     };
 
   let apiKey: string | undefined;

@@ -182,11 +182,103 @@ records the Run's ranked employers (at most 200, 30-day cache as
 one fenced company call: a Company Search for at most fifteen exact provider
 company IDs, then at most fifteen single-company Company Enrich calls for
 top-ranked employers still missing funding or acquisition facts. Admission
-commits `calling` before HTTP on the shared `company` endpoint permit and Crust
+requires the tier's `employerFactsAdmissionV1` company-endpoint proof, which the
+shared capability probe records from its free account inventory; the person
+Search proof never admits a company call. It commits `calling` before HTTP on
+the shared `company` endpoint permit and Crust
 token gate, reserves against the Run's pinned 36,000 milli-credit ceiling, and
 turns an expired possible dispatch into terminal `unknown`; transport retries
 never re-dispatch. Waits use `wait-employer-facts-{n}` sleeps between steps.
 Only counts and closed codes cross step boundaries.
+
+### A5-18 signal probe
+
+Open-to-work (`professional_network.open_to_cards` contains `CAREER_INTEREST`)
+and recently-changed-jobs are Search filters the account never returns as
+fields. `resolvePersistedSourcingSignalProbes` runs inside
+`execute-sourcing-run-v1` only when `A5_SIGNAL_PROBE_ENABLED=1` and
+`CRUSTDATA_API_KEY` select `createCrustSignalProbe`; otherwise it registers no
+step. `register-sourcing-signal-probes` freezes, per flag, ascending chunks of at
+most one hundred provider person identities from eligible, currently
+unsuppressed results (at most five chunks per flag). Each
+`resolve-sourcing-signal-probes-{n}` step admits exactly one fenced Search whose
+closed request is `crustdata_person_id in [chunk]` beside one flag condition,
+`fields: ["crustdata_person_id"]`, `limit` equal to the chunk size and provider
+identity order. Admission commits `calling` before HTTP on the shared `search`
+endpoint permit and Crust token gate with work kind `signal_probe`, reserves 30
+milli-credits per identity against the Run's pinned 30,000 milli-credit
+ceiling, and turns an expired possible dispatch into terminal `unknown`.
+Settlement keeps only returned identities that were requested; any other
+identity fails the response as malformed. Waits use
+`wait-sourcing-signal-probes-{n}` sleeps between steps, and only counts and
+closed codes cross step boundaries. The `in` operator with more than five
+identities and the per-match billing are not yet proven against the account.
+
+### A5-21 Stage-2 Person Enrich
+
+`enrich-sourcing-top-k-v1` consumes `provena/sourcing-run.enrich.requested.v1`,
+which the A5 dispatcher publishes from the automatic outbox row or from the row
+`private.request_candidate_enrichment` appends for one Member request (its
+`causationId` is the authorization). The automatic row requires a completed Crust
+Run whose eligible, unsuppressed results all carry receptivity signal evaluations.
+`execute-sourcing-run-v1` offers it through the worker-only
+`private.request_sourcing_run_enrichment` in `request-sourcing-run-enrichment`,
+after the signal steps and outside the route loop, and reconciliation offers it
+again when scoring completes; both hold the Company, Role and Run locks, so the
+later of the two appends it once.
+Concurrency is two total and one per Role, with five retries.
+`register-sourcing-enrichment-work` freezes the policy-pinned top K for an
+automatic request. Each `enrich-sourcing-profile-{chunk}-{call}` step, in chunks
+of fifteen separated by `pace-sourcing-enrichment-chunk-{n}` sleeps, admits
+exactly one Person Enrich call as work kind `enrichment` on the `profile`
+endpoint permit and Crust token gate, commits `calling` before HTTP, calls the
+adapter at most once and settles the exact attempt. A rate wait or busy endpoint
+permit reserves nothing: the worker sleeps outside the step in
+`wait-sourcing-enrichment-{chunk}-{call}-{n}` with the shared Crust admission
+backoff and re-enters the same admission, at most eight times per call, as
+Search pacing does; an exhausted budget defers the Run to recovery rather than
+ending it. An expired
+possible dispatch becomes terminal `unknown` and is never re-sent. The LinkedIn
+URL and the enriched profile stay inside the sensitive step, and only counts and
+closed codes cross it. After the calls the worker hands pending stage-2 scoring
+work to `evaluate-sourcing-result-v1` through the existing delivery page and
+reconciles the Run. Without `A5_PERSON_ENRICH_ENABLED=1` and `CRUSTDATA_API_KEY`
+it only marks pending work `skipped_disabled`. `recover-sourcing-enrichment-v1`
+runs every five minutes, expires stale calls under the admission lock order and
+re-sends at most 25 Runs' own IDs-only requests under a ten-minute bucketed event
+identity; it never admits or dispatches a call.
+
+### A5-18 receptivity signals
+
+`execute-sourcing-run-v1` computes receptivity signals in its own
+`compute-candidate-signals-{n}` steps after evaluation fan-out, reconciliation,
+and any gated employer-facts and signal-probe steps have returned, because an
+evaluation is immutable per result and policy. Each step runs
+`computeCandidateSignalsChunk`: worker-only
+`private.load_candidate_signal_inputs` reads at most fifty eligible, currently
+unsuppressed results without an evaluation under the active policy (ordered by
+result ID with a durable cursor), the domain computes the flags, score and
+coverage, and `private.settle_candidate_signal_evaluations` recomputes score and
+coverage and inserts idempotently. At most eleven chunks run; a cursor that does
+not advance fails the step. An unavailable read or settlement throws for SDK
+retry, while `stale`, `inactive`, `not_found`, `policy_unavailable` and
+`invalid_input` end signal computation for that execution without failing the
+Run. Employer-fact inputs are requested only when the employer-facts runtime is
+composed. Steps return only counts, outcomes and a result-ID cursor; no profile,
+fact or flag crosses a step boundary, and no provider is called.
+
+### A5-23 ranked routes
+
+A ranked route runs through the same per-route reserve, mark-calling, settle and
+ingest steps as a filtered route; only its frozen request differs:
+`{fields, filters, limit, mode: "exact", search: {mode: "hybrid", query}}` with
+the professional projection plus `fit`, no sorts and a limit of at most 100. The
+Crust Search adapter refuses that request before dispatch as
+`provider_not_configured` unless workflows-only `A5_RANKED_ROUTE_ENABLED=1`
+selected it, so an ungated ranked route settles as a non-dispatched refusal
+beside its filtered siblings. Settlement keeps the provider's closed `fit` tier
+beside each accepted row as `retrievalFit`; it crosses only into the durable
+receipt, never a step result or the professional snapshot.
 
 `ingest-company-events-v1` is a weekly cron (`41 6 * * 1`, concurrency one,
 three retries). It is inert unless `A5_COMPANY_EVENTS_FEED_ENABLED=1` and an
@@ -733,6 +825,15 @@ A retained 100-profile real Search response passed normalization after these
 changes; regression fixtures use synthetic identities and content with those
 observed shapes. Rejected raw profiles are not retained by the product, and an
 already-completed all-quarantined receipt cannot be repaired by event replay.
+The snapshot schema follows the exact stored request projection: a V1 request
+normalizes to unchanged version-1 snapshots, and a V2 request (A5-17) produces
+version 2 with profile update date, ranking and normalized title plus
+per-employment seniority, function, raw tenure, company status, headcount range,
+employment type, default flag and location. Those additive facts are read
+through `sourcingCrustResponseAliasManifestV2`; an unfamiliar value for one of
+them is recorded as `unsupported` and never quarantines the row. A synthetic
+100-row regression in each schema asserts that a response shaped like observed
+output is accepted whole.
 Strategy capability contexts preserve finite, nonnegative fractional credit
 balances exactly, matching account discovery and the existing SQL validator.
 Rate limits remain integers. A fractional balance after a per-profile charge
@@ -819,7 +920,11 @@ network work. A5-02's shared reservation takes the aggregate token row before
 the canonical Crust connection, then checks the latest accepted request
 watermark, a thirty-second lease and fifteen-minute minimum cadence. Requests
 older than thirty seconds or over five seconds ahead of DB time cannot admit;
-replay of a token never makes another request. Expired unsettled leases clear
+replay of a token never makes another request. Proofs live forty-five minutes.
+A proof younger than the cadence answers `current`. An older current proof
+answers `current` only until the cadence allows a refresh, then a refresh is
+leased ahead of expiry while the previous proof stays consumable; its settlement
+replaces or clears that proof. Expired unsettled leases clear
 proof and remain unknown. Retry-After extends the next eligible time from
 settlement time without renewing proof freshness and also extends the aggregate
 A/B cooldown before the staged permit is released.

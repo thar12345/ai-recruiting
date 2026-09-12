@@ -28,6 +28,7 @@ import {
   unavailableCampaignCopyDrafter,
 } from "@provena/integrations/campaign-copy/openai";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
+import { createCrustStrategyPoolProbe } from "@provena/integrations/crust";
 
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createA4StrategyOutboxDispatcher } from "../../../inngest/a4-strategy-outbox-dispatcher";
@@ -43,6 +44,10 @@ import { createExecuteCandidateImport } from "../../../inngest/execute-candidate
 import { createIngestCompanyEvents } from "../../../inngest/ingest-company-events";
 import { createCompanyEventsFeedProvider } from "../../../lib/company-events-feed";
 import { createEmployerFactsProvider } from "../../../lib/employer-facts";
+import { createSourcingSignalProbeProvider } from "../../../lib/sourcing-signal-probe";
+import { createSourcingPersonEnrichProvider } from "../../../lib/sourcing-person-enrich";
+import { createEnrichSourcingTopK } from "../../../inngest/enrich-sourcing-top-k";
+import { createRecoverSourcingEnrichment } from "../../../inngest/sourcing-enrichment-recovery";
 import { createEvaluateSourcingResult } from "../../../inngest/evaluate-sourcing-result";
 import { createGenerateStrategyExpansion } from "../../../inngest/generate-strategy-expansion";
 import { createGenerateStrategyFeedbackReview } from "../../../inngest/generate-strategy-feedback-review";
@@ -182,6 +187,12 @@ function createHandlers(config: WorkflowsConfig) {
   const employerFacts = createEmployerFactsProvider(config, {
     fetchApi: fetch,
   });
+  const sourcingSignalProbes = createSourcingSignalProbeProvider(config, {
+    fetchApi: fetch,
+  });
+  const sourcingPersonEnrich = createSourcingPersonEnrichProvider(config, {
+    fetchApi: fetch,
+  });
   const companyEventsFeed = createCompanyEventsFeedProvider(config, {
     fetchApi: fetch,
   });
@@ -202,7 +213,21 @@ function createHandlers(config: WorkflowsConfig) {
         createGenerateRoleBrainDiff(client, database, diffExtractor),
         createCompanyBrainOutboxDispatcher(client, database),
         createGenerateCompanyBrain(client, database, companyResearch),
-        createGenerateStrategy(client, database, strategyAi.generator),
+        createGenerateStrategy(
+          client,
+          database,
+          strategyAi.generator,
+          undefined,
+          config.a4StrategyPoolProbeEnabled && config.crustDataApiKey
+            ? {
+                provider: createCrustStrategyPoolProbe({
+                  apiKey: config.crustDataApiKey,
+                  fetchApi: fetch,
+                }),
+                store: database,
+              }
+            : null,
+        ),
         createRespondToStrategyMessage(client, database, strategyAi.agent),
         createRefreshCompanyBrains(client, database),
         createEnrichCampaignMember(client, database, enrichment),
@@ -215,7 +240,21 @@ function createHandlers(config: WorkflowsConfig) {
           employerFacts === null
             ? null
             : { provider: employerFacts, store: database },
+          sourcingSignalProbes === null
+            ? null
+            : { provider: sourcingSignalProbes, store: database },
         ),
+        createEnrichSourcingTopK(
+          client,
+          database,
+          sourcingPersonEnrich === null
+            ? null
+            : {
+                includeDevPlatform: config.a5GithubEnrichEnabled,
+                provider: sourcingPersonEnrich,
+              },
+        ),
+        createRecoverSourcingEnrichment(client, database),
         createIngestCompanyEvents(client, database, companyEventsFeed),
         createExecuteCandidateImport(client, database, candidateImportLookup),
         createEvaluateSourcingResult(client, database, sourcingAi.scorer),

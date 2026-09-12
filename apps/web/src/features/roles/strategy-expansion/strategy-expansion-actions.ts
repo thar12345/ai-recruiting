@@ -10,7 +10,10 @@ import {
   requestStrategyExpansion,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
-import { strategyContentV2Schema } from "@provena/contracts";
+import {
+  strategyContentV2Schema,
+  strategyContentV3Schema,
+} from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -99,7 +102,10 @@ export async function confirmStrategyExpansionAction(
   } catch {
     return error("invalid_json");
   }
-  const parsedAfterState = strategyContentV2Schema.safeParse(afterState);
+  const v3AfterState = strategyContentV3Schema.safeParse(afterState);
+  const parsedAfterState = v3AfterState.success
+    ? v3AfterState
+    : strategyContentV2Schema.safeParse(afterState);
   if (!parsedAfterState.success) return error("invalid_input");
   const result = await withDatabase((database) =>
     confirmStrategyExpansion(database, {

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  candidateResultSignalsSchema,
+  candidateSignalFlagKeys,
+} from "../src/candidate-signals.ts";
+import {
   confirmRecentContactOverrideRequestSchema,
+  requestCandidateEnrichmentRequestSchema,
+  requestCandidateEnrichmentResultSchema,
+  sourcingRunResultEnrichmentSchema,
   sourcingRunResultEvaluationSchema,
   sourcingRunResultsPageSchema,
   sourcingSurfaceResultSchema,
@@ -54,7 +61,68 @@ const recentContact = Object.freeze({
   reviewDisposition: "not_reviewable" as const,
 });
 
+const flags = Object.fromEntries(
+  candidateSignalFlagKeys.map((key) => [key, "unknown" as const]),
+);
+
+const signals = Object.freeze({
+  flags: { ...flags, between_jobs: "met", recently_left: "met" },
+  inputs: {
+    companyEvents: "unavailable" as const,
+    employerFacts: "not_requested" as const,
+    retrievalFlags: "not_requested" as const,
+    schemaVersion: 1 as const,
+  },
+  measures: {
+    company_tenure_months: null,
+    current_role_tenure_months: null,
+  },
+  policyId: "candidate-signals-2026-09-11-v1",
+  receptivityScore: 65,
+  signalCoverageBp: 1111,
+});
+
+const summary = Object.freeze({
+  candidateCount: 1,
+  enrichedCount: 0,
+  evaluatedCount: 1,
+  medianEvidenceCoverage: "1.0000",
+  medianSignalCoverageBp: 1111,
+  needsEnrichedEvidenceCount: 0,
+  poolSize: null,
+  quadrantCounts: {
+    strong_fit_less_likely: 0,
+    strong_fit_likely_to_move: 1,
+    unscored: 0,
+    weaker_fit_less_likely: 0,
+    weaker_fit_likely_to_move: 0,
+  },
+  signalsComputedCount: 1,
+});
+
 describe("Sourcing surface contracts", () => {
+  it("keeps receptivity signals closed and eligible-only", () => {
+    expect(candidateResultSignalsSchema.safeParse(signals).success).toBe(true);
+    expect(
+      candidateResultSignalsSchema.safeParse({
+        ...signals,
+        flags: { ...signals.flags, between_jobs: "maybe" },
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateResultSignalsSchema.safeParse({
+        ...signals,
+        flags: { ...signals.flags, invented_flag: "met" },
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateResultSignalsSchema.safeParse({
+        ...signals,
+        receptivityScore: 101,
+      }).success,
+    ).toBe(false);
+  });
+
   it("accepts exact persisted score evidence and reconciled page totals", () => {
     const fact = {
       availability: "absent" as const,
@@ -86,8 +154,10 @@ describe("Sourcing surface contracts", () => {
         },
       ],
       evidenceCoverage: "1",
+      evidenceStage: 1 as 1 | 2,
       hasLimitedEvidence: false,
       manualReviewRequired: false,
+      needsEnrichedEvidence: null,
       outcome: "available" as const,
       rankingReason: "Strong outbound evidence.",
       rankingReasonEvidence: [],
@@ -113,6 +183,24 @@ describe("Sourcing surface contracts", () => {
         photoState: "unavailable" as const,
         profileSummary: fact,
       },
+      enrichment: {
+        devPlatformState: null,
+        enrichedProfile: null,
+        generation: null,
+        request: {
+          available: true,
+          generation: 1 as const,
+          priceMilliCredits: 3_000,
+          reason: "available" as const,
+          scoringReservationMilliUsd: 176,
+        },
+        source: null,
+        stage2Status: "not_registered" as const,
+        state: "not_requested" as const,
+      },
+      quadrant: "strong_fit_likely_to_move" as const,
+      retrievalFit: null,
+      signals,
     };
     const row: Partial<typeof candidate> = { ...candidate };
     delete row.evaluationWorkItemId;
@@ -143,8 +231,51 @@ describe("Sourcing surface contracts", () => {
         strategyVersionId: id("25"),
       },
       schemaVersion: 1,
+      sort: "quadrant" as const,
+      summary,
     };
     expect(sourcingRunResultsPageSchema.safeParse(page).success).toBe(true);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({ ...page, sort: "random" })
+        .success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        rows: [{ ...row, signals: null }],
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        rows: [{ ...row, quadrant: "unscored", signals: null }],
+      }).success,
+    ).toBe(true);
+    // A ranked route's closed relevance tier is the only retrieval evidence.
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        rows: [{ ...row, retrievalFit: "strong" }],
+      }).success,
+    ).toBe(true);
+    const withoutRetrievalFit = Object.fromEntries(
+      Object.entries(row).filter(([key]) => key !== "retrievalFit"),
+    );
+    for (const invalid of [
+      { ...row, retrievalFit: "excellent" },
+      withoutRetrievalFit,
+    ]) {
+      expect(
+        sourcingRunResultsPageSchema.safeParse({ ...page, rows: [invalid] })
+          .success,
+      ).toBe(false);
+    }
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        summary: { ...summary, medianSignalCoverageBp: null },
+      }).success,
+    ).toBe(false);
     expect(
       sourcingRunResultsPageSchema.safeParse({
         ...page,
@@ -277,6 +408,107 @@ describe("Sourcing surface contracts", () => {
       confirmRecentContactOverrideRequestSchema.safeParse({
         ...request,
         bypassSuppression: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("keeps enrichment state, server price and request answers closed", () => {
+    const request = {
+      available: true,
+      generation: 2 as const,
+      priceMilliCredits: 1_000,
+      reason: "available" as const,
+      scoringReservationMilliUsd: 176,
+    };
+    const notRequested = {
+      devPlatformState: null,
+      enrichedProfile: null,
+      generation: null,
+      request,
+      source: null,
+      stage2Status: "not_registered" as const,
+      state: "not_requested" as const,
+    };
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse(notRequested).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        request: { ...request, priceMilliCredits: null },
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        request: { ...request, reason: "run_active" },
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        state: "pending",
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        generation: 1,
+        request: { ...request, available: false, reason: "in_progress" },
+        source: "manual",
+        stage2Status: "not_registered",
+        state: "calling",
+      }).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultEnrichmentSchema.safeParse({
+        ...notRequested,
+        state: "invented",
+      }).success,
+    ).toBe(false);
+
+    const form = {
+      expectedPriceMilliCredits: 3_000,
+      expectedScoringReservationMilliUsd: 176,
+      idempotencyKey: id("30"),
+      resultId: id("31"),
+      roleId: id("32"),
+      runId: id("33"),
+    };
+    expect(
+      requestCandidateEnrichmentRequestSchema.safeParse(form).success,
+    ).toBe(true);
+    expect(
+      requestCandidateEnrichmentRequestSchema.safeParse({
+        ...form,
+        expectedPriceMilliCredits: 0,
+      }).success,
+    ).toBe(false);
+    expect(
+      requestCandidateEnrichmentRequestSchema.safeParse({
+        ...form,
+        skipSuppression: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      requestCandidateEnrichmentResultSchema.safeParse({
+        completionRevision: 2,
+        enrichmentWorkItemId: id("34"),
+        generation: 1,
+        outcome: "requested",
+        schemaVersion: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      requestCandidateEnrichmentResultSchema.safeParse({
+        outcome: "price_changed",
+        schemaVersion: 1,
+      }).success,
+    ).toBe(true);
+    expect(
+      requestCandidateEnrichmentResultSchema.safeParse({
+        outcome: "bypassed",
+        schemaVersion: 1,
       }).success,
     ).toBe(false);
   });
