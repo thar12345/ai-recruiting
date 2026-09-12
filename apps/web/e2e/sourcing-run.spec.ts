@@ -154,7 +154,10 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
     await expect(
       runPanel.getByText(sourcing.statuses.queued, { exact: true }),
     ).toBeVisible();
-    await expect(runPanel.getByText("300", { exact: true })).toBeVisible();
+    // The summary field; the routes table repeats the batch as the route limit.
+    await expect(
+      runPanel.getByText("300", { exact: true }).and(page.locator("span")),
+    ).toBeVisible();
     await expect(
       runPanel.getByText(sourcing.summary.progressTitle, { exact: true }),
     ).toBeVisible();
@@ -178,6 +181,9 @@ test("activates a prepared Draft, refuses unavailable execution, and reloads a p
       routeRows.nth(1).getByText(sourcing.routes.wholeStrategy, {
         exact: true,
       }),
+    ).toBeVisible();
+    await expect(
+      routeRows.nth(1).getByRole("cell", { name: "300", exact: true }),
     ).toBeVisible();
     await expect(
       routeRows
