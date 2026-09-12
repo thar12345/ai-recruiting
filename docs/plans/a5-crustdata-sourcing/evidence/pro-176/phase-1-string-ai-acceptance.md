@@ -55,24 +55,28 @@ not be measured because no evaluation was written.
 
 ## Defects
 
-1. **Pool probe rejects Filters V3 Strategies.** `strategyPoolProbeBasisSchema` in
-   `packages/contracts/src/strategy-pool-probe.ts` pins `filtersSchemaVersion: 2` and the
-   V2 mapping contract. `loadStrategyPoolProbeBasis` throws a ZodError for every V3
-   Strategy, and the route returns 503 without an attempt. Fix: accept the supported V3
-   pair.
-2. **Account proof refresh races its cadence.** `reconcile-provider-v1` runs every 15
+Observed while running at revision `40ebc454`. The status against `main` at `a5a3e566`
+(after A5-22) is noted per defect.
+
+1. **Pool probe rejects Filters V3 Strategies. Fixed on `main` by A5-22.** At `40ebc454`,
+   `strategyPoolProbeBasisSchema` in `packages/contracts/src/strategy-pool-probe.ts`
+   pinned `filtersSchemaVersion: 2` and the V2 mapping contract. `loadStrategyPoolProbeBasis`
+   threw a ZodError for every V3 Strategy, and the route returned 503 without an attempt.
+   On `a5a3e566` the basis requires the V3 pair.
+2. **Account proof refresh races its cadence. Still present on `a5a3e566`.** `reconcile-provider-v1` runs every 15
    minutes, discovery enforces a 15-minute minimum interval, and the Search admission
    proof expires 15 minutes after observation. A tick a second early logs `waiting`, so
    the proof is stale for about half of each 30-minute cycle and Run requests fail as
    `account_stale`. Fix: let the proof outlive the cadence, or refresh before expiry.
-3. **A Run that hits `rate_wait` is stranded.** A request made within the 60-second token
+3. **A Run that hits `rate_wait` is stranded. Still present on `a5a3e566`.** A request made within the 60-second token
    cooldown left by indexed-value checks reached admission during that cooldown.
    `execute-sourcing-run-v1` returned `rate_wait` as a completed result, with no sleep or
    retry. Registration binds the job to the first Inngest run, so a rerun is `stale`, and
    `recover-a5-sourcing-v1` only resumes persisted receipts. The Run stays `queued` until a
    Member cancels it. Fix: sleep and re-enter admission on `rate_wait`, or let recovery
    re-drive never-claimed queued Runs.
-4. **Scoring rejects `hard_exclude` criteria.** `private.load_sourcing_candidate_evaluation_input`
+4. **Scoring rejects `hard_exclude` criteria. Still present on `a5a3e566`**, where the A5-22
+   route prompts also emit linked hard exclusions. `private.load_sourcing_candidate_evaluation_input`
    returns the Strategy's `hard_exclude` criterion, which has no magnitude. The mapper in
    `packages/database/src/sourcing-evaluation-repository.ts` accepts only `positive` or
    `penalty` with magnitude 1–3 and throws "Invalid Candidate-scoring criterion result.". Every
@@ -84,8 +88,8 @@ not be measured because no evaluation was written.
    and prose). Under scoring policy 2 that leaves no resolvable denominator, so even after
    defect 4 is fixed Tier 1/2 cannot occur without Person Enrich (A5-21) or criteria that
    resolve on title, seniority, tenure or location. The v9 Strategy also carries location
-   only as a Filters boundary. The A5-18 relocation classifier and the scorer v4 pair are
-   not in this run.
+   only as a Filters boundary. The A5-18 relocation classifier (v2) and the scorer v4 pair
+   are on `main` at `a5a3e566` but were not applied to this run's database.
 
 ## Spend and state left
 
