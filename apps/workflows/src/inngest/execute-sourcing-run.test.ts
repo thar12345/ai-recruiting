@@ -253,16 +253,16 @@ describe("sourcing Run executor", () => {
       vi.mocked(executionStore.ingestSourcingSearchReceiptChunk).mock.calls,
     ).toEqual([[ingestCommand], [ingestCommand], [ingestCommand]]);
     // A Run without named routes keeps its historical step names.
-    expect(
-      vi.mocked(result.ctx.step.run).mock.calls.map(([id]) => id),
-    ).toEqual(
+    expect(vi.mocked(result.ctx.step.run).mock.calls.map(([id]) => id)).toEqual(
       expect.arrayContaining([
         "execute-fenced-sourcing-search-0",
         "load-sourcing-search-receipt-0",
         "ingest-sourcing-search-receipt-0-0",
       ]),
     );
-    expect(executionStore.finishSourcingRunRouteRetrieval).not.toHaveBeenCalled();
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).not.toHaveBeenCalled();
     const serializedStepOutputs = JSON.stringify(
       Object.fromEntries(
         await Promise.all(
@@ -611,7 +611,9 @@ describe("sourcing Run executor", () => {
         .mocked(executionStore.ingestSourcingSearchReceiptChunk)
         .mock.calls.map(([command]) => command.routeOrdinal),
     ).toEqual([0, 2]);
-    expect(executionStore.finishSourcingRunRouteRetrieval).toHaveBeenCalledOnce();
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).toHaveBeenCalledOnce();
     const steps = vi
       .mocked(result.ctx.step.run)
       .mock.calls.map(([id]) => String(id));
@@ -626,9 +628,9 @@ describe("sourcing Run executor", () => {
         "surface-sourcing-run-results-0",
       ]),
     );
-    expect(
-      steps.indexOf("finish-sourcing-run-route-retrieval"),
-    ).toBeLessThan(steps.indexOf("surface-sourcing-run-results-0"));
+    expect(steps.indexOf("finish-sourcing-run-route-retrieval")).toBeLessThan(
+      steps.indexOf("surface-sourcing-run-results-0"),
+    );
     expect(executionStore.surfaceSourcingRunResults).toHaveBeenCalledOnce();
   });
 
@@ -662,7 +664,9 @@ describe("sourcing Run executor", () => {
       runState: "partially_completed",
     });
     expect(executionStore.reconcileSourcingRun).toHaveBeenCalledOnce();
-    expect(executionStore.finishSourcingRunRouteRetrieval).not.toHaveBeenCalled();
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).not.toHaveBeenCalled();
     expect(executionStore.surfaceSourcingRunResults).not.toHaveBeenCalled();
   });
 

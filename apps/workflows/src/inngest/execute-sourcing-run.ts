@@ -553,11 +553,20 @@ export function createExecuteSourcingRun(
       if (plan.outcome !== "ready")
         return Object.freeze({ outcome: plan.outcome, runId: data.recordId });
 
-      const totals = { ingestedCount: 0, quarantinedCount: 0, returnedCount: 0 };
+      const totals = {
+        ingestedCount: 0,
+        quarantinedCount: 0,
+        returnedCount: 0,
+      };
       const failures: Extract<RouteRetrieval, { kind: "failed" }>[] = [];
-      for (let routeOrdinal = 0; routeOrdinal < plan.routeCount; routeOrdinal += 1) {
+      for (
+        let routeOrdinal = 0;
+        routeOrdinal < plan.routeCount;
+        routeOrdinal += 1
+      ) {
         const retrieval = await retrieveRoute(routeOrdinal);
-        if (retrieval.kind === "stopped") return Object.freeze(retrieval.result);
+        if (retrieval.kind === "stopped")
+          return Object.freeze(retrieval.result);
         if (retrieval.kind === "failed") {
           failures.push(retrieval);
           continue;
