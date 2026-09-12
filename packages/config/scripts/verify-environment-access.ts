@@ -102,6 +102,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
   [
+    "scripts/providers/a5-filters-v3-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
     "scripts/providers/a5-crustdata-probe.ts",
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
@@ -213,6 +217,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/ai-status.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
   ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
+  [
+    "scripts/local/strategy-generation-v9-canary.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
   ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
   [
     "scripts/local/ai-config.ts",

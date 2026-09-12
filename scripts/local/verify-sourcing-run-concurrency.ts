@@ -69,7 +69,7 @@ const filters = Object.freeze({
     id: "root",
     kind: "all",
   }),
-  schemaVersion: 2,
+  schemaVersion: 3,
 });
 const criteria = Object.freeze({
   items: Object.freeze([
@@ -513,7 +513,7 @@ async function createFixture(
         fixtureIds.memberId,
       ],
     );
-    fixtureStage = "activate V7 prompt";
+    fixtureStage = "activate V9 prompt";
     await owner.query(
       `update app.ai_prompt_versions
        set retired_at=pg_catalog.transaction_timestamp()
@@ -524,9 +524,9 @@ async function createFixture(
     const activatedPrompt = await owner.query<{ readonly id: string }>(
       `update app.ai_prompt_versions
        set activated_at=pg_catalog.transaction_timestamp()
-       where id='a4000000-0000-4000-8000-00000000000b'::uuid
+       where id='a4000000-0000-4000-8000-00000000000f'::uuid
          and capability='strategy_generation'
-         and version_number=7 and activated_at is null and retired_at is null
+         and version_number=9 and activated_at is null and retired_at is null
        returning id::text`,
     );
     if (activatedPrompt.rows.length !== 1) fail();
@@ -712,8 +712,8 @@ async function createFixture(
       readonly grounding_valid: boolean;
     }>(
       `select private.strategy_supported_content_is_valid(
-         $1::jsonb,$2::jsonb,2,1,
-         'crust-person-search-2025-11-01.strategy-filters-v2'
+         $1::jsonb,$2::jsonb,3,1,
+         'crust-person-search-2025-11-01.strategy-filters-v3'
        ) as content_valid,
        private.strategy_grounding_v1_is_valid(
          $3::jsonb,$1::jsonb,$2::jsonb

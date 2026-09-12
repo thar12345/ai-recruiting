@@ -1,19 +1,25 @@
 import {
   strategyCrustdataGeneratedConformanceInputSchema,
   strategyCrustdataGeneratedConformanceInputV2Schema,
+  strategyCrustdataGeneratedConformanceInputV3Schema,
   strategyCrustdataMappingContractId,
   strategyCrustdataMappingContractIdV2,
+  strategyCrustdataMappingContractIdV3,
   type StrategyGenerationOutputV1,
   type StrategyGenerationOutputV2,
+  type StrategyGenerationOutputV3,
 } from "@provena/contracts";
 import {
   checksumStrategyContentV1,
   checksumStrategyContentV2,
+  checksumStrategyContentV3,
   checksumStrategyGroundingV1,
   normalizeStrategyContentV1,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   normalizeStrategyGroundingManifestV1,
   normalizeStrategyGroundingManifestV2,
+  normalizeStrategyGroundingManifestV3,
   strategyFiltersBoundLocation,
   type CompanyBrainCoverage,
   type CompanyBrainSection,
@@ -21,20 +27,28 @@ import {
   type RoleBrainSection,
   type StrategyBooleanGroupV1,
   type StrategyBooleanGroupV2,
+  type StrategyBooleanGroupV3,
   type StrategyEmploymentFilterLeafV1,
   type StrategyEmploymentFilterLeafV2,
+  type StrategyEmploymentFilterLeafV3,
   type StrategyEmploymentPredicateGroupV1,
   type StrategyEmploymentPredicateGroupV2,
+  type StrategyEmploymentPredicateGroupV3,
   type StrategyFilterLeafV1,
+  type StrategyFilterLeafV3,
   type StrategyFiltersV1,
   type StrategyFiltersV2,
+  type StrategyFiltersV3,
   type StrategyHardConstraintV1,
   type StrategyHardConstraintV2,
+  type StrategyHardConstraintV3,
   type StrategyRadiusFilterLeafV1,
   type StrategySameEmploymentGroupV1,
   type StrategySameEmploymentGroupV2,
+  type StrategySameEmploymentGroupV3,
   type StrategySameEmploymentHardConstraintV1,
   type StrategySameEmploymentHardConstraintV2,
+  type StrategySameEmploymentHardConstraintV3,
   type StrategyRetrievalWarningCode,
   type StrategyValidationErrorCode,
 } from "@provena/domain";
@@ -141,6 +155,14 @@ export type ExactStrategyGenerationInput = ExactStrategyGenerationInputBase &
         strategy: Readonly<{
           id: string;
           mappingContractId: typeof strategyCrustdataMappingContractIdV2;
+        }>;
+      }>
+    | Readonly<{
+        capabilityContext: StrategyCrustCapabilityContextV1;
+        capabilityContextChecksum: string;
+        strategy: Readonly<{
+          id: string;
+          mappingContractId: typeof strategyCrustdataMappingContractIdV3;
         }>;
       }>
   );
@@ -318,7 +340,10 @@ export type CompleteStrategyGenerationCommand =
       contentChecksum: string;
       groundingChecksum: string;
       jobId: string;
-      output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2;
+      output:
+        | StrategyGenerationOutputV1
+        | StrategyGenerationOutputV2
+        | StrategyGenerationOutputV3;
     }>;
 
 export type CompleteStrategyGenerationResult = Readonly<{
@@ -653,7 +678,8 @@ export function normalizeStrategyGenerationProviderOutput(
   value: unknown,
   mappingContractId:
     | typeof strategyCrustdataMappingContractId
-    | typeof strategyCrustdataMappingContractIdV2 = strategyCrustdataMappingContractId,
+    | typeof strategyCrustdataMappingContractIdV2
+    | typeof strategyCrustdataMappingContractIdV3 = strategyCrustdataMappingContractId,
 ): NormalizeStrategyGenerationProviderOutputResult {
   if (
     !isRecord(value) ||
@@ -670,6 +696,26 @@ export function normalizeStrategyGenerationProviderOutput(
     if (!content.ok)
       return Object.freeze({ errorCode: content.error.code, ok: false });
     const grounding = normalizeStrategyGroundingManifestV1(
+      value.grounding,
+      content.value,
+      "brain_generation",
+    );
+    if (!grounding.ok)
+      return Object.freeze({ errorCode: grounding.error.code, ok: false });
+    return Object.freeze({
+      ok: true,
+      value: Object.freeze({
+        content: content.value,
+        grounding: grounding.value,
+        schemaVersion: 1 as const,
+      }),
+    });
+  }
+  if (mappingContractId === strategyCrustdataMappingContractIdV3) {
+    const content = normalizeStrategyContentV3(value.content);
+    if (!content.ok)
+      return Object.freeze({ errorCode: content.error.code, ok: false });
+    const grounding = normalizeStrategyGroundingManifestV3(
       value.grounding,
       content.value,
       "brain_generation",
@@ -713,7 +759,10 @@ export type NormalizeStrategyGenerationProviderOutputResult =
     }>
   | Readonly<{
       ok: true;
-      value: StrategyGenerationOutputV1 | StrategyGenerationOutputV2;
+      value:
+        | StrategyGenerationOutputV1
+        | StrategyGenerationOutputV2
+        | StrategyGenerationOutputV3;
     }>;
 
 /** Retry policy is application-owned and cannot be changed by an adapter. */
@@ -898,7 +947,10 @@ function canonicalizeStrategyGenerationMetadata(
 
 function sourceManifestIsExact(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ): boolean {
   const expected = new Map<
     string,
@@ -935,7 +987,10 @@ function sourceManifestIsExact(
 
 function generatedAntiPatternsAreCovered(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ): boolean {
   const required = input.roleBrain.items.filter(
     (item) => item.section === "anti_pattern",
@@ -969,7 +1024,10 @@ function generatedAntiPatternsAreCovered(
  */
 function generatedLocationRuleIsBounded(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ): boolean {
   const covered =
     input.roleBrain.coverage.location_rule === "covered" &&
@@ -988,7 +1046,13 @@ type StrategyFilterTreeNode =
   | StrategySameEmploymentGroupV1
   | StrategySameEmploymentGroupV2
   | StrategySameEmploymentHardConstraintV1
-  | StrategySameEmploymentHardConstraintV2;
+  | StrategySameEmploymentHardConstraintV2
+  | StrategyBooleanGroupV3
+  | StrategyEmploymentFilterLeafV3
+  | StrategyEmploymentPredicateGroupV3
+  | StrategyFilterLeafV3
+  | StrategySameEmploymentGroupV3
+  | StrategySameEmploymentHardConstraintV3;
 
 type StrategyCoordinateRadiusLeafV1 = StrategyRadiusFilterLeafV1 &
   Readonly<{
@@ -1005,7 +1069,9 @@ function isCoordinateRadiusLeaf(
   return node.kind === "radius" && node.center.kind === "coordinates";
 }
 
-function coordinateLeaves(filters: StrategyFiltersV1 | StrategyFiltersV2) {
+function coordinateLeaves(
+  filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3,
+) {
   const leaves: StrategyCoordinateRadiusLeafV1[] = [];
   const visit = (node: StrategyFilterTreeNode): void => {
     if (node.kind === "all" || node.kind === "any") {
@@ -1025,15 +1091,22 @@ function coordinateLeaves(filters: StrategyFiltersV1 | StrategyFiltersV2) {
   };
   visit(filters.root);
   filters.hardConstraints.forEach(
-    (constraint: StrategyHardConstraintV1 | StrategyHardConstraintV2) =>
-      visit(constraint),
+    (
+      constraint:
+        | StrategyHardConstraintV1
+        | StrategyHardConstraintV2
+        | StrategyHardConstraintV3,
+    ) => visit(constraint),
   );
   return Object.freeze(leaves);
 }
 
 function groundedCoordinateEvidence(
   input: ExactStrategyGenerationInput,
-  output: StrategyGenerationOutputV1 | StrategyGenerationOutputV2,
+  output:
+    | StrategyGenerationOutputV1
+    | StrategyGenerationOutputV2
+    | StrategyGenerationOutputV3,
 ) {
   const evidence = new Map<
     string,
@@ -1204,6 +1277,8 @@ export async function runStrategyGeneration(
   if (
     loaded.input.strategy.mappingContractId ===
       strategyCrustdataMappingContractIdV2 ||
+    loaded.input.strategy.mappingContractId ===
+      strategyCrustdataMappingContractIdV3 ||
     loaded.input.capabilityContext !== undefined ||
     loaded.input.capabilityContextChecksum !== undefined
   ) {
@@ -1305,9 +1380,12 @@ export async function runStrategyGeneration(
   }
   const mappingSchema =
     loaded.input.strategy.mappingContractId ===
-    strategyCrustdataMappingContractIdV2
-      ? strategyCrustdataGeneratedConformanceInputV2Schema
-      : strategyCrustdataGeneratedConformanceInputSchema;
+    strategyCrustdataMappingContractIdV3
+      ? strategyCrustdataGeneratedConformanceInputV3Schema
+      : loaded.input.strategy.mappingContractId ===
+          strategyCrustdataMappingContractIdV2
+        ? strategyCrustdataGeneratedConformanceInputV2Schema
+        : strategyCrustdataGeneratedConformanceInputSchema;
   const mapping = mappingSchema.safeParse({
     asOfDate: loaded.input.asOfDate,
     filters: output.content.filters,
@@ -1331,7 +1409,9 @@ export async function runStrategyGeneration(
 
   const executable =
     loaded.input.strategy.mappingContractId ===
-    strategyCrustdataMappingContractIdV2
+      strategyCrustdataMappingContractIdV2 ||
+    loaded.input.strategy.mappingContractId ===
+      strategyCrustdataMappingContractIdV3
       ? await compileAndValidateStrategyAfterState({
           asOfDateUtc: loaded.input.asOfDate,
           content: output.content,
@@ -1354,15 +1434,21 @@ export async function runStrategyGeneration(
 
   const contentChecksum =
     loaded.input.strategy.mappingContractId ===
-    strategyCrustdataMappingContractIdV2
-      ? await checksumStrategyContentV2(
-          output.content as StrategyGenerationOutputV2["content"],
+    strategyCrustdataMappingContractIdV3
+      ? await checksumStrategyContentV3(
+          output.content as StrategyGenerationOutputV3["content"],
           loaded.input.strategy.mappingContractId,
         )
-      : await checksumStrategyContentV1(
-          output.content as StrategyGenerationOutputV1["content"],
-          loaded.input.strategy.mappingContractId,
-        );
+      : loaded.input.strategy.mappingContractId ===
+          strategyCrustdataMappingContractIdV2
+        ? await checksumStrategyContentV2(
+            output.content as StrategyGenerationOutputV2["content"],
+            loaded.input.strategy.mappingContractId,
+          )
+        : await checksumStrategyContentV1(
+            output.content as StrategyGenerationOutputV1["content"],
+            loaded.input.strategy.mappingContractId,
+          );
   const groundingChecksum = await checksumStrategyGroundingV1(output.grounding);
   const heartbeat = await store.heartbeatStrategyGeneration({
     claimToken: command.claimToken,

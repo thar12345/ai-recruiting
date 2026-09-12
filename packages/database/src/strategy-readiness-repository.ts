@@ -5,8 +5,10 @@ import type {
 import {
   normalizeStrategyContentV1,
   normalizeStrategyContentV2,
+  normalizeStrategyContentV3,
   normalizeStrategyGroundingManifestV1,
   normalizeStrategyGroundingManifestV2,
+  normalizeStrategyGroundingManifestV3,
   strategyReadinessFailureReasons,
 } from "@provena/domain";
 
@@ -24,6 +26,8 @@ const strategyCrustdataMappingContractId =
   "crust-person-search-2025-11-01.strategy-filters-v1" as const;
 const strategyCrustdataMappingContractIdV2 =
   "crust-person-search-2025-11-01.strategy-filters-v2" as const;
+const strategyCrustdataMappingContractIdV3 =
+  "crust-person-search-2025-11-01.strategy-filters-v3" as const;
 const resultKeys = Object.freeze([
   "approvalId",
   "approvedAt",
@@ -122,6 +126,9 @@ function mapReadiness(value: unknown) {
   const isV2Pair =
     row.filtersSchemaVersion === 2 &&
     row.mappingContractId === strategyCrustdataMappingContractIdV2;
+  const isV3Pair =
+    row.filtersSchemaVersion === 3 &&
+    row.mappingContractId === strategyCrustdataMappingContractIdV3;
   if (
     approvalId === null ||
     approvedAt === null ||
@@ -153,6 +160,27 @@ function mapReadiness(value: unknown) {
     strategyRootLockVersion,
     strategyVersionId,
   };
+  if (isV3Pair) {
+    const content = normalizeStrategyContentV3({
+      criteria: row.criteriaJson,
+      filters: row.filtersJson,
+    });
+    if (!content.ok) throw new Error("Invalid approved Strategy projection.");
+    const grounding = normalizeStrategyGroundingManifestV3(
+      row.groundingJson,
+      content.value,
+    );
+    if (!grounding.ok) {
+      throw new Error("Invalid approved Strategy projection.");
+    }
+    return Object.freeze({
+      ...common,
+      content: content.value,
+      filtersSchemaVersion: 3 as const,
+      grounding: grounding.value,
+      mappingContractId: strategyCrustdataMappingContractIdV3,
+    });
+  }
   if (isV2Pair) {
     const content = normalizeStrategyContentV2({
       criteria: row.criteriaJson,

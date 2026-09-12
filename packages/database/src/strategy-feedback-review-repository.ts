@@ -7,7 +7,7 @@ import type {
   StrategyFeedbackReviewWorkerStore,
 } from "@provena/application";
 import {
-  parseStrategyFeedbackReviewContentV2,
+  parseStrategyFeedbackReviewContent,
   parseStrategyFeedbackReviewWorkspace,
 } from "@provena/application";
 
@@ -220,7 +220,7 @@ export function createStrategyFeedbackReviewRepository(
         return Object.freeze({ outcome: value.outcome });
       const inputValue = record(value.input);
       const metadata = record(value.metadata);
-      const baseContent = parseStrategyFeedbackReviewContentV2(
+      const baseContent = parseStrategyFeedbackReviewContent(
         inputValue?.baseContent,
       );
       if (

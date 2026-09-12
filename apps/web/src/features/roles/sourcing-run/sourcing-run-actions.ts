@@ -8,6 +8,7 @@ import {
   activateRoleForSourcing,
   cancelSourcingRun,
   closeSourcingRunWithFailures,
+  currentStrategyExecutionContract,
   requestSourcingRun,
   retrySourcingRunMissing,
   type ActivateRoleForSourcingResult,
@@ -16,7 +17,6 @@ import {
 import { loadWebServerConfig } from "@provena/config/web-server";
 import {
   activateRoleForSourcingRequestSchema,
-  strategyCrustdataMappingContractIdV2,
   startSourcingRunRequestSchema,
 } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
@@ -95,9 +95,9 @@ function strategyFrom(input: Record<string, FormDataEntryValue>) {
     companyId: input.strategyCompanyId,
     contentChecksum: input.strategyContentChecksum,
     criteriaSchemaVersion: 1,
-    filtersSchemaVersion: 2,
+    filtersSchemaVersion: currentStrategyExecutionContract.filtersSchemaVersion,
     groundingChecksum: input.strategyGroundingChecksum,
-    mappingContractId: strategyCrustdataMappingContractIdV2,
+    mappingContractId: currentStrategyExecutionContract.mappingContractId,
     roleBrainVersionId: input.strategyRoleBrainVersionId,
     strategyId: input.strategyId,
     strategyRootLockVersion: Number(input.strategyRootLockVersion),

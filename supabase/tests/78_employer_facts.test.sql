@@ -88,7 +88,7 @@ select ok(exists(select 1 from app.schema_revisions
   where revision='20260911140000' and minimum_runtime_revision='20260908022000'),
   'A5-19 preserves the additive runtime floor');
 select ok(exists(select 1 from app.schema_revisions
-  where revision='20260911152000' and minimum_runtime_revision='20260908022000'),
+  where revision='20260911161000' and minimum_runtime_revision='20260908022000'),
   'the A5-19 live-shape revision keeps the same runtime floor');
 select ok(not exists(select 1 from pg_catalog.unnest(array[
     'private.employer_facts_admission_proof(jsonb,text,timestamp with time zone)',
@@ -413,9 +413,13 @@ select is(:'a519_second_call'::jsonb->'providerCompanyIds','[117,200]'::jsonb,'t
 
 set local session_replication_role=replica;
 set local role provena_migrator;
-update app.sourcing_provider_attempts set created_at=pg_catalog.clock_timestamp()-interval '3 minutes',
-  possible_dispatch_at=pg_catalog.clock_timestamp()-interval '3 minutes',
-  lease_expires_at=pg_catalog.clock_timestamp()-interval '1 second'
+-- One clock reading keeps possible_dispatch_at >= created_at; separate
+-- clock_timestamp() calls are evaluated in column order and can invert.
+update app.sourcing_provider_attempts
+  set (created_at,possible_dispatch_at,lease_expires_at)=(
+    select instant.value-interval '3 minutes',instant.value-interval '3 minutes',
+      instant.value-interval '1 second'
+    from (select pg_catalog.clock_timestamp() as value) instant)
   where id=(:'a519_second_call'::jsonb->>'attemptId')::uuid;
 reset role;
 reset session_replication_role;

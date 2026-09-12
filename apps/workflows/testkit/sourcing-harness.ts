@@ -13,7 +13,7 @@ import type {
 } from "@provena/application";
 import {
   candidateImportExecuteRequestedEnvelopeSchema,
-  strategyContentV2Schema,
+  strategyContentV3Schema,
   strategyExpansionGenerateRequestedEnvelopeSchema,
   strategyFeedbackReviewGenerateRequestedEnvelopeSchema,
   sourcingResultEvaluateRequestedSchema,
@@ -327,7 +327,8 @@ export function createSourcingTestHarness(
       proposalCalls += 1;
       assert.equal(input.aggregates.qualifiedCount, 19);
       // Broaden the generated size preference while retaining every hard rule.
-      const afterState = strategyContentV2Schema.parse(
+      // New expansion requests are admitted only from a Filters V3 base.
+      const afterState = strategyContentV3Schema.parse(
         JSON.parse(JSON.stringify(input.baseContent), (_key, value: unknown) =>
           typeof value === "object" &&
           value !== null &&

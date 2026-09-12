@@ -292,6 +292,67 @@ describe("StrategyExecutionPanel", () => {
     ).toBeVisible();
   });
 
+  it("labels a Filters V2 base upgrade without a correlation warning", () => {
+    const state: StrategyExecutionPanelState = Object.freeze({
+      compatibility: Object.freeze({
+        base: Object.freeze({
+          expectedContentChecksum: "a".repeat(64),
+          expectedCurrentVersionId: ids.version,
+          expectedFiltersSchemaVersion: 2,
+          expectedMappingContractId:
+            "crust-person-search-2025-11-01.strategy-filters-v2",
+          expectedRootLockVersion: 7,
+          roleId: ids.role,
+        }),
+        changes: Object.freeze([
+          Object.freeze({
+            after: "Targeting: (headline includes platform engineer)",
+            before: "Targeting: (headline includes platform engineer)",
+            block: "filters",
+          }),
+        ]),
+        outcome: "proposed",
+        proposalChecksum: "b".repeat(64),
+        warnings: Object.freeze([]),
+      }),
+      locationRuleCoverage: null,
+      readiness: Object.freeze({
+        blockers: Object.freeze([
+          Object.freeze({
+            code: "strategy_requires_compatibility_review",
+            field: "filters",
+            filterId: null,
+            path: "content.filters",
+            requestedValue: null,
+            suggestions: Object.freeze([]),
+          }),
+        ]),
+        exactVersionId: ids.version,
+        expectedMissingCandidateEvidence: Object.freeze([]),
+        outcome: "repair_required",
+      }),
+      status: "ready",
+    });
+    renderWithIntl(
+      <StrategyExecutionPanel idempotencyKey={ids.idempotency} state={state} />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review compatibility repair" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Review Filters V3 compatibility repair",
+    });
+    expect(dialog).toHaveTextContent("Current version · Filters V2");
+    expect(dialog).toHaveTextContent("Proposed version · Filters V3");
+    expect(dialog).toHaveTextContent(
+      "This is a schema-only upgrade; the planner found no correlation warning.",
+    );
+    expect(
+      dialog.querySelector('input[name="expectedFiltersSchemaVersion"]'),
+    ).toHaveValue("2");
+  });
+
   it("reviews a visible repair while the form remains identifier-only", () => {
     const state: StrategyExecutionPanelState = Object.freeze({
       compatibility: Object.freeze({
@@ -348,13 +409,13 @@ describe("StrategyExecutionPanel", () => {
       screen.getByRole("button", { name: "Review compatibility repair" }),
     );
     const dialog = screen.getByRole("dialog", {
-      name: "Review Filters V2 compatibility repair",
+      name: "Review Filters V3 compatibility repair",
     });
     expect(dialog).toHaveTextContent("current title is VP Sales");
     expect(dialog).toHaveTextContent("same current employment");
     expect(dialog).toHaveTextContent("current_description");
     expect(dialog).toHaveTextContent("Current version · Filters V1");
-    expect(dialog).toHaveTextContent("Proposed version · Filters V2");
+    expect(dialog).toHaveTextContent("Proposed version · Filters V3");
 
     const form = dialog.querySelector("form");
     expect(form).not.toBeNull();

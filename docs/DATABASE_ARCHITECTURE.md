@@ -2166,7 +2166,7 @@ headcount growth in basis points, last funding round type and date,
 acquisition status, and from Company Enrich at most twenty funding rounds, job
 openings with quarter and year openings growth, and at most ten news headlines.
 A null column is unobserved, never a zero; a later non-null observation
-replaces and a null preserves. Revision `20260911152000` replaced the
+replaces and a null preserves. Revision `20260911161000` replaced the
 six-month openings column, which the provider never reports, with
 `job_openings_growth_3m_bp` and `job_openings_growth_12m_bp`, after a live
 canary verified the Company Enrich shape.

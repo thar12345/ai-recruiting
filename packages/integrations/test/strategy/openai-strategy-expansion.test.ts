@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { strategyExpansionOpenAIJsonSchema } from "../../src/strategy/openai-strategy-schemas.ts";
+import {
+  strategyExpansionOpenAIJsonSchema,
+  strategyExpansionOpenAIJsonSchemaV3,
+} from "../../src/strategy/openai-strategy-schemas.ts";
 
 import { createOpenAIStrategyExpansionAgentFromSender } from "../../src/strategy/openai-strategy-expansion.ts";
 import { openAIResponse } from "./openai-support.ts";
@@ -128,6 +131,57 @@ describe("OpenAI Strategy expansion adapter", () => {
       { maxRetries: 0, signal: expect.any(AbortSignal), timeout: 30_000 },
     );
     expect(JSON.parse(sender.create.mock.calls[0]![0].input)).toEqual(input);
+  });
+
+  it("selects the Filters V3 schema for a V3 base and refuses a version change", async () => {
+    const metadata = {
+      maximumOutputTokens: 4_000,
+      model: "gpt-5.6-terra",
+      promptTemplate: "Return one complete bounded after-state.",
+      timeoutMilliseconds: 30_000,
+    };
+    const inputV3 = {
+      ...input,
+      baseContent: {
+        ...baseContent,
+        filters: { ...baseContent.filters, schemaVersion: 3 as const },
+      },
+    };
+    const outputV3 = {
+      ...output,
+      afterState: {
+        ...output.afterState,
+        filters: { ...output.afterState.filters, schemaVersion: 3 as const },
+      },
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse(outputV3)),
+    };
+    await expect(
+      createOpenAIStrategyExpansionAgentFromSender(sender).generate(
+        inputV3,
+        metadata,
+      ),
+    ).resolves.toMatchObject({ output: outputV3, status: "succeeded" });
+    expect(sender.create.mock.calls[0]![0].text?.format).toEqual({
+      name: "strategy_expansion_filters_v3",
+      schema: strategyExpansionOpenAIJsonSchemaV3,
+      strict: true,
+      type: "json_schema",
+    });
+    for (const [base, returned] of [
+      [inputV3, output],
+      [input, outputV3],
+    ] as const) {
+      await expect(
+        createOpenAIStrategyExpansionAgentFromSender({
+          create: vi.fn().mockResolvedValue(openAIResponse(returned)),
+        }).generate(base, metadata),
+      ).resolves.toMatchObject({
+        errorCode: "invalid_output",
+        status: "failed",
+      });
+    }
   });
 
   it("maps malformed output and provider detail to closed safe failures", async () => {

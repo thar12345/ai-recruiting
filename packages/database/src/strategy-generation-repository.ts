@@ -42,6 +42,8 @@ const maximumPersistedTokenCount = 100_000_000;
 const maximumPostgresInteger = 2_147_483_647;
 const strategyCrustdataMappingContractIdV2 =
   "crust-person-search-2025-11-01.strategy-filters-v2" as const;
+const strategyCrustdataMappingContractIdV3 =
+  "crust-person-search-2025-11-01.strategy-filters-v3" as const;
 const terminalStatuses = new Set([
   "cancelled",
   "dead_lettered",
@@ -579,7 +581,9 @@ async function mapSensitiveInput(
     template === null ||
     strategyId === null ||
     (value.strategy.mappingContractId !== strategyGenerationMappingContractId &&
-      value.strategy.mappingContractId !== strategyCrustdataMappingContractIdV2)
+      value.strategy.mappingContractId !==
+        strategyCrustdataMappingContractIdV2 &&
+      value.strategy.mappingContractId !== strategyCrustdataMappingContractIdV3)
   ) {
     throw new Error("Invalid Strategy generation sensitive input.");
   }
@@ -600,8 +604,10 @@ async function mapSensitiveInput(
         capabilityContextChecksum === null ||
         (await checksumStrategyCrustCapabilityContextV1(capabilityContext)) !==
           capabilityContextChecksum)) ||
-    (value.strategy.mappingContractId ===
-      strategyCrustdataMappingContractIdV2 &&
+    ((value.strategy.mappingContractId ===
+      strategyCrustdataMappingContractIdV2 ||
+      value.strategy.mappingContractId ===
+        strategyCrustdataMappingContractIdV3) &&
       capabilityContext === null)
   ) {
     throw new Error("Invalid Strategy generation capability context.");

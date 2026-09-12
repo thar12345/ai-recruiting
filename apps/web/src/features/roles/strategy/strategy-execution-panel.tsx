@@ -213,7 +213,9 @@ function CompatibilityDialog({
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="type-label text-muted-foreground">
                     {change.block === "filters"
-                      ? t("repair.beforeFiltersV1")
+                      ? review.base.expectedFiltersSchemaVersion === 1
+                        ? t("repair.beforeFiltersV1")
+                        : t("repair.beforeFiltersV2")
                       : t("repair.before")}
                   </p>
                   <p className="break-words whitespace-pre-wrap">
@@ -223,7 +225,7 @@ function CompatibilityDialog({
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="type-label text-muted-foreground">
                     {change.block === "filters"
-                      ? t("repair.afterFiltersV2")
+                      ? t("repair.afterFiltersV3")
                       : t("repair.after")}
                   </p>
                   <p className="break-words whitespace-pre-wrap">

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { strategyCrustdataMappingContractIdV2 } from "./strategy.ts";
-import { strategyCrustdataWireFilterSchema } from "./strategy-crustdata.ts";
+import { strategyCrustdataWireFilterSchemaV3 } from "./strategy-crustdata.ts";
 
 /**
  * Reviewed bounds for one explicit Member pool-size estimate: one `limit: 1`
@@ -42,7 +42,8 @@ const sha256 = z.string().regex(/^[0-9a-f]{64}$/u);
 export const strategyPoolProbeWireRequestSchema = z
   .object({
     fields: z.tuple([z.literal("crustdata_person_id")]),
-    filters: strategyCrustdataWireFilterSchema,
+    // The V3 wire schema is a superset, so frozen V2 probe requests still parse.
+    filters: strategyCrustdataWireFilterSchemaV3,
     limit: z.literal(strategyPoolProbePolicyV1.limit),
     sorts: z.tuple([
       z

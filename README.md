@@ -594,6 +594,17 @@ rule leaves a route unbounded. New Run requests read recently updated profiles
 first. An explicit, default-off pool-size estimate (`A4_STRATEGY_POOL_PROBE_ENABLED`
 plus the Crust key) runs one fenced one-row count and keeps only the total for
 24 hours; no probe or regeneration has run against a provider.
+Filters V3 adds closed seniority, job-function and company-status labels,
+years-of-experience, tenure and past-headcount bounds, recency in months,
+open-to-work, recent job change and no-current-employment signals and an
+all-words field of study, and refuses a route that requires contradictory
+leaves. New Runs, imports, pool probes and AI proposals require an approved V3
+Strategy; an approved V1 or V2 Strategy passes the existing zero-warning
+compatibility review first. Generation v9, agent v5, expansion v3 and
+feedback-review v3 prompts are seeded inactive. Bounded account canaries
+checked every V3 filter shape, the recency sort and the pool-size probe against
+Crust, and three consecutive synthetic v9 generations against OpenAI; nothing
+was activated.
 No hosted gate or provider account was activated. Guarded local A14 canaries
 and the A15 live-workflow acceptance
 run contacted the reviewed provider account with synthetic inputs. The final
