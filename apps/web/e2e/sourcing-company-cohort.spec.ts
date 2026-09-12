@@ -163,7 +163,10 @@ test("shows a company-first route's query, frozen plan and gate-off refusal", as
       routeRows
         .nth(2)
         .getByText(
-          `${sourcing.routes.cohort.refused} ${sourcing.routes.cohort.refusalCodes.capability_disabled}`,
+          sourcing.routes.cohort.refusedWithReason.replace(
+            "{reason}",
+            sourcing.routes.cohort.refusalCodes.capability_disabled,
+          ),
           { exact: true },
         ),
     ).toBeVisible();
@@ -177,7 +180,7 @@ test("shows a company-first route's query, frozen plan and gate-off refusal", as
     });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(
-      routeRows.nth(2).getByText(sourcing.routes.cohort.refused, {
+      routeRows.nth(2).getByText(sourcing.routes.searchStates.refused, {
         exact: false,
       }),
     ).toBeVisible();

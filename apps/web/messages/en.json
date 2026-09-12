@@ -939,8 +939,8 @@
               "resolved": "{count, plural, one {# company} other {# companies}} matched: {names}",
               "more": "and {count, number} more",
               "empty": "No company matched the cohort, so this route searched no one.",
-              "refused": "Company cohort refused:",
-              "unknown": "Company cohort outcome unknown:",
+              "refusedWithReason": "Company cohort refused: {reason}",
+              "unknownWithReason": "Company cohort outcome unknown: {reason}",
               "unnamedCompany": "Unnamed company",
               "refusalCodes": {
                 "capability_disabled": "company-first routes are turned off.",

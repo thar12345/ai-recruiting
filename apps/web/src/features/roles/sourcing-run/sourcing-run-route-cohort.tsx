@@ -46,16 +46,25 @@ export function SourcingRunRouteCohort({
         <span>
           {t("resolved", {
             count: cohort.companyCount,
-            names: format.list(named, { type: "conjunction" }),
+            names: format.list(
+              unnamedCount > 0
+                ? [...named, t("more", { count: unnamedCount })]
+                : named,
+              { type: "conjunction" },
+            ),
           })}
-          {unnamedCount > 0 ? ` ${t("more", { count: unnamedCount })}` : null}
         </span>
       ) : cohort.outcome === "empty" ? (
         <span>{t("empty")}</span>
       ) : (
         <span>
-          {cohort.outcome === "unknown" ? t("unknown") : t("refused")}{" "}
-          {t(`refusalCodes.${refusalCode(cohort.refusalCode)}`)}
+          {cohort.outcome === "unknown"
+            ? t("unknownWithReason", {
+                reason: t(`refusalCodes.${refusalCode(cohort.refusalCode)}`),
+              })
+            : t("refusedWithReason", {
+                reason: t(`refusalCodes.${refusalCode(cohort.refusalCode)}`),
+              })}
         </span>
       )}
     </div>
