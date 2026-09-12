@@ -482,6 +482,7 @@ describe("executeSourcingEvaluation", () => {
     const f = fixture();
     const store = {
       claimSourcingEvaluation: f.claim,
+      failSourcingEvaluationInputTooLarge: f.failTooLarge,
       loadSourcingEvaluationAttemptState: f.state,
       loadSourcingEvaluationInput: f.load,
       markSourcingEvaluationCalling: f.mark,
