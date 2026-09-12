@@ -15,7 +15,59 @@ import {
 } from "@provena/contracts";
 import { canonicalStrategyJson } from "@provena/domain";
 
-export type A5SignalProbeCanaryCase = "signal_probe_in_filter";
+export type A5SignalProbeCanaryCase =
+  "signal_probe_in_filter" | "signal_probe_matching";
+
+export const a5SignalProbeCanaryCases: readonly A5SignalProbeCanaryCase[] =
+  Object.freeze(["signal_probe_in_filter", "signal_probe_matching"]);
+
+/**
+ * The matching case seeds identities that already satisfy
+ * `recently_changed_jobs`, so its recently-changed probe must return a
+ * non-empty answer and prove the identity-only shape and per-match billing.
+ * Search transport schemas do not admit this filter, so the operator command
+ * sends this fixed body directly and keeps only integer identities.
+ */
+const matchingSeedRequest = Object.freeze({
+  fields: Object.freeze(["crustdata_person_id"] as const),
+  filters: Object.freeze({
+    op: "and",
+    conditions: Object.freeze([
+      Object.freeze({
+        op: "or",
+        conditions: Object.freeze([
+          Object.freeze({
+            field: "experience.employment_details.current.title",
+            type: "[.]",
+            value: "Software Engineer",
+          }),
+        ]),
+      }),
+      Object.freeze({ field: "recently_changed_jobs", type: "=", value: true }),
+    ]),
+  }),
+  limit: 5,
+  sorts: Object.freeze([
+    Object.freeze({ field: "crustdata_person_id", order: "asc" }),
+  ]),
+});
+
+export type A5SignalProbeMatchingSeedRequest = typeof matchingSeedRequest;
+
+/** Closed seed answer: integer identities and usage, never a profile value. */
+export type A5SignalProbeSeedIdentities =
+  | Readonly<{
+      creditsUsedMilli: number | null;
+      dispatched: true;
+      identities: readonly number[];
+      outcome: "accepted";
+      returned: number;
+    }>
+  | Readonly<{
+      creditsUsedMilli: number | null;
+      dispatched: boolean;
+      outcome: "failed";
+    }>;
 
 /**
  * A broad reviewed current-title group supplies at most five accepted
@@ -56,12 +108,22 @@ export function a5SignalProbeCanaryPlan(
   const probeTemplates = sourcingSignalProbeFlags.map((flag) =>
     buildSourcingSignalProbeWireRequest(flag, probeTemplateIds),
   );
+  // The original case keeps its executed checksum; the matching case pins its
+  // own raw seed body instead.
   const requestChecksum = createHash("sha256")
-    .update(canonicalStrategyJson({ probeTemplates, seedRequest }))
+    .update(
+      canonicalStrategyJson(
+        caseId === "signal_probe_matching"
+          ? { caseId, matchingSeedRequest, probeTemplates }
+          : { probeTemplates, seedRequest },
+      ),
+    )
     .digest("hex");
   return Object.freeze({
     apiVersion: "2025-11-01" as const,
     caseId,
+    matchingSeedRequest:
+      caseId === "signal_probe_matching" ? matchingSeedRequest : null,
     maximumCalls: 3 as const,
     // Seed: five rows at 30 milli-credits; each probe at most five matches.
     maximumMilliCredits: 450 as const,
@@ -101,6 +163,10 @@ export type A5SignalProbeCanaryDependencies = Readonly<{
       /** The raw shape of the most recent response; keys only. */
       readLastRawShape: () => A5SignalProbeRawShape | null;
       search: ProfessionalSearchPort;
+      /** Matching case only: sends the fixed raw seed body once. */
+      seedIdentities?: (
+        request: A5SignalProbeMatchingSeedRequest,
+      ) => Promise<A5SignalProbeSeedIdentities>;
     }>
   >;
 }>;
@@ -204,57 +270,107 @@ export async function executeA5SignalProbeCanary(
   const balances = { creditsRemainingBefore: account.creditsRemaining };
   const deadline = () => new Date(dependencies.now() + 30_000);
 
-  let seed;
-  try {
-    seed = await account.search.search(plan.seedRequest, {
-      correlationId: "a5-canary-signal-probe-seed",
-      deadline: deadline(),
-    });
-  } catch {
-    return {
-      ...base,
-      ...balances,
-      outcome: "dispatch_or_configuration_unknown",
-      calls: null,
-    } as const;
-  }
-  const seedMilliCredits = seed.metadata.creditsUsedMilli;
-  if (seed.outcome !== "accepted") {
-    return {
-      ...base,
-      ...balances,
-      creditsRemainingAfter: await account.readBalanceAfter().catch(() => null),
-      outcome: "seed_did_not_complete",
-      calls: seed.dispatched ? 1 : 0,
-      seed: {
-        providerOutcome: seed.outcome,
-        errorCode: seed.errorCode,
-        actualMilliCredits: seedMilliCredits,
-      },
-    } as const;
-  }
-  const normalized = await normalizeProfessionalSearchReceiptRows(
-    seed.value.profiles,
-    { observedAt: base.observedAt },
-  );
-  // Identities stay in this scope; the report carries counts only.
-  const identities = [
-    ...new Set(
-      normalized.accepted.flatMap((row) =>
-        row.record.snapshot.providerPersonId.availability === "present" &&
-        typeof row.record.snapshot.providerPersonId.value === "number"
-          ? [row.record.snapshot.providerPersonId.value]
-          : [],
+  let identities: number[];
+  let seedReport: Readonly<{
+    actualMilliCredits: number | null;
+    billing: ReturnType<typeof billing>;
+    identities: number;
+    quarantined: number;
+    returned: number;
+  }>;
+  if (plan.matchingSeedRequest !== null) {
+    let matchingSeed: A5SignalProbeSeedIdentities;
+    try {
+      if (account.seedIdentities === undefined)
+        throw new Error("Matching seed unavailable.");
+      matchingSeed = await account.seedIdentities(plan.matchingSeedRequest);
+    } catch {
+      return {
+        ...base,
+        ...balances,
+        outcome: "dispatch_or_configuration_unknown",
+        calls: null,
+      } as const;
+    }
+    if (matchingSeed.outcome !== "accepted")
+      return {
+        ...base,
+        ...balances,
+        creditsRemainingAfter: await account
+          .readBalanceAfter()
+          .catch(() => null),
+        outcome: "seed_did_not_complete",
+        calls: matchingSeed.dispatched ? 1 : 0,
+        seed: { actualMilliCredits: matchingSeed.creditsUsedMilli },
+      } as const;
+    identities = [...new Set(matchingSeed.identities)].sort(
+      (left, right) => left - right,
+    );
+    seedReport = {
+      returned: matchingSeed.returned,
+      identities: identities.length,
+      quarantined: 0,
+      actualMilliCredits: matchingSeed.creditsUsedMilli,
+      billing: billing(
+        matchingSeed.creditsUsedMilli,
+        matchingSeed.returned * 30,
       ),
-    ),
-  ].sort((left, right) => left - right);
-  const seedReport = {
-    returned: seed.value.profiles.length,
-    identities: identities.length,
-    quarantined: normalized.quarantined.length,
-    actualMilliCredits: seedMilliCredits,
-    billing: billing(seedMilliCredits, seed.value.profiles.length * 30),
-  };
+    };
+  } else {
+    let seed;
+    try {
+      seed = await account.search.search(plan.seedRequest, {
+        correlationId: "a5-canary-signal-probe-seed",
+        deadline: deadline(),
+      });
+    } catch {
+      return {
+        ...base,
+        ...balances,
+        outcome: "dispatch_or_configuration_unknown",
+        calls: null,
+      } as const;
+    }
+    const seedMilliCredits = seed.metadata.creditsUsedMilli;
+    if (seed.outcome !== "accepted") {
+      return {
+        ...base,
+        ...balances,
+        creditsRemainingAfter: await account
+          .readBalanceAfter()
+          .catch(() => null),
+        outcome: "seed_did_not_complete",
+        calls: seed.dispatched ? 1 : 0,
+        seed: {
+          providerOutcome: seed.outcome,
+          errorCode: seed.errorCode,
+          actualMilliCredits: seedMilliCredits,
+        },
+      } as const;
+    }
+    const normalized = await normalizeProfessionalSearchReceiptRows(
+      seed.value.profiles,
+      { observedAt: base.observedAt },
+    );
+    // Identities stay in this scope; the report carries counts only.
+    identities = [
+      ...new Set(
+        normalized.accepted.flatMap((row) =>
+          row.record.snapshot.providerPersonId.availability === "present" &&
+          typeof row.record.snapshot.providerPersonId.value === "number"
+            ? [row.record.snapshot.providerPersonId.value]
+            : [],
+        ),
+      ),
+    ].sort((left, right) => left - right);
+    seedReport = {
+      returned: seed.value.profiles.length,
+      identities: identities.length,
+      quarantined: normalized.quarantined.length,
+      actualMilliCredits: seedMilliCredits,
+      billing: billing(seedMilliCredits, seed.value.profiles.length * 30),
+    };
+  }
   if (identities.length === 0)
     return {
       ...base,
@@ -289,9 +405,28 @@ export async function executeA5SignalProbeCanary(
   const creditsRemainingAfter = await account
     .readBalanceAfter()
     .catch(() => null);
+  // The matching case must prove a non-empty, identity-only answer: every
+  // seeded identity changed jobs recently by construction.
+  const recentlyChanged = probes.find(
+    (probe) => probe.flag === "recently_changed_jobs",
+  );
+  const recentlyChangedShape =
+    recentlyChanged !== undefined && "rawShape" in recentlyChanged
+      ? (recentlyChanged.rawShape ?? null)
+      : null;
+  const matchingShapeProven =
+    plan.matchingSeedRequest === null
+      ? null
+      : recentlyChanged !== undefined &&
+        "matchedCount" in recentlyChanged &&
+        recentlyChanged.matchedCount > 0 &&
+        recentlyChangedShape !== null &&
+        recentlyChangedShape.profileKeys.length === 1 &&
+        recentlyChangedShape.profileKeys[0] === "crustdata_person_id";
   const blocked =
     seedReport.billing !== "reconciled" ||
     probes.length !== plan.probeFlags.length ||
+    matchingShapeProven === false ||
     probes.some(
       (probe) =>
         probe.outcome !== "accepted" ||
@@ -306,6 +441,7 @@ export async function executeA5SignalProbeCanary(
     calls,
     seed: seedReport,
     probes,
+    ...(matchingShapeProven === null ? {} : { matchingShapeProven }),
     sourcePiiRetention: "memory_only_identities_never_reported",
   } as const;
 }

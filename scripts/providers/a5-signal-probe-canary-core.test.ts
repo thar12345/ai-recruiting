@@ -32,6 +32,8 @@ function harness(
   options: Readonly<{
     matched?: readonly number[];
     probeCredits?: number | null;
+    probeProfileKeys?: readonly string[];
+    seedIdentities?: readonly number[];
     seedProfiles?: readonly unknown[];
   }> = {},
 ) {
@@ -73,9 +75,20 @@ function harness(
         },
         readBalanceAfter: async () => 249.9,
         readLastRawShape: () => ({
-          profileKeys: ["crustdata_person_id"],
+          profileKeys: options.probeProfileKeys ?? ["crustdata_person_id"],
           topLevelKeys: ["profiles", "total_count"],
         }),
+        ...(options.seedIdentities === undefined
+          ? {}
+          : {
+              seedIdentities: async () => ({
+                creditsUsedMilli: (options.seedIdentities?.length ?? 0) * 30,
+                dispatched: true as const,
+                identities: options.seedIdentities ?? [],
+                outcome: "accepted" as const,
+                returned: options.seedIdentities?.length ?? 0,
+              }),
+            }),
         search: {
           provider: "crust" as const,
           search: async (): Promise<ProfessionalSearchOutcome> => {
@@ -177,6 +190,54 @@ test("blocks acceptance when probe billing does not reconcile", async () => {
     fake.dependencies,
   );
   assert.equal(report.outcome, "acceptance_blocked");
+});
+
+test("the matching case pins its own raw seed and keeps the executed checksum", () => {
+  const original = a5SignalProbeCanaryPlan();
+  const matching = a5SignalProbeCanaryPlan("signal_probe_matching");
+  assert.equal(
+    original.requestChecksum,
+    "e084aa6ab6748c0368848b88ac0ea29dfce12e71e8c48545061876718f4a044b",
+  );
+  assert.equal(original.matchingSeedRequest, null);
+  assert.notEqual(matching.requestChecksum, original.requestChecksum);
+  assert.deepEqual(matching.matchingSeedRequest?.fields, [
+    "crustdata_person_id",
+  ]);
+  assert.equal(matching.matchingSeedRequest?.limit, 5);
+});
+
+test("the matching case proves a non-empty identity-only recently-changed answer", async () => {
+  const plan = a5SignalProbeCanaryPlan("signal_probe_matching");
+  const command = {
+    authorizedRequestChecksum: plan.requestChecksum,
+    caseId: "signal_probe_matching" as const,
+    expectedSourceSha: sourceSha,
+    sourceSha,
+  };
+  const proven = await executeA5SignalProbeCanary(
+    command,
+    harness({ matched: [3, 7], seedIdentities: [7, 3] }).dependencies,
+  );
+  assert.equal(proven.outcome, "operator_shape_review_required");
+  assert.equal(
+    "matchingShapeProven" in proven && proven.matchingShapeProven,
+    true,
+  );
+  const extraKeys = await executeA5SignalProbeCanary(
+    command,
+    harness({
+      matched: [3],
+      probeProfileKeys: ["basic_profile", "crustdata_person_id"],
+      seedIdentities: [3],
+    }).dependencies,
+  );
+  assert.equal(extraKeys.outcome, "acceptance_blocked");
+  const withoutSeed = await executeA5SignalProbeCanary(
+    command,
+    harness({ matched: [3] }).dependencies,
+  );
+  assert.equal(withoutSeed.outcome, "dispatch_or_configuration_unknown");
 });
 
 test("inspects response keys only", () => {

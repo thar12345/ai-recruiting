@@ -9,11 +9,88 @@ import {
   readA5CanaryCrustBalance,
 } from "./a5-crustdata-canary-account.ts";
 import {
+  a5SignalProbeCanaryCases,
   a5SignalProbeCanaryPlan,
   executeA5SignalProbeCanary,
   inspectA5SignalProbeRawShape,
+  type A5SignalProbeCanaryCase,
+  type A5SignalProbeMatchingSeedRequest,
   type A5SignalProbeRawShape,
+  type A5SignalProbeSeedIdentities,
 } from "./a5-signal-probe-canary-core.ts";
+
+function creditsMilli(header: string | null): number | null {
+  if (header === null || !/^\d+(?:\.\d{1,3})?$/u.test(header)) return null;
+  const [whole = "0", fraction = ""] = header.split(".");
+  const parsed = Number(`${whole}${fraction.padEnd(3, "0")}`);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
+/**
+ * One fixed raw seed body with a 30-second deadline and no retry. Only integer
+ * identities and usage are kept; the response body is otherwise discarded.
+ */
+async function seedMatchingIdentities(
+  apiKey: string,
+  fetchApi: typeof fetch,
+  request: A5SignalProbeMatchingSeedRequest,
+): Promise<A5SignalProbeSeedIdentities> {
+  const { crustProfessionalSearchApiVersion, crustProfessionalSearchUrl } =
+    await import("@provena/integrations/crust");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+  try {
+    const response = await fetchApi(crustProfessionalSearchUrl, {
+      body: JSON.stringify(request),
+      cache: "no-store",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "x-api-version": crustProfessionalSearchApiVersion,
+      },
+      method: "POST",
+      redirect: "error",
+      signal: controller.signal,
+    });
+    const creditsUsedMilli = creditsMilli(
+      response.headers.get("x-credits-used"),
+    );
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => undefined);
+      return { creditsUsedMilli, dispatched: true, outcome: "failed" };
+    }
+    const body: unknown = await response.json();
+    const profiles =
+      typeof body === "object" && body !== null && !Array.isArray(body)
+        ? (body as { profiles?: unknown }).profiles
+        : undefined;
+    if (!Array.isArray(profiles) || profiles.length > request.limit)
+      return { creditsUsedMilli, dispatched: true, outcome: "failed" };
+    const identities = profiles.flatMap((profile: unknown) => {
+      const id =
+        typeof profile === "object" && profile !== null
+          ? (profile as { crustdata_person_id?: unknown }).crustdata_person_id
+          : undefined;
+      return Number.isSafeInteger(id) && (id as number) > 0
+        ? [id as number]
+        : [];
+    });
+    return identities.length === profiles.length
+      ? {
+          creditsUsedMilli,
+          dispatched: true,
+          identities,
+          outcome: "accepted",
+          returned: profiles.length,
+        }
+      : { creditsUsedMilli, dispatched: true, outcome: "failed" };
+  } catch {
+    return { creditsUsedMilli: null, dispatched: true, outcome: "failed" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Wrap fetch so each Search response's field names (never values) are kept for
@@ -39,8 +116,23 @@ function recordingFetch() {
  * approval, that Search accepts `crustdata_person_id in [...]` beside each
  * retrieval flag and returns identities only.
  */
-export async function runA5SignalProbeCanaryCommand(args: readonly string[]) {
-  const plan = a5SignalProbeCanaryPlan();
+export async function runA5SignalProbeCanaryCommand(
+  commandArgs: readonly string[],
+) {
+  let caseId: A5SignalProbeCanaryCase = "signal_probe_in_filter";
+  let args = commandArgs;
+  if (commandArgs[0] === "--case") {
+    const selected = a5SignalProbeCanaryCases.find(
+      (item) => item === commandArgs[1],
+    );
+    if (selected === undefined) {
+      process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
+      return 2;
+    }
+    caseId = selected;
+    args = commandArgs.slice(2);
+  }
+  const plan = a5SignalProbeCanaryPlan(caseId);
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
     process.stdout.write(
       `${JSON.stringify(
@@ -115,6 +207,8 @@ export async function runA5SignalProbeCanaryCommand(args: readonly string[]) {
               apiKey: account.apiKey,
               fetchApi: fetch,
             }),
+            seedIdentities: (request: A5SignalProbeMatchingSeedRequest) =>
+              seedMatchingIdentities(account.apiKey, fetch, request),
           };
         },
       },

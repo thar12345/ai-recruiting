@@ -1,0 +1,102 @@
+{
+  "caseId": "scorer_v4_remote_engineer",
+  "sourceSha": "77b1d8422f9ff55e397bdb82371e1ef87f5db5f7",
+  "requestChecksum": "d5ddd6fbf2a6e783dd24d831556549658ddda88831d76dfeeb868d1245d1ea9d",
+  "model": "gpt-5.6-terra",
+  "promptId": "a5080000-0000-4000-8000-000000000004",
+  "promptSchemaHash": "182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7",
+  "promptTemplateChecksum": "1acb6335e7f703f0a8bcb057b6765b79651aaa04265f719ad62fae8d7e242658",
+  "costPolicyId": "openai-gpt-5.6-terra-2026-09-11-v4",
+  "scoringPolicyVersion": 2,
+  "maximumMilliUsd": 176,
+  "sourcePiiReachesScorer": false,
+  "observedAt": "2026-09-12T02:43:46.307Z",
+  "calls": 1,
+  "usageMeasurementStatus": "measured",
+  "inputTokenCount": 3717,
+  "outputTokenCount": 768,
+  "actualMicroUsd": 16650,
+  "actualMilliUsd": 17,
+  "providerResponseIdPresent": true,
+  "providerOutcome": "succeeded",
+  "policyV2Accepted": true,
+  "validationErrorCode": null,
+  "unresolvableUnknown": true,
+  "relocationCriterionOutcome": "unknown",
+  "structuredFieldsUsed": true,
+  "usageWithinBound": true,
+  "criteria": [
+    {
+      "criterionId": "nyc_area_or_relocation_fit",
+      "evidenceKinds": [
+        "location",
+        "relocation"
+      ],
+      "resolvableOnThisScope": true,
+      "outcome": "unknown",
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "senior_software_engineer_title",
+      "evidenceKinds": [
+        "seniority",
+        "title"
+      ],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": [
+        "seniority"
+      ]
+    },
+    {
+      "criterionId": "current_role_tenure",
+      "evidenceKinds": [
+        "tenure"
+      ],
+      "resolvableOnThisScope": true,
+      "outcome": "matched",
+      "citedFieldFamilies": [
+        "tenure"
+      ]
+    },
+    {
+      "criterionId": "production_software_ownership",
+      "evidenceKinds": [
+        "prose"
+      ],
+      "resolvableOnThisScope": false,
+      "outcome": "unknown",
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "distributed_systems_depth",
+      "evidenceKinds": [
+        "prose"
+      ],
+      "resolvableOnThisScope": false,
+      "outcome": "unknown",
+      "citedFieldFamilies": []
+    },
+    {
+      "criterionId": "founder_or_executive_title",
+      "evidenceKinds": [
+        "title"
+      ],
+      "resolvableOnThisScope": true,
+      "outcome": "missed",
+      "citedFieldFamilies": [
+        "seniority"
+      ]
+    }
+  ],
+  "aggregate": {
+    "score": "57.1429",
+    "tier": 2,
+    "evidenceCoverage": "0.3636",
+    "limitedEvidence": true,
+    "manualReviewRequired": false,
+    "needsEnrichedEvidence": false,
+    "unresolvableWeight": 4
+  },
+  "outcome": "operator_quality_review_required"
+}
