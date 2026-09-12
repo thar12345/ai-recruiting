@@ -1539,8 +1539,14 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
 - Before handing off any code change, run `pnpm check`.
 - For user-visible web behavior, also run `pnpm test:e2e` and inspect the affected
   states at relevant viewport sizes.
-- For database objects or background jobs, run `pnpm check:foundation`.
-- For backup/recovery tooling, also run `pnpm backup:recovery:smoke`. Run it
+- For database objects or background jobs, run `pnpm check:foundation`. It runs
+  `pnpm check` first, then exactly the Database workflow's sequence, including
+  its re-provisioning after drift, the recovery drill, and the `pnpm local:setup`
+  immediately before `pnpm test:integration`;
+  `scripts/infrastructure/database-workflow.test.ts` keeps the two identical.
+  Run `pnpm local:setup` after it and before `pnpm test:e2e`.
+- For backup/recovery tooling, also run `pnpm backup:recovery:smoke`
+  (`pnpm check:foundation` already includes it). Run it
   before `pnpm test:integration` and `pnpm test:e2e` or after a reset: the browser fixtures leave companies
   owned by synthetic Members whose auth identities the restore clears, and the
   drill then fails on a foreign key rather than on anything the change did.
@@ -1557,6 +1563,12 @@ Use Node `24.19.0` and pnpm `11.24.0` from the repository. Install with
 backup recovery. `pnpm check:foundation` resets local Supabase data. `pnpm test:integration`
 now also runs the A5 browser journey, so it requires Chromium and leaves synthetic
 browser history; reset before subsequent database contracts or backup recovery.
+It refuses a database with any active Member, because its fixtures activate
+synthetic prompts a real request could pin, so run `pnpm local:setup`
+immediately before it. A failure prints one content-free
+`Workflow runtime check failed: check=… reason=…` line naming the refusing check.
+Prompt rows that tests insert take versions from the reserved range in
+`scripts/local/synthetic-prompt-versions.ts`, never the next reviewed number.
 `pnpm db:reset` is not an equivalent reset: it replays migrations and seeds but
 does not provision the local web and worker logins, so the web app has no role
 to connect as and no authenticated page renders. That presents as a broad,

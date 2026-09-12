@@ -2,16 +2,131 @@ import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import test from "node:test";
 
+import { DatabaseError } from "pg";
+
 import {
   formatEnrollmentControlIntegrationDiagnostic,
   invokeFunction,
   parseEnrichmentIntegrationFailureStage,
   requireAvailableLocalPorts,
+  runWorkflowRuntimeCheck,
+  runWorkflowRuntimeIntegrationChild,
   waitForAvailableLocalPorts,
   waitForCompletedRun,
+  WorkflowRuntimeCheckFailure,
   workflowRuntimeFunctionCount,
   workflowRuntimeExpectedFunctions,
 } from "./verify-workflow-runtime.js";
+
+const smokeFailure = /^The local workflow runtime smoke test failed\.$/u;
+
+test("a passing check returns its value and reports nothing", async () => {
+  const reported: string[] = [];
+  assert.equal(
+    await runWorkflowRuntimeCheck(
+      "function-registry",
+      async () => 42,
+      (line) => reported.push(line),
+    ),
+    42,
+  );
+  assert.deepEqual(reported, []);
+});
+
+test("a refused check is named once with a redacted cause and a fixed message", async () => {
+  const reported: string[] = [];
+  const refusal = new DatabaseError("synthetic-private-row", 0, "error");
+  Object.assign(refusal, { code: "23503", table: "members" });
+  await assert.rejects(
+    runWorkflowRuntimeCheck(
+      "outbox-dispatch",
+      () => Promise.reject(refusal),
+      (line) => reported.push(line),
+    ),
+    (thrown: unknown) =>
+      thrown instanceof WorkflowRuntimeCheckFailure &&
+      smokeFailure.test(thrown.message) &&
+      thrown.diagnostic.check === "outbox-dispatch",
+  );
+  assert.deepEqual(reported, [
+    "Workflow runtime check failed: check=outbox-dispatch reason=failed cause=DatabaseError code:23503 table:members.",
+  ]);
+});
+
+test("an already named failure passes through an outer check unreported", async () => {
+  const reported: string[] = [];
+  const report = (line: string) => reported.push(line);
+  await assert.rejects(
+    runWorkflowRuntimeCheck(
+      "provider-reconcile-cleanup",
+      () =>
+        runWorkflowRuntimeCheck(
+          "owned-ports-released",
+          () => Promise.reject(new Error("synthetic")),
+          report,
+        ),
+      report,
+    ),
+    (thrown: unknown) =>
+      thrown instanceof WorkflowRuntimeCheckFailure &&
+      thrown.diagnostic.check === "owned-ports-released",
+  );
+  assert.deepEqual(reported, [
+    "Workflow runtime check failed: check=owned-ports-released reason=failed cause=Error.",
+  ]);
+});
+
+function evalChild(source: string): readonly string[] {
+  return ["--input-type=module", "--eval", source];
+}
+
+test("an integration child that exits cleanly reports nothing", async () => {
+  const reported: string[] = [];
+  await runWorkflowRuntimeIntegrationChild(
+    "role-brain-generation",
+    evalChild("process.stderr.write('synthetic-private-output\\n');"),
+    { report: (line) => reported.push(line) },
+  );
+  assert.deepEqual(reported, []);
+});
+
+test("a failing integration child is named by its closed marker, never its output", async () => {
+  const reported: string[] = [];
+  await assert.rejects(
+    runWorkflowRuntimeIntegrationChild(
+      "role-brain-diff",
+      evalChild(
+        "process.stderr.write('synthetic-private-output\\nprovena_workflow_runtime_failure:fixture DatabaseError code:23505\\nprovena_workflow_runtime_failure:cleanup Error\\n'); process.exitCode = 3;",
+      ),
+      { report: (line) => reported.push(line) },
+    ),
+    (thrown: unknown) =>
+      thrown instanceof WorkflowRuntimeCheckFailure &&
+      smokeFailure.test(thrown.message),
+  );
+  assert.deepEqual(reported, [
+    "Workflow runtime check failed: check=role-brain-diff reason=exit_nonzero stage=fixture cause=DatabaseError code:23505.",
+  ]);
+});
+
+test("an integration child past its deadline is stopped and named", async () => {
+  const reported: string[] = [];
+  await assert.rejects(
+    runWorkflowRuntimeIntegrationChild(
+      "strategy-generation",
+      evalChild("setInterval(() => undefined, 1_000);"),
+      {
+        gracefulStopMilliseconds: 2_000,
+        report: (line) => reported.push(line),
+        timeoutMilliseconds: 250,
+      },
+    ),
+    WorkflowRuntimeCheckFailure,
+  );
+  assert.deepEqual(reported, [
+    "Workflow runtime check failed: check=strategy-generation reason=deadline_exceeded.",
+  ]);
+});
 
 test("local workflow smoke expects the current function registry", () => {
   assert.equal(workflowRuntimeFunctionCount, 49);
