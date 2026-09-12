@@ -538,6 +538,64 @@ describe("StrategyReviewControls", () => {
     );
   });
 
+  it("lists a company-first route with its cohort query and variant", () => {
+    const current = routedV3Workspace().currentVersion!;
+    const content = routedV3Content();
+    const [coreRoute, adjacentRoute] = content.filters.routes!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: Object.freeze({
+            ...content,
+            filters: Object.freeze({
+              ...content.filters,
+              routes: Object.freeze([
+                coreRoute!,
+                Object.freeze({
+                  childId: adjacentRoute!.childId,
+                  companyQuery: Object.freeze({
+                    acquisitionStatus: "acquired" as const,
+                    companyDomains: Object.freeze([]),
+                    companyLimit: 20,
+                    companyNames: Object.freeze(["Mercury", "Ramp"]),
+                    headcountGrowth: Object.freeze({
+                      comparison: "lte" as const,
+                      percent: -10,
+                      window: "6m" as const,
+                    }),
+                    headcountTotal: null,
+                    industries: Object.freeze([]),
+                    lastFundraiseBeforeMonths: 24,
+                  }),
+                  employment: "recently_left" as const,
+                  intent: "Left a competitor",
+                  kind: "company_cohort" as const,
+                  leftWithinMonths: 6,
+                  share: 30,
+                  sort: "company_tenure" as const,
+                }),
+              ]),
+            }),
+          }),
+        }),
+      }),
+    );
+
+    const block = screen.getByRole("region", {
+      name: "Filters — who is in the pool",
+    });
+    expect(block).toHaveTextContent("Route 2 · Left a competitor");
+    expect(block).toHaveTextContent("Company-first route");
+    expect(block).toHaveTextContent(
+      "People who left one of up to 20 matching companies in the last 6 months",
+    );
+    expect(block).toHaveTextContent("Companies: Mercury or Ramp");
+    expect(block).toHaveTextContent("6-month headcount growth of at most -10%");
+    expect(block).toHaveTextContent("Acquired companies");
+    expect(block).toHaveTextContent("Last fundraise more than 24 months ago");
+  });
+
   it("explains that Filters V3 without routes runs as one whole-root route", () => {
     renderReview(filtersV3Workspace());
     expect(

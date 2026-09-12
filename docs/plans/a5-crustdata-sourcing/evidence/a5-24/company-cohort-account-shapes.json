@@ -296,10 +296,7 @@
           "error": null,
           "totalCount": null,
           "returnedCompanies": 0,
-          "shape": [
-            "$:object",
-            "suggestions:array"
-          ],
+          "shape": ["$:object", "suggestions:array"],
           "tokens": []
         }
       ]
@@ -324,11 +321,7 @@
           "maximumMilliCredits": 0,
           "error": null,
           "entryCount": 3,
-          "matchCounts": [
-            3,
-            1,
-            2
-          ]
+          "matchCounts": [3, 1, 2]
         }
       ]
     },
@@ -476,9 +469,7 @@
           "matches": {
             "rowsWithCurrentCohortEmployment": 3,
             "rowsWithPastCohortEmployment": 0,
-            "pastEndDateFormats": [
-              "iso_datetime"
-            ]
+            "pastEndDateFormats": ["iso_datetime"]
           }
         },
         {
@@ -492,9 +483,7 @@
           "matches": {
             "rowsWithCurrentCohortEmployment": 0,
             "rowsWithPastCohortEmployment": 3,
-            "pastEndDateFormats": [
-              "iso_datetime"
-            ]
+            "pastEndDateFormats": ["iso_datetime"]
           }
         }
       ]

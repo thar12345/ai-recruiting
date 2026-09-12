@@ -744,6 +744,8 @@ changed items to the originating Member message. Candidate scoring, Run
 progress/lifecycle, imports, Strategy expansion and recent-feedback review are
 the live A5 exceptions below. No sample control mutates or navigates.
 
+A5-24 adds the `company_cohort` route kind to that route vocabulary, described with the A5 Run below; no generation or agent prompt emits it yet, and generation output or an agent proposal that names a company or domain absent from the exact Company Brain items is refused as `strategy_company_cohort_ungrounded`.
+
 ### Sourcing Run request, bounded Search and safe surfacing (A5)
 
 The Role Sourcing page now has a live A5 request slice. An active Member can
@@ -816,6 +818,46 @@ order, refused current-employment start date and tenure as sort fields, and
 showed that `experience.employment_details.start_date` and
 `experience.employment_details.years_at_company_raw` sort across every
 employment, which the role-started and company-tenure orders use.
+
+A5-24 adds company-first retrieval routes. A Filters V3 route of kind
+`company_cohort` names one `any`-root child and a provider-neutral company
+query: company names, lower-case domains or LinkedIn industries (at least one
+anchor), bounded total headcount, a 3-, 6- or 12-month headcount-growth bound,
+`acquired` status and a minimum last-fundraise age, a company limit of at most
+fifty, and whether it retrieves people currently at the cohort or people who
+left it within one to twenty-four months. A digits-only name is refused, so no
+provider company identifier can enter Strategy content, and the TypeScript
+normalizer, database validator and renderer share a parity vector. Revision
+`20260912150100` freezes each cohort route's compiled Company Search (any
+anchor, every bound, largest companies first, the employer-facts Search
+projection) on `app.sourcing_run_routes` and pins
+`company_cohort_maximum_milli_credits` (each company limit times 30) on the Run
+job, so a Run reserves `batch × 30 + Σ companyLimit × 30` milli-credits. In
+`execute-sourcing-run-v1` a cohort route's `resolve-company-cohort-r{n}` step
+runs before that route's person Search: `private.admit_company_cohort_call`
+reuses the `company` endpoint permit, the shared token gate and the Search tier
+of `employerFactsAdmissionV1` and commits a `company_cohort` attempt (at most
+1.5 credits) before HTTP, and `private.settle_company_cohort_call` freezes an
+immutable `app.sourcing_run_route_cohorts` row with the company identities and
+company-level match evidence (never reviews, news or people) and, for a
+non-empty cohort, the exact person request: the route template plus
+`experience.employment_details.current.company_id` in the cohort, or the past
+company identity with `experience.employment_details.end_date` on or after the
+recency boundary, which is not correlated to the same employment. Only a
+resolved cohort lets `private.reserve_sourcing_search_attempt` dispatch that
+route; an empty, refused or unknown cohort settles the route as failed, so it
+finishes and reconciles as `partially_completed` beside a succeeded route and
+never searches people without its cohort. Without the workflows-only exact-`1`
+`A5_COMPANY_COHORT_ROUTE_ENABLED` gate and the Crust key the worker records a
+`capability_disabled` refusal without a provider call; a missing company proof
+records `capability_unavailable`. The Strategy panel lists each cohort query and
+variant, and the Run's route table reads the plan, outcome, company count and
+company names through `private.load_sourcing_run_routes`, never provider
+company identifiers. A route pool estimate still counts a cohort route's person
+template, an upper bound before the cohort narrows it. A bounded A5-24 account
+canary (0.39 credits) verified the company filter columns, the anchor-or-bounds
+shape, the headcount order, per-company billing and both person company-id
+paths. No prompt row or gate was activated.
 
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
