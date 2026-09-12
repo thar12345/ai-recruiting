@@ -52,7 +52,7 @@
     "test:sourcing-run-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts",
     "test:sourcing-surface-foundation": "pnpm local:members:require-empty && tsx scripts/local/verify-sourcing-run-concurrency.ts --surface",
     "test:worker-foundation": "tsx scripts/local/verify-worker-database-access.ts",
-    "test:integration": "pnpm build:workflows:test && tsx scripts/local/verify-workflow-runtime.ts",
+    "test:integration": "pnpm build:workflows:test && pnpm build:test && tsx scripts/local/verify-workflow-runtime.ts",
     "test:scripts": "tsx --test scripts/**/*.test.ts",
     "test:watch": "pnpm --parallel --recursive --if-present run test:watch",
     "test:e2e": "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e",
