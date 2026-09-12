@@ -102,6 +102,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
   [
+    "scripts/providers/a5-company-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
     "scripts/providers/a5-filters-v3-canary.ts",
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],

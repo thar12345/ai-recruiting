@@ -5,6 +5,7 @@ export {
   crustCompanyEnrichUrl,
   crustCompanySearchFieldsV1,
   crustCompanySearchUrl,
+  fractionToBasisPoints,
   parseCrustCompanyEnrichRequest,
   parseCrustCompanyEnrichResponse,
   parseCrustCompanySearchRequest,
@@ -25,6 +26,7 @@ export {
   crustAccountResponseByteLimit,
   parseCrustAccountCapabilityInventory,
   parseCrustAccountCredits,
+  parseCrustCompanyEndpointGrants,
   projectContactEnrichmentAccountAccess,
   type CrustCapabilityParseResult,
 } from "./account-contract.ts";

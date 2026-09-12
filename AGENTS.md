@@ -938,8 +938,9 @@ and no provider was called for A5-07.
 Employer facts are a gated A5 slice. Revision `20260911140000` adds
 `app.employer_facts` (latest company-level Crust facts per provider company:
 headcount and growth in basis points, last funding round, acquisition status,
-and from Enrich at most twenty funding rounds, job openings and ten headlines;
-never employee reviews, news bodies or people), `app.employer_fact_requests`
+and from Enrich at most twenty funding rounds, job openings with quarter and
+year openings growth and ten headlines; never employee reviews, news bodies or
+people), `app.employer_fact_requests`
 (per Run generation and tier, including `skipped_cached`, `unknown` and
 `skipped_budget`) and `app.company_events` (attributed layoffs, shutdowns,
 acquisitions, hiring freezes and RTO mandates with a unique record hash). Paid
@@ -952,11 +953,17 @@ milli-credit Run ceiling. `execute-sourcing-run-v1` runs
 reconciliation, and only when `A5_EMPLOYER_FACTS_ENABLED=1` and
 `CRUSTDATA_API_KEY` select the Crust adapter; otherwise no employer-facts step
 runs. Admission commits `calling` before HTTP, an expired possible dispatch
-becomes terminal `unknown`, and no transport retry re-dispatches. The Company
-Search/Enrich wire shapes are unverified against the account: the returned-field
-canary is a recorded follow-up and the gate must stay off until it passes. The
-Sourcing page reads "employer facts loaded for N of M employers" from the
-persisted rows through `private.load_sourcing_run_employer_facts_summary`.
+becomes terminal `unknown`, and no transport retry re-dispatches. A bounded live
+canary (`scripts/providers/a5-company-canary.ts`) verified the account
+inventory, Company Identify, Company Search and Company Enrich shapes on
+2026-09-11 for 4.09 credits. Revision `20260911161000` matches the adapter and
+stored openings windows to them, and admission now requires the tier's
+`employerFactsAdmissionV1` proof, which the shared capability probe records
+from the same free inventory; the person Search proof never admits a company
+call. The gate stays off until the remaining activation checks in the canary
+packet pass, including the openings growth unit. The Sourcing page reads
+"employer facts loaded for N of M employers" from the persisted rows through
+`private.load_sourcing_run_employer_facts_summary`.
 
 Settings → Company events is live: an active Member imports one UTF-8 CSV of at
 most 500 rows (layoffs.fyi export, WARN notices or Member CSV) through the
@@ -967,8 +974,8 @@ their stored attribution through `private.load_company_events`. The weekly
 `A5_COMPANY_EVENTS_FEED_ENABLED=1` and an HTTPS `A5_COMPANY_EVENTS_FEED_URL` are
 set; it performs one bounded GET and inserts layoffs.fyi rows through
 worker-only `private.ingest_company_events`. A5-18 receptivity signals read
-the persisted facts and layoff events below. No provider, feed or hosted
-environment was called or activated for this change.
+the persisted facts and layoff events below. No feed or hosted environment was
+called or activated; the only provider calls were the bounded canary's.
 
 ### Receptivity signals (A5-18)
 
@@ -980,9 +987,11 @@ months), fully vested (46+), pre-cliff (<12), recently started (<6), between
 jobs, recently left (≤90 days), title stagnation (36+), management drift for an
 individual-contributor Role, deleted employer status, founder of a shut-down
 company, large-company full vesting, profile updated within 30 days, the
-open-to-work retrieval flag and the employer-fact flags (acquired, 6-month
-headcount decline, stale funding ≥24 months, next-round trigger, attributed
-layoff within a year). An input that cannot settle a flag leaves it `unknown`;
+open-to-work retrieval flag and the employer-fact flags (acquired, a 6-month
+headcount decline of at least 10% read from the stored basis-point growth that
+Company Search `6m` or Enrich `six_months` percentages supply, stale funding
+≥24 months and next-round trigger from `last_fundraise_on`, attributed layoff
+within a year). An input that cannot settle a flag leaves it `unknown`;
 coverage is reported in basis points. Revision `20260911172000` stores the
 immutable, checksummed `app.candidate_signal_policies` (seeded active as
 `candidate-signals-2026-09-11-v1`, baseline 25, clamp 0–100) and immutable,

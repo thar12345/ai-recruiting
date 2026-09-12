@@ -5,9 +5,11 @@ import {
   crustKnownResponseFields,
   crustSearchCapabilityFields,
 } from "@provena/application";
+import { employerFactsAccountRequirementsV1 } from "@provena/contracts";
 import {
   createCrustCapabilityDiscovery,
   parseCrustAccountCapabilityInventory,
+  parseCrustCompanyEndpointGrants,
   projectContactEnrichmentAccountAccess,
 } from "@provena/integrations/crust";
 
@@ -165,6 +167,127 @@ describe("neutral Crust account inventory", () => {
         token_limit_rpm: "none",
       }),
     ).toEqual({ ok: false, errorCode: "provider_response_malformed" });
+  });
+});
+
+/**
+ * Company rows shaped like the selected account's inventory on 2026-09-11:
+ * Search grants response paths under `companies.` while listing unprefixed
+ * paths as disabled, and Enrich disables only `hiring.recent_openings`.
+ */
+function companyPermissions() {
+  const body = permissions();
+  return {
+    ...body,
+    endpoints: [
+      ...body.endpoints,
+      endpoint(
+        "/company/search",
+        30,
+        [
+          ...employerFactsAccountRequirementsV1.search.responseFields,
+          "companies.hiring.openings_count",
+        ],
+        "enabled",
+        ["basic_info.name", "headcount", "headcount.total", "funding"],
+      ),
+      endpoint(
+        "/company/enrich",
+        15,
+        [...employerFactsAccountRequirementsV1.enrich.responseFields, "people"],
+        "enabled",
+        ["hiring.recent_openings", "social_posts"],
+      ),
+      endpoint("/company/professional_network/search/live", 10, [], "disabled"),
+    ],
+  };
+}
+
+describe("company endpoint grants for employer facts", () => {
+  it("grants both tiers when the exact response fields are enabled", () => {
+    expect(parseCrustCompanyEndpointGrants(companyPermissions())).toEqual({
+      ok: true,
+      value: {
+        search: {
+          access: "granted",
+          effectiveRateLimitRpm: 30,
+          requiredFieldsEnabled: true,
+        },
+        enrich: {
+          access: "granted",
+          effectiveRateLimitRpm: 15,
+          requiredFieldsEnabled: true,
+        },
+      },
+    });
+  });
+
+  it("does not grant a tier with a missing, covered or ungranted field", () => {
+    const missing = companyPermissions();
+    missing.endpoints[4]!.fields.enabled =
+      missing.endpoints[4]!.fields.enabled.filter(
+        (field) => field !== "funding.milestones.is_fund",
+      );
+    const covered = companyPermissions();
+    covered.endpoints[4]!.fields.disabled.push("news");
+    const denied = companyPermissions();
+    denied.endpoints[3]!.status = "disabled";
+    const parsedMissing = parseCrustCompanyEndpointGrants(missing);
+    const parsedCovered = parseCrustCompanyEndpointGrants(covered);
+    const parsedDenied = parseCrustCompanyEndpointGrants(denied);
+    expect(
+      parsedMissing.ok && parsedMissing.value.enrich.requiredFieldsEnabled,
+    ).toBe(false);
+    expect(
+      parsedCovered.ok && parsedCovered.value.enrich.requiredFieldsEnabled,
+    ).toBe(false);
+    expect(parsedDenied.ok && parsedDenied.value.search.access).toBe("denied");
+  });
+
+  it("treats absent company rows as unknown and duplicate rows as malformed", () => {
+    expect(parseCrustCompanyEndpointGrants(permissions())).toEqual({
+      ok: true,
+      value: {
+        search: {
+          access: "unknown",
+          effectiveRateLimitRpm: null,
+          requiredFieldsEnabled: false,
+        },
+        enrich: {
+          access: "unknown",
+          effectiveRateLimitRpm: null,
+          requiredFieldsEnabled: false,
+        },
+      },
+    });
+    const duplicated = companyPermissions();
+    duplicated.endpoints.push(duplicated.endpoints[3]!);
+    expect(parseCrustCompanyEndpointGrants(duplicated)).toEqual({
+      ok: false,
+      errorCode: "provider_response_malformed",
+    });
+  });
+
+  it("carries company grants through the same free discovery", async () => {
+    const fetchApi = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(response(companyPermissions()))
+      .mockResolvedValueOnce(response({ account: { credits: 350 } }));
+    await expect(
+      createCrustCapabilityDiscovery({
+        apiKey: "synthetic",
+        fetchApi,
+      }).discover(context()),
+    ).resolves.toMatchObject({
+      outcome: "available",
+      value: {
+        companyAccess: {
+          search: { access: "granted", requiredFieldsEnabled: true },
+          enrich: { access: "granted", requiredFieldsEnabled: true },
+        },
+      },
+    });
+    expect(fetchApi).toHaveBeenCalledTimes(2);
   });
 });
 
