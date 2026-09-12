@@ -892,23 +892,27 @@ export async function seedSourcingEnrichmentEvidence(
             "e".repeat(64),
           ],
         );
+        const stage2WorkItemId = randomUUID();
         stages.push({
           evaluationId: randomUUID(),
           snapshotId: enrichedSnapshotId,
           stage: 2,
-          workItemId: randomUUID(),
+          workItemId: stage2WorkItemId,
         });
+        // Replica mode skips the attempt foreign key, so the loaded state's
+        // required attempt reference is a synthetic identifier.
         await owner.query(
           `insert into app.sourcing_enrichment_work_items(
              id,sourcing_run_id,sourcing_run_result_id,role_id,company_id,
              person_id,candidacy_id,phase,source,selection_rank,
-             enrichment_policy_id,generation,state,
-             enriched_profile_snapshot_id,stage_2_state,correlation_id,
-             completed_at
+             enrichment_policy_id,generation,state,attempt_id,
+             base_profile_snapshot_id,enriched_profile_snapshot_id,
+             stage_2_state,stage_2_work_item_id,correlation_id,completed_at
            ) values(
              $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
              'profile','automatic',1,'sourcing-enrichment-2026-09-12-v1',1,
-             'loaded',$8::uuid,'registered',$9::uuid,now()
+             'loaded',$8::uuid,$9::uuid,$10::uuid,'registered',$11::uuid,
+             $12::uuid,now()
            )`,
           [
             randomUUID(),
@@ -918,7 +922,10 @@ export async function seedSourcingEnrichmentEvidence(
             runRow.companyId,
             personId,
             candidacyId,
+            randomUUID(),
+            searchSnapshotId,
             enrichedSnapshotId,
+            stage2WorkItemId,
             randomUUID(),
           ],
         );

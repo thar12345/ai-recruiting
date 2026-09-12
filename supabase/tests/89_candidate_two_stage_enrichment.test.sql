@@ -113,7 +113,7 @@ select is(array[
 select is(array[private.sourcing_enrichment_rank_value(80.0000,60),
     private.sourcing_enrichment_rank_value(12.3450,null),
     private.sourcing_enrichment_rank_value(0.0049,50)],
-  array[40000000,6175000,0]::bigint[],
+  array[64000000,6175000,0]::bigint[],
   'rank value is score_bp x (5000 + receptivity_bp/2) with half-up basis points');
 select is(array[
     private.sourcing_enriched_profile_is_thin('{"profileSummary":{"availability":"absent","value":null},"currentEmployment":[{"description":{"availability":"present","value":"Software engineer."}}],"pastEmployment":[]}'),
@@ -142,6 +142,36 @@ values(pg_temp.a521_id(20),'A5-21 Enrichment Company','a521-company','UTC',pg_te
 insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
 values(pg_temp.a521_id(30),pg_temp.a521_id(20),'Senior Software Engineer','active','UTC',pg_temp.a521_id(10)),
   (pg_temp.a521_id(31),pg_temp.a521_id(20),'Account Executive','active','UTC',pg_temp.a521_id(10));
+-- Reopening the Run and settling rows recheck the foreign keys of rows written
+-- in this transaction, so every parent the Run, job and Candidacies name exists.
+insert into app.role_brains(id,role_id) values(pg_temp.a521_id(47),pg_temp.a521_id(30));
+insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,
+  content_checksum,section_coverage_json)
+values(pg_temp.a521_id(42),pg_temp.a521_id(47),1,'human_edit',1,repeat('c',64),'{}');
+insert into app.company_brains(id,company_id) values(pg_temp.a521_id(48),pg_temp.a521_id(20));
+insert into app.company_brain_versions(id,company_brain_id,version_number,source,schema_version,
+  content_checksum,section_coverage_json)
+values(pg_temp.a521_id(43),pg_temp.a521_id(48),1,'human_edit',1,repeat('d',64),'{}');
+insert into app.strategies(id,role_id,company_id)
+values(pg_temp.a521_id(45),pg_temp.a521_id(30),pg_temp.a521_id(20));
+insert into app.strategy_versions(id,strategy_id,role_id,company_id,version_number,source,
+  role_brain_version_id,filters_json,filters_display_text,criteria_display_text,schema_version,
+  content_checksum)
+values(pg_temp.a521_id(41),pg_temp.a521_id(45),pg_temp.a521_id(30),pg_temp.a521_id(20),1,
+  'human_edit',pg_temp.a521_id(42),'{}','Synthetic filters','Synthetic criteria',1,repeat('a',64));
+insert into app.strategy_approvals(id,strategy_version_id,strategy_id,role_id,company_id,
+  strategy_content_checksum,approved_by_member_id,approved_at,approval_schema_version)
+values(pg_temp.a521_id(46),pg_temp.a521_id(41),pg_temp.a521_id(45),pg_temp.a521_id(30),
+  pg_temp.a521_id(20),repeat('a',64),pg_temp.a521_id(10),now(),1);
+insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,
+  payload_schema_version,idempotency_key,correlation_id,status)
+values(pg_temp.a521_id(49),'sourcing_run',pg_temp.a521_id(40),
+  'provena/sourcing-run.execute.requested.v1','{}',1,'a521-initial-run',pg_temp.a521_id(60),'published');
+insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,
+  idempotency_key,input_json,correlation_id)
+values(pg_temp.a521_id(44),'execute-sourcing-run-v1','bulk','sourcing_run',pg_temp.a521_id(40),
+  'succeeded',1,'a521-run-job',pg_catalog.jsonb_build_object('sourcingRunId',pg_temp.a521_id(40)),
+  pg_temp.a521_id(60));
 insert into app.sourcing_runs(id,role_id,run_number,source,strategy_version_id,role_brain_version_id,
   company_brain_version_id,requested_batch_size,status,requested_by_member_id,started_at,completed_at)
 values(pg_temp.a521_id(40),pg_temp.a521_id(30),1,'crust_search',pg_temp.a521_id(41),pg_temp.a521_id(42),
@@ -172,12 +202,12 @@ insert into app.sourcing_run_jobs(
   pg_temp.a521_id(41),pg_temp.a521_id(46),repeat('a',64),repeat('b',64),0,
   pg_temp.a521_id(47),pg_temp.a521_id(42),repeat('c',64),0,
   pg_temp.a521_id(48),pg_temp.a521_id(43),repeat('d',64),0,
-  pg_temp.a521_id(10),pg_catalog.gen_random_uuid(),1,1,1,1,1,1,current_date,
+  pg_temp.a521_id(10),pg_temp.a521_id(49),1,1,1,1,1,1,current_date,
   '2025-11-01','strategy-crustdata-compiler-v2',2,1,
   'crust-person-search-2025-11-01.strategy-filters-v2',
   repeat('e',64),repeat('f',64),repeat('1',64),repeat('2',64),0,5000,
   100,1,'{}',repeat('3',64),'{}',repeat('4',64),'[]',repeat('5',64),
-  'openai-gpt-5.6-terra-2026-09-09-v1',17600,3000,3000,0,1,1,17600,17600
+  'openai-gpt-5.6-terra-2026-09-12-v5',17600,3000,3000,0,1,1,17600,17600
 );
 
 -- Persons 1..4 are eligible and stage-1 scored 80, 60, 40 and 90. Person 2 is
@@ -194,7 +224,12 @@ select pg_temp.a521_id(2000+n),pg_temp.a521_id(1000+n),2,'A5-21 Person '||n,
   pg_catalog.lpad(n::text,64,'0'),now(),'search'
 from pg_catalog.generate_series(1,4) series(n);
 insert into app.candidacies(id,role_id,person_id,current_state_event_id,surfaced_at)
-select pg_temp.a521_id(4000+n),pg_temp.a521_id(30),pg_temp.a521_id(1000+n),pg_catalog.gen_random_uuid(),now()
+select pg_temp.a521_id(4000+n),pg_temp.a521_id(30),pg_temp.a521_id(1000+n),pg_temp.a521_id(4100+n),now()
+from pg_catalog.generate_series(1,4) series(n);
+insert into app.candidate_state_events(id,candidacy_id,sequence_number,role_id,company_id,
+  to_state,actor_kind,source_type,occurred_at)
+select pg_temp.a521_id(4100+n),pg_temp.a521_id(4000+n),1,pg_temp.a521_id(30),pg_temp.a521_id(20),
+  'surfaced','system','pgtap-a521-surface',now()
 from pg_catalog.generate_series(1,4) series(n);
 insert into app.sourcing_run_results(id,sourcing_run_id,role_id,strategy_version_id,person_id,candidacy_id,
   profile_snapshot_id,provider_rank,is_net_new,eligibility,review_disposition,contact_safety_check_id)
@@ -246,7 +281,7 @@ select throws_ok($sql$insert into app.sourcing_evaluation_work_items(sourcing_ru
     '77210000-0000-4000-8000-000000000030','77210000-0000-4000-8000-000000000020',
     '77210000-0000-4000-8000-000000001004','77210000-0000-4000-8000-000000004004',
     '77210000-0000-4000-8000-000000002004','77210000-0000-4000-8000-000000000041',
-    '77210000-0000-4000-8000-000000005004',1,1,'openai-gpt-5.6-terra-2026-09-09-v1',176,
+    '77210000-0000-4000-8000-000000005004',2,1,'openai-gpt-5.6-terra-2026-09-12-v5',176,
     gen_random_uuid(),2)$sql$,
   '23514','Candidate-scoring evidence stage provenance is invalid.',
   'stage-2 scoring cannot read a search snapshot');

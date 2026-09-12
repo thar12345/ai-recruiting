@@ -404,7 +404,7 @@ returns boolean language sql stable security definer set search_path='' as $func
   select exists(
     select 1 from texts
     cross join lateral pg_catalog.regexp_split_to_table(
-      pg_catalog.lower(pg_catalog.normalize(coalesce(texts.text_value,''),NFC)),
+      pg_catalog.lower(pg_catalog.normalize(coalesce(texts.text_value,''),'NFC')),
       '[^a-z0-9]+'
     ) token(value)
     where token.value in ('developer','developers','devops','engineer',

@@ -35,8 +35,6 @@ alter table app.candidate_evaluations
   add column evidence_stage smallint not null default 1,
   add constraint candidate_evaluations_evidence_stage_check
     check(evidence_stage in (1,2)),
-  add constraint candidate_evaluations_id_result_key
-    unique(id,sourcing_run_result_id),
   drop constraint candidate_evaluations_run_result_id_fkey,
   add constraint candidate_evaluations_run_result_id_fkey foreign key(
     sourcing_run_result_id,role_id,person_id,strategy_version_id
