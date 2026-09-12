@@ -8,6 +8,7 @@ import {
   strategyAgentOpenAIJsonSchema,
   strategyAgentOpenAIJsonSchemaV2,
   strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3Routes,
   strategyAgentOpenAIMaxOutputTokens,
 } from "../../src/strategy/openai-strategy-agent.js";
 import {
@@ -255,8 +256,48 @@ describe("OpenAI Strategy agent", () => {
     });
   });
 
+  it("sends the route-aware schema for its exact prompt schema and drops a null proposal route list", async () => {
+    const filters = {
+      ...structuralReadiness.generation.content.filters,
+      schemaVersion: 3,
+    };
+    const proposed = structuralReadiness.agentOutcomes[3]!;
+    const outcome = {
+      ...proposed,
+      proposal: {
+        ...proposed.proposal!,
+        changedBlocks: ["filters"],
+        criteria: null,
+        filters: { ...filters, routes: null },
+      },
+    };
+    const sender = {
+      create: vi.fn().mockResolvedValue(openAIResponse({ result: outcome })),
+    };
+    const input = await exactAgentInputV3(
+      strategyAgentOpenAIJsonSchemaV3Routes,
+    );
+    const result =
+      await createOpenAIStrategyAgentFromSender(sender).respond(input);
+    expect(result.outcome).toBe("succeeded");
+    expect(
+      (result as { output: { proposal: { filters: unknown } } }).output.proposal
+        .filters,
+    ).toStrictEqual(filters);
+    expect(sender.create).toHaveBeenCalledOnce();
+    expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
+      name: "strategy_agent_response_filters_v3_routes",
+      schema: strategyAgentOpenAIJsonSchemaV3Routes,
+    });
+  });
+
   it.each([
     ["V3 schema with the V2 mapping", strategyAgentOpenAIJsonSchemaV3, 2],
+    [
+      "route-aware V3 schema with the V2 mapping",
+      strategyAgentOpenAIJsonSchemaV3Routes,
+      2,
+    ],
     ["V2 schema with the V3 mapping", strategyAgentOpenAIJsonSchemaV2, 3],
     ["V1 schema with the V3 mapping", strategyAgentOpenAIJsonSchema, 3],
   ] as const)(

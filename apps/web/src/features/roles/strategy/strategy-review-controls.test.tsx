@@ -226,6 +226,39 @@ function filtersV3Workspace() {
   });
 }
 
+function routedV3Content(): StrategyContentV3 {
+  const content = executableV3Content();
+  const children = content.filters.root.children;
+  return Object.freeze({
+    ...content,
+    filters: Object.freeze({
+      ...content.filters,
+      root: Object.freeze({ ...content.filters.root, kind: "any" as const }),
+      routes: Object.freeze(
+        children.map((child, index) =>
+          Object.freeze({
+            childId: child.id,
+            intent: index === 0 ? "Core targets" : "Adjacent profiles",
+            kind: "filtered" as const,
+            share: index === 0 ? 70 : 30,
+            sort:
+              index === 0
+                ? ("profile_updated" as const)
+                : ("company_tenure" as const),
+          }),
+        ),
+      ),
+    }),
+  });
+}
+
+function routedV3Workspace() {
+  const current = filtersV3Workspace().currentVersion!;
+  return workspace({
+    currentVersion: Object.freeze({ ...current, content: routedV3Content() }),
+  });
+}
+
 function optionLabels(select: HTMLElement) {
   return within(select)
     .getAllByRole("option")
@@ -483,6 +516,77 @@ describe("StrategyReviewControls", () => {
     expect(
       within(dialog).getByRole("button", { name: "Save new version" }),
     ).toBeDisabled();
+  });
+
+  it("shows named retrieval routes beside the Filters block", () => {
+    renderReview(routedV3Workspace());
+
+    const block = screen.getByRole("region", {
+      name: "Filters — who is in the pool",
+    });
+    const routes = within(block).getByRole("list");
+    expect(block).toHaveTextContent("Retrieval routes");
+    const items = within(routes).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Route 1 · Core targets");
+    expect(items[0]).toHaveTextContent(
+      "Recently updated profiles first · 70% of the batch",
+    );
+    expect(items[1]).toHaveTextContent("Route 2 · Adjacent profiles");
+    expect(items[1]).toHaveTextContent(
+      "Longest company tenure first · 30% of the batch",
+    );
+  });
+
+  it("explains that Filters V3 without routes runs as one whole-root route", () => {
+    renderReview(filtersV3Workspace());
+    expect(
+      within(
+        screen.getByRole("region", { name: "Filters — who is in the pool" }),
+      ).getByText(
+        "This Strategy runs as one route: the whole Filters tree, with recently updated profiles first.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("offers removing named routes when an edit regroups the routed alternatives", () => {
+    renderReview(routedV3Workspace());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit Filters — who is in the pool" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Edit Filters" });
+    fireEvent.change(within(dialog).getAllByLabelText("Group rule")[0]!, {
+      target: { value: "all" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason for this change"), {
+      target: { value: "Search the whole tree as one route" },
+    });
+
+    expect(dialog).toHaveTextContent(
+      "Named routes no longer match these Filters",
+    );
+    expect(dialog).toHaveTextContent(
+      "Routes Core targets and Adjacent profiles each retrieve",
+    );
+    const save = within(dialog).getByRole("button", {
+      name: "Save new version",
+    });
+    expect(save).toBeDisabled();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove named routes" }),
+    );
+
+    expect(dialog).not.toHaveTextContent(
+      "Named routes no longer match these Filters",
+    );
+    const form = dialog.querySelector("form")!;
+    const snapshot = JSON.parse(hiddenValue(form, "editSnapshot")) as {
+      filters: Record<string, unknown>;
+    };
+    expect(Object.hasOwn(snapshot.filters, "routes")).toBe(false);
+    expect(save).toBeEnabled();
   });
 
   it("keeps Filters V3 field of study an included all-words condition", () => {

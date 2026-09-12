@@ -73,7 +73,16 @@ function store(
       generation: 1,
       outcome: "registered" as const,
     })),
-    reserveSourcingSearchAttempt: vi.fn(async () => ({
+    loadSourcingRunRoutePlan: vi.fn(async () => ({
+      outcome: "ready" as const,
+      routeCount: 1,
+    })),
+    finishSourcingRunRouteRetrieval: vi.fn(async () => ({
+      completedRouteCount: 1,
+      failedRouteCount: 0,
+      outcome: "evaluating" as const,
+    })),
+    reserveSourcingSearchAttempt: vi.fn(async ({ routeOrdinal }) => ({
       attemptNumber: 1,
       fence: {
         attemptId: testUuid(6),
@@ -81,6 +90,7 @@ function store(
         expectedGeneration: 1,
         jobRunId: testUuid(7),
         permitId: testUuid(8),
+        routeOrdinal,
         runId: event.data.recordId,
       },
       leaseExpiresAt: "2099-01-01T00:10:00.000Z",
@@ -270,34 +280,27 @@ describe("sourcing Run executor", () => {
     expect(
       executionStore.ingestSourcingSearchReceiptChunk,
     ).toHaveBeenCalledTimes(3);
+    const ingestCommand = {
+      correlationId: event.data.correlationId,
+      expectedGeneration: 1,
+      maximumRows: 50,
+      routeOrdinal: 0,
+      sourcingRunId: event.data.recordId,
+    };
     expect(
       vi.mocked(executionStore.ingestSourcingSearchReceiptChunk).mock.calls,
-    ).toEqual([
-      [
-        {
-          correlationId: event.data.correlationId,
-          expectedGeneration: 1,
-          maximumRows: 50,
-          sourcingRunId: event.data.recordId,
-        },
-      ],
-      [
-        {
-          correlationId: event.data.correlationId,
-          expectedGeneration: 1,
-          maximumRows: 50,
-          sourcingRunId: event.data.recordId,
-        },
-      ],
-      [
-        {
-          correlationId: event.data.correlationId,
-          expectedGeneration: 1,
-          maximumRows: 50,
-          sourcingRunId: event.data.recordId,
-        },
-      ],
-    ]);
+    ).toEqual([[ingestCommand], [ingestCommand], [ingestCommand]]);
+    // A Run without named routes keeps its historical step names.
+    expect(vi.mocked(result.ctx.step.run).mock.calls.map(([id]) => id)).toEqual(
+      expect.arrayContaining([
+        "execute-fenced-sourcing-search-0",
+        "load-sourcing-search-receipt-0",
+        "ingest-sourcing-search-receipt-0-0",
+      ]),
+    );
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).not.toHaveBeenCalled();
     const serializedStepOutputs = JSON.stringify(
       Object.fromEntries(
         await Promise.all(
@@ -462,6 +465,7 @@ describe("sourcing Run executor", () => {
           expectedGeneration: 1,
           jobRunId: testUuid(7),
           permitId: testUuid(10),
+          routeOrdinal: 0,
           runId: event.data.recordId,
         },
         leaseExpiresAt: "2099-01-01T00:10:00.000Z",
@@ -576,6 +580,140 @@ describe("sourcing Run executor", () => {
       ).not.toHaveBeenCalled();
     },
   );
+
+  it("retrieves every named route once, keeps a refused route and surfaces after the last route", async () => {
+    const receipts = new Map([
+      [0, 60],
+      [2, 40],
+    ]);
+    const executionStore = store({
+      loadSourcingRunRoutePlan: vi.fn(async () => ({
+        outcome: "ready" as const,
+        routeCount: 3,
+      })),
+      settleSourcingSearchAttempt: vi.fn(async ({ fence }) =>
+        fence.routeOrdinal === 1
+          ? { outcome: "refused" as const }
+          : {
+              acceptedCount: receipts.get(fence.routeOrdinal) ?? 0,
+              outcome: "receipt_stored" as const,
+              quarantinedCount: 0,
+            },
+      ),
+      loadSourcingSearchReceipt: vi.fn(async ({ routeOrdinal }) =>
+        routeOrdinal === 1
+          ? { outcome: "pending" as const }
+          : {
+              ingestedCount: 0,
+              nextOrdinal: 0,
+              outcome: "ready" as const,
+              quarantinedCount: 0,
+              returnedCount: receipts.get(routeOrdinal) ?? 0,
+            },
+      ),
+      ingestSourcingSearchReceiptChunk: vi.fn(async ({ routeOrdinal }) => ({
+        ingestedCount: (receipts.get(routeOrdinal) ?? 0) - 1,
+        nextOrdinal: receipts.get(routeOrdinal) ?? 0,
+        outcome: "completed" as const,
+        quarantinedCount: 1,
+        returnedCount: receipts.get(routeOrdinal) ?? 0,
+      })),
+      finishSourcingRunRouteRetrieval: vi.fn(async () => ({
+        completedRouteCount: 2,
+        failedRouteCount: 1,
+        outcome: "evaluating" as const,
+      })),
+      reconcileSourcingRun: vi.fn(async () => ({
+        completionRevision: 1,
+        countsChecksum: null,
+        outcome: "reconciled" as const,
+        status: "partially_completed" as const,
+      })),
+    });
+    const professionalSearch = provider();
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, professionalSearch),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      failedRouteCount: 1,
+      ingestedCount: 98,
+      outcome: "completed",
+      quarantinedCount: 2,
+      returnedCount: 100,
+      routeCount: 3,
+      runState: "partially_completed",
+    });
+    expect(professionalSearch.search).toHaveBeenCalledTimes(3);
+    expect(
+      vi
+        .mocked(executionStore.reserveSourcingSearchAttempt)
+        .mock.calls.map(([command]) => command.routeOrdinal),
+    ).toEqual([0, 1, 2]);
+    expect(
+      vi
+        .mocked(executionStore.ingestSourcingSearchReceiptChunk)
+        .mock.calls.map(([command]) => command.routeOrdinal),
+    ).toEqual([0, 2]);
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).toHaveBeenCalledOnce();
+    const steps = vi
+      .mocked(result.ctx.step.run)
+      .mock.calls.map(([id]) => String(id));
+    expect(steps).toEqual(
+      expect.arrayContaining([
+        "load-sourcing-run-route-plan",
+        "execute-fenced-sourcing-search-0",
+        "execute-fenced-sourcing-search-r1-0",
+        "execute-fenced-sourcing-search-r2-0",
+        "ingest-sourcing-search-receipt-r2-0-0",
+        "finish-sourcing-run-route-retrieval",
+        "surface-sourcing-run-results-0",
+      ]),
+    );
+    expect(steps.indexOf("finish-sourcing-run-route-retrieval")).toBeLessThan(
+      steps.indexOf("surface-sourcing-run-results-0"),
+    );
+    expect(executionStore.surfaceSourcingRunResults).toHaveBeenCalledOnce();
+  });
+
+  it("reconciles once when every named route is refused", async () => {
+    const executionStore = store({
+      loadSourcingRunRoutePlan: vi.fn(async () => ({
+        outcome: "ready" as const,
+        routeCount: 2,
+      })),
+      settleSourcingSearchAttempt: vi.fn(async () => ({
+        outcome: "unknown" as const,
+      })),
+      loadSourcingSearchReceipt: vi.fn(async () => ({
+        outcome: "pending" as const,
+      })),
+      reconcileSourcingRun: vi.fn(async () => ({
+        completionRevision: 1,
+        countsChecksum: null,
+        outcome: "reconciled" as const,
+        status: "partially_completed" as const,
+      })),
+    });
+    const result = await new InngestTestEngine({
+      function: workflow(executionStore, provider()),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      outcome: "unknown",
+      runId: event.data.recordId,
+      runState: "partially_completed",
+    });
+    expect(executionStore.reconcileSourcingRun).toHaveBeenCalledOnce();
+    expect(
+      executionStore.finishSourcingRunRouteRetrieval,
+    ).not.toHaveBeenCalled();
+    expect(executionStore.surfaceSourcingRunResults).not.toHaveBeenCalled();
+  });
 
   it("computes signals only after employer facts and the retrieval probe settle", async () => {
     const executionStore = store();

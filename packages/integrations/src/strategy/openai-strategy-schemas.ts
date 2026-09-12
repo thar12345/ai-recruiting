@@ -1,4 +1,5 @@
 import {
+  canonicalStrategyJson,
   strategyBooleanFieldsV3,
   strategyCompanyStatusVocabularyV3,
   strategyEnumSetMaximumValuesV3,
@@ -6,6 +7,7 @@ import {
   strategyExpansionWarningCodes,
   strategyFeedbackReviewWarningCodes,
   strategyFunctionVocabularyV3,
+  strategyRouteSortsV3,
   strategySeniorityVocabularyV3,
 } from "@provena/domain";
 
@@ -933,6 +935,209 @@ export const strategyFeedbackReviewOpenAIJsonSchemaV3: Readonly<JsonSchema> =
       },
     }),
   });
+
+/**
+ * A named retrieval route. Every property is required under strict mode; the
+ * domain normalizer owns the partition, share-total and root-order rules.
+ */
+const routeV3 = strictObject({
+  childId: keySchema,
+  intent: { type: "string" },
+  kind: { enum: ["filtered"], type: "string" },
+  share: { maximum: 100, minimum: 10, type: "integer" },
+  sort: { enum: [...strategyRouteSortsV3], type: "string" },
+});
+
+/** Filters V3 with named routes; null keeps one implicit whole-root route. */
+const filtersV3Routes = strictObject({
+  hardConstraints: {
+    items: union(reference("filter_leaf"), reference("same_employment_hard")),
+    maxItems: 20,
+    type: "array",
+  },
+  root: reference("document_group_4"),
+  routes: nullable({
+    items: reference("route"),
+    maxItems: 4,
+    minItems: 1,
+    type: "array",
+  }),
+  schemaVersion: filtersSchemaVersionV3,
+});
+
+/** Route-aware Filters V3 changes only the Filters object and adds a route. */
+const sharedDefinitionsV3Routes = {
+  ...sharedDefinitionsV3,
+  filters: filtersV3Routes,
+  route: routeV3,
+};
+
+/** Route-aware Filters V3 generation schema used by the inactive V10 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV3Routes, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Route-aware Filters V3 agent schema used by the inactive agent V6 prompt. */
+export const strategyAgentOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV3Routes,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...agentResultSchema(),
+  });
+
+/** Route-aware expansion proposals over a Filters V3 base (prompt V4). */
+export const strategyExpansionOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3Routes,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceReferences: {
+        type: "array",
+        minItems: 1,
+        maxItems: 20,
+        items: strictObject({
+          sourceKey: { type: "string" },
+          sourceKind: {
+            type: "string",
+            enum: [...strategyExpansionSourceKinds],
+          },
+        }),
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: { type: "string", enum: [...strategyExpansionWarningCodes] },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/** Route-aware feedback reviews over a Filters V3 base (prompt V4). */
+export const strategyFeedbackReviewOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: sharedDefinitionsV3Routes,
+    ...strictObject({
+      afterState: reference("content"),
+      changedBlocks: {
+        type: "array",
+        maxItems: 2,
+        items: { type: "string", enum: ["filters", "criteria"] },
+      },
+      reason: { type: "string" },
+      schemaVersion,
+      sourceFeedbackEventIds: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        items: { type: "string", format: "uuid" },
+      },
+      warnings: {
+        type: "array",
+        maxItems: 10,
+        items: strictObject({
+          code: {
+            type: "string",
+            enum: [...strategyFeedbackReviewWarningCodes],
+          },
+          message: { type: "string" },
+          requiresAcknowledgement: { type: "boolean" },
+        }),
+      },
+    }),
+  });
+
+/**
+ * A route-aware provider object answers `routes: null` when it keeps one
+ * implicit whole-root route. The domain contract spells that as an absent
+ * key, so the null is removed at the provider boundary.
+ */
+export function withoutNullStrategyRoutes(filters: unknown): unknown {
+  if (
+    typeof filters !== "object" ||
+    filters === null ||
+    Array.isArray(filters) ||
+    !Object.hasOwn(filters, "routes") ||
+    (filters as Record<string, unknown>).routes !== null
+  )
+    return filters;
+  const rest: Record<string, unknown> = { ...filters };
+  delete rest.routes;
+  return rest;
+}
+
+async function canonicalSchemaHash(schema: unknown): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonicalStrategyJson(schema)),
+  );
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/**
+ * Choose the after-state wire schema for an expansion or feedback-review
+ * call: the base Filters version fixes the grammar, and the claimed prompt
+ * row's canonical schema hash must name exactly one reviewed candidate. Any
+ * other pairing is null, so no unpinned schema reaches the provider.
+ */
+export async function reviewedStrategyAfterStateSchema<
+  Schema extends Readonly<JsonSchema>,
+>(
+  baseFiltersSchemaVersion: number,
+  promptSchemaHash: string,
+  schemas: Readonly<{ v2: Schema; v3: Schema; v3Routes: Schema }>,
+): Promise<Schema | null> {
+  const candidates =
+    baseFiltersSchemaVersion === 3
+      ? [schemas.v3, schemas.v3Routes]
+      : baseFiltersSchemaVersion === 2
+        ? [schemas.v2]
+        : [];
+  for (const candidate of candidates) {
+    if ((await canonicalSchemaHash(candidate)) === promptSchemaHash)
+      return candidate;
+  }
+  return null;
+}
+
+/**
+ * Remove a null `routes` from one nested Filters object of an untrusted
+ * provider value, leaving every other shape for its own validator to judge.
+ */
+export function withoutNullStrategyRoutesAt(
+  value: unknown,
+  path: readonly string[],
+): unknown {
+  if (path.length === 0) return withoutNullStrategyRoutes(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return value;
+  const [head, ...tail] = path as [string, ...string[]];
+  const record = value as Record<string, unknown>;
+  if (!Object.hasOwn(record, head)) return value;
+  return { ...record, [head]: withoutNullStrategyRoutesAt(record[head], tail) };
+}
 
 export const strategyFeedbackReviewOpenAIJsonSchema: Readonly<JsonSchema> =
   deepFreezeSchema({

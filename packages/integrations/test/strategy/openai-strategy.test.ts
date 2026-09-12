@@ -8,6 +8,7 @@ import {
   strategyGenerationOpenAIJsonSchema,
   strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3Routes,
   strategyGenerationOpenAIMaxOutputTokens,
 } from "../../src/strategy/openai-strategy.js";
 import {
@@ -309,8 +310,61 @@ describe("OpenAI Strategy generator", () => {
     });
   });
 
+  it("sends the route-aware schema for its exact prompt schema and drops a null route list", async () => {
+    const filters = {
+      ...structuralReadiness.generation.content.filters,
+      schemaVersion: 3,
+    };
+    const response = (routes: unknown) => ({
+      ...structuralReadiness.generation,
+      content: {
+        ...structuralReadiness.generation.content,
+        filters: { ...filters, routes },
+      },
+    });
+    const routes = [
+      {
+        childId: "route_key",
+        intent: "Core individual contributors",
+        kind: "filtered",
+        share: 100,
+        sort: "profile_updated",
+      },
+    ];
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(openAIResponse(response(null)))
+        .mockResolvedValueOnce(openAIResponse(response(routes))),
+    };
+    const input = await exactGenerationInputV3(
+      strategyGenerationOpenAIJsonSchemaV3Routes,
+    );
+    const generator = createOpenAIStrategyGeneratorFromSender(sender);
+    const collapsed = await generator.generate(input);
+    expect(collapsed.outcome).toBe("succeeded");
+    expect(
+      (collapsed as { output: { content: { filters: unknown } } }).output
+        .content.filters,
+    ).toStrictEqual(filters);
+    await expect(generator.generate(input)).resolves.toMatchObject({
+      outcome: "succeeded",
+      output: response(routes),
+    });
+    expect(sender.create).toHaveBeenCalledTimes(2);
+    expect(sender.create.mock.calls[0]![0].text?.format).toMatchObject({
+      name: "strategy_generation_filters_v3_routes",
+      schema: strategyGenerationOpenAIJsonSchemaV3Routes,
+    });
+  });
+
   it.each([
     ["V3 schema with the V2 mapping", strategyGenerationOpenAIJsonSchemaV3, 2],
+    [
+      "route-aware V3 schema with the V2 mapping",
+      strategyGenerationOpenAIJsonSchemaV3Routes,
+      2,
+    ],
     ["V2 schema with the V3 mapping", strategyGenerationOpenAIJsonSchemaV2, 3],
     ["V1 schema with the V3 mapping", strategyGenerationOpenAIJsonSchema, 3],
   ] as const)(

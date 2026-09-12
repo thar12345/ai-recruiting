@@ -1,5 +1,9 @@
 import {
+  sourcingCrustRouteSortWires,
   sourcingCrustSearchRequestSchema,
+  sourcingRunPolicyV2,
+  sourcingRunRoutesEnvelopeSchema,
+  type SourcingRunRoutesEnvelope,
   sourcingProfessionalSearchProjectionV1,
   sourcingProfileSchemaVersionForProjection,
   type SourcingProfessionalSearchProjection,
@@ -20,11 +24,16 @@ import {
   type StrategyCrustdataWireFilterV3,
 } from "@provena/contracts";
 import {
+  allocateStrategyRouteLimits,
   canonicalStrategyJson,
   normalizeStrategyFiltersV1,
   normalizeStrategyFiltersV2,
   normalizeStrategyFiltersV3,
   normalizeSuppressionLinkedInUrl,
+  strategyRetrievalRoutesV3,
+  strategyRouteDefaultSortV3,
+  type StrategyRetrievalRouteV3,
+  type StrategyRouteSortV3,
   type StrategyBooleanGroupV3,
   type StrategyEmploymentPredicateGroupV3,
   type StrategyFilterLeafV1,
@@ -1053,6 +1062,222 @@ export async function buildStrategyCrustdataSearchRequest(
       request,
       requestHash,
       serializedRequestBytes,
+    }),
+  });
+}
+
+/** One retrieval route compiled against the reviewed whole-Strategy filter. */
+export type CompiledStrategyCrustdataRoute = Readonly<{
+  childId: string | null;
+  filterHash: string;
+  intent: string | null;
+  kind: StrategyRetrievalRouteV3["kind"];
+  ordinal: number;
+  share: number;
+  sort: StrategyRouteSortV3;
+  sorts: (typeof sourcingCrustRouteSortWires)[StrategyRouteSortV3];
+  wireFilter: StrategyCrustdataWireFilterV3;
+}>;
+
+export type CompileStrategyCrustdataRoutesResult =
+  | Readonly<{ ok: true; value: readonly CompiledStrategyCrustdataRoute[] }>
+  | Readonly<{
+      error: Readonly<{ code: "invalid_compiled_filter" | "invalid_filters" }>;
+      ok: false;
+    }>;
+
+function routeCompilerError(
+  code: "invalid_compiled_filter" | "invalid_filters",
+): CompileStrategyCrustdataRoutesResult & { ok: false } {
+  return Object.freeze({ error: Object.freeze({ code }), ok: false as const });
+}
+
+/**
+ * Split one exact compilation into its retrieval routes. A named route keeps
+ * the compiled root group restricted to its own child, conjoined with every
+ * hard constraint; content without routes is one route over the whole filter.
+ */
+export async function compileStrategyCrustdataRoutes(
+  command: Readonly<{
+    compiled: CompiledStrategyCrustdataFilters;
+    filters: StrategyFiltersV1 | StrategyFiltersV2 | StrategyFiltersV3;
+  }>,
+): Promise<CompileStrategyCrustdataRoutesResult> {
+  const compiled = parseCompiled(command.compiled);
+  if (compiled === null) return routeCompilerError("invalid_compiled_filter");
+  let retrievalRoutes: readonly StrategyRetrievalRouteV3[];
+  if (compiled.compilerId === strategyCrustdataCompilerIdV3) {
+    const normalized = normalizeStrategyFiltersV3(command.filters);
+    if (!normalized.ok) return routeCompilerError("invalid_filters");
+    retrievalRoutes = strategyRetrievalRoutesV3(normalized.value);
+  } else {
+    // Historical Filters have no named routes: one route over the whole root.
+    retrievalRoutes = Object.freeze([
+      Object.freeze({
+        childId: null,
+        intent: null,
+        kind: "filtered" as const,
+        ordinal: 0,
+        share: 100,
+        sort: strategyRouteDefaultSortV3,
+      }),
+    ]);
+  }
+  const [rootNode, ...hardNodes] = compiled.wireFilter.conditions;
+  if (rootNode === undefined || !("conditions" in rootNode)) {
+    return routeCompilerError("invalid_compiled_filter");
+  }
+  const named = retrievalRoutes.some((route) => route.childId !== null);
+  if (named && rootNode.conditions.length !== retrievalRoutes.length) {
+    return routeCompilerError("invalid_compiled_filter");
+  }
+  const routes: CompiledStrategyCrustdataRoute[] = [];
+  for (const route of retrievalRoutes) {
+    const childNode = rootNode.conditions[route.ordinal];
+    const wireCandidate =
+      route.childId === null
+        ? compiled.wireFilter
+        : {
+            conditions: [
+              { conditions: [childNode], op: rootNode.op },
+              ...hardNodes,
+            ],
+            op: "and",
+          };
+    const parsedWire =
+      strategyCrustdataWireFilterSchemaV3.safeParse(wireCandidate);
+    if (childNode === undefined || !parsedWire.success) {
+      return routeCompilerError("invalid_compiled_filter");
+    }
+    const wireFilter = freezeDeep(parsedWire.data);
+    routes.push(
+      Object.freeze({
+        childId: route.childId,
+        filterHash: await sha256(
+          canonicalFilterHashInput(
+            compiled.asOfDateUtc,
+            wireFilter,
+            compiled.compilerId,
+            compiled.mappingContractId,
+          ),
+        ),
+        intent: route.intent,
+        kind: route.kind,
+        ordinal: route.ordinal,
+        share: route.share,
+        sort: route.sort,
+        sorts: sourcingCrustRouteSortWires[route.sort],
+        wireFilter,
+      }),
+    );
+  }
+  return Object.freeze({ ok: true as const, value: Object.freeze(routes) });
+}
+
+export type BuildStrategyCrustdataRouteRequestsResult =
+  | Readonly<{
+      ok: true;
+      value: Readonly<{
+        envelope: SourcingRunRoutesEnvelope;
+        whole: PreparedStrategyCrustdataSearchRequest;
+      }>;
+    }>
+  | Readonly<{
+      error: Readonly<{
+        code:
+          | BuildStrategyCrustdataSearchRequestErrorCode
+          | "invalid_routes"
+          | "route_limit_below_minimum";
+      }>;
+      ok: false;
+    }>;
+
+/**
+ * Freeze a Run's retrieval plan. The whole-Strategy request keeps the Run's
+ * exclusions and identity; each route stores its own request without them and
+ * pins the hash of exactly what it will dispatch once they are spliced back.
+ */
+export async function buildStrategyCrustdataRouteRequests(
+  command: BuildStrategyCrustdataSearchRequestCommand &
+    Readonly<{ routes: readonly CompiledStrategyCrustdataRoute[] }>,
+): Promise<BuildStrategyCrustdataRouteRequestsResult> {
+  const { routes, ...wholeCommand } = command;
+  const whole = await buildStrategyCrustdataSearchRequest(wholeCommand);
+  if (!whole.ok) return whole;
+  if (!Array.isArray(routes) || routes.length < 1) {
+    return Object.freeze({
+      error: Object.freeze({ code: "invalid_routes" as const }),
+      ok: false as const,
+    });
+  }
+  const limits =
+    routes.length === 1
+      ? [command.requestedBatchSize]
+      : allocateStrategyRouteLimits({
+          batchSize: command.requestedBatchSize,
+          minimumLimit: sourcingRunPolicyV2.retrieval.routeLimitMinimum,
+          shares: routes.map((route) => route.share),
+        });
+  if (limits === null) {
+    return Object.freeze({
+      error: Object.freeze({ code: "route_limit_below_minimum" as const }),
+      ok: false as const,
+    });
+  }
+  const exclusions =
+    whole.value.request.post_processing?.exclude_profiles ?? [];
+  const envelopeRoutes = [];
+  for (const [index, route] of routes.entries()) {
+    const limit = limits[index] ?? 0;
+    const request = {
+      fields: [...whole.value.request.fields],
+      filters: route.wireFilter,
+      limit,
+      sorts: route.sorts,
+    };
+    const dispatched = {
+      ...request,
+      ...(exclusions.length === 0
+        ? {}
+        : { post_processing: { exclude_profiles: [...exclusions] } }),
+    };
+    envelopeRoutes.push({
+      childId: route.childId,
+      filterHash: route.filterHash,
+      intent: route.intent,
+      kind: route.kind,
+      limit,
+      ordinal: route.ordinal,
+      request,
+      requestHash: await sha256(
+        canonicalStrategyJson({
+          apiVersion: strategyCrustdataApiVersion,
+          compilerId: whole.value.compilerId,
+          mappingContractId: whole.value.mappingContractId,
+          request: dispatched,
+        }),
+      ),
+      share: route.share,
+      sort: route.sort,
+    });
+  }
+  const envelope = sourcingRunRoutesEnvelopeSchema.safeParse({
+    excludedLinkedInProfileUrls: [...exclusions],
+    requestedBatchSize: command.requestedBatchSize,
+    routes: envelopeRoutes,
+    schemaVersion: 1,
+  });
+  if (!envelope.success) {
+    return Object.freeze({
+      error: Object.freeze({ code: "invalid_routes" as const }),
+      ok: false as const,
+    });
+  }
+  return Object.freeze({
+    ok: true as const,
+    value: Object.freeze({
+      envelope: freezeDeep(envelope.data),
+      whole: whole.value,
     }),
   });
 }

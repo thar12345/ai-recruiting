@@ -198,6 +198,7 @@ describe("Sourcing batch repository", () => {
         {
           correlationId: ids.correlation,
           generation: 1,
+          routeOrdinals: [1],
           sourcingRunId: ids.run,
         },
       ],
@@ -216,6 +217,7 @@ describe("Sourcing batch repository", () => {
         {
           correlationId: ids.correlation,
           generation: 1,
+          routeOrdinals: [1],
           sourcingRunId: ids.run,
         },
       ],

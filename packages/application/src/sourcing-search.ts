@@ -1,6 +1,7 @@
 import {
-  sourcingCrustSearchRequestSchema,
+  sourcingCrustRouteSearchRequestSchema,
   sourcingProfileSchemaVersionForProjection,
+  sourcingRunPolicyV2,
   type SourcingCrustSearchRequest,
 } from "@provena/contracts";
 
@@ -98,6 +99,8 @@ export type SourcingSearchFence = Readonly<{
   expectedGeneration: number;
   jobRunId: string;
   permitId: string;
+  /** The Run's retrieval route; a Run without named routes has route 0. */
+  routeOrdinal: number;
   runId: string;
 }>;
 
@@ -173,6 +176,7 @@ export interface SourcingSearchStore {
     input: Readonly<{
       sourcingRunId: string;
       expectedGeneration: number;
+      routeOrdinal: number;
       correlationId: string;
     }>,
   ) => Promise<ReserveSourcingSearchAttemptResult>;
@@ -194,6 +198,7 @@ export interface SourcingSearchStore {
 export type ExecuteSourcingSearchCommand = Readonly<{
   sourcingRunId: string;
   expectedGeneration: number;
+  routeOrdinal: number;
   correlationId: string;
 }>;
 
@@ -415,13 +420,16 @@ function validCommand(input: ExecuteSourcingSearchCommand): boolean {
     typeof input !== "object" ||
     input === null ||
     Object.keys(input).sort().join(",") !==
-      "correlationId,expectedGeneration,sourcingRunId"
+      "correlationId,expectedGeneration,routeOrdinal,sourcingRunId"
   )
     return false;
   return (
     canonicalUuidPattern.test(input.sourcingRunId) &&
     Number.isSafeInteger(input.expectedGeneration) &&
     input.expectedGeneration > 0 &&
+    Number.isSafeInteger(input.routeOrdinal) &&
+    input.routeOrdinal >= 0 &&
+    input.routeOrdinal < sourcingRunPolicyV2.retrieval.indexedSearchRequests &&
     correlationPattern.test(input.correlationId)
   );
 }
@@ -521,6 +529,7 @@ function validFence(
   return (
     claim.fence.runId === command.sourcingRunId &&
     claim.fence.expectedGeneration === command.expectedGeneration &&
+    claim.fence.routeOrdinal === command.routeOrdinal &&
     canonicalUuidPattern.test(claim.fence.attemptId) &&
     canonicalUuidPattern.test(claim.fence.jobRunId) &&
     canonicalUuidPattern.test(claim.fence.permitId) &&
@@ -530,7 +539,7 @@ function validFence(
     Number.isSafeInteger(claim.maxCreditsMilli) &&
     claim.maxCreditsMilli > 0 &&
     sha256Pattern.test(claim.requestHash) &&
-    sourcingCrustSearchRequestSchema.safeParse(claim.request).success
+    sourcingCrustRouteSearchRequestSchema.safeParse(claim.request).success
   );
 }
 

@@ -81,6 +81,7 @@ describe("Strategy expansion claim", () => {
           metadata: {
             maximumOutputTokens: 4000,
             model: "synthetic-model",
+            promptSchemaHash: "c".repeat(64),
             promptTemplate: "Synthetic template.",
           },
           outcome: "claimed",

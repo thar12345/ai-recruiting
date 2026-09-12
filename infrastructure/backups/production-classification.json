@@ -518,6 +518,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.sourcing_run_routes",
+      "disposition": "exported"
+    },
+    {
       "name": "app.sourcing_run_terminal_actions",
       "disposition": "exported"
     },
@@ -607,6 +611,10 @@
     },
     {
       "name": "app.strategy_feedback_reviews",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.strategy_generation_candidates",
       "disposition": "exported"
     },
     {
