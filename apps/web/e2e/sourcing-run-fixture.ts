@@ -592,6 +592,38 @@ export async function seedSourcingResultEvidence(
          where id=$2::uuid`,
         [evaluationId, resultId],
       );
+      // Reconciliation counts succeeded scoring from work items and tiers from
+      // evaluations, so each seeded evaluation has its succeeded scoring work.
+      await owner.query(
+        `insert into app.sourcing_evaluation_work_items(
+           id,sourcing_run_result_id,sourcing_run_id,role_id,company_id,
+           person_id,candidacy_id,profile_snapshot_id,strategy_version_id,
+           contact_safety_check_id,work_generation,status,
+           scoring_policy_version,thresholds_version,scoring_cost_policy_id,
+           reserved_scoring_milli_credits,correlation_id,
+           accepted_evaluation_id,completed_at,registered_completion_revision,
+           evidence_stage
+         ) values(
+           $1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,
+           $8::uuid,$9::uuid,$10::uuid,1,'succeeded',1,1,
+           'openai-gpt-5.6-terra-2026-09-09-v1',176,$11::uuid,$12::uuid,now(),
+           (select completion_revision from app.sourcing_runs where id=$3::uuid),1
+         )`,
+        [
+          randomUUID(),
+          resultId,
+          runId,
+          roleId,
+          runRow.companyId,
+          personId,
+          candidacyId,
+          profileId,
+          runRow.strategyVersionId,
+          randomUUID(),
+          randomUUID(),
+          evaluationId,
+        ],
+      );
       await owner.query(
         `insert into app.candidate_signal_evaluations(
            id,sourcing_run_result_id,sourcing_run_id,person_id,
