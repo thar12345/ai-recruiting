@@ -54,6 +54,25 @@ const stateMessageKeys = Object.freeze({
   unavailable: "unavailable",
 } as const satisfies Record<StrategyWorkspaceSnapshot["state"], string>);
 
+/** States in which an upstream-current version can be regenerated in place. */
+const regenerationReviewStates: ReadonlySet<
+  StrategyWorkspaceSnapshot["state"]
+> = new Set(["approved", "changed_unreviewed", "generated_unreviewed"]);
+
+const latestPromptMessageKeys = Object.freeze({
+  contract_superseded: Object.freeze({
+    description: "latestPrompt.contractSupersededDescription",
+    title: "latestPrompt.contractSupersededTitle",
+  }),
+  prompt_superseded: Object.freeze({
+    description: "latestPrompt.promptSupersededDescription",
+    title: "latestPrompt.promptSupersededTitle",
+  }),
+} as const satisfies Record<
+  NonNullable<StrategyWorkspaceSnapshot["regenerationReason"]>,
+  Readonly<{ description: string; title: string }>
+>);
+
 const unavailableMessageKeys = Object.freeze({
   brain_schema_unavailable: Object.freeze({
     description: "unavailable.brainSchemaDescription",
@@ -534,6 +553,20 @@ function WorkspaceNotices({ workspace }: StrategyWorkspaceProps) {
           </AlertDescription>
         </Alert>
       ) : null}
+      {workspace.regenerationReason !== null &&
+      regenerationReviewStates.has(workspace.state) ? (
+        <Alert id="strategy-latest-prompt-notice" role="note" variant="info">
+          <InfoIcon aria-hidden="true" />
+          <AlertTitle>
+            {t(latestPromptMessageKeys[workspace.regenerationReason].title)}
+          </AlertTitle>
+          <AlertDescription>
+            {t(
+              latestPromptMessageKeys[workspace.regenerationReason].description,
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {workspace.currentVersion?.schemaVersion === 1 ? (
         <Alert variant="warning">
           <TriangleAlertIcon aria-hidden="true" />
@@ -651,6 +684,18 @@ function generationIntent(
       kind: "regenerate" as const,
     });
   }
+  if (
+    workspace.generationEligible &&
+    workspace.regenerationReason !== null &&
+    workspace.currentVersion !== null &&
+    regenerationReviewStates.has(workspace.state)
+  ) {
+    return Object.freeze({
+      ...common,
+      expectedStrategyVersionId: workspace.currentVersion.id,
+      kind: "regenerate_latest_prompt" as const,
+    });
+  }
   return Object.freeze({ kind: "none" });
 }
 
@@ -742,7 +787,11 @@ export function StrategyPanel({
         {version === null ? <LatestGeneration workspace={workspace} /> : null}
         <StrategyGenerationControls
           contextDescriptionId={
-            intent.kind === "retry" ? "strategy-generation-failure" : undefined
+            intent.kind === "retry"
+              ? "strategy-generation-failure"
+              : intent.kind === "regenerate_latest_prompt"
+                ? "strategy-latest-prompt-notice"
+                : undefined
           }
           currentVersionId={version?.id ?? null}
           initialIdempotencyKey={initialIdempotencyKey}
