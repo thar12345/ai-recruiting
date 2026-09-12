@@ -14,8 +14,8 @@ const revisionBeyondMaximum = String(Number(MAX_SCHEMA_REVISION) + 1);
 
 describe("schema compatibility", () => {
   it("accepts sourcing repairs while preserving the current runtime floor", () => {
-    expect(MAX_SCHEMA_REVISION).toBe("20260912120300");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260912120100");
+    expect(MAX_SCHEMA_REVISION).toBe("20260912121000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20260912121000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260912120300");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
