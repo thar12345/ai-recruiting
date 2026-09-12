@@ -29,7 +29,7 @@ export function SourcingRunRouteCohort({
 
   return (
     <div
-      className="type-caption flex flex-col gap-0.5 text-muted-foreground"
+      className="flex flex-col gap-0.5 type-caption text-muted-foreground"
       data-slot="sourcing-run-route-cohort"
     >
       <span>

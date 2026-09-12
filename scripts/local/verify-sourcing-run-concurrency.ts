@@ -3383,7 +3383,9 @@ async function verifyCompanyCohortRun(
         runCeiling: 60,
       })
     ) {
-      console.error(`Frozen cohort route returned ${JSON.stringify(frozen.rows)}.`);
+      console.error(
+        `Frozen cohort route returned ${JSON.stringify(frozen.rows)}.`,
+      );
       fail();
     }
 
@@ -3545,18 +3547,20 @@ async function verifyCompanyCohortRun(
           },
           outcome: "accepted",
           value: {
-            observations: providerCompanyIds.map((providerCompanyId, index) => ({
-              acquisitionStatus: null,
-              companyName: `Synthetic Competitor ${index + 1}`,
-              headcountGrowth12mBp: null,
-              headcountGrowth1mBp: null,
-              headcountGrowth3mBp: null,
-              headcountGrowth6mBp: -1_100,
-              headcountTotal: 400 - index,
-              lastFundingRoundType: null,
-              lastFundraiseOn: null,
-              providerCompanyId,
-            })),
+            observations: providerCompanyIds.map(
+              (providerCompanyId, index) => ({
+                acquisitionStatus: null,
+                companyName: `Synthetic Competitor ${index + 1}`,
+                headcountGrowth12mBp: null,
+                headcountGrowth1mBp: null,
+                headcountGrowth3mBp: null,
+                headcountGrowth6mBp: -1_100,
+                headcountTotal: 400 - index,
+                lastFundingRoundType: null,
+                lastFundraiseOn: null,
+                providerCompanyId,
+              }),
+            ),
             responseBytes: 512,
             responseChecksum: "e".repeat(64),
             totalCount: companyCount,
@@ -3604,7 +3608,9 @@ async function verifyCompanyCohortRun(
       resolved.cohortOutcome !== (companyCount === 0 ? "empty" : "resolved") ||
       resolved.companyCount !== companyCount
     ) {
-      console.error(`Company cohort resolution returned ${JSON.stringify(resolved)}.`);
+      console.error(
+        `Company cohort resolution returned ${JSON.stringify(resolved)}.`,
+      );
       fail();
     }
 
@@ -3633,10 +3639,11 @@ async function verifyCompanyCohortRun(
               {
                 field: "experience.employment_details.end_date",
                 type: "=>",
-                value: cohortCondition !== undefined &&
+                value:
+                  cohortCondition !== undefined &&
                   "conditions" in cohortCondition
-                  ? (cohortCondition.conditions[1] as { value: string }).value
-                  : null,
+                    ? (cohortCondition.conditions[1] as { value: string }).value
+                    : null,
               },
             ],
             op: "and",
@@ -3684,7 +3691,9 @@ async function verifyCompanyCohortRun(
       finished.completedRouteCount !== (companyCount === 0 ? 1 : 2) ||
       finished.failedRouteCount !== (companyCount === 0 ? 1 : 0)
     ) {
-      console.error(`Cohort retrieval finish returned ${JSON.stringify(finished)}.`);
+      console.error(
+        `Cohort retrieval finish returned ${JSON.stringify(finished)}.`,
+      );
       fail();
     }
 
@@ -3705,10 +3714,26 @@ async function verifyCompanyCohortRun(
       ),
     );
     const searchAttempts = [
-      ["sourcing_run", "search", 0, `search:${run.sourcingRunId}:1:1`, 9_000, "succeeded"],
+      [
+        "sourcing_run",
+        "search",
+        0,
+        `search:${run.sourcingRunId}:1:1`,
+        9_000,
+        "succeeded",
+      ],
       ...(companyCount === 0
         ? []
-        : [["sourcing_run", "search", 1, `search:${run.sourcingRunId}:1:r1:1`, 6_000, "succeeded"]]),
+        : [
+            [
+              "sourcing_run",
+              "search",
+              1,
+              `search:${run.sourcingRunId}:1:r1:1`,
+              6_000,
+              "succeeded",
+            ],
+          ]),
     ];
     const expectedPersisted = {
       attempts: [
@@ -3729,7 +3754,9 @@ async function verifyCompanyCohortRun(
         companyCount > 0,
       ],
     };
-    if (JSON.stringify(persisted.rows[0]) !== JSON.stringify(expectedPersisted)) {
+    if (
+      JSON.stringify(persisted.rows[0]) !== JSON.stringify(expectedPersisted)
+    ) {
       console.error(
         `Cohort persistence evidence returned ${JSON.stringify(persisted.rows[0])}.`,
       );
@@ -3759,15 +3786,23 @@ async function verifyCompanyCohortRun(
           leftWithinMonths: 12,
           companyLimit: 2,
         }) ||
-      cohortRoute.cohort?.outcome !== (companyCount === 0 ? "empty" : "resolved") ||
-      JSON.stringify(cohortRoute.cohort.companies.map((company) => company.companyName)) !==
+      cohortRoute.cohort?.outcome !==
+        (companyCount === 0 ? "empty" : "resolved") ||
+      JSON.stringify(
+        cohortRoute.cohort.companies.map((company) => company.companyName),
+      ) !==
         JSON.stringify(
-          providerCompanyIds.map((_, index) => `Synthetic Competitor ${index + 1}`),
+          providerCompanyIds.map(
+            (_, index) => `Synthetic Competitor ${index + 1}`,
+          ),
         ) ||
-      cohortRoute.searchState !== (companyCount === 0 ? "refused" : "succeeded") ||
+      cohortRoute.searchState !==
+        (companyCount === 0 ? "refused" : "succeeded") ||
       JSON.stringify(progress).includes("92000")
     ) {
-      console.error(`Cohort progress read returned ${JSON.stringify(progress)}.`);
+      console.error(
+        `Cohort progress read returned ${JSON.stringify(progress)}.`,
+      );
       fail();
     }
     if (!(await target.verify())) fail();

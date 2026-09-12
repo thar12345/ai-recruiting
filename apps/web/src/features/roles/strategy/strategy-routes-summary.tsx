@@ -79,13 +79,9 @@ function StrategyCompanyCohortDetail({
   if (query.industries.length > 0)
     lines.push(t("industries", { industries: list(query.industries) }));
   if (query.headcountTotal?.minimum != null)
-    lines.push(
-      t("headcountMinimum", { count: query.headcountTotal.minimum }),
-    );
+    lines.push(t("headcountMinimum", { count: query.headcountTotal.minimum }));
   if (query.headcountTotal?.maximum != null)
-    lines.push(
-      t("headcountMaximum", { count: query.headcountTotal.maximum }),
-    );
+    lines.push(t("headcountMaximum", { count: query.headcountTotal.maximum }));
   if (query.headcountGrowth !== null)
     lines.push(
       t(
@@ -106,7 +102,7 @@ function StrategyCompanyCohortDetail({
 
   return (
     <div
-      className="type-caption flex flex-col gap-0.5 text-muted-foreground"
+      className="flex flex-col gap-0.5 type-caption text-muted-foreground"
       data-slot="strategy-route-company-cohort"
     >
       <span className="font-medium text-foreground">{t("label")}</span>

@@ -284,7 +284,9 @@ export const sourcingRunRouteProgressSchema = z
     (route) =>
       (route.kind === "company_cohort") === (route.cohortPlan !== null) &&
       (route.cohort === null || route.kind === "company_cohort"),
-    { message: "Only a company cohort route carries a cohort plan and cohort." },
+    {
+      message: "Only a company cohort route carries a cohort plan and cohort.",
+    },
   )
   .refine(
     (route) =>

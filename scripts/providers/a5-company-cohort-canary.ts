@@ -53,9 +53,8 @@ async function productionInputs(
       personBaseFilter: null,
       personConditions: () => ({ current: null, recentlyLeft: null }),
     };
-  const {
-    a5CompanyCohortCanaryInputs,
-  } = await import("./a5-company-cohort-canary-inputs.ts");
+  const { a5CompanyCohortCanaryInputs } =
+    await import("./a5-company-cohort-canary-inputs.ts");
   return a5CompanyCohortCanaryInputs();
 }
 

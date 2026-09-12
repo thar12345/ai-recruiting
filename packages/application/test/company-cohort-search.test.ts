@@ -61,7 +61,9 @@ async function hash(value: unknown) {
 }
 
 async function calling(
-  overrides: Partial<Extract<AdmitCompanyCohortCallResult, { outcome: "calling" }>> = {},
+  overrides: Partial<
+    Extract<AdmitCompanyCohortCallResult, { outcome: "calling" }>
+  > = {},
 ) {
   return {
     attemptId: "00000000-0000-4000-8000-000000000010",
@@ -92,9 +94,7 @@ function observation(providerCompanyId: number) {
   };
 }
 
-function store(
-  admission: AdmitCompanyCohortCallResult,
-): CompanyCohortStore & {
+function store(admission: AdmitCompanyCohortCallResult): CompanyCohortStore & {
   settleCompanyCohortCall: ReturnType<typeof vi.fn>;
 } {
   return {
@@ -145,7 +145,11 @@ describe("company cohort resolution", () => {
       },
     });
     await expect(
-      resolveCompanyCohort({ provider: port, store: cohortStore }, command, clock),
+      resolveCompanyCohort(
+        { provider: port, store: cohortStore },
+        command,
+        clock,
+      ),
     ).resolves.toEqual({
       cohortOutcome: "resolved",
       companyCount: 2,
@@ -243,7 +247,11 @@ describe("company cohort resolution", () => {
         throw new Error("socket closed");
       }),
     };
-    await resolveCompanyCohort({ provider: port, store: cohortStore }, command, clock);
+    await resolveCompanyCohort(
+      { provider: port, store: cohortStore },
+      command,
+      clock,
+    );
     expect(cohortStore.settleCompanyCohortCall).toHaveBeenCalledWith(
       expect.objectContaining({
         result: expect.objectContaining({
@@ -263,7 +271,11 @@ describe("company cohort resolution", () => {
         outcome: "settled" as const,
         schemaVersion: 1 as const,
       },
-      { outcome: "wait" as const, retryAfterMs: 2000, schemaVersion: 1 as const },
+      {
+        outcome: "wait" as const,
+        retryAfterMs: 2000,
+        schemaVersion: 1 as const,
+      },
       { outcome: "capability_unavailable" as const, schemaVersion: 1 as const },
     ]) {
       const port = provider({

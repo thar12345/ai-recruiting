@@ -14,7 +14,10 @@ import {
 } from "@provena/contracts";
 import { canonicalStrategyJson } from "@provena/domain";
 
-import { crustCompanyApiVersion, percentToBasisPoints } from "./company-facts.ts";
+import {
+  crustCompanyApiVersion,
+  percentToBasisPoints,
+} from "./company-facts.ts";
 import {
   BodySizeLimitError,
   DeadlineError,
@@ -28,10 +31,15 @@ export const crustCompanyCohortSearchUrl =
   "https://api.crustdata.com/company/search" as const;
 
 type Projection =
-  | Readonly<{ ok: true; value: CompanyCohortObservation[]; totalCount: number | null }>
+  | Readonly<{
+      ok: true;
+      value: CompanyCohortObservation[];
+      totalCount: number | null;
+    }>
   | Readonly<{
       ok: false;
-      errorCode: "provider_response_malformed" | "provider_response_over_cardinality";
+      errorCode:
+        "provider_response_malformed" | "provider_response_over_cardinality";
     }>;
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -108,15 +116,21 @@ export function parseCrustCompanyCohortSearchResponse(
   for (const company of companies) {
     const growth = path(company, ["headcount", "growth_percent"]);
     const candidate = companyCohortObservationSchema.safeParse({
-      acquisitionStatus: token(path(company, ["revenue", "acquisition_status"])),
+      acquisitionStatus: token(
+        path(company, ["revenue", "acquisition_status"]),
+      ),
       companyName: text(path(company, ["basic_info", "name"]), 500),
       headcountGrowth12mBp: percentToBasisPoints(path(growth, ["12m"])),
       headcountGrowth1mBp: percentToBasisPoints(path(growth, ["1m"])),
       headcountGrowth3mBp: percentToBasisPoints(path(growth, ["3m"])),
       headcountGrowth6mBp: percentToBasisPoints(path(growth, ["6m"])),
       headcountTotal: nonnegativeInteger(path(company, ["headcount", "total"])),
-      lastFundingRoundType: token(path(company, ["funding", "last_round_type"])),
-      lastFundraiseOn: isoDate(path(company, ["funding", "last_fundraise_date"])),
+      lastFundingRoundType: token(
+        path(company, ["funding", "last_round_type"]),
+      ),
+      lastFundraiseOn: isoDate(
+        path(company, ["funding", "last_fundraise_date"]),
+      ),
       providerCompanyId: path(company, ["crustdata_company_id"]),
     });
     if (!candidate.success || seen.has(candidate.data.providerCompanyId))

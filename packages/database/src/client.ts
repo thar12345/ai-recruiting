@@ -804,7 +804,9 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const employerFacts = createEmployerFactsRepository(executeMemberAccessQuery);
-  const companyCohorts = createCompanyCohortRepository(executeMemberAccessQuery);
+  const companyCohorts = createCompanyCohortRepository(
+    executeMemberAccessQuery,
+  );
   const candidateSignals = createCandidateSignalsRepository(
     executeMemberAccessQuery,
   );

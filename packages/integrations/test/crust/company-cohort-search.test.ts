@@ -157,9 +157,9 @@ describe("Crust company cohort Search", () => {
       ok: false,
       errorCode: "provider_response_malformed",
     });
-    expect(
-      parseCrustCompanyCohortSearchResponse({ companies: [] }, 2),
-    ).toEqual({ ok: true, totalCount: null, value: [] });
+    expect(parseCrustCompanyCohortSearchResponse({ companies: [] }, 2)).toEqual(
+      { ok: true, totalCount: null, value: [] },
+    );
   });
 
   it("maps HTTP failures and a transport failure after dispatch", async () => {

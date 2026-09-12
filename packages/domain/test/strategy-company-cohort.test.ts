@@ -120,7 +120,10 @@ describe("Filters V3 company cohort routes", () => {
     expect(route?.kind).toBe("company_cohort");
     if (route?.kind !== "company_cohort") return;
     expect(route.companyQuery.companyNames).toEqual(["Mercury", "Ramp"]);
-    expect(route.companyQuery.companyDomains).toEqual(["brex.com", "plaid.com"]);
+    expect(route.companyQuery.companyDomains).toEqual([
+      "brex.com",
+      "plaid.com",
+    ]);
     const retrieval = strategyRetrievalRoutesV3(normalized.value);
     expect(retrieval.map((item) => [item.kind, item.ordinal])).toEqual([
       ["filtered", 0],
@@ -170,7 +173,10 @@ describe("Filters V3 company cohort routes", () => {
       cohortQuery({ lastFundraiseBeforeMonths: 0 }),
       cohortQuery({ providerCompanyIds: [123] }),
       cohortQuery({
-        companyNames: Array.from({ length: 11 }, (_, index) => `Company ${index}`),
+        companyNames: Array.from(
+          { length: 11 },
+          (_, index) => `Company ${index}`,
+        ),
       }),
     ];
     for (const query of refused) {
@@ -187,8 +193,9 @@ describe("Filters V3 company cohort routes", () => {
       ).toBe(false);
     }
     expect(
-      normalizeStrategyCompanyCohortQueryV3(cohortQuery({ companyNames: ["3M"] }))
-        .ok,
+      normalizeStrategyCompanyCohortQueryV3(
+        cohortQuery({ companyNames: ["3M"] }),
+      ).ok,
     ).toBe(true);
   });
 

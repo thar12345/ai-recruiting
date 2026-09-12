@@ -206,8 +206,7 @@ export function strategyCompanyCohortIsGrounded(
       (route.companyQuery.companyNames.every(stated) &&
         route.companyQuery.companyDomains.every(
           (domain) =>
-            stated(domain) ||
-            stated(domain.slice(0, domain.lastIndexOf("."))),
+            stated(domain) || stated(domain.slice(0, domain.lastIndexOf("."))),
         )),
   );
 }

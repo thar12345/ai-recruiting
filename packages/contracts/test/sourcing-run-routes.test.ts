@@ -100,7 +100,9 @@ describe("sourcing Run routes read", () => {
         ...cohortRoute,
         cohort: {
           ...cohortRoute.cohort,
-          companies: [{ ...cohortRoute.cohort.companies[0], providerCompanyId: 7 }],
+          companies: [
+            { ...cohortRoute.cohort.companies[0], providerCompanyId: 7 },
+          ],
         },
       }).success,
     ).toBe(false);

@@ -446,12 +446,15 @@ export function createSourcingSearchRepository(
           (ordinal, index) =>
             integer(ordinal) === null ||
             (ordinal as number) >= routeCount ||
-            (index > 0 && (cohortRouteOrdinals[index - 1] as number) >= ordinal),
+            (index > 0 &&
+              (cohortRouteOrdinals[index - 1] as number) >= ordinal),
         )
       )
         throw new Error("Invalid Sourcing Run route plan.");
       return Object.freeze({
-        cohortRouteOrdinals: Object.freeze([...cohortRouteOrdinals] as number[]),
+        cohortRouteOrdinals: Object.freeze([
+          ...cohortRouteOrdinals,
+        ] as number[]),
         outcome,
         routeCount,
       });

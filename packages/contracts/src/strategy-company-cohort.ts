@@ -86,10 +86,7 @@ function utf8Before(left: string, right: string): boolean {
   return leftBytes.length < rightBytes.length;
 }
 
-function sortedUnique<T extends z.ZodType<string>>(
-  schema: T,
-  maximum: number,
-) {
+function sortedUnique<T extends z.ZodType<string>>(schema: T, maximum: number) {
   return z
     .array(schema)
     .min(1)
@@ -109,14 +106,20 @@ const anchorConditionSchema = z.discriminatedUnion("field", [
     .object({
       field: z.literal("basic_info.name"),
       type: z.literal("in"),
-      value: sortedUnique(literalSchema, strategyCompanyCohortNameMaximumCountV3),
+      value: sortedUnique(
+        literalSchema,
+        strategyCompanyCohortNameMaximumCountV3,
+      ),
     })
     .strict(),
   z
     .object({
       field: z.literal("basic_info.primary_domain"),
       type: z.literal("in"),
-      value: sortedUnique(domainSchema, strategyCompanyCohortNameMaximumCountV3),
+      value: sortedUnique(
+        domainSchema,
+        strategyCompanyCohortNameMaximumCountV3,
+      ),
     })
     .strict(),
   z

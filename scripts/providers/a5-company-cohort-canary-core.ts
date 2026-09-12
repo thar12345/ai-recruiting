@@ -188,7 +188,11 @@ export function a5CompanyCohortCanaryPlan(
         { field: "headcount.growth_percent.6m", type: "=<", value: -10 },
         { field: "headcount.growth_percent.12m", type: "=<", value: -10 },
         { field: "revenue.acquisition_status", type: "=", value: "acquired" },
-        { field: "funding.last_fundraise_date", type: "=<", value: "2024-09-12" },
+        {
+          field: "funding.last_fundraise_date",
+          type: "=<",
+          value: "2024-09-12",
+        },
       ];
       return freeze(caseId, [
         {
@@ -225,7 +229,10 @@ export function a5CompanyCohortCanaryPlan(
         {
           id: "company_identify_domains",
           url: urls.companyIdentify,
-          body: { domains: [...a5CompanyCohortCanaryDomains], exact_match: true },
+          body: {
+            domains: [...a5CompanyCohortCanaryDomains],
+            exact_match: true,
+          },
           maximumMilliCredits: 0,
         },
       ]);
@@ -340,7 +347,11 @@ export function supportedFieldList(json: unknown): readonly string[] {
 function shapeKeys(json: unknown): readonly string[] {
   const paths = new Set<string>();
   const visit = (node: unknown, at: string, depth: number) => {
-    const kind = Array.isArray(node) ? "array" : node === null ? "null" : typeof node;
+    const kind = Array.isArray(node)
+      ? "array"
+      : node === null
+        ? "null"
+        : typeof node;
     paths.add(`${at}:${kind}`);
     if (depth >= 3) return;
     if (Array.isArray(node)) {
@@ -408,7 +419,9 @@ function companyObservation(company: unknown) {
     name: kind(path(company, ["basic_info", "name"])),
     primaryDomain: kind(path(company, ["basic_info", "primary_domain"])),
     headcountTotal: kind(path(company, ["headcount", "total"])),
-    headcountGrowth6m: kind(path(company, ["headcount", "growth_percent", "6m"])),
+    headcountGrowth6m: kind(
+      path(company, ["headcount", "growth_percent", "6m"]),
+    ),
     headcountGrowth12m: kind(
       path(company, ["headcount", "growth_percent", "12m"]),
     ),

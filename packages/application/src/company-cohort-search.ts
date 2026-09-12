@@ -123,7 +123,8 @@ export function parseAdmitCompanyCohortCallResult(
   if (
     parsed.data.outcome === "calling" &&
     parsed.data.maxCreditsMilli !==
-      parsed.data.request.limit * strategyCompanyCohortPolicyV1.milliCreditsPerCompany
+      parsed.data.request.limit *
+        strategyCompanyCohortPolicyV1.milliCreditsPerCompany
   )
     throw new Error("Invalid company cohort admission response.");
   return parsed.data;
@@ -253,10 +254,7 @@ function validateOutcome(raw: unknown, limit: number): ValidatedOutcome {
     const observations: CompanyCohortObservation[] = [];
     for (const candidate of receipt.observations) {
       const observation = companyCohortObservationSchema.safeParse(candidate);
-      if (
-        !observation.success ||
-        seen.has(observation.data.providerCompanyId)
-      )
+      if (!observation.success || seen.has(observation.data.providerCompanyId))
         return malformed(metadata);
       seen.add(observation.data.providerCompanyId);
       observations.push(Object.freeze(observation.data));
@@ -440,7 +438,9 @@ export async function refuseCompanyCohortRoute(
   store: CompanyCohortStore,
   command: CompanyCohortCommand,
   refusalCode: "capability_disabled" | "capability_unavailable",
-): Promise<RefuseCompanyCohortRouteResult | Readonly<{ outcome: "unavailable" }>> {
+): Promise<
+  RefuseCompanyCohortRouteResult | Readonly<{ outcome: "unavailable" }>
+> {
   if (!validCommand(command)) return { outcome: "unavailable" };
   return store.refuseCompanyCohortRoute({ ...command, refusalCode });
 }
