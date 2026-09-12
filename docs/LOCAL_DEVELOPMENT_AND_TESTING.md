@@ -466,7 +466,7 @@ Auth, and business-integration commands only when those capabilities exist.
 | `pnpm lint:migration-authority`                                 | reject Prisma migration artifacts and executable Prisma write/introspection paths              |
 | `pnpm lint:pg-catalog-names`                                    | reject a `pg_catalog.<name>` no checked, executed SQL has already proven                       |
 | `pnpm test`                                                     | all fast unit/component tests                                                                  |
-| `pnpm test:integration`                                         | production-mode worker readiness, Inngest registry, and PII-free canary; needs fresh setup     |
+| `pnpm test:integration`                                         | build web and workflows, then worker readiness, Inngest registry and canary; needs fresh setup |
 | `pnpm backup:recovery:smoke`                                    | create a classified local archive and prove isolated recovery and cleanup                      |
 | `pnpm test:e2e`                                                 | production and development Playwright suites                                                   |
 | `pnpm check`                                                    | Prisma generation, formatting, lint, dependency rules, types, tests, builds                    |
@@ -642,7 +642,9 @@ work around a failed local migration by editing the local database or revision
 rows manually; update migration/seed SQL and reset.
 
 The neutral workflow runtime registers exactly one triggerless infrastructure
-canary. `pnpm test:integration` builds and starts the production workflow app
+canary. `pnpm test:integration` builds the production workflow and web apps
+before the smoke starts, so the A5 browser journey's Playwright server only
+starts the existing web build. It then starts the production workflow app
 and local Inngest server, verifies liveness and authenticated worker database
 readiness, verifies the registered app/function identity, invokes the canary,
 and waits for its exact non-sensitive output. It first refuses any database with

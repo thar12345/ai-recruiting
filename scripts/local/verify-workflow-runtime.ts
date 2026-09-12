@@ -1625,8 +1625,9 @@ export async function runLocalWorkflowRuntimeCli(
       "sourcing-workflow.spec.ts",
     ]);
     try {
-      // The single-attempt journey allows an eight-minute test after the
-      // browser suite's two-minute build/startup. Leave separate time for
+      // The single-attempt journey allows an eight-minute test. `pnpm
+      // test:integration` builds the web app before this script, so the
+      // browser suite only starts that build; leave separate time for startup,
       // fixture cleanup and the failure report before terminating the child.
       const reason = childExitFailureReason(
         await waitForChildExit(sourcingJourney, 720_000),
