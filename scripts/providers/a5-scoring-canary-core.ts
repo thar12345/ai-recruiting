@@ -259,7 +259,7 @@ export type A5ScoringV4CanaryCase =
   "scorer_v4_nyc_engineer" | "scorer_v4_remote_engineer";
 export type A5ScoringV5CanaryCase =
   | "scorer_v5_enriched_engineer"
-  | "scorer_v5_near_limit"
+  | "scorer_v5_input_bounds"
   | "scorer_v5_thin_github"
   | "scorer_v5_thin_no_github";
 type A5ScoringPolicyV2CanaryCase =
@@ -677,7 +677,7 @@ function nearLimitSnapshot(): SourcingProfessionalProfileSnapshotV2 {
 }
 
 function v5Snapshot(caseId: A5ScoringV5CanaryCase) {
-  if (caseId === "scorer_v5_near_limit") return nearLimitSnapshot();
+  if (caseId === "scorer_v5_input_bounds") return nearLimitSnapshot();
   if (caseId === "scorer_v5_enriched_engineer")
     return a5ScoringEnrichedEngineerSnapshot({
       currentDescription:

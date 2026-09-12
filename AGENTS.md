@@ -1247,7 +1247,7 @@ summary's single `poolSize`, which was one route's receipt total, with
 `routePools` (each route's ordinal, kind, intent and selected-receipt total) and
 `aggregatePoolSize`, a plain sum present only when every route reported a total
 and labelled as not a distinct-profile count. A synthetic near-limit scorer
-case (`scorer_v5_near_limit`) exercises inactive prompt v5 on that shape.
+case (`scorer_v5_input_bounds`) exercises inactive prompt v5 on that shape.
 
 A bounded live canary (0.18 Crustdata credits) showed that Crust
 `metadata.updated_at` is the provider's profile refresh time, not candidate

@@ -416,7 +416,7 @@ test("rebuilds inactive prompt v5 and makes every enriched criterion resolvable"
 });
 
 test("bounds the Phase 2 near-limit shape within the field cap and request limit", () => {
-  const plan = v5Plan("scorer_v5_near_limit");
+  const plan = v5Plan("scorer_v5_input_bounds");
   const bytes = (value: string) => Buffer.byteLength(value);
   assert.ok(plan.input.professionalEvidence.length <= 300);
   assert.ok(plan.request.completeEnvelopeUtf8ByteCount <= 64_000);
