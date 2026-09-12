@@ -6,7 +6,7 @@ import type {
 import {
   enrichmentConnectionErrorCodes,
   enrichmentCredits,
-  enrichmentDiscoveryCooldownMs,
+  crustAccountProofLifetimeMs,
   parseEnrichmentAccountAccess,
   parseEnrichmentAdmissionProof,
   type EnrichmentAdmissionProof,
@@ -189,7 +189,7 @@ export function projectEnrichmentDiscoveryObservation(
           ? source.errorCode
           : "provider_response_malformed";
   const expiresAt = new Date(
-    Date.parse(observedAt) + enrichmentDiscoveryCooldownMs,
+    Date.parse(observedAt) + crustAccountProofLifetimeMs,
   );
   const admissionProof =
     errorCode === null &&

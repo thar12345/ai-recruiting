@@ -7,6 +7,8 @@ import {
 } from "@provena/application";
 import type { CompanyCohortOutcome } from "@provena/contracts";
 
+import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
+
 /** IDs, counts and closed codes only cross these durable step boundaries. */
 export interface CompanyCohortWorkflowSteps {
   run(id: string, operation: () => Promise<unknown>): Promise<unknown>;
@@ -26,8 +28,9 @@ export type CompanyCohortRouteResolution =
     }>
   | Readonly<{ kind: "stopped"; outcome: string }>;
 
-// Admission can ask the route to wait for the company permit, the token gate
-// or a live lease; four waits of at most 125 seconds bound the route.
+// Admission can ask the route to wait for the company permit, the shared
+// token gate or a live lease; four waits, backing off to at most 125 seconds
+// like every other Crust admission, bound the route.
 const maximumWaits = 4;
 
 function outcomeOf(value: unknown): string | null {
@@ -88,6 +91,7 @@ export async function resolveCompanyCohortRoute(
   };
   if (runtime === null) return refuse("capability_disabled");
 
+  let consecutiveWaits = 0;
   for (let cycle = 0; cycle <= maximumWaits; cycle += 1) {
     const resolved = (await steps.run(
       cycle === 0
@@ -116,8 +120,9 @@ export async function resolveCompanyCohortRoute(
           return { kind: "stopped", outcome: "company_cohort_wait_exhausted" };
         await steps.sleep(
           `wait-for-company-cohort-${suffix}-${cycle}`,
-          `${Math.min(125, Math.max(1, Math.ceil(resolved.retryAfterMs / 1000)))}s`,
+          `${crustAdmissionWaitSeconds(consecutiveWaits, resolved.retryAfterMs)}s`,
         );
+        consecutiveWaits += 1;
         continue;
       case "already_settled":
         continue;

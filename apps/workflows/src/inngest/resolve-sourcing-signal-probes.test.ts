@@ -160,6 +160,32 @@ describe("signal probe workflow steps", () => {
     expect(fake.settleSourcingSignalProbeCall).not.toHaveBeenCalled();
   });
 
+  it("backs off repeated short token hints until a one-minute cooldown passes", async () => {
+    const fake = store([
+      ...Array.from({ length: 5 }, () => ({
+        outcome: "wait" as const,
+        retryAfterMs: 2_000,
+        schemaVersion: 1 as const,
+      })),
+      { counts, outcome: "complete", schemaVersion: 1 },
+    ]);
+    const tools = steps();
+    const result = await resolvePersistedSourcingSignalProbes(
+      { provider, store: fake },
+      tools.tools,
+      command,
+      clock,
+    );
+    expect(result.outcome).toBe("complete");
+    expect(tools.sleeps.map(([, duration]) => duration)).toEqual([
+      "2s",
+      "5s",
+      "15s",
+      "30s",
+      "65s",
+    ]);
+  });
+
   it("does nothing further for a stale Run generation", async () => {
     const fake = store([]);
     vi.mocked(fake.registerSourcingSignalProbes).mockResolvedValueOnce({

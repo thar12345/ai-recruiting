@@ -1401,12 +1401,18 @@ attempt credits and money remain immutable exported evidence.
 M4 admission requires the strict
 `provider_connections.config_json.contactEnrichmentAdmissionV1` proof: explicit
 endpoint, personal-email and per-address-status grants, canonical observed and
-expiry times, and a positive lifetime of at most fifteen minutes. M5 will own its
-writer and must clear it after incomplete, failed or billed discovery. Unknown
+expiry times, and a positive lifetime of at most forty-five minutes. M5 will own
+its writer and must clear it after incomplete, failed or billed discovery. Unknown
 credits can remain null; known zero credits hold work. Known zero RPM waits
 without a call, and positive observed limits can only tighten the stored global
-spacing. The fifteen-minute proof lifetime is a conservative local admission
-lease, not a provider guarantee. Retain revoked state and unrelated connection
+spacing. The forty-five-minute proof lifetime is a conservative local admission
+lease, not a provider guarantee: it spans the fifteen-minute probe cadence, the
+fifteen-minute discovery spacing and one late refresh. A proof younger than the
+spacing is current; an older current proof is refreshed ahead of expiry once
+spacing allows and stays consumable while that refresh is leased. If Sourcing Runs fail `account_stale` or
+`capability_unavailable` on a healthy account, check that `reconcile-provider-v1`
+is running and read the Crust connection's `contactEnrichmentDiscoveryV1` phase
+and `crustAccountObservationV1.expiresAt`. Retain revoked state and unrelated connection
 configuration. Restoring a proof does not grant release or live-call authority;
 verify current account evidence and all external gates before activation.
 

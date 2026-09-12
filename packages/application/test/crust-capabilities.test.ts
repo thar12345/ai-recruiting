@@ -84,6 +84,27 @@ function success(value: CrustAccountCapabilityInventory) {
 }
 
 describe("shared Crust capability projection", () => {
+  it("keeps a Search admission proof current past one late scheduled refresh", () => {
+    const proof = projectSourcingSearchAdmissionProofV2(
+      inventory(),
+      350,
+      observedAt,
+    );
+    const cadenceMs = 15 * 60_000;
+    // A tick that fires a moment before discovery spacing allows is refused,
+    // so the refresh lands on the tick after it, which may itself start late.
+    const lateRefreshAt = Date.parse(observedAt) + 2 * cadenceMs + 5 * 60_000;
+    expect(proof).not.toBeNull();
+    expect(Date.parse(proof!.expiresAt)).toBeGreaterThan(lateRefreshAt);
+    expect(proof!.expiresAt).toBe("2026-09-07T12:45:00.000Z");
+    expect(
+      parseSourcingSearchAdmissionProofV2({
+        ...proof,
+        expiresAt: "2026-09-07T12:45:00.001Z",
+      }),
+    ).toBeNull();
+  });
+
   it("projects mapping-neutral V2 Search admission while preserving V1", () => {
     const value = inventory();
     const current = projectSourcingSearchAdmissionProofV2(
@@ -95,7 +116,7 @@ describe("shared Crust capability projection", () => {
       schemaVersion: 2,
       apiVersion: "2025-11-01",
       observedAt,
-      expiresAt: "2026-09-07T12:15:00.000Z",
+      expiresAt: "2026-09-07T12:45:00.000Z",
       endpointGranted: true,
       selectedResponseFields: [
         "crustdata_person_id",
@@ -329,7 +350,7 @@ describe("employer-facts company endpoint proof", () => {
       schemaVersion: 1,
       apiVersion: "2025-11-01",
       observedAt,
-      expiresAt: "2026-09-07T12:15:00.000Z",
+      expiresAt: "2026-09-07T12:45:00.000Z",
       creditsRemaining: 350,
       tokenLimitRpm: null,
       search: {

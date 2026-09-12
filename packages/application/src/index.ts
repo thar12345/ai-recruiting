@@ -1557,6 +1557,7 @@ export {
 } from "./enrichment-member.ts";
 
 export {
+  crustAccountProofLifetimeMs,
   enrichmentDiscoveryLeaseMs,
   enrichmentDiscoveryCooldownMs,
   enrichmentConnectionErrorCodes,

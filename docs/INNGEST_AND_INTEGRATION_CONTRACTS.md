@@ -875,7 +875,11 @@ network work. A5-02's shared reservation takes the aggregate token row before
 the canonical Crust connection, then checks the latest accepted request
 watermark, a thirty-second lease and fifteen-minute minimum cadence. Requests
 older than thirty seconds or over five seconds ahead of DB time cannot admit;
-replay of a token never makes another request. Expired unsettled leases clear
+replay of a token never makes another request. Proofs live forty-five minutes.
+A proof younger than the cadence answers `current`. An older current proof
+answers `current` only until the cadence allows a refresh, then a refresh is
+leased ahead of expiry while the previous proof stays consumable; its settlement
+replaces or clears that proof. Expired unsettled leases clear
 proof and remain unknown. Retry-After extends the next eligible time from
 settlement time without renewing proof freshness and also extends the aggregate
 A/B cooldown before the staged permit is released.
