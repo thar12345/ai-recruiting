@@ -13,7 +13,10 @@ function stopChild(child: ChildProcess): void {
   if (!child.killed) child.kill("SIGTERM");
 }
 
-function runHarness(message: unknown, doneKind: string): Promise<void> {
+function runHarness(
+  message: Readonly<Record<string, string>>,
+  doneKind: string,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = fork(
       path.resolve(process.cwd(), "e2e/sourcing-run-harness.ts"),

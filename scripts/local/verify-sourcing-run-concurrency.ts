@@ -3653,7 +3653,7 @@ async function verifyCompanyCohortRun(
           op: "and",
         }) ||
         !/^\d{4}-\d{2}-\d{2}$/u.test(
-          (cohortCondition as { conditions: { value: string }[] })
+          (cohortCondition as unknown as { conditions: { value: string }[] })
             .conditions[1]!.value,
         )
       ) {
@@ -3727,7 +3727,7 @@ async function verifyCompanyCohortRun(
         "search",
         0,
         `search:${run.sourcingRunId}:1:1`,
-        9_000,
+        5_400,
         "succeeded",
       ],
       ...(companyCount === 0
@@ -3738,7 +3738,7 @@ async function verifyCompanyCohortRun(
               "search",
               1,
               `search:${run.sourcingRunId}:1:r1:1`,
-              6_000,
+              3_600,
               "succeeded",
             ],
           ]),
