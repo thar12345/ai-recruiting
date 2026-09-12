@@ -5,8 +5,8 @@ grant provena_worker to postgres with inherit false, set true;
 
 select is(
   (select revision from app.schema_revisions order by revision desc limit 1),
-  '20260912170200',
-  'the database head includes SND-07, SND-17, SND-18, PS27, SND-15 recovery, Sourcing acceptance, the local Outreach ledger, the Strategy retrieval boundary, employer facts, A5-17 scoring evidence, Filters V3, verified employer-facts shapes, A5-18 receptivity signals, latest-prompt Strategy regeneration, named retrieval routes, generation refinement, route-aware prompts, the Run hard-exclusion check, current Crust account proofs, ranked routes, two-stage Person Enrich scoring, company-first cohort routes and their prompts'
+  '20260912171000',
+  'the database head includes SND-07, SND-17, SND-18, PS27, SND-15 recovery, Sourcing acceptance, the local Outreach ledger, the Strategy retrieval boundary, employer facts, A5-17 scoring evidence, Filters V3, verified employer-facts shapes, A5-18 receptivity signals, latest-prompt Strategy regeneration, named retrieval routes, generation refinement, route-aware prompts, the Run hard-exclusion check, current Crust account proofs, ranked routes, two-stage Person Enrich scoring, company-first cohort routes and their prompts, and generation route pool states with preflight progress'
 );
 
 select is(
