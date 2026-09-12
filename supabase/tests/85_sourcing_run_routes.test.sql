@@ -332,6 +332,13 @@ select ok(
     ),
     'from app.sourcing_run_routes route_row'
   ) > 0
+  -- A Run whose retrieval never started still reconciles as before routes.
+  and pg_catalog.strpos(
+    pg_catalog.pg_get_functiondef(
+      'private.reconcile_sourcing_run(uuid,uuid)'::regprocedure
+    ),
+    'from app.sourcing_provider_attempts started_attempt'
+  ) > 0
   and pg_catalog.strpos(
     pg_catalog.pg_get_functiondef(
       'private.request_sourcing_run(uuid,uuid,uuid,bigint,uuid,uuid,bigint,text,text,uuid,uuid,uuid,uuid,integer,integer,text,uuid,integer,date,jsonb,text,text,text,text,integer,integer,jsonb,text,jsonb,jsonb,text,text,bigint,bigint,integer,integer,integer,uuid,uuid)'::regprocedure

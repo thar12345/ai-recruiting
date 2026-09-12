@@ -1221,7 +1221,14 @@ select private.a5_22_patch_function(
           and receipt_row.selected_for_ingestion
       )
   );
+  -- Once retrieval has started, every route must have been attempted or have a
+  -- receipt; a Run whose retrieval never started reconciles as before.
   receipt_incomplete:=receipt_incomplete or exists(
+    select 1 from app.sourcing_provider_attempts started_attempt
+    where started_attempt.sourcing_run_id=p_sourcing_run_id
+      and started_attempt.endpoint='search'
+      and started_attempt.generation=detail_record.work_generation
+  ) and exists(
     select 1 from app.sourcing_run_routes route_row
     where route_row.sourcing_run_id=p_sourcing_run_id
       and not exists(
