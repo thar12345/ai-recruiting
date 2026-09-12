@@ -801,7 +801,7 @@ select private.a5_23_patch_function(
   array[$old$      is distinct from array[
         'criteria','professionalEvidence','schemaVersion','truncation'
       ]::text[]$old$],
-  array[$new$      is distinct from case
+  array[$new$      is distinct from (case
         when private.sourcing_evaluation_retrieval_json(p_work_item_id) is null
         then array[
           'criteria','professionalEvidence','schemaVersion','truncation'
@@ -809,7 +809,7 @@ select private.a5_23_patch_function(
         else array[
           'criteria','professionalEvidence','retrieval','schemaVersion',
           'truncation'
-        ]::text[] end
+        ]::text[] end)
     or p_manifest#>'{evaluationInput,retrieval}' is distinct from
       private.sourcing_evaluation_retrieval_json(p_work_item_id)$new$]
 );
