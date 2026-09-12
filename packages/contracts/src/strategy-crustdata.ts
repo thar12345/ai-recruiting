@@ -360,7 +360,9 @@ const integerBoundPathsV3 = Object.freeze({
 } as const satisfies Readonly<Record<StrategyIntegerBoundFieldV3, string>>);
 
 const recencyPathsV3 = Object.freeze({
-  past_role_ended_within: "experience.employment_details.past.end_date",
+  // The account refuses `past.end_date` as a filter field (2026-09-11). Any
+  // employment end date works because a current role carries no end date.
+  past_role_ended_within: "experience.employment_details.end_date",
   profile_updated_within: "metadata.updated_at",
 } as const satisfies Readonly<Record<StrategyRecencyFieldV3, string>>);
 
@@ -888,7 +890,7 @@ const crustPersonNumberConditionV3Schema = z
 const crustRecencyDateConditionV3Schema = z
   .object({
     field: z.enum([
-      "experience.employment_details.past.end_date",
+      "experience.employment_details.end_date",
       "metadata.updated_at",
     ]),
     type: z.literal("=>"),
@@ -3348,7 +3350,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                       field:
                         "experience.employment_details.current.function_category",
                       type: "=",
-                      value: "Information Technology",
+                      value: "Research",
                     },
                   ],
                   op: "or",
@@ -3430,7 +3432,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                     field: "current_function",
                     id: "engineering_function",
                     kind: "enum_set",
-                    values: ["Engineering", "Information Technology"],
+                    values: ["Engineering", "Research"],
                   },
                 ],
                 id: "senior_engineer_predicate",
@@ -3473,7 +3475,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                   value: "software engineer",
                 },
                 {
-                  field: "experience.employment_details.past.end_date",
+                  field: "experience.employment_details.end_date",
                   type: "=>",
                   value: "2026-03-11",
                 },
@@ -3689,7 +3691,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                       field:
                         "experience.employment_details.past.function_category",
                       type: "=",
-                      value: "Business Development",
+                      value: "Consulting",
                     },
                     {
                       field:
@@ -3698,7 +3700,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                       value: 1000,
                     },
                     {
-                      field: "experience.employment_details.past.end_date",
+                      field: "experience.employment_details.end_date",
                       type: "=>",
                       value: "2024-09-11",
                     },
@@ -3710,7 +3712,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                     {
                       field: "experience.employment_details.seniority_level",
                       type: "=",
-                      value: "Manager",
+                      value: "Experienced Manager",
                     },
                     {
                       field: "experience.employment_details.function_category",
@@ -3821,7 +3823,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                         field: "past_function",
                         id: "past_function",
                         kind: "enum_set",
-                        values: ["Business Development"],
+                        values: ["Consulting"],
                       },
                       {
                         comparison: "gte",
@@ -3851,7 +3853,7 @@ export const strategyCrustdataGoldenVectorsV3 = Object.freeze([
                         field: "any_seniority",
                         id: "any_level",
                         kind: "enum_set",
-                        values: ["Manager"],
+                        values: ["Experienced Manager"],
                       },
                       {
                         field: "any_function",

@@ -86,7 +86,9 @@ const leafCases = [
 ] as const;
 
 export type A5FiltersV3CanaryCase =
-  "strategy_filters_account_shapes" | "strategy_filters_vocabulary_follow_up";
+  | "strategy_filters_account_shapes"
+  | "strategy_filters_vocabulary_follow_up"
+  | "strategy_filters_mapping_recheck";
 
 /**
  * Prefix queries leave labels unobserved, so the follow-up asks each reviewed
@@ -190,11 +192,96 @@ function goldenVector(id: string) {
   return vector;
 }
 
+function limitOneExplain(filters: unknown) {
+  return { explain: true, fields: ["crustdata_person_id"], filters, limit: 1 };
+}
+
+/**
+ * After the account refused `past.end_date` and left "Manager" and fifteen
+ * function labels unobserved, recheck the corrected recency path, confirm the
+ * removed labels match nobody, and re-probe the updated reviewed vectors.
+ */
+async function mappingRecheckPlan() {
+  const recency = await compileV3({
+    hardConstraints: [],
+    root: {
+      children: [
+        {
+          field: "past_role_ended_within",
+          id: "leaf",
+          kind: "recency_months",
+          months: 6,
+        },
+      ],
+      id: "root",
+      kind: "all",
+    },
+    schemaVersion: 3,
+  });
+  const nyc = await compileV3(goldenVector("nyc_senior_ic").input.filters);
+  const coverage = await compileV3(goldenVector("all_v3_fields").input.filters);
+  const removedLabel = (field: string, value: string) => ({
+    conditions: [{ field, type: "=", value }],
+    op: "and",
+  });
+  const packet = {
+    apiVersion: "2025-11-01",
+    asOfDateUtc,
+    autocomplete: [] as readonly never[],
+    explain: [
+      {
+        id: "explain_past_role_ended_within_any_employment",
+        body: limitOneExplain(recency.wireFilter),
+      },
+      {
+        id: "explain_removed_seniority_manager",
+        body: limitOneExplain(
+          removedLabel(
+            "experience.employment_details.current.seniority_level",
+            "Manager",
+          ),
+        ),
+      },
+      {
+        id: "explain_removed_function_accounting",
+        body: limitOneExplain(
+          removedLabel(
+            "experience.employment_details.current.function_category",
+            "Accounting",
+          ),
+        ),
+      },
+    ],
+    probes: [
+      {
+        id: "probe_nyc_senior_ic",
+        request: (await buildStrategyPoolProbeRequest(nyc)).request,
+      },
+      {
+        id: "probe_all_v3_fields",
+        request: (await buildStrategyPoolProbeRequest(coverage)).request,
+      },
+    ],
+    sortSample: null,
+  };
+  return Object.freeze({
+    ...packet,
+    caseId: "strategy_filters_mapping_recheck" as const,
+    cumulativeMilliCreditCeiling,
+    estimatedMaximumMilliCredits: 150,
+    maximumReturnedProfiles: 5,
+    requestChecksum: packetChecksum(packet),
+    reserveCredits,
+  });
+}
+
 /** Fixed, reviewable request packet. Nothing here pages, retries or replaces. */
 export async function a5FiltersV3CanaryPlan(
   caseId: A5FiltersV3CanaryCase = "strategy_filters_account_shapes",
 ) {
   if (caseId === "strategy_filters_vocabulary_follow_up") return followUpPlan();
+  if (caseId === "strategy_filters_mapping_recheck")
+    return mappingRecheckPlan();
   const explain = [];
   for (const [field, leaf] of leafCases) {
     const compiled = await compileV3({

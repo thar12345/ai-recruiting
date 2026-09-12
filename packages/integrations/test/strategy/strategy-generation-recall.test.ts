@@ -1155,7 +1155,7 @@ describe("Strategy Filters V3 prompts", () => {
     const amendment = migrationPiece(filtersV3PromptFile, "v9_amendment");
     v9 += amendment;
     expect(sha256(v9)).toBe(
-      "5a6120c47df3ebc51d66c847704bf414c81cbf2e9420dcd29fa7be5efe26243c",
+      "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
     );
     expect(v9).not.toContain("seniority enums");
     expect(v9).not.toContain("total-years-of-experience field");
@@ -1202,7 +1202,7 @@ describe("Strategy Filters V3 prompts", () => {
     );
     expect(
       sha256(agentV4 + migrationPiece(filtersV3PromptFile, "v5_amendment")),
-    ).toBe("5bee751fb67feba38268f8da11595cab1d93f9f7242a0f9c727092a8a0cb8ccb");
+    ).toBe("da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b");
 
     for (const [file, predecessorId, predecessorHash, tag, expected] of [
       [
@@ -1236,25 +1236,25 @@ describe("Strategy Filters V3 prompts", () => {
         "v9_schema",
         strategyGenerationOpenAIJsonSchemaV3,
         sha256(postgresJsonbText(strategyGenerationOpenAIJsonSchemaV3)),
-        "da7450cb67eed957bb0f08494f337242484b2ed91e0be4a13abbeb656cca7e23",
+        "31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e",
       ],
       [
         "v5_schema",
         strategyAgentOpenAIJsonSchemaV3,
         sha256(postgresJsonbText(strategyAgentOpenAIJsonSchemaV3)),
-        "dd2c92aea89266648cf138bca35e7009c3a5163cf8cd4048216d698a718cb86d",
+        "3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab",
       ],
       [
         "expansion_schema",
         strategyExpansionOpenAIJsonSchemaV3,
         sha256(canonicalStrategyJson(strategyExpansionOpenAIJsonSchemaV3)),
-        "a4032450490038cb4baa8659cf17b9482845201d5a0221ba3d2e83e3a5117222",
+        "d93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582",
       ],
       [
         "feedback_schema",
         strategyFeedbackReviewOpenAIJsonSchemaV3,
         sha256(canonicalStrategyJson(strategyFeedbackReviewOpenAIJsonSchemaV3)),
-        "bb300634157e798c94d422bc2200f37b48b454c65debdd4d19bb8a16b85fa583",
+        "666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9",
       ],
     ] as const;
     for (const [tag, schema, computed, expected] of pinned) {
@@ -1275,12 +1275,12 @@ describe("Strategy Filters V3 prompts", () => {
     ).toEqual([
       [
         "a4000000-0000-4000-8000-00000000000f",
-        "5a6120c47df3ebc51d66c847704bf414c81cbf2e9420dcd29fa7be5efe26243c",
+        "cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c",
         pinned[0][3],
       ],
       [
         "a4000000-0000-4000-8000-000000000010",
-        "5bee751fb67feba38268f8da11595cab1d93f9f7242a0f9c727092a8a0cb8ccb",
+        "da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b",
         pinned[1][3],
       ],
       [

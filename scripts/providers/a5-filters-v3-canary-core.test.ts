@@ -112,6 +112,23 @@ test("the vocabulary follow-up is a free, separately journaled packet", async ()
   assert.ok(followUp.autocomplete.some((item) => item.query === "Manager"));
 });
 
+test("the mapping recheck probes the corrected vectors and removed labels only", async () => {
+  const recheck = await a5FiltersV3CanaryPlan(
+    "strategy_filters_mapping_recheck",
+  );
+  assert.match(recheck.caseId, /^[a-z_]+$/u);
+  assert.equal(recheck.autocomplete.length, 0);
+  assert.equal(recheck.sortSample, null);
+  assert.equal(recheck.probes.length, 2);
+  assert.equal(recheck.explain.length, 3);
+  assert.ok(
+    JSON.stringify(recheck.explain[0]?.body.filters).includes(
+      '"experience.employment_details.end_date"',
+    ),
+  );
+  assert.ok(!JSON.stringify(recheck.probes).includes("past.end_date"));
+});
+
 test("a mismatched authorization or retained attempt sends nothing", async () => {
   const plan = await a5FiltersV3CanaryPlan();
   const mismatch = harness();

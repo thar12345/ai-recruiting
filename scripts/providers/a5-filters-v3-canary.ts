@@ -14,6 +14,7 @@ import {
 const cases: readonly A5FiltersV3CanaryCase[] = [
   "strategy_filters_account_shapes",
   "strategy_filters_vocabulary_follow_up",
+  "strategy_filters_mapping_recheck",
 ];
 
 async function boundedJson(response: Response): Promise<unknown> {

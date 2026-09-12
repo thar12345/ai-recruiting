@@ -147,7 +147,7 @@ describe("Filters V3 vocabulary", () => {
           field: "any_function",
           id: "functions",
           kind: "enum_set",
-          values: [" information technology ", "Engineering"],
+          values: [" product management ", "Engineering"],
         },
         {
           field: "current_company_status",
@@ -164,7 +164,7 @@ describe("Filters V3 vocabulary", () => {
         field: "any_function",
         id: "functions",
         kind: "enum_set",
-        values: ["Engineering", "Information Technology"],
+        values: ["Engineering", "Product Management"],
       },
       {
         field: "current_company_status",

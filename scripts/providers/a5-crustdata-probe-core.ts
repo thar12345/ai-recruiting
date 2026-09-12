@@ -111,9 +111,9 @@ export const a5StrategyFiltersV3CanaryPlanV1 = freezeDeep({
       "Senior",
     ),
     autocompleteRequest(
-      "seniority_vocabulary_manager",
+      "seniority_vocabulary_director",
       "experience.employment_details.current.seniority_level",
-      "Manager",
+      "Director",
     ),
     autocompleteRequest(
       "function_vocabulary_engineering",
@@ -121,9 +121,9 @@ export const a5StrategyFiltersV3CanaryPlanV1 = freezeDeep({
       "Engineering",
     ),
     autocompleteRequest(
-      "function_vocabulary_support",
+      "function_vocabulary_sales",
       "experience.employment_details.current.function_category",
-      "Support",
+      "Sales",
     ),
     explainRequest(
       "profile_updated_at_value_format",

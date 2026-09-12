@@ -91,17 +91,13 @@ test("the Filters V3 canary is a frozen, credential-free preview plan", async ()
     autocomplete.map(({ body }) => [body.field, body.query, body.limit]),
     [
       ["experience.employment_details.current.seniority_level", "Senior", 10],
-      ["experience.employment_details.current.seniority_level", "Manager", 10],
+      ["experience.employment_details.current.seniority_level", "Director", 10],
       [
         "experience.employment_details.current.function_category",
         "Engineering",
         10,
       ],
-      [
-        "experience.employment_details.current.function_category",
-        "Support",
-        10,
-      ],
+      ["experience.employment_details.current.function_category", "Sales", 10],
     ],
   );
   const explain = plan.requests.flatMap(({ body, url }) =>

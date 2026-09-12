@@ -98,9 +98,9 @@ select results_eq(
       ('a4000000-0000-4000-8000-00000000000e'::uuid,
        'c0bf56949b7b675a893b39da16efbb231df12987a946c02f5eb18039b687bd66'::text),
       ('a4000000-0000-4000-8000-00000000000f'::uuid,
-       '5a6120c47df3ebc51d66c847704bf414c81cbf2e9420dcd29fa7be5efe26243c'::text),
+       'cb95d465ee5474c9222d6786c784d2528a274386e0e7f13e3251d4a4e4ca412c'::text),
       ('a4000000-0000-4000-8000-000000000010'::uuid,
-       '5bee751fb67feba38268f8da11595cab1d93f9f7242a0f9c727092a8a0cb8ccb'::text),
+       'da8b34cab806eb2d1ad58a0c0be19aaf1d8c2b8e4763b9d67fc046b6cb99e60b'::text),
       ('a5120000-0000-4000-8000-000000000002'::uuid,
        '0b6978ca86108acfd8b3258ba1fad99ebdc3fe51fedf56a2596f9198afc48830'::text),
       ('a5120000-0000-4000-8000-000000000003'::uuid,
@@ -136,17 +136,17 @@ select results_eq(
   $$
     values
       ('a4000000-0000-4000-8000-00000000000f'::uuid,
-       'da7450cb67eed957bb0f08494f337242484b2ed91e0be4a13abbeb656cca7e23'::text,
-       'da7450cb67eed957bb0f08494f337242484b2ed91e0be4a13abbeb656cca7e23'::text),
+       '31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e'::text,
+       '31fba21a84af1d3b9ad27d299908ceeba62b4a804a3c253628b96f820ece223e'::text),
       ('a4000000-0000-4000-8000-000000000010'::uuid,
-       'dd2c92aea89266648cf138bca35e7009c3a5163cf8cd4048216d698a718cb86d'::text,
-       'dd2c92aea89266648cf138bca35e7009c3a5163cf8cd4048216d698a718cb86d'::text),
+       '3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab'::text,
+       '3882bac939217d9593ee169845a33976c766e0cb9090178a48aabfd3b77814ab'::text),
       ('a5120000-0000-4000-8000-000000000003'::uuid,
-       'a4032450490038cb4baa8659cf17b9482845201d5a0221ba3d2e83e3a5117222'::text,
-       'a4032450490038cb4baa8659cf17b9482845201d5a0221ba3d2e83e3a5117222'::text),
+       'd93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582'::text,
+       'd93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582'::text),
       ('a5130000-0000-4000-8000-000000000003'::uuid,
-       'bb300634157e798c94d422bc2200f37b48b454c65debdd4d19bb8a16b85fa583'::text,
-       'bb300634157e798c94d422bc2200f37b48b454c65debdd4d19bb8a16b85fa583'::text)
+       '666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9'::text,
+       '666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9'::text)
   $$,
   'each V3 schema hash is pinned and recomputes from its stored schema'
 );
@@ -271,9 +271,9 @@ select ok(
 
 select ok(
   (select pg_catalog.strpos(definition,
-      'a4032450490038cb4baa8659cf17b9482845201d5a0221ba3d2e83e3a5117222') > 0
+      'd93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582') > 0
       and pg_catalog.strpos(definition,
-        'bb300634157e798c94d422bc2200f37b48b454c65debdd4d19bb8a16b85fa583') > 0
+        '666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9') > 0
       and pg_catalog.strpos(definition,
         '0f0ac62a7b22279619cf24c6aa0c29e50bbcb3510cb355351591ac43be2e6dec') > 0
       and pg_catalog.strpos(definition,
@@ -307,9 +307,9 @@ select results_eq(
   $$,
   $$
     values
-      ('a4032450490038cb4baa8659cf17b9482845201d5a0221ba3d2e83e3a5117222'::text,
+      ('d93d97c5c2a209dc6ec14a23e3f732aa8630c5411d42df5669ab973a2958b582'::text,
        'gpt-5-mini'::text, 40::bigint),
-      ('bb300634157e798c94d422bc2200f37b48b454c65debdd4d19bb8a16b85fa583'::text,
+      ('666a96b5a5760df873232702b5afdda76d7de2e0406dc26cc4b76a8618b612e9'::text,
        'gpt-5-mini'::text, 40::bigint)
   $$,
   'active V3 expansion and feedback prompts receive the unchanged purpose cost policy'

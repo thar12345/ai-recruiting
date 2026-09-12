@@ -348,9 +348,9 @@ export type StrategyEmploymentFieldV3 =
 export type StrategyEmploymentScopeV3 = StrategyEmploymentScopeV1;
 
 /**
- * Superset of the seniority labels published for Person Search. The account's
- * exact indexed vocabulary is not yet observed, so this list deliberately
- * errs wide; a label outside it is rejected rather than guessed.
+ * Seniority labels the Crust account returned through Person Search
+ * autocomplete on 2026-09-11. A bare "Manager" query returns only the two
+ * manager levels, so a label outside this list is rejected rather than guessed.
  */
 export const strategySeniorityVocabularyV3 = Object.freeze([
   "CXO",
@@ -359,42 +359,30 @@ export const strategySeniorityVocabularyV3 = Object.freeze([
   "Entry Level Manager",
   "Experienced Manager",
   "In Training",
-  "Manager",
   "Owner / Partner",
   "Senior",
   "Strategic",
   "Vice President",
 ] as const);
 
-/** Superset of the published job-function categories, including the older Support label. */
+/**
+ * Job-function labels the Crust account returned through autocomplete on
+ * 2026-09-11. Exact queries for the other published categories returned no
+ * suggestion, so they stay unexecutable until the account proves them.
+ */
 export const strategyFunctionVocabularyV3 = Object.freeze([
-  "Accounting",
-  "Administrative",
   "Arts and Design",
-  "Business Development",
-  "Community and Social Services",
   "Consulting",
   "Customer Success and Support",
-  "Education",
   "Engineering",
-  "Entrepreneurship",
   "Finance",
-  "Healthcare Services",
   "Human Resources",
-  "Information Technology",
   "Legal",
   "Marketing",
-  "Media and Communication",
-  "Military and Protective Services",
   "Operations",
   "Product Management",
-  "Program and Project Management",
-  "Purchasing",
-  "Quality Assurance",
-  "Real Estate",
   "Research",
   "Sales",
-  "Support",
 ] as const);
 
 export const strategyCompanyStatusVocabularyV3 = Object.freeze([

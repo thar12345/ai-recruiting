@@ -99,10 +99,11 @@ export async function withSourcingRunCapabilityFixture<T>(
     const promptIds = options.scoring
       ? [
           "a5080000-0000-4000-8000-000000000001",
-          "a5120000-0000-4000-8000-000000000002",
-          "a5130000-0000-4000-8000-000000000002",
+          // New expansion and feedback requests need the Filters V3 prompt grammar.
+          "a5120000-0000-4000-8000-000000000003",
+          "a5130000-0000-4000-8000-000000000003",
         ]
-      : ["a5130000-0000-4000-8000-000000000002"];
+      : ["a5130000-0000-4000-8000-000000000003"];
     const lifecycles = await owner.query<{
       id: string;
       activated_at: Date | null;

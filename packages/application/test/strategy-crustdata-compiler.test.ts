@@ -70,13 +70,13 @@ const expectedV2FilterHashes: Readonly<Record<string, string>> = Object.freeze({
 
 const expectedV3FilterHashes: Readonly<Record<string, string>> = Object.freeze({
   all_v3_fields:
-    "34f8f6a4f34f5ad35f6afe3598bf4ee2cce1ad6de6a46d754a0929e3eb20a67a",
+    "2ea3192dd16628c60f09b48bafe8741b8a525d8b5efae73347184b82a359933b",
   nyc_senior_ic:
-    "6633ead2d116ee06821ddcceffae88c9af7deeeb4ef3e175f4246e4f2dd97e6b",
+    "29d0a5fcf34ecb95ead03388b1031977a10fcc228b349b9770f24ab4e947293e",
   open_to_work:
     "49cd83473842dbd0a7262204ca2c16c9988bc243e6000fc644b1699a1e0fdbf9",
   recently_left:
-    "36fb9261ad58900f7dcd982713d27fba2754dfd562484c944770c240cc4e9e91",
+    "9f24df5b0464dfbdee28cfd40faba42031ec4cfc31b7b6eb7bbcd695fba13787",
 });
 
 function vector(id: string) {

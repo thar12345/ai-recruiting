@@ -142,20 +142,14 @@ begin
       when leaf_field in ('current_seniority', 'past_seniority', 'any_seniority')
         then array[
           'CXO', 'Director', 'Entry Level', 'Entry Level Manager',
-          'Experienced Manager', 'In Training', 'Manager', 'Owner / Partner',
+          'Experienced Manager', 'In Training', 'Owner / Partner',
           'Senior', 'Strategic', 'Vice President'
         ]::text[]
       when leaf_field in ('current_function', 'past_function', 'any_function')
         then array[
-          'Accounting', 'Administrative', 'Arts and Design',
-          'Business Development', 'Community and Social Services', 'Consulting',
-          'Customer Success and Support', 'Education', 'Engineering',
-          'Entrepreneurship', 'Finance', 'Healthcare Services',
-          'Human Resources', 'Information Technology', 'Legal', 'Marketing',
-          'Media and Communication', 'Military and Protective Services',
-          'Operations', 'Product Management', 'Program and Project Management',
-          'Purchasing', 'Quality Assurance', 'Real Estate', 'Research', 'Sales',
-          'Support'
+          'Arts and Design', 'Consulting', 'Customer Success and Support',
+          'Engineering', 'Finance', 'Human Resources', 'Legal', 'Marketing',
+          'Operations', 'Product Management', 'Research', 'Sales'
         ]::text[]
       when leaf_field = 'current_company_status'
         then array['active', 'deleted']::text[]
