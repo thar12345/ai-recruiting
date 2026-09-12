@@ -1019,7 +1019,12 @@ export async function activateNewerStrategyFixturePrompt(): Promise<string> {
          prompt_template, output_schema_json, schema_hash, activated_at
        )
        select $1::uuid, 'strategy_generation',
-         (coalesce(pg_catalog.max(prompt_row.version_number), 0) + 1)::integer,
+         (
+           greatest(
+             coalesce(pg_catalog.max(prompt_row.version_number), 0),
+             $7::integer - 1
+           ) + 1
+         )::integer,
          $2::text, $3::text, $4::text, $5::jsonb, $6::text,
          pg_catalog.transaction_timestamp()
        from app.ai_prompt_versions as prompt_row
@@ -1031,6 +1036,7 @@ export async function activateNewerStrategyFixturePrompt(): Promise<string> {
         syntheticPromptTemplate,
         JSON.stringify(fakePromptOutputSchema),
         schemaHash,
+        syntheticPromptVersionFloor,
       ],
     );
     await owner.query("commit");
