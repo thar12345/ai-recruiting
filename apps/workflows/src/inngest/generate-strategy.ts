@@ -19,8 +19,20 @@ import { strategyGenerationRequestedEnvelopeSchema } from "@provena/contracts";
 
 import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
 
-/** Five waits of 5, 5, 15, 30 and 65 seconds outlast a one-minute cooldown. */
-const strategyPoolProbeWaits = 5;
+/**
+ * Pool probes share the Search permit, and settling each probe holds that
+ * permit for the provider's reported cooldown, so routes are counted one
+ * cooldown apart. The wait budget grows with the route count: each route gets
+ * the backoff of 5, 5, 15, 30 and 65 seconds, which outlasts a one-minute
+ * cooldown, and the backoff restarts whenever a retry counts another route.
+ */
+const strategyPoolProbeWaitsPerRoute = 5;
+const strategyPoolProbeWaitSecondsPerRoute = 130;
+const strategyPoolProbeWaitMaximumSeconds = 65;
+
+function measuredRouteCount(pools: StrategyCandidatePoolStepResult): number {
+  return pools.routes.filter((route) => route.totalCount !== null).length;
+}
 
 export const strategyGenerationRequestedEvent = eventType(
   "provena/strategy.generate.requested.v1",
@@ -246,34 +258,62 @@ export function createGenerateStrategy(
         if (generated.outcome === "finished") return generated.result;
         if (generated.outcome !== "candidate") break;
         latestCandidateId = generated.candidateId;
-        if (iteration === strategyGenerationRefinementMaximumIterations - 1) {
-          break;
-        }
 
+        // Every candidate is counted, the last one too: completion freezes the
+        // persisted candidate's per-route pool state from these probe rows.
         const candidateId = generated.candidateId;
         let pools = (await step.run(
           `probe-strategy-candidate-pools-${iteration}`,
           () => probePools(candidateId),
         )) as StrategyCandidatePoolStepResult;
-        // Shared Crust pacing spaces requests and a provider cooldown can hold
-        // it for a minute. Wait outside any step, each wait shorter than the
-        // two-minute generation claim that every probe renews.
+        // Wait outside any step, each wait shorter than the two-minute
+        // generation claim that every probe renews.
+        const maximumWaits =
+          strategyPoolProbeWaitsPerRoute * generated.routeCount;
+        const maximumWaitSeconds =
+          strategyPoolProbeWaitSecondsPerRoute * generated.routeCount;
+        let waitedSeconds = 0;
+        let consecutiveWaits = 0;
+        let measured = measuredRouteCount(pools);
         for (
           let wait = 0;
-          pools.outcome === "waiting" && wait < strategyPoolProbeWaits;
+          pools.outcome === "waiting" && wait < maximumWaits;
           wait += 1
         ) {
+          const seconds = crustAdmissionWaitSeconds(
+            consecutiveWaits,
+            pools.retryAfterMs,
+            strategyPoolProbeWaitMaximumSeconds,
+          );
+          if (waitedSeconds + seconds > maximumWaitSeconds) break;
+          waitedSeconds += seconds;
           const retry = wait === 0 ? "" : `-${wait}`;
           await step.sleep(
             `wait-for-strategy-candidate-pool-permit-${iteration}${retry}`,
-            `${crustAdmissionWaitSeconds(wait, null, 65)}s`,
+            `${seconds}s`,
           );
           pools = (await step.run(
             `probe-strategy-candidate-pools-${iteration}-retry${retry}`,
             () => probePools(candidateId),
           )) as StrategyCandidatePoolStepResult;
+          const nowMeasured = measuredRouteCount(pools);
+          consecutiveWaits = nowMeasured > measured ? 0 : consecutiveWaits + 1;
+          measured = nowMeasured;
         }
-        if (pools.outcome !== "measured" || pools.withinRange) break;
+        // A route still unmeasured does not hide a measured route outside the
+        // target range: that alone asks for a regeneration while the
+        // iteration cap allows one. Unmeasured routes are recorded at
+        // completion instead of being accepted silently.
+        const measuredOutOfRange = pools.routes.some(
+          (route) => route.totalCount !== null && route.band !== "within_range",
+        );
+        if (
+          iteration === strategyGenerationRefinementMaximumIterations - 1 ||
+          pools.outcome === "stale" ||
+          !measuredOutOfRange
+        ) {
+          break;
+        }
       }
 
       const acceptedCandidateId = latestCandidateId;
@@ -287,6 +327,7 @@ export function createGenerateStrategy(
             claimToken,
             companyId: event.data.companyId,
             jobId,
+            now: now(),
             roleId: event.data.roleId,
           });
         } catch {

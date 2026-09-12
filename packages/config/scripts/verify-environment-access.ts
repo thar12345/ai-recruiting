@@ -118,6 +118,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],
   [
+    "scripts/providers/a5-strategy-pacing-canary.ts",
+    new Set(["argv", "exitCode", "getuid", "stdout"]),
+  ],
+  [
     "scripts/providers/a5-crustdata-probe.ts",
     new Set(["argv", "exitCode", "getuid", "stdout"]),
   ],

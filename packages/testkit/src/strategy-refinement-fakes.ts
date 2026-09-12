@@ -4,6 +4,7 @@ import {
   type CompleteStrategyGenerationCommand,
   type ExactStrategyGenerationInput,
   type RecordStrategyGenerationCandidateCommand,
+  type RecordStrategyGenerationRoutePoolsResult,
   type StrategyGenerationCandidate,
   type StrategyGenerationRefinementStore,
   type StrategyPoolProbePort,
@@ -267,6 +268,13 @@ export function createStrategyGenerationRefinementStoreFake(
   const admittedProbes = new Map<string, string>();
   const completions: CompleteStrategyGenerationCommand[] = [];
   const records: RecordStrategyGenerationCandidateCommand[] = [];
+  const routePools = new Map<
+    string,
+    Extract<
+      RecordStrategyGenerationRoutePoolsResult,
+      { outcome: "recorded" }
+    >["routes"]
+  >();
 
   const holds = (claimToken: string) =>
     job.status === "processing" && job.claimToken === claimToken;
@@ -544,6 +552,37 @@ export function createStrategyGenerationRefinementStoreFake(
         })),
       };
     },
+    recordStrategyGenerationRoutePools: async (command) => {
+      if (!holds(command.claimToken)) return { outcome: "claim_lost" };
+      const candidate = candidates.find(
+        (item) =>
+          item.candidateId === command.candidateId && item.status === "valid",
+      );
+      if (
+        candidate === undefined ||
+        candidate.routeCount !== command.routes.length
+      ) {
+        return { outcome: "not_found" };
+      }
+      const existing = routePools.get(command.candidateId);
+      const routes =
+        existing ??
+        Object.freeze(
+          command.routes.map((route) => {
+            const totalCount = settledCounts.get(route.requestHash) ?? null;
+            return Object.freeze({
+              poolState:
+                totalCount === null
+                  ? ("unmeasured" as const)
+                  : ("measured" as const),
+              routeId: route.routeId,
+              totalCount,
+            });
+          }),
+        );
+      routePools.set(command.candidateId, routes);
+      return { outcome: "recorded", routes };
+    },
   };
 
   return Object.freeze({
@@ -552,6 +591,7 @@ export function createStrategyGenerationRefinementStoreFake(
     completions,
     job,
     records,
+    routePools,
     store,
   });
 }

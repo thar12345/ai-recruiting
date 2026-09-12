@@ -1104,6 +1104,13 @@ export function createDatabase(
         input,
       );
     },
+    recordStrategyGenerationRoutePools: async (input) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return strategyGenerationRefinement.recordStrategyGenerationRoutePools(
+        input,
+      );
+    },
     completeStrategyAgentTurn: async (
       ...arguments_: Parameters<StrategyAgentStore["completeStrategyAgentTurn"]>
     ) => {

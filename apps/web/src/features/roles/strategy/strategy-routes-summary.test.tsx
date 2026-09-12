@@ -1,0 +1,133 @@
+import type {
+  StrategyWorkspaceGenerationRoutePoolsSnapshot,
+  StrategyWorkspaceVersionSnapshot,
+} from "@provena/application";
+import type { StrategyContentV3 } from "@provena/contracts/browser";
+import { routedStrategyGenerationOutput } from "@provena/testkit";
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import { StrategyRoutesSummary } from "./strategy-routes-summary";
+
+const versionId = "00000000-0000-4000-8000-000000000702";
+
+function version(): StrategyWorkspaceVersionSnapshot {
+  return Object.freeze({
+    aiRun: null,
+    companyBrainVersionId: "00000000-0000-4000-8000-000000000402",
+    content: routedStrategyGenerationOutput(
+      "Software Engineer",
+      "Broad Engineer",
+    ).content as unknown as StrategyContentV3,
+    contentChecksum: "b".repeat(64),
+    createdAt: new Date("2026-09-12T12:00:00.000Z"),
+    creationChannel: "brain_generation",
+    criteriaDisplayText: "Prioritize daily TypeScript practice.",
+    criteriaSchemaVersion: 1,
+    filtersDisplayText: "Current title is Software Engineer.",
+    filtersSchemaVersion: 3,
+    grounding: null,
+    groundingChecksum: "c".repeat(64),
+    id: versionId,
+    initiatedByMemberId: null,
+    mappingContractId: "crust-person-search-2025-11-01.strategy-filters-v3",
+    parentVersionId: null,
+    reason: null,
+    roleBrainVersionId: "00000000-0000-4000-8000-000000000502",
+    schemaVersion: 2,
+    snapshotChecksum: "d".repeat(64),
+    versionNumber: 3,
+  });
+}
+
+const measuredAndUnmeasured: StrategyWorkspaceGenerationRoutePoolsSnapshot =
+  Object.freeze({
+    routes: Object.freeze([
+      Object.freeze({
+        band: "within_range" as const,
+        poolState: "measured" as const,
+        routeId: "core_titles",
+        totalCount: 17_950,
+      }),
+      Object.freeze({
+        band: null,
+        poolState: "unmeasured" as const,
+        routeId: "mover_titles",
+        totalCount: null,
+      }),
+    ]),
+    versionId,
+  });
+
+function routeItems() {
+  return within(screen.getByRole("list")).getAllByRole("listitem");
+}
+
+describe("StrategyRoutesSummary pool states", () => {
+  it("names a measured route's pool and marks an unmeasured one", () => {
+    renderWithIntl(
+      <StrategyRoutesSummary
+        routePools={measuredAndUnmeasured}
+        version={version()}
+      />,
+    );
+    const [core, mover] = routeItems();
+    expect(core).toHaveTextContent(
+      "Pool at generation: about 17,950 people, inside the 50 to 50,000 target.",
+    );
+    expect(mover).toHaveTextContent(
+      "Pool not measured: generation saved this version before this route could be counted.",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "1 route pool wasn’t measured",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Estimate the pool size before requesting a run.",
+    );
+  });
+
+  it("explains a pool above the target without a warning when all are measured", () => {
+    renderWithIntl(
+      <StrategyRoutesSummary
+        routePools={{
+          routes: [
+            measuredAndUnmeasured.routes[0]!,
+            {
+              band: "too_broad",
+              poolState: "measured",
+              routeId: "mover_titles",
+              totalCount: 56_643,
+            },
+          ],
+          versionId,
+        }}
+        version={version()}
+      />,
+    );
+    expect(routeItems()[1]).toHaveTextContent(
+      "about 56,643 people, above the 50,000 target",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows no pool state for another version or when none was recorded", () => {
+    const { unmount } = renderWithIntl(
+      <StrategyRoutesSummary
+        routePools={{
+          ...measuredAndUnmeasured,
+          versionId: "00000000-0000-4000-8000-000000000999",
+        }}
+        version={version()}
+      />,
+    );
+    expect(screen.queryByText(/Pool/u)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    unmount();
+
+    renderWithIntl(<StrategyRoutesSummary version={version()} />);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByText(/Pool/u)).not.toBeInTheDocument();
+  });
+});

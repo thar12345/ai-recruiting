@@ -29,6 +29,7 @@ const snapshot: StrategyWorkspaceSnapshot = Object.freeze({
   }),
   currentVersion: null,
   generationEligible: false,
+  generationRoutePools: null,
   latestApproval: null,
   regenerationReason: null,
   latestGeneration: null,

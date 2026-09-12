@@ -141,6 +141,25 @@ export type LoadStrategyCandidatePoolEvidenceResult =
     }>
   | Readonly<{ outcome: "claim_lost" | "not_found" }>;
 
+/** A route pool refinement counted, or one it could not count in its budget. */
+export type StrategyGenerationRoutePoolState = "measured" | "unmeasured";
+
+export type RecordStrategyGenerationRoutePoolsResult =
+  | Readonly<{
+      outcome: "recorded";
+      routes: readonly Readonly<{
+        poolState: StrategyGenerationRoutePoolState;
+        routeId: string | null;
+        totalCount: number | null;
+      }>[];
+    }>
+  | Readonly<{ outcome: "claim_lost" | "not_found" }>;
+
+type CandidateRouteRequest = Readonly<{
+  requestHash: string;
+  routeId: string | null;
+}>;
+
 export interface StrategyGenerationRefinementStore extends StrategyGenerationStore {
   readonly loadStrategyGenerationRefinement: (
     command: Readonly<{ claimToken: string; jobId: string }>,
@@ -180,12 +199,21 @@ export interface StrategyGenerationRefinementStore extends StrategyGenerationSto
       candidateId: string;
       claimToken: string;
       jobId: string;
-      routes: readonly Readonly<{
-        requestHash: string;
-        routeId: string | null;
-      }>[];
+      routes: readonly CandidateRouteRequest[];
     }>,
   ) => Promise<LoadStrategyCandidatePoolEvidenceResult>;
+  /**
+   * Freeze each route's pool state for the candidate about to be persisted,
+   * from durable probe rows keyed by the exact request identity.
+   */
+  readonly recordStrategyGenerationRoutePools: (
+    command: Readonly<{
+      candidateId: string;
+      claimToken: string;
+      jobId: string;
+      routes: readonly CandidateRouteRequest[];
+    }>,
+  ) => Promise<RecordStrategyGenerationRoutePoolsResult>;
 }
 
 export type StrategyGenerationCandidateCommand = Readonly<{
@@ -230,6 +258,11 @@ export type StrategyCandidatePoolRoute = Readonly<{
 
 export type StrategyCandidatePoolStepResult = Readonly<{
   outcome: "measured" | "stale" | "unavailable" | "waiting";
+  /**
+   * The longest provider cooldown a probe in this step reported. Settlement
+   * holds the shared Search permit for it, so the next route waits that long.
+   */
+  retryAfterMs: number | null;
   routes: readonly StrategyCandidatePoolRoute[];
   withinRange: boolean;
 }>;
@@ -320,6 +353,22 @@ function bandOf(totalCount: number | null): StrategyCandidatePoolRoute["band"] {
     : classifyStrategyPoolSize(totalCount);
 }
 
+/** Each compiled route's exact probe request identity, in route order. */
+async function candidateRouteRequests(
+  compiled: CompiledCandidateRoutes,
+): Promise<readonly CandidateRouteRequest[]> {
+  const requests: CandidateRouteRequest[] = [];
+  for (const route of compiled.routes) {
+    const { requestHash } = await buildStrategyPoolProbeRequest({
+      compilerId: compiled.compiled.compilerId,
+      mappingContractId: compiled.compiled.mappingContractId,
+      wireFilter: route.wireFilter,
+    });
+    requests.push(Object.freeze({ requestHash, routeId: route.childId }));
+  }
+  return Object.freeze(requests);
+}
+
 /**
  * Measured counts of a candidate's routes, reloaded from durable probe rows by
  * each route's exact request identity. Null when no route can be described.
@@ -345,20 +394,11 @@ export async function loadStrategyGenerationPoolEvidence(
     utcDate(command.now),
   );
   if (compiled === null) return null;
-  const requests = [];
-  for (const route of compiled.routes) {
-    const { requestHash } = await buildStrategyPoolProbeRequest({
-      compilerId: compiled.compiled.compilerId,
-      mappingContractId: compiled.compiled.mappingContractId,
-      wireFilter: route.wireFilter,
-    });
-    requests.push(Object.freeze({ requestHash, routeId: route.childId }));
-  }
   const evidence = await store.loadStrategyCandidatePoolEvidence({
     candidateId: command.candidateId,
     claimToken: command.claimToken,
     jobId: command.jobId,
-    routes: requests,
+    routes: await candidateRouteRequests(compiled),
   });
   if (
     evidence.outcome !== "loaded" ||
@@ -785,7 +825,13 @@ export async function probeStrategyCandidatePools(
   const closed = (
     outcome: StrategyCandidatePoolStepResult["outcome"],
   ): StrategyCandidatePoolStepResult =>
-    Object.freeze({ outcome, routes: Object.freeze([]), withinRange: false });
+    Object.freeze({
+      outcome,
+      retryAfterMs: null,
+      routes: Object.freeze([]),
+      withinRange: false,
+    });
+  let retryAfterMs: number | null = null;
   const { store } = ports;
   const heartbeat = await store.heartbeatStrategyGeneration({
     claimToken: command.claimToken,
@@ -820,7 +866,13 @@ export async function probeStrategyCandidatePools(
       }),
     newClaimToken: ports.newClaimToken,
     provider: ports.provider,
-    settle: (settlement) => store.settleStrategyPoolProbe(settlement),
+    settle: (settlement) => {
+      const cooldown = settlement.observation.retryAfterMs;
+      if (cooldown !== null && cooldown > (retryAfterMs ?? 0)) {
+        retryAfterMs = cooldown;
+      }
+      return store.settleStrategyPoolProbe(settlement);
+    },
   });
   const routes = compiled.routes.map((route, index) => {
     const result = results[index];
@@ -846,6 +898,7 @@ export async function probeStrategyCandidatePools(
         : "unavailable";
   return Object.freeze({
     outcome,
+    retryAfterMs,
     routes: Object.freeze(routes),
     withinRange:
       outcome === "measured" &&
@@ -854,9 +907,11 @@ export async function probeStrategyCandidatePools(
 }
 
 /**
- * Persist one valid candidate as the Strategy version: every other valid
- * candidate of the cycle is superseded first, then the reviewed completion
- * boundary re-validates and writes it with the candidate's own AI run.
+ * Persist one valid candidate as the Strategy version: its route pool states
+ * are frozen first, so a route refinement could not count stays visible as
+ * unmeasured; every other valid candidate of the cycle is superseded, then the
+ * reviewed completion boundary re-validates and writes it with the
+ * candidate's own AI run.
  */
 export async function completeStrategyGenerationCandidate(
   store: StrategyGenerationRefinementStore,
@@ -865,6 +920,8 @@ export async function completeStrategyGenerationCandidate(
     claimToken: string;
     companyId: string;
     jobId: string;
+    /** The probe date: route request identities depend on it. */
+    now: Date;
     roleId: string;
   }>,
 ): Promise<RunStrategyGenerationResult> {
@@ -895,6 +952,22 @@ export async function completeStrategyGenerationCandidate(
     validated.contentChecksum !== loaded.candidate.contentChecksum ||
     validated.groundingChecksum !== loaded.candidate.groundingChecksum
   ) {
+    return strategyGenerationRunResult(command.jobId, "stale");
+  }
+  const compiled = await compileCandidateRoutes(
+    loaded.candidate,
+    utcDate(command.now),
+  );
+  if (compiled === null) {
+    return strategyGenerationRunResult(command.jobId, "stale");
+  }
+  const pools = await store.recordStrategyGenerationRoutePools({
+    candidateId: command.candidateId,
+    claimToken: command.claimToken,
+    jobId: command.jobId,
+    routes: await candidateRouteRequests(compiled),
+  });
+  if (pools.outcome !== "recorded") {
     return strategyGenerationRunResult(command.jobId, "stale");
   }
   const superseded = await store.supersedeStrategyGenerationCandidates({

@@ -384,6 +384,97 @@ describe("StrategyExecutionPanel", () => {
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
+  describe("indexed value check progress", () => {
+    const valueCheckState: StrategyExecutionPanelState = Object.freeze({
+      compatibility: Object.freeze({ outcome: "not_required" }),
+      locationRuleCoverage: null,
+      readiness: Object.freeze({
+        checks: Object.freeze([
+          Object.freeze({
+            field: "person_region",
+            filterId: "regions",
+            requestedValue: "Connecticut",
+            status: "unverified",
+            suggestions: Object.freeze([]),
+          }),
+        ]),
+        exactVersionId: ids.version,
+        expectedMissingCandidateEvidence: Object.freeze([]),
+        outcome: "value_check_required",
+      }),
+      status: "ready",
+    });
+
+    function renderWithPreflight(result: unknown, pending = false) {
+      mocks.actionState.mockImplementation((action: unknown) =>
+        action === mocks.preflight
+          ? [result, mocks.preflight, pending]
+          : undefined,
+      );
+      renderWithIntl(
+        <StrategyExecutionPanel
+          roleId={ids.role}
+          idempotencyKey={ids.idempotency}
+          state={valueCheckState}
+        />,
+      );
+      const button = screen.getByRole("button", {
+        name: pending ? "Checking indexed values…" : "Check indexed values",
+      });
+      const form = button.closest("form");
+      if (form === null) throw new Error("The value check form is missing.");
+      return { button, form: within(form) };
+    }
+
+    it("says how many values remain and how long the provider pause is", () => {
+      const { form } = renderWithPreflight({
+        outcome: "waiting",
+        checkedCount: 3,
+        remainingCount: 2,
+        retryAfterSeconds: 60,
+      });
+      const status = form.getByRole("status");
+      expect(status).toHaveTextContent(
+        "Checked 3 values; 2 still need a check.",
+      );
+      expect(status).toHaveTextContent("60-second pause");
+      expect(status).toHaveTextContent("finished values are kept");
+    });
+
+    it("says how many values remain after a full batch of checks", () => {
+      const { form } = renderWithPreflight({
+        outcome: "checked",
+        checkedCount: 5,
+        remainingCount: 1,
+        retryAfterSeconds: null,
+      });
+      expect(form.getByRole("status")).toHaveTextContent(
+        "Checked 5 values. 1 still needs a check.",
+      );
+    });
+
+    it("keeps the generic message when a cooldown carries no progress", () => {
+      const { form } = renderWithPreflight({
+        outcome: "waiting",
+        checkedCount: 0,
+        remainingCount: null,
+        retryAfterSeconds: null,
+      });
+      expect(form.getByRole("status")).toHaveTextContent(
+        "The provider rate limit is occupied.",
+      );
+    });
+
+    it("explains a possible pause while the check is running", () => {
+      const { button, form } = renderWithPreflight(null, true);
+      expect(button).toBeDisabled();
+      expect(
+        form.getByText(/waits for up to about two and a half minutes/u),
+      ).toBeVisible();
+      expect(form.queryByRole("status")).not.toBeInTheDocument();
+    });
+  });
+
   it("renders account blockers and missing-evidence fields separately", () => {
     const state: StrategyExecutionPanelState = Object.freeze({
       compatibility: Object.freeze({ outcome: "not_required" }),

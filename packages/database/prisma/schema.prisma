@@ -5208,10 +5208,27 @@ model strategy_generation_candidates {
   settled_at               DateTime?              @db.Timestamptz(6)
   ai_runs                  ai_runs                @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction)
   job_runs                 job_runs               @relation(fields: [job_run_id], references: [id], onUpdate: NoAction)
+  strategy_generation_route_pools strategy_generation_route_pools[]
   strategy_pool_probes     strategy_pool_probes[]
 
   @@unique([job_run_id, refinement_cycle, iteration], map: "strategy_generation_candidates_iteration_key")
   @@index([job_run_id, execution_attempt_number], map: "strategy_generation_candidates_job_idx")
+  @@schema("app")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model strategy_generation_route_pools {
+  strategy_generation_candidate_id String                         @db.Uuid
+  route_ordinal                    Int                            @db.SmallInt
+  route_id                         String?
+  pool_state                       String
+  total_count                      BigInt?
+  pool_band                        String?
+  recorded_at                      DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  strategy_generation_candidates   strategy_generation_candidates @relation(fields: [strategy_generation_candidate_id], references: [id], onUpdate: NoAction)
+
+  @@id([strategy_generation_candidate_id, route_ordinal])
   @@schema("app")
 }
 

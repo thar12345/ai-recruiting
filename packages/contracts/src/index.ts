@@ -585,6 +585,7 @@ export {
 } from "./candidate-signals.ts";
 export {
   strategyAutocompleteFields,
+  strategyIndexedPreflightPolicyV1,
   strategyIndexedValueCheckSchema,
   strategyIndexedPreflightRequestSchema,
   strategyIndexedPreflightResponseSchema,

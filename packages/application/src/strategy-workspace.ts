@@ -106,6 +106,29 @@ export type StrategyWorkspaceGenerationSnapshot = Readonly<{
     "strategy_initial" | "strategy_manual_retry" | "strategy_regeneration";
 }>;
 
+/**
+ * The pool state generation recorded for each route of the current version:
+ * a measured count with its band, or unmeasured when refinement could not
+ * count the route before persisting.
+ */
+export type StrategyWorkspaceGenerationRoutePoolsSnapshot = Readonly<{
+  routes: readonly (
+    | Readonly<{
+        band: "too_broad" | "too_narrow" | "within_range";
+        poolState: "measured";
+        routeId: string | null;
+        totalCount: number;
+      }>
+    | Readonly<{
+        band: null;
+        poolState: "unmeasured";
+        routeId: string | null;
+        totalCount: null;
+      }>
+  )[];
+  versionId: string;
+}>;
+
 export type StrategyWorkspaceSnapshot = Readonly<{
   company: Readonly<{
     id: string;
@@ -115,6 +138,8 @@ export type StrategyWorkspaceSnapshot = Readonly<{
   companyBrain: StrategyWorkspaceCompanyBrainSnapshot;
   currentVersion: StrategyWorkspaceVersionSnapshot | null;
   generationEligible: boolean;
+  /** Null unless pool refinement persisted the current version. */
+  generationRoutePools: StrategyWorkspaceGenerationRoutePoolsSnapshot | null;
   latestApproval: StrategyWorkspaceApprovalSnapshot | null;
   latestGeneration: StrategyWorkspaceGenerationSnapshot | null;
   /** Non-null only while the current version is upstream-current. */

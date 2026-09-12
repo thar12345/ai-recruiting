@@ -227,6 +227,7 @@ async function createSyntheticPendingSourcingRun(
           }),
         },
         newClaimToken: randomUUID,
+        now: () => performance.now(),
         wait: (milliseconds) =>
           new Promise((resolve) => setTimeout(resolve, milliseconds)),
       },
