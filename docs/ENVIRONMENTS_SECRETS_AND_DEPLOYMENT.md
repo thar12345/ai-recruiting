@@ -125,6 +125,7 @@ exposing an error.
 | `A5_COMPANY_EVENTS_FEED_ENABLED`         | exact `1` lets the weekly `ingest-company-events-v1` read the configured feed; absent/blank keeps the cron inert                                                                                                        | workflows                |
 | `A5_COMPANY_EVENTS_FEED_URL`             | optional HTTPS address (no credentials) of an attributed layoffs.fyi CSV export; required with the feed gate                                                                                                            | workflows                |
 | `A5_SIGNAL_PROBE_ENABLED`                | exact `1` selects the identity-only open-to-work and recently-changed-jobs Search probes after a Run surfaces, only with the Crust key; absent/blank registers no probe work                                            | workflows                |
+| `A5_RANKED_ROUTE_ENABLED`                | exact `1` lets the A5 Search adapter dispatch a ranked route's hybrid, exact-pool request; absent/blank refuses it before dispatch as `provider_not_configured` while filtered routes run unchanged                     | workflows                |
 
 Feature flags default false, are parsed as exact strings, and may never bypass suppression, warmup, publication, Brain approval, Strategy approval, client Pass feedback, or introduction review.
 

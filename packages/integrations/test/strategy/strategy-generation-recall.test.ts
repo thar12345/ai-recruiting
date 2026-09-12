@@ -40,12 +40,14 @@ import {
 } from "../../src/strategy/openai-strategy.js";
 import {
   strategyAgentOpenAIJsonSchemaV3,
+  strategyAgentOpenAIJsonSchemaV3RankedRoutes,
   strategyAgentOpenAIJsonSchemaV3Routes,
   strategyExpansionOpenAIJsonSchemaV3,
   strategyExpansionOpenAIJsonSchemaV3Routes,
   strategyFeedbackReviewOpenAIJsonSchemaV3,
   strategyFeedbackReviewOpenAIJsonSchemaV3Routes,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
   strategyGenerationOpenAIJsonSchemaV3Routes,
 } from "../../src/strategy/openai-strategy-schemas.js";
 import {
@@ -1521,6 +1523,122 @@ describe("Strategy route-aware prompts", () => {
     );
     expect(migration.trimEnd()).toMatch(
       /values \('20260912120300', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
+    );
+  });
+});
+
+const rankedRoutePromptFile =
+  "20260912140200_seed_strategy_ranked_route_prompts.sql";
+
+describe("Strategy ranked-route prompts", () => {
+  it("rebuilds generation V11 and agent V7 from the exact route-aware predecessors", () => {
+    const generation = migrationPiece(
+      rankedRoutePromptFile,
+      "strategy_generation_prompt_v11_amendment",
+    );
+    expect(
+      sha256(
+        filtersV3GenerationPrompt() +
+          migrationPiece(routePromptFile, "v10_amendment") +
+          generation,
+      ),
+    ).toBe("ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8");
+    expect(
+      generation.startsWith("\n\n## Ranked retrieval routes amendment (v11)\n"),
+    ).toBe(true);
+    for (const heading of [
+      "## Route order amendment (v11)",
+      "## Exclusions, relocation and criteria amendment (v11)",
+      "## Pool feedback amendment (v11)",
+    ]) {
+      expect(generation).toContain(`\n\n${heading}\n`);
+    }
+    expect(generation).toContain("poolEvidence.hardConstraints");
+    expect(generation).toContain(
+      "\n\nBefore returning, additionally verify: every route has kind filtered or ranked;",
+    );
+
+    const agent = migrationPiece(
+      rankedRoutePromptFile,
+      "strategy_agent_prompt_v7_amendment",
+    );
+    expect(
+      sha256(
+        filtersV3AgentPrompt() +
+          migrationPiece(routePromptFile, "v6_amendment") +
+          agent,
+      ),
+    ).toBe("4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54");
+    expect(
+      agent.startsWith("\n\n## Ranked retrieval routes amendment (v7)\n"),
+    ).toBe(true);
+  });
+
+  it("pins the ranked-route schemas, row constants and mapping patch", () => {
+    const pinned = [
+      [
+        "strategy_generation_prompt_v11_schema",
+        strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
+        "46d2f6dc41851cbe2bbcff773253e9c90602a7302bac75fdfc1371fcadf1bf95",
+      ],
+      [
+        "strategy_agent_prompt_v7_schema",
+        strategyAgentOpenAIJsonSchemaV3RankedRoutes,
+        "68d29dd32ce3b00e8b5884058aa76bb37c593950e4bbcc0fcfe47edb7e6bee6f",
+      ],
+    ] as const;
+    for (const [tag, schema, expected] of pinned) {
+      expect(migrationPiece(rankedRoutePromptFile, tag)).toBe(
+        canonicalStrategyJson(schema),
+      );
+      expect(sha256(postgresJsonbText(schema))).toBe(expected);
+    }
+
+    const migration = migrationText(rankedRoutePromptFile);
+    expect(
+      Array.from(
+        migration.matchAll(
+          /prompt_id constant uuid := '([^']+)';\s*expected_prompt_hash constant text :=\s*'([a-f0-9]+)';\s*expected_schema_hash constant text :=\s*'([a-f0-9]+)';/gu,
+        ),
+        (definition) => definition.slice(1),
+      ),
+    ).toEqual([
+      [
+        "a4000000-0000-4000-8000-000000000013",
+        "ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8",
+        pinned[0][2],
+      ],
+      [
+        "a4000000-0000-4000-8000-000000000014",
+        "4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54",
+        pinned[1][2],
+      ],
+    ]);
+    expect(migration).toContain(
+      "where prompt_row.id = 'a4000000-0000-4000-8000-000000000011'::uuid",
+    );
+    expect(migration).toContain(
+      "where prompt_row.id = 'a4000000-0000-4000-8000-000000000012'::uuid",
+    );
+
+    // The A5-22 mapping replacements are the markers this migration patches.
+    const routeMigration = migrationText(routePromptFile);
+    for (const [marker, replacement] of [
+      [
+        "and prompt_row.version_number between 9 and 10",
+        "and prompt_row.version_number between 9 and 11",
+      ],
+      [
+        "and prompt_row.version_number between 5 and 6",
+        "and prompt_row.version_number between 5 and 7",
+      ],
+    ] as const) {
+      expect(routeMigration).toContain(`$new$${marker}$new$`);
+      expect(migration).toContain(`'${marker}'`);
+      expect(migration).toContain(`'${replacement}'`);
+    }
+    expect(migration.trimEnd()).toMatch(
+      /values \('20260912140200', '20260908022000', null\);\s*reset search_path;\s*reset role;\s*commit;$/u,
     );
   });
 });

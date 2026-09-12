@@ -48,6 +48,8 @@ export type SourcingSurfaceResultView = Readonly<{
   profile: SourcingRunResultProfile;
   providerRank: number | null;
   quadrant: SourcingResultsQuadrant;
+  /** How a ranked route ranked this result; null when no ranked route did. */
+  retrievalFit: "possible" | "strong" | "weak" | null;
   recentContact: SourcingRecentContactView | null;
   resultId: string;
   roleId: string;

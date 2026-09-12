@@ -536,18 +536,23 @@ describe("Strategy generation workflow", () => {
       const firstInput = vi.mocked(generator.generate).mock.calls[0]![0];
       const secondInput = vi.mocked(generator.generate).mock.calls[1]![0];
       expect(firstInput.poolEvidence).toBeUndefined();
+      // Regeneration receives the measured candidate's exact hard constraints
+      // and each route's kind, so it cannot silently drop either.
       expect(secondInput.poolEvidence).toEqual({
+        hardConstraints: [],
         iteration: 1,
         routes: [
           {
             band: "within_range",
             intent: "Core engineers",
+            kind: "filtered",
             routeId: "core_titles",
             totalCount: 900,
           },
           {
             band: "too_broad",
             intent: "Recent movers",
+            kind: "filtered",
             routeId: "mover_titles",
             totalCount: 80_000,
           },
@@ -638,6 +643,70 @@ describe("Strategy generation workflow", () => {
         "succeeded",
         "failed",
       ]);
+    });
+
+    function rankedRouteOutput(query: string) {
+      const output = routedStrategyGenerationOutput(
+        "Software Engineer",
+        "Platform Engineer",
+      );
+      return {
+        ...output,
+        content: {
+          ...output.content,
+          filters: {
+            ...output.content.filters,
+            routes: [
+              output.content.filters.routes[0]!,
+              {
+                childId: "mover_titles",
+                intent: "Most relevant engineers",
+                kind: "ranked",
+                query,
+                share: 40,
+              },
+            ],
+          },
+        },
+      };
+    }
+
+    it("accepts a ranked route whose query the Brains and filter literals ground", async () => {
+      const generator = generatorReturning(
+        rankedRouteOutput("Platform Engineer TypeScript developer tooling"),
+      );
+      const { fake, provider, result } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(generator.generate).toHaveBeenCalledOnce();
+      // The ranked route's pool is counted like any other route's.
+      expect(provider.requests).toHaveLength(2);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "accepted",
+      ]);
+    });
+
+    it("refuses a ranked query with a term no Brain or filter carries", async () => {
+      const generator = generatorReturning(
+        routedStrategyGenerationOutput("Software Engineer", "Broad Engineer"),
+        rankedRouteOutput("Platform Engineer quantum chemistry"),
+      );
+      const { fake, result } = await runRefinement(generator);
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(generator.generate).toHaveBeenCalledTimes(2);
+      expect(fake.candidates.map((candidate) => candidate.status)).toEqual([
+        "accepted",
+        "invalid",
+      ]);
+      expect(fake.records[1]).toMatchObject({
+        contentChecksum: null,
+        output: null,
+        status: "invalid",
+      });
+      expect(fake.completions[0]!.aiRunId).toBe(fake.candidates[0]!.aiRunId);
     });
 
     it("waits out shared Crust pacing before counting a candidate's routes", async () => {

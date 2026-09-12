@@ -233,6 +233,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     "scripts/local/strategy-generation-v10-canary.ts",
     new Set(["argv", "exitCode", "stdout"]),
   ],
+  [
+    "scripts/local/strategy-generation-v11-canary.ts",
+    new Set(["argv", "exitCode", "stdout"]),
+  ],
   ["scripts/local/verify-ai-prompt-lifecycle.ts", new Set(["exitCode"])],
   [
     "scripts/local/ai-config.ts",

@@ -83,6 +83,7 @@ function projectResult(
     profile: result.profile,
     providerRank: result.providerRank,
     quadrant: result.quadrant,
+    retrievalFit: result.retrievalFit,
     recentContact:
       contact === null
         ? null

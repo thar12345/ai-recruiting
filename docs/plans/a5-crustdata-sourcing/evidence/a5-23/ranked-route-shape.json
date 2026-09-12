@@ -1,0 +1,364 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T10:15:16.679Z",
+  "caseId": "ranked_route_shape",
+  "sourceSha": "640306dd23cbecba4e11fffe2356067e709386b8",
+  "requestChecksum": "467f10b82225e8b302fb8e51e8139825d02cb8561ddb65e21777d40e192fb7ce",
+  "apiVersion": "2025-11-01",
+  "outcome": "operator_review_required",
+  "reportedMilliCredits": 30,
+  "accountCreditsBefore": 318.02,
+  "accountCreditsAfter": 317.99,
+  "account": {
+    "readable": true,
+    "apiVersion": "2025-11-01",
+    "tokenLimitRpm": null,
+    "topLevelKeys": ["api_version", "endpoints", "token_limit_rpm"],
+    "endpoints": [
+      {
+        "path": "/batch/company/professional_network/search/live",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/batch/company/search",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/batch/job/professional_network/search/live",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/batch/job/search",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/batch/person/professional_network/search/live",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/batch/person/search",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/company/professional_network/search/live",
+        "status": "disabled",
+        "effectiveRateLimitRpm": 10,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/company/search",
+        "status": "enabled",
+        "effectiveRateLimitRpm": 30,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": ["query"],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/company/search/autocomplete",
+        "status": "enabled",
+        "effectiveRateLimitRpm": 300,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/job/professional_network/search/live",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/job/search",
+        "status": "enabled",
+        "effectiveRateLimitRpm": 30,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/person/professional_network/search/live",
+        "status": "disabled",
+        "effectiveRateLimitRpm": 10,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "premium_modes",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/person/search",
+        "status": "enabled",
+        "effectiveRateLimitRpm": 30,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "premium_fields",
+          "premium_filters",
+          "status"
+        ],
+        "rankedFieldsEnabled": ["fit"],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/person/search/autocomplete",
+        "status": "enabled",
+        "effectiveRateLimitRpm": 300,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/professional_network/search/autocomplete",
+        "status": "disabled",
+        "effectiveRateLimitRpm": 45,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/social_post/professional_network/search/live",
+        "status": "disabled",
+        "effectiveRateLimitRpm": 10,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "premium_fields",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/social_post/search",
+        "status": "disabled",
+        "effectiveRateLimitRpm": null,
+        "rowKeys": [
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": [],
+        "rankedFieldsDisabled": []
+      },
+      {
+        "path": "/web/search/live",
+        "status": "enabled",
+        "effectiveRateLimitRpm": 10,
+        "rowKeys": [
+          "base_credits",
+          "category",
+          "effective_rate_limit_rpm",
+          "fields",
+          "path",
+          "status"
+        ],
+        "rankedFieldsEnabled": ["query"],
+        "rankedFieldsDisabled": []
+      }
+    ]
+  },
+  "calls": [
+    {
+      "id": "ranked_hybrid_exact_fit_field",
+      "httpStatus": 400,
+      "creditsMilli": 0,
+      "totalCount": null,
+      "totalCountRelation": "absent",
+      "nextCursorPresent": false,
+      "envelopeKeys": ["error"],
+      "returnedRows": 0,
+      "fit": {},
+      "profileKeys": [],
+      "normalization": null,
+      "error": "{\"type\":\"invalid_request\",\"message\":\"Invalid fields: professional_network.profile_picture_permalink\",\"metadata\":[{\"available_fields\":[\"basic_profile\",\"basic_profile.current_title\",\"basic_profile.headline\",\"basic_profile.location\",\"basic_profile.location.city\",\"basic_profile.location.continent\",\"basi"
+    },
+    {
+      "id": "ranked_without_fit_field",
+      "httpStatus": 400,
+      "creditsMilli": 0,
+      "totalCount": null,
+      "totalCountRelation": "absent",
+      "nextCursorPresent": false,
+      "envelopeKeys": ["error"],
+      "returnedRows": 0,
+      "fit": {},
+      "profileKeys": [],
+      "normalization": null,
+      "error": "{\"type\":\"invalid_request\",\"message\":\"Invalid fields: professional_network.profile_picture_permalink\",\"metadata\":[{\"available_fields\":[\"basic_profile\",\"basic_profile.current_title\",\"basic_profile.headline\",\"basic_profile.location\",\"basic_profile.location.city\",\"basic_profile.location.continent\",\"basi"
+    },
+    {
+      "id": "ranked_with_exclusions",
+      "httpStatus": 400,
+      "creditsMilli": 0,
+      "totalCount": null,
+      "totalCountRelation": "absent",
+      "nextCursorPresent": false,
+      "envelopeKeys": ["error"],
+      "returnedRows": 0,
+      "fit": {},
+      "profileKeys": [],
+      "normalization": null,
+      "error": "{\"type\":\"invalid_request\",\"message\":\"Invalid fields: professional_network.profile_picture_permalink\",\"metadata\":[{\"available_fields\":[\"basic_profile\",\"basic_profile.current_title\",\"basic_profile.headline\",\"basic_profile.location\",\"basic_profile.location.city\",\"basic_profile.location.continent\",\"basi"
+    },
+    {
+      "id": "ranked_with_sorts",
+      "httpStatus": 400,
+      "creditsMilli": 0,
+      "totalCount": null,
+      "totalCountRelation": "absent",
+      "nextCursorPresent": false,
+      "envelopeKeys": ["error"],
+      "returnedRows": 0,
+      "fit": {},
+      "profileKeys": [],
+      "normalization": null,
+      "error": "{\"type\":\"invalid_request\",\"message\":\"sorts are not supported when using semantic search\",\"metadata\":[]}"
+    },
+    {
+      "id": "filter_only_total_count",
+      "httpStatus": 200,
+      "creditsMilli": 30,
+      "totalCount": 14070,
+      "totalCountRelation": "other",
+      "nextCursorPresent": true,
+      "envelopeKeys": [
+        "next_cursor",
+        "profiles",
+        "remarks",
+        "total_count",
+        "total_count_relation"
+      ],
+      "returnedRows": 1,
+      "fit": {
+        "absent": 1
+      },
+      "profileKeys": ["crustdata_person_id"],
+      "normalization": null,
+      "error": null
+    }
+  ]
+}

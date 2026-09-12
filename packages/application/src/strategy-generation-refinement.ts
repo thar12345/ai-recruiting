@@ -5,7 +5,10 @@ import {
   type StrategyPoolProbeAdmission,
   type StrategyPoolProbeOutcome,
 } from "@provena/contracts";
-import { normalizeStrategyContentV3 } from "@provena/domain";
+import {
+  normalizeStrategyContentV3,
+  type StrategyFiltersV3,
+} from "@provena/domain";
 
 import {
   compileStrategyCrustdataFilters,
@@ -278,6 +281,7 @@ function usageOf(
 
 type CompiledCandidateRoutes = Readonly<{
   compiled: CompiledStrategyCrustdataFilters;
+  hardConstraints: StrategyFiltersV3["hardConstraints"];
   routes: readonly CompiledStrategyCrustdataRoute[];
 }>;
 
@@ -303,7 +307,11 @@ async function compileCandidateRoutes(
     filters: content.value.filters,
   });
   if (!routes.ok || routes.value.length !== candidate.routeCount) return null;
-  return Object.freeze({ compiled: compiled.value, routes: routes.value });
+  return Object.freeze({
+    compiled: compiled.value,
+    hardConstraints: content.value.filters.hardConstraints,
+    routes: routes.value,
+  });
 }
 
 function bandOf(totalCount: number | null): StrategyCandidatePoolRoute["band"] {
@@ -362,6 +370,7 @@ export async function loadStrategyGenerationPoolEvidence(
     return null;
   }
   return Object.freeze({
+    hardConstraints: compiled.hardConstraints,
     iteration: command.iteration,
     routes: Object.freeze(
       compiled.routes.map((route, index) => {
@@ -369,6 +378,7 @@ export async function loadStrategyGenerationPoolEvidence(
         return Object.freeze({
           band: bandOf(totalCount),
           intent: route.intent,
+          kind: route.kind,
           routeId: route.childId,
           totalCount,
         });

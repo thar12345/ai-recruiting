@@ -537,6 +537,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "A5_COMPANY_EVENTS_FEED_ENABLED",
     "A5_COMPANY_EVENTS_FEED_URL",
     "A5_EMPLOYER_FACTS_ENABLED",
+    "A5_RANKED_ROUTE_ENABLED",
     "A5_SIGNAL_PROBE_ENABLED",
     "A5_SOURCING_SEARCH_ENABLED",
     "A5_STRATEGY_EXPANSION_AI_ENABLED",

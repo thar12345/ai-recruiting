@@ -427,6 +427,8 @@ export const sourcingRunResultsCandidateSchema = z
     profileSnapshotId: z.uuid(),
     providerRank: z.number().int().positive().max(500).nullable(),
     quadrant: candidateQuadrantSchema,
+    /** A ranked route's relevance tier: retrieval evidence, never profile evidence. */
+    retrievalFit: z.enum(["strong", "possible", "weak"]).nullable(),
     recentContact: sourcingSurfaceRecentContactSchema.nullable(),
     reviewDisposition: sourcingSurfaceReviewDispositionSchema,
     signals: candidateResultSignalsSchema.nullable(),

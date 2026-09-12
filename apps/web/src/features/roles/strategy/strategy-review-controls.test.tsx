@@ -538,6 +538,46 @@ describe("StrategyReviewControls", () => {
     );
   });
 
+  it("shows a ranked route's query and its relevance window instead of an order", () => {
+    const content = routedV3Content();
+    const [core, adjacent] = content.filters.routes!;
+    const current = filtersV3Workspace().currentVersion!;
+    renderReview(
+      workspace({
+        currentVersion: Object.freeze({
+          ...current,
+          content: Object.freeze({
+            ...content,
+            filters: Object.freeze({
+              ...content.filters,
+              routes: Object.freeze([
+                core!,
+                Object.freeze({
+                  childId: adjacent!.childId,
+                  intent: "Most relevant profiles",
+                  kind: "ranked" as const,
+                  query: "Staff Software Engineer distributed systems",
+                  share: 30,
+                }),
+              ]),
+            }),
+          }),
+        }),
+      }),
+    );
+
+    const items = within(
+      within(
+        screen.getByRole("region", { name: "Filters — who is in the pool" }),
+      ).getByRole("list"),
+    ).getAllByRole("listitem");
+    expect(items[1]).toHaveTextContent("Route 2 · Most relevant profiles");
+    expect(items[1]).toHaveTextContent(
+      "by relevance to “Staff Software Engineer distributed systems” · 30% of the batch, at most 100 people",
+    );
+    expect(items[1]).not.toHaveTextContent("first ·");
+  });
+
   it("explains that Filters V3 without routes runs as one whole-root route", () => {
     renderReview(filtersV3Workspace());
     expect(

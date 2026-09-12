@@ -32,6 +32,8 @@ export type CrustProfessionalSearchOptions = Readonly<{
   fetchApi: typeof fetch;
   now?: () => number;
   random?: () => number;
+  /** Exact-`1` `A5_RANKED_ROUTE_ENABLED` selects ranked Search; default off. */
+  rankedRoutesEnabled?: boolean;
 }>;
 
 const unknownMetadata: ProfessionalSearchMetadata = Object.freeze({
@@ -98,7 +100,10 @@ export function createCrustProfessionalSearch(
   options: CrustProfessionalSearchOptions,
 ): ProfessionalSearchPort {
   if (!options.apiKey?.trim()) return unavailableProfessionalSearch;
-  return createCrustBoundedSearch(options, parseCrustProfessionalSearchRequest);
+  const rankedRoutesEnabled = options.rankedRoutesEnabled === true;
+  return createCrustBoundedSearch(options, (input) =>
+    parseCrustProfessionalSearchRequest(input, { rankedRoutesEnabled }),
+  );
 }
 
 /** Package-internal transport shared by two independently closed request parsers. */
