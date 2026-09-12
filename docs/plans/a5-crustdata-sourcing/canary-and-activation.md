@@ -181,6 +181,25 @@ Each remaining item needs its own task approval:
 1. **String AI ranked-route acceptance.** Locally activate generation v11 and agent v7 through `pnpm local:ai:prompts -- activate a4000000-0000-4000-8000-000000000013 a4000000-0000-4000-8000-000000000014 --confirm-reviewed-local`, set `A5_RANKED_ROUTE_ENABLED=1` in the local workflows process only, regenerate the String AI Strategy, request one 100-row Run and record per-route returned counts and fit tiers in the plan's acceptance log.
 2. **Hosted activation.** Release `20260912140000` to `20260912140200` in order; the web runtime requires `20260912140100` and the worker `20260912140200`. Keep `A5_RANKED_ROUTE_ENABLED` unset until item 1 passes.
 
+## PRO-184 route pool refinement and preflight pacing
+
+PRO-184 fixes two Phase 2 defects. Pool refinement now counts every route of a candidate, and the persisted version records each route's pool as measured or unmeasured. The indexed-value preflight now waits out a cooldown inside one Member action. Migration `20260912166000` ships the route pool table and the admission progress fields. No prompt, gate or hosted setting changed.
+
+**Live Crust verification (2026-09-12, `node --conditions=react-server --import tsx scripts/providers/a5-strategy-pacing-canary.ts`).** Four bounded, journaled packets spent 0.18 reported credits: two runs of three back-to-back `limit: 1` route probes through the reviewed probe adapter. The free balance went from 314.18 before the first probe to 314.00 after the last. Seven autocomplete calls were free. Every request is in the shared spend log. Evidence holds counts, closed tokens and numeric rate headers only: [route probes](evidence/pro-184/route-probes.json), [region autocomplete](evidence/pro-184/region-autocomplete.json), [route probes recheck](evidence/pro-184/route-probes-recheck.json) and [region autocomplete recheck](evidence/pro-184/region-autocomplete-recheck.json).
+
+| Question                              | Account evidence                                                                                                                                                                                       | Change made                                                                                                                                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search pacing for back-to-back probes | Three probes sent with no gap all answered 200, with `x-ratelimit-limit` 30, `x-ratelimit-remaining` 29, 28 and 27, `x-ratelimit-reset` 60 or 59 and no `Retry-After`. Totals: 24,629, 6,147 and 1,808 | The probe adapter reports the reset as a cooldown only when the window is spent (remaining 0), unreported or refused (429). On the recheck the same probes reported no cooldown          |
+| Autocomplete pacing                   | Every answer carried `x-ratelimit-limit` 300, remaining 299 and reset 60, with no `Retry-After`. A call made inside that reported reset still answered 200 (remaining 298)                             | The same rule in the autocomplete adapter. Before it, the application waited out two 60 s resets and finished three region values in one action (122 s). After it, the action took 3.0 s |
+| What the wait budget must accommodate | Only a spent window or a 429 holds the shared permit, plus the reviewed 2 s Search and 1,334 ms autocomplete spacing                                                                                   | Refinement waits up to five backed-off waits and 130 s per route, and uses a reported cooldown as the next wait. Preflight waits up to 150 s per action                                  |
+
+The other Crust adapters still read `x-ratelimit-reset` as a cooldown on every response. That includes professional Search, which spaced the Phase 2 route Searches about two minutes apart, as well as Person Enrich, employer facts, the signal probe and contact enrichment. Those adapters belong to other lanes and are left unchanged. Moving them to the same rule needs its own ticket.
+
+Each remaining item needs its own task approval:
+
+1. **String AI regeneration check.** With `A4_STRATEGY_POOL_PROBE_ENABLED=1` in the local workflows process only, regenerate the String AI Strategy. Confirm that every route is counted, that a route above 50,000 triggers regeneration, and that the Filters block shows each route's pool. Then check the three region values in one action.
+2. **Hosted activation.** Release `20260912166000`. The web and worker runtimes both require it: the workspace read returns `generationRoutePools`, and completion records route pools.
+
 ## A5-19 employer facts and company events
 
 ### Live shape verification (2026-09-11, PRO-175)

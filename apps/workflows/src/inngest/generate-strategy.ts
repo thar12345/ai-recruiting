@@ -20,11 +20,12 @@ import { strategyGenerationRequestedEnvelopeSchema } from "@provena/contracts";
 import { crustAdmissionWaitSeconds } from "./crust-admission-wait";
 
 /**
- * Pool probes share the Search permit, and settling each probe holds that
- * permit for the provider's reported cooldown, so routes are counted one
- * cooldown apart. The wait budget grows with the route count: each route gets
+ * Pool probes share the Search permit with Runs, preflights and other probes:
+ * its reviewed spacing, and any cooldown a settled probe reported, can leave a
+ * route waiting. The wait budget grows with the route count: each route gets
  * the backoff of 5, 5, 15, 30 and 65 seconds, which outlasts a one-minute
- * cooldown, and the backoff restarts whenever a retry counts another route.
+ * cooldown, a reported cooldown sets the next wait, and the backoff restarts
+ * whenever a retry counts another route.
  */
 const strategyPoolProbeWaitsPerRoute = 5;
 const strategyPoolProbeWaitSecondsPerRoute = 130;
