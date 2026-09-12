@@ -630,11 +630,11 @@
       "disposition": "exported"
     },
     {
-      "name": "app.strategy_generation_route_pools",
+      "name": "app.strategy_generation_jobs",
       "disposition": "exported"
     },
     {
-      "name": "app.strategy_generation_jobs",
+      "name": "app.strategy_generation_route_pools",
       "disposition": "exported"
     },
     {
