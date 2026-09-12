@@ -284,12 +284,14 @@ export async function loadSourcingRunResultsPage(
       "page",
       "roleId",
       "runId",
+      "sort",
     ]) ||
     !validActor(command) ||
     !loadSourcingRunResultsPageRequestSchema.safeParse({
       page: command.page,
       roleId: command.roleId,
       runId: command.runId,
+      sort: command.sort,
     }).success
   ) {
     return Object.freeze({ outcome: "invalid_request" as const });

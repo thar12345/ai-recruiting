@@ -245,8 +245,14 @@ describe("synthetic scoring policy v2 corpus", () => {
   it("classifies the String AI criteria as four resolvable on Search and eleven prose", () => {
     expect(sourcingStringAiCriterionEvidenceFixture).toHaveLength(15);
     for (const criterion of sourcingStringAiCriterionEvidenceFixture) {
+      expect(
+        classifyStrategyCriterionEvidence(
+          criterion,
+          "strategy-criterion-evidence-v1",
+        ),
+      ).toEqual(criterion.expected);
       expect(classifyStrategyCriterionEvidence(criterion)).toEqual(
-        criterion.expected,
+        "expectedV2" in criterion ? criterion.expectedV2 : criterion.expected,
       );
     }
     const resolvable = sourcingStringAiCriterionEvidenceFixture.filter(

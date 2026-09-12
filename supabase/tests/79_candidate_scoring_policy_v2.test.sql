@@ -271,7 +271,7 @@ where policy_row.id='openai-gpt-5.6-terra-2026-09-11-v3';
 
 select is(private.sourcing_scoring_criterion_evidence_json(pg_temp.a517s_id(110)),
   '{
-    "classifierVersion":"strategy-criterion-evidence-v1",
+    "classifierVersion":"strategy-criterion-evidence-v2",
     "evidenceScope":"search",
     "criteria":[
       {"criterionId":"outbound_sales","evidenceKinds":["title"],

@@ -68,6 +68,14 @@ Remaining before and after activating the v3 pair:
 2. Activate through the reviewed prompt lifecycle: retire policy `openai-gpt-5.6-terra-2026-09-10-v2` and prompt `a5080000-0000-4000-8000-000000000002`, activate the v3 pair in the same transaction, and verify `private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v3',2,1,…)`. Search admission proof still covers only the V1 base projection.
 3. Run the plan's Phase 1 String AI acceptance only after A5-16 and A5-17 are both merged, sequentially and with its own authorization: regenerate the Strategy, re-request a 100-row Run and record the Run ID, Tier 1/2 count and median coverage in the plan's acceptance log. Expected: Tier 1/2 above zero, median coverage of at least 0.35, founders penalised and location resolved.
 
+## A5-18 classifier v2 (resolves A5-17 follow-up 1)
+
+Migration `20260911170000` answers item 1 above without filing the clause as prose, which would have made every such location criterion unresolvable. Classifier `strategy-criterion-evidence-v2` files a relocation or remote clause as a separate `relocation` evidence kind beside `location`, so the NYC criterion pins `["location","relocation"]` and stays resolvable on Search. A positive relocation criterion is matched when the location is inside the boundary and otherwise `unknown`, never `missed`; code and `private.sourcing_candidate_evaluation_v2_validation` refuse a `missed` finding. New Runs pin v2; earlier Runs keep v1.
+
+Scorer prompt `a5080000-0000-4000-8000-000000000004` (template `1acb6335e7f703f0a8bcb057b6765b79651aaa04265f719ad62fae8d7e242658`, v3 plus the relocation amendment, unchanged schema `182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7`) and cost policy `openai-gpt-5.6-terra-2026-09-11-v4` are seeded inactive. Activate the v4 pair instead of the v3 pair for Runs requested after this migration: under the v3 prompt the model can still return `missed` for an out-of-boundary relocation criterion, which settles as `invalid_evidence`.
+
+The `--case scorer_v4_nyc_engineer` and `--case scorer_v4_remote_engineer` scoring canaries rebuild prompt v4 from the migration and score the synthetic New York engineer (expected `matched` from location) and the same engineer at a synthetic Austin location (expected `unknown`). Preview checksums: `2c657ccb48d4868e46d87c4909863638cecd9816cface7eccbe37c68eeb4935d` and `d5ddd6fbf2a6e783dd24d831556549658ddda88831d76dfeeb868d1245d1ea9d`. **Executed 2026-09-12 (user-approved OpenAI verification)** from clean commit `77b1d8422f9ff55e397bdb82371e1ef87f5db5f7`: both cases passed policy v2 with structured fields cited and prose criteria `unknown`. The New York engineer's relocation criterion was `matched` from location (score 100.0000, Tier 1, coverage 0.6364); the Austin engineer's was `unknown` rather than `missed` (score 57.1429, Tier 2, coverage 0.3636). Usage was 3,721/712 and 3,717/768 input/output tokens (16 and 17 milli-USD, within the 176 milli-USD bound). Redacted reports: [scoring-v4-nyc-engineer.json](evidence/a5-18/scoring-v4-nyc-engineer.json) and [scoring-v4-remote-engineer.json](evidence/a5-18/scoring-v4-remote-engineer.json). No prompt or policy was activated.
+
 ## A5-16 retrieval boundary follow-ups (require approval)
 
 A5-16 (PRO-166) ships source and local synthetic evidence only: migrations `20260911120000` (inactive generation prompt v8 `a4000000-0000-4000-8000-00000000000d`, template `5f4c7dd800529921a01b2558709985cbd99578305923294d9c9dfa9c56cddfab`; inactive agent prompt v4 `a4000000-0000-4000-8000-00000000000e`, template `c0bf56949b7b675a893b39da16efbb231df12987a946c02f5eb18039b687bd66`; both keep the reviewed Filters V2 schema hashes) and `20260911120100` (recency-first sort validator, `app.strategy_pool_probes`, probe admission/settlement and the location-coverage read). No provider request, prompt activation, gate change or String AI regeneration occurred. Each item below needs its own task approval under this packet's rules:
@@ -188,6 +196,83 @@ Search proof no longer admits a company call.
    its content type, size under 2 MiB and header names, then set
    `A5_COMPANY_EVENTS_FEED_ENABLED` and `A5_COMPANY_EVENTS_FEED_URL` together.
    No feed has been called.
+
+## A5-18 signal probe follow-ups
+
+Migration `20260911171000` and `createCrustSignalProbe` add the open-to-work and
+recently-changed-jobs retrieval probes behind workflows-only
+`A5_SIGNAL_PROBE_ENABLED=1` plus the Crust key; the gate is off everywhere. A
+probe is one Search with `crustdata_person_id in [...]` (at most 100 accepted
+identities) beside `recently_changed_jobs = true` or
+`professional_network.open_to_cards in ["CAREER_INTEREST"]`,
+`fields: ["crustdata_person_id"]`, reserved at 30 milli-credits per identity.
+A5-20's canary proved both flag conditions are accepted as filters; it did not
+prove them beside an identity `in` list.
+
+The bounded `signal_probe_in_filter` canary seeds at most five identities from
+a five-row current-title Search (V1 projection, identities kept in memory
+only), then runs one production-adapter probe per flag with those identities.
+It reports only closed outcomes, counts, whether every returned identity was
+requested, response field names and billed milli-credits against 30 per
+match; maximum 450 milli-credits with a 200-credit balance reserve. Preview:
+
+```sh
+node --conditions=react-server --import tsx scripts/providers/a5-signal-probe-canary.ts --preview
+```
+
+Preview request checksum:
+`e084aa6ab6748c0368848b88ac0ea29dfce12e71e8c48545061876718f4a044b`. Execution
+needs a clean committed source SHA and
+`--execute --source-sha <sha> --request-checksum <checksum> --live-verification-authorized`.
+
+**Executed 2026-09-12 (user-approved, bounded; 0.45 Crustdata credits, balance
+327.10 before the first paid call and 326.65 after the last).**
+
+- `signal_probe_in_filter` (commit `77b1d8422f9ff55e397bdb82371e1ef87f5db5f7`):
+  the five-row seed returned four identities (one quarantined row) for 150
+  milli-credits; both probes with `crustdata_person_id in [4 ids]` beside each
+  flag were accepted, matched none and billed zero. Report:
+  [signal-probe-in-filter.json](evidence/a5-18/signal-probe-in-filter.json).
+- `signal_probe_matching` (commit `4989193acf6042aa90b86a4b6a32c79b72baa414`,
+  checksum `df43e98704f9f0b9f0dfe42e2b57349c6ed7c31a3100d30566fb524c1deeccfd`)
+  seeds five identities that already satisfy `recently_changed_jobs` through a
+  fixed raw body. The recently-changed probe returned all five, each profile
+  carried only `crustdata_person_id`, and billing was exactly 150 milli-credits
+  (30 per match); the open-to-work probe matched none and billed zero. Report:
+  [signal-probe-matching.json](evidence/a5-18/signal-probe-matching.json).
+
+Before `A5_SIGNAL_PROBE_ENABLED` is set anywhere:
+
+1. Done: both flag conditions are accepted beside an identity `in` list of up
+   to five, return identity-only profiles and bill 30 milli-credits per match
+   with zero for no match.
+2. Prove the `in` operator with a realistic chunk (up to 100 identities)
+   without exceeding the ticket budget; the checked chunk size of 100 is
+   unproven beyond five identities.
+3. Confirm the probe does not share hidden per-request minimum charges with a
+   zero-match response.
+
+## A5-18 receptivity signals follow-ups
+
+Migration `20260911172000` seeds signal policy `candidate-signals-2026-09-11-v1`
+(checksum `1d4ead807284324b2383855d8f97b0934cdfd0535e9c69c9dd5f0461d2b4025b`)
+active, because signals are deterministic and call no provider; there is no
+signal gate. Signals read employer facts only when `A5_EMPLOYER_FACTS_ENABLED`
+selected them for the Run and read retrieval flags only when
+`A5_SIGNAL_PROBE_ENABLED` did; otherwise those flags stay `unknown` and coverage
+falls accordingly. Evaluations are immutable per result and policy, so a Run
+executed before a gate is enabled keeps its signals; changing weights,
+thresholds or inputs needs a reviewed successor policy row.
+
+1. Run the plan's Phase 2 String AI acceptance only after this ticket merges,
+   sequentially and with its own authorization. Activate the scorer v4 pair
+   (not v3) before requesting the Run, because new Runs pin classifier v2.
+   Expect every eligible result to carry signals and a quadrant, chips and the
+   Run summary to render, the Quadrant sort to place strong-fit likely movers
+   first, and between-jobs or recently-left results to be detected from dates.
+   Record the Run ID in the plan's acceptance log.
+2. Enable employer facts and the signal probe only after their own canaries
+   above pass; a Run executed with either gate off never gains those signals.
 
 ## Activation order and rollback
 

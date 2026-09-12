@@ -170,6 +170,47 @@ describe("Sourcing evaluation repository", () => {
     });
   });
 
+  it("maps a classifier v2 pin carrying the relocation kind", async () => {
+    const execute = executor(
+      readyInput({
+        criterionEvidence: {
+          classifierVersion: "strategy-criterion-evidence-v2",
+          criteria: [
+            {
+              criterionId: "outbound_sales",
+              evidenceKinds: ["location", "relocation"],
+              resolvableOnSearch: true,
+              resolvableOnThisScope: true,
+            },
+          ],
+          evidenceScope: "search",
+        },
+        policy: policyV2,
+      }),
+    );
+    await expect(
+      createSourcingEvaluationRepository(execute).loadSourcingEvaluationInput({
+        correlationId: ids.correlation,
+        expectedDeliveryOrdinal: 0,
+        expectedGeneration: 1,
+        workItemId: ids.work,
+      }),
+    ).resolves.toMatchObject({
+      input: {
+        criterionEvidence: {
+          classifierVersion: "strategy-criterion-evidence-v2",
+          criteria: [
+            {
+              criterionId: "outbound_sales",
+              evidenceKinds: ["location", "relocation"],
+            },
+          ],
+        },
+      },
+      outcome: "ready",
+    });
+  });
+
   it.each([
     { criterionEvidence: null, policy: policyV2 },
     {

@@ -166,6 +166,8 @@ const evidenceKinds = [
   "seniority",
   "tenure",
   "title",
+  // Classifier v2 appends relocation after title, preserving v1 order.
+  "relocation",
 ] as const;
 
 function criterionEvidence(

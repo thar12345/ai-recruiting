@@ -1782,6 +1782,34 @@ export {
   type SourcingRunEmployerFactsReadStore,
 } from "./employer-facts.ts";
 export {
+  computeCandidateSignalsChunk,
+  parseLoadCandidateSignalInputsResult,
+  parseSettleCandidateSignalEvaluationsResult,
+  type CandidateSignalsStore,
+  type ComputeCandidateSignalsChunkCommand,
+  type ComputeCandidateSignalsChunkResult,
+  type LoadCandidateSignalInputsCommand,
+} from "./sourcing-candidate-signals.ts";
+export {
+  executeSourcingSignalProbeCall,
+  parseAdmitSourcingSignalProbeCallResult,
+  parseRegisterSourcingSignalProbesResult,
+  parseSettleSourcingSignalProbeCallResult,
+  registerSourcingSignalProbes,
+  unavailableSourcingSignalProbe,
+  type ExecuteSourcingSignalProbeCallResult,
+  type RegisterSourcingSignalProbesCommandResult,
+  type SourcingSignalProbeCallContext,
+  type SourcingSignalProbeCommand,
+  type SourcingSignalProbeErrorCode,
+  type SourcingSignalProbeMetadata,
+  type SourcingSignalProbeOutcome,
+  type SourcingSignalProbePort,
+  type SourcingSignalProbeReceipt,
+  type SourcingSignalProbeSettlement,
+  type SourcingSignalProbeStore,
+} from "./sourcing-signal-probe.ts";
+export {
   importCompanyEventsCsv,
   ingestCompanyEventsFeed,
   loadCompanyEvents,

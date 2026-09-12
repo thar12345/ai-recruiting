@@ -202,11 +202,12 @@ function policyV2Input(
     resolvableOnSearch: boolean;
     resolvableOnThisScope: boolean;
   }>,
+  classifierVersion = "strategy-criterion-evidence-v1",
 ): ExactSourcingEvaluationWorkInput {
   return {
     ...loadedInput,
     criterionEvidence: {
-      classifierVersion: "strategy-criterion-evidence-v1",
+      classifierVersion,
       criteria: [{ criterionId: "outbound_sales", ...pinned }],
       evidenceScope,
     },
@@ -294,6 +295,33 @@ describe("executeSourcingEvaluation under scoring policy v2", () => {
     await expect(f.run()).resolves.toEqual({ outcome: "invalid_input" });
     expect(f.claim).not.toHaveBeenCalled();
     expect(f.score).not.toHaveBeenCalled();
+  });
+
+  it("recomputes the exact pinned classifier version and refuses an unknown one", async () => {
+    const prose = {
+      evidenceKinds: ["prose"],
+      resolvableOnSearch: false,
+      resolvableOnThisScope: true,
+    } as const;
+    const pinnedV2 = fixture();
+    pinnedV2.load.mockResolvedValue({
+      input: policyV2Input("import", prose, "strategy-criterion-evidence-v2"),
+      outcome: "ready",
+    });
+    await expect(pinnedV2.run()).resolves.toEqual({
+      evaluationId: ids.evaluation,
+      outcome: "accepted",
+    });
+
+    const unknownVersion = fixture();
+    unknownVersion.load.mockResolvedValue({
+      input: policyV2Input("import", prose, "strategy-criterion-evidence-v3"),
+      outcome: "ready",
+    });
+    await expect(unknownVersion.run()).resolves.toEqual({
+      outcome: "invalid_input",
+    });
+    expect(unknownVersion.claim).not.toHaveBeenCalled();
   });
 
   it("refuses a v2 policy without pinned criterion evidence", async () => {

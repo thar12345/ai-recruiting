@@ -9,8 +9,10 @@ import type {
 import {
   a5ScoringCanaryPlan,
   a5ScoringV3CanaryPlan,
+  a5ScoringV4CanaryPlan,
   executeA5ScoringCanary,
   executeA5ScoringV3Canary,
+  executeA5ScoringV4Canary,
 } from "./a5-scoring-canary-core.ts";
 
 const migrationText = (name: string) =>
@@ -200,6 +202,110 @@ test("a resolved prose criterion fails policy v2 and blocks acceptance", async (
   assert.equal(
     "unresolvableUnknown" in report && report.unresolvableUnknown,
     false,
+  );
+});
+
+const promptV4Migration = migrationText(
+  "20260911170000_candidate_evidence_classifier_v2.sql",
+);
+const v4RemotePlan = a5ScoringV4CanaryPlan(
+  "scorer_v4_remote_engineer",
+  promptV2Migration,
+  promptV3Migration,
+  promptV4Migration,
+);
+
+test("rebuilds inactive prompt v4 and pins classifier v2 relocation kinds", () => {
+  assert.equal(
+    v4RemotePlan.promptTemplateChecksum,
+    "1acb6335e7f703f0a8bcb057b6765b79651aaa04265f719ad62fae8d7e242658",
+  );
+  assert.equal(
+    v4RemotePlan.request.prompt.id,
+    "a5080000-0000-4000-8000-000000000004",
+  );
+  assert.equal(v4RemotePlan.costPolicyId, "openai-gpt-5.6-terra-2026-09-11-v4");
+  assert.deepEqual(v4RemotePlan.input.criteria[0]?.evidenceKinds, [
+    "location",
+    "relocation",
+  ]);
+  // The executed v3 plans stay pinned to classifier v1.
+  assert.deepEqual(v3Plan.input.criteria[0]?.evidenceKinds, ["location"]);
+  assert.match(
+    v4RemotePlan.request.inputCanonicalJson,
+    /Austin, Texas, United States/u,
+  );
+  assert.throws(
+    () =>
+      a5ScoringV4CanaryPlan(
+        "scorer_v4_nyc_engineer",
+        promptV2Migration,
+        promptV3Migration,
+        promptV4Migration.replace(
+          "MUST be unknown, never missed",
+          "MUST be unknown, rarely missed",
+        ),
+      ),
+    /prompt unavailable/u,
+  );
+});
+
+function v4RemoteOutput(relocation: "missed" | "unknown") {
+  const field = (fieldId: string) => {
+    const item = v4RemotePlan.input.professionalEvidence.find(
+      (entry) => entry.fieldId === fieldId,
+    );
+    if (item === undefined) throw new Error(`Missing ${fieldId}`);
+    return { fieldId, valueJson: item.valueJson };
+  };
+  const base = v3Output("unknown");
+  const summary = { fieldId: "basic_profile.profile_summary", valueJson: null };
+  return {
+    ...base,
+    assessments: base.assessments.map((assessment) =>
+      assessment.criterionId === "nyc_area_or_relocation_fit"
+        ? {
+            ...assessment,
+            outcome: relocation,
+            fulfillment: 0,
+            evidence: [
+              relocation === "missed"
+                ? field("basic_profile.location_city")
+                : summary,
+            ],
+          }
+        : assessment,
+    ),
+  };
+}
+
+test("prompt v4 keeps an out-of-boundary relocation criterion unknown", async () => {
+  const command = {
+    sourceSha: "a".repeat(40),
+    expectedSourceSha: "a".repeat(40),
+    authorizedRequestChecksum: v4RemotePlan.requestChecksum,
+  };
+  const accepted = await executeA5ScoringV4Canary(
+    v4RemotePlan,
+    command,
+    v3Harness(v4RemoteOutput("unknown")),
+  );
+  assert.equal(accepted.outcome, "operator_quality_review_required");
+  assert.equal(
+    "relocationCriterionOutcome" in accepted &&
+      accepted.relocationCriterionOutcome,
+    "unknown",
+  );
+  assert.doesNotMatch(JSON.stringify(accepted), /Austin|PRIVATE_/u);
+  const refused = await executeA5ScoringV4Canary(
+    v4RemotePlan,
+    command,
+    v3Harness(v4RemoteOutput("missed")),
+  );
+  assert.equal(refused.outcome, "acceptance_blocked");
+  assert.equal(
+    "validationErrorCode" in refused && refused.validationErrorCode,
+    "sourcing_scoring_unresolvable_criterion_resolved",
   );
 });
 

@@ -2207,6 +2207,70 @@ validated insert; `private.load_company_events` reads the latest fifty or
 fewer. Receptivity signals (A5-18) read these tables; this revision computes no
 signal.
 
+### Receptivity signals (A5-18)
+
+Revision `20260911172000` adds two default-deny tables.
+`app.candidate_signal_policies` is migration-recreated for backup, like the
+other seeded policy tables, and holds immutable, checksummed signal policies:
+the content (`baselineScore`, `scoreMinimum`/`scoreMaximum`, eighteen integer
+`weights`, integer `thresholds` and the `quadrant` floor) is validated by a
+closed check, `policy_checksum` must equal the SHA-256 of its canonical JSON
+(the same value as `candidateSignalPolicyV1.checksum` in `packages/domain`), a
+partial unique index admits one active row, and a trigger allows only one-way
+activation and retirement. `candidate-signals-2026-09-11-v1` is seeded active.
+
+`app.candidate_signal_evaluations` stores one immutable evaluation per
+`(sourcing_run_result_id, signal_policy_id)`: the Run, Person and snapshot it
+describes, the policy checksum, the Run's as-of date, `signals_json`
+(`schemaVersion`, eighteen closed `met`/`not_met`/`unknown` flags and two
+tenure month spans), `receptivity_score` (0–100), `signal_coverage_bp` (checked
+against the flags) and `inputs_json` (whether employer facts, company events
+and retrieval flags were loaded, incomplete, unavailable or not requested). It
+holds no person data. Worker-only `private.load_candidate_signal_inputs(run,
+generation, after_result, maximum_rows ≤ 50, include_employer_facts,
+correlation)` returns eligible, currently unsuppressed results without an
+evaluation under the active policy, each with a professional employment
+projection (no names, identifiers, photos, URLs, descriptions or education), the
+persisted employer facts for its provider companies, attributed layoff events
+matched by provider company or normalized name within 400 days, and the settled
+`app.sourcing_signal_probes` flags. Worker-only
+`private.settle_candidate_signal_evaluations(jsonb)` refuses a chunk whose shape,
+coverage, score (recomputed from the exact active policy) or result ownership
+disagrees, skips a Person suppressed since the read, and inserts idempotently.
+
+`private.load_sourcing_run_results_page(member, auth_user, role, run, page,
+sort)` replaces the five-argument read. `sort` is `fit` (the A5-10 order),
+`receptivity` or `quadrant`; each candidate row adds `signals` (the latest
+policy's evaluation or null) and `quadrant`, evaluations add
+`needsEnrichedEvidence`, and the page adds a whole-Run `summary` (selected
+receipt `provider_total_count`, candidate/evaluated/signal counts, lower-median
+evidence and signal coverage, needs-enriched count and quadrant counts).
+
+### A5-18 signal probe
+
+Revision `20260911171000` adds `app.sourcing_signal_probes`, one row per Crust
+Run generation, flag (`open_to_work` or `recently_changed_jobs`) and chunk
+ordinal (0–4). Each row freezes an ascending, unique list of 1–100 provider
+person identities and records `pending`, `calling`, `loaded`, `failed`,
+`unknown` or `skipped_budget`; a `loaded` row keeps the ascending subset of
+identities the flag matched, and no other state keeps one. A consumer reads a
+result's flag as unknown unless a `loaded` row of the Run's current generation
+contains its identity. The table is default-deny and backup-exported.
+
+Paid probes reuse `app.sourcing_provider_attempts` with work kind
+`signal_probe`, the `search` endpoint, attempt numbers 1–64 and `work_id` set to
+the Run; `sourcing_run_id` stays null so Run Search accounting, replacement and
+reconciliation never see a probe. The owner check pins cardinality 1–100 and 30
+milli-credits per identity. `app.sourcing_run_jobs.signal_probe_maximum_milli_credits`
+pins the Run ceiling (30,000). Worker-only
+`private.register_sourcing_signal_probes`,
+`private.admit_sourcing_signal_probe_call` and
+`private.settle_sourcing_signal_probe_call` own the lifecycle: registration is
+replay-safe and reads eligible, currently unsuppressed results; admission
+shares the `search` permit, token gate, account proof and billing stops with
+Search; settlement validates the closed result, keeps only requested identities
+and releases the permit.
+
 ### Sourcing preparation cost policy (A5-14)
 
 Revision `20260909170000` preserves the runtime floor `20260907221500` and the

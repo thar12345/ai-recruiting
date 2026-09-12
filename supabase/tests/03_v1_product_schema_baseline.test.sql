@@ -25,6 +25,8 @@ values
   ('candidate_import_lookup_receipts'),
   ('candidate_import_profile_references'),
   ('candidate_import_row_revisions'),
+  ('candidate_signal_evaluations'),
+  ('candidate_signal_policies'),
   ('candidate_state_events'),
   ('companies'),
   ('company_brain_items'),
@@ -144,6 +146,7 @@ values
   ('sourcing_search_receipts'),
   ('sourcing_search_replacement_authorizations'),
   ('sourcing_search_settlements'),
+  ('sourcing_signal_probes'),
   ('strategies'),
   ('strategy_agent_turns'),
   ('strategy_ai_submission_buckets'),
@@ -1658,6 +1661,7 @@ values
   ('campaign_steps'),
   ('campaign_versions'),
   ('candidate_evaluations'),
+  ('candidate_signal_evaluations'),
   ('candidate_state_events'),
   ('company_brain_items'),
   ('company_brain_sources'),
@@ -1835,7 +1839,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 43 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 44 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

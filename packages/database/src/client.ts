@@ -8,8 +8,10 @@ import type {
   CompanyEventsCommandStore,
   CompanyEventsIngestStore,
   CompanyEventsReadStore,
+  CandidateSignalsStore,
   EmployerFactsStore,
   SourcingRunEmployerFactsReadStore,
+  SourcingSignalProbeStore,
   ContactInvalidationStore,
   CrustCapabilityDiscoveryProbePort,
   CrustCapabilityReadPort,
@@ -144,6 +146,8 @@ import {
   createEmployerFactsRepository,
   createSourcingRunEmployerFactsReadRepository,
 } from "./employer-facts-repository.ts";
+import { createCandidateSignalsRepository } from "./candidate-signals-repository.ts";
+import { createSourcingSignalProbeRepository } from "./sourcing-signal-probe-repository.ts";
 import { createCrustCapabilityRepository } from "./crust-capability-repository.ts";
 import { createEnrichmentRecoveryRepository } from "./enrichment-recovery-repository.ts";
 import { createContactInvalidationRepository } from "./contact-invalidation-repository.ts";
@@ -418,9 +422,11 @@ export interface Database
     StrategyRecoveryStore,
     EmployerFactsStore,
     SourcingRunEmployerFactsReadStore,
+    CandidateSignalsStore,
     CompanyEventsCommandStore,
     CompanyEventsReadStore,
-    CompanyEventsIngestStore {
+    CompanyEventsIngestStore,
+    SourcingSignalProbeStore {
   readonly checkSchemaCompatibility: () => Promise<SchemaCompatibility>;
   readonly close: () => Promise<void>;
 }
@@ -787,6 +793,12 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const employerFacts = createEmployerFactsRepository(executeMemberAccessQuery);
+  const candidateSignals = createCandidateSignalsRepository(
+    executeMemberAccessQuery,
+  );
+  const sourcingSignalProbes = createSourcingSignalProbeRepository(
+    executeMemberAccessQuery,
+  );
   const employerFactsSummary = createSourcingRunEmployerFactsReadRepository(
     executeMemberAccessQuery,
   );
@@ -2816,6 +2828,51 @@ export function createDatabase(
     loadStrategyLocationRuleCoverage: async (input) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return strategyRetrievalBoundary.loadStrategyLocationRuleCoverage(input);
+    },
+    registerSourcingSignalProbes: async (
+      ...arguments_: Parameters<
+        SourcingSignalProbeStore["registerSourcingSignalProbes"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingSignalProbes.registerSourcingSignalProbes(...arguments_);
+    },
+    admitSourcingSignalProbeCall: async (
+      ...arguments_: Parameters<
+        SourcingSignalProbeStore["admitSourcingSignalProbeCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingSignalProbes.admitSourcingSignalProbeCall(...arguments_);
+    },
+    settleSourcingSignalProbeCall: async (
+      ...arguments_: Parameters<
+        SourcingSignalProbeStore["settleSourcingSignalProbeCall"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return sourcingSignalProbes.settleSourcingSignalProbeCall(...arguments_);
+    },
+    loadCandidateSignalInputs: async (
+      ...arguments_: Parameters<
+        CandidateSignalsStore["loadCandidateSignalInputs"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateSignals.loadCandidateSignalInputs(...arguments_);
+    },
+    settleCandidateSignalEvaluations: async (
+      ...arguments_: Parameters<
+        CandidateSignalsStore["settleCandidateSignalEvaluations"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return candidateSignals.settleCandidateSignalEvaluations(...arguments_);
     },
     registerEmployerFactRequests: async (
       ...arguments_: Parameters<
