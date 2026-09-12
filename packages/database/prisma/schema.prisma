@@ -2916,8 +2916,8 @@ model sourcing_run_jobs {
   authorized_scoring_ceiling_milli_usd   BigInt
   reserved_scoring_ceiling_milli_usd     BigInt                 @default(0)
   employer_facts_maximum_milli_credits   BigInt                 @default(36000)
-  company_cohort_maximum_milli_credits   BigInt                 @default(0)
   signal_probe_maximum_milli_credits     BigInt                 @default(30000)
+  company_cohort_maximum_milli_credits   BigInt                 @default(0)
   company_brains                         company_brains         @relation(fields: [company_brain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_fkey")
   company_brain_versions                 company_brain_versions @relation(fields: [company_brain_version_id, company_brain_id], references: [id, company_brain_id], onUpdate: NoAction, map: "sourcing_run_jobs_company_brain_version_fkey")
   job_runs                               job_runs               @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "sourcing_run_jobs_job_fkey")
