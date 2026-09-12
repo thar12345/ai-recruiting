@@ -231,12 +231,23 @@ describe("Sourcing Search repository", () => {
     };
     await expect(
       createSourcingSearchRepository(
-        executor({ outcome: "ready", routeCount: 3 }),
+        executor({ cohortRouteOrdinals: [2], outcome: "ready", routeCount: 3 }),
       ).loadSourcingRunRoutePlan(command),
-    ).resolves.toEqual({ outcome: "ready", routeCount: 3 });
+    ).resolves.toEqual({
+      cohortRouteOrdinals: [2],
+      outcome: "ready",
+      routeCount: 3,
+    });
+    for (const cohortRouteOrdinals of [[3], [1, 1], [2, 1], undefined]) {
+      await expect(
+        createSourcingSearchRepository(
+          executor({ cohortRouteOrdinals, outcome: "ready", routeCount: 3 }),
+        ).loadSourcingRunRoutePlan(command),
+      ).rejects.toThrow("Invalid Sourcing Run route plan");
+    }
     await expect(
       createSourcingSearchRepository(
-        executor({ outcome: "ready", routeCount: 5 }),
+        executor({ cohortRouteOrdinals: [], outcome: "ready", routeCount: 5 }),
       ).loadSourcingRunRoutePlan(command),
     ).rejects.toThrow("Invalid Sourcing Run route plan");
     await expect(

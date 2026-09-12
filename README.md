@@ -752,6 +752,26 @@ admission requires the probe-recorded company-endpoint proof
 growth unit and the target account's recorded proof remain activation checks,
 and no feed has been called.
 
+A5-24 adds company-first routes. A Filters V3 route of kind `company_cohort`
+carries a provider-neutral company query (names, domains or industries from the
+Company Brain plus headcount, growth, acquisition and fundraise bounds, at most
+fifty companies) and retrieves people currently at, or recently departed from,
+that cohort. The Run freezes the compiled Company Search and pins
+`batch × 30 + Σ companyLimit × 30` milli-credits; `execute-sourcing-run-v1`
+resolves the cohort in `resolve-company-cohort-r{n}` through one fenced
+Company Search on the shared `company` permit and company admission proof,
+freezes `app.sourcing_run_route_cohorts`, and only then lets that route's
+person Search target the cohort's company identities. An empty or refused
+cohort fails the route instead of searching without it. The route stays
+refused without a provider call unless `A5_COMPANY_COHORT_ROUTE_ENABLED=1` and
+the Crust key select the adapter. Inactive generation prompt v12 and agent
+prompt v8, chained from v11 and v7 as their own activation set, propose at most
+one such route and only from companies a Company Brain item names; a synthetic
+OpenAI canary passed v12 three consecutive times. The
+Run panel shows each cohort's outcome and company names without provider
+identifiers. A bounded account canary verified the Company Search and person
+company-id filter shapes on 2026-09-12.
+
 A5-18 adds deterministic receptivity signals. After scoring fan-out,
 reconciliation and any gated employer facts and retrieval probe settle,
 `execute-sourcing-run-v1` computes each eligible, currently unsuppressed

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   assessStrategyExecutionReadiness,
@@ -14,7 +15,9 @@ import {
   prepareSourcingRunRequest,
   projectCrustCapabilityDiscoveryObservation,
   reconcileSourcingRun,
+  resolveCompanyCohort,
   retrySourcingRunMissing,
+  type CompanyCohortSearchPort,
   type PreparedSourcingRunIntent,
 } from "@provena/application";
 import { FakeCrustCapabilityDiscovery } from "@provena/testkit/crust-capability-discovery-fake";
@@ -28,6 +31,7 @@ import { createStrategyIndexedPreflightRepository } from "../../packages/databas
 import { createSourcingBatchRepository } from "../../packages/database/src/sourcing-batch-repository.js";
 import { createSourcingRunRoutesRepository } from "../../packages/database/src/sourcing-run-routes-repository.js";
 import { createSourcingSearchRepository } from "../../packages/database/src/sourcing-search-repository.js";
+import { createCompanyCohortRepository } from "../../packages/database/src/company-cohort-repository.js";
 import { createStrategyPoolProbeRepository } from "../../packages/database/src/strategy-pool-probe-repository.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
@@ -113,7 +117,34 @@ const routedFilters = Object.freeze({
   ]),
   schemaVersion: 3,
 });
-type FixtureFilters = typeof filters | typeof routedFilters;
+/** The routed Strategy whose second route resolves a company cohort first. */
+const cohortFilters = Object.freeze({
+  ...routedFilters,
+  routes: Object.freeze([
+    routedFilters.routes[0],
+    Object.freeze({
+      childId: "recent_mover",
+      companyQuery: Object.freeze({
+        acquisitionStatus: null,
+        companyDomains: Object.freeze(["synthetic-competitor.example"]),
+        companyLimit: 2,
+        companyNames: Object.freeze([]),
+        headcountGrowth: null,
+        headcountTotal: null,
+        industries: Object.freeze([]),
+        lastFundraiseBeforeMonths: null,
+      }),
+      employment: "recently_left",
+      intent: "Recently left a competitor",
+      kind: "company_cohort",
+      leftWithinMonths: 12,
+      share: 40,
+      sort: "role_started",
+    }),
+  ]),
+});
+type FixtureFilters =
+  typeof filters | typeof routedFilters | typeof cohortFilters;
 
 function filterLeafIds(node: unknown): string[] {
   if (typeof node !== "object" || node === null) return [];
@@ -974,6 +1005,25 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
       [fixtureIds.roleId],
     );
     await owner.query(
+      `delete from app.sourcing_run_route_cohorts
+       where sourcing_run_id in(
+         select id from app.sourcing_runs where role_id=$1::uuid
+       )`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
+      `delete from app.idempotency_records
+       where scope='provider_effect:crust'
+         and idempotency_key in(
+           select 'v1|company_cohort|'||attempt_row.id::text
+           from app.sourcing_provider_attempts attempt_row
+           join app.sourcing_runs run_row
+             on run_row.id=attempt_row.sourcing_run_id
+           where run_row.role_id=$1::uuid
+         )`,
+      [fixtureIds.roleId],
+    );
+    await owner.query(
       `delete from app.idempotency_records
        where scope='provider_effect:crust'
          and idempotency_key in(
@@ -1017,7 +1067,7 @@ async function removeFixture(owner: Client, fixtureIds: FixtureIds) {
     );
     await owner.query(
       `delete from app.sourcing_endpoint_call_gates
-       where endpoint='search' and permit_id is null`,
+       where endpoint in ('search','company') and permit_id is null`,
     );
     await owner.query(
       `delete from app.sourcing_run_jobs where role_id=$1::uuid`,
@@ -3214,6 +3264,572 @@ async function verifyRoutedRun(target: VerificationTarget): Promise<void> {
   if (failed) fail();
 }
 
+/**
+ * A company-first route through the production doors: the Run freezes the
+ * compiled Company Search, one fenced company call freezes the cohort, and
+ * only a resolved cohort binds that route's person Search. An empty cohort
+ * settles the route as failed without any person Search.
+ */
+async function verifyCompanyCohortRun(
+  target: VerificationTarget,
+  companyCount: 0 | 2,
+): Promise<void> {
+  const fixtureIds = ids();
+  const switchRole = target.switchRuntimeRole;
+  const owner = ownerClient(
+    target.databaseUrl,
+    "provena_sourcing_run_cohort_observer",
+  );
+  const web = ownerClient(
+    target.runtimeDatabaseUrl,
+    "provena_sourcing_run_cohort_web",
+  );
+  const worker = ownerClient(
+    target.workerDatabaseUrl,
+    "provena_sourcing_run_cohort_worker",
+  );
+  const connected: Client[] = [];
+  let fixtureOwned = false;
+  let failed = false;
+  let stage = "connect";
+  const providerCompanyIds = [920_002, 920_001].slice(0, companyCount);
+  try {
+    for (const client of [owner, web, worker]) {
+      await client.connect();
+      connected.push(client);
+    }
+    stage = "create cohort fixture";
+    const fixture = await createFixture(owner, fixtureIds, cohortFilters);
+    fixtureOwned = true;
+    stage = "activate cohort Role";
+    await activateFixtureForSourcing(web, worker, fixture, switchRole);
+    stage = "install company admission proof";
+    await migratorTransaction(owner, async () => {
+      const observedAt = new Date();
+      await owner.query(
+        `update app.provider_connections
+         set config_json=config_json||pg_catalog.jsonb_build_object(
+           'employerFactsAdmissionV1',$1::jsonb)
+         where provider='crust' and scope_type='global' and scope_key='global'`,
+        [
+          JSON.stringify({
+            apiVersion: "2025-11-01",
+            creditsRemaining: 100,
+            enrich: null,
+            expiresAt: new Date(observedAt.valueOf() + 600_000).toISOString(),
+            observedAt: observedAt.toISOString(),
+            schemaVersion: 1,
+            search: {
+              effectiveRateLimitRpm: 30,
+              endpointGranted: true,
+              responseFields: [
+                "companies.crustdata_company_id",
+                "companies.basic_info.name",
+                "companies.headcount.total",
+                "companies.headcount.growth_percent.1m",
+                "companies.headcount.growth_percent.3m",
+                "companies.headcount.growth_percent.6m",
+                "companies.headcount.growth_percent.12m",
+                "companies.funding.last_round_type",
+                "companies.funding.last_fundraise_date",
+                "companies.revenue.acquisition_status",
+              ],
+            },
+            tokenLimitRpm: 120,
+          }),
+        ],
+      );
+    });
+
+    stage = "start cohort Run";
+    await releaseSearchPacing(owner);
+    const intent = await prepareIntent(web, fixture, switchRole);
+    const plannedCohort = intent.routesEnvelope.routes[1];
+    if (
+      plannedCohort?.kind !== "company_cohort" ||
+      plannedCohort.cohort === null ||
+      plannedCohort.cohort.companyRequest.limit !== 2 ||
+      JSON.stringify(plannedCohort.request).includes("company_id")
+    ) {
+      console.error(
+        `Cohort intent planned ${JSON.stringify(intent.routesEnvelope)}.`,
+      );
+      fail();
+    }
+    const runRepository = createSourcingRunRepository(queryExecutor(web));
+    const run = await webTransaction(
+      web,
+      () => runRepository.startSourcingRun(intent),
+      switchRole,
+    );
+    if (run.outcome !== "created" || run.replayed) fail();
+
+    stage = "frozen cohort route";
+    const frozen = await migratorTransaction(owner, () =>
+      owner.query<Record<string, unknown>>(
+        `select route_row.kind,
+           route_row.company_limit as "companyLimit",
+           route_row.company_request_hash as "companyRequestHash",
+           route_row.company_max_credits_milli::integer as "companyMaxCredits",
+           job_row.company_cohort_maximum_milli_credits::integer as "runCeiling"
+         from app.sourcing_run_routes route_row
+         join app.sourcing_run_jobs job_row
+           on job_row.sourcing_run_id=route_row.sourcing_run_id
+         where route_row.sourcing_run_id=$1::uuid and route_row.route_ordinal=1`,
+        [run.sourcingRunId],
+      ),
+    );
+    if (
+      JSON.stringify(frozen.rows[0]) !==
+      JSON.stringify({
+        kind: "company_cohort",
+        companyLimit: 2,
+        companyRequestHash: plannedCohort.cohort.companyRequestHash,
+        companyMaxCredits: 60,
+        runCeiling: 60,
+      })
+    ) {
+      console.error(
+        `Frozen cohort route returned ${JSON.stringify(frozen.rows)}.`,
+      );
+      fail();
+    }
+
+    stage = "register cohort workflow";
+    await migratorTransaction(owner, async () => {
+      const published = await owner.query<{ readonly id: string }>(
+        `update app.outbox_events
+         set status='succeeded',published_at=pg_catalog.transaction_timestamp(),
+           last_attempt_at=pg_catalog.transaction_timestamp()
+         where id=$1::uuid and status='pending'
+         returning id::text`,
+        [run.outboxEventId],
+      );
+      if (published.rows[0]?.id !== run.outboxEventId) fail();
+    });
+    const search = createSourcingSearchRepository(queryExecutor(worker));
+    const registration = await workerTransaction(
+      worker,
+      () =>
+        search.registerSourcingRunWorkflow({
+          correlationId: run.correlationId,
+          expectedCompanyId: fixtureIds.companyId,
+          expectedRoleId: fixtureIds.roleId,
+          outboxEventId: run.outboxEventId,
+          sourcingRunId: run.sourcingRunId,
+          workflowRunId: `sourcing-run-cohort:${run.jobRunId}`,
+        }),
+      switchRole,
+    );
+    if (registration.outcome !== "registered") fail();
+    const plan = await workerTransaction(
+      worker,
+      () =>
+        search.loadSourcingRunRoutePlan({
+          correlationId: run.correlationId,
+          expectedGeneration: 1,
+          sourcingRunId: run.sourcingRunId,
+        }),
+      switchRole,
+    );
+    if (
+      plan.outcome !== "ready" ||
+      plan.routeCount !== 2 ||
+      plan.cohortRouteOrdinals.join() !== "1"
+    ) {
+      console.error(`Cohort route plan returned ${JSON.stringify(plan)}.`);
+      fail();
+    }
+
+    const observedAt = new Date().toISOString();
+    const retrieve = async (routeOrdinal: number, personIds: number[]) => {
+      await releaseSearchPacing(owner);
+      const reserved = await workerTransaction(
+        worker,
+        () =>
+          search.reserveSourcingSearchAttempt({
+            correlationId: run.correlationId,
+            expectedGeneration: 1,
+            routeOrdinal,
+            sourcingRunId: run.sourcingRunId,
+          }),
+        switchRole,
+      );
+      if (reserved.outcome !== "reserved") {
+        console.error(
+          `Route ${routeOrdinal} reservation returned ${JSON.stringify(reserved)}.`,
+        );
+        fail();
+      }
+      const calling = await workerTransaction(
+        worker,
+        () =>
+          search.markSourcingSearchAttemptCalling({
+            correlationId: run.correlationId,
+            fence: reserved.fence,
+          }),
+        switchRole,
+      );
+      if (calling.outcome !== "calling") fail();
+      const normalized = await normalizeProfessionalSearchReceiptRows(
+        personIds.map(routedProfile),
+        { observedAt },
+      );
+      const settled = await workerTransaction(
+        worker,
+        () =>
+          search.settleSourcingSearchAttempt({
+            correlationId: run.correlationId,
+            fence: reserved.fence,
+            result: {
+              dispatched: true,
+              metadata: {
+                creditsUsedMilli: 30 * personIds.length,
+                privateRequestId: `synthetic-cohort-request-${routeOrdinal}`,
+                rateRemaining: 29,
+                retryAfterMs: null,
+              },
+              outcome: "accepted",
+              value: {
+                apiVersion: "2025-11-01",
+                cursorState: "provider_exhausted",
+                nextCursor: null,
+                observedAt,
+                profiles: normalized.accepted,
+                quarantines: normalized.quarantined,
+                responseBytes: 1_024,
+                responseChecksum: (routeOrdinal === 0 ? "c" : "d").repeat(64),
+                returnedCount: personIds.length,
+                schemaVersion: 1,
+                totalCount: personIds.length,
+              },
+            },
+          }),
+        switchRole,
+      );
+      if (settled.outcome !== "receipt_stored") fail();
+      const ingested = await workerTransaction(
+        worker,
+        () =>
+          search.ingestSourcingSearchReceiptChunk({
+            correlationId: run.correlationId,
+            expectedGeneration: 1,
+            maximumRows: 50,
+            routeOrdinal,
+            sourcingRunId: run.sourcingRunId,
+          }),
+        switchRole,
+      );
+      if (ingested.outcome !== "completed") fail();
+      return reserved;
+    };
+
+    stage = "retrieve filtered route";
+    await retrieve(0, [41_001, 41_002, 41_003]);
+
+    stage = "resolve company cohort";
+    await releaseSearchPacing(owner);
+    await migratorTransaction(owner, async () => {
+      await owner.query(
+        `update app.sourcing_endpoint_call_gates
+         set next_allowed_at=pg_catalog.clock_timestamp()-interval '1 second',
+           cooldown_until=pg_catalog.clock_timestamp()-interval '1 second'
+         where endpoint='company'`,
+      );
+    });
+    const cohorts = createCompanyCohortRepository(queryExecutor(worker));
+    const companySearches: unknown[] = [];
+    const provider: CompanyCohortSearchPort = {
+      provider: "crust",
+      searchCompanyCohort: async (request) => {
+        companySearches.push(request);
+        return {
+          dispatched: true,
+          metadata: {
+            creditsUsedMilli: 30 * companyCount,
+            privateRequestId: "synthetic-company-cohort-request",
+            rateRemaining: 29,
+            retryAfterMs: null,
+          },
+          outcome: "accepted",
+          value: {
+            observations: providerCompanyIds.map(
+              (providerCompanyId, index) => ({
+                acquisitionStatus: null,
+                companyName: `Synthetic Competitor ${index + 1}`,
+                headcountGrowth12mBp: null,
+                headcountGrowth1mBp: null,
+                headcountGrowth3mBp: null,
+                headcountGrowth6mBp: -1_100,
+                headcountTotal: 400 - index,
+                lastFundingRoundType: null,
+                lastFundraiseOn: null,
+                providerCompanyId,
+              }),
+            ),
+            responseBytes: 512,
+            responseChecksum: "e".repeat(64),
+            totalCount: companyCount,
+          },
+        };
+      },
+    };
+    const resolved = await resolveCompanyCohort(
+      {
+        provider,
+        store: {
+          admitCompanyCohortCall: (input) =>
+            workerTransaction(
+              worker,
+              () => cohorts.admitCompanyCohortCall(input),
+              switchRole,
+            ),
+          refuseCompanyCohortRoute: (input) =>
+            workerTransaction(
+              worker,
+              () => cohorts.refuseCompanyCohortRoute(input),
+              switchRole,
+            ),
+          settleCompanyCohortCall: (input) =>
+            workerTransaction(
+              worker,
+              () => cohorts.settleCompanyCohortCall(input),
+              switchRole,
+            ),
+        },
+      },
+      {
+        correlationId: run.correlationId,
+        expectedGeneration: 1,
+        routeOrdinal: 1,
+        sourcingRunId: run.sourcingRunId,
+      },
+      { now: () => new Date() },
+    );
+    if (
+      companySearches.length !== 1 ||
+      JSON.stringify(companySearches[0]) !==
+        JSON.stringify(plannedCohort.cohort.companyRequest) ||
+      resolved.outcome !== "settled" ||
+      resolved.cohortOutcome !== (companyCount === 0 ? "empty" : "resolved") ||
+      resolved.companyCount !== companyCount
+    ) {
+      console.error(
+        `Company cohort resolution returned ${JSON.stringify(resolved)}.`,
+      );
+      fail();
+    }
+
+    stage = "cohort route person Search";
+    if (companyCount > 0) {
+      const reserved = await retrieve(1, [41_003, 41_004]);
+      const cohortRow = await migratorTransaction(owner, () =>
+        owner.query<{ personRequestHash: string }>(
+          `select person_request_hash as "personRequestHash"
+           from app.sourcing_run_route_cohorts
+           where sourcing_run_id=$1::uuid and route_ordinal=1`,
+          [run.sourcingRunId],
+        ),
+      );
+      const cohortCondition = reserved.request.filters.conditions.at(-1);
+      if (
+        reserved.requestHash !== cohortRow.rows[0]?.personRequestHash ||
+        !isDeepStrictEqual(cohortCondition, {
+          conditions: [
+            {
+              field: "experience.employment_details.past.company_id",
+              type: "in",
+              value: [920_001, 920_002],
+            },
+            {
+              field: "experience.employment_details.end_date",
+              type: "=>",
+              value:
+                cohortCondition !== undefined && "conditions" in cohortCondition
+                  ? (cohortCondition.conditions[1] as { value: string }).value
+                  : null,
+            },
+          ],
+          op: "and",
+        }) ||
+        !/^\d{4}-\d{2}-\d{2}$/u.test(
+          (cohortCondition as unknown as { conditions: { value: string }[] })
+            .conditions[1]!.value,
+        )
+      ) {
+        console.error(
+          `Cohort person request returned ${JSON.stringify(reserved.request.filters)}.`,
+        );
+        fail();
+      }
+    } else {
+      await releaseSearchPacing(owner);
+      const refused = await workerTransaction(
+        worker,
+        () =>
+          search.reserveSourcingSearchAttempt({
+            correlationId: run.correlationId,
+            expectedGeneration: 1,
+            routeOrdinal: 1,
+            sourcingRunId: run.sourcingRunId,
+          }),
+        switchRole,
+      );
+      if (refused.outcome !== "stale") {
+        console.error(
+          `An empty cohort route reservation returned ${JSON.stringify(refused)}.`,
+        );
+        fail();
+      }
+    }
+
+    stage = "finish cohort retrieval";
+    const finished = await workerTransaction(
+      worker,
+      () =>
+        search.finishSourcingRunRouteRetrieval({
+          correlationId: run.correlationId,
+          expectedGeneration: 1,
+          sourcingRunId: run.sourcingRunId,
+        }),
+      switchRole,
+    );
+    if (
+      finished.outcome !== "evaluating" ||
+      finished.completedRouteCount !== (companyCount === 0 ? 1 : 2) ||
+      finished.failedRouteCount !== (companyCount === 0 ? 1 : 0)
+    ) {
+      console.error(
+        `Cohort retrieval finish returned ${JSON.stringify(finished)}.`,
+      );
+      fail();
+    }
+
+    stage = "cohort persistence evidence";
+    const persisted = await migratorTransaction(owner, () =>
+      owner.query<Record<string, unknown>>(
+        `select
+           (select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_array(
+              work_kind,endpoint,route_ordinal,idempotency_key,max_credits_milli,
+              state) order by endpoint,route_ordinal)
+            from app.sourcing_provider_attempts
+            where sourcing_run_id=$1::uuid) as attempts,
+           (select pg_catalog.jsonb_build_array(outcome,company_count,
+              provider_total_count,person_request_json is not null)
+            from app.sourcing_run_route_cohorts
+            where sourcing_run_id=$1::uuid) as cohort`,
+        [run.sourcingRunId],
+      ),
+    );
+    const searchAttempts = [
+      [
+        "sourcing_run",
+        "search",
+        0,
+        `search:${run.sourcingRunId}:1:1`,
+        5_400,
+        "succeeded",
+      ],
+      ...(companyCount === 0
+        ? []
+        : [
+            [
+              "sourcing_run",
+              "search",
+              1,
+              `search:${run.sourcingRunId}:1:r1:1`,
+              3_600,
+              "succeeded",
+            ],
+          ]),
+    ];
+    const expectedPersisted = {
+      attempts: [
+        [
+          "company_cohort",
+          "company",
+          1,
+          `company-cohort:${run.sourcingRunId}:1:r1:1`,
+          60,
+          "succeeded",
+        ],
+        ...searchAttempts,
+      ],
+      cohort: [
+        companyCount === 0 ? "empty" : "resolved",
+        companyCount,
+        companyCount,
+        companyCount > 0,
+      ],
+    };
+    if (
+      JSON.stringify(persisted.rows[0]) !== JSON.stringify(expectedPersisted)
+    ) {
+      console.error(
+        `Cohort persistence evidence returned ${JSON.stringify(persisted.rows[0])}.`,
+      );
+      fail();
+    }
+
+    stage = "cohort progress read";
+    const routeRead = createSourcingRunRoutesRepository(queryExecutor(web));
+    const progress = await webTransaction(
+      web,
+      () =>
+        routeRead.loadSourcingRunRoutes({
+          actorAuthUserId: fixtureIds.authUserId,
+          actorMemberId: fixtureIds.memberId,
+          roleId: fixtureIds.roleId,
+          sourcingRunId: run.sourcingRunId,
+        }),
+      switchRole,
+    );
+    const cohortRoute =
+      progress.outcome === "available" ? progress.routes[1] : undefined;
+    if (
+      cohortRoute?.kind !== "company_cohort" ||
+      JSON.stringify(cohortRoute.cohortPlan) !==
+        JSON.stringify({
+          employment: "recently_left",
+          leftWithinMonths: 12,
+          companyLimit: 2,
+        }) ||
+      cohortRoute.cohort?.outcome !==
+        (companyCount === 0 ? "empty" : "resolved") ||
+      JSON.stringify(
+        cohortRoute.cohort.companies.map((company) => company.companyName),
+      ) !==
+        JSON.stringify(
+          providerCompanyIds.map(
+            (_, index) => `Synthetic Competitor ${index + 1}`,
+          ),
+        ) ||
+      cohortRoute.searchState !==
+        (companyCount === 0 ? "refused" : "succeeded") ||
+      JSON.stringify(progress).includes("92000")
+    ) {
+      console.error(
+        `Cohort progress read returned ${JSON.stringify(progress)}.`,
+      );
+      fail();
+    }
+    if (!(await target.verify())) fail();
+  } catch (error) {
+    console.error(
+      `Company cohort Run (${companyCount} companies) stage failed: ${stage} (${error instanceof Error ? error.message : "unknown error"}).`,
+    );
+    failed = true;
+  } finally {
+    if (fixtureOwned) {
+      await removeFixture(owner, fixtureIds).catch(() => (failed = true));
+    }
+    await Promise.all(
+      connected.map((client) => client.end().catch(() => (failed = true))),
+    );
+  }
+  if (failed) fail();
+}
+
 export async function runLocalSourcingRunConcurrencyCli(
   arguments_: readonly string[],
 ): Promise<number> {
@@ -3257,6 +3873,8 @@ export async function runLocalSourcingRunConcurrencyCli(
       try {
         await verify(target);
         await verifyRoutedRun(target);
+        await verifyCompanyCohortRun(target, 2);
+        await verifyCompanyCohortRun(target, 0);
       } finally {
         if (!target.dispose()) fail();
       }
