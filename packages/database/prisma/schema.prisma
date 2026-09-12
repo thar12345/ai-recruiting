@@ -5257,7 +5257,7 @@ model strategy_generation_route_pools {
   total_count                      BigInt?
   pool_band                        String?
   recorded_at                      DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  strategy_generation_candidates   strategy_generation_candidates @relation(fields: [strategy_generation_candidate_id], references: [id], onUpdate: NoAction)
+  strategy_generation_candidates   strategy_generation_candidates @relation(fields: [strategy_generation_candidate_id], references: [id], onUpdate: NoAction, map: "strategy_generation_route_poo_strategy_generation_candidat_fkey")
 
   @@id([strategy_generation_candidate_id, route_ordinal])
   @@schema("app")
