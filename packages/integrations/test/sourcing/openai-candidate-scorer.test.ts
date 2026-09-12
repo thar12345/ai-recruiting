@@ -273,6 +273,44 @@ describe("OpenAI candidate scorer", () => {
     );
   });
 
+  it("dispatches an exact schema 2 input under scoring policy 2", async () => {
+    const inputV2 = {
+      ...evaluationInput,
+      criteria: [
+        {
+          ...evaluationInput.criteria[0],
+          evidenceKinds: ["title"],
+          resolvableOnThisScope: true,
+        },
+      ],
+      professionalEvidence: [
+        ...evaluationInput.professionalEvidence,
+        {
+          availability: "present",
+          fieldId: "basic_profile.derived_current_tenure_months",
+          inputTruncated: false,
+          sourceTruncated: false,
+          valueJson: '{"maximumMonths":41,"minimumMonths":40}',
+        },
+      ],
+      schemaVersion: 2,
+    };
+    const inputCanonicalJson = canonicalStrategyJson(inputV2);
+    const sender = {
+      create: vi.fn().mockResolvedValue(response(acceptedOutput)),
+    };
+    await expect(
+      createOpenAICandidateScorerFromSender(sender).score({
+        ...request,
+        completeEnvelopeUtf8ByteCount:
+          new TextEncoder().encode(request.prompt.template + inputCanonicalJson)
+            .length + 200,
+        inputCanonicalJson,
+      }),
+    ).resolves.toMatchObject({ dispatched: true, outcome: "succeeded" });
+    expect(sender.create).toHaveBeenCalledOnce();
+  });
+
   it("refuses an unreviewed schema before any provider call", async () => {
     const sender = { create: vi.fn() };
     await expect(

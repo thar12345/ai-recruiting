@@ -799,6 +799,34 @@ the reviewed prompt remains inactive and the production scoring gate is
 default-off, registering batch delivery and recovery does not activate paid
 production scoring.
 
+A5-17 makes scoring fair to sparse Search evidence without a new paid call.
+Scorer prompt `a5080000-0000-4000-8000-000000000003` and cost policy
+`openai-gpt-5.6-terra-2026-09-11-v3` are seeded inactive; while an earlier
+policy is active, new Runs and scoring are unchanged. The active policy's
+snapshot schema selects the Search projection: schema 2 requests projection V2,
+three additive profile fields beside the V1 fields, while Search admission proof
+still covers the V1 base. Ingestion then stores professional snapshot schema 2
+with per-employment seniority, function, raw tenure, company status, headcount
+range, employment type, default flag and location; an unfamiliar additive value
+is one `unsupported` field, never a quarantined row. Historical V1 requests,
+receipts and snapshots stay valid. Every Run pins a deterministic per-criterion
+evidence profile in `app.strategy_criterion_evidence_profiles` in its creating
+transaction, through the SQL mirror of
+`packages/domain/src/strategy-criterion-evidence.ts`; the scoring worker
+recomputes it and fails closed on drift. Under scoring policy 2 a criterion
+unresolvable on the snapshot's scope must stay unknown and leaves the score
+denominator, coverage still counts it, Tier 1 needs coverage 0.50 and Tier 2
+0.35, and `needs_enriched_evidence` records a coverage-capped or
+all-unresolvable result. The input adds current-role and company tenure spans
+derived from dates at the Run's frozen as-of date, which the database backstop
+recomputes. Earlier evaluations keep policy 1 and one evaluation per result
+remains. Bounded, user-approved live canaries on 2026-09-11 confirmed that the
+workflows-selected Search key accepts the V2 projection and returns the
+per-employment facts; Search returns `basic_profile.normalized_title` as an
+object, read through `matched_title`, and does not return `profile_ranking`. The
+same verification showed the OpenAI scorer refused evaluation input schema 2, and
+it now accepts exactly schema 1 or 2. No prompt, policy or gate was activated.
+
 Candidate imports are live through the same A5 lane and downstream safety,
 evaluation and result contracts. An active Member can commit at most fifty
 selected CSV or LinkedIn/name-and-company rows; the command freezes private
@@ -900,7 +928,7 @@ runs. Admission commits `calling` before HTTP, an expired possible dispatch
 becomes terminal `unknown`, and no transport retry re-dispatches. A bounded live
 canary (`scripts/providers/a5-company-canary.ts`) verified the account
 inventory, Company Identify, Company Search and Company Enrich shapes on
-2026-09-11 for 4.09 credits. Revision `20260911141000` matches the adapter and
+2026-09-11 for 4.09 credits. Revision `20260911152000` matches the adapter and
 stored openings windows to them, and admission now requires the tier's
 `employerFactsAdmissionV1` proof, which the shared capability probe records
 from the same free inventory; the person Search proof never admits a company

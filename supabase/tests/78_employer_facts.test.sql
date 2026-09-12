@@ -88,7 +88,7 @@ select ok(exists(select 1 from app.schema_revisions
   where revision='20260911140000' and minimum_runtime_revision='20260908022000'),
   'A5-19 preserves the additive runtime floor');
 select ok(exists(select 1 from app.schema_revisions
-  where revision='20260911141000' and minimum_runtime_revision='20260908022000'),
+  where revision='20260911152000' and minimum_runtime_revision='20260908022000'),
   'the A5-19 live-shape revision keeps the same runtime floor');
 select ok(not exists(select 1 from pg_catalog.unnest(array[
     'private.employer_facts_admission_proof(jsonb,text,timestamp with time zone)',
@@ -341,11 +341,14 @@ select is(:'a519_recorded'::jsonb->>'outcome','recorded','the shared probe recor
 select is(:'a519_recorded_replay'::jsonb->>'outcome','recorded','an exact replay including the company proof is idempotent');
 select is(:'a519_recorded_without'::jsonb->>'outcome','stale',
   'the settled lease refuses the same evidence once its company proof is removed');
+-- The proof readers are internal helpers, so only the migration owner calls them here.
+set local role provena_migrator;
 select ok((select config_json->'employerFactsAdmissionV1'=(:'a519_bundle'::jsonb->'employerFactsAdmissionProof')
     and private.employer_facts_admission_proof(config_json->'employerFactsAdmissionV1','search',pg_catalog.clock_timestamp()) is not null
     and private.employer_facts_admission_proof(config_json->'employerFactsAdmissionV1','enrich',pg_catalog.clock_timestamp()) is not null
     from app.provider_connections where id=pg_temp.a519_id(60)),
   'both company tiers are stored on the same connection and consumable while fresh');
+reset role;
 
 set local role provena_worker;
 select private.admit_employer_fact_call(pg_temp.a519_id(40),1,pg_temp.a519_id(50)) as a519_first_call \gset

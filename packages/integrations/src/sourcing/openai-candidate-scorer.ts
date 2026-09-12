@@ -10,6 +10,7 @@ import {
 } from "@provena/application";
 import {
   sourcingEvaluationInputSchema,
+  sourcingEvaluationInputV2Schema,
   sourcingEvaluationModelOutputJsonSchema,
   sourcingEvaluationModelOutputSchema,
 } from "@provena/contracts";
@@ -154,6 +155,23 @@ function responseFailure(
   return null;
 }
 
+/**
+ * The exact reviewed evaluation input: schema 1 under scoring policy 1, or
+ * schema 2 (pinned evidence scope and derived tenure) under scoring policy 2.
+ */
+function reviewedEvaluationInput(
+  value: unknown,
+): SourcingEvaluationInput | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return null;
+  const version = (value as { schemaVersion?: unknown }).schemaVersion;
+  const parsed =
+    version === 2
+      ? sourcingEvaluationInputV2Schema.safeParse(value)
+      : sourcingEvaluationInputSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 function reviewedRequest(request: CandidateScoringRequest): boolean {
   let parsedInput: unknown;
   try {
@@ -175,7 +193,7 @@ function reviewedRequest(request: CandidateScoringRequest): boolean {
       request.prompt.outputSchema,
       sourcingEvaluationModelOutputJsonSchema,
     ) &&
-    sourcingEvaluationInputSchema.safeParse(parsedInput).success &&
+    reviewedEvaluationInput(parsedInput) !== null &&
     canonicalStrategyJson(parsedInput) === request.inputCanonicalJson &&
     new TextEncoder().encode(
       request.prompt.template + request.inputCanonicalJson,
@@ -276,16 +294,19 @@ export function createOpenAICandidateScorerFromSender(
           metadata,
           parsedJson,
         );
+      // reviewedRequest already proved this exact schema 1 or 2 input; never
+      // throw after a dispatched, billed call.
+      const input = reviewedEvaluationInput(
+        JSON.parse(request.inputCanonicalJson),
+      );
       return Object.freeze({
         ...metadata,
         dispatched: true as const,
         outcome: "succeeded" as const,
-        output: withLimitedEvidenceCaveat(
-          sourcingEvaluationInputSchema.parse(
-            JSON.parse(request.inputCanonicalJson),
-          ),
-          parsed.data,
-        ),
+        output:
+          input === null
+            ? parsed.data
+            : withLimitedEvidenceCaveat(input, parsed.data),
       });
     },
   });

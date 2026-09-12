@@ -50,6 +50,24 @@ Actual billing must equal returned profile count × 30 milli-credits and remain 
 4. An operator-reviewed sparse professional cohort. Descriptions/summary/skills were not granted on the observed Search account. Ranking reasons must cite available evidence; the limited-evidence group stays visible and missing fields must not trigger automatic expansion. Evaluating actual profiles with OpenAI requires a separate reviewed data/spend packet; this synthetic canary grants none.
 5. The target Inngest environment's actual allowance for the checked 34-function registry, including derived failure handlers, plus its deployment/registration acceptance. Local registry tests do not prove hosted plan capacity.
 
+## A5-17 evidence-scope follow-ups
+
+A5-17 activated nothing. Scorer prompt `a5080000-0000-4000-8000-000000000003` and cost policy `openai-gpt-5.6-terra-2026-09-11-v3` (scoring policy 2, snapshot schema 2) are seeded inactive; until they are activated, new Runs keep the V1 projection and scoring policy 1. The Search preview above deliberately remains the reviewed V1 request and checksum.
+
+**Live verification, 2026-09-11 (user-approved, bounded).** The `--case projection_v2_*` Search canaries and `--case scorer_v3_*` scoring canaries ran with the workflows-selected credentials from clean commits, each behind the shared journal. Crustdata spend was 0.18 credits (balance 327.37 before the first paid call and 327.19 after the last, above the 200-credit reserve). Redacted reports are in [evidence/a5-17](evidence/a5-17/).
+
+- Search accepted the compiler's exact V2 request, including `metadata.updated_at`, `profile_ranking`, `basic_profile.normalized_title` and the recency-first sort. The golden-vector synthetic Strategy matched no profile; two broad reviewed title groups each returned three rows with zero quarantines and three valid snapshot-v2 records.
+- Every per-employment V2 fact was returned with the expected type (`seniority_level`, `function_category`, `years_at_company_raw`, `company_status`, `company_headcount_range`, `employment_type`, `is_default`, `company_headcount_latest`, `company_type`, employment `location` as an object); blank strings normalize to absent. `profile_ranking` was not returned on Search.
+- `basic_profile.normalized_title` is an object (`confident`, `department`, `matched_title`, `similarity`, `sub_department`), so the first normalizer recorded it as `unsupported`. It now reads `matched_title`; the second live run returned it present on all three rows.
+- The OpenAI scorer adapter accepted only evaluation input schema 1, so every policy-2 call would have been refused before dispatch; it now accepts exactly schema 1 or 2. The first `prompt_v3_*` attempts stay journaled with zero dispatch. The canary journal also refused case ids containing digits; that is fixed.
+- Prompt v3 on the synthetic senior engineer passed policy v2: prose criteria stayed `unknown`, location, seniority and tenure were cited, score 100, Tier 1, coverage 0.6364. On the thin profile it passed policy v2 with prose `unknown`, but returned the NYC criterion `unknown` rather than citing location. That criterion includes a willingness-to-relocate clause, which is prose; the classifier currently files "relocate" under location.
+
+Remaining before and after activating the v3 pair:
+
+1. Decide whether a relocation clause should classify as prose (a new classifier version on both sides) before String AI acceptance relies on location resolution.
+2. Activate through the reviewed prompt lifecycle: retire policy `openai-gpt-5.6-terra-2026-09-10-v2` and prompt `a5080000-0000-4000-8000-000000000002`, activate the v3 pair in the same transaction, and verify `private.sourcing_scoring_policy_is_ready('openai-gpt-5.6-terra-2026-09-11-v3',2,1,…)`. Search admission proof still covers only the V1 base projection.
+3. Run the plan's Phase 1 String AI acceptance only after A5-16 and A5-17 are both merged, sequentially and with its own authorization: regenerate the Strategy, re-request a 100-row Run and record the Run ID, Tier 1/2 count and median coverage in the plan's acceptance log. Expected: Tier 1/2 above zero, median coverage of at least 0.35, founders penalised and location resolved.
+
 ## A5-16 retrieval boundary follow-ups (require approval)
 
 A5-16 (PRO-166) ships source and local synthetic evidence only: migrations `20260911120000` (inactive generation prompt v8 `a4000000-0000-4000-8000-00000000000d`, template `5f4c7dd800529921a01b2558709985cbd99578305923294d9c9dfa9c56cddfab`; inactive agent prompt v4 `a4000000-0000-4000-8000-00000000000e`, template `c0bf56949b7b675a893b39da16efbb231df12987a946c02f5eb18039b687bd66`; both keep the reviewed Filters V2 schema hashes) and `20260911120100` (recency-first sort validator, `app.strategy_pool_probes`, probe admission/settlement and the location-coverage read). No provider request, prompt activation, gate change or String AI regeneration occurred. Each item below needs its own task approval under this packet's rules:
@@ -110,7 +128,7 @@ Proven on the workflows-selected account:
 Changed as a result: the Enrich request and projection, the openings growth
 conversion (`fractionToBasisPoints`), `app.employer_facts` openings columns
 `job_openings_growth_3m_bp` and `job_openings_growth_12m_bp` (revision
-`20260911141000`), and admission. `private.admit_employer_fact_call` now
+`20260911152000`), and admission. `private.admit_employer_fact_call` now
 requires the tier's `employerFactsAdmissionV1` proof, which the shared
 capability probe records from the same free inventory only when that endpoint
 is granted at the fixed call spacing with every read field enabled. The person
@@ -124,7 +142,7 @@ Search proof no longer admits a company call.
    the acquired company reported no hiring data and the verification budget
    allowed two Enrich calls. Confirm the unit with one Enrich for a hiring
    company before any signal (A5-18) reads `job_openings_growth_*_bp`.
-2. Release migration `20260911141000` together with the workflows build, then
+2. Release migration `20260911152000` together with the workflows build, then
    confirm the scheduled probe records `employerFactsAdmissionV1` for both tiers
    on the target account before enabling. Without it every company call is
    refused as `capability_unavailable`.

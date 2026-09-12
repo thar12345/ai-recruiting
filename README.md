@@ -635,6 +635,18 @@ batch evaluator and bounded recovery path deliver exact work identities, reuse
 the single-candidate paid-call fence, append immutable completion revisions,
 and expose exact-state Retry missing, Close with failures and Cancel controls.
 Scoring remains behind an inactive prompt and independent default-off gate.
+A5-17 seeds inactive scorer prompt v3 and cost policy v3 for scoring policy 2.
+Once that pair is active, new Runs request Search projection V2 and store
+professional snapshot schema 2 with per-employment seniority, function, tenure,
+company status and headcount facts. Each Run pins a deterministic evidence
+profile per criterion when it is created. A criterion Search evidence cannot
+resolve stays unknown and leaves the score denominator, evidence coverage floors
+cap Tier 1 at 0.50 and Tier 2 at 0.35, and derived current-role and company
+tenure spans join the scoring input. Historical Runs and evaluations keep
+policy 1. Bounded, user-approved live canaries on 2026-09-11 (0.18 Crustdata
+credits and synthetic OpenAI scoring calls) confirmed the V2 projection and
+per-employment facts, and led to reading `normalized_title` through its
+`matched_title` and to letting the OpenAI scorer accept evaluation input schema 2. Nothing was activated.
 
 Candidate imports commit at most fifty explicitly selected private rows and one
 import-sourced Run before their IDs-only worker intent. Accepted evidence enters

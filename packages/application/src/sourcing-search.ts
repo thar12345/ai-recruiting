@@ -1,5 +1,6 @@
 import {
   sourcingCrustSearchRequestSchema,
+  sourcingProfileSchemaVersionForProjection,
   type SourcingCrustSearchRequest,
 } from "@provena/contracts";
 
@@ -554,6 +555,10 @@ export async function executeSourcingSearch(
         : "unavailable",
     };
   if (!validFence(claim, command)) return { outcome: "unavailable" };
+  const profileSchemaVersion = sourcingProfileSchemaVersionForProjection(
+    claim.request.fields,
+  );
+  if (profileSchemaVersion === null) return { outcome: "unavailable" };
 
   const now = clock.now().valueOf();
   const deadline = now + 30_000;
@@ -620,7 +625,7 @@ export async function executeSourcingSearch(
     } else {
       const normalized = await normalizeProfessionalSearchReceiptRows(
         result.value.profiles,
-        { observedAt: observedAt.toISOString() },
+        { observedAt: observedAt.toISOString(), profileSchemaVersion },
       );
       settledResult = {
         outcome: "accepted",
