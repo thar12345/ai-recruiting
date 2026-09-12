@@ -379,9 +379,11 @@ select is(:'inactive_prompt_result'::text,'prompt_unavailable:false:none',
 
 savepoint stale_brain;
 insert into app.company_brain_versions(id,company_brain_id,version_number,
-  source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+  parent_version_id,source,schema_version,content_checksum,section_coverage_json,
+  created_by_member_id)
 select '00000000-0000-4000-9000-000000008553',
-  '00000000-0000-4000-9000-000000008542',2,'human_edit',2,repeat('c',64),
+  '00000000-0000-4000-9000-000000008542',2,
+  '00000000-0000-4000-9000-000000008552','human_edit',2,repeat('c',64),
   jsonb_object_agg(section,jsonb_build_object('coverage','unknown',
     'provenance','cpl_edited','researched_at',null,'human_edit_reason','No verified fact.')),
   '00000000-0000-4000-9000-000000008511'
