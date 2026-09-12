@@ -59,6 +59,7 @@ import {
   type StrategyCrustCapabilityContextV1,
 } from "./strategy-capability-context.ts";
 import { compileAndValidateStrategyAfterState } from "./strategy-execution.ts";
+import { strategyCompanyCohortIsGrounded } from "./strategy-company-cohort.ts";
 
 export const strategyGenerationErrorCodes = Object.freeze([
   "input_too_large",
@@ -486,6 +487,7 @@ export type RunStrategyGenerationResult = Readonly<{
 
 export type StrategyGenerationValidationErrorCode =
   | "strategy_anti_pattern_coverage_invalid"
+  | "strategy_company_cohort_ungrounded"
   | "strategy_coordinate_evidence_invalid"
   | "strategy_generation_envelope_invalid"
   | "strategy_generation_scope_invalid"
@@ -1294,6 +1296,19 @@ export async function validateGeneratedStrategyOutput(
     return rejected(
       "strategy_sources_invalid",
       "strategy_coordinate_evidence_invalid",
+    );
+  }
+  // A company-first route may name only companies the Company Brain states.
+  if (
+    output.content.filters.schemaVersion === 3 &&
+    !strategyCompanyCohortIsGrounded(
+      output.content.filters,
+      input.companyBrain.items,
+    )
+  ) {
+    return rejected(
+      "strategy_sources_invalid",
+      "strategy_company_cohort_ungrounded",
     );
   }
   const mappingSchema =

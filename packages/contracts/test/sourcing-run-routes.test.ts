@@ -23,6 +23,9 @@ const route = Object.freeze({
   ingestedCount: 0,
   quarantinedCount: 0,
   duplicateAcrossRoutesCount: 0,
+  kind: "filtered",
+  cohortPlan: null,
+  cohort: null,
 });
 
 describe("sourcing Run routes read", () => {
@@ -56,6 +59,49 @@ describe("sourcing Run routes read", () => {
         outcome: "available",
         sourcingRunId: "00000000-0000-4000-8000-000000000004",
         ...overrides,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("reads a company cohort route with its plan and a name-only cohort summary", () => {
+    const cohortRoute = {
+      ...route,
+      kind: "company_cohort",
+      cohortPlan: {
+        companyLimit: 25,
+        employment: "recently_left",
+        leftWithinMonths: 12,
+      },
+      cohort: {
+        companies: [{ companyName: "Synthetic Co", headcountTotal: 420 }],
+        companyCount: 1,
+        outcome: "resolved",
+        providerTotalCount: 9,
+        refusalCode: null,
+      },
+    };
+    expect(sourcingRunRouteProgressSchema.safeParse(cohortRoute).success).toBe(
+      true,
+    );
+    expect(
+      sourcingRunRouteProgressSchema.safeParse({
+        ...cohortRoute,
+        cohortPlan: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunRouteProgressSchema.safeParse({
+        ...route,
+        cohort: cohortRoute.cohort,
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunRouteProgressSchema.safeParse({
+        ...cohortRoute,
+        cohort: {
+          ...cohortRoute.cohort,
+          companies: [{ ...cohortRoute.cohort.companies[0], providerCompanyId: 7 }],
+        },
       }).success,
     ).toBe(false);
   });

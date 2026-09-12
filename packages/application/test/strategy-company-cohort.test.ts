@@ -8,6 +8,10 @@ import {
   type StrategyCompanyCohortQueryV3,
   type StrategyFiltersV3,
 } from "@provena/domain";
+import {
+  buildRoutedStrategyGenerationInput,
+  routedStrategyGenerationOutput,
+} from "@provena/testkit";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,6 +20,7 @@ import {
   strategyCompanyCohortIsGrounded,
   strategyCompanyCohortRouteLimits,
 } from "../src/index.ts";
+import { validateGeneratedStrategyOutput } from "../src/strategy-generation.ts";
 
 function query(
   overrides: Partial<StrategyCompanyCohortQueryV3> = {},
@@ -241,6 +246,69 @@ describe("company cohort person conditions", () => {
         providerCompanyIds: Array.from({ length: 51 }, (_, id) => id + 1),
       }),
     ).toBeNull();
+  });
+});
+
+describe("generated company cohort routes", () => {
+  async function validate(companyNames: readonly string[]) {
+    const input = await buildRoutedStrategyGenerationInput();
+    const groundedInput = {
+      ...input,
+      companyBrain: {
+        ...input.companyBrain,
+        items: [
+          ...input.companyBrain.items,
+          {
+            contentChecksum: "c".repeat(64),
+            coordinates: null,
+            ordinal: 1,
+            section: "competitor" as const,
+            sourceKey: "company_source_002",
+            text: "Competes with Ramp for developer tooling buyers.",
+          },
+        ],
+      },
+    };
+    const output = routedStrategyGenerationOutput(
+      "Software Engineer",
+      "Backend Engineer",
+    );
+    const [coreRoute] = output.content.filters.routes;
+    const cohortOutput = {
+      ...output,
+      content: {
+        ...output.content,
+        filters: {
+          ...output.content.filters,
+          routes: [
+            coreRoute,
+            {
+              childId: "mover_titles",
+              companyQuery: query({ companyLimit: 20, companyNames }),
+              employment: "recently_left",
+              intent: "Left a competitor",
+              kind: "company_cohort",
+              leftWithinMonths: 12,
+              share: 40,
+              sort: "recently_changed_jobs",
+            },
+          ],
+        },
+      },
+    };
+    return validateGeneratedStrategyOutput(groundedInput, cohortOutput);
+  }
+
+  it("accepts a cohort that names a company the Company Brain states", async () => {
+    await expect(validate(["Ramp"])).resolves.toMatchObject({ ok: true });
+  });
+
+  it("rejects a cohort that names a company the Company Brain never states", async () => {
+    await expect(validate(["Mercury"])).resolves.toMatchObject({
+      errorCode: "strategy_sources_invalid",
+      ok: false,
+      validationErrorCode: "strategy_company_cohort_ungrounded",
+    });
   });
 });
 

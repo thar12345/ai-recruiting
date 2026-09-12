@@ -69,6 +69,7 @@ describe("Strategy Crustdata retrieval routes", () => {
     expect(routes.value).toEqual([
       {
         childId: null,
+        cohort: null,
         filterHash: whole.filterHash,
         intent: null,
         kind: "filtered",
