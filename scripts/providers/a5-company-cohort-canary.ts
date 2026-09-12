@@ -43,7 +43,11 @@ function milliCredits(headers: Headers): number | null {
 async function productionInputs(
   caseId: A5CompanyCohortCanaryCase,
 ): Promise<A5CompanyCohortCanaryInputs> {
-  if (caseId === "cohort_filter_inventory" || caseId === "cohort_identify")
+  if (
+    caseId === "cohort_filter_inventory" ||
+    caseId === "cohort_company_columns" ||
+    caseId === "cohort_identify"
+  )
     return {
       companySearchRequests: [],
       personBaseFilter: null,

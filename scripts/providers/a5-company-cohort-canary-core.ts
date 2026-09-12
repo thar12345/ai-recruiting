@@ -10,6 +10,7 @@ import { canonicalStrategyJson } from "@provena/domain";
  */
 export const a5CompanyCohortCanaryCases = Object.freeze([
   "cohort_filter_inventory",
+  "cohort_company_columns",
   "cohort_identify",
   "cohort_company_search",
   "cohort_person_counts",
@@ -160,6 +161,65 @@ export function a5CompanyCohortCanaryPlan(
           maximumMilliCredits: 0,
         },
       ]);
+    case "cohort_company_columns": {
+      // An identity no company has keeps an accepted request at zero rows.
+      const impossible = {
+        field: "crustdata_company_id",
+        type: "in",
+        value: [0],
+      };
+      const candidates = [
+        { field: "basic_info.name", type: "in", value: ["Synthetic Co"] },
+        {
+          field: "basic_info.primary_domain",
+          type: "in",
+          value: ["example.com"],
+        },
+        { field: "basic_info.website", type: "in", value: ["example.com"] },
+        { field: "basic_info.all_domains", type: "in", value: ["example.com"] },
+        { field: "basic_info.industries", type: "in", value: ["Software"] },
+        {
+          field: "taxonomy.professional_network_industry",
+          type: "in",
+          value: ["Software Development"],
+        },
+        { field: "headcount.total", type: "=>", value: 10 },
+        { field: "headcount.growth_percent.3m", type: "=<", value: -10 },
+        { field: "headcount.growth_percent.6m", type: "=<", value: -10 },
+        { field: "headcount.growth_percent.12m", type: "=<", value: -10 },
+        { field: "revenue.acquisition_status", type: "=", value: "acquired" },
+        { field: "funding.last_fundraise_date", type: "=<", value: "2024-09-12" },
+      ];
+      return freeze(caseId, [
+        {
+          id: "company_search_candidate_columns",
+          url: urls.companySearch,
+          body: {
+            fields: ["crustdata_company_id"],
+            filters: { conditions: [impossible, ...candidates], op: "and" },
+            limit: 1,
+          },
+          maximumMilliCredits: 30,
+        },
+        {
+          id: "company_search_identity_sort",
+          url: urls.companySearch,
+          body: {
+            fields: ["crustdata_company_id"],
+            filters: impossible,
+            limit: 1,
+            sorts: [{ field: "crustdata_company_id", order: "asc" }],
+          },
+          maximumMilliCredits: 30,
+        },
+        {
+          id: "company_autocomplete_acquisition_status_shape",
+          url: urls.companyAutocomplete,
+          body: { field: "revenue.acquisition_status", query: "acq", limit: 5 },
+          maximumMilliCredits: 0,
+        },
+      ]);
+    }
     case "cohort_identify":
       return freeze(caseId, [
         {
@@ -274,6 +334,26 @@ export function supportedFieldList(json: unknown): readonly string[] {
   ]
     .filter((field) => field.length > 0)
     .sort();
+}
+
+/** Key paths and JSON kinds to depth three; no values. */
+function shapeKeys(json: unknown): readonly string[] {
+  const paths = new Set<string>();
+  const visit = (node: unknown, at: string, depth: number) => {
+    const kind = Array.isArray(node) ? "array" : node === null ? "null" : typeof node;
+    paths.add(`${at}:${kind}`);
+    if (depth >= 3) return;
+    if (Array.isArray(node)) {
+      for (const item of node.slice(0, 3)) visit(item, `${at}[]`, depth + 1);
+    } else if (isRecord(node)) {
+      for (const [key, value] of Object.entries(node)) {
+        const safe = /^[a-z0-9_]{1,64}$/u.test(key) ? key : "<key>";
+        visit(value, at === "$" ? safe : `${at}.${safe}`, depth + 1);
+      }
+    }
+  };
+  visit(json, "$", 0);
+  return [...paths].sort().slice(0, 80);
 }
 
 function totalCount(json: unknown): number | null {
@@ -442,7 +522,15 @@ export async function executeA5CompanyCohortCanary(
       maximumMilliCredits: call.maximumMilliCredits,
       error: failed ? providerMessage(result.json) : null,
     };
-    if (plan.caseId === "cohort_filter_inventory") {
+    if (plan.caseId === "cohort_company_columns") {
+      entry.totalCount = totalCount(result.json);
+      entry.returnedCompanies = list(result.json, ["companies"]).length;
+      entry.shape = shapeKeys(result.json);
+      if (call.id === "company_autocomplete_acquisition_status_shape")
+        entry.tokens = tokens(
+          list(result.json, ["suggestions", "values", "results", "data"]),
+        );
+    } else if (plan.caseId === "cohort_filter_inventory") {
       entry.supportedFields = supportedFieldList(result.json);
       if (call.id === "company_autocomplete_acquisition_status")
         entry.tokens = failed
