@@ -58,7 +58,7 @@ test("hostile provider values are blank through child and grandchild processes",
     childValues(isolated),
     providerNames.map(() => ""),
   );
-  assert.equal(providerNames.length, 20);
+  assert.equal(providerNames.length, 21);
   assert.equal(isolated.REQUIRED_LOCAL_VALUE, "preserved");
   assert.equal(inherited.OPENAI_API_KEY, "synthetic-openai-secret");
   assert.equal(inherited.CRUSTDATA_API_KEY, "synthetic-crust-secret");
@@ -118,6 +118,7 @@ test("blank child overrides take precedence over Next local environment files", 
       "1",
       "1",
       "1",
+      null,
       null,
       null,
       null,
