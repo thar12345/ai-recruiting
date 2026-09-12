@@ -111,6 +111,7 @@ import type {
   StrategyGenerationRefinementStore,
   StrategyGenerationStore,
   StrategyLocationRuleCoverageStore,
+  SourcingRunHardExclusionStore,
   StrategyPoolProbeStore,
   StrategyReviewCommandStore,
   StrategyReadStore,
@@ -140,6 +141,7 @@ import {
 import { createStrategyIndexedPreflightRepository } from "./strategy-indexed-preflight-repository.ts";
 import { createStrategyPoolProbeRepository } from "./strategy-pool-probe-repository.ts";
 import { createStrategyRetrievalBoundaryRepository } from "./strategy-retrieval-boundary-repository.ts";
+import { createSourcingRunHardExclusionRepository } from "./sourcing-hard-exclusion-repository.ts";
 import {
   createCompanyEventsIngestRepository,
   createCompanyEventsRepository,
@@ -422,6 +424,7 @@ export interface Database
     StrategyGenerationStore,
     StrategyGenerationRefinementStore,
     StrategyLocationRuleCoverageStore,
+    SourcingRunHardExclusionStore,
     StrategyPoolProbeStore,
     StrategyReviewCommandStore,
     StrategyReadStore,
@@ -797,6 +800,10 @@ export function createDatabase(
     executeMemberAccessQuery,
   );
   const strategyRetrievalBoundary = createStrategyRetrievalBoundaryRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingRunHardExclusions = createSourcingRunHardExclusionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2889,6 +2896,10 @@ export function createDatabase(
     loadStrategyLocationRuleCoverage: async (input) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return strategyRetrievalBoundary.loadStrategyLocationRuleCoverage(input);
+    },
+    loadSourcingRunHardExclusions: async (input) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingRunHardExclusions.loadSourcingRunHardExclusions(input);
     },
     registerSourcingSignalProbes: async (
       ...arguments_: Parameters<
