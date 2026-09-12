@@ -817,6 +817,39 @@ showed that `experience.employment_details.start_date` and
 `experience.employment_details.years_at_company_raw` sort across every
 employment, which the role-started and company-tenure orders use.
 
+A5-23 adds ranked routes. A Filters V3 route may be `kind: "ranked"` with a
+`query` in place of its sort: 2 to 24 canonical ASCII words of at most 200
+characters, every term grounded in the Role title, Company name, Brain items or
+the Strategy's filter literals (a proposal may also use Member messages and the
+approved base queries), with at most one ranked route; generation refuses an
+ungrounded query as `strategy_route_query_ungrounded`. A Run freezes a ranked
+route as `{filters, search: {query, mode: "hybrid"}, mode: "exact", limit}` with
+the professional projection plus `fit` and no sorts, which
+`private.sourcing_run_route_request_is_valid` and the closed transport schema
+both enforce. Its limit is capped at the provider's 100-result relevance window
+and the remainder goes to the filtered routes; a batch the window cannot hold is
+refused. The Search adapter refuses a ranked request before dispatch as
+`provider_not_configured` unless workflows-only `A5_RANKED_ROUTE_ENABLED=1`
+(exact `1`, default off) selected it, so the gate is enforced at admission, not
+at request time. Settlement keeps the provider's closed `fit` tier as immutable
+`retrieval_fit` on receipt rows and profile references;
+`private.load_sourcing_run_routes` returns each route's kind, query and fit
+counts, the results page returns the tier, and the scorer's schema-2 input
+carries it as `retrieval.fit` beside, never inside, criterion evidence, without
+a scorer prompt change. Regeneration pool evidence now carries the measured
+candidate's exact hard constraints and each route's kind. Inactive generation
+prompt v11 (`a4000000-0000-4000-8000-000000000013`) and agent prompt v7
+(`…014`) are chained from v10 and v6 with ranked-route provider schemas and a
+separate reviewed activation set; v11 also asks for intent-appropriate route
+orders, complete founder, executive and management exclusion families, a
+relocation route when the Brain permits relocation, Search-resolvable criteria
+with linked hard exclusions and unchanged hard constraints under pool feedback.
+Expansion and feedback-review v4 cannot express a ranked route. A bounded
+A5-23 account canary (0.21 credits) showed hybrid Search in exact mode keeps the
+filter pool's total, returns `fit` only when requested, accepts exclusions,
+refuses sorts and bills 30 milli-credits per row, and three consecutive
+synthetic v11 generations passed; nothing was activated.
+
 The dedicated A5 dispatcher owns the sourcing event lane and the registered
 `execute-sourcing-run-v1` worker implements one bounded professional Search
 operation behind a two-phase paid-call fence. Admission reserves the exact cost

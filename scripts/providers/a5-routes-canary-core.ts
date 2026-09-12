@@ -318,7 +318,7 @@ export async function a5RoutesCanaryPlan(
   for (const route of routes.value) {
     probes.push({
       id: `probe_route_${route.ordinal}`,
-      routeSort: route.sort,
+      routeSort: route.kind === "filtered" ? route.sort : null,
       request: (
         await buildStrategyPoolProbeRequest({
           ...compiled.value,

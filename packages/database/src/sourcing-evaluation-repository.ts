@@ -358,9 +358,32 @@ function mapLoadInput(
   });
   if (criteria.length < 1 || criteria.length > 20)
     throw new Error("Invalid Candidate-scoring criteria result.");
+  // Only a result retrieved by a ranked route carries retrieval context.
+  const retrievalRecord =
+    value.retrieval === undefined || value.retrieval === null
+      ? null
+      : record(value.retrieval);
+  if (
+    retrievalRecord !== null &&
+    (Object.keys(retrievalRecord).join(",") !== "fit" ||
+      !(
+        retrievalRecord.fit === null ||
+        retrievalRecord.fit === "strong" ||
+        retrievalRecord.fit === "possible" ||
+        retrievalRecord.fit === "weak"
+      ))
+  )
+    throw new Error("Invalid Candidate-scoring retrieval result.");
+  const retrieval =
+    retrievalRecord === null
+      ? null
+      : Object.freeze({
+          fit: retrievalRecord.fit as "possible" | "strong" | "weak" | null,
+        });
 
   const input: ExactSourcingEvaluationWorkInput = Object.freeze({
     asOfDateUtc,
+    retrieval,
     correlationId,
     criteria: Object.freeze({
       items: Object.freeze(criteria),

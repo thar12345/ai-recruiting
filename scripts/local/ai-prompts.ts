@@ -88,6 +88,36 @@ export const reviewedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] 
     }),
   ]);
 
+/**
+ * Ranked-route prompts are reviewed separately from the named-route set, so
+ * activating v10/v6 by id never lets a model propose a ranked route.
+ */
+export const reviewedRankedRouteStrategyPrompts: readonly ReviewedPromptExpectation[] =
+  Object.freeze([
+    Object.freeze({
+      capability: "strategy_generation",
+      id: "a4000000-0000-4000-8000-000000000013",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "46d2f6dc41851cbe2bbcff773253e9c90602a7302bac75fdfc1371fcadf1bf95",
+      templateHash:
+        "ddade1d9bb3b1bc30fb402e944c20e35ada791b99fb7b3b2dcfbdffb276643d8",
+      version: 11,
+    }),
+    Object.freeze({
+      capability: "strategy_agent_response",
+      id: "a4000000-0000-4000-8000-000000000014",
+      model: "gpt-5.6-terra",
+      provider: "openai" as const,
+      schemaHash:
+        "68d29dd32ce3b00e8b5884058aa76bb37c593950e4bbcc0fcfe47edb7e6bee6f",
+      templateHash:
+        "4e73ce28a3fe032effea0049f8b2e2ba5e754f58b2520ad5aee81cc77728ef54",
+      version: 7,
+    }),
+  ]);
+
 interface PromptDatabaseRow extends QueryResultRow {
   readonly capability: string;
   readonly id: string;
@@ -478,6 +508,7 @@ export function selectReviewedLocalPrompts(arguments_: readonly string[]): {
           [
             ...reviewedLocalStrategyPrompts,
             ...reviewedRouteStrategyPrompts,
+            ...reviewedRankedRouteStrategyPrompts,
           ].find((prompt) => prompt.id === id),
         );
   if (

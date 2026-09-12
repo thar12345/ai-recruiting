@@ -53,6 +53,7 @@ import {
   type StrategyValidationErrorCode,
 } from "@provena/domain";
 
+import { strategyRankedRoutesWithUngroundedQueries } from "./strategy-ranked-route-grounding.ts";
 import {
   checksumStrategyCrustCapabilityContextV1,
   parseStrategyCrustCapabilityContextV1,
@@ -110,9 +111,16 @@ export type StrategyGenerationPoolEvidenceV1 = Readonly<{
   /** The regeneration this evidence informs: 1 or 2. */
   iteration: number;
   targetRange: Readonly<{ maximum: number; minimum: number }>;
+  /**
+   * The measured candidate's exact hard constraints, so a regeneration can
+   * keep them byte for byte instead of rebuilding them from the Brains.
+   */
+  hardConstraints?: readonly StrategyHardConstraintV3[];
   routes: readonly Readonly<{
     band: "too_broad" | "too_narrow" | "unavailable" | "within_range";
     intent: string | null;
+    /** The measured route's kind, so a regeneration keeps a ranked route ranked. */
+    kind?: NonNullable<StrategyFiltersV3["routes"]>[number]["kind"];
     routeId: string | null;
     totalCount: number | null;
   }>[];
@@ -490,6 +498,7 @@ export type StrategyGenerationValidationErrorCode =
   | "strategy_generation_envelope_invalid"
   | "strategy_generation_scope_invalid"
   | "strategy_mapping_invalid"
+  | "strategy_route_query_ungrounded"
   | "strategy_source_manifest_invalid"
   | StrategyValidationErrorCode;
 
@@ -1287,6 +1296,21 @@ export async function validateGeneratedStrategyOutput(
     return rejected(
       "strategy_sources_invalid",
       "strategy_anti_pattern_coverage_invalid",
+    );
+  }
+  // A ranked query steers which people surface, so every term must come from
+  // the Brains or the Strategy's own literals, never from the model alone.
+  if (
+    strategyRankedRoutesWithUngroundedQueries(output.content.filters, [
+      input.role.title,
+      input.company.name,
+      ...input.roleBrain.items.map((item) => item.text),
+      ...input.companyBrain.items.map((item) => item.text),
+    ]).length > 0
+  ) {
+    return rejected(
+      "strategy_sources_invalid",
+      "strategy_route_query_ungrounded",
     );
   }
   const brainCoordinateEvidence = groundedCoordinateEvidence(input, output);

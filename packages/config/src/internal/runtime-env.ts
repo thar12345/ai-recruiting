@@ -75,6 +75,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "A5_COMPANY_EVENTS_FEED_ENABLED",
   "A5_COMPANY_EVENTS_FEED_URL",
   "A5_SIGNAL_PROBE_ENABLED",
+  "A5_RANKED_ROUTE_ENABLED",
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "INSTANTLY_API_KEY",
@@ -159,6 +160,7 @@ const workflowsSchema = z.object({
   A5_COMPANY_EVENTS_FEED_ENABLED: optionalEnabledSchema,
   A5_COMPANY_EVENTS_FEED_URL: optionalHttpsUrlSchema,
   A5_SIGNAL_PROBE_ENABLED: optionalEnabledSchema,
+  A5_RANKED_ROUTE_ENABLED: optionalEnabledSchema,
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   INSTANTLY_API_KEY: optionalStringSchema,
@@ -225,6 +227,7 @@ export interface WorkflowsConfig {
   readonly a5CompanyEventsFeedEnabled: boolean;
   readonly a5CompanyEventsFeedUrl?: string;
   readonly a5SignalProbeEnabled: boolean;
+  readonly a5RankedRouteEnabled: boolean;
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly instantlyApiKey?: string;
@@ -494,6 +497,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     A5_COMPANY_EVENTS_FEED_ENABLED: environment.A5_COMPANY_EVENTS_FEED_ENABLED,
     A5_COMPANY_EVENTS_FEED_URL: environment.A5_COMPANY_EVENTS_FEED_URL,
     A5_SIGNAL_PROBE_ENABLED: environment.A5_SIGNAL_PROBE_ENABLED,
+    A5_RANKED_ROUTE_ENABLED: environment.A5_RANKED_ROUTE_ENABLED,
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     INSTANTLY_API_KEY: environment.INSTANTLY_API_KEY,
@@ -684,6 +688,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       ? {}
       : { a5CompanyEventsFeedUrl: parsed.A5_COMPANY_EVENTS_FEED_URL }),
     a5SignalProbeEnabled: parsed.A5_SIGNAL_PROBE_ENABLED === "1",
+    a5RankedRouteEnabled: parsed.A5_RANKED_ROUTE_ENABLED === "1",
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     ...(parsed.INSTANTLY_API_KEY === undefined

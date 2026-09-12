@@ -54,6 +54,7 @@ const loadedInput: ExactSourcingEvaluationWorkInput = {
   },
   criteriaSchemaVersion: 1,
   criterionEvidence: null,
+  retrieval: null,
   expectedGeneration: 1,
   policy: {
     costPolicyId: "openai.gpt-5.6-terra.2026-07-30.v1",

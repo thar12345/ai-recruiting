@@ -7,7 +7,9 @@ import {
   normalizeStrategyContentV3,
   normalizeStrategyFiltersV3,
   renderStrategyFiltersV3,
+  strategyRankedRouteQueryTermsV3,
   strategyRetrievalRoutesV3,
+  ungroundedStrategyRankedRouteQueryTermsV3,
   type StrategyFiltersV3,
 } from "../src/index.js";
 
@@ -208,7 +210,7 @@ describe("Filters V3 named routes", () => {
     ],
     [
       "an unknown kind",
-      [namedRoutes[1], { ...namedRoutes[0], kind: "ranked" }],
+      [namedRoutes[1], { ...namedRoutes[0], kind: "semantic" }],
     ],
     ["a blank intent", [namedRoutes[1], { ...namedRoutes[0], intent: " " }]],
     ["an extra route key", [namedRoutes[1], { ...namedRoutes[0], limit: 50 }]],
@@ -338,5 +340,153 @@ describe("allocateStrategyRouteLimits", () => {
         shares: [25, 25, 25, 25],
       }),
     ).toBeNull();
+  });
+
+  it.each([
+    [300, [60, 40], [null, null], [180, 120]],
+    [500, [60, 40], [null, 100], [400, 100]],
+    [100, [90, 10], [100, null], [75, 25]],
+    [200, [50, 50], [100, null], [100, 100]],
+    [500, [40, 30, 30], [100, null, 100], [100, 300, 100]],
+    [100, [100], [100], [100]],
+  ])(
+    "caps a batch of %i by shares %j and maximums %j into %j",
+    (batchSize, shares, maximumLimits, expected) => {
+      const limits = allocateStrategyRouteLimits({
+        batchSize,
+        maximumLimits,
+        minimumLimit: 25,
+        shares,
+      });
+      expect(limits).toEqual(expected);
+    },
+  );
+
+  it("refuses a batch the route maximums cannot hold", () => {
+    expect(
+      allocateStrategyRouteLimits({
+        batchSize: 300,
+        maximumLimits: [100, 100],
+        minimumLimit: 25,
+        shares: [50, 50],
+      }),
+    ).toBeNull();
+    expect(
+      allocateStrategyRouteLimits({
+        batchSize: 200,
+        maximumLimits: [100],
+        minimumLimit: 25,
+        shares: [100],
+      }),
+    ).toBeNull();
+  });
+});
+
+const rankedRoute = {
+  childId: "active_movers",
+  intent: "Backend movers",
+  kind: "ranked",
+  query: "  Backend  engineer distributed systems ",
+  share: 40,
+};
+
+describe("Filters V3 ranked routes", () => {
+  it("normalizes a ranked query and ranks its pool by relevance", () => {
+    const normalized = normalizeStrategyFiltersV3(
+      routedFilters([namedRoutes[1], rankedRoute]),
+    );
+    expect(normalized).toMatchObject({ ok: true });
+    if (!normalized.ok) return;
+    expect(normalized.value.routes?.[1]).toEqual({
+      childId: "active_movers",
+      intent: "Backend movers",
+      kind: "ranked",
+      query: "Backend engineer distributed systems",
+      share: 40,
+    });
+    expect(strategyRetrievalRoutesV3(normalized.value)[1]).toEqual({
+      childId: "active_movers",
+      intent: "Backend movers",
+      kind: "ranked",
+      ordinal: 1,
+      query: "Backend engineer distributed systems",
+      share: 40,
+    });
+    expect(renderStrategyFiltersV3(normalized.value).split("\n").at(-1)).toBe(
+      'Route: "Backend movers" ranks active_movers by relevance to "Backend engineer distributed systems" for 40% of the batch',
+    );
+  });
+
+  it.each([
+    ["a sort on a ranked route", { ...rankedRoute, sort: "profile_updated" }],
+    [
+      "a missing query",
+      {
+        childId: "active_movers",
+        intent: "Backend movers",
+        kind: "ranked",
+        share: 40,
+      },
+    ],
+    ["a one-word query", { ...rankedRoute, query: "Engineer" }],
+    ["operator syntax", { ...rankedRoute, query: 'engineer | "staff"' }],
+    ["a non-ASCII word", { ...rankedRoute, query: "Ingénieur backend" }],
+    [
+      "a query over 200 code points",
+      { ...rankedRoute, query: `${"a".repeat(199)} b` },
+    ],
+    [
+      "more than 24 words",
+      {
+        ...rankedRoute,
+        query: Array.from({ length: 25 }, (_, index) => `word${index}`).join(
+          " ",
+        ),
+      },
+    ],
+  ])("refuses %s", (_label, route) => {
+    expect(
+      normalizeStrategyFiltersV3(routedFilters([namedRoutes[1], route])),
+    ).toMatchObject({
+      error: { code: "strategy_route_invalid" },
+      ok: false,
+    });
+  });
+
+  it("reads query terms and reports only the ungrounded ones", () => {
+    expect(
+      strategyRankedRouteQueryTermsV3(
+        "Senior Backend Engineers for C++ and Node.js",
+      ),
+    ).toEqual(["senior", "backend", "engineers", "c++", "node"]);
+    expect(
+      ungroundedStrategyRankedRouteQueryTermsV3(
+        "Senior backend engineers Kubernetes",
+        ["Senior Software Engineer", "Owns backend services"],
+      ),
+    ).toEqual(["kubernetes"]);
+  });
+});
+
+describe("Filters V3 ranked routes database parity", () => {
+  // supabase/tests/90_strategy_ranked_routes.test.sql pins the same vector,
+  // so the stored checksum and rendering of a ranked route cannot drift.
+  it("matches the database checksum and rendering parity vector", async () => {
+    const parity = normalizeStrategyContentV3({
+      criteria,
+      filters: routedFilters([namedRoutes[1], rankedRoute]),
+    });
+    expect(parity.ok).toBe(true);
+    if (!parity.ok) return;
+    expect(canonicalStrategyJson(parity.value.filters)).toMatchInlineSnapshot(`"{"hardConstraints":[{"field":"person_region","id":"nyc_region","kind":"set","polarity":"include","values":["New York"]}],"root":{"children":[{"field":"current_title","id":"core_ic","kind":"set","polarity":"include","values":["Software Engineer"]},{"children":[{"field":"current_title","id":"mover_title","kind":"set","polarity":"include","values":["Backend Engineer"]},{"field":"recently_changed_jobs","id":"mover_signal","kind":"boolean","value":true}],"id":"active_movers","kind":"all"}],"id":"root","kind":"any"},"routes":[{"childId":"core_ic","intent":"Core NYC ICs","kind":"filtered","share":60,"sort":"profile_updated"},{"childId":"active_movers","intent":"Backend movers","kind":"ranked","query":"Backend engineer distributed systems","share":40}],"schemaVersion":3}"`);
+    expect(
+      await checksumStrategyContentV3(parity.value, mappingContractId),
+    ).toMatchInlineSnapshot(`"d38f60943db1460650209b92b81cbbceec1839605bd4aee0d61bd6caeb47c38c"`);
+    expect(renderStrategyFiltersV3(parity.value.filters).split("\n")).toEqual([
+      'Targeting: (current title is any of "Software Engineer" OR (current title is any of "Backend Engineer" AND recently changed jobs))',
+      'Hard constraint: region is any of "New York"',
+      'Route: "Core NYC ICs" retrieves core_ic by profile_updated for 60% of the batch',
+      'Route: "Backend movers" ranks active_movers by relevance to "Backend engineer distributed systems" for 40% of the batch',
+    ]);
   });
 });

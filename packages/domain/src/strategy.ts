@@ -510,10 +510,15 @@ export type StrategyHardConstraintV3 =
 
 /**
  * Named retrieval routes. Each route retrieves one direct child of an `any`
- * root under every hard constraint, in its own order and share of the batch.
+ * root under every hard constraint and receives its own share of the batch.
+ * A filtered route reads that pool in a reviewed order; a ranked route lets
+ * the provider rank the same exact pool by relevance to a grounded query.
  * `kind` is the extension point for later retrieval kinds.
  */
-export const strategyRouteKindsV3 = Object.freeze(["filtered"] as const);
+export const strategyRouteKindsV3 = Object.freeze([
+  "filtered",
+  "ranked",
+] as const);
 export type StrategyRouteKindV3 = (typeof strategyRouteKindsV3)[number];
 
 export const strategyRouteSortsV3 = Object.freeze([
@@ -530,6 +535,16 @@ export const strategyRouteDefaultSortV3 = "profile_updated" as const;
 export const strategyRouteMaximumCountV3 = 4 as const;
 export const strategyRouteMinimumSharePercentV3 = 10 as const;
 export const strategyRouteIntentMaximumCodePointsV3 = 80 as const;
+/**
+ * A ranked query is one plain phrase of ASCII words: no operator, quote or
+ * grouping syntax, so the provider's plain query syntax reads it literally and
+ * the database validator applies the same rule byte for byte.
+ */
+export const strategyRankedRouteQueryMaximumCodePointsV3 = 200 as const;
+export const strategyRankedRouteQueryWordLimitsV3 = Object.freeze({
+  maximum: 24,
+  minimum: 2,
+} as const);
 
 export type StrategyFilteredRouteV3 = Readonly<{
   childId: FilterKey;
@@ -539,7 +554,15 @@ export type StrategyFilteredRouteV3 = Readonly<{
   sort: StrategyRouteSortV3;
 }>;
 
-export type StrategyRouteV3 = StrategyFilteredRouteV3;
+export type StrategyRankedRouteV3 = Readonly<{
+  childId: FilterKey;
+  intent: string;
+  kind: "ranked";
+  query: string;
+  share: number;
+}>;
+
+export type StrategyRouteV3 = StrategyFilteredRouteV3 | StrategyRankedRouteV3;
 
 export type StrategyFiltersV3 = Readonly<{
   hardConstraints: readonly StrategyHardConstraintV3[];
@@ -551,16 +574,26 @@ export type StrategyFiltersV3 = Readonly<{
 
 /**
  * The effective retrieval plan of Filters V3. `childId` and `intent` are null
- * only for the implicit whole-root route of content without named routes.
+ * only for the implicit whole-root route of content without named routes,
+ * which is always filtered.
  */
-export type StrategyRetrievalRouteV3 = Readonly<{
-  childId: FilterKey | null;
-  intent: string | null;
-  kind: StrategyRouteKindV3;
-  ordinal: number;
-  share: number;
-  sort: StrategyRouteSortV3;
-}>;
+export type StrategyRetrievalRouteV3 =
+  | Readonly<{
+      childId: FilterKey | null;
+      intent: string | null;
+      kind: "filtered";
+      ordinal: number;
+      share: number;
+      sort: StrategyRouteSortV3;
+    }>
+  | Readonly<{
+      childId: FilterKey;
+      intent: string;
+      kind: "ranked";
+      ordinal: number;
+      query: string;
+      share: number;
+    }>;
 
 export type StrategyCriterionEffectV1 = "hard_exclude" | "penalty" | "positive";
 export type StrategyCriterionMagnitudeV1 = 1 | 2 | 3;
@@ -1869,13 +1902,18 @@ function normalizeStrategyRoutesV3(
   let shareTotal = 0;
   for (const [index, route] of input.entries()) {
     const path = `filters.routes.${index}`;
-    if (
-      !isRecord(route) ||
-      !hasExactKeys(route, ["childId", "intent", "kind", "share", "sort"]) ||
-      route.kind !== "filtered" ||
-      typeof route.sort !== "string" ||
-      !sorts.has(route.sort)
-    ) {
+    if (!isRecord(route)) return invalid("strategy_route_invalid", path);
+    const filtered =
+      route.kind === "filtered" &&
+      hasExactKeys(route, ["childId", "intent", "kind", "share", "sort"]) &&
+      typeof route.sort === "string" &&
+      sorts.has(route.sort);
+    const query =
+      route.kind === "ranked" &&
+      hasExactKeys(route, ["childId", "intent", "kind", "query", "share"])
+        ? normalizeStrategyRankedRouteQueryV3(route.query)
+        : null;
+    if (!filtered && query === null) {
       return invalid("strategy_route_invalid", path);
     }
     const childId = normalizeKey(route.childId);
@@ -1900,13 +1938,21 @@ function normalizeStrategyRoutesV3(
     seen.add(childId);
     shareTotal += share;
     routes.push(
-      Object.freeze({
-        childId,
-        intent,
-        kind: "filtered" as const,
-        share,
-        sort: route.sort as StrategyRouteSortV3,
-      }),
+      query === null
+        ? Object.freeze({
+            childId,
+            intent,
+            kind: "filtered" as const,
+            share,
+            sort: route.sort as StrategyRouteSortV3,
+          })
+        : Object.freeze({
+            childId,
+            intent,
+            kind: "ranked" as const,
+            query,
+            share,
+          }),
     );
   }
   if (shareTotal !== 100) {
@@ -1939,6 +1985,86 @@ export function strategyRetrievalRoutesV3(
   return Object.freeze(
     filters.routes.map((route, ordinal) =>
       Object.freeze({ ...route, ordinal }),
+    ),
+  );
+}
+
+const rankedRouteQueryWordPattern = /^[A-Za-z0-9][A-Za-z0-9.,'&/+#-]*$/u;
+
+/** A canonical ranked query: trimmed NFC words joined by single spaces. */
+function normalizeStrategyRankedRouteQueryV3(value: unknown): string | null {
+  const text = normalizeBoundedText(
+    value,
+    strategyRankedRouteQueryMaximumCodePointsV3,
+  );
+  if (text === null) return null;
+  const words = text.split(/ +/u);
+  return words.length >= strategyRankedRouteQueryWordLimitsV3.minimum &&
+    words.length <= strategyRankedRouteQueryWordLimitsV3.maximum &&
+    words.every((word) => rankedRouteQueryWordPattern.test(word))
+    ? words.join(" ")
+    : null;
+}
+
+const rankedRouteQueryStopWords: ReadonlySet<string> = new Set([
+  "and",
+  "are",
+  "for",
+  "from",
+  "has",
+  "have",
+  "into",
+  "not",
+  "our",
+  "that",
+  "the",
+  "their",
+  "this",
+  "via",
+  "who",
+  "with",
+  "within",
+]);
+
+function rankedRouteTextTerms(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9+#]+/u)
+    .filter(
+      (term) =>
+        /[a-z0-9]/u.test(term) && (term.length >= 3 || /[+#]/u.test(term)),
+    );
+}
+
+/** The lowercase search terms of a ranked query, in first-seen order. */
+export function strategyRankedRouteQueryTermsV3(
+  query: string,
+): readonly string[] {
+  return Object.freeze([
+    ...new Set(
+      rankedRouteTextTerms(query).filter(
+        (term) => !rankedRouteQueryStopWords.has(term),
+      ),
+    ),
+  ]);
+}
+
+/**
+ * Ranked query terms no source text contains. A term is grounded by the same
+ * term or its singular or plural form in any source; the caller chooses the
+ * sources (Brain items and the Strategy's own literals).
+ */
+export function ungroundedStrategyRankedRouteQueryTermsV3(
+  query: string,
+  sources: readonly string[],
+): readonly string[] {
+  const vocabulary = new Set(sources.flatMap(rankedRouteTextTerms));
+  return Object.freeze(
+    strategyRankedRouteQueryTermsV3(query).filter(
+      (term) =>
+        !vocabulary.has(term) &&
+        !vocabulary.has(`${term}s`) &&
+        !(term.endsWith("s") && vocabulary.has(term.slice(0, -1))),
     ),
   );
 }
@@ -2780,7 +2906,9 @@ export function renderStrategyFiltersV3(filters: StrategyFiltersV3): string {
   }
   for (const route of normalized.value.routes ?? []) {
     lines.push(
-      `Route: ${quoted(route.intent)} retrieves ${route.childId} by ${route.sort} for ${route.share}% of the batch`,
+      route.kind === "ranked"
+        ? `Route: ${quoted(route.intent)} ranks ${route.childId} by relevance to ${quoted(route.query)} for ${route.share}% of the batch`
+        : `Route: ${quoted(route.intent)} retrieves ${route.childId} by ${route.sort} for ${route.share}% of the batch`,
     );
   }
   return lines.join("\n");

@@ -963,6 +963,49 @@ describe("A5 sourcing scoring policy v2", () => {
       error: { code: "sourcing_scoring_input_invalid" },
       ok: false,
     });
+
+    // A ranked route's tier rides beside the evidence as retrieval context,
+    // never as a professional field or a criterion verdict.
+    const scopes = input.criteria.map((criterion) => ({
+      criterionId: criterion.id,
+      evidenceKinds: criterion.evidenceKinds,
+      resolvableOnThisScope: criterion.resolvableOnThisScope,
+    }));
+    const baseline = buildSourcingEvaluationInputV2(
+      snapshot(),
+      criteria(),
+      scopes,
+      overhead,
+      asOf,
+    );
+    if (!baseline.ok) throw new Error(baseline.error.code);
+    expect(baseline.value.input).not.toHaveProperty("retrieval");
+    for (const fit of ["strong", "possible", "weak", null] as const) {
+      const ranked = buildSourcingEvaluationInputV2(
+        snapshot(),
+        criteria(),
+        scopes,
+        overhead,
+        { ...asOf, retrieval: { fit } },
+      );
+      if (!ranked.ok) throw new Error(ranked.error.code);
+      expect(ranked.value.input.retrieval).toEqual({ fit });
+      expect(ranked.value.input.professionalEvidence).toEqual(
+        baseline.value.input.professionalEvidence,
+      );
+      expect(ranked.value.input.criteria).toEqual(
+        baseline.value.input.criteria,
+      );
+    }
+    expect(
+      buildSourcingEvaluationInputV2(snapshot(), criteria(), scopes, overhead, {
+        ...asOf,
+        retrieval: { fit: "excellent" } as never,
+      }),
+    ).toMatchObject({
+      error: { code: "sourcing_scoring_input_invalid" },
+      ok: false,
+    });
   });
 
   it("includes snapshot v2 search facts and keeps v1 snapshots scorable", () => {

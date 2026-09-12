@@ -100,9 +100,20 @@ export type SourcingEvaluationInputV1 = Readonly<{
   truncation: SourcingEvaluationTruncation;
 }>;
 
+/**
+ * How a ranked retrieval route ranked this profile. It describes the Search
+ * query, not the person: it is never professional evidence, no assessment can
+ * cite it, and it never decides a criterion outcome.
+ */
+export type SourcingEvaluationRetrievalContext = Readonly<{
+  fit: "possible" | "strong" | "weak" | null;
+}>;
+
 export type SourcingEvaluationInputV2 = Readonly<{
   criteria: readonly SourcingEvaluationRubricCriterionV2[];
   professionalEvidence: readonly SourcingEvaluationEvidenceField[];
+  /** Present only for a result retrieved by a ranked route. */
+  retrieval?: SourcingEvaluationRetrievalContext;
   schemaVersion: typeof sourcingEvaluationInputSchemaVersionV2;
   truncation: SourcingEvaluationTruncation;
 }>;
@@ -837,10 +848,25 @@ export function buildSourcingEvaluationInputV2(
   criteria: StrategyCriteriaV1,
   criterionEvidence: readonly SourcingCriterionEvidenceScope[],
   overhead: SourcingEvaluationEnvelopeOverhead,
-  context: Readonly<{ asOfDateUtc: string }>,
+  context: Readonly<{
+    asOfDateUtc: string;
+    /** A ranked route's relevance tier; absent for every other result. */
+    retrieval?: SourcingEvaluationRetrievalContext;
+  }>,
 ): BuildSourcingEvaluationInputResult<SourcingEvaluationInputV2> {
   const rubric = scoreableCriteria(criteria);
   if (rubric === null) return invalid("sourcing_scoring_rubric_invalid");
+  if (
+    context.retrieval !== undefined &&
+    (!isRecord(context.retrieval) ||
+      !(
+        context.retrieval.fit === null ||
+        context.retrieval.fit === "strong" ||
+        context.retrieval.fit === "possible" ||
+        context.retrieval.fit === "weak"
+      ))
+  )
+    return invalid("sourcing_scoring_input_invalid");
   const scopes = new Map<string, SourcingCriterionEvidenceScope>();
   for (const scope of criterionEvidence) {
     if (
@@ -884,6 +910,9 @@ export function buildSourcingEvaluationInputV2(
       }),
     ),
     professionalEvidence: projected.fields,
+    ...(context.retrieval === undefined
+      ? {}
+      : { retrieval: Object.freeze({ fit: context.retrieval.fit }) }),
     schemaVersion: sourcingEvaluationInputSchemaVersionV2,
     truncation: truncationFor(projected, overhead, bounds.inputUtf8ByteMaximum),
   });

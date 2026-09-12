@@ -23,6 +23,7 @@ import {
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
   strategyGenerationOpenAIJsonSchemaV3Routes,
   withoutNullStrategyRoutesAt,
 } from "./openai-strategy-schemas.ts";
@@ -32,17 +33,26 @@ export {
   strategyGenerationOpenAIJsonSchemaV1,
   strategyGenerationOpenAIJsonSchemaV2,
   strategyGenerationOpenAIJsonSchemaV3,
+  strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
   strategyGenerationOpenAIJsonSchemaV3Routes,
 };
 
 export const strategyGenerationOpenAIMaxOutputTokens = 65_536 as const;
+
+/** Route-aware schemas answer `routes: null` for one implicit route. */
+function routeAware(outputSchema: Record<string, unknown>) {
+  return (
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes ||
+    outputSchema === strategyGenerationOpenAIJsonSchemaV3RankedRoutes
+  );
+}
 
 /** The capability context belongs to every executable-Filters prompt. */
 function requiresCapabilityContext(outputSchema: Record<string, unknown>) {
   return (
     outputSchema === strategyGenerationOpenAIJsonSchemaV2 ||
     outputSchema === strategyGenerationOpenAIJsonSchemaV3 ||
-    outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+    routeAware(outputSchema)
   );
 }
 
@@ -95,6 +105,7 @@ function reviewedOutputSchema(
   )
     return (
       [
+        strategyGenerationOpenAIJsonSchemaV3RankedRoutes,
         strategyGenerationOpenAIJsonSchemaV3Routes,
         strategyGenerationOpenAIJsonSchemaV3,
         strategyGenerationOpenAIJsonSchemaV2,
@@ -113,7 +124,7 @@ function schemaMatchesMapping(
 ): boolean {
   if (
     outputSchema === strategyGenerationOpenAIJsonSchemaV3 ||
-    outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+    routeAware(outputSchema)
   )
     return mappingContractId === strategyCrustdataMappingContractIdV3;
   if (outputSchema === strategyGenerationOpenAIJsonSchemaV2)
@@ -155,16 +166,17 @@ export function createOpenAIStrategyGeneratorFromSender(
         // Leave thirty seconds of the two-minute claim for validation and settlement.
         timeoutMilliseconds: 90_000,
         schemaName:
-          outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
-            ? "strategy_generation_filters_v3_routes"
-            : outputSchema === strategyGenerationOpenAIJsonSchemaV3
-              ? "strategy_generation_filters_v3"
-              : outputSchema === strategyGenerationOpenAIJsonSchemaV2
-                ? "strategy_generation_filters_v2"
-                : `strategy_generation_v${input.prompt.schemaVersion}`,
+          outputSchema === strategyGenerationOpenAIJsonSchemaV3RankedRoutes
+            ? "strategy_generation_filters_v3_ranked_routes"
+            : outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+              ? "strategy_generation_filters_v3_routes"
+              : outputSchema === strategyGenerationOpenAIJsonSchemaV3
+                ? "strategy_generation_filters_v3"
+                : outputSchema === strategyGenerationOpenAIJsonSchemaV2
+                  ? "strategy_generation_filters_v2"
+                  : `strategy_generation_v${input.prompt.schemaVersion}`,
       });
-      return response.outcome === "succeeded" &&
-        outputSchema === strategyGenerationOpenAIJsonSchemaV3Routes
+      return response.outcome === "succeeded" && routeAware(outputSchema)
         ? Object.freeze({
             ...response,
             output: withoutNullStrategyRoutesAt(response.output, [

@@ -94,6 +94,9 @@ function routeProgress(
     ingestedCount: 170,
     ingestionState: "completed" as const,
     intent: "Core NYC ICs",
+    kind: "filtered" as const,
+    query: null,
+    retrievalFitCounts: null,
     ordinal,
     probeObservedAt: "2026-09-08T17:00:00.000Z",
     probeTotalCount: 14_065,
@@ -401,6 +404,7 @@ describe("SourcingRunPanel", () => {
       "Returned",
       "Ingested",
       "Found by an earlier route",
+      "Search fit",
       "Status",
     ]);
     expect(rows[1]).toHaveTextContent("Route 1");
@@ -413,6 +417,54 @@ describe("SourcingRunPanel", () => {
     expect(rows[2]).toHaveTextContent("Not recorded");
     expect(rows[2]).toHaveTextContent("Search refused");
     expect(rows[2]).toHaveTextContent("Replacement authorized");
+  });
+
+  it("shows a ranked route's query and its Search fit tiers beside a filtered route", () => {
+    renderPanel(
+      Object.freeze({
+        ...stateWithRun(),
+        routes: Object.freeze({
+          routes: Object.freeze([
+            routeProgress(0),
+            routeProgress(1, {
+              childId: "ranked_core",
+              intent: "Most relevant engineers",
+              kind: "ranked" as const,
+              query: "Staff Software Engineer distributed systems",
+              requestedLimit: 100,
+              retrievalFitCounts: Object.freeze({
+                possible: 20,
+                strong: 70,
+                unreported: 1,
+                weak: 9,
+              }),
+              returnedCount: 100,
+              share: 40,
+              sort: null,
+            }),
+          ]),
+          status: "loaded" as const,
+        }),
+      }),
+    );
+
+    const rows = within(
+      screen.getByRole("table", { name: "Retrieval routes for this run" }),
+    ).getAllByRole("row");
+    expect(
+      within(rows[0]!)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toContain("Search fit");
+    expect(rows[1]).toHaveTextContent("Recently updated profiles first");
+    expect(rows[1]).toHaveTextContent("Not ranked");
+    expect(rows[2]).toHaveTextContent("Ranked by relevance");
+    expect(rows[2]).toHaveTextContent(
+      "To “Staff Software Engineer distributed systems”",
+    );
+    expect(rows[2]).toHaveTextContent(
+      "70 strong · 20 possible · 9 weak · 1 without a tier",
+    );
   });
 
   it("labels a historical Run's single route and keeps the summary when routes are unavailable", () => {

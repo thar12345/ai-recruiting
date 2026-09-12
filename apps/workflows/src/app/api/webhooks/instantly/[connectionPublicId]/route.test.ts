@@ -25,6 +25,7 @@ const config = Object.freeze({
   a5EmployerFactsEnabled: false,
   a5CompanyEventsFeedEnabled: false,
   a5SignalProbeEnabled: false,
+  a5RankedRouteEnabled: false,
   a5SourcingSearchEnabled: false,
   appEnv: "test",
   appOrigin: "http://127.0.0.1:3001",

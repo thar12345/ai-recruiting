@@ -198,6 +198,15 @@ function ResultReceptivity({
       <div className="flex flex-wrap items-center gap-2">
         <p className="type-label">{t("title")}</p>
         <SourcingQuadrantBadge quadrant={result.quadrant} />
+        {result.retrievalFit === null ? null : (
+          <Badge
+            data-slot="sourcing-result-retrieval-fit"
+            title={t("retrievalFit.description")}
+            variant="outline"
+          >
+            {t(`retrievalFit.${result.retrievalFit}`)}
+          </Badge>
+        )}
       </div>
       {result.signals === null ? (
         <p className="type-caption text-muted-foreground">{t("pending")}</p>

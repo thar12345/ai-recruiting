@@ -2908,7 +2908,7 @@ async function verifyRoutedRun(target: VerificationTarget): Promise<void> {
     const expectedFrozen = plannedRoutes.map((route, index) => ({
       ordinal: route.ordinal,
       childId: route.childId,
-      sort: route.sort,
+      sort: route.kind === "filtered" ? route.sort : null,
       share: route.share,
       limit: route.limit,
       requestHash: route.requestHash,

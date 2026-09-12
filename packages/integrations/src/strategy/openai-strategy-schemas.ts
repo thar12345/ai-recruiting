@@ -996,6 +996,49 @@ export const strategyAgentOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
     ...agentResultSchema(),
   });
 
+/**
+ * A ranked retrieval route: the provider ranks one root child's exact pool by
+ * relevance to a plain query grounded in the Brains, so it carries no sort.
+ * The domain normalizer owns the query word, character and grounding rules.
+ */
+const rankedRouteV3 = strictObject({
+  childId: keySchema,
+  intent: { type: "string" },
+  kind: { enum: ["ranked"], type: "string" },
+  query: { type: "string" },
+  share: { maximum: 100, minimum: 10, type: "integer" },
+});
+
+/** Filters V3 whose named routes may be filtered or ranked. */
+const sharedDefinitionsV3RankedRoutes = {
+  ...sharedDefinitionsV3Routes,
+  route: union(routeV3, rankedRouteV3),
+};
+
+/** Ranked-route Filters V3 generation schema used by the inactive V11 prompt. */
+export const strategyGenerationOpenAIJsonSchemaV3RankedRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: { ...sharedDefinitionsV3RankedRoutes, checksum: checksumDefinition },
+    ...strictObject({
+      content: reference("content"),
+      grounding: generationGrounding,
+      schemaVersion,
+    }),
+  });
+
+/** Ranked-route Filters V3 agent schema used by the inactive agent V7 prompt. */
+export const strategyAgentOpenAIJsonSchemaV3RankedRoutes: Readonly<JsonSchema> =
+  deepFreezeSchema({
+    $defs: {
+      ...sharedDefinitionsV3RankedRoutes,
+      agent_source: agentSource,
+      agent_sources: agentSources,
+      assistant_message: assistantMessage,
+      proposal,
+    },
+    ...agentResultSchema(),
+  });
+
 /** Route-aware expansion proposals over a Filters V3 base (prompt V4). */
 export const strategyExpansionOpenAIJsonSchemaV3Routes: Readonly<JsonSchema> =
   deepFreezeSchema({

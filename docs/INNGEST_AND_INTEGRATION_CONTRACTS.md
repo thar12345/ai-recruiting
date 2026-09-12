@@ -233,6 +233,19 @@ Run. Employer-fact inputs are requested only when the employer-facts runtime is
 composed. Steps return only counts, outcomes and a result-ID cursor; no profile,
 fact or flag crosses a step boundary, and no provider is called.
 
+### A5-23 ranked routes
+
+A ranked route runs through the same per-route reserve, mark-calling, settle and
+ingest steps as a filtered route; only its frozen request differs:
+`{fields, filters, limit, mode: "exact", search: {mode: "hybrid", query}}` with
+the professional projection plus `fit`, no sorts and a limit of at most 100. The
+Crust Search adapter refuses that request before dispatch as
+`provider_not_configured` unless workflows-only `A5_RANKED_ROUTE_ENABLED=1`
+selected it, so an ungated ranked route settles as a non-dispatched refusal
+beside its filtered siblings. Settlement keeps the provider's closed `fit` tier
+beside each accepted row as `retrievalFit`; it crosses only into the durable
+receipt, never a step result or the professional snapshot.
+
 `ingest-company-events-v1` is a weekly cron (`41 6 * * 1`, concurrency one,
 three retries). It is inert unless `A5_COMPANY_EVENTS_FEED_ENABLED=1` and an
 HTTPS `A5_COMPANY_EVENTS_FEED_URL` are configured. One step performs a bounded
