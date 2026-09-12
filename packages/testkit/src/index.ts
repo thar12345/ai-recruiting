@@ -93,6 +93,14 @@ export {
   type StrategyAgentFakeScenario,
 } from "./strategy-fakes.ts";
 export {
+  buildRoutedStrategyGenerationInput,
+  createStrategyGenerationRefinementStoreFake,
+  createStrategyPoolProbeProviderFake,
+  routedStrategyGenerationIds,
+  routedStrategyGenerationOutput,
+  type StrategyPoolProbeProviderFake,
+} from "./strategy-refinement-fakes.ts";
+export {
   sourcingCrustSearchCompilerInputFixture,
   sourcingCrustSearchRequestFixture,
   sourcingEngineerProfileV2Fixture,

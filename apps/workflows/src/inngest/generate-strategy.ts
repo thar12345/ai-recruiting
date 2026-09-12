@@ -3,9 +3,17 @@ import { randomUUID } from "node:crypto";
 import { eventType, type Inngest } from "inngest";
 
 import {
+  completeStrategyGenerationCandidate,
+  generateStrategyCandidate,
+  probeStrategyCandidatePools,
   runStrategyGeneration,
+  strategyGenerationRefinementMaximumIterations,
+  type StrategyCandidatePoolStepResult,
+  type StrategyGenerationCandidateStepResult,
+  type StrategyGenerationRefinementStore,
   type StrategyGenerationStore,
   type StrategyGenerator,
+  type StrategyPoolProbePort,
 } from "@provena/application";
 import { strategyGenerationRequestedEnvelopeSchema } from "@provena/contracts";
 
@@ -16,11 +24,22 @@ export const strategyGenerationRequestedEvent = eventType(
 
 export interface GenerateStrategyDependencies {
   readonly claimToken: () => string;
+  readonly now?: () => Date;
 }
 
 const productionDependencies: GenerateStrategyDependencies = Object.freeze({
   claimToken: randomUUID,
+  now: () => new Date(),
 });
+
+/**
+ * Present only when the pool-size probe is enabled: generated candidates are
+ * counted per route before one is persisted.
+ */
+export type StrategyGenerationRefinementRuntime = Readonly<{
+  provider: StrategyPoolProbePort;
+  store: StrategyGenerationRefinementStore;
+}>;
 
 export type StrategyGenerationFailureCommand = Readonly<{
   correlationId: string;
@@ -68,6 +87,7 @@ export function createGenerateStrategy(
   database: StrategyGenerationStore,
   generator: StrategyGenerator,
   dependencies: GenerateStrategyDependencies = productionDependencies,
+  refinement: StrategyGenerationRefinementRuntime | null = null,
 ) {
   return inngest.createFunction(
     {
@@ -121,28 +141,145 @@ export function createGenerateStrategy(
         );
       }
 
-      return step.run("generate-and-persist-strategy", async () => {
-        let result: Awaited<ReturnType<typeof runStrategyGeneration>>;
+      if (refinement === null) {
+        return step.run("generate-and-persist-strategy", async () => {
+          let result: Awaited<ReturnType<typeof runStrategyGeneration>>;
+          try {
+            result = await runStrategyGeneration(database, generator, {
+              claimToken: dependencies.claimToken(),
+              companyId: event.data.companyId,
+              correlationId: event.data.correlationId,
+              jobId: event.data.recordId,
+              outboxEventId: event.data.outboxEventId,
+              roleId: event.data.roleId,
+              workflowRunId: runId,
+            });
+          } catch {
+            throw new Error("strategy_generation_execution_failed");
+          }
+          if (
+            result.outcome === "retryable_failure" ||
+            result.outcome === "busy"
+          ) {
+            throw new Error("strategy_generation_retryable");
+          }
+          return result;
+        });
+      }
+
+      const now = dependencies.now ?? (() => new Date());
+      const jobId = event.data.recordId;
+      // One token fences every step of this delivery's claim.
+      const claimToken = await step.run("create-strategy-claim-token", () =>
+        dependencies.claimToken(),
+      );
+      const probeCommand = (candidateId: string) =>
+        Object.freeze({
+          candidateId,
+          claimToken,
+          correlationId: event.data.correlationId,
+          jobId,
+        });
+      const probePools = async (
+        candidateId: string,
+      ): Promise<StrategyCandidatePoolStepResult> => {
         try {
-          result = await runStrategyGeneration(database, generator, {
-            claimToken: dependencies.claimToken(),
+          return await probeStrategyCandidatePools(
+            {
+              newClaimToken: randomUUID,
+              now,
+              provider: refinement.provider,
+              store: refinement.store,
+            },
+            probeCommand(candidateId),
+          );
+        } catch {
+          throw new Error("strategy_generation_pool_probe_failed");
+        }
+      };
+
+      let latestCandidateId: string | null = null;
+      for (
+        let iteration = 0;
+        iteration < strategyGenerationRefinementMaximumIterations;
+        iteration += 1
+      ) {
+        const previousCandidateId: string | null = latestCandidateId;
+        const generated = (await step.run(
+          `generate-strategy-candidate-${iteration}`,
+          async () => {
+            let result: StrategyGenerationCandidateStepResult;
+            try {
+              result = await generateStrategyCandidate(
+                { generator, now, store: refinement.store },
+                {
+                  claimToken,
+                  companyId: event.data.companyId,
+                  correlationId: event.data.correlationId,
+                  iteration,
+                  jobId,
+                  outboxEventId: event.data.outboxEventId,
+                  previousCandidateId,
+                  roleId: event.data.roleId,
+                  workflowRunId: runId,
+                },
+              );
+            } catch {
+              throw new Error("strategy_generation_execution_failed");
+            }
+            if (
+              result.outcome === "retry_later" ||
+              (result.outcome === "finished" &&
+                (result.result.outcome === "retryable_failure" ||
+                  result.result.outcome === "busy"))
+            ) {
+              throw new Error("strategy_generation_retryable");
+            }
+            return result;
+          },
+        )) as StrategyGenerationCandidateStepResult;
+        if (generated.outcome === "finished") return generated.result;
+        if (generated.outcome !== "candidate") break;
+        latestCandidateId = generated.candidateId;
+        if (iteration === strategyGenerationRefinementMaximumIterations - 1) {
+          break;
+        }
+
+        const candidateId = generated.candidateId;
+        let pools = (await step.run(
+          `probe-strategy-candidate-pools-${iteration}`,
+          () => probePools(candidateId),
+        )) as StrategyCandidatePoolStepResult;
+        if (pools.outcome === "waiting") {
+          // The shared Search permit spaces requests; wait outside any step.
+          await step.sleep(
+            `wait-for-strategy-candidate-pool-permit-${iteration}`,
+            "3s",
+          );
+          pools = (await step.run(
+            `probe-strategy-candidate-pools-${iteration}-retry`,
+            () => probePools(candidateId),
+          )) as StrategyCandidatePoolStepResult;
+        }
+        if (pools.outcome !== "measured" || pools.withinRange) break;
+      }
+
+      const acceptedCandidateId = latestCandidateId;
+      if (acceptedCandidateId === null) {
+        return inactiveResult(jobId, "already_terminal");
+      }
+      return step.run("complete-strategy-generation", async () => {
+        try {
+          return await completeStrategyGenerationCandidate(refinement.store, {
+            candidateId: acceptedCandidateId,
+            claimToken,
             companyId: event.data.companyId,
-            correlationId: event.data.correlationId,
-            jobId: event.data.recordId,
-            outboxEventId: event.data.outboxEventId,
+            jobId,
             roleId: event.data.roleId,
-            workflowRunId: runId,
           });
         } catch {
-          throw new Error("strategy_generation_execution_failed");
+          throw new Error("strategy_generation_completion_failed");
         }
-        if (
-          result.outcome === "retryable_failure" ||
-          result.outcome === "busy"
-        ) {
-          throw new Error("strategy_generation_retryable");
-        }
-        return result;
       });
     },
   );
