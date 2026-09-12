@@ -16,6 +16,7 @@ import {
   crustAccountResponseByteLimit,
   parseCrustAccountCapabilityInventory,
   parseCrustAccountCredits,
+  parseCrustCompanyEndpointGrants,
 } from "./account-contract.ts";
 import { DeadlineError, MalformedBodyError, readJson } from "./http.ts";
 import { readCrustMetadata } from "./metadata.ts";
@@ -185,6 +186,9 @@ export function createCrustCapabilityDiscovery(
         );
         if (!permissions.ok) return failed(permissions.errorCode);
         observedInventory = permissions.value;
+        const companyAccess = parseCrustCompanyEndpointGrants(
+          permissionsResponse.body,
+        );
         const observedTokenLimitRpm = permissions.value.tokenLimitRpm;
         const tokenLimitRpm =
           context.tokenLimitRpm === null
@@ -219,6 +223,7 @@ export function createCrustCapabilityDiscovery(
           value: Object.freeze({
             inventory: permissions.value,
             creditsRemaining,
+            ...(companyAccess.ok ? { companyAccess: companyAccess.value } : {}),
           }),
           receipts: Object.freeze([...receipts]),
         });

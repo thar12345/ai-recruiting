@@ -16,7 +16,7 @@ describe("schema compatibility", () => {
   it("accepts sourcing repairs while preserving the current runtime floor", () => {
     expect(MAX_SCHEMA_REVISION).toBe("20260912110000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20260912110000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260912110000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20260911161000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20260908022000");
   });
   it.each([

@@ -553,6 +553,7 @@ export {
   type SettleEmployerFactCallResult,
   type SourcingRunEmployerFactsSummaryResult,
 } from "./employer-facts.ts";
+export { employerFactsAccountRequirementsV1 } from "./employer-facts.ts";
 export {
   companyEventAttribution,
   companyEventImportPolicyV1,

@@ -29,11 +29,78 @@ returns jsonb language sql immutable as $function$
     'acquisitionStatus',p_acquisition)
 $function$;
 
+create function pg_temp.a519_person_fields() returns jsonb language sql immutable as $function$
+  select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('field',field,'availability','enabled') order by ordinal)
+  from (values
+    (1,'crustdata_person_id'),(2,'basic_profile.name'),(3,'basic_profile.headline'),
+    (4,'basic_profile.current_title'),(5,'basic_profile.location'),
+    (6,'professional_network.profile_picture_permalink'),
+    (7,'social_handles.professional_network_identifier.profile_url'),
+    (8,'experience.employment_details.current'),(9,'experience.employment_details.past'),
+    (10,'education.schools'),(11,'experience.employment_details.current.description'),
+    (12,'experience.employment_details.past.description'),(13,'basic_profile.first_name'),
+    (14,'basic_profile.last_name'),(15,'basic_profile.summary'),(16,'skills'),
+    (17,'honors'),(18,'certifications'),(19,'contact.personal_emails.email'),
+    (20,'contact.personal_emails.status')) fields(ordinal,field)
+$function$;
+
+-- One shared probe settlement for the leased observation, with both company tiers
+-- proven exactly as the selected account's inventory granted them on 2026-09-11.
+create function pg_temp.a519_probe_bundle(p_lease jsonb) returns jsonb language sql immutable as $function$
+  with facts as (select p_lease->'startedAt' as observed,
+    pg_catalog.to_jsonb(private.enrichment_timestamp((p_lease->>'startedAt')::timestamptz+interval '15 minutes')) as expires),
+  endpoints as (select pg_catalog.jsonb_build_object(
+    'search',pg_catalog.jsonb_build_object('capability','search','path','/person/search','access','granted',
+      'effectiveRateLimitRpm',30,'fields',pg_temp.a519_person_fields()),
+    'profileEnrich',pg_catalog.jsonb_build_object('capability','profile_enrich','path','/person/enrich','access','granted',
+      'effectiveRateLimitRpm',20,'fields',pg_temp.a519_person_fields()),
+    'contactEnrichment',pg_catalog.jsonb_build_object('capability','contact_enrichment','path','/person/contact/enrich',
+      'access','granted','effectiveRateLimitRpm',10,'fields',pg_temp.a519_person_fields())) as value)
+  select pg_catalog.jsonb_build_object('schemaVersion',1,
+    'accountObservation',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
+      'observedAt',facts.observed,'expiresAt',facts.expires,'globalStatus','connected','globalErrorCode',null,
+      'creditsRemaining',100,'tokenLimitRpm',null,'endpoints',endpoints.value,'retryAfterMs',null,'billingEvidence',null),
+    'searchAdmissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
+      'mappingContractId','crust-person-search-2025-11-01.strategy-filters-v1','observedAt',facts.observed,
+      'expiresAt',facts.expires,'endpointGranted',true,'selectedResponseFields','["crustdata_person_id","basic_profile.name","basic_profile.headline","basic_profile.current_title","basic_profile.location","professional_network.profile_picture_permalink","social_handles.professional_network_identifier.profile_url","experience.employment_details.current","experience.employment_details.past","education.schools"]'::jsonb,
+      'creditsRemaining',100,'effectiveRateLimitRpm',30,'tokenLimitRpm',null),
+    'profileAdmissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
+      'observedAt',facts.observed,'expiresAt',facts.expires,'endpointGranted',true,'fields',pg_temp.a519_person_fields(),
+      'creditsRemaining',100,'effectiveRateLimitRpm',20,'tokenLimitRpm',null),
+    'contactObservation',pg_catalog.jsonb_build_object('schemaVersion',1,'observedAt',facts.observed,
+      'status','connected','errorCode',null,'admissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,
+        'observedAt',facts.observed,'expiresAt',facts.expires,'endpointGranted',true,'personalEmailGranted',true,
+        'personalEmailStatusGranted',true,'creditsRemaining',100,'effectiveRateLimitRpm',10,'tokenLimitRpm',null),
+      'observedAccess',pg_catalog.jsonb_build_object('personalEmailGranted',true,'personalEmailStatusGranted',true,
+        'effectiveRateLimitRpm',10,'tokenLimitRpm',null),'creditsRemaining',100,'retryAfterMs',null,'billingEvidence',null),
+    'employerFactsAdmissionProof',pg_catalog.jsonb_build_object('schemaVersion',1,'apiVersion','2025-11-01',
+      'observedAt',facts.observed,'expiresAt',facts.expires,'creditsRemaining',100,'tokenLimitRpm',null,
+      'search',pg_catalog.jsonb_build_object('endpointGranted',true,'effectiveRateLimitRpm',30,'responseFields',
+        '["companies.crustdata_company_id","companies.basic_info.name","companies.headcount.total","companies.headcount.growth_percent.1m","companies.headcount.growth_percent.3m","companies.headcount.growth_percent.6m","companies.headcount.growth_percent.12m","companies.funding.last_round_type","companies.funding.last_fundraise_date","companies.revenue.acquisition_status"]'::jsonb),
+      'enrich',pg_catalog.jsonb_build_object('endpointGranted',true,'effectiveRateLimitRpm',15,'responseFields',
+        '["crustdata_company_id","basic_info.name","headcount.total","headcount.growth_percent","funding.last_round_type","funding.last_fundraise_date","funding.milestones.round_type","funding.milestones.funding_date","funding.milestones.date","funding.milestones.amount_usd","funding.milestones.is_fund","revenue.acquisition_status","hiring.openings_count","hiring.openings_growth_percent","news.article_title","news.article_publish_date"]'::jsonb)))
+  from facts,endpoints
+$function$;
+
 set local role provena_migrator;
 
 select ok(exists(select 1 from app.schema_revisions
   where revision='20260911140000' and minimum_runtime_revision='20260908022000'),
   'A5-19 preserves the additive runtime floor');
+select ok(exists(select 1 from app.schema_revisions
+  where revision='20260911161000' and minimum_runtime_revision='20260908022000'),
+  'the A5-19 live-shape revision keeps the same runtime floor');
+select ok(not exists(select 1 from pg_catalog.unnest(array[
+    'private.employer_facts_admission_proof(jsonb,text,timestamp with time zone)',
+    'private.employer_facts_admission_proof_is_valid(jsonb)']) f(signature)
+  cross join pg_catalog.unnest(array['anon','authenticated','provena_web','provena_worker','provena_backup']) r(role_name)
+  where pg_catalog.has_function_privilege(r.role_name,f.signature,'EXECUTE')),
+  'the company proof readers remain internal helpers');
+select ok(exists(select 1 from pg_catalog.pg_attribute
+    where attrelid='app.employer_facts'::regclass and attname='job_openings_growth_12m_bp' and not attisdropped)
+  and not exists(select 1 from pg_catalog.pg_attribute
+    where attrelid='app.employer_facts'::regclass and attname='job_openings_growth_6m_bp' and not attisdropped),
+  'openings growth is stored for the quarter and year windows the provider reports');
 
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_class relation_row
   join pg_catalog.pg_namespace namespace_row on namespace_row.oid=relation_row.relnamespace
@@ -76,12 +143,19 @@ select ok(not private.employer_fact_observation_is_valid('search',
     pg_temp.a519_search_fact(1,null)||'{"employeeReviews":[]}'::jsonb),
   'employee reviews are not part of the observation contract');
 select ok(not private.employer_fact_observation_is_valid('enrich',pg_temp.a519_search_fact(1,null)||
-    '{"fundingRounds":[{"roundType":"seed","announcedOn":"2021-02-30","amountUsd":1}],"jobOpeningsCount":null,"jobOpeningsGrowth6mBp":null,"newsTitles":null}'::jsonb),
+    '{"fundingRounds":[{"roundType":"seed","announcedOn":"2021-02-30","amountUsd":1}],"jobOpeningsCount":null,"jobOpeningsGrowth3mBp":null,"jobOpeningsGrowth12mBp":null,"newsTitles":null}'::jsonb),
   'an impossible funding date is refused');
 select ok(not private.employer_fact_observation_is_valid('enrich',pg_temp.a519_search_fact(1,null)||
-    pg_catalog.jsonb_build_object('fundingRounds',null,'jobOpeningsCount',null,'jobOpeningsGrowth6mBp',null,
+    pg_catalog.jsonb_build_object('fundingRounds',null,'jobOpeningsCount',null,'jobOpeningsGrowth3mBp',null,
+      'jobOpeningsGrowth12mBp',null,
       'newsTitles',(select pg_catalog.jsonb_agg('Headline '||n) from pg_catalog.generate_series(1,11) series(n)))),
   'news is bounded to ten headlines');
+select ok(private.employer_fact_observation_is_valid('enrich',pg_temp.a519_search_fact(1,'acquired')||
+    '{"fundingRounds":[{"roundType":"non_equity_assistance","announcedOn":"2016-06-01","amountUsd":null}],"jobOpeningsCount":11,"jobOpeningsGrowth3mBp":-4500,"jobOpeningsGrowth12mBp":0,"newsTitles":["Synthetic headline"]}'::jsonb),
+  'an enrich observation carries the quarter and year openings windows the provider reports');
+select ok(not private.employer_fact_observation_is_valid('enrich',pg_temp.a519_search_fact(1,null)||
+    '{"fundingRounds":null,"jobOpeningsCount":11,"jobOpeningsGrowth6mBp":-4500,"newsTitles":null}'::jsonb),
+  'a six-month openings window the provider never reports is refused');
 
 reset role;
 insert into auth.users(id) values(pg_temp.a519_id(1));
@@ -209,6 +283,73 @@ values(pg_temp.a519_id(60),'crust','global','global','Synthetic employer facts p
  'selectedResponseFields','["crustdata_person_id","basic_profile.name","basic_profile.headline","basic_profile.current_title","basic_profile.location","professional_network.profile_picture_permalink","social_handles.professional_network_identifier.profile_url","experience.employment_details.current","experience.employment_details.past","education.schools"]'::jsonb)));
 reset role;
 
+-- A fresh person Search proof alone never admits a company call.
+set local role provena_worker;
+select private.admit_employer_fact_call(pg_temp.a519_id(40),1,pg_temp.a519_id(50)) as a519_person_proof_only \gset
+reset role;
+select is(:'a519_person_proof_only'::jsonb->>'outcome','capability_unavailable',
+  'a person Search admission proof cannot admit a company call');
+select ok(not exists(select 1 from app.sourcing_provider_attempts where work_kind='employer_facts'),
+  'the refused company admission writes no attempt');
+
+-- The shared capability probe records the company proof beside the person proofs.
+set local role provena_migrator;
+select private.enrichment_timestamp(pg_catalog.clock_timestamp()) as a519_requested_at \gset
+reset role;
+set local role provena_worker;
+select private.reserve_crust_capability_probe(pg_temp.a519_id(80),pg_temp.a519_id(81),:'a519_requested_at') as a519_reserved \gset
+reset role;
+select is(:'a519_reserved'::jsonb->>'outcome','admitted','the shared capability probe leases the existing connection');
+
+set local role provena_migrator;
+select pg_temp.a519_probe_bundle(:'a519_reserved'::jsonb->'lease') as a519_bundle \gset
+select ok(private.crust_capability_discovery_observation_valid(:'a519_bundle'::jsonb),
+  'a probe settlement carrying the company proof validates');
+select ok(private.crust_capability_discovery_observation_valid(:'a519_bundle'::jsonb-'employerFactsAdmissionProof'),
+  'a probe settlement without a company proof still validates');
+select ok(not private.crust_capability_discovery_observation_valid(pg_catalog.jsonb_set(:'a519_bundle'::jsonb,
+    '{employerFactsAdmissionProof,creditsRemaining}','99')),
+  'a company proof that disagrees with its account observation fails closed');
+select ok(not private.crust_capability_discovery_observation_valid(pg_catalog.jsonb_set(pg_catalog.jsonb_set(
+    :'a519_bundle'::jsonb,'{employerFactsAdmissionProof,search}','null'),'{employerFactsAdmissionProof,enrich}','null')),
+  'a company proof with no proven tier fails closed');
+select ok(not private.employer_facts_admission_proof_is_valid(pg_catalog.jsonb_set(
+    :'a519_bundle'::jsonb->'employerFactsAdmissionProof','{enrich,effectiveRateLimitRpm}','10')),
+  'an Enrich rate below the fixed call spacing is not a grant');
+select ok(not private.employer_facts_admission_proof_is_valid(pg_catalog.jsonb_set(
+    :'a519_bundle'::jsonb->'employerFactsAdmissionProof','{search,responseFields}','["companies.crustdata_company_id"]')),
+  'a Search grant missing a field the adapter reads is not a grant');
+select ok(private.employer_facts_admission_proof(pg_catalog.jsonb_set(
+      :'a519_bundle'::jsonb->'employerFactsAdmissionProof','{enrich}','null'),'enrich',pg_catalog.clock_timestamp()) is null
+  and private.employer_facts_admission_proof(pg_catalog.jsonb_set(
+      :'a519_bundle'::jsonb->'employerFactsAdmissionProof','{enrich}','null'),'search',pg_catalog.clock_timestamp()) is not null,
+  'an ungranted Enrich tier refuses Enrich without refusing Search');
+select ok(private.employer_facts_admission_proof(:'a519_bundle'::jsonb->'employerFactsAdmissionProof','search',
+    pg_catalog.clock_timestamp()+interval '16 minutes') is null,
+  'an expired company proof admits nothing');
+reset role;
+
+set local role provena_worker;
+select private.record_crust_capability_probe((:'a519_reserved'::jsonb#>>'{lease,connectionId}')::uuid,
+  pg_temp.a519_id(80),pg_temp.a519_id(81),:'a519_bundle'::jsonb) as a519_recorded \gset
+select private.record_crust_capability_probe((:'a519_reserved'::jsonb#>>'{lease,connectionId}')::uuid,
+  pg_temp.a519_id(80),pg_temp.a519_id(81),:'a519_bundle'::jsonb) as a519_recorded_replay \gset
+select private.record_crust_capability_probe((:'a519_reserved'::jsonb#>>'{lease,connectionId}')::uuid,
+  pg_temp.a519_id(80),pg_temp.a519_id(81),:'a519_bundle'::jsonb-'employerFactsAdmissionProof') as a519_recorded_without \gset
+reset role;
+select is(:'a519_recorded'::jsonb->>'outcome','recorded','the shared probe records the company proof');
+select is(:'a519_recorded_replay'::jsonb->>'outcome','recorded','an exact replay including the company proof is idempotent');
+select is(:'a519_recorded_without'::jsonb->>'outcome','stale',
+  'the settled lease refuses the same evidence once its company proof is removed');
+-- The proof readers are internal helpers, so only the migration owner calls them here.
+set local role provena_migrator;
+select ok((select config_json->'employerFactsAdmissionV1'=(:'a519_bundle'::jsonb->'employerFactsAdmissionProof')
+    and private.employer_facts_admission_proof(config_json->'employerFactsAdmissionV1','search',pg_catalog.clock_timestamp()) is not null
+    and private.employer_facts_admission_proof(config_json->'employerFactsAdmissionV1','enrich',pg_catalog.clock_timestamp()) is not null
+    from app.provider_connections where id=pg_temp.a519_id(60)),
+  'both company tiers are stored on the same connection and consumable while fresh');
+reset role;
+
 set local role provena_worker;
 select private.admit_employer_fact_call(pg_temp.a519_id(40),1,pg_temp.a519_id(50)) as a519_first_call \gset
 select private.admit_employer_fact_call(pg_temp.a519_id(40),1,pg_temp.a519_id(50)) as a519_while_calling \gset
@@ -316,7 +457,7 @@ select private.settle_employer_fact_call((:'a519_enrich_call'::jsonb->>'attemptI
   pg_catalog.jsonb_build_object('outcome','accepted','dispatched',true,'errorCode',null,'creditsUsedMilli',2000,
     'providerRequestId',null,'retryAfterMs',1500,'responseChecksum',repeat('a',64),
     'observations',pg_catalog.jsonb_build_array(pg_temp.a519_search_fact(999,'acquired')||
-      '{"fundingRounds":[],"jobOpeningsCount":4,"jobOpeningsGrowth6mBp":-5000,"newsTitles":["Synthetic headline"]}'::jsonb)))
+      '{"fundingRounds":[],"jobOpeningsCount":4,"jobOpeningsGrowth3mBp":-5000,"jobOpeningsGrowth12mBp":null,"newsTitles":["Synthetic headline"]}'::jsonb)))
   as a519_unrequested \gset
 reset role;
 select is(:'a519_unrequested'::jsonb->>'attemptState','refused',

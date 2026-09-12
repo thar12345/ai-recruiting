@@ -1185,14 +1185,17 @@ company-event feed. `A5_EMPLOYER_FACTS_ENABLED`,
 default, so the checked runtime makes no company call and reads no feed.
 
 1. A Run with no employer-facts rows and no Sourcing summary line is the
-   expected safe state. Never set the gate to repair a Run; the Company canary in
+   expected safe state. Never set the gate to repair a Run; the remaining
+   activation checks in
    `docs/plans/a5-crustdata-sourcing/canary-and-activation.md` must pass first.
 2. Inspect only protected request states and counts, opaque Run and attempt
    IDs, closed error codes and measured-or-unknown credits. Claim tokens,
    provider request IDs and raw provider output must not enter logs, alerts or
    tickets.
-3. `pending` rows that never reached `calling` mean admission refused (stale
-   account proof, billing stop or insufficient credits) or the gate was cleared.
+3. `pending` rows that never reached `calling` mean admission refused (a missing
+   or stale `employerFactsAdmissionV1` company-endpoint proof for that tier,
+   billing stop or insufficient credits) or the gate was cleared. Check the
+   latest capability probe settlement before suspecting the Run.
    They do not retry on their own; a later Run registers its own requests and
    reuses facts observed within thirty days.
 4. An expired `calling` attempt becomes terminal `unknown` at the next admission
