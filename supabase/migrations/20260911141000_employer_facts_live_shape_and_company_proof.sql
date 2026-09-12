@@ -144,7 +144,7 @@ begin
     'private.crust_capability_discovery_observation_valid(jsonb)',
     'private.record_crust_capability_probe(uuid,uuid,uuid,jsonb)'] loop
     definition:=pg_catalog.pg_get_functiondef(target::regprocedure);
-    for marker,replacement in select patch.marker,patch.replacement from (values
+    for marker,replacement in select patch.patch_marker,patch.patch_replacement from (values
       ('private.settle_employer_fact_call(uuid,uuid,jsonb)',
         'job_openings_growth_6m_bp,news_titles_json,',
         'job_openings_growth_3m_bp,job_openings_growth_12m_bp,news_titles_json,'),
@@ -185,7 +185,7 @@ begin
         '      case when p_observation ? ''employerFactsAdmissionProof'' then'||newline||
         '        pg_catalog.jsonb_build_object(''employerFactsAdmissionV1'',p_observation->''employerFactsAdmissionProof'')'||newline||
         '      else ''{}''::jsonb end,')
-    ) patch(target,marker,replacement) where patch.target=target loop
+    ) patch(patch_target,patch_marker,patch_replacement) where patch.patch_target=target loop
       if (pg_catalog.length(definition)-pg_catalog.length(pg_catalog.replace(definition,marker,'')))
         <>pg_catalog.length(marker) then
         raise exception 'A5-19 live-shape marker mismatch in %',target;
