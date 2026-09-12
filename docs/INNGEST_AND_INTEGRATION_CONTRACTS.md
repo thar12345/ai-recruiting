@@ -188,6 +188,48 @@ turns an expired possible dispatch into terminal `unknown`; transport retries
 never re-dispatch. Waits use `wait-employer-facts-{n}` sleeps between steps.
 Only counts and closed codes cross step boundaries.
 
+### A5-18 signal probe
+
+Open-to-work (`professional_network.open_to_cards` contains `CAREER_INTEREST`)
+and recently-changed-jobs are Search filters the account never returns as
+fields. `resolvePersistedSourcingSignalProbes` runs inside
+`execute-sourcing-run-v1` only when `A5_SIGNAL_PROBE_ENABLED=1` and
+`CRUSTDATA_API_KEY` select `createCrustSignalProbe`; otherwise it registers no
+step. `register-sourcing-signal-probes` freezes, per flag, ascending chunks of at
+most one hundred provider person identities from eligible, currently
+unsuppressed results (at most five chunks per flag). Each
+`resolve-sourcing-signal-probes-{n}` step admits exactly one fenced Search whose
+closed request is `crustdata_person_id in [chunk]` beside one flag condition,
+`fields: ["crustdata_person_id"]`, `limit` equal to the chunk size and provider
+identity order. Admission commits `calling` before HTTP on the shared `search`
+endpoint permit and Crust token gate with work kind `signal_probe`, reserves 30
+milli-credits per identity against the Run's pinned 30,000 milli-credit
+ceiling, and turns an expired possible dispatch into terminal `unknown`.
+Settlement keeps only returned identities that were requested; any other
+identity fails the response as malformed. Waits use
+`wait-sourcing-signal-probes-{n}` sleeps between steps, and only counts and
+closed codes cross step boundaries. The `in` operator with more than five
+identities and the per-match billing are not yet proven against the account.
+
+### A5-18 receptivity signals
+
+`execute-sourcing-run-v1` computes receptivity signals in its own
+`compute-candidate-signals-{n}` steps after evaluation fan-out, reconciliation,
+and any gated employer-facts and signal-probe steps have returned, because an
+evaluation is immutable per result and policy. Each step runs
+`computeCandidateSignalsChunk`: worker-only
+`private.load_candidate_signal_inputs` reads at most fifty eligible, currently
+unsuppressed results without an evaluation under the active policy (ordered by
+result ID with a durable cursor), the domain computes the flags, score and
+coverage, and `private.settle_candidate_signal_evaluations` recomputes score and
+coverage and inserts idempotently. At most eleven chunks run; a cursor that does
+not advance fails the step. An unavailable read or settlement throws for SDK
+retry, while `stale`, `inactive`, `not_found`, `policy_unavailable` and
+`invalid_input` end signal computation for that execution without failing the
+Run. Employer-fact inputs are requested only when the employer-facts runtime is
+composed. Steps return only counts, outcomes and a result-ID cursor; no profile,
+fact or flag crosses a step boundary, and no provider is called.
+
 `ingest-company-events-v1` is a weekly cron (`41 6 * * 1`, concurrency one,
 three retries). It is inert unless `A5_COMPANY_EVENTS_FEED_ENABLED=1` and an
 HTTPS `A5_COMPANY_EVENTS_FEED_URL` are configured. One step performs a bounded

@@ -7,12 +7,15 @@ import {
   CheckCircle2Icon,
   Clock3Icon,
   EyeIcon,
+  ScanSearchIcon,
   ShieldAlertIcon,
 } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
+
+import { candidateQuadrants } from "@provena/contracts/browser";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -37,7 +40,11 @@ import {
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { SourcingQuadrantBadge } from "@/features/roles/sourcing-results/sourcing-quadrant-badge";
+import { SourcingReceptivityChips } from "@/features/roles/sourcing-results/sourcing-receptivity-chips";
 import { confirmRecentContactOverrideAction } from "@/features/roles/sourcing-results/sourcing-results-actions";
+import { SourcingResultsSortNav } from "@/features/roles/sourcing-results/sourcing-results-sort";
+import { SourcingResultsSummaryCard } from "@/features/roles/sourcing-results/sourcing-results-summary";
 import {
   idleSourcingOverrideActionState,
   type SourcingOverrideActionErrorCode,
@@ -166,8 +173,37 @@ function EvaluationSummary({
         {evaluation.manualReviewRequired ? (
           <Badge variant="warning">{t("evaluation.manual")}</Badge>
         ) : null}
+        {evaluation.needsEnrichedEvidence === true ? (
+          <Badge variant="info">
+            <ScanSearchIcon aria-hidden="true" data-icon="inline-start" />
+            {t("receptivity.needsEnrichedEvidence")}
+          </Badge>
+        ) : null}
       </div>
       <p>{evaluation.rankingReason}</p>
+    </div>
+  );
+}
+
+function ResultReceptivity({
+  result,
+}: Readonly<{ result: SourcingSurfaceResultView }>) {
+  const t = useTranslations("Product.Role.sourcing.surface.receptivity");
+  if (result.immutableEligibility !== "eligible") return null;
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-md border p-3"
+      data-slot="sourcing-result-receptivity"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="type-label">{t("title")}</p>
+        <SourcingQuadrantBadge quadrant={result.quadrant} />
+      </div>
+      {result.signals === null ? (
+        <p className="type-caption text-muted-foreground">{t("pending")}</p>
+      ) : (
+        <SourcingReceptivityChips signals={result.signals} />
+      )}
     </div>
   );
 }
@@ -404,6 +440,7 @@ function ResultCard({
 
         <ResultEvidence result={result} />
         <EvaluationSummary result={result} />
+        <ResultReceptivity result={result} />
 
         {canOverride ? (
           <div className="flex justify-end">
@@ -501,8 +538,17 @@ export function SourcingResultsPanel({
   const primary = state.results.filter(
     (result) => !limited.includes(result) && !tierThree.includes(result),
   );
+  const sortQuery = state.sort === "fit" ? "" : `&resultsSort=${state.sort}`;
   const pageHref = (page: number) =>
-    `/roles/${state.roleId}/sourcing?runId=${run?.id ?? ""}&resultsPage=${page}` as Route;
+    `/roles/${state.roleId}/sourcing?runId=${run?.id ?? ""}&resultsPage=${page}${sortQuery}` as Route;
+  const resultCards = (results: readonly SourcingSurfaceResultView[]) =>
+    results.map((result) => (
+      <ResultCard
+        idempotencyKey={idempotencyKeys[result.resultId]}
+        key={result.resultId}
+        result={result}
+      />
+    ));
   return (
     <Card
       aria-labelledby="sourcing-live-results-title"
@@ -655,6 +701,16 @@ export function SourcingResultsPanel({
               </div>
             )}
 
+            {state.summary === null ? null : (
+              <SourcingResultsSummaryCard summary={state.summary} />
+            )}
+
+            <SourcingResultsSortNav
+              roleId={state.roleId}
+              runId={run.id}
+              sort={state.sort}
+            />
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {t("pageSummary", {
@@ -692,7 +748,51 @@ export function SourcingResultsPanel({
               </div>
             ) : (
               <div className="flex flex-col gap-5">
-                {limited.length === 0 ? null : (
+                {state.sort === "receptivity" && state.results.length > 0 ? (
+                  <section aria-labelledby="receptivity-results-title">
+                    <h3
+                      className="mb-3 font-semibold"
+                      id="receptivity-results-title"
+                    >
+                      {t("sort.receptivityHeading", {
+                        count: state.results.length,
+                      })}
+                    </h3>
+                    <ul className="grid gap-3 lg:grid-cols-2">
+                      {resultCards(state.results)}
+                    </ul>
+                  </section>
+                ) : null}
+                {state.sort === "quadrant"
+                  ? candidateQuadrants.map((quadrant) => {
+                      const members = state.results.filter(
+                        (result) => result.quadrant === quadrant,
+                      );
+                      if (members.length === 0) return null;
+                      return (
+                        <section
+                          aria-labelledby={`quadrant-${quadrant}-title`}
+                          data-quadrant={quadrant}
+                          data-slot="sourcing-results-quadrant-section"
+                          key={quadrant}
+                        >
+                          <h3
+                            className="mb-3 font-semibold"
+                            id={`quadrant-${quadrant}-title`}
+                          >
+                            {t("quadrant.sectionHeading", {
+                              count: members.length,
+                              label: t(`quadrant.labels.${quadrant}`),
+                            })}
+                          </h3>
+                          <ul className="grid gap-3 lg:grid-cols-2">
+                            {resultCards(members)}
+                          </ul>
+                        </section>
+                      );
+                    })
+                  : null}
+                {state.sort !== "fit" || limited.length === 0 ? null : (
                   <section aria-labelledby="limited-evidence-title">
                     <h3
                       className="mb-2 font-semibold"
@@ -714,7 +814,7 @@ export function SourcingResultsPanel({
                     </ul>
                   </section>
                 )}
-                {primary.length === 0 ? null : (
+                {state.sort !== "fit" || primary.length === 0 ? null : (
                   <section aria-labelledby="ranked-results-title">
                     <h3
                       className="mb-3 font-semibold"
@@ -733,7 +833,7 @@ export function SourcingResultsPanel({
                     </ul>
                   </section>
                 )}
-                {tierThree.length === 0 ? null : (
+                {state.sort !== "fit" || tierThree.length === 0 ? null : (
                   <details className="rounded-lg border p-4">
                     <summary className="cursor-pointer font-semibold">
                       {t("groups.tierThree", { count: tierThree.length })}

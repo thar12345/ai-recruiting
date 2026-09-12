@@ -43,6 +43,18 @@ export {
   type SourcingRunResultsRow,
 } from "./sourcing-surface.ts";
 export {
+  candidateQuadrants,
+  candidateResultSignalsSchema,
+  candidateResultsSorts,
+  candidateResultsSortSchema,
+  candidateSignalFlagKeys,
+  candidateSignalOutcomes,
+  candidateSignalPolicyV1,
+  sourcingRunResultsSummarySchema,
+  type CandidateResultSignals,
+  type SourcingRunResultsSummary,
+} from "./candidate-signals.ts";
+export {
   activateRoleForSourcingRequestSchema,
   exactSourcingStrategyIdentitySchema,
   reviewedIanaTimeZoneSchema,

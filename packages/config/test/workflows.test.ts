@@ -17,6 +17,7 @@ const workflowsConfigKeys = [
   "a5StrategyFeedbackReviewAiEnabled",
   "a5EmployerFactsEnabled",
   "a5CompanyEventsFeedEnabled",
+  "a5SignalProbeEnabled",
   "appEnv",
   "appOrigin",
   "appVersion",
@@ -60,6 +61,7 @@ describe("workflows environment", () => {
       a5StrategyFeedbackReviewAiEnabled: false,
       a5EmployerFactsEnabled: false,
       a5CompanyEventsFeedEnabled: false,
+      a5SignalProbeEnabled: false,
       contactEnrichmentEnabled: false,
       appEnv: "staging",
       appOrigin: "https://staging.provena.example",
@@ -269,6 +271,29 @@ describe("workflows environment", () => {
         A5_EMPLOYER_FACTS_ENABLED: "true",
       }),
     ).toThrow(/A5_EMPLOYER_FACTS_ENABLED/u);
+  });
+
+  it("defaults the A5 signal probe gate off and accepts only literal one", () => {
+    expect(parseWorkflowsEnv(hostedWorkflowsEnv).a5SignalProbeEnabled).toBe(
+      false,
+    );
+    expect(
+      parseWorkflowsEnv({ ...hostedWorkflowsEnv, A5_SIGNAL_PROBE_ENABLED: "" })
+        .a5SignalProbeEnabled,
+    ).toBe(false);
+    const enabled = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      A5_SIGNAL_PROBE_ENABLED: "1",
+    });
+    expect(enabled.a5SignalProbeEnabled).toBe(true);
+    expect(enabled.a5SourcingSearchEnabled).toBe(false);
+    expect(enabled.a5EmployerFactsEnabled).toBe(false);
+    expect(() =>
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        A5_SIGNAL_PROBE_ENABLED: "true",
+      }),
+    ).toThrow(/A5_SIGNAL_PROBE_ENABLED/u);
   });
 
   it("keeps the company events feed off and accepts only an HTTPS feed address", () => {

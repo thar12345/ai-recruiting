@@ -938,9 +938,41 @@ their stored attribution through `private.load_company_events`. The weekly
 `ingest-company-events-v1` cron is registered but inert unless
 `A5_COMPANY_EVENTS_FEED_ENABLED=1` and an HTTPS `A5_COMPANY_EVENTS_FEED_URL` are
 set; it performs one bounded GET and inserts layoffs.fyi rows through
-worker-only `private.ingest_company_events`. No receptivity signal reads these
-tables yet (A5-18). No provider, feed or hosted environment was called or
-activated for this change.
+worker-only `private.ingest_company_events`. A5-18 receptivity signals read
+the persisted facts and layoff events below. No provider, feed or hosted
+environment was called or activated for this change.
+
+### Receptivity signals (A5-18)
+
+Every eligible Crust Run result now receives deterministic receptivity signals.
+`packages/domain/src/candidate-signals.ts` computes eighteen integer-only flags
+at the Run's frozen as-of date: current-role and company tenure spans (same-
+company roles merge across gaps of at most three months), post-cliff (12–18
+months), fully vested (46+), pre-cliff (<12), recently started (<6), between
+jobs, recently left (≤90 days), title stagnation (36+), management drift for an
+individual-contributor Role, deleted employer status, founder of a shut-down
+company, large-company full vesting, profile updated within 30 days, the
+open-to-work retrieval flag and the employer-fact flags (acquired, 6-month
+headcount decline, stale funding ≥24 months, next-round trigger, attributed
+layoff within a year). An input that cannot settle a flag leaves it `unknown`;
+coverage is reported in basis points. Revision `20260911172000` stores the
+immutable, checksummed `app.candidate_signal_policies` (seeded active as
+`candidate-signals-2026-09-11-v1`, baseline 25, clamp 0–100) and immutable,
+default-deny `app.candidate_signal_evaluations` (one per result and policy).
+`execute-sourcing-run-v1` runs `compute-candidate-signals-{n}` steps only after
+scoring fan-out, reconciliation and any gated employer facts and retrieval
+probe have settled; worker-only `private.load_candidate_signal_inputs` reads at
+most fifty results with suppression rechecked, and
+`private.settle_candidate_signal_evaluations` recomputes score and coverage
+against the exact active policy and never rewrites an evaluation. Without
+`A5_EMPLOYER_FACTS_ENABLED` the four employer-fact flags stay unknown. The
+web-only `private.load_sourcing_run_results_page` now takes a closed `fit`,
+`receptivity` or `quadrant` sort and returns row signals, a Fit × Receptivity
+quadrant (strong fit is Tier 1 or 2; likely to move is a score of at least 50),
+the policy-v2 needs-enriched-evidence flag and a whole-Run summary (Search pool
+size, median evidence and signal coverage, quadrant counts). The Sourcing page
+renders them read-only. Signals call no provider; existing evaluations are never
+rescored.
 
 ### Create Role and Company Brain (A3)
 

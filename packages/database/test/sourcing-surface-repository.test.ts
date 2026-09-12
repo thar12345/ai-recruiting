@@ -173,6 +173,8 @@ function readyResultsPage() {
           evaluation: { outcome: "not_applicable" },
           kind: "candidate",
           profileSnapshot: normalizedProfile(),
+          quadrant: "unscored",
+          signals: null,
         },
       ],
       run: {
@@ -197,6 +199,23 @@ function readyResultsPage() {
         strategyVersionId: ids.correlation,
       },
       schemaVersion: 1,
+      sort: "fit",
+      summary: {
+        candidateCount: 1,
+        evaluatedCount: 0,
+        medianEvidenceCoverage: null,
+        medianSignalCoverageBp: null,
+        needsEnrichedEvidenceCount: 0,
+        poolSize: 1200,
+        quadrantCounts: {
+          strong_fit_less_likely: 0,
+          strong_fit_likely_to_move: 0,
+          unscored: 1,
+          weaker_fit_less_likely: 0,
+          weaker_fit_likely_to_move: 0,
+        },
+        signalsComputedCount: 0,
+      },
     },
     schemaVersion: 1,
   };
@@ -284,6 +303,7 @@ describe("Sourcing Surface repository", () => {
       page: 1,
       roleId: ids.role,
       runId: ids.run,
+      sort: "fit",
     });
     expect(loaded).toMatchObject({
       outcome: "ready",
@@ -311,6 +331,7 @@ describe("Sourcing Surface repository", () => {
       ids.role,
       ids.run,
       1,
+      "fit",
     ]);
   });
 
@@ -329,6 +350,7 @@ describe("Sourcing Surface repository", () => {
         page: 1,
         roleId: ids.role,
         runId: ids.run,
+        sort: "fit",
       }),
     ).rejects.toThrow("Invalid Sourcing Surface database result");
   });

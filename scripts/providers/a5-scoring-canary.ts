@@ -9,24 +9,32 @@ import { loadA5SelectedWorkflowsCrustConfig } from "./a5-crustdata-probe.ts";
 import {
   a5ScoringCanaryPlan,
   a5ScoringV3CanaryPlan,
+  a5ScoringV4CanaryPlan,
   executeA5ScoringCanary,
   executeA5ScoringV3Canary,
   type A5ScoringV3CanaryCase,
+  type A5ScoringV4CanaryCase,
 } from "./a5-scoring-canary-core.ts";
 
 const v3Cases: readonly A5ScoringV3CanaryCase[] = [
   "scorer_v3_engineer",
   "scorer_v3_thin",
 ];
+const v4Cases: readonly A5ScoringV4CanaryCase[] = [
+  "scorer_v4_nyc_engineer",
+  "scorer_v4_remote_engineer",
+];
 
 /**
- * `--case scorer_v3_*` exercises inactive scorer prompt v3 on synthetic
- * profiles under the user's dated live-verification approval. It never
- * activates a stored prompt or reads product data. The first prompt_v3_*
- * attempts stay journaled: the adapter refused them before dispatch.
+ * `--case scorer_v3_*` exercises inactive scorer prompt v3 and
+ * `--case scorer_v4_*` inactive prompt v4 (classifier v2 relocation rule) on
+ * synthetic profiles under the user's dated live-verification approval. It
+ * never activates a stored prompt or reads product data. The first
+ * prompt_v3_* attempts stay journaled: the adapter refused them before
+ * dispatch.
  */
 async function runA5ScoringV3CanaryCommand(
-  caseId: A5ScoringV3CanaryCase,
+  caseId: A5ScoringV3CanaryCase | A5ScoringV4CanaryCase,
   args: readonly string[],
 ) {
   const read = (path: string) =>
@@ -34,11 +42,23 @@ async function runA5ScoringV3CanaryCommand(
       new URL(`../../supabase/migrations/${path}`, import.meta.url),
       "utf8",
     );
-  const plan = a5ScoringV3CanaryPlan(
-    caseId,
-    await read("20260910201641_ground_candidate_scoring_evidence.sql"),
-    await read("20260911151000_candidate_scoring_policy_v2.sql"),
+  const promptV2Migration = await read(
+    "20260910201641_ground_candidate_scoring_evidence.sql",
   );
+  const promptV3Migration = await read(
+    "20260911151000_candidate_scoring_policy_v2.sql",
+  );
+  const v3Case = v3Cases.find((item) => item === caseId);
+  const v4Case = v4Cases.find((item) => item === caseId);
+  const plan =
+    v3Case !== undefined
+      ? a5ScoringV3CanaryPlan(v3Case, promptV2Migration, promptV3Migration)
+      : a5ScoringV4CanaryPlan(
+          v4Case ?? "scorer_v4_nyc_engineer",
+          promptV2Migration,
+          promptV3Migration,
+          await read("20260911170000_candidate_evidence_classifier_v2.sql"),
+        );
   if (args.length === 0 || (args.length === 1 && args[0] === "--preview")) {
     process.stdout.write(
       `${JSON.stringify(
@@ -113,7 +133,7 @@ async function runA5ScoringV3CanaryCommand(
 
 export async function runA5ScoringCanaryCommand(args: readonly string[]) {
   if (args[0] === "--case") {
-    const caseId = v3Cases.find((item) => item === args[1]);
+    const caseId = [...v3Cases, ...v4Cases].find((item) => item === args[1]);
     if (caseId === undefined) {
       process.stdout.write('{"code":"invalid_canary_arguments_no_requests"}\n');
       return 2;

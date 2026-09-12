@@ -1097,6 +1097,81 @@
             "failed": "Scoring unavailable",
             "work": "Generation {generation, number} · {status}"
           },
+          "receptivity": {
+            "title": "Receptivity",
+            "score": "Receptivity {score, number} of 100",
+            "chipsLabel": "Receptivity signals that were met",
+            "noneMet": "No receptivity signal was met.",
+            "coverage": "{known, number} of {total, number} signals known ({percent, number, percent}). Unknown signals are never counted as met.",
+            "pending": "Receptivity signals have not been computed for this result yet.",
+            "needsEnrichedEvidence": "Needs enriched evidence",
+            "points": {
+              "raises": "+{points, number}",
+              "lowers": "−{points, number}"
+            },
+            "direction": {
+              "raises": "raises receptivity",
+              "lowers": "lowers receptivity",
+              "neutral": "does not change receptivity"
+            },
+            "flags": {
+              "between_jobs": "Between jobs",
+              "recently_left": "Recently left a role",
+              "recently_started": "Recently started",
+              "pre_cliff": "Before a one-year cliff",
+              "post_cliff_window": "12–18 months in",
+              "fully_vested": "Likely fully vested",
+              "big_company_fully_vested": "Vested at a large company",
+              "title_stagnation": "Same title for 3+ years",
+              "management_drift": "Moved into management",
+              "employer_status_deleted": "Employer shut down",
+              "founder_of_shutdown_company": "Founder of a shut-down company",
+              "profile_updated_within_30d": "Profile updated in the last 30 days",
+              "open_to_work_retrieved": "Open to work",
+              "employer_acquired": "Employer acquired",
+              "employer_headcount_decline_6m": "Employer headcount down 10%+ in 6 months",
+              "stale_funding": "No funding round in 2+ years",
+              "employer_next_round_trigger": "Joined before a recent funding round",
+              "employer_layoff_event": "Employer layoff in the last year"
+            }
+          },
+          "quadrant": {
+            "labels": {
+              "strong_fit_likely_to_move": "Strong fit, likely to move",
+              "strong_fit_less_likely": "Strong fit, less likely to move",
+              "weaker_fit_likely_to_move": "Weaker fit, likely to move",
+              "weaker_fit_less_likely": "Weaker fit, less likely to move",
+              "unscored": "Not yet ranked"
+            },
+            "sectionHeading": "{label} ({count, number})"
+          },
+          "summary": {
+            "title": "Run quality summary",
+            "poolSize": "Provider pool size",
+            "poolSizeValue": "{count, number} matching profiles",
+            "poolSizeUnavailable": "Unavailable",
+            "evidenceCoverage": "Median evidence coverage",
+            "evidenceCoverageUnavailable": "No scored candidates yet",
+            "percentValue": "{percent, number, percent}",
+            "needsEnriched": "Needs enriched evidence",
+            "needsEnrichedValue": "{count, number} of {evaluated, number} scored candidates",
+            "signals": "Receptivity computed",
+            "signalsValue": "{computed, number} of {candidates, number} candidates",
+            "signalCoverage": "Median signal coverage",
+            "signalCoverageUnavailable": "No signals computed yet",
+            "quadrants": "Fit and receptivity groups",
+            "quadrantCount": "{count, number}"
+          },
+          "sort": {
+            "label": "Sort sourcing results",
+            "prefix": "Sort by",
+            "options": {
+              "fit": "Fit",
+              "receptivity": "Receptivity",
+              "quadrant": "Quadrant"
+            },
+            "receptivityHeading": "Ordered by receptivity ({count, number})"
+          },
           "pagination": {
             "label": "Sourcing result pages",
             "previous": "Previous 50",

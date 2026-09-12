@@ -55,3 +55,8 @@ export {
   createCrustStrategyPoolProbe,
   parseCrustPoolProbeRequest,
 } from "./pool-probe.ts";
+export {
+  createCrustSignalProbe,
+  parseCrustSignalProbeRequest,
+  projectCrustSignalProbeProfiles,
+} from "./signal-probe.ts";
