@@ -5,11 +5,16 @@ import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  unavailableEmployerFacts,
   unavailableProfessionalSearch,
+  unavailableSourcingSignalProbe,
   type ProfessionalSearchPort,
   type ProfessionalSearchRequest,
 } from "@provena/application";
-import { sourcingProfessionalSearchProjectionV1 } from "@provena/contracts";
+import {
+  candidateSignalPolicyV1,
+  sourcingProfessionalSearchProjectionV1,
+} from "@provena/contracts";
 import { testUuid } from "@provena/testkit";
 
 import {
@@ -154,6 +159,32 @@ function store(
       outcome: "reconciled" as const,
       status: "evaluating" as const,
     })),
+    loadCandidateSignalInputs: vi.fn(async () => ({
+      asOfDateUtc: "2099-01-01",
+      companyEvents: "unavailable" as const,
+      employerFacts: "not_requested" as const,
+      generation: 1,
+      items: [],
+      nextAfterResultId: null,
+      outcome: "ready" as const,
+      policy: {
+        checksum: candidateSignalPolicyV1.checksum,
+        content: candidateSignalPolicyV1.content,
+        id: candidateSignalPolicyV1.id,
+        versionNumber: candidateSignalPolicyV1.versionNumber,
+      },
+      retrievalFlags: "not_requested" as const,
+      roleTitle: "Synthetic Software Engineer",
+      schemaVersion: 1 as const,
+      sourcingRunId: event.data.recordId,
+    })),
+    settleCandidateSignalEvaluations: vi.fn(async () => ({
+      insertedCount: 0,
+      outcome: "settled" as const,
+      replayedCount: 0,
+      schemaVersion: 1 as const,
+      skippedCount: 0,
+    })),
     ...overrides,
   };
 }
@@ -227,6 +258,13 @@ describe("sourcing Run executor", () => {
       returnedCount: 120,
       runId: event.data.recordId,
       runState: "evaluating",
+      candidateSignals: {
+        computedCount: 0,
+        insertedCount: 0,
+        outcome: "completed",
+        replayedCount: 0,
+        skippedCount: 0,
+      },
     });
     expect(professionalSearch.search).toHaveBeenCalledTimes(1);
     expect(
@@ -325,6 +363,13 @@ describe("sourcing Run executor", () => {
       returnedCount: 120,
       runId: event.data.recordId,
       runState: "evaluating",
+      candidateSignals: {
+        computedCount: 0,
+        insertedCount: 0,
+        outcome: "completed",
+        replayedCount: 0,
+        skippedCount: 0,
+      },
     });
     expect(professionalSearch.search).not.toHaveBeenCalled();
     expect(
@@ -531,6 +576,59 @@ describe("sourcing Run executor", () => {
       ).not.toHaveBeenCalled();
     },
   );
+
+  it("computes signals only after employer facts and the retrieval probe settle", async () => {
+    const executionStore = store();
+    const employerFactsStore = {
+      admitEmployerFactCall: vi.fn(),
+      registerEmployerFactRequests: vi.fn(async () => ({
+        outcome: "inactive" as const,
+        schemaVersion: 1 as const,
+      })),
+      settleEmployerFactCall: vi.fn(),
+    };
+    const signalProbeStore = {
+      admitSourcingSignalProbeCall: vi.fn(),
+      registerSourcingSignalProbes: vi.fn(async () => ({
+        outcome: "inactive" as const,
+        schemaVersion: 1 as const,
+      })),
+      settleSourcingSignalProbeCall: vi.fn(),
+    };
+    const result = await new InngestTestEngine({
+      function: createExecuteSourcingRun(
+        new Inngest({ id: "sourcing-run-test", isDev: true }),
+        executionStore,
+        provider(),
+        { now: () => new Date("2099-01-01T00:00:00.000Z") },
+        { provider: unavailableEmployerFacts, store: employerFactsStore },
+        { provider: unavailableSourcingSignalProbe, store: signalProbeStore },
+      ),
+    }).execute({ events: [event] });
+
+    expect(result.error).toBeUndefined();
+    const stepIds = vi
+      .mocked(result.ctx.step.run)
+      .mock.calls.map(([id]) => (typeof id === "string" ? id : id.id));
+    const positions = [
+      "reconcile-sourcing-run-after-fanout",
+      "register-employer-fact-requests",
+      "register-sourcing-signal-probes",
+      "compute-candidate-signals-0",
+    ].map((id) => stepIds.indexOf(id));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect([...positions].sort((left, right) => left - right)).toEqual(
+      positions,
+    );
+    expect(executionStore.loadCandidateSignalInputs).toHaveBeenCalledWith(
+      expect.objectContaining({ includeEmployerFacts: true }),
+    );
+    expect(result.result).toMatchObject({
+      candidateSignals: { outcome: "completed" },
+      employerFacts: { outcome: "inactive" },
+      signalProbes: { outcome: "inactive" },
+    });
+  });
 
   it("fans a 300-result batch out in six persisted pages of at most fifty", async () => {
     const targets = Array.from({ length: 300 }, (_, index) => ({

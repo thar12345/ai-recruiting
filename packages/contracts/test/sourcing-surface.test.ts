@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  candidateResultSignalsSchema,
+  candidateSignalFlagKeys,
+} from "../src/candidate-signals.ts";
+import {
   confirmRecentContactOverrideRequestSchema,
   sourcingRunResultEvaluationSchema,
   sourcingRunResultsPageSchema,
@@ -54,7 +58,67 @@ const recentContact = Object.freeze({
   reviewDisposition: "not_reviewable" as const,
 });
 
+const flags = Object.fromEntries(
+  candidateSignalFlagKeys.map((key) => [key, "unknown" as const]),
+);
+
+const signals = Object.freeze({
+  flags: { ...flags, between_jobs: "met", recently_left: "met" },
+  inputs: {
+    companyEvents: "unavailable" as const,
+    employerFacts: "not_requested" as const,
+    retrievalFlags: "not_requested" as const,
+    schemaVersion: 1 as const,
+  },
+  measures: {
+    company_tenure_months: null,
+    current_role_tenure_months: null,
+  },
+  policyId: "candidate-signals-2026-09-11-v1",
+  receptivityScore: 65,
+  signalCoverageBp: 1111,
+});
+
+const summary = Object.freeze({
+  candidateCount: 1,
+  evaluatedCount: 1,
+  medianEvidenceCoverage: "1.0000",
+  medianSignalCoverageBp: 1111,
+  needsEnrichedEvidenceCount: 0,
+  poolSize: null,
+  quadrantCounts: {
+    strong_fit_less_likely: 0,
+    strong_fit_likely_to_move: 1,
+    unscored: 0,
+    weaker_fit_less_likely: 0,
+    weaker_fit_likely_to_move: 0,
+  },
+  signalsComputedCount: 1,
+});
+
 describe("Sourcing surface contracts", () => {
+  it("keeps receptivity signals closed and eligible-only", () => {
+    expect(candidateResultSignalsSchema.safeParse(signals).success).toBe(true);
+    expect(
+      candidateResultSignalsSchema.safeParse({
+        ...signals,
+        flags: { ...signals.flags, between_jobs: "maybe" },
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateResultSignalsSchema.safeParse({
+        ...signals,
+        flags: { ...signals.flags, invented_flag: "met" },
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateResultSignalsSchema.safeParse({
+        ...signals,
+        receptivityScore: 101,
+      }).success,
+    ).toBe(false);
+  });
+
   it("accepts exact persisted score evidence and reconciled page totals", () => {
     const fact = {
       availability: "absent" as const,
@@ -88,6 +152,7 @@ describe("Sourcing surface contracts", () => {
       evidenceCoverage: "1",
       hasLimitedEvidence: false,
       manualReviewRequired: false,
+      needsEnrichedEvidence: null,
       outcome: "available" as const,
       rankingReason: "Strong outbound evidence.",
       rankingReasonEvidence: [],
@@ -113,6 +178,8 @@ describe("Sourcing surface contracts", () => {
         photoState: "unavailable" as const,
         profileSummary: fact,
       },
+      quadrant: "strong_fit_likely_to_move" as const,
+      signals,
     };
     const row: Partial<typeof candidate> = { ...candidate };
     delete row.evaluationWorkItemId;
@@ -143,8 +210,32 @@ describe("Sourcing surface contracts", () => {
         strategyVersionId: id("25"),
       },
       schemaVersion: 1,
+      sort: "quadrant" as const,
+      summary,
     };
     expect(sourcingRunResultsPageSchema.safeParse(page).success).toBe(true);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({ ...page, sort: "random" })
+        .success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        rows: [{ ...row, signals: null }],
+      }).success,
+    ).toBe(false);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        rows: [{ ...row, quadrant: "unscored", signals: null }],
+      }).success,
+    ).toBe(true);
+    expect(
+      sourcingRunResultsPageSchema.safeParse({
+        ...page,
+        summary: { ...summary, medianSignalCoverageBp: null },
+      }).success,
+    ).toBe(false);
     expect(
       sourcingRunResultsPageSchema.safeParse({
         ...page,

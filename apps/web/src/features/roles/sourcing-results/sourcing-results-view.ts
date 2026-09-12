@@ -1,14 +1,23 @@
 import type { SourcingRunProgress } from "@provena/application";
-import type {
-  SourcingRunResultsCandidate,
-  SourcingRunResultsPage,
+import {
+  candidateResultsSorts,
+  type SourcingRunResultsCandidate,
+  type SourcingRunResultsPage,
 } from "@provena/contracts/browser";
 
 import type {
   SourcingResultsPanelState,
   SourcingResultsProgressView,
+  SourcingResultsSort,
   SourcingSurfaceResultView,
 } from "@/features/roles/sourcing-results/sourcing-results-state";
+
+/** An absent, repeated or unknown sort falls back to the fit order. */
+export function parseSourcingResultsSort(
+  value: string | string[] | undefined,
+): SourcingResultsSort {
+  return candidateResultsSorts.find((sort) => sort === value) ?? "fit";
+}
 
 export function parseSourcingResultsPage(
   value: string | string[] | undefined,
@@ -72,6 +81,7 @@ function projectResult(
     personId: result.personId,
     profile: result.profile,
     providerRank: result.providerRank,
+    quadrant: result.quadrant,
     recentContact:
       contact === null
         ? null
@@ -88,6 +98,7 @@ function projectResult(
     reviewDisposition: result.reviewDisposition,
     roleId: page.role.id,
     runId: page.run.id,
+    signals: result.signals,
   });
 }
 
@@ -161,6 +172,8 @@ export function projectSourcingResultsPanel(
       status: page.run.status,
       strategyVersionId: page.run.strategyVersionId,
     }),
+    sort: page.sort,
+    summary: page.summary,
   });
 }
 
@@ -176,5 +189,7 @@ export function emptySourcingResultsPanel(
     roleId,
     roleTitle: null,
     run: null,
+    sort: "fit",
+    summary: null,
   });
 }

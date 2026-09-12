@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-09-12T02:43:54.452Z",
+  "caseId": "signal_probe_in_filter",
+  "sourceSha": "77b1d8422f9ff55e397bdb82371e1ef87f5db5f7",
+  "requestChecksum": "e084aa6ab6748c0368848b88ac0ea29dfce12e71e8c48545061876718f4a044b",
+  "maximumCalls": 3,
+  "estimatedMaximumMilliCredits": 450,
+  "minimumCreditsRemaining": 200,
+  "apiVersion": "2025-11-01",
+  "creditsRemainingBefore": 327.1,
+  "creditsRemainingAfter": 326.95,
+  "outcome": "operator_shape_review_required",
+  "calls": 3,
+  "seed": {
+    "returned": 5,
+    "identities": 4,
+    "quarantined": 1,
+    "actualMilliCredits": 150,
+    "billing": "reconciled"
+  },
+  "probes": [
+    {
+      "flag": "open_to_work",
+      "requestedCount": 4,
+      "outcome": "accepted",
+      "dispatched": true,
+      "matchedCount": 0,
+      "everyReturnedIdentityRequested": true,
+      "actualMilliCredits": 0,
+      "billing": "reconciled",
+      "rawShape": {
+        "profileKeys": [],
+        "topLevelKeys": [
+          "next_cursor",
+          "profiles",
+          "remarks",
+          "total_count",
+          "total_count_relation"
+        ]
+      }
+    },
+    {
+      "flag": "recently_changed_jobs",
+      "requestedCount": 4,
+      "outcome": "accepted",
+      "dispatched": true,
+      "matchedCount": 0,
+      "everyReturnedIdentityRequested": true,
+      "actualMilliCredits": 0,
+      "billing": "reconciled",
+      "rawShape": {
+        "profileKeys": [],
+        "topLevelKeys": [
+          "next_cursor",
+          "profiles",
+          "remarks",
+          "total_count",
+          "total_count_relation"
+        ]
+      }
+    }
+  ],
+  "sourcePiiRetention": "memory_only_identities_never_reported"
+}

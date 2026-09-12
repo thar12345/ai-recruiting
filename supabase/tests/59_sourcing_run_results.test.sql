@@ -25,13 +25,13 @@ select ok(
     'provena_web','private.load_sourcing_run_history(uuid,uuid,uuid)','EXECUTE'
   ) and pg_catalog.has_function_privilege(
     'provena_web',
-    'private.load_sourcing_run_results_page(uuid,uuid,uuid,uuid,integer)',
+    'private.load_sourcing_run_results_page(uuid,uuid,uuid,uuid,integer,text)',
     'EXECUTE'
   ) and not pg_catalog.has_function_privilege(
     'authenticated','private.load_sourcing_run_history(uuid,uuid,uuid)','EXECUTE'
   ) and not pg_catalog.has_function_privilege(
     'provena_worker',
-    'private.load_sourcing_run_results_page(uuid,uuid,uuid,uuid,integer)',
+    'private.load_sourcing_run_results_page(uuid,uuid,uuid,uuid,integer,text)',
     'EXECUTE'
   ),
   'only the web runtime receives the protected result reads'
@@ -106,15 +106,15 @@ select private.load_sourcing_run_history(
 ) as history_result \gset
 select private.load_sourcing_run_results_page(
   pg_temp.a510_id(10),pg_temp.a510_id(1),pg_temp.a510_id(30),
-  pg_temp.a510_id(151),1
+  pg_temp.a510_id(151),1,'fit'
 ) as first_page_result \gset
 select private.load_sourcing_run_results_page(
   pg_temp.a510_id(10),pg_temp.a510_id(1),pg_temp.a510_id(30),
-  pg_temp.a510_id(151),2
+  pg_temp.a510_id(151),2,'fit'
 ) as second_page_result \gset
 select private.load_sourcing_run_results_page(
   pg_temp.a510_id(10),pg_temp.a510_id(1),pg_temp.a510_id(31),
-  pg_temp.a510_id(151),1
+  pg_temp.a510_id(151),1,'fit'
 ) as foreign_result \gset
 reset role;
 

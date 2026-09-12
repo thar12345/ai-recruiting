@@ -1,12 +1,31 @@
 /**
  * Deterministic classification of which professional evidence could resolve a
  * Strategy criterion. It is pinned per Sourcing Run by the database, whose
- * `private.classify_strategy_criterion_evidence` mirrors this exact table;
+ * `private.classify_strategy_criterion_evidence` (v1) and
+ * `private.classify_strategy_criterion_evidence_v2` mirror these exact tables;
  * changing a keyword requires a new classifier version on both sides.
  */
-export const strategyCriterionEvidenceClassifierVersion =
+export const strategyCriterionEvidenceClassifierVersionV1 =
   "strategy-criterion-evidence-v1" as const;
+export const strategyCriterionEvidenceClassifierVersionV2 =
+  "strategy-criterion-evidence-v2" as const;
+/** New Runs pin this version; earlier Runs keep the version they pinned. */
+export const strategyCriterionEvidenceClassifierVersion =
+  strategyCriterionEvidenceClassifierVersionV2;
+export const strategyCriterionEvidenceClassifierVersions = Object.freeze([
+  strategyCriterionEvidenceClassifierVersionV1,
+  strategyCriterionEvidenceClassifierVersionV2,
+] as const);
 
+export type StrategyCriterionEvidenceClassifierVersion =
+  (typeof strategyCriterionEvidenceClassifierVersions)[number];
+
+/**
+ * `relocation` is appended after the alphabetical v1 kinds, so every pinned v1
+ * kind list keeps its canonical order. It marks a location criterion that a
+ * relocation or remote alternative can also satisfy: Search location can
+ * confirm the boundary but never refute the alternative.
+ */
 export const strategyCriterionEvidenceKinds = Object.freeze([
   "company_size",
   "company_status",
@@ -17,6 +36,7 @@ export const strategyCriterionEvidenceKinds = Object.freeze([
   "seniority",
   "tenure",
   "title",
+  "relocation",
 ] as const);
 
 export type StrategyCriterionEvidenceKind =
@@ -34,7 +54,10 @@ export type StrategyCriterionEvidenceProfile = Readonly<{
  * the observed Search entitlement never returns.
  */
 export const strategyCriterionEvidenceKeywordsV1: Readonly<
-  Record<StrategyCriterionEvidenceKind, readonly string[]>
+  Record<
+    Exclude<StrategyCriterionEvidenceKind, "relocation">,
+    readonly string[]
+  >
 > = Object.freeze({
   company_size: Object.freeze([
     "big tech",
@@ -256,6 +279,21 @@ export const strategyCriterionEvidenceKeywordsV1: Readonly<
   ]),
 });
 
+/** Version 2 keeps every v1 keyword and adds the relocation clause kind. */
+export const strategyCriterionEvidenceKeywordsV2: Readonly<
+  Record<StrategyCriterionEvidenceKind, readonly string[]>
+> = Object.freeze({
+  ...strategyCriterionEvidenceKeywordsV1,
+  relocation: Object.freeze([
+    "relocate",
+    "relocating",
+    "relocation",
+    "remote",
+    "remotely",
+    "willing to move",
+  ]),
+});
+
 /** Lowercase ASCII only and collapse everything else, so SQL can mirror it exactly. */
 export function normalizeStrategyCriterionEvidenceText(value: string): string {
   return value
@@ -266,14 +304,19 @@ export function normalizeStrategyCriterionEvidenceText(value: string): string {
 
 export function classifyStrategyCriterionEvidence(
   criterion: Readonly<{ description: string; label: string }>,
+  version: StrategyCriterionEvidenceClassifierVersion = strategyCriterionEvidenceClassifierVersion,
 ): StrategyCriterionEvidenceProfile {
+  const keywords: Readonly<
+    Partial<Record<StrategyCriterionEvidenceKind, readonly string[]>>
+  > =
+    version === strategyCriterionEvidenceClassifierVersionV1
+      ? strategyCriterionEvidenceKeywordsV1
+      : strategyCriterionEvidenceKeywordsV2;
   const text = ` ${normalizeStrategyCriterionEvidenceText(
     `${criterion.label} ${criterion.description}`,
   )} `;
   const matched = strategyCriterionEvidenceKinds.filter((kind) =>
-    strategyCriterionEvidenceKeywordsV1[kind].some((keyword) =>
-      text.includes(` ${keyword} `),
-    ),
+    (keywords[kind] ?? []).some((keyword) => text.includes(` ${keyword} `)),
   );
   // Text naming no recognizable evidence cannot be proven from structured
   // Search fields, so it is classified with the prose it must be judged from.
@@ -283,6 +326,14 @@ export function classifyStrategyCriterionEvidence(
     evidenceKinds: Object.freeze([...evidenceKinds]),
     resolvableOnSearch: !evidenceKinds.includes("prose"),
   });
+}
+
+export function isStrategyCriterionEvidenceClassifierVersion(
+  value: unknown,
+): value is StrategyCriterionEvidenceClassifierVersion {
+  return strategyCriterionEvidenceClassifierVersions.includes(
+    value as StrategyCriterionEvidenceClassifierVersion,
+  );
 }
 
 export function isStrategyCriterionEvidenceKinds(

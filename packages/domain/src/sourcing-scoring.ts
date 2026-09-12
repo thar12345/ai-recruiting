@@ -1121,6 +1121,7 @@ export function evaluateSourcingAssessment(
 
   const inputCriterionIds = new Set<string>();
   const resolvableById = new Map<string, boolean>();
+  const relocationCriterionIds = new Set<string>();
   let positiveCriterionCount = 0;
   for (const criterion of input.criteria) {
     if (!validRubricCriterion(criterion) || inputCriterionIds.has(criterion.id))
@@ -1133,6 +1134,8 @@ export function evaluateSourcingAssessment(
       )
         return invalid("sourcing_scoring_rubric_invalid");
       resolvableById.set(criterion.id, scoped.resolvableOnThisScope);
+      if (scoped.evidenceKinds.includes("relocation"))
+        relocationCriterionIds.add(criterion.id);
     }
     inputCriterionIds.add(criterion.id);
     if (criterion.effect === "positive") positiveCriterionCount += 1;
@@ -1196,6 +1199,14 @@ export function evaluateSourcingAssessment(
       return invalid("sourcing_scoring_criterion_mismatch");
     const resolvable = !version2 || resolvableById.get(criterion.id) === true;
     if (!resolvable && assessment.outcome !== "unknown")
+      return invalid("sourcing_scoring_unresolvable_criterion_resolved");
+    // Search location can confirm a boundary but cannot refute a relocation
+    // or remote alternative, so such a positive criterion is never missed.
+    if (
+      criterion.effect === "positive" &&
+      relocationCriterionIds.has(criterion.id) &&
+      assessment.outcome === "missed"
+    )
       return invalid("sourcing_scoring_unresolvable_criterion_resolved");
     const fulfillment = fractionUnits(assessment.fulfillment);
     const severity = fractionUnits(assessment.severity);

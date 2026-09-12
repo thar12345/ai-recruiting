@@ -19,7 +19,7 @@ async function discoverA5CanaryCrustAccount(apiKey: string) {
  * A non-zero reserve refuses any paid call while the balance is below it.
  */
 export async function loadA5CanaryCrustAccount(
-  maximumMilliCredits: 60 | 90 | 150,
+  maximumMilliCredits: 60 | 90 | 150 | 450,
   minimumCreditsRemaining = 0,
 ) {
   const { apiKey } = await loadA5SelectedWorkflowsCrustConfig();
@@ -53,7 +53,7 @@ export async function readA5CanaryCrustBalance(
 /** Closed account assessment is shared by every separately bounded canary. */
 export function validateA5CanaryCrustAccount(
   discovery: CrustCapabilityDiscoveryOutcome,
-  maximumMilliCredits: 60 | 90 | 150,
+  maximumMilliCredits: 60 | 90 | 150 | 450,
   minimumCreditsRemaining = 0,
 ): number | null {
   if (

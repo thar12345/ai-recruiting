@@ -788,7 +788,7 @@ export function createSourcingSurfaceRepository(
         await execute`select private.load_sourcing_run_results_page(
           ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
           ${command.roleId}::uuid, ${command.runId}::uuid,
-          ${command.page}::integer
+          ${command.page}::integer, ${command.sort}::text
         ) as result`,
         createError,
       );

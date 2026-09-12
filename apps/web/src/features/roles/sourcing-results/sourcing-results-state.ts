@@ -47,13 +47,19 @@ export type SourcingSurfaceResultView = Readonly<{
   personId: string;
   profile: SourcingRunResultProfile;
   providerRank: number | null;
+  quadrant: SourcingResultsQuadrant;
   recentContact: SourcingRecentContactView | null;
   resultId: string;
   roleId: string;
   runId: string;
   reviewDisposition:
     "approved" | "not_reviewable" | "pending" | "rejected" | "skipped";
+  signals: CandidateResultSignals | null;
 }>;
+
+export type SourcingResultsSort = (typeof candidateResultsSorts)[number];
+
+export type SourcingResultsQuadrant = (typeof candidateQuadrants)[number];
 
 export type SourcingResultsProgressView = Readonly<{
   completion: Readonly<{
@@ -143,6 +149,8 @@ export type SourcingResultsPanelState = Readonly<{
     status: SourcingRunStatus;
     strategyVersionId: string;
   }> | null;
+  sort: SourcingResultsSort;
+  summary: SourcingRunResultsSummary | null;
 }>;
 
 export type SourcingResultsSlotState =
@@ -185,8 +193,12 @@ export const idleSourcingOverrideActionState = Object.freeze({
   status: "idle" as const,
 });
 import type {
+  CandidateResultSignals,
+  candidateQuadrants,
+  candidateResultsSorts,
   SourcingRunHistory,
   SourcingRunResultEvaluation,
   SourcingRunResultProfile,
+  SourcingRunResultsSummary,
   SourcingRunStatus,
 } from "@provena/contracts/browser";

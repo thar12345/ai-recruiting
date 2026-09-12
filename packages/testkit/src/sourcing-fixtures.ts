@@ -458,7 +458,8 @@ export const sourcingScoringPolicyV2ArithmeticFixtures = Object.freeze([
  * Synthetic reconstruction of the fifteen criteria behind the 2026-09-10
  * String AI Sourcing Run diagnosis: location, a senior title and two
  * management/founder title penalties are resolvable on Search; the remaining
- * eleven need prose evidence Search does not return.
+ * eleven need prose evidence Search does not return. `expected` is classifier
+ * v1; an entry whose v2 classification differs also carries `expectedV2`.
  */
 export const sourcingStringAiCriterionEvidenceFixture = Object.freeze([
   {
@@ -469,6 +470,11 @@ export const sourcingStringAiCriterionEvidenceFixture = Object.freeze([
     description:
       "Lives in the New York City metro area or states willingness to relocate there.",
     expected: { evidenceKinds: ["location"], resolvableOnSearch: true },
+    // Classifier v2 files the willingness-to-relocate clause separately.
+    expectedV2: {
+      evidenceKinds: ["location", "relocation"],
+      resolvableOnSearch: true,
+    },
   },
   {
     id: "production_software_ownership",

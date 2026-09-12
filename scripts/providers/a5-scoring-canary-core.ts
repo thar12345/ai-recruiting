@@ -11,6 +11,9 @@ import {
   canonicalStrategyJson,
   classifyStrategyCriterionEvidence,
   evaluateSourcingAssessment,
+  strategyCriterionEvidenceClassifierVersionV1,
+  strategyCriterionEvidenceClassifierVersionV2,
+  type StrategyCriterionEvidenceClassifierVersion,
   type SourcingProfessionalSnapshotForEvaluation,
   type StrategyCriteriaV1,
 } from "@provena/domain";
@@ -248,11 +251,17 @@ export async function executeA5ScoringCanary(
 }
 
 export type A5ScoringV3CanaryCase = "scorer_v3_engineer" | "scorer_v3_thin";
+export type A5ScoringV4CanaryCase =
+  "scorer_v4_nyc_engineer" | "scorer_v4_remote_engineer";
+type A5ScoringPolicyV2CanaryCase =
+  A5ScoringV3CanaryCase | A5ScoringV4CanaryCase;
 
 const promptV2TemplateChecksum =
   "a2a665159924499e5de53b65d9ed5458b30533f41991bb1253e90bfd167142d4";
 const promptV3TemplateChecksum =
   "8cb2a4591f4de92785471e6008d28a121ee38440c3111903d6e463fb7f2d465e";
+const promptV4TemplateChecksum =
+  "1acb6335e7f703f0a8bcb057b6765b79651aaa04265f719ad62fae8d7e242658";
 const promptOutputSchemaHash =
   "182cb9ac09fa17d416cc932b1264390c72b4110d18f3c9ca97115986162952b7";
 
@@ -300,6 +309,33 @@ export function a5ScoringPromptV3Template(
     throw new Error("Reviewed scoring prompt unavailable.");
   const template = previous.replace(marker, () => replacement) + amendment;
   if (checksum(template) !== promptV3TemplateChecksum)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  return template;
+}
+
+/**
+ * Rebuild inactive prompt v4 exactly as migration 20260911170000 derives it
+ * from prompt v3, and refuse unless every pinned hash matches.
+ */
+export function a5ScoringPromptV4Template(
+  promptV2Migration: string,
+  promptV3Migration: string,
+  promptV4Migration: string,
+): string {
+  const previous = a5ScoringPromptV3Template(
+    promptV2Migration,
+    promptV3Migration,
+  );
+  const amendments = [
+    ...promptV4Migration.matchAll(
+      /\|\|\$v4_amendment\$(.*?)\$v4_amendment\$;/gsu,
+    ),
+  ];
+  const amendment = amendments[0]?.[1];
+  if (amendments.length !== 1 || amendment === undefined)
+    throw new Error("Reviewed scoring prompt unavailable.");
+  const template = previous + amendment;
+  if (checksum(template) !== promptV4TemplateChecksum)
     throw new Error("Reviewed scoring prompt unavailable.");
   return template;
 }
@@ -401,22 +437,88 @@ function evaluationSnapshot(
   };
 }
 
+/**
+ * The v3 engineer at a synthetic location outside the New York boundary: the
+ * relocation criterion must stay unknown, never missed.
+ */
+function remoteEngineerSnapshot(): typeof sourcingEngineerProfileV2Fixture {
+  const fixture = sourcingEngineerProfileV2Fixture;
+  const at = <T extends { value: unknown }>(field: T, value: string) => ({
+    ...field,
+    value,
+  });
+  return {
+    ...fixture,
+    location: {
+      raw: at(fixture.location.raw, "Austin, Texas, United States"),
+      city: at(fixture.location.city, "Austin"),
+      region: at(fixture.location.region, "Texas"),
+      country: at(fixture.location.country, "United States"),
+    },
+  };
+}
+
 export function a5ScoringV3CanaryPlan(
   caseId: A5ScoringV3CanaryCase,
   promptV2Migration: string,
   promptV3Migration: string,
 ) {
-  const template = a5ScoringPromptV3Template(
-    promptV2Migration,
-    promptV3Migration,
-  );
+  return scoringPolicyV2CanaryPlan({
+    caseId,
+    // The executed v3 cases pinned classifier v1; their request checksums
+    // stay reproducible.
+    classifierVersion: strategyCriterionEvidenceClassifierVersionV1,
+    costPolicyId: "openai-gpt-5.6-terra-2026-09-11-v3",
+    promptId: "a5080000-0000-4000-8000-000000000003",
+    snapshot:
+      caseId === "scorer_v3_engineer"
+        ? sourcingEngineerProfileV2Fixture
+        : sourcingProfessionalProfileV2Fixtures.thin,
+    template: a5ScoringPromptV3Template(promptV2Migration, promptV3Migration),
+  });
+}
+
+export function a5ScoringV4CanaryPlan(
+  caseId: A5ScoringV4CanaryCase,
+  promptV2Migration: string,
+  promptV3Migration: string,
+  promptV4Migration: string,
+) {
+  return scoringPolicyV2CanaryPlan({
+    caseId,
+    classifierVersion: strategyCriterionEvidenceClassifierVersionV2,
+    costPolicyId: "openai-gpt-5.6-terra-2026-09-11-v4",
+    promptId: "a5080000-0000-4000-8000-000000000004",
+    snapshot:
+      caseId === "scorer_v4_nyc_engineer"
+        ? sourcingEngineerProfileV2Fixture
+        : remoteEngineerSnapshot(),
+    template: a5ScoringPromptV4Template(
+      promptV2Migration,
+      promptV3Migration,
+      promptV4Migration,
+    ),
+  });
+}
+
+function scoringPolicyV2CanaryPlan(
+  options: Readonly<{
+    caseId: A5ScoringPolicyV2CanaryCase;
+    classifierVersion: StrategyCriterionEvidenceClassifierVersion;
+    costPolicyId: string;
+    promptId: string;
+    snapshot: typeof sourcingEngineerProfileV2Fixture;
+    template: string;
+  }>,
+) {
+  const { caseId, template } = options;
   const schemaHash = checksum(
     canonicalStrategyJson(sourcingEvaluationModelOutputJsonSchema),
   );
   if (schemaHash !== promptOutputSchemaHash)
     throw new Error("Reviewed scoring schema unavailable.");
   const prompt: CandidateScoringPrompt = {
-    id: "a5080000-0000-4000-8000-000000000003",
+    id: options.promptId,
     model: "gpt-5.6-terra",
     schemaVersion: 1,
     outputSchema: sourcingEvaluationModelOutputJsonSchema,
@@ -424,7 +526,10 @@ export function a5ScoringV3CanaryPlan(
     template,
   };
   const criterionEvidence = v3Criteria.items.map((item) => {
-    const profile = classifyStrategyCriterionEvidence(item);
+    const profile = classifyStrategyCriterionEvidence(
+      item,
+      options.classifierVersion,
+    );
     return {
       criterionId: item.id,
       evidenceKinds: profile.evidenceKinds,
@@ -432,11 +537,7 @@ export function a5ScoringV3CanaryPlan(
     };
   });
   const built = buildSourcingEvaluationInputV2(
-    evaluationSnapshot(
-      caseId === "scorer_v3_engineer"
-        ? sourcingEngineerProfileV2Fixture
-        : sourcingProfessionalProfileV2Fixtures.thin,
-    ),
+    evaluationSnapshot(options.snapshot),
     v3Criteria,
     criterionEvidence,
     {
@@ -462,7 +563,8 @@ export function a5ScoringV3CanaryPlan(
     maximumMilliUsd: 176,
     inputUsdPerMillion: 2,
     outputUsdPerMillion: 12,
-    costPolicyId: "openai-gpt-5.6-terra-2026-09-11-v3",
+    costPolicyId: options.costPolicyId,
+    classifierVersion: options.classifierVersion,
     scoringPolicyVersion: 2,
     promptTemplateChecksum: checksum(template),
     requestChecksum: checksum(canonicalStrategyJson(request)),
@@ -472,8 +574,9 @@ export function a5ScoringV3CanaryPlan(
   });
 }
 
+/** Executes one reviewed scorer prompt v3 or v4 case under scoring policy 2. */
 export async function executeA5ScoringV3Canary(
-  plan: ReturnType<typeof a5ScoringV3CanaryPlan>,
+  plan: ReturnType<typeof scoringPolicyV2CanaryPlan>,
   command: Readonly<{
     sourceSha: string;
     expectedSourceSha: string;
@@ -577,12 +680,24 @@ export async function executeA5ScoringV3Canary(
     const unresolvableUnknown = criteria
       .filter((item) => !item.resolvableOnThisScope)
       .every((item) => item.outcome === "unknown");
+    const relocationCriterionOutcome =
+      criteria.find((item) => item.criterionId === "nyc_area_or_relocation_fit")
+        ?.outcome ?? null;
     const structuredFieldsUsed =
       plan.caseId === "scorer_v3_engineer"
         ? cites("nyc_area_or_relocation_fit", "location") &&
           cites("senior_software_engineer_title", "seniority") &&
           cites("current_role_tenure", "tenure")
-        : cites("nyc_area_or_relocation_fit", "location");
+        : plan.caseId === "scorer_v4_nyc_engineer"
+          ? relocationCriterionOutcome === "matched" &&
+            cites("nyc_area_or_relocation_fit", "location") &&
+            cites("senior_software_engineer_title", "seniority") &&
+            cites("current_role_tenure", "tenure")
+          : plan.caseId === "scorer_v4_remote_engineer"
+            ? relocationCriterionOutcome === "unknown" &&
+              cites("senior_software_engineer_title", "seniority") &&
+              cites("current_role_tenure", "tenure")
+            : cites("nyc_area_or_relocation_fit", "location");
     return {
       ...base,
       calls: result.dispatched ? 1 : 0,
@@ -598,6 +713,7 @@ export async function executeA5ScoringV3Canary(
       validationErrorCode:
         evaluation?.ok === false ? evaluation.error.code : null,
       unresolvableUnknown,
+      relocationCriterionOutcome,
       structuredFieldsUsed,
       usageWithinBound,
       criteria,
@@ -629,3 +745,5 @@ export async function executeA5ScoringV3Canary(
     };
   }
 }
+
+export const executeA5ScoringV4Canary = executeA5ScoringV3Canary;

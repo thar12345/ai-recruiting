@@ -58,6 +58,7 @@ function state(): SourcingResultsPanelState {
           evidenceCoverage: "1",
           hasLimitedEvidence: false,
           manualReviewRequired: false,
+          needsEnrichedEvidence: null,
           outcome: "available",
           rankingReason: "Strong persisted outbound evidence.",
           rankingReasonEvidence: [],
@@ -104,11 +105,13 @@ function state(): SourcingResultsPanelState {
           ),
         },
         providerRank: 1,
+        quadrant: "unscored",
         recentContact: null,
         resultId: id("5"),
         reviewDisposition: "pending",
         roleId: id("6"),
         runId: id("7"),
+        signals: null,
       },
     ],
     roleId: id("6"),
@@ -134,6 +137,8 @@ function state(): SourcingResultsPanelState {
       status: "completed",
       strategyVersionId: id("9"),
     },
+    sort: "fit",
+    summary: null,
   };
 }
 
