@@ -9,7 +9,15 @@ import { Client } from "pg";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
+import { requireEmptyLocalMembers } from "../members/local-members.js";
 import { describeCaughtDiagnostic } from "./cleanup-diagnostics.ts";
+import {
+  childExitFailureReason,
+  formatWorkflowRuntimeFailure,
+  parseWorkflowRuntimeChildFailure,
+  type WorkflowRuntimeCheck,
+  type WorkflowRuntimeFailureDiagnostic,
+} from "./workflow-runtime-diagnostics.ts";
 
 /**
  * Proves the built workflows app against the local Inngest dev server: the
@@ -32,6 +40,8 @@ import { describeCaughtDiagnostic } from "./cleanup-diagnostics.ts";
  */
 
 const failureMessage = "The local workflow runtime smoke test failed.";
+const freshLocalStateGuidance =
+  "The workflow runtime smoke test runs only against freshly provisioned local state with zero active Members. Run pnpm local:setup, then retry.";
 const repositoryRoot = process.cwd();
 const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const startupTimeoutMilliseconds = 30_000;
@@ -1112,114 +1122,171 @@ async function verifyOutboxDispatch(): Promise<void> {
   if (failed) throw new Error(failureMessage);
 }
 
+/** Carries only the closed diagnostic; its message stays the fixed refusal. */
+export class WorkflowRuntimeCheckFailure extends Error {
+  readonly diagnostic: WorkflowRuntimeFailureDiagnostic;
+
+  constructor(diagnostic: WorkflowRuntimeFailureDiagnostic) {
+    super(failureMessage);
+    this.name = "WorkflowRuntimeCheckFailure";
+    this.diagnostic = diagnostic;
+  }
+}
+
+type DiagnosticReport = (line: string) => void;
+
+const reportDiagnostic: DiagnosticReport = (line) => console.error(line);
+
 /**
- * The Strategy lane needs the test-only fake and Inngest's function engine,
- * neither of which is reachable from the production composition root. Run its
- * explicit integration helper under React's server condition and expose only
- * its exit status to this smoke-test process.
+ * Reports at the moment of refusal rather than at the top level: the smoke
+ * test's `finally` stops servers and cleans fixtures, and a refusal there would
+ * replace the in-flight error, so the first line printed is the root cause.
  */
-async function verifyStrategyGeneration(): Promise<void> {
+function refuseWorkflowRuntimeCheck(
+  diagnostic: WorkflowRuntimeFailureDiagnostic,
+  report: DiagnosticReport = reportDiagnostic,
+): never {
+  report(formatWorkflowRuntimeFailure(diagnostic));
+  throw new WorkflowRuntimeCheckFailure(diagnostic);
+}
+
+export async function runWorkflowRuntimeCheck<T>(
+  check: WorkflowRuntimeCheck,
+  operation: () => Promise<T>,
+  report: DiagnosticReport = reportDiagnostic,
+): Promise<T> {
+  try {
+    return await operation();
+  } catch (caught) {
+    if (caught instanceof WorkflowRuntimeCheckFailure) throw caught;
+    return refuseWorkflowRuntimeCheck(
+      {
+        cause: describeCaughtDiagnostic(caught),
+        check,
+        reason: "failed",
+        stage: null,
+      },
+      report,
+    );
+  }
+}
+
+const childStderrHeadLimit = 16_384;
+const childStderrDrainMilliseconds = 1_000;
+
+interface IntegrationChildOptions {
+  readonly gracefulStopMilliseconds?: number;
+  readonly report?: DiagnosticReport;
+  readonly timeoutMilliseconds?: number;
+}
+
+/**
+ * The Company Brain, Role Brain and Strategy lanes need test-only fakes and
+ * Inngest's function engine, neither of which is reachable from the production
+ * composition root. Each runs under React's server condition, and only its exit
+ * status and its one closed failure marker cross back to this process.
+ */
+export async function runWorkflowRuntimeIntegrationChild(
+  check: WorkflowRuntimeCheck,
+  arguments_: readonly string[],
+  options: IntegrationChildOptions = {},
+): Promise<void> {
   const child = spawn(
     process.execPath,
-    ["--conditions=react-server", "--import", "tsx", strategyIntegrationScript],
+    ["--conditions=react-server", "--import", "tsx", ...arguments_],
     {
       cwd: repositoryRoot,
       detached: process.platform !== "win32",
       env: providerFreeTestEnvironment(),
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     },
   );
-  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
-  if (result === null) {
-    await stopChild(child, strategyCleanupTimeoutMilliseconds);
-    throw new Error(failureMessage);
-  }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
+  // Only the head is kept: the first marker is the root cause, and anything a
+  // child prints after it cannot grow this process's memory.
+  let stderrHead = "";
+  const stderrClosed = new Promise<void>((resolve) => {
+    const stderr = child.stderr;
+    if (stderr === null) {
+      resolve();
+      return;
+    }
+    stderr.setEncoding("utf8");
+    stderr.on("data", (chunk: string) => {
+      if (stderrHead.length < childStderrHeadLimit)
+        stderrHead = (stderrHead + chunk).slice(0, childStderrHeadLimit);
+    });
+    stderr.once("close", resolve);
+  });
+  const result = await waitForChildExit(
+    child,
+    options.timeoutMilliseconds ?? dispatchTimeoutMilliseconds,
+  );
+  if (result === null) await stopChild(child, options.gracefulStopMilliseconds);
+  // `exit` can precede the last stderr chunk; wait briefly for the pipe.
+  await Promise.race([
+    stderrClosed,
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, childStderrDrainMilliseconds).unref();
+    }),
+  ]);
+  const reason = childExitFailureReason(result);
+  if (reason === null) return;
+  refuseWorkflowRuntimeCheck(
+    { check, reason, ...parseWorkflowRuntimeChildFailure(stderrHead) },
+    options.report,
+  );
+}
+
+function integrationModuleArguments(
+  modulePath: string,
+  exportName: string,
+): readonly string[] {
+  return [
+    "--input-type=module",
+    "--eval",
+    `const check = await import("${modulePath}"); await check.${exportName}();`,
+  ];
+}
+
+async function verifyStrategyGeneration(): Promise<void> {
+  await runWorkflowRuntimeIntegrationChild(
+    "strategy-generation",
+    [strategyIntegrationScript],
+    { gracefulStopMilliseconds: strategyCleanupTimeoutMilliseconds },
+  );
 }
 
 /** Run the protected Company retry through its real SQL producer and A3 port. */
 async function verifyCompanyBrainRetryDispatch(): Promise<void> {
-  const child = spawn(
-    process.execPath,
-    [
-      "--conditions=react-server",
-      "--import",
-      "tsx",
-      "--input-type=module",
-      "--eval",
-      `const check = await import("${companyBrainRetryIntegrationModule}"); await check.verifyCompanyBrainRetryDispatchIntegration();`,
-    ],
-    {
-      cwd: repositoryRoot,
-      detached: process.platform !== "win32",
-      env: providerFreeTestEnvironment(),
-      stdio: "ignore",
-    },
+  await runWorkflowRuntimeIntegrationChild(
+    "company-brain-retry-dispatch",
+    integrationModuleArguments(
+      companyBrainRetryIntegrationModule,
+      "verifyCompanyBrainRetryDispatchIntegration",
+    ),
   );
-  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
-  if (result === null) {
-    await stopChild(child);
-    throw new Error(failureMessage);
-  }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
 /** Run protected A2 transcript and initial generation through persisted state. */
 async function verifyRoleBrainGeneration(): Promise<void> {
-  const child = spawn(
-    process.execPath,
-    [
-      "--conditions=react-server",
-      "--import",
-      "tsx",
-      "--input-type=module",
-      "--eval",
-      `const check = await import("${roleBrainGenerationIntegrationModule}"); await check.verifyRoleBrainGenerationIntegration();`,
-    ],
-    {
-      cwd: repositoryRoot,
-      detached: process.platform !== "win32",
-      env: providerFreeTestEnvironment(),
-      stdio: "ignore",
-    },
+  await runWorkflowRuntimeIntegrationChild(
+    "role-brain-generation",
+    integrationModuleArguments(
+      roleBrainGenerationIntegrationModule,
+      "verifyRoleBrainGenerationIntegration",
+    ),
   );
-  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
-  if (result === null) {
-    await stopChild(child);
-    throw new Error(failureMessage);
-  }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
 /** Run protected A2 intent through the dispatcher and provider-free worker. */
 async function verifyRoleBrainDiff(): Promise<void> {
-  const child = spawn(
-    process.execPath,
-    [
-      "--conditions=react-server",
-      "--import",
-      "tsx",
-      "--input-type=module",
-      "--eval",
-      `const check = await import("${roleBrainDiffIntegrationModule}"); await check.verifyRoleBrainDiffIntegration();`,
-    ],
-    {
-      cwd: repositoryRoot,
-      detached: process.platform !== "win32",
-      env: providerFreeTestEnvironment(),
-      stdio: "ignore",
-    },
+  await runWorkflowRuntimeIntegrationChild(
+    "role-brain-diff",
+    integrationModuleArguments(
+      roleBrainDiffIntegrationModule,
+      "verifyRoleBrainDiffIntegration",
+    ),
   );
-  const result = await waitForChildExit(child, dispatchTimeoutMilliseconds);
-  if (result === null) {
-    await stopChild(child);
-    throw new Error(failureMessage);
-  }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) throw new Error(failureMessage);
 }
 
 /** Only the child verifier's fixed diagnostic labels may leave its stderr. */
@@ -1284,13 +1351,17 @@ async function verifyEnrichment(): Promise<void> {
     report(
       `exceeded ${enrichmentIntegrationTimeoutMilliseconds}ms at ${failureStage ?? "an unreported stage"}`,
     );
-    throw new Error(failureMessage);
   }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) {
+  const reason = childExitFailureReason(result);
+  if (reason === null) return;
+  if (result !== null)
     report(`failed at ${failureStage ?? "an unreported stage"}`);
-    throw new Error(failureMessage);
-  }
+  refuseWorkflowRuntimeCheck({
+    cause: null,
+    check: "enrichment",
+    reason,
+    stage: null,
+  });
 }
 
 /** Run one durable Stop and its readback recovery through real M11 SQL. */
@@ -1326,13 +1397,19 @@ async function verifyEnrollmentControl(): Promise<void> {
   if (result === null) {
     await stopChild(child);
     report(`exceeded ${dispatchTimeoutMilliseconds}ms`);
-    throw new Error(failureMessage);
   }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) {
-    report(`failed with exit ${String(exitCode)} and signal ${String(signal)}`);
-    throw new Error(failureMessage);
-  }
+  const reason = childExitFailureReason(result);
+  if (reason === null) return;
+  if (result !== null)
+    report(
+      `failed with exit ${String(result[0])} and signal ${String(result[1])}`,
+    );
+  refuseWorkflowRuntimeCheck({
+    cause: null,
+    check: "enrollment-control",
+    reason,
+    stage: null,
+  });
 }
 
 /** Real authenticated route, worker repository and processor over local PostgreSQL. */
@@ -1363,17 +1440,20 @@ async function verifySendingWebhook(): Promise<void> {
   if (result === null) {
     await stopChild(child);
     console.error("Sending-webhook integration exceeded its deadline.");
-    if (diagnosticTail !== "") console.error(diagnosticTail);
-    throw new Error(failureMessage);
   }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) {
+  const reason = childExitFailureReason(result);
+  if (reason === null) return;
+  if (result !== null)
     console.error(
-      `Sending-webhook integration failed with exit ${String(exitCode)} and signal ${String(signal)}.`,
+      `Sending-webhook integration failed with exit ${String(result[0])} and signal ${String(result[1])}.`,
     );
-    if (diagnosticTail !== "") console.error(diagnosticTail);
-    throw new Error(failureMessage);
-  }
+  if (diagnosticTail !== "") console.error(diagnosticTail);
+  refuseWorkflowRuntimeCheck({
+    cause: null,
+    check: "sending-webhook",
+    reason,
+    stage: null,
+  });
 }
 
 /** One same-identity journey through the checked Publish, enrichment and Sending ports. */
@@ -1404,17 +1484,20 @@ async function verifyOutreachProductionJourney(): Promise<void> {
   if (result === null) {
     await stopChild(child);
     console.error("Outreach production-port journey exceeded its deadline.");
-    if (diagnosticTail !== "") console.error(diagnosticTail);
-    throw new Error(failureMessage);
   }
-  const [exitCode, signal] = result;
-  if (exitCode !== 0 || signal !== null) {
+  const reason = childExitFailureReason(result);
+  if (reason === null) return;
+  if (result !== null)
     console.error(
-      `Outreach production-port journey failed with exit ${String(exitCode)} and signal ${String(signal)}.`,
+      `Outreach production-port journey failed with exit ${String(result[0])} and signal ${String(result[1])}.`,
     );
-    if (diagnosticTail !== "") console.error(diagnosticTail);
-    throw new Error(failureMessage);
-  }
+  if (diagnosticTail !== "") console.error(diagnosticTail);
+  refuseWorkflowRuntimeCheck({
+    cause: null,
+    check: "outreach-production-journey",
+    reason,
+    stage: null,
+  });
 }
 
 export async function verifyLocalWorkflowRuntime(): Promise<void> {
@@ -1422,7 +1505,19 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
   let providerFixture:
     Awaited<ReturnType<typeof openProviderReconcileFixture>> | undefined;
   try {
-    await requireAvailableLocalPorts(requiredOwnedPorts);
+    // Fixtures here activate synthetic prompts and seed rows a real request
+    // could pick up, so a long-lived database with Members is refused outright.
+    await runWorkflowRuntimeCheck("fresh-local-state", async () => {
+      try {
+        await requireEmptyLocalMembers();
+      } catch (caught) {
+        console.error(freshLocalStateGuidance);
+        throw caught;
+      }
+    });
+    await runWorkflowRuntimeCheck("owned-ports-available", () =>
+      requireAvailableLocalPorts(requiredOwnedPorts),
+    );
     // Run direct database/function checks before the dev server's minute
     // triggers can claim either synthetic outbox row.
     await verifyCompanyBrainRetryDispatch();
@@ -1433,54 +1528,75 @@ export async function verifyLocalWorkflowRuntime(): Promise<void> {
     await verifyEnrollmentControl();
     await verifySendingWebhook();
     await verifyOutreachProductionJourney();
-    providerFixture = await openProviderReconcileFixture();
+    const reconcileFixture = await runWorkflowRuntimeCheck(
+      "provider-reconcile-preflight",
+      openProviderReconcileFixture,
+    );
+    providerFixture = reconcileFixture;
     const workflows = startPnpm(["--filter", "@provena/workflows", "start"]);
     children.push(workflows);
-    await waitForJson(
-      "http://127.0.0.1:3001/api/health",
-      (body, response) =>
-        response.status === 200 &&
-        Object.keys(body).length === 1 &&
-        body.status === "ok" &&
-        response.headers.get("cache-control") === "no-store",
-      workflows,
-    );
-    await waitForJson(
-      "http://127.0.0.1:3001/api/ready",
-      (body, response) => response.status === 200 && body.status === "ready",
-      workflows,
-      { headers: { Authorization: "Bearer fake-local-only" } },
-    );
-    await waitForJson(
-      "http://127.0.0.1:3001/api/inngest",
-      (body, response) =>
-        response.status === 200 &&
-        body.function_count === workflowRuntimeFunctionCount &&
-        body.mode === "dev",
-      workflows,
-      { headers: { Accept: "application/json" } },
-    );
+    await runWorkflowRuntimeCheck("workflows-server-ready", async () => {
+      await waitForJson(
+        "http://127.0.0.1:3001/api/health",
+        (body, response) =>
+          response.status === 200 &&
+          Object.keys(body).length === 1 &&
+          body.status === "ok" &&
+          response.headers.get("cache-control") === "no-store",
+        workflows,
+      );
+      await waitForJson(
+        "http://127.0.0.1:3001/api/ready",
+        (body, response) => response.status === 200 && body.status === "ready",
+        workflows,
+        { headers: { Authorization: "Bearer fake-local-only" } },
+      );
+      await waitForJson(
+        "http://127.0.0.1:3001/api/inngest",
+        (body, response) =>
+          response.status === 200 &&
+          body.function_count === workflowRuntimeFunctionCount &&
+          body.mode === "dev",
+        workflows,
+        { headers: { Accept: "application/json" } },
+      );
+    });
 
     const devServer = startPnpm(["dev:inngest"]);
     children.push(devServer);
-    await waitForHttp("http://127.0.0.1:8288", devServer);
-    await verifyRegisteredFunctions();
-    await verifyCanaryRun(await invokeFunction("infrastructure-canary"));
-    await verifyOutboxDispatch();
-    await providerFixture.verify();
+    await runWorkflowRuntimeCheck("inngest-dev-server-ready", () =>
+      waitForHttp("http://127.0.0.1:8288", devServer),
+    );
+    await runWorkflowRuntimeCheck(
+      "function-registry",
+      verifyRegisteredFunctions,
+    );
+    await runWorkflowRuntimeCheck("infrastructure-canary", async () =>
+      verifyCanaryRun(await invokeFunction("infrastructure-canary")),
+    );
+    await runWorkflowRuntimeCheck("outbox-dispatch", verifyOutboxDispatch);
+    await runWorkflowRuntimeCheck("provider-reconcile", () =>
+      reconcileFixture.verify(),
+    );
   } finally {
     let quiescent = false;
     try {
       for (const child of children.reverse()) await stopChild(child);
       // pnpm can exit before Docker-backed descendants finish releasing their
       // listeners. Keep proving quiescence, but allow that bounded handoff.
-      await waitForAvailableLocalPorts(
-        requiredOwnedPorts,
-        portReleaseTimeoutMilliseconds,
+      await runWorkflowRuntimeCheck("owned-ports-released", () =>
+        waitForAvailableLocalPorts(
+          requiredOwnedPorts,
+          portReleaseTimeoutMilliseconds,
+        ),
       );
       quiescent = true;
     } finally {
-      await providerFixture?.dispose(quiescent);
+      const reconcileFixture = providerFixture;
+      if (reconcileFixture !== undefined)
+        await runWorkflowRuntimeCheck("provider-reconcile-cleanup", () =>
+          reconcileFixture.dispose(quiescent),
+        );
     }
   }
 }
@@ -1497,7 +1613,9 @@ export async function runLocalWorkflowRuntimeCli(
     // The A5 journey creates its Role through the browser, then executes the
     // registered workers against PostgreSQL in an isolated provider-free child.
     // Run after the dev server shuts down so its cron cannot claim that intent.
-    await requireAvailableLocalPorts([3_100]);
+    await runWorkflowRuntimeCheck("sourcing-port-available", () =>
+      requireAvailableLocalPorts([3_100]),
+    );
     const sourcingJourney = startPnpm([
       "--filter",
       "@provena/web",
@@ -1510,12 +1628,16 @@ export async function runLocalWorkflowRuntimeCli(
       // The single-attempt journey allows an eight-minute test after the
       // browser suite's two-minute build/startup. Leave separate time for
       // fixture cleanup and the failure report before terminating the child.
-      const exit = await waitForChildExit(sourcingJourney, 720_000);
-      if (exit === null)
-        console.error(
-          "Sourcing browser acceptance exceeded its outer deadline.",
-        );
-      if (exit?.[0] !== 0) throw new Error(failureMessage);
+      const reason = childExitFailureReason(
+        await waitForChildExit(sourcingJourney, 720_000),
+      );
+      if (reason !== null)
+        refuseWorkflowRuntimeCheck({
+          cause: null,
+          check: "sourcing-browser-journey",
+          reason,
+          stage: null,
+        });
     } finally {
       await stopChild(sourcingJourney);
     }

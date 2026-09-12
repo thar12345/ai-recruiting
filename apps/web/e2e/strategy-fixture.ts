@@ -7,6 +7,7 @@ import {
 import { Client } from "pg";
 
 import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/local-database-connection.js";
+import { syntheticPromptVersionFloor } from "../../../scripts/local/synthetic-prompt-versions.js";
 import {
   localWebDatabaseUrl,
   localWorkerDatabaseUrl,
@@ -170,15 +171,22 @@ async function ensureActiveTestPrompt(
   }
 
   const promptVersionId = randomUUID();
+  // Retiring cannot free a prompt's number, so a browser prompt numbered after
+  // the reviewed rows would collide with the next reviewed seed migration.
   const nextVersion = await owner.query<{ version_number: number }>(
-    `select (coalesce(pg_catalog.max(version_number), 0) + 1)::integer
-       as version_number
+    `select (
+         greatest(coalesce(pg_catalog.max(version_number), 0), $2::integer - 1)
+         + 1
+       )::integer as version_number
      from app.ai_prompt_versions
      where capability = $1::text`,
-    [configuration.capability],
+    [configuration.capability, syntheticPromptVersionFloor],
   );
   const versionNumber = nextVersion.rows[0]?.version_number;
-  if (versionNumber === undefined || versionNumber < 1) {
+  if (
+    versionNumber === undefined ||
+    versionNumber < syntheticPromptVersionFloor
+  ) {
     throw new Error(fixtureFailureMessage);
   }
   await owner.query(
