@@ -513,8 +513,62 @@ export type StrategyHardConstraintV3 =
  * root under every hard constraint, in its own order and share of the batch.
  * `kind` is the extension point for later retrieval kinds.
  */
-export const strategyRouteKindsV3 = Object.freeze(["filtered"] as const);
+export const strategyRouteKindsV3 = Object.freeze([
+  "filtered",
+  "company_cohort",
+] as const);
 export type StrategyRouteKindV3 = (typeof strategyRouteKindsV3)[number];
+
+/**
+ * A company-first route resolves a bounded company cohort before its person
+ * Search. The query is provider-neutral: names and domains the Company Brain
+ * grounds, plus company-level bounds. Provider company identifiers are
+ * resolved per Run and never enter Strategy content.
+ */
+export const strategyCompanyCohortEmploymentsV3 = Object.freeze([
+  "current",
+  "recently_left",
+] as const);
+export type StrategyCompanyCohortEmploymentV3 =
+  (typeof strategyCompanyCohortEmploymentsV3)[number];
+export const strategyCompanyCohortGrowthWindowsV3 = Object.freeze([
+  "3m",
+  "6m",
+  "12m",
+] as const);
+export type StrategyCompanyCohortGrowthWindowV3 =
+  (typeof strategyCompanyCohortGrowthWindowsV3)[number];
+export const strategyCompanyCohortAcquisitionStatusesV3 = Object.freeze([
+  "acquired",
+] as const);
+export type StrategyCompanyCohortAcquisitionStatusV3 =
+  (typeof strategyCompanyCohortAcquisitionStatusesV3)[number];
+export const strategyCompanyCohortLimitMaximumV3 = 50 as const;
+export const strategyCompanyCohortNameMaximumCountV3 = 10 as const;
+export const strategyCompanyCohortNameMaximumCodePointsV3 = 120 as const;
+export const strategyCompanyCohortIndustryMaximumCountV3 = 5 as const;
+export const strategyCompanyCohortIndustryMaximumCodePointsV3 = 80 as const;
+export const strategyCompanyCohortLeftWithinMonthsMaximumV3 = 24 as const;
+export const strategyCompanyCohortFundraiseMonthsMaximumV3 = 240 as const;
+export const strategyCompanyCohortHeadcountMaximumV3 = 10_000_000 as const;
+
+export type StrategyCompanyCohortQueryV3 = Readonly<{
+  acquisitionStatus: StrategyCompanyCohortAcquisitionStatusV3 | null;
+  companyDomains: readonly string[];
+  companyLimit: number;
+  companyNames: readonly string[];
+  headcountGrowth: Readonly<{
+    comparison: "gte" | "lte";
+    percent: number;
+    window: StrategyCompanyCohortGrowthWindowV3;
+  }> | null;
+  headcountTotal: Readonly<{
+    maximum: number | null;
+    minimum: number | null;
+  }> | null;
+  industries: readonly string[];
+  lastFundraiseBeforeMonths: number | null;
+}>;
 
 export const strategyRouteSortsV3 = Object.freeze([
   "provider_id",
@@ -539,7 +593,21 @@ export type StrategyFilteredRouteV3 = Readonly<{
   sort: StrategyRouteSortV3;
 }>;
 
-export type StrategyRouteV3 = StrategyFilteredRouteV3;
+export type StrategyCompanyCohortRouteV3 = Readonly<{
+  childId: FilterKey;
+  companyQuery: StrategyCompanyCohortQueryV3;
+  /** People currently at a cohort company, or who left one recently. */
+  employment: StrategyCompanyCohortEmploymentV3;
+  intent: string;
+  kind: "company_cohort";
+  /** Months since the cohort employment ended; null for current employment. */
+  leftWithinMonths: number | null;
+  share: number;
+  sort: StrategyRouteSortV3;
+}>;
+
+export type StrategyRouteV3 =
+  StrategyFilteredRouteV3 | StrategyCompanyCohortRouteV3;
 
 export type StrategyFiltersV3 = Readonly<{
   hardConstraints: readonly StrategyHardConstraintV3[];
@@ -553,14 +621,16 @@ export type StrategyFiltersV3 = Readonly<{
  * The effective retrieval plan of Filters V3. `childId` and `intent` are null
  * only for the implicit whole-root route of content without named routes.
  */
-export type StrategyRetrievalRouteV3 = Readonly<{
-  childId: FilterKey | null;
-  intent: string | null;
-  kind: StrategyRouteKindV3;
-  ordinal: number;
-  share: number;
-  sort: StrategyRouteSortV3;
-}>;
+export type StrategyRetrievalRouteV3 =
+  | Readonly<{
+      childId: FilterKey | null;
+      intent: string | null;
+      kind: "filtered";
+      ordinal: number;
+      share: number;
+      sort: StrategyRouteSortV3;
+    }>
+  | (StrategyCompanyCohortRouteV3 & Readonly<{ ordinal: number }>);
 
 export type StrategyCriterionEffectV1 = "hard_exclude" | "penalty" | "positive";
 export type StrategyCriterionMagnitudeV1 = 1 | 2 | 3;
@@ -1869,10 +1939,25 @@ function normalizeStrategyRoutesV3(
   let shareTotal = 0;
   for (const [index, route] of input.entries()) {
     const path = `filters.routes.${index}`;
+    const cohort = isRecord(route) && route.kind === "company_cohort";
     if (
       !isRecord(route) ||
-      !hasExactKeys(route, ["childId", "intent", "kind", "share", "sort"]) ||
-      route.kind !== "filtered" ||
+      !hasExactKeys(
+        route,
+        cohort
+          ? [
+              "childId",
+              "companyQuery",
+              "employment",
+              "intent",
+              "kind",
+              "leftWithinMonths",
+              "share",
+              "sort",
+            ]
+          : ["childId", "intent", "kind", "share", "sort"],
+      ) ||
+      (route.kind !== "filtered" && !cohort) ||
       typeof route.sort !== "string" ||
       !sorts.has(route.sort)
     ) {
@@ -1899,11 +1984,53 @@ function normalizeStrategyRoutesV3(
     }
     seen.add(childId);
     shareTotal += share;
+    if (!cohort) {
+      routes.push(
+        Object.freeze({
+          childId,
+          intent,
+          kind: "filtered" as const,
+          share,
+          sort: route.sort as StrategyRouteSortV3,
+        }),
+      );
+      continue;
+    }
+    const employments: ReadonlySet<string> = new Set(
+      strategyCompanyCohortEmploymentsV3,
+    );
+    const employment =
+      typeof route.employment === "string" && employments.has(route.employment)
+        ? (route.employment as StrategyCompanyCohortEmploymentV3)
+        : null;
+    const leftWithinMonths =
+      route.leftWithinMonths === null
+        ? null
+        : normalizeInteger(
+            route.leftWithinMonths,
+            1,
+            strategyCompanyCohortLeftWithinMonthsMaximumV3,
+          );
+    if (
+      employment === null ||
+      (employment === "current") !== (route.leftWithinMonths === null) ||
+      (employment === "recently_left" && leftWithinMonths === null)
+    ) {
+      return invalid("strategy_route_invalid", path);
+    }
+    const companyQuery = normalizeStrategyCompanyCohortQueryV3(
+      route.companyQuery,
+      `${path}.companyQuery`,
+    );
+    if (!companyQuery.ok) return companyQuery;
     routes.push(
       Object.freeze({
         childId,
+        companyQuery: companyQuery.value,
+        employment,
         intent,
-        kind: "filtered" as const,
+        kind: "company_cohort" as const,
+        leftWithinMonths,
         share,
         sort: route.sort as StrategyRouteSortV3,
       }),
@@ -1918,6 +2045,185 @@ function normalizeStrategyRoutesV3(
       (childOrder.get(right.childId) ?? 0),
   );
   return valid(Object.freeze(routes));
+}
+
+function normalizeSortedUniqueTexts(
+  input: unknown,
+  maximumCount: number,
+  normalize: (value: unknown) => string | null,
+): readonly string[] | null {
+  if (!Array.isArray(input) || input.length > maximumCount) return null;
+  const values: string[] = [];
+  for (const item of input) {
+    const value = normalize(item);
+    if (value === null) return null;
+    values.push(value);
+  }
+  values.sort(compareUtf8);
+  return values.some((value, index) => index > 0 && value === values[index - 1])
+    ? null
+    : Object.freeze(values);
+}
+
+/**
+ * A digits-only company name is refused so a provider company identifier can
+ * never be smuggled into Strategy content as a name.
+ */
+function normalizeCompanyCohortName(value: unknown): string | null {
+  const name = normalizeBoundedText(
+    value,
+    strategyCompanyCohortNameMaximumCodePointsV3,
+  );
+  return name === null || /^[\p{N}\s.,_-]+$/u.test(name) ? null : name;
+}
+
+/**
+ * Normalize one provider-neutral company cohort query. At least one anchor
+ * (a name, a domain or an industry) keeps a cohort from being "any company";
+ * list order is canonical so a reorder is never a material change.
+ */
+export function normalizeStrategyCompanyCohortQueryV3(
+  input: unknown,
+  path = "companyQuery",
+): StrategyValidationResult<StrategyCompanyCohortQueryV3> {
+  if (
+    !isRecord(input) ||
+    !hasExactKeys(input, [
+      "acquisitionStatus",
+      "companyDomains",
+      "companyLimit",
+      "companyNames",
+      "headcountGrowth",
+      "headcountTotal",
+      "industries",
+      "lastFundraiseBeforeMonths",
+    ])
+  ) {
+    return invalid("strategy_route_invalid", path);
+  }
+  const companyNames = normalizeSortedUniqueTexts(
+    input.companyNames,
+    strategyCompanyCohortNameMaximumCountV3,
+    normalizeCompanyCohortName,
+  );
+  if (companyNames === null) {
+    return invalid("strategy_route_invalid", `${path}.companyNames`);
+  }
+  const companyDomains = normalizeSortedUniqueTexts(
+    input.companyDomains,
+    strategyCompanyCohortNameMaximumCountV3,
+    normalizeDomain,
+  );
+  if (companyDomains === null) {
+    return invalid("strategy_route_invalid", `${path}.companyDomains`);
+  }
+  const industries = normalizeSortedUniqueTexts(
+    input.industries,
+    strategyCompanyCohortIndustryMaximumCountV3,
+    (value) =>
+      normalizeBoundedText(
+        value,
+        strategyCompanyCohortIndustryMaximumCodePointsV3,
+      ),
+  );
+  if (industries === null) {
+    return invalid("strategy_route_invalid", `${path}.industries`);
+  }
+  if (companyNames.length + companyDomains.length + industries.length === 0) {
+    return invalid("strategy_route_invalid", path);
+  }
+  const companyLimit = normalizeInteger(
+    input.companyLimit,
+    1,
+    strategyCompanyCohortLimitMaximumV3,
+  );
+  if (companyLimit === null) {
+    return invalid("strategy_route_invalid", `${path}.companyLimit`);
+  }
+  const acquisitionStatuses: ReadonlySet<unknown> = new Set(
+    strategyCompanyCohortAcquisitionStatusesV3,
+  );
+  if (
+    input.acquisitionStatus !== null &&
+    !acquisitionStatuses.has(input.acquisitionStatus)
+  ) {
+    return invalid("strategy_route_invalid", `${path}.acquisitionStatus`);
+  }
+  const lastFundraiseBeforeMonths =
+    input.lastFundraiseBeforeMonths === null
+      ? null
+      : normalizeInteger(
+          input.lastFundraiseBeforeMonths,
+          1,
+          strategyCompanyCohortFundraiseMonthsMaximumV3,
+        );
+  if (
+    input.lastFundraiseBeforeMonths !== null &&
+    lastFundraiseBeforeMonths === null
+  ) {
+    return invalid(
+      "strategy_route_invalid",
+      `${path}.lastFundraiseBeforeMonths`,
+    );
+  }
+  let headcountTotal: StrategyCompanyCohortQueryV3["headcountTotal"] = null;
+  if (input.headcountTotal !== null) {
+    const bounds = input.headcountTotal;
+    const bound = (value: unknown) =>
+      value === null
+        ? null
+        : normalizeInteger(value, 1, strategyCompanyCohortHeadcountMaximumV3);
+    const minimum = isRecord(bounds) ? bound(bounds.minimum) : null;
+    const maximum = isRecord(bounds) ? bound(bounds.maximum) : null;
+    if (
+      !isRecord(bounds) ||
+      !hasExactKeys(bounds, ["maximum", "minimum"]) ||
+      (bounds.minimum !== null && minimum === null) ||
+      (bounds.maximum !== null && maximum === null) ||
+      (minimum === null && maximum === null) ||
+      (minimum !== null && maximum !== null && minimum > maximum)
+    ) {
+      return invalid("strategy_route_invalid", `${path}.headcountTotal`);
+    }
+    headcountTotal = Object.freeze({ maximum, minimum });
+  }
+  let headcountGrowth: StrategyCompanyCohortQueryV3["headcountGrowth"] = null;
+  if (input.headcountGrowth !== null) {
+    const growth = input.headcountGrowth;
+    const windows: ReadonlySet<unknown> = new Set(
+      strategyCompanyCohortGrowthWindowsV3,
+    );
+    const percent = isRecord(growth)
+      ? normalizeInteger(growth.percent, -100, 1000)
+      : null;
+    if (
+      !isRecord(growth) ||
+      !hasExactKeys(growth, ["comparison", "percent", "window"]) ||
+      (growth.comparison !== "gte" && growth.comparison !== "lte") ||
+      !windows.has(growth.window) ||
+      percent === null
+    ) {
+      return invalid("strategy_route_invalid", `${path}.headcountGrowth`);
+    }
+    headcountGrowth = Object.freeze({
+      comparison: growth.comparison,
+      percent,
+      window: growth.window as StrategyCompanyCohortGrowthWindowV3,
+    });
+  }
+  return valid(
+    Object.freeze({
+      acquisitionStatus:
+        input.acquisitionStatus as StrategyCompanyCohortAcquisitionStatusV3 | null,
+      companyDomains,
+      companyLimit,
+      companyNames,
+      headcountGrowth,
+      headcountTotal,
+      industries,
+      lastFundraiseBeforeMonths,
+    }),
+  );
 }
 
 /** The routes a Run executes: the named routes, or the whole root as one. */
@@ -2779,11 +3085,59 @@ export function renderStrategyFiltersV3(filters: StrategyFiltersV3): string {
     );
   }
   for (const route of normalized.value.routes ?? []) {
+    const base = `Route: ${quoted(route.intent)} retrieves ${route.childId} by ${route.sort} for ${route.share}% of the batch`;
     lines.push(
-      `Route: ${quoted(route.intent)} retrieves ${route.childId} by ${route.sort} for ${route.share}% of the batch`,
+      route.kind === "company_cohort"
+        ? `${base} ${renderCompanyCohortRouteV3(route)}`
+        : base,
     );
   }
   return lines.join("\n");
+}
+
+/**
+ * One deterministic clause per cohort route. The database renderer mirrors it
+ * byte for byte, so absent bounds are omitted rather than printed as null.
+ */
+function renderCompanyCohortRouteV3(route: StrategyCompanyCohortRouteV3) {
+  const query = route.companyQuery;
+  const clauses: string[] = [];
+  if (query.companyNames.length > 0) {
+    clauses.push(`names ${query.companyNames.map(quoted).join(", ")}`);
+  }
+  if (query.companyDomains.length > 0) {
+    clauses.push(`domains ${query.companyDomains.join(", ")}`);
+  }
+  if (query.industries.length > 0) {
+    clauses.push(`industries ${query.industries.map(quoted).join(", ")}`);
+  }
+  if (query.headcountTotal?.minimum != null) {
+    clauses.push(`headcount at least ${query.headcountTotal.minimum}`);
+  }
+  if (query.headcountTotal?.maximum != null) {
+    clauses.push(`headcount at most ${query.headcountTotal.maximum}`);
+  }
+  if (query.headcountGrowth !== null) {
+    clauses.push(
+      `${query.headcountGrowth.window} headcount growth ${
+        query.headcountGrowth.comparison === "gte" ? "at least" : "at most"
+      } ${query.headcountGrowth.percent}%`,
+    );
+  }
+  if (query.acquisitionStatus !== null) {
+    clauses.push(`acquisition status ${query.acquisitionStatus}`);
+  }
+  if (query.lastFundraiseBeforeMonths !== null) {
+    clauses.push(
+      `last fundraise more than ${query.lastFundraiseBeforeMonths} months ago`,
+    );
+  }
+  const cohort = `one of up to ${query.companyLimit} companies`;
+  const who =
+    route.employment === "current"
+      ? `currently at ${cohort}`
+      : `who left ${cohort} within ${route.leftWithinMonths} months`;
+  return `from people ${who} with ${clauses.join("; ")}`;
 }
 
 export function renderStrategyFiltersV1(filters: StrategyFiltersV1): string {

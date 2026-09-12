@@ -38,6 +38,15 @@ import {
   normalizeStrategyGroundingManifestV2,
   normalizeStrategyGroundingManifestV3,
   strategyBooleanFieldsV3,
+  strategyCompanyCohortAcquisitionStatusesV3,
+  strategyCompanyCohortEmploymentsV3,
+  strategyCompanyCohortGrowthWindowsV3,
+  strategyCompanyCohortIndustryMaximumCodePointsV3,
+  strategyCompanyCohortIndustryMaximumCountV3,
+  strategyCompanyCohortLeftWithinMonthsMaximumV3,
+  strategyCompanyCohortLimitMaximumV3,
+  strategyCompanyCohortNameMaximumCodePointsV3,
+  strategyCompanyCohortNameMaximumCountV3,
   strategyEnumSetFieldsV3,
   strategyEnumSetMaximumValuesV3,
   strategyEnumSetVocabularyV3,
@@ -73,6 +82,8 @@ export type {
   StrategyFilterLeafV3,
   StrategyFiltersV3,
   StrategyHardConstraintV3,
+  StrategyCompanyCohortQueryV3,
+  StrategyCompanyCohortRouteV3,
   StrategyRetrievalRouteV3,
   StrategyRouteSortV3,
   StrategyRouteV3,
@@ -2004,7 +2015,7 @@ export const strategyHardConstraintV3Schema: z.ZodType<StrategyHardConstraintV3>
     strategySameEmploymentHardConstraintV3Schema,
   ]);
 
-export const strategyRouteV3Schema = z
+const strategyFilteredRouteV3Schema = z
   .object({
     childId: filterKeySchema,
     intent: canonicalTextSchema(strategyRouteIntentMaximumCodePointsV3),
@@ -2013,6 +2024,73 @@ export const strategyRouteV3Schema = z
     sort: z.enum(strategyRouteSortsV3),
   })
   .strict();
+
+/**
+ * Structure only; the Filters normalizer owns canonical order, anchors and
+ * bounds. No provider company identifier has a field here.
+ */
+export const strategyCompanyCohortQueryV3Schema = z
+  .object({
+    acquisitionStatus: z
+      .enum(strategyCompanyCohortAcquisitionStatusesV3)
+      .nullable(),
+    companyDomains: z
+      .array(z.string().min(1).max(253))
+      .max(strategyCompanyCohortNameMaximumCountV3),
+    companyLimit: z
+      .number()
+      .int()
+      .min(1)
+      .max(strategyCompanyCohortLimitMaximumV3),
+    companyNames: z
+      .array(canonicalTextSchema(strategyCompanyCohortNameMaximumCodePointsV3))
+      .max(strategyCompanyCohortNameMaximumCountV3),
+    headcountGrowth: z
+      .object({
+        comparison: z.enum(["gte", "lte"]),
+        percent: z.number().int().min(-100).max(1000),
+        window: z.enum(strategyCompanyCohortGrowthWindowsV3),
+      })
+      .strict()
+      .nullable(),
+    headcountTotal: z
+      .object({
+        maximum: z.number().int().min(1).max(10_000_000).nullable(),
+        minimum: z.number().int().min(1).max(10_000_000).nullable(),
+      })
+      .strict()
+      .nullable(),
+    industries: z
+      .array(
+        canonicalTextSchema(strategyCompanyCohortIndustryMaximumCodePointsV3),
+      )
+      .max(strategyCompanyCohortIndustryMaximumCountV3),
+    lastFundraiseBeforeMonths: z.number().int().min(1).max(240).nullable(),
+  })
+  .strict();
+
+const strategyCompanyCohortRouteV3Schema = z
+  .object({
+    childId: filterKeySchema,
+    companyQuery: strategyCompanyCohortQueryV3Schema,
+    employment: z.enum(strategyCompanyCohortEmploymentsV3),
+    intent: canonicalTextSchema(strategyRouteIntentMaximumCodePointsV3),
+    kind: z.literal("company_cohort"),
+    leftWithinMonths: z
+      .number()
+      .int()
+      .min(1)
+      .max(strategyCompanyCohortLeftWithinMonthsMaximumV3)
+      .nullable(),
+    share: z.number().int().min(strategyRouteMinimumSharePercentV3).max(100),
+    sort: z.enum(strategyRouteSortsV3),
+  })
+  .strict();
+
+export const strategyRouteV3Schema = z.discriminatedUnion("kind", [
+  strategyFilteredRouteV3Schema,
+  strategyCompanyCohortRouteV3Schema,
+]);
 
 export const strategyFiltersV3Schema: z.ZodType<StrategyFiltersV3> = z
   .object({
